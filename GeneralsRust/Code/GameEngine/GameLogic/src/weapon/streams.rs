@@ -26,20 +26,38 @@ pub struct VisibleProjectileStream {
     pub geometry: Geometry,
 }
 
+#[derive(Debug, Default)]
+pub struct ProjectileVisuals {
+    pub flights: Vec<super::VisibleProjectile>,
+    pub streams: Vec<VisibleProjectileStream>,
+}
+
 impl WeaponStore {
-    /// Stable stream-ID order. No registry lookups or simulation advances.
-    pub fn visible_projectile_streams(world: &WorldServices) -> Vec<VisibleProjectileStream> {
+    /// Observe both halves of a frame under the same read guard. A render
+    /// publication never advances either the legacy or the host simulation.
+    pub fn projectile_visuals(world: &WorldServices) -> ProjectileVisuals {
         let cell = world.weapon_store();
         let guard = cell.read();
         let Some(store) = guard.as_ref() else {
-            return Vec::new();
+            return ProjectileVisuals::default();
         };
-        store
-            .streams
-            .active
-            .values()
-            .filter_map(|stream| stream.visible.clone())
-            .collect()
+        ProjectileVisuals {
+            flights: store
+                .projectiles
+                .iter()
+                .filter_map(|shot| shot.visible())
+                .collect(),
+            streams: store.streams.visible(),
+        }
+    }
+
+    pub fn visible_projectile_streams(world: &WorldServices) -> Vec<VisibleProjectileStream> {
+        let cell = world.weapon_store();
+        let guard = cell.read();
+        guard
+            .as_ref()
+            .map(|store| store.streams.visible())
+            .unwrap_or_default()
     }
 }
 
@@ -72,7 +90,39 @@ impl Source {
     }
 }
 
+mod continuation;
+pub(super) use continuation::StreamRecord;
+
+fn stream_style(world: &WorldServices, name: &str) -> Option<Option<Style>> {
+    let template = world
+        .common()
+        .thing_factory
+        .try_lock()?
+        .as_ref()?
+        .find_effective_template(name)?;
+    if !template.get_behavior_module_info().iter().any(|entry| {
+        entry
+            .name
+            .as_str()
+            .eq_ignore_ascii_case("ProjectileStreamUpdate")
+    }) {
+        return None;
+    }
+    let style = template
+        .get_draw_module_info()
+        .iter()
+        .find_map(|entry| entry.data.read().as_any().downcast_ref::<Style>().cloned());
+    Some(style)
+}
+
 impl Streams {
+    fn visible(&self) -> Vec<VisibleProjectileStream> {
+        self.active
+            .values()
+            .filter_map(|stream| stream.visible.clone())
+            .collect()
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.active.is_empty()
     }
@@ -111,26 +161,9 @@ impl Streams {
         let (id, stream) = if let Some(stream) = reusable {
             (prior_stream_id, stream)
         } else {
-            let Some(template) = world
-                .common()
-                .thing_factory
-                .try_lock()
-                .and_then(|factory| factory.as_ref()?.find_effective_template(name))
-            else {
+            let Some(style) = stream_style(world, name) else {
                 return INVALID_ID;
             };
-            if !template.get_behavior_module_info().iter().any(|entry| {
-                entry
-                    .name
-                    .as_str()
-                    .eq_ignore_ascii_case("ProjectileStreamUpdate")
-            }) {
-                return INVALID_ID;
-            }
-            let style = template
-                .get_draw_module_info()
-                .iter()
-                .find_map(|entry| entry.data.read().as_any().downcast_ref::<Style>().cloned());
             // An imported or wrapped object cursor must never join a shot to
             // another weapon's surviving stream.
             let entry = loop {

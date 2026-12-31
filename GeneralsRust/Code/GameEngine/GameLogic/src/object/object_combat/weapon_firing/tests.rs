@@ -1,4 +1,6 @@
 //! Exercise actual fire admission, shot commitment, and delivery together.
+mod continuation;
+mod point_defense;
 use super::*;
 use crate::system::engine_stores::{WorldServices, new_world_services, with_world_services};
 use crate::weapon::{WeaponStore, WeaponTemplate, WeaponTemplateSet};
@@ -25,7 +27,10 @@ fn actor(world: &Arc<WorldServices>, id: ObjectID, x: f32) -> Actor {
 fn arm(world: &Arc<WorldServices>, configure: impl FnOnce(&mut WeaponTemplate)) -> Actor {
     set_frame(world, 10);
     *world.weapon_store().write() = Some(WeaponStore::new());
-    let source = actor(world, 1, 0.0);
+    equip(actor(world, 1, 0.0), configure)
+}
+
+fn equip(source: Actor, configure: impl FnOnce(&mut WeaponTemplate)) -> Actor {
     let mut rule = WeaponTemplate::new("TestWeapon".into());
     rule.attack_range = 200.0;
     rule.primary_damage = 25.0;
@@ -538,4 +543,190 @@ fn a_missile_cannot_reacquire_a_recycled_target_id() {
     WeaponStore::resolve_due(&world, 40).unwrap();
     assert_eq!(health(&original), 100.0);
     assert_eq!(health(&replacement), 100.0);
+}
+
+fn launch_interceptable(world: &Arc<WorldServices>) -> (Actor, Actor, ObjectID) {
+    use crate::contain_module_overrides::register_native_module_data_catalog;
+    use game_engine::common::name_key_generator::NameKeyNamespace;
+    use game_engine::common::thing::{module_factory::ModuleFactory, thing_factory::ThingFactory};
+
+    let mut catalog = ModuleFactory::new_receiving(NameKeyNamespace::new());
+    register_native_module_data_catalog(&mut catalog).unwrap();
+    let mut templates = ThingFactory::new();
+    let ini = "Object Rocket
+        KindOf = PROJECTILE SMALL_MISSILE
+        Body = ActiveBody ModuleTag_Body
+          MaxHealth = 40
+          InitialHealth = 40
+        End
+        Behavior = MissileAIUpdate ModuleTag_Flight
+          TryToFollowTarget = Yes
+          KillSelfDelay = 50
+        End
+        Geometry = Sphere
+        GeometryMajorRadius = 2
+    End";
+    assert_eq!(
+        templates.load_ini_text_with_module_factory(ini, &mut catalog),
+        1
+    );
+    *world.common().thing_factory.lock() = Some(templates);
+    let source = arm(world, |rule| {
+        rule.projectile_name = "Rocket".into();
+        rule.weapon_speed = 10.0;
+        rule.primary_damage_radius = 5.0;
+    });
+    let victim = actor(world, 2, 150.0);
+    source
+        .write()
+        .unwrap()
+        .fire_current_weapon_at_target_id(2)
+        .unwrap();
+    WeaponStore::resolve_due(world, 12).unwrap();
+    let id = world
+        .object_registry()
+        .get_all_object_ids()
+        .into_iter()
+        .find(|&id| id != 1 && id != 2)
+        .expect("interceptable projectile not present");
+    (source, victim, id)
+}
+
+#[test]
+fn anti_missile_fire_uses_the_live_body_and_cancels_only_its_own_warhead() {
+    use crate::weapon::WeaponAntiMask;
+    let world = new_world_services();
+    let peer = new_world_services();
+    let (_source, victim, id) = launch_interceptable(&world);
+    let (_peer_source, peer_victim, peer_id) = launch_interceptable(&peer);
+    assert_eq!(id, peer_id);
+    let missile = world.object_registry().get_object(id).unwrap();
+    assert!((missile.read().unwrap().get_position().x - 20.0).abs() < 0.01);
+    let wrong_weapon = equip(actor(&world, 9, 40.0), |rule| {
+        rule.anti_mask = WeaponAntiMask::new(WeaponAntiMask::PROJECTILE);
+    });
+    assert!(matches!(
+        wrong_weapon
+            .write()
+            .unwrap()
+            .fire_current_weapon_at_target_id(id),
+        Err(ObjectError::TargetInvalid)
+    ));
+    let defense = equip(actor(&world, 10, 40.0), |rule| {
+        rule.anti_mask = WeaponAntiMask::new(WeaponAntiMask::SMALL_MISSILE);
+    });
+    with_world_services(&peer, || {
+        set_frame(&world, 12);
+        defense
+            .write()
+            .unwrap()
+            .fire_current_weapon_at_target_id(id)
+            .unwrap();
+        assert_eq!(health(&missile), 15.0);
+        WeaponStore::resolve_due(&world, 15).unwrap();
+        assert!(missile.read().unwrap().get_position().x > 20.0);
+        set_frame(&world, 15);
+        defense
+            .write()
+            .unwrap()
+            .fire_current_weapon_at_target_id(id)
+            .unwrap();
+        assert_eq!(health(&missile), 0.0);
+        WeaponStore::resolve_due(&world, 16).unwrap();
+        assert!(!world.object_registry().contains(id));
+        assert!(peer.object_registry().contains(id));
+        WeaponStore::resolve_due(&world, 40).unwrap();
+        WeaponStore::resolve_due(&peer, 40).unwrap();
+        assert_eq!(health(&victim), 100.0);
+        assert_eq!(health(&peer_victim), 75.0);
+        assert!(!peer.object_registry().contains(id));
+    });
+}
+
+#[test]
+fn resetting_flights_retires_only_the_still_registered_identity() {
+    for replace in [false, true] {
+        let world = new_world_services();
+        let (_source, victim, id) = launch_interceptable(&world);
+        let replacement = replace.then(|| actor(&world, id, 40.0));
+        world
+            .weapon_store()
+            .write()
+            .as_mut()
+            .unwrap()
+            .reset()
+            .unwrap();
+        WeaponStore::resolve_due(&world, 40).unwrap();
+        assert_eq!(health(&victim), 100.0);
+        let current = world.object_registry().get_object(id);
+        assert_eq!(current.is_some(), replace);
+        if let Some(replacement) = replacement {
+            assert!(Arc::ptr_eq(&current.unwrap(), &replacement));
+        }
+    }
+}
+
+#[test]
+fn swept_shell_contact_uses_the_nearest_eligible_obstacle_and_vertical_bounds() {
+    use crate::common::DefaultThingTemplate;
+    use crate::weapon::WeaponCollideMask;
+    use game_engine::common::thing::thing_factory::ThingFactory;
+    for (mask, blocked) in [
+        (WeaponCollideMask::CONTROLLED_STRUCTURES, true),
+        (WeaponCollideMask::WALLS, false),
+    ] {
+        let world = new_world_services();
+        let mut templates = ThingFactory::new();
+        assert_eq!(templates.load_ini_text(
+            "Object Shell\n Behavior = DumbProjectileBehavior ModuleTag_Flight\n FirstHeight = 0\n SecondHeight = 0\n End\nEnd\n"
+        ), 1);
+        *world.common().thing_factory.lock() = Some(templates);
+        let source = arm(&world, |rule| {
+            rule.projectile_name = "Shell".into();
+            rule.weapon_speed = 50.0;
+            rule.collide_mask = WeaponCollideMask::new(mask);
+        });
+        let obstacle = |id, x, z| {
+            let mut template = DefaultThingTemplate::new("Tower".into());
+            template.add_kind_of(KindOf::Structure);
+            let mut object = Object::new_test_from_template(id, 100.0, Arc::new(template));
+            object.bind_owner_world_for_test(&world);
+            object.set_prepared_position(&Coord3D::new(x, 0.0, z));
+            let object = Arc::new(RwLock::new(object));
+            world.object_registry().register_object(id, &object);
+            object
+        };
+        let target = actor(&world, 2, 150.0);
+        let far = obstacle(3, 36.0, 0.0);
+        let elevated = obstacle(4, 12.0, 90.0);
+        let near = obstacle(5, 21.0, 0.0);
+        source
+            .write()
+            .unwrap()
+            .fire_current_weapon_at_target_id(2)
+            .unwrap();
+        WeaponStore::resolve_due(&world, 11).unwrap();
+        assert_eq!(health(&near), if blocked { 75.0 } else { 100.0 });
+        WeaponStore::resolve_due(&world, 40).unwrap();
+        assert_eq!(health(&target), if blocked { 100.0 } else { 75.0 });
+        assert_eq!(health(&far), 100.0);
+        assert_eq!(health(&elevated), 100.0);
+    }
+}
+
+#[test]
+fn a_busy_projectile_body_retries_instead_of_being_counted_as_an_intercept() {
+    let world = new_world_services();
+    let (_source, target, id) = launch_interceptable(&world);
+    let missile = world.object_registry().get_object(id).unwrap();
+    let body = missile.read().unwrap().get_body_module().unwrap();
+    {
+        let _held = body.lock().unwrap();
+        WeaponStore::resolve_due(&world, 30).unwrap();
+        assert!(world.object_registry().contains(id));
+        assert_eq!(health(&target), 100.0);
+    }
+    WeaponStore::resolve_due(&world, 30).unwrap();
+    assert!(!world.object_registry().contains(id));
+    assert_eq!(health(&target), 75.0);
 }

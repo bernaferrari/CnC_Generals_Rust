@@ -23,7 +23,7 @@ use super::shell_flight::{Flight, Step};
 type Actor = Arc<RwLock<Object>>;
 
 // Only a failure *before* the first damage callback may be retried.
-fn impact_lock_error<T>(err: std::sync::TryLockError<T>) -> ObjectError {
+pub(super) fn impact_lock_error<T>(err: std::sync::TryLockError<T>) -> ObjectError {
     match err {
         std::sync::TryLockError::WouldBlock => ObjectError::WeaponImpactBusy,
         std::sync::TryLockError::Poisoned(_) => ObjectError::LockPoisoned,
@@ -36,13 +36,13 @@ fn position(p: &Coord3D) -> Vec3 {
 
 /// A delayed shot must never follow a recycled numeric ID into a new unit.
 #[derive(Debug)]
-struct Recipient {
-    id: ObjectID,
-    actor: Weak<RwLock<Object>>,
+pub(super) struct Recipient {
+    pub(super) id: ObjectID,
+    pub(super) actor: Weak<RwLock<Object>>,
 }
 
 impl Recipient {
-    fn resolve(&self, world: &WorldServices) -> Option<Actor> {
+    pub(super) fn resolve(&self, world: &WorldServices) -> Option<Actor> {
         let actor = world.object_registry().get_object(self.id)?;
         self.actor.ptr_eq(&Arc::downgrade(&actor)).then_some(actor)
     }
@@ -123,12 +123,12 @@ fn has_projectile(rule: &WeaponTemplate) -> bool {
 #[derive(Debug)]
 pub struct WeaponDelayedDamageInfo {
     pub(super) frame: u32,
-    template: Arc<WeaponTemplate>,
-    origin: ObjectID,
-    launcher: Weak<RwLock<Object>>,
-    target: Option<Recipient>,
-    point: Vec3,
-    bonus: WeaponBonus,
+    pub(super) template: Arc<WeaponTemplate>,
+    pub(super) origin: ObjectID,
+    pub(super) launcher: Weak<RwLock<Object>>,
+    pub(super) target: Option<Recipient>,
+    pub(super) point: Vec3,
+    pub(super) bonus: WeaponBonus,
 }
 
 impl super::WeaponStore {
@@ -152,18 +152,38 @@ impl super::WeaponStore {
     }
 }
 
+pub(super) enum Mount<'a> {
+    Equipped(WeaponSlotType),
+    Temporary(&'a super::Weapon),
+}
+
 impl WeaponDelayedDamageInfo {
     pub(crate) fn deliver(
         world: &Arc<WorldServices>,
         source: &mut Object,
         slot: WeaponSlotType,
         bonus: WeaponBonus,
+        aim: ShotAim,
+        frame: u32,
+    ) -> Result<(), ObjectError> {
+        Self::fire(world, source, Mount::Equipped(slot), bonus, aim, frame)
+    }
+
+    pub(super) fn fire(
+        world: &Arc<WorldServices>,
+        source: &mut Object,
+        mount: Mount<'_>,
+        bonus: WeaponBonus,
         mut aim: ShotAim,
         frame: u32,
     ) -> Result<(), ObjectError> {
-        let weapon = source
-            .get_weapon_in_slot(slot)
-            .ok_or(ObjectError::NoWeapon)?;
+        let weapon = match mount {
+            Mount::Equipped(slot) => source
+                .get_weapon_in_slot(slot)
+                .ok_or(ObjectError::NoWeapon)?,
+            Mount::Temporary(weapon) => weapon,
+        };
+        let slot = weapon.get_weapon_slot();
         let template = Arc::clone(weapon.get_template());
         let mut random = ReceivingLogicRandom::new(world.common());
         // Pick from a tentative sequence. Rejected shots retain their pattern.
@@ -236,17 +256,25 @@ impl WeaponDelayedDamageInfo {
             bonus,
         };
         if let Some(flight) = flight {
-            let stream = impact.launch(world, slot, weapon.projectile_stream_id, flight)?;
-            source
-                .get_weapon_in_slot_mut(slot)
-                .ok_or(ObjectError::NoWeapon)?
-                .projectile_stream_id = stream;
+            let stream = impact.launch(
+                world,
+                slot,
+                weapon.projectile_stream_id,
+                flight,
+                source.get_team(),
+            )?;
+            if let Mount::Equipped(slot) = mount {
+                source
+                    .get_weapon_in_slot_mut(slot)
+                    .ok_or(ObjectError::NoWeapon)?
+                    .projectile_stream_id = stream;
+            }
         } else if due == frame {
             impact.apply(world, Some(source))?;
         } else {
             impact.enqueue(world)?;
         }
-        if let Some(pattern) = pattern {
+        if let (Mount::Equipped(slot), Some(pattern)) = (mount, pattern) {
             source
                 .get_weapon_in_slot_mut(slot)
                 .ok_or(ObjectError::NoWeapon)?
@@ -267,14 +295,26 @@ impl WeaponDelayedDamageInfo {
         slot: WeaponSlotType,
         previous: ObjectID,
         flight: Flight,
+        team: Option<Arc<RwLock<crate::team::Team>>>,
     ) -> Result<ObjectID, ObjectError> {
         self.bind_launcher(world);
+        let id = world.allocate_projectile_id();
+        let actor = super::interception::FlightActor::prepare(
+            world,
+            id,
+            &self.template,
+            team,
+            flight.position(),
+        )
+        .map_err(ObjectError::WeaponFireFailed)?;
         let cell = world.weapon_store();
         let mut guard = cell.write();
         let store = guard.as_mut().ok_or_else(|| {
             ObjectError::WeaponFireFailed("missing receiving weapon store".into())
         })?;
-        let id = world.allocate_projectile_id();
+        if let Some(actor) = &actor {
+            actor.register();
+        }
         let stream = store.streams.add(
             world,
             &self.template,
@@ -291,6 +331,7 @@ impl WeaponDelayedDamageInfo {
             id,
             flight,
             updated: self.frame,
+            actor,
             payload: Some(self),
         });
         Ok(stream)
@@ -516,13 +557,54 @@ impl WeaponDelayedDamageInfo {
 /// payload transfers exactly one impact to the normal damage queue.
 #[derive(Debug)]
 pub(super) struct LiveProjectile {
-    id: ObjectID,
-    flight: Flight,
-    updated: u32,
-    payload: Option<WeaponDelayedDamageInfo>,
+    pub(super) id: ObjectID,
+    pub(super) flight: Flight,
+    pub(super) updated: u32,
+    pub(super) actor: Option<super::interception::FlightActor>,
+    pub(super) payload: Option<WeaponDelayedDamageInfo>,
+}
+
+/// Immutable render observation. No actor references or flight path copies.
+#[derive(Clone, Debug)]
+pub struct VisibleProjectile {
+    pub id: ObjectID,
+    pub shooter: ObjectID,
+    pub target: Option<ObjectID>,
+    pub position: Vec3,
+    pub velocity: Vec3,
+    pub goal: Vec3,
+    pub homing: bool,
+    pub age: f32,
+    pub max_lifetime: f32,
+    pub damage: f32,
+    pub object_name: String,
+    pub exhaust_name: String,
 }
 
 impl LiveProjectile {
+    pub(super) fn visible(&self) -> Option<VisibleProjectile> {
+        // MissileAIUpdate::detonate hides the mesh immediately, even while
+        // KillSelfDelay keeps the projectile alive for the stream.
+        let payload = self.payload.as_ref()?;
+        let (motion, age, max_lifetime) = self.flight.presentation();
+        Some(VisibleProjectile {
+            id: self.id,
+            shooter: payload.origin,
+            target: payload.target.as_ref().map(|target| target.id),
+            position: motion.position,
+            velocity: motion.velocity,
+            goal: motion.goal,
+            homing: motion.homing,
+            age,
+            max_lifetime,
+            damage: payload.template.get_primary_damage(&payload.bonus),
+            object_name: payload.template.projectile_name.clone(),
+            exhaust_name: payload.template.projectile_exhaust_names[0]
+                .clone()
+                .unwrap_or_default(),
+        })
+    }
+
     pub(super) fn sample(&self) -> (ObjectID, Vec3) {
         (self.id, self.flight.position())
     }
@@ -531,8 +613,16 @@ impl LiveProjectile {
         &mut self,
         world: &WorldServices,
         frame: u32,
+        contacts: &super::interception::ContactScene,
         due: &mut Vec<WeaponDelayedDamageInfo>,
     ) -> Result<bool, ObjectError> {
+        let mut projectile = match self.actor.as_ref() {
+            Some(actor) => match actor.live()? {
+                Some(body) => Some(body),
+                None => return Ok(false),
+            },
+            None => None,
+        };
         if self.updated >= frame {
             return Ok(true);
         }
@@ -551,8 +641,22 @@ impl LiveProjectile {
             .filter(|unit| !unit.is_destroyed() && !unit.is_effectively_dead());
         let goal = target.map(|unit| position(unit.get_position()));
         while self.updated < frame {
-            let step = self.flight.advance(world, goal)?;
+            let from = self.flight.position();
+            let mut step = self.flight.advance(world, goal)?;
             self.updated += 1;
+            let contact = self.payload.as_ref().and_then(|hit| {
+                contacts.first(
+                    self.id,
+                    hit,
+                    projectile.as_deref(),
+                    target,
+                    self.updated,
+                    [from, self.flight.position()],
+                )
+            });
+            if let Some((_, point)) = &contact {
+                step = self.flight.intercept(*point);
+            }
             match step {
                 Step::Flying => (),
                 Step::Retire => return Ok(false),
@@ -564,12 +668,14 @@ impl LiveProjectile {
                         // point warhead can hit only the original actor there.
                         if hit.template.get_primary_damage_radius(&hit.bonus) > 0.0
                             || hit.template.get_secondary_damage_radius(&hit.bonus) > 0.0
-                            || !target.is_some_and(|unit| {
-                                let radius = unit.get_geometry_info().get_bounding_circle_radius();
-                                position(unit.get_position()).distance_squared(point)
-                                    <= radius * radius
-                            })
                         {
+                            hit.target = None;
+                        } else if let Some((recipient, _)) = contact {
+                            hit.target = Some(recipient);
+                        } else if !target.is_some_and(|unit| {
+                            let radius = unit.get_geometry_info().get_bounding_circle_radius();
+                            position(unit.get_position()).distance_squared(point) <= radius * radius
+                        }) {
                             hit.target = None;
                         }
                         due.push(hit);
@@ -579,6 +685,13 @@ impl LiveProjectile {
                     }
                 }
             }
+        }
+        if let Some(actor) = projectile.as_mut() {
+            actor.set_prepared_position(&self.flight.position());
+        }
+        drop(projectile);
+        if self.payload.is_none() {
+            self.actor = None;
         }
         Ok(true)
     }

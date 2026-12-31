@@ -138,7 +138,7 @@ pub enum MissilePhase {
 }
 
 /// Per-projectile runtime for Bezier stepping, ignition, lock, and layers.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename = "HostProjectileRuntime")]
 pub struct ProjectileFlightState {
     pub path: Vec<Vec3>,
@@ -402,6 +402,7 @@ pub enum VirtualFlightStep {
     MissileAtGoal,
 }
 
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectileKinematics {
     pub position: Vec3,
     pub velocity: Vec3,

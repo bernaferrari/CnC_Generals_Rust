@@ -3375,6 +3375,7 @@ dependencies = [
  "generals-sim",
  "generals_game_domain",
  "generals_presentation",
+ "generals_save",
  "glam",
  "log",
  "parking_lot",

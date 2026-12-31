@@ -455,6 +455,16 @@ impl WorldServices {
             + 1;
         generals_sim::scripting::program::ScriptGroup::new(id)
     }
+    pub(crate) fn projectile_clock(&self) -> (u32, u32) {
+        (self.logic_frame(), self.object_ids.next())
+    }
+
+    pub(crate) fn restore_projectile_clock(&self, frame: u32, next_id: u32) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.logic_clock.store(frame, Relaxed);
+        self.object_ids.0.store(next_id, Relaxed);
+    }
+
     pub(crate) fn allocate_projectile_id(&self) -> crate::common::ObjectID {
         // Imported actors can predate the ID cursor. The factory and weapon
         // callbacks otherwise draw from one sequence even inside a logic tick.

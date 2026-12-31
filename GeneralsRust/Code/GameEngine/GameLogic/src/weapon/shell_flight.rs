@@ -26,6 +26,7 @@ pub(super) enum Step {
     Retire,
 }
 
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Flight {
     rules: ProjectileFlight,
     lifetime: ProjectileLifecycle,
@@ -51,6 +52,36 @@ fn swap_yz(p: Vec3) -> Vec3 {
 }
 
 impl Flight {
+    pub(super) fn validate_saved(&self, has_payload: bool) -> Result<(), String> {
+        generals_sim::combat::projectile_arena::validate_flight(&self.state, Some(&self.rules))
+            .map_err(|error| error.to_string())?;
+        let motion = &self.motion;
+        if !motion.speed.is_finite()
+            || motion.speed <= 0.0
+            || [motion.position, motion.velocity, motion.goal]
+                .iter()
+                .any(|v| !v.length_squared().is_finite())
+            || self.hold_started.is_some_and(|start| start > self.age)
+            || (!has_payload && self.hold_started.is_none())
+            || (motion.homing && !self.lifetime.follows_target())
+        {
+            return Err("invalid saved projectile motion or lifetime".into());
+        }
+        match (&self.rules, self.lifetime) {
+            (ProjectileFlight::Dumb(_), ProjectileLifecycle::DumbProjectile { .. })
+                if !self.state.path.is_empty() && self.hold_started.is_none() =>
+            {
+                Ok(())
+            }
+            (ProjectileFlight::Missile(_), ProjectileLifecycle::Missile { .. })
+                if self.state.path.is_empty() =>
+            {
+                Ok(())
+            }
+            _ => Err("saved projectile behavior disagrees with its trajectory".into()),
+        }
+    }
+
     pub(super) fn launch(
         world: &WorldServices,
         rule: &WeaponTemplate,
@@ -133,6 +164,15 @@ impl Flight {
 
     pub(super) fn set_object_goal(&mut self) {
         self.motion.homing = self.lifetime.follows_target();
+    }
+
+    /// Renderer and Sim both use Y-up coordinates and seconds.
+    pub(super) fn presentation(&self) -> (&ProjectileKinematics, f32, f32) {
+        (
+            &self.motion,
+            self.age as f32 / LOGIC_FRAMES_PER_SECOND,
+            self.lifetime.lifetime_seconds(),
+        )
     }
 
     pub(super) fn position(&self) -> Vec3 {
@@ -241,6 +281,11 @@ impl Flight {
             }
         }
         Ok(Step::Flying)
+    }
+
+    pub(super) fn intercept(&mut self, point: Vec3) -> Step {
+        self.motion.position = swap_yz(point);
+        self.detonate()
     }
 
     fn detonate(&mut self) -> Step {

@@ -20,8 +20,12 @@ pub mod weapon_set;
 // Runtime rules, instances, and services, re-exported below.
 mod audio_event;
 mod crc_snapshot;
+mod continuation;
+pub use continuation::WeaponContinuation;
 pub(crate) mod helpers;
 mod masks_enums;
+mod interception;
+mod point_defense;
 mod store;
 mod template;
 pub(crate) mod weapon_bonus;
@@ -30,7 +34,8 @@ mod weapon_instance;
 mod weapon_instance_combat;
 mod shell_flight;
 mod streams;
-pub use streams::VisibleProjectileStream;
+pub use streams::{ProjectileVisuals, VisibleProjectileStream};
+pub use weapon_instance_combat::VisibleProjectile;
 pub(crate) use weapon_instance_combat::ShotAim;
 mod weapon_range;
 

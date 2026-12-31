@@ -1288,6 +1288,12 @@ impl SnapshotBuilder {
             .rebind_projectile_actor_births()
             .map_err(SaveLoadError::Corrupted)?;
 
+        gamelogic::weapon::WeaponContinuation::restore(
+            &game_logic.services.world_services,
+            snapshot.combat_projectile.legacy.as_ref(),
+        )
+        .map_err(SaveLoadError::Corrupted)?;
+
         game_logic.restore_owned_bridge_bindings(&map_bridge_bindings);
         Ok(())
     }

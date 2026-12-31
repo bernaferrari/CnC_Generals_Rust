@@ -4,7 +4,7 @@
 use crate::common::ObjectID;
 use crate::object::Object;
 use crate::scripting::engine::{ScriptEngineHandle, WeakScriptEngineHandle};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
@@ -20,6 +20,9 @@ struct RegistryStore {
     /// Strong handles: registry is the ID→Object authority until unregister/destroy.
     objects: HashMap<ObjectID, SharedObjectHandle>,
     destroy_list: VecDeque<(ObjectID, SharedObjectHandle)>,
+    // The object template is fixed at construction. Include registrations
+    // with a borrowed object until its first readable defense update.
+    point_defense: BTreeSet<ObjectID>,
 }
 
 impl RegistryStore {
@@ -32,6 +35,7 @@ impl RegistryStore {
     }
 
     fn unregister(&mut self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
+        self.point_defense.remove(&id);
         self.objects.remove(&id)
     }
 
@@ -128,8 +132,17 @@ impl ObjectRegistry {
     }
 
     pub(crate) fn register_admitted(&self, id: ObjectID, object: &SharedObjectHandle) {
+        // Never borrow an actor while holding the registry guard.
+        let candidate = object
+            .try_read()
+            .map_or(true, |actor| actor.point_defense_modules().next().is_some());
         let replaced = {
             let mut guard = crate::write_or_recover(&self.store);
+            if candidate {
+                guard.point_defense.insert(id);
+            } else {
+                guard.point_defense.remove(&id);
+            }
             let replaced = guard.register(id, object);
             self.set_live_count(guard.objects.len());
             replaced
@@ -139,19 +152,57 @@ impl ObjectRegistry {
         drop(replaced);
     }
 
+    /// Snapshot only sparse carriers in ID order, releasing the index before
+    /// any scan can fire, retire or create an object.
+    pub(crate) fn point_defense_carriers(&self) -> Vec<(ObjectID, SharedObjectHandle)> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let store = crate::read_or_recover(&self.store);
+        store
+            .point_defense
+            .iter()
+            .filter_map(|&id| Some((id, store.get(id)?)))
+            .collect()
+    }
+
+    pub(crate) fn forget_empty_defense(&self, id: ObjectID, actor: &SharedObjectHandle) {
+        let mut store = crate::write_or_recover(&self.store);
+        if store
+            .objects
+            .get(&id)
+            .is_some_and(|current| Arc::ptr_eq(current, actor))
+        {
+            store.point_defense.remove(&id);
+        }
+    }
+
     /// Remove a handle from the registry.
     pub fn unregister_object(&self, id: ObjectID) {
-        let removed = if let Ok(mut guard) = self.store.write() {
-            let removed = guard.unregister(id);
-            self.set_live_count(guard.objects.len());
+        self.unregister(id, None);
+    }
+
+    /// A queued object or projectile may outlive its numeric ID.
+    pub(crate) fn unregister_if_same(&self, id: ObjectID, actor: &SharedObjectHandle) -> bool {
+        self.unregister(id, Some(actor))
+    }
+
+    fn unregister(&self, id: ObjectID, expected: Option<&SharedObjectHandle>) -> bool {
+        let removed = {
+            let mut store = crate::write_or_recover(&self.store);
+            if let Some(expected) = expected
+                && !store.objects.get(&id).is_some_and(|live| Arc::ptr_eq(live, expected))
+            {
+                return false;
+            }
+            let removed = store.unregister(id);
+            self.set_live_count(store.objects.len());
             removed
-        } else {
-            None
         };
-        // Preserve the old callback order: destruction completes before the
-        // script engine's attack-priority entry is cleared below.
+        // Drop outside the lock, before clearing the actor's script priority.
         drop(removed);
         self.clear_owned_attack_priority(id);
+        true
     }
 
     /// Callbacks can already hold GameLogic. Queue exact handles in the
@@ -171,23 +222,6 @@ impl ObjectRegistry {
         crate::write_or_recover(&self.store)
             .destroy_list
             .push_front((id, Arc::clone(actor)));
-    }
-
-    /// A queued object can outlive its ID. Retire only the original registration.
-    pub(crate) fn unregister_if_same(&self, id: ObjectID, actor: &SharedObjectHandle) -> bool {
-        let mut store = crate::write_or_recover(&self.store);
-        if !store
-            .objects
-            .get(&id)
-            .is_some_and(|live| Arc::ptr_eq(live, actor))
-        {
-            return false;
-        }
-        store.unregister(id);
-        self.set_live_count(store.objects.len());
-        drop(store);
-        self.clear_owned_attack_priority(id);
-        true
     }
 
     /// The world and its GameLogic share one index, including during update.

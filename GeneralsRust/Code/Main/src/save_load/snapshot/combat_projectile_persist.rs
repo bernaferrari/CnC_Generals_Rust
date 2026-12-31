@@ -2,16 +2,20 @@
 use crate::game_logic::combat::{LiveProjectileArenaSnapshot, ValidatedLiveProjectileArena};
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use gamelogic::weapon::WeaponContinuation;
 use generals_sim::combat::combat_effect_snapshot::CombatEffectSnapshot;
 use generals_sim::combat::historic_damage::HistoricDamageHistory;
 use generals_sim::combat::projectile_snapshot::LiveProjectileArenaRecordSnapshot;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CombatContinuationSnapshot {
     pub flights: LiveProjectileArenaRecordSnapshot,
     pub effects: Option<CombatEffectSnapshot>,
+    /// Separate from Main's arena. Older named archives had no live Core queue.
+    #[serde(default)]
+    pub legacy: Option<WeaponContinuation>,
 }
 
 pub(super) struct Decoded {
@@ -24,6 +28,7 @@ pub(super) fn empty_record() -> CombatContinuationSnapshot {
     CombatContinuationSnapshot {
         flights: LiveProjectileArenaSnapshot::default().into(),
         effects: None,
+        legacy: None,
     }
 }
 
@@ -32,10 +37,14 @@ pub(super) fn capture_record(
     pending: &generals_sim::combat::PendingCombatSnapshot,
 ) -> SaveLoadResult<CombatContinuationSnapshot> {
     let arena = world.checked_projectile_snapshot().map_err(corrupted)?;
-    let effects = world.weapons.combat_system.projectile_effect_snapshot(pending);
+    let effects = world
+        .weapons
+        .combat_system
+        .projectile_effect_snapshot(pending);
     let record = CombatContinuationSnapshot {
         flights: arena.into(),
         effects: (!effects.is_empty()).then_some(effects),
+        legacy: WeaponContinuation::capture(&world.services.world_services).map_err(corrupted)?,
     };
     record.decode(None)?;
     Ok(record)
@@ -46,6 +55,9 @@ impl CombatContinuationSnapshot {
         &self,
         objects: Option<&BTreeMap<ObjectId, super::ObjectSnapshot>>,
     ) -> SaveLoadResult<Decoded> {
+        if let Some(legacy) = &self.legacy {
+            legacy.validate().map_err(corrupted)?;
+        }
         self.flights.validate_world().map_err(corrupted)?;
         let arena = LiveProjectileArenaSnapshot::from(self.flights.clone());
         if let Some(objects) = objects {
@@ -105,7 +117,52 @@ mod tests {
         CombatContinuationSnapshot {
             flights: arena.into(),
             effects: None,
+            legacy: None,
         }
+    }
+
+    #[test]
+    fn legacy_weapon_queue_survives_world_transfer_without_driving_main() {
+        use crate::save_load::snapshot::{SnapshotBuilder, WorldSnapshot};
+        use gamelogic::weapon::{WeaponBonus, WeaponStore, WeaponTemplate};
+        use generals_game_domain::primitives::Coord3D;
+        let world = |schedule| {
+            let logic = GameLogic::new();
+            logic.with_own_services(|| {
+                gamelogic::initialize_weapon_store().unwrap();
+                gamelogic::with_weapon_store_mut(|store| {
+                    let rule = store.add_weapon_template(WeaponTemplate::new("SavedShell".into()));
+                    if schedule {
+                        store.schedule_ground_impact(rule, Coord3D::ZERO, 27, WeaponBonus::new());
+                    }
+                })
+                .unwrap();
+            });
+            logic
+        };
+        let count = |logic: &GameLogic| {
+            logic.with_own_services(|| {
+                gamelogic::with_weapon_store(WeaponStore::get_delayed_damage_count).unwrap()
+            })
+        };
+        let source = world(true);
+        let mut receiver = world(false);
+        let builder = SnapshotBuilder::new();
+        let saved = builder.create_world_snapshot(&source).unwrap();
+        let encoded = saved.to_bytes().unwrap();
+        let saved = WorldSnapshot::from_bytes(&encoded).unwrap();
+        let archive = generals_save::encode(&saved).unwrap();
+        let decoded: WorldSnapshot = generals_save::decode(&archive).unwrap();
+        builder
+            .restore_from_snapshot(&decoded, &mut receiver)
+            .unwrap();
+        let services = &receiver.services.world_services;
+        WeaponStore::resolve_due(services, 26).unwrap();
+        assert_eq!(count(&receiver), 1);
+        WeaponStore::resolve_due(services, 27).unwrap();
+        assert_eq!(count(&receiver), 0);
+        assert_eq!(count(&source), 1);
+        assert_eq!(receiver.weapons.combat_system.projectile_count(), 0);
     }
 
     #[test]
@@ -116,15 +173,18 @@ mod tests {
         };
         let storage = storage(arena);
         let bytes = generals_save::codec::encode(&storage).unwrap();
-        let loaded: CombatContinuationSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        let loaded: CombatContinuationSnapshot =
+            generals_save::codec::decode_exact(&bytes).unwrap();
         let restored = loaded.decode(None).unwrap();
         let mut world = GameLogic::new();
         world
-            .weapons.combat_system
+            .weapons
+            .combat_system
             .restore_live_projectile_arena(restored.arena);
         assert_eq!(
             world
-                .weapons.combat_system
+                .weapons
+                .combat_system
                 .live_projectile_arena_snapshot()
                 .next_projectile_id
                 .0,
@@ -181,12 +241,14 @@ mod tests {
         record.projectiles[0].missile_motion = Some(MissileMotion::from(motion));
         let current = storage(record.clone());
         let bytes = generals_save::codec::encode(&current).unwrap();
-        let recovered: CombatContinuationSnapshot = generals_save::codec::decode_exact(&bytes).unwrap();
+        let recovered: CombatContinuationSnapshot =
+            generals_save::codec::decode_exact(&bytes).unwrap();
         assert_eq!(recovered, current);
         let decoded = recovered.decode(None).unwrap();
         let mut world = GameLogic::new();
         world
-            .weapons.combat_system
+            .weapons
+            .combat_system
             .restore_live_projectile_arena(decoded.arena);
         assert_eq!(
             world.weapons.combat_system.projectiles_snapshot()[0].stream_binding,
@@ -281,7 +343,8 @@ mod tests {
         assert!(damaged.decode(None).is_err());
         let mut world = GameLogic::new();
         world
-            .weapons.combat_system
+            .weapons
+            .combat_system
             .restore_live_projectile_arena(loaded.decode(None).unwrap().arena);
         let shots = world.weapons.combat_system.projectiles_snapshot();
         let shot = &shots[0];

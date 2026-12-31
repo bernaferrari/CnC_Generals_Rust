@@ -241,7 +241,7 @@ impl Object {
     }
 
     /// Inert factory construction: install pose without admitting effects.
-    pub(super) fn set_prepared_position(&mut self, position: &Coord3D) {
+    pub(crate) fn set_prepared_position(&mut self, position: &Coord3D) {
         self.pose.matrix.w_axis = position.extend(1.0);
         self.pose.geometry.position = *position;
     }

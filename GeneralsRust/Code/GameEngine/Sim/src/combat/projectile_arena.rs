@@ -1,7 +1,7 @@
 //! Arena membership, weapon-bonus admission, and detached save validation.
 
 use super::projectile::Projectile;
-use super::projectile_flight::ProjectileFlight;
+use super::projectile_flight::{ProjectileFlight, ProjectileFlightState};
 use crate::object::ObjectIds;
 use generals_game_domain::ObjectId;
 use rustc_hash::FxHashSet;
@@ -90,15 +90,7 @@ fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
     }) {
         return Err(ProjectileArenaError::NonfiniteContinuation);
     }
-    let runtime = &p.flight_runtime;
-    let vectors = [
-        p.position,
-        p.velocity,
-        p.target_position,
-        runtime.path_start,
-        runtime.path_end,
-        runtime.original_target_pos,
-    ];
+    let vectors = [p.position, p.velocity, p.target_position];
     let scalars = [
         p.damage,
         p.speed,
@@ -111,11 +103,9 @@ fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
         p.shock_wave_radius,
         p.shock_wave_taper_off,
         p.historic_bonus_radius,
-        runtime.path_speed_per_frame,
     ];
     if vectors.iter().any(|v| !v.length_squared().is_finite())
         || scalars.iter().any(|v| !v.is_finite())
-        || runtime.path.iter().any(|v| !v.length_squared().is_finite())
     {
         return Err(ProjectileArenaError::NonfiniteContinuation);
     }
@@ -124,8 +114,25 @@ fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
     {
         return Err(ProjectileArenaError::BonusContinuation);
     }
+    if p.lifetime < 0.0 || p.max_lifetime < 0.0 {
+        return Err(ProjectileArenaError::FlightContinuation);
+    }
+    validate_flight(&p.flight_runtime, p.flight.as_ref())
+}
+
+/// Both virtual projectiles and the host arena use the same sampled trajectories.
+pub fn validate_flight(
+    runtime: &ProjectileFlightState,
+    flight: Option<&ProjectileFlight>,
+) -> Result<(), ProjectileArenaError> {
+    if !runtime.path_speed_per_frame.is_finite()
+        || [runtime.path_start, runtime.path_end, runtime.original_target_pos]
+            .iter().chain(&runtime.path).any(|v| !v.length_squared().is_finite())
+    {
+        return Err(ProjectileArenaError::NonfiniteContinuation);
+    }
     // A completed Dumb path legitimately retains step == len until its next update.
-    if runtime.step > runtime.path.len() || p.lifetime < 0.0 || p.max_lifetime < 0.0 {
+    if runtime.step > runtime.path.len() {
         return Err(ProjectileArenaError::FlightContinuation);
     }
     // The Bezier producer emits one point per segment. A missing vector
@@ -134,7 +141,7 @@ fn validate_projectile(p: &Projectile) -> Result<(), ProjectileArenaError> {
         return Err(ProjectileArenaError::PathSegmentCount);
     }
     let dumb_parameters;
-    let authored = match &p.flight {
+    let authored = match flight {
         Some(ProjectileFlight::Dumb(f)) => {
             dumb_parameters = [
                 f.first_height,

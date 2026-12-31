@@ -1377,6 +1377,26 @@ impl Object {
         log::debug!("Object {} on_die processing complete", self.id);
     }
 
+    /// Virtual flight already owns movement and scheduling. Only install the
+    /// authored body and owner identity needed for ordinary targeting/damage.
+    pub(crate) fn projectile_body(
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+        id: ObjectID,
+        template: Arc<dyn ThingTemplate>,
+        team: Option<Arc<RwLock<Team>>>,
+        data: crate::object::body::active_body::ActiveBodyModuleData,
+        position: Coord3D,
+    ) -> Result<Self, String> {
+        let mut body = crate::object::body::active_body::ActiveBody::new_with_owner(data, id);
+        body.bind_compatibility_object_template(Arc::clone(&template), Some(Arc::clone(world)))
+            .map_err(|e| e.to_string())?;
+        let mut actor = Self::new_raw(template, id, ObjectStatusMaskType::none(), team);
+        actor.owner_world = Some(Arc::downgrade(world));
+        actor.set_body_module(Some(Arc::new(Mutex::new(body))));
+        actor.set_prepared_position(&position);
+        Ok(actor)
+    }
+
     /// Create an object for save/load when ThingFactory cannot rebuild the template yet.
     pub fn new_for_xfer_load(id: ObjectID, max_health: f32) -> Self {
         let template = Arc::new(DefaultThingTemplate::new("XferLoadObject".to_string()));

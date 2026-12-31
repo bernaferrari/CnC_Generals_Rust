@@ -35,6 +35,7 @@ crc32fast = {workspace = true}
 futures = {workspace = true}
 
 [dev-dependencies]
+generals_save = { path = "../Save" }
 game_engine = { path = "../Common", features = ["test-ambient-services"] }
 
 [features]

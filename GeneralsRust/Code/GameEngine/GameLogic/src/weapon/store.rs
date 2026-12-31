@@ -27,6 +27,7 @@ enum HostBootstrapAdmission {
 pub struct WeaponStore {
     histories: super::weapon_history::WeaponHistories,
     pub(super) projectiles: Vec<LiveProjectile>,
+    pub(super) defenses: super::point_defense::Defenses,
     pub(super) streams: super::streams::Streams,
     pub(crate) weapon_templates: HashMap<String, Arc<WeaponTemplate>>,
     pub(crate) weapon_templates_by_key: HashMap<u32, Arc<WeaponTemplate>>,
@@ -42,6 +43,7 @@ impl WeaponStore {
         Self {
             histories: Default::default(),
             projectiles: Vec::new(),
+            defenses: Default::default(),
             streams: Default::default(),
             weapon_templates: HashMap::new(),
             weapon_templates_by_key: HashMap::new(),
@@ -222,14 +224,19 @@ impl WeaponStore {
         }
     }
 
-    /// Reset the weapon store
+    pub(super) fn clear_pending_fire(&mut self) {
+        self.delayed_damage_info.clear();
+        self.projectiles.clear();
+        self.defenses.clear();
+        self.streams.clear();
+    }
+
+    /// Reset the weapon store.
     pub fn reset(&mut self) -> GameLogicResult<()> {
         self.histories = Default::default();
         self.weapon_templates.clear();
         self.weapon_templates_by_key.clear();
-        self.delayed_damage_info.clear();
-        self.projectiles.clear();
-        self.streams.clear();
+        self.clear_pending_fire();
         self.last_imported_common_count = 0;
         self.host_bootstrap_admission = HostBootstrapAdmission::Pending;
         Ok(())
@@ -250,6 +257,9 @@ impl WeaponStore {
     /// Preserve insertion order and release the definition lock before damage
     /// can dispatch callbacks or schedule a second impact.
     pub fn resolve_due(world: &Arc<WorldServices>, frame: u32) -> GameLogicResult<()> {
+        // PointDefenseLaserUpdate fires a temporary weapon before the
+        // projectile callback, so lethal intercepts suppress this tick's hit.
+        let mut result = super::point_defense::update(world, frame);
         let (mut due, mut flying, has_streams) = {
             let cell = world.weapon_store();
             let mut guard = cell.write();
@@ -266,17 +276,19 @@ impl WeaponStore {
                 !store.streams.is_empty(),
             )
         };
-        let mut result = Ok(());
         if !flying.is_empty() || has_streams {
             // A target lookup or a damage callback must not re-enter the store.
-            flying.retain_mut(|shot| match shot.advance(world, frame, &mut due) {
-                Ok(alive) => alive,
-                Err(crate::object::ObjectError::WeaponImpactBusy) => true,
-                Err(err) => {
-                    result = Err(GameLogicError::ModuleError(err.to_string()));
-                    false
-                }
-            });
+            let contacts = super::interception::ContactScene::capture(world, &flying);
+            flying.retain_mut(
+                |shot| match shot.advance(world, frame, &contacts, &mut due) {
+                    Ok(alive) => alive,
+                    Err(crate::object::ObjectError::WeaponImpactBusy) => true,
+                    Err(err) => {
+                        result = Err(GameLogicError::ModuleError(err.to_string()));
+                        false
+                    }
+                },
+            );
             let presentation = {
                 let cell = world.weapon_store();
                 let mut guard = cell.write();

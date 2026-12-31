@@ -228,7 +228,7 @@ impl VirtualProjectileContact {
     /// Swept 3D segment test (`prev_position -> position`) against `other`'s
     /// horizontal cylinder and vertical extents, returning the earliest
     /// normalized impact parameter `t in [0, 1]`.
-    fn segment_hit_t(&self, other: &impl ProjectileContactObject) -> Option<f32> {
+    pub fn segment_hit_t(&self, other: &impl ProjectileContactObject) -> Option<f32> {
         let a = self.prev_position;
         let b = self.position;
         let other_pos = other.position();
