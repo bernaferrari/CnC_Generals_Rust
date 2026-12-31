@@ -46,7 +46,7 @@ fn is_legal_superweapon_cash_hack_victim(victim: &Object, caster_team: Option<Te
 /// C++ `Object::look` lookingMask: controller `getRelationship(current->defaultTeam) == ALLIES`.
 /// FFA same-faction enemies do not share RadarVanScan / SpySat ping disks.
 fn looker_mask_for_controller(
-    players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
+    players: &crate::game_logic::PlayersById,
     controller_id: u32,
 ) -> u32 {
     use game_engine::common::game_common::Relationship;

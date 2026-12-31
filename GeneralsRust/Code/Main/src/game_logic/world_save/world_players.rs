@@ -556,8 +556,7 @@ impl GameLogic {
             self.apply_host_side_relationships(&side_dicts);
         }
         if !self.uses_lobby_side_foundation() {
-            let mut ids = self.roster.players.keys().copied().collect::<Vec<_>>();
-            ids.sort_unstable();
+            let ids = self.player_ids();
             for id in ids {
                 self.ensure_host_default_team(id);
             }
@@ -745,8 +744,7 @@ impl GameLogic {
         &self,
         sides: &mut generals_sim::sides::SidesList,
     ) {
-        let mut pids: Vec<u32> = self.roster.players.keys().copied().collect();
-        pids.sort_unstable();
+        let pids = self.player_ids();
         // Side names of the slots that become MP sides, with their lobby team.
         let slot_sides: Vec<(String, i32)> = pids
             .iter()
@@ -898,8 +896,7 @@ impl GameLogic {
         if self.roster.players.contains_key(&side_index) {
             return Some(side_index);
         }
-        let mut pids: Vec<u32> = self.roster.players.keys().copied().collect();
-        pids.sort_unstable();
+        let pids = self.player_ids();
         pids.get(side_index as usize).copied()
     }
 
@@ -1278,8 +1275,7 @@ impl GameLogic {
                 return false;
             }
         }
-        let mut player_ids = self.roster.players.keys().copied().collect::<Vec<_>>();
-        player_ids.sort_unstable();
+        let player_ids = self.player_ids();
         for player_id in player_ids {
             self.ensure_host_default_team(player_id);
         }

@@ -19,13 +19,9 @@ impl GameLogic {
         let relationship_local = local.filter(|player| !player.is_observer).or_else(|| {
             self.roster.players
                 .values()
-                .filter(|player| player.is_human)
-                .min_by_key(|player| player.id)
+                .find(|player| player.is_human)
         });
-        let mut players: Vec<_> = self.roster.players.values().collect();
-        players.sort_by_key(|player| player.id);
-        players
-            .into_iter()
+        self.roster.players.values()
             .filter_map(|player| {
                 let id = i32::try_from(player.id).ok()?;
                 let template = self

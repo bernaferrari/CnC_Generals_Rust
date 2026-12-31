@@ -453,13 +453,6 @@ if let Ok(mut list) = __arc_bind.write() {
         }
         let observer_id = self.ensure_replay_observer_player();
         self.select_local_player(Some(observer_id));
-        // Temporary native consumer adapter; Main selected the identity above.
-        let __arc_bind = std::sync::Arc::clone(self.services.world_services.players());
-        if let Ok(mut list) = __arc_bind.write()
-            && list.get_player(observer_id as i32).is_some()
-        {
-            list.set_local_player_index(observer_id as i32);
-        }
         self.set_radar_forced(true);
         {
             let radar = &mut self.view.radar;

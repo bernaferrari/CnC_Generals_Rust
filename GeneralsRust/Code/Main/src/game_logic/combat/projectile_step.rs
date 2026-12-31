@@ -71,7 +71,7 @@ fn accepts_contact(
 /// arena and partition remain installed while the flight advances.
 pub(in crate::game_logic) struct ProjectileScene<'a> {
     pub travel: &'a crate::game_logic::game_logic::FrameTravel,
-    pub players: &'a game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    pub players: &'a crate::game_logic::PlayersById,
     pub team_factory: &'a gamelogic::team::TeamFactoryHandle,
     pub air: Option<&'a generals_sim::environment::atmosphere::Atmosphere>,
     pub has_physics: bool,

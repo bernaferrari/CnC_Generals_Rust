@@ -339,7 +339,7 @@ impl AIManager {
     pub(crate) fn restore_players_from_save(
         &mut self,
         snapshots: &[crate::save_load::AIPlayerSnapshot],
-        players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+        players: &crate::game_logic::PlayersById,
     ) {
         let mut rows: Vec<_> = snapshots.iter().collect();
         rows.sort_by_key(|snapshot| snapshot.player_id);

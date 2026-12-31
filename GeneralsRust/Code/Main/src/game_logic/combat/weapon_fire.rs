@@ -215,7 +215,7 @@ pub fn apply_ready_projectileless_delayed_damage(
     combat: &mut CombatSystem,
     objects: &mut crate::game_logic::HostObjectStore,
     current_frame: u32,
-    players: Option<&game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>>,
+    players: Option<&crate::game_logic::PlayersById>,
     health_events: &mut crate::game_logic::HostHealthEvents,
     ownership_events: &mut crate::game_logic::host_owner_log::OwnershipEvents,
 ) {

@@ -130,14 +130,6 @@ fn live_players_are_allies(
         && live_player_relationship(b, a, team_factory) == Relationship::Allies
 }
 
-fn sorted_players(players: &game_engine::common::fast_hash::FxHashMap<u32, Player>) -> Vec<&Player> {
-    let mut roster: Vec<&Player> = players.values().collect();
-    // C++ iterates the player list in slot order. Sorting also removes the old
-    // HashMap-order nondeterminism from same-frame defeat event ordering.
-    roster.sort_by_key(|player| player.id);
-    roster
-}
-
 /// Project the PlayerTemplate part of `cachePlayerPtrs`. Missing host bindings
 /// retain the original permissive fallback; a bound identity must resolve to a
 /// non-observer, non-FactionCivilian template. Team/observer exclusion itself
@@ -176,12 +168,13 @@ fn victory_player_views<'a>(
 }
 
 fn victory_alliance_input(
-    roster: &[&Player],
+    roster: &crate::game_logic::PlayersById,
     team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
 ) -> VictoryAllianceInput {
     let mut allies = VictoryAllianceInput::new();
-    for (index, a) in roster.iter().copied().enumerate() {
-        for b in roster[index + 1..].iter().copied() {
+    let mut players = roster.values();
+    while let Some(a) = players.next() {
+        for b in players.clone() {
             if live_players_are_allies(a, b, team_factory) {
                 allies.insert_mutual(a.id, b.id);
             }
@@ -202,14 +195,14 @@ pub(super) fn victory_object_view(obj: &Object) -> VictoryObjectView {
 }
 
 fn host_victory_projection(
-    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    players: &crate::game_logic::PlayersById,
     objects: crate::game_logic::HostObjectRead<'_>,
     identities: &HashMap<u32, PlayerTemplateIdentity>,
     definitions: Option<&PlayerTemplateStore>,
     team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
 ) -> VictoryProjection {
-    let roster = sorted_players(players);
-    let players = victory_player_views(roster.iter().copied(), |player| {
+    let allies = victory_alliance_input(players, team_factory);
+    let players = victory_player_views(players.values(), |player| {
         projected_template_playable(player, identities, definitions)
     });
     let armies = VictoryArmyCensus::for_players(
@@ -219,7 +212,7 @@ fn host_victory_projection(
     VictoryProjection {
         players,
         armies,
-        allies: victory_alliance_input(&roster, team_factory),
+        allies,
     }
 }
 
@@ -227,7 +220,7 @@ fn host_victory_projection(
 /// sim-owned VictoryConditions state machine.
 pub(crate) fn evaluate_host_victory_with_factory(
     conditions: &mut VictoryConditions,
-    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    players: &crate::game_logic::PlayersById,
     objects: crate::game_logic::HostObjectRead<'_>,
     frame: u32,
     game_mode: GameMode,
@@ -249,24 +242,23 @@ pub(crate) fn evaluate_host_victory_with_factory(
 /// frozen template eligibility and the current mutual team relationships.
 pub(crate) fn host_local_alliance_result(
     conditions: &VictoryConditions,
-    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    players: &crate::game_logic::PlayersById,
     local_player_id: Option<u32>,
 ) -> (bool, bool) {
     if !conditions.is_single_alliance_remaining() {
         return (false, false);
     }
-    let roster = sorted_players(players);
-    let views = victory_player_views(roster.iter().copied(), |player| {
+    let views = victory_player_views(players.values(), |player| {
         conditions.template_playable(player.id)
     });
-    let allies = victory_alliance_input(&roster, None);
+    let allies = victory_alliance_input(players, None);
     conditions.local_alliance_result(&views, &allies, local_player_id)
 }
 
 /// Receiving VictoryConditions is the sole defeat-status owner.
 pub(crate) fn host_local_player_defeated(
     conditions: &VictoryConditions,
-    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    players: &crate::game_logic::PlayersById,
     local_player_id: Option<u32>,
 ) -> bool {
     local_player_id.is_some_and(|id| {
@@ -279,7 +271,7 @@ pub(crate) fn host_local_player_defeated(
 pub(crate) fn host_has_single_player_been_defeated(
     conditions: &VictoryConditions,
     player: &Player,
-    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    players: &crate::game_logic::PlayersById,
     objects: crate::game_logic::HostObjectRead<'_>,
 ) -> bool {
     let views = victory_player_views(players.values(), |player| conditions.template_playable(player.id));
@@ -501,7 +493,7 @@ mod tests {
 
     fn evaluate_test(
         vc: &mut VictoryConditions,
-        players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+        players: &crate::game_logic::PlayersById,
         objects: crate::game_logic::HostObjectRead<'_>,
         frame: u32,
         mode: GameMode,
@@ -511,7 +503,7 @@ mod tests {
 
     fn evaluate_test_with_templates(
         vc: &mut VictoryConditions,
-        players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+        players: &crate::game_logic::PlayersById,
         objects: crate::game_logic::HostObjectRead<'_>,
         frame: u32,
         mode: GameMode,
@@ -525,7 +517,7 @@ mod tests {
     #[test]
     fn alliance_projection_uses_slot_team_not_faction() {
         let mut vc = VictoryConditions::new();
-        let mut players = game_engine::common::fast_hash::FxHashMap::default();
+        let mut players = crate::game_logic::PlayersById::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::USA, 2));
         let objects = store_objects([
@@ -537,7 +529,7 @@ mod tests {
             "USA-vs-USA with different alliance_team must continue"
         );
 
-        let mut mixed = game_engine::common::fast_hash::FxHashMap::default();
+        let mut mixed = crate::game_logic::PlayersById::new();
         mixed.insert(0, player(0, Team::USA, 7));
         mixed.insert(1, player(1, Team::China, 7));
         mixed.insert(2, player(2, Team::GLA, 8));
@@ -558,7 +550,7 @@ mod tests {
     fn scripted_get_relationship_overrides_slot_team() {
         use game_engine::common::game_common::Relationship;
         let mut vc = VictoryConditions::new();
-        let mut allies = game_engine::common::fast_hash::FxHashMap::default();
+        let mut allies = crate::game_logic::PlayersById::new();
         let mut usa = player(0, Team::USA, 1);
         let mut gla = player(1, Team::GLA, 2);
         usa.set_map_relationship(1, Relationship::Allies);
@@ -576,7 +568,7 @@ mod tests {
         );
         assert!(host_local_alliance_result(&vc, &allies, Some(0)).0);
 
-        let mut ffa = game_engine::common::fast_hash::FxHashMap::default();
+        let mut ffa = crate::game_logic::PlayersById::new();
         let mut usa = player(0, Team::USA, 7);
         let mut china = player(1, Team::China, 7);
         usa.set_map_relationship(1, Relationship::Enemies);
@@ -608,7 +600,7 @@ mod tests {
     fn scripted_team_override_allies_counts_for_victory() {
         use game_engine::common::game_common::Relationship;
         let mut vc = VictoryConditions::new();
-        let mut allies = game_engine::common::fast_hash::FxHashMap::default();
+        let mut allies = crate::game_logic::PlayersById::new();
         let mut usa = player(0, Team::USA, 1);
         let mut gla = player(1, Team::GLA, 2);
         usa.set_map_relationship(1, Relationship::Enemies);
@@ -628,7 +620,7 @@ mod tests {
         );
         assert!(host_local_alliance_result(&vc, &allies, Some(0)).0);
 
-        let mut one_way = game_engine::common::fast_hash::FxHashMap::default();
+        let mut one_way = crate::game_logic::PlayersById::new();
         let mut usa = player(0, Team::USA, 1);
         let gla = player(1, Team::GLA, 2);
         usa.set_team_relationship_override(2, Relationship::Allies);
@@ -646,7 +638,7 @@ mod tests {
         let mut vc = VictoryConditions::new();
         let mut named = player(0, Team::USA, 1);
         named.name = "CivilianCrusherObserver".into();
-        let mut players = game_engine::common::fast_hash::FxHashMap::default();
+        let mut players = crate::game_logic::PlayersById::new();
         players.insert(0, named);
         players.insert(1, player(1, Team::GLA, 2));
         let objects = store_objects([
@@ -682,7 +674,7 @@ mod tests {
     fn host_projection_preserves_core_annihilation_facts() {
         let mut vc = VictoryConditions::new();
         vc.set_victory_conditions(VictoryType::NO_BUILDINGS);
-        let mut players = game_engine::common::fast_hash::FxHashMap::default();
+        let mut players = crate::game_logic::PlayersById::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::GLA, 2));
         let objects = store_objects([
@@ -705,7 +697,7 @@ mod tests {
     #[test]
     fn host_projection_excludes_inert_objects_from_annihilation() {
         let mut vc = VictoryConditions::new();
-        let mut players = game_engine::common::fast_hash::FxHashMap::default();
+        let mut players = crate::game_logic::PlayersById::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::GLA, 2));
         let objects = store_objects([
@@ -728,7 +720,7 @@ mod tests {
     #[test]
     fn campaign_and_shell_do_not_evaluate() {
         let mut vc = VictoryConditions::new();
-        let mut players = game_engine::common::fast_hash::FxHashMap::default();
+        let mut players = crate::game_logic::PlayersById::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::GLA, 2));
         let objects = store_objects([obj(1, 0, Team::USA, &[KindOf::Infantry])]);
@@ -743,7 +735,7 @@ mod tests {
     fn early_frame_defeat_marks_and_kills_without_announce() {
         // C++ VictoryConditions.cpp:168-196 — frames 0-1 still set
         // m_isDefeated + killPlayer; HUD/reveal/audio wait for frame > 1.
-        let mut players = game_engine::common::fast_hash::FxHashMap::default();
+        let mut players = crate::game_logic::PlayersById::new();
         players.insert(0, player(0, Team::USA, 1));
         players.insert(1, player(1, Team::GLA, 2));
         let objects = store_objects([obj(1, 0, Team::USA, &[KindOf::Infantry])]);

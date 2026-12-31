@@ -526,15 +526,10 @@ impl GameLogic {
     /// `TheVictoryConditions->hasSinglePlayerBeenDefeated(otherPlayer)` is false.
     pub(crate) fn living_mutual_ally_in_slot_order(&self, player_id: u32) -> Option<u32> {
         use game_engine::common::game_common::Relationship;
-        let mut ids: Vec<u32> = self.roster.players.keys().copied().collect();
-        ids.sort_unstable();
-        for other in ids {
+        for (&other, other_player) in &self.roster.players {
             if other == player_id {
                 continue;
             }
-            let Some(other_player) = self.roster.players.get(&other) else {
-                continue;
-            };
             if self.player_relationship(player_id, other) == Relationship::Allies
                 && self.player_relationship(other, player_id) == Relationship::Allies
             {

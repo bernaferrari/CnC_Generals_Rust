@@ -109,18 +109,18 @@ impl GameLogic {
     /// Select the receiving session's one local player. C++ PlayerList stores
     /// one `m_local` pointer, independently of the players' controller types.
     pub fn select_local_player(&mut self, player_id: Option<u32>) -> bool {
-        if player_id.is_some_and(|id| !self.roster.players.contains_key(&id)) {
-            return false;
-        }
-        self.roster.local_player_id = player_id;
-        // Client FXList::doFXObj visibility reads PlayerList::get_local_player_index
-        // (C++ ThePlayerList->getLocalPlayer). Keep the world's published list in sync.
-        let index = player_id.map(|id| id as i32).unwrap_or(-1);
-        self.with_own_services(|| {
-            if let Ok(mut list) = gamelogic::player::player_list().write() {
-                list.set_local_player_index(index);
+        let index = match player_id {
+            Some(id) if self.roster.players.contains_key(&id) => {
+                let Ok(index) = i32::try_from(id) else {
+                    return false;
+                };
+                index
             }
-        });
+            Some(_) => return false,
+            None => gamelogic::player::PLAYER_INDEX_INVALID,
+        };
+        self.services.world_services.select_local_player(index);
+        self.roster.local_player_id = player_id;
         true
     }
 
@@ -555,9 +555,7 @@ impl GameLogic {
 
     #[inline]
     pub fn player_ids(&self) -> Vec<u32> {
-        let mut ids: Vec<u32> = self.roster.players.keys().copied().collect();
-        ids.sort_unstable();
-        ids
+        self.roster.players.keys().copied().collect()
     }
 
     #[inline]
@@ -614,11 +612,7 @@ impl GameLogic {
     }
 
     pub fn get_player_mut_by_team(&mut self, team: Team) -> Option<&mut Player> {
-        let key = self
-            .roster.players
-            .iter()
-            .find_map(|(id, p)| if p.team == team { Some(*id) } else { None })?;
-        self.roster.players.get_mut(&key)
+        self.roster.players.values_mut().find(|p| p.team == team)
     }
 
     pub fn get_player_by_team(&self, team: Team) -> Option<&Player> {

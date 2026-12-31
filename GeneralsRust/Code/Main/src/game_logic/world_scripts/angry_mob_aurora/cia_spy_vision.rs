@@ -7,7 +7,7 @@ use super::*;
 /// `owner.is_enemy_with_player`. Faction `Team` equality is not a proxy —
 /// same-faction enemy slots spy, allied same-faction do not.
 fn spy_vision_target_is_enemy(
-    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    players: &crate::game_logic::PlayersById,
     spy_player_id: u32,
     obj: &Object,
 ) -> bool {

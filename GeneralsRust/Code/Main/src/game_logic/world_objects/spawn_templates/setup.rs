@@ -444,8 +444,7 @@ impl GameLogic {
         }
         println!("🗺️ Creating comprehensive RTS test map with faction-aware bases...");
 
-        let mut player_ids: Vec<u32> = self.roster.players.keys().cloned().collect();
-        player_ids.sort_unstable();
+        let player_ids = self.player_ids();
         let spawn_positions = [
             Vec3::new(-200.0, 0.0, -200.0),
             Vec3::new(200.0, 0.0, 200.0),

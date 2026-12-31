@@ -418,14 +418,14 @@ impl GameLogic {
     }
 
     /// Get all players (for snapshot/save system)
-    pub fn get_players(&self) -> &game_engine::common::fast_hash::FxHashMap<u32, Player> {
+    pub fn get_players(&self) -> &crate::game_logic::PlayersById {
         &self.roster.players
     }
 
     /// Get mutable players (for snapshot restoration)
     pub(crate) fn get_players_mut(
         &mut self,
-    ) -> &mut game_engine::common::fast_hash::FxHashMap<u32, Player> {
+    ) -> &mut crate::game_logic::PlayersById {
         &mut self.roster.players
     }
 

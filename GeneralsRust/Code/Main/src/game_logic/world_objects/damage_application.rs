@@ -182,7 +182,7 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn record_neutral_vehicle_sniped(
-        players: &mut game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
+        players: &mut crate::game_logic::PlayersById,
     ) {
         let neutral = players
             .iter()
@@ -194,7 +194,7 @@ impl GameLogic {
     }
 
     pub(in crate::game_logic) fn apply_body_player_effect(
-        players: &mut game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
+        players: &mut crate::game_logic::PlayersById,
         frame: u32,
         source_players: &[Option<(ObjectId, u32)>],
         effect: crate::game_logic::object::BodyPlayerEffect,
@@ -219,7 +219,7 @@ impl GameLogic {
     /// Shared bounded Body callback; source observations belong to this owner
     /// and are captured before its non-reentrant body mutation.
     pub(in crate::game_logic) fn notify_residual_attacked_by(
-        players: &mut game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
+        players: &mut crate::game_logic::PlayersById,
         frame: u32,
         source_players: &[Option<(ObjectId, u32)>],
         victim_player: Option<u32>,

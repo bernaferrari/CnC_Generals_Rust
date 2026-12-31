@@ -25,12 +25,7 @@ impl GameLogic {
         }
 
         let mut team_order = Vec::new();
-        let mut player_ids: Vec<u32> = self.roster.players.keys().copied().collect();
-        player_ids.sort_unstable();
-        for player_id in player_ids {
-            let Some(player) = self.roster.players.get(&player_id) else {
-                continue;
-            };
+        for player in self.roster.players.values() {
             if player.team == Team::Neutral || team_order.contains(&player.team) {
                 continue;
             }

@@ -1502,8 +1502,7 @@ impl GameLogic {
             find_player_template_by_side, find_player_template_info,
         };
 
-        let mut player_ids: Vec<u32> = self.roster.players.keys().copied().collect();
-        player_ids.sort_unstable();
+        let player_ids = self.player_ids();
 
         for pid in player_ids {
             let Some(player) = self.roster.players.get(&pid).cloned() else {

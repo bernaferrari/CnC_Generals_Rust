@@ -51,7 +51,7 @@ impl Default for MatchRoster {
     fn default() -> Self {
         Self {
             ai_groups: Default::default(),
-            players: game_engine::common::fast_hash::FxHashMap::default(),
+            players: Default::default(),
             local_player_id: None,
             object_ids: Default::default(),
             next_formation_id: 1,

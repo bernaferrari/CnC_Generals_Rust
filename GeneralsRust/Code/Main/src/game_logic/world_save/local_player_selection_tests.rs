@@ -47,3 +47,36 @@ fn local_player_selection_is_single_world_owned_and_survives_receiving_restore()
     assert_eq!(peer.local_player_id(), None);
     assert_eq!(saved_world.local_player_id(), Some(19));
 }
+
+#[test]
+fn shared_faction_queries_follow_player_slots_before_and_after_restore() {
+    use crate::save_load::SnapshotBuilder;
+
+    // PlayerList.cpp walks the fixed roster from the lowest slot. The first
+    // human still owns the local view, independently of traversal order.
+    let mut source = GameLogic::new();
+    for id in [7, 3, 5, 1, 6, 0, 2, 4] {
+        let name = format!("player{id}");
+        source.add_player(Player::new(id, Team::USA, &name, true).with_script_identity(&name));
+    }
+    assert_eq!(source.local_player_id(), Some(7));
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&snapshot, &mut restored)
+        .unwrap();
+    for world in [&mut source, &mut restored] {
+        assert_eq!(
+            world.get_players().keys().copied().collect::<Vec<_>>(),
+            (0..8).collect::<Vec<_>>()
+        );
+        assert_eq!(world.get_player_by_team(Team::USA).unwrap().id, 0);
+        world
+            .get_player_mut_by_team(Team::USA)
+            .unwrap()
+            .resources
+            .supplies = 1234;
+        assert_eq!(world.get_player(0).unwrap().resources.supplies, 1234);
+    }
+}

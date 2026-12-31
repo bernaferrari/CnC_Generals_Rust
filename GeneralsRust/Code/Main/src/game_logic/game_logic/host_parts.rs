@@ -96,7 +96,7 @@ pub(crate) struct MatchRoster {
     /// Ordered AIGroup membership owned by this simulation session.
     pub(crate) ai_groups: super::ai_group_owner::AiGroupOwner,
     /// Canonical player state, including supplies, power, sciences and selection.
-    pub(super) players: game_engine::common::fast_hash::FxHashMap<u32, Player>,
+    pub(super) players: crate::game_logic::PlayersById,
     /// The one client-local player selected for this receiving session.
     pub(super) local_player_id: Option<u32>,
     /// Object ID counter

@@ -213,7 +213,7 @@ impl GameLogic {
     /// `is_angry_mob_hostile_team` (faction residual).
     fn angry_mob_relationship_enemies_from_maps(
         team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
+        players: &crate::game_logic::PlayersById,
         objects: crate::game_logic::HostObjectRead<'_>,
         source_id: ObjectId,
         source_team: Team,

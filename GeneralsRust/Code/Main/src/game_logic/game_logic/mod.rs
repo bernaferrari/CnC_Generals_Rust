@@ -54,6 +54,11 @@ pub(crate) use generals_sim::object::ActorHandle;
 pub(crate) use generals_sim::terrain::CoarseTerrainHeights as PathfindingHeightSamples;
 pub use host::{CampaignSessionKind, GameLogic, RuntimeWeatherState};
 pub use host_object_store::{HostObjectRead, HostObjectStore};
+/// C++ PlayerList.cpp traverses players in ascending slot order. Storing the
+/// order here keeps combat, scoring, replay and save readers in agreement,
+/// including sparse restored worlds and several players of the same faction.
+pub type PlayersById = std::collections::BTreeMap<u32, Player>;
+
 pub(crate) use player::PlayerSideRole;
 #[cfg(test)]
 pub(self) use player::capture_upgrade_names_for_team;

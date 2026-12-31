@@ -122,8 +122,7 @@ impl ObjectDeathPartitionMaintenanceHost for OwnedObjectDeathPartitionHost<'_> {
         let id = ObjectId(object_id);
         let object = self.world.objects.get(&id)?;
         let controlling_player = self.world.player_owner_for_host_object(object);
-        let mut player_ids: Vec<u32> = self.world.roster.players.keys().copied().collect();
-        player_ids.sort_unstable();
+        let player_ids = self.world.player_ids();
         let players = controlling_player
             .map(|controller| {
                 player_ids
