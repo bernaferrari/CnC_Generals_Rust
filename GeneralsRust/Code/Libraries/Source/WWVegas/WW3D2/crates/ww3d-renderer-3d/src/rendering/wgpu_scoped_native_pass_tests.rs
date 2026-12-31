@@ -446,6 +446,15 @@ fn scoped_native_passes_keep_callback_positions_and_borrow_only_the_driving_fram
     .unwrap();
     let mut renderer = WgpuMainRenderer::from_engine(engine.clone(), Default::default()).unwrap();
     let (send, recv) = std::sync::mpsc::channel();
+    // Submit effects first. They still follow water and preserve the
+    // submission order of markers and callbacks within their own phase.
+    renderer.enqueue_native_pass(ScopedNativePass::ClientEffects);
+    let between = send.clone();
+    renderer.enqueue_frame_work(FramePhase::Particles, move |_| {
+        between.send("between effects").unwrap();
+        Ok(())
+    });
+    renderer.enqueue_native_pass(ScopedNativePass::ClientEffects);
     let first = send.clone();
     renderer.enqueue_frame_work(FramePhase::Terrain, move |_| {
         first.send("pre-before").unwrap();
@@ -457,10 +466,7 @@ fn scoped_native_passes_keep_callback_positions_and_borrow_only_the_driving_fram
         second.send("pre-after").unwrap();
         Ok(())
     });
-    renderer.enqueue_scoped_native_pass(
-        FramePhase::DecalShadows,
-        ScopedNativePass::ProjectedDecalShadows,
-    );
+    renderer.enqueue_native_pass(ScopedNativePass::ProjectedDecalShadows);
     renderer.enqueue_scoped_native_pass(FramePhase::Trees, ScopedNativePass::TerrainTrees);
     let occluded = send.clone();
     renderer.enqueue_frame_work(FramePhase::OccludedStencil, move |_| {
@@ -477,7 +483,7 @@ fn scoped_native_passes_keep_callback_positions_and_borrow_only_the_driving_fram
         third.send("post-before").unwrap();
         Ok(())
     });
-    renderer.enqueue_scoped_native_pass(FramePhase::StaticSort, ScopedNativePass::TerrainWater);
+    renderer.enqueue_native_pass(ScopedNativePass::TerrainWater);
     let fourth = send.clone();
     renderer.enqueue_frame_work(FramePhase::StaticSort, move |_| {
         fourth.send("post-after").unwrap();
@@ -512,7 +518,10 @@ fn scoped_native_passes_keep_callback_positions_and_borrow_only_the_driving_fram
             "stencil",
             "post-before",
             "water",
-            "post-after"
+            "post-after",
+            "effects",
+            "between effects",
+            "effects"
         ]
     );
     renderer.begin_frame().unwrap();
@@ -521,11 +530,8 @@ fn scoped_native_passes_keep_callback_positions_and_borrow_only_the_driving_fram
         .unwrap();
     assert!(recv.try_iter().next().is_none());
     renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
-    renderer.enqueue_scoped_native_pass(
-        FramePhase::DecalShadows,
-        ScopedNativePass::ProjectedDecalShadows,
-    );
-    renderer.enqueue_scoped_native_pass(FramePhase::StaticSort, ScopedNativePass::TerrainWater);
+    renderer.enqueue_native_pass(ScopedNativePass::ProjectedDecalShadows);
+    renderer.enqueue_native_pass(ScopedNativePass::TerrainWater);
     renderer.begin_frame().unwrap();
     renderer
         .end_frame_with_scoped_native_passes(true, None, Some(&mut scoped))
@@ -536,7 +542,7 @@ fn scoped_native_passes_keep_callback_positions_and_borrow_only_the_driving_fram
     );
     drop(scoped);
     assert_eq!(
-        native_count, 4,
+        native_count, 6,
         "scoped handler never escapes its driving frame"
     );
     renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);

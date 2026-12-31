@@ -1,6 +1,21 @@
 //! Live main-view dependencies. One logical step need not open a GPU pass.
 //! Keep the tile pass shared until a draw actually needs another attachment.
-use crate::rendering::frame_schedule::{FRAME_SCHEDULE, FramePhase, FrameSchedule, FrameWork};
+use crate::rendering::frame_schedule::{
+    FRAME_SCHEDULE, FramePhase, FrameSchedule, FrameWork, ScopedNativePass,
+};
+
+/// RTS3DScene::Flush (W3DScene.cpp:809–846) fixes where each borrowed
+/// receiver runs. FRAME_SCHEDULE orders those phases. Only the native
+/// ground marker in Terrain can supply depth to the indirect mesh plan.
+pub(crate) fn native_phase(pass: ScopedNativePass) -> FramePhase {
+    match pass {
+        ScopedNativePass::TerrainGround => FramePhase::Terrain,
+        ScopedNativePass::ProjectedDecalShadows => FramePhase::DecalShadows,
+        ScopedNativePass::TerrainTrees => FramePhase::Trees,
+        ScopedNativePass::TerrainWater => FramePhase::StaticSort,
+        ScopedNativePass::ClientEffects => FramePhase::Particles,
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum SceneStep {
@@ -58,7 +73,6 @@ pub(crate) fn scene_steps(
 mod tests {
     use super::SceneStep::*;
     use super::*;
-    use crate::rendering::frame_schedule::{FrameWork, ScopedNativePass};
 
     fn plan(schedule: FrameSchedule) -> Vec<SceneStep> {
         scene_steps(schedule).map(|(step, _)| step).collect()
@@ -82,10 +96,8 @@ mod tests {
     #[test]
     fn decals_inhibit_the_clear_without_promising_ground_depth() {
         let mut schedule = FrameSchedule::default();
-        schedule.push(
-            FramePhase::DecalShadows,
-            FrameWork::ScopedNative(ScopedNativePass::ProjectedDecalShadows),
-        );
+        let pass = ScopedNativePass::ProjectedDecalShadows;
+        schedule.push(native_phase(pass), FrameWork::ScopedNative(pass));
         assert_eq!(
             plan(schedule),
             [
@@ -103,22 +115,56 @@ mod tests {
     #[test]
     fn native_ground_supplies_depth_before_opaque_and_water_precedes_sorting() {
         let mut schedule = FrameSchedule::default();
-        for (phase, pass) in [
-            (FramePhase::Particles, ScopedNativePass::ClientEffects),
-            (FramePhase::StaticSort, ScopedNativePass::TerrainWater),
-            (FramePhase::Terrain, ScopedNativePass::TerrainGround),
+        for pass in [
+            ScopedNativePass::ClientEffects,
+            ScopedNativePass::TerrainWater,
+            ScopedNativePass::TerrainTrees,
+            ScopedNativePass::ProjectedDecalShadows,
+            ScopedNativePass::TerrainGround,
         ] {
-            schedule.push(phase, FrameWork::ScopedNative(pass));
+            schedule.push(native_phase(pass), FrameWork::ScopedNative(pass));
         }
         assert_eq!(
             plan(schedule),
             [
                 PlanMeshes { ground_depth: true },
                 Foundation(FramePhase::Terrain),
+                Foundation(FramePhase::DecalShadows),
                 Opaque { clear: false },
+                Layer(FramePhase::Trees),
                 Layer(FramePhase::StaticSort),
                 Sorted,
                 Layer(FramePhase::Particles),
+                ResolveAndOverlay,
+            ]
+        );
+    }
+
+    #[test]
+    fn abandoning_a_plan_releases_its_callbacks_and_next_scene_uses_raster_clear() {
+        let mut schedule = FrameSchedule::default();
+        let pass = ScopedNativePass::TerrainGround;
+        schedule.push(native_phase(pass), FrameWork::ScopedNative(pass));
+        let token = std::rc::Rc::new(());
+        let owner = std::rc::Rc::downgrade(&token);
+        schedule.push(
+            FramePhase::Overlay2D,
+            FrameWork::Owned(Box::new(move |_| {
+                drop(token);
+                panic!("abandoned overlay ran")
+            })),
+        );
+        let mut steps = scene_steps(std::mem::take(&mut schedule));
+        assert_eq!(steps.next().unwrap().0, PlanMeshes { ground_depth: true });
+        assert!(owner.upgrade().is_some());
+        drop(steps);
+        assert!(owner.upgrade().is_none());
+        assert_eq!(
+            plan(schedule),
+            [
+                PlanMeshes { ground_depth: false },
+                Opaque { clear: true },
+                Sorted,
                 ResolveAndOverlay,
             ]
         );

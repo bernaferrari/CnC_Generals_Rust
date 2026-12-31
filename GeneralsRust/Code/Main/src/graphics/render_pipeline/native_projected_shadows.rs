@@ -5,7 +5,7 @@ use crate::presentation_frame::{ShadowSource, UnitRenderInput};
 use game_client::terrain::terrain_visual::ProjectedUnitShadow;
 use game_engine::common::fast_hash::FxHashMap;
 use glam::Vec2;
-use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
+use ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass;
 
 // Installed draw modules move to the worker between full collections.
 // Keep the last resolved caster in collection space, including posed feet.
@@ -109,10 +109,8 @@ impl RenderPipeline {
             !terrain.stage_projected_unit_shadows(shadows, read_texture).is_empty()
         };
         if draw {
-            self.forward_pass.renderer.enqueue_scoped_native_pass(
-                FramePhase::DecalShadows,
-                ScopedNativePass::ProjectedDecalShadows,
-            );
+            self.forward_pass.renderer
+                .enqueue_native_pass(ScopedNativePass::ProjectedDecalShadows);
         }
         true
     }

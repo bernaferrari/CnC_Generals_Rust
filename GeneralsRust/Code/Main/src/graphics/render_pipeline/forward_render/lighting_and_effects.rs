@@ -156,8 +156,7 @@ impl ForwardPass {
                 radius_items: native_radius_items,
                 particles: prepared_particles,
             });
-        self.renderer.enqueue_scoped_native_pass(
-            FramePhase::Particles,
+        self.renderer.enqueue_native_pass(
             ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::ClientEffects,
         );
         true

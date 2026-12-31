@@ -127,7 +127,7 @@ pub struct WgpuMainRenderer {
 }
 
 pub use crate::rendering::frame_schedule::{FRAME_SCHEDULE, FramePhase, ScopedNativePass};
-use crate::rendering::frame_graph::scene::{SceneStep, scene_steps};
+use crate::rendering::frame_graph::scene::{SceneStep, native_phase, scene_steps};
 use crate::rendering::frame_schedule::{FrameSchedule, FrameWork};
 
 type ScopedNativePassHandler<'a> =
@@ -579,9 +579,16 @@ impl WgpuMainRenderer {
         self.schedule.push(phase, FrameWork::Owned(Box::new(work)));
     }
 
-    /// Queue a native pass recorded by the frame's borrowed receiver at `phase`.
+    /// Queue a marker only. Its receiver is borrowed when this frame executes.
+    pub fn enqueue_native_pass(&mut self, pass: ScopedNativePass) {
+        self.schedule.push(native_phase(pass), FrameWork::ScopedNative(pass));
+    }
+
+    /// Compatibility for callers that still supply the expected phase.
+    /// The graph owns placement, including in release builds.
     pub fn enqueue_scoped_native_pass(&mut self, phase: FramePhase, pass: ScopedNativePass) {
-        self.schedule.push(phase, FrameWork::ScopedNative(pass));
+        debug_assert_eq!(phase, native_phase(pass));
+        self.enqueue_native_pass(pass);
     }
 
     fn run_frame_work(
