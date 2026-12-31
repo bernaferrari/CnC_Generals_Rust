@@ -79,8 +79,9 @@ fn interleaved_emp_sparks_use_receiving_rng_and_particle_registry() {
             height,
             &expected_random,
         );
-        // No receiving native particle manager is supplied by this headless
-        // public path, so C++'s initial-delay draw is correctly absent too.
+        // EMPUpdate.cpp:312 draws an initial delay for each created system.
+        // A headless world still owns each emitter in its combat registry.
+        expected_random.next_int(1, 100);
     }
 
     let ambient = SessionRandom::default();
@@ -101,7 +102,7 @@ fn interleaved_emp_sparks_use_receiving_rng_and_particle_registry() {
     assert_eq!(
         second_after,
         expected_random.seed_words(),
-        "draw count and order match the authored offset + height draws"
+        "each offset and height draw is followed by an initial delay"
     );
     assert_eq!(
         SnapshotBuilder::new()
