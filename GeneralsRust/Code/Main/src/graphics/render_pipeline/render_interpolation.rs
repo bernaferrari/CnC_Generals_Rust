@@ -252,6 +252,20 @@ impl RenderInterpolation {
         self.displacements.clear();
     }
 
+    // Draw timing is chosen before prepare() rotates the roots. A restored
+    // world can reuse the old collection's tick without owning its step.
+    fn retained_step_for(
+        &self,
+        frame: &PresentationFrame,
+    ) -> Option<(u32, crate::platform::MonotonicInstant)> {
+        let (base, time) = self.held?;
+        #[cfg(feature = "game_client")]
+        if self.world_epoch != frame.poses.host_physics_visuals.world_epoch {
+            return None;
+        }
+        (base == frame.frame.0).then_some((self.curr_frame?, time))
+    }
+
     /// Refresh corrections for this render against the installed presentation
     /// frame. Runs once per render, before collect and overlays read the
     /// correction map. Root snapshots rotate when the presentation logic
@@ -269,7 +283,7 @@ impl RenderInterpolation {
         let epoch = frame.poses.host_physics_visuals.world_epoch;
         #[cfg(not(feature = "game_client"))]
         let epoch = 0;
-        if self.held.is_some_and(|(base, _)| base == id) && self.world_epoch == epoch {
+        if self.retained_step_for(frame).is_some() {
             self.refresh_corrections();
             return;
         }
@@ -504,8 +518,8 @@ impl super::RenderPipeline {
     }
 
     pub(crate) fn retained_step(&self, base: u32) -> Option<(u32, crate::platform::MonotonicInstant)> {
-        let (anchor, time) = self.interpolation.held?;
-        (anchor == base).then_some((self.interpolation.curr_frame?, time))
+        let frame = self.presentation_frame.as_deref().filter(|f| f.frame.0 == base)?;
+        self.interpolation.retained_step_for(frame)
     }
 
     /// Refresh interpolation corrections for this render. Runs immediately
@@ -632,6 +646,38 @@ mod tests {
         interp.advance_retained(&step);
         interp.refresh_retained(&mut items);
         assert_eq!(items[0].presentation_opacity, 0.6);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn reused_collection_tick_rejects_old_step_before_draw_timing() {
+        use crate::presentation_frame::render_worker::WorldStep;
+
+        let mut logic = crate::game_logic::GameLogic::new();
+        logic.timing.frame = 12;
+        let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let mut interp = RenderInterpolation { enabled: true, ..Default::default() };
+        interp.prepare(Some(&frame));
+        let mut step = WorldStep {
+            effects: Default::default(),
+            base: 12,
+            epoch: frame.poses.host_physics_visuals.world_epoch,
+            frame: 13,
+            completed: crate::platform::MonotonicInstant::now(),
+            changes: Vec::new(),
+        };
+        interp.advance_retained(&step);
+        assert_eq!(interp.retained_step_for(&frame), Some((13, step.completed)));
+
+        // Main asks for the draw tick before preparing the replacement frame.
+        frame.poses.host_physics_visuals.world_epoch += 1;
+        assert_eq!(interp.retained_step_for(&frame), None);
+        interp.prepare(Some(&frame));
+        assert_eq!(interp.curr_frame, Some(12));
+        assert!(interp.effects.is_none());
+        step.epoch = frame.poses.host_physics_visuals.world_epoch;
+        interp.advance_retained(&step);
+        assert_eq!(interp.retained_step_for(&frame), Some((13, step.completed)));
     }
 
     #[cfg(feature = "game_client")]
