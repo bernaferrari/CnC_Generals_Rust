@@ -89,12 +89,10 @@ impl WeaponStore {
         // its names in order, leaving any already allocated weapons intact.
         if self.standalone_keys.take().is_some() {
             for name in &self.template_order {
-                let row = self
-                    .weapon_templates
-                    .get_mut(name)
-                    .expect("ordered weapon row");
-                Arc::make_mut(&mut row.template).name_key =
-                    NameKeyGenerator::name_to_key_on(common, name);
+                if let Some(row) = self.weapon_templates.get_mut(name) {
+                    Arc::make_mut(&mut row.template).name_key =
+                        NameKeyGenerator::name_to_key_on(common, name);
+                }
             }
         }
         self.common = Arc::downgrade(common);
@@ -110,16 +108,15 @@ impl WeaponStore {
             if name.is_empty() {
                 continue;
             }
-            if let Some(current) = self.weapon_templates.get(name) {
-                if !current.from_ini
+            if let Some(current) = self.weapon_templates.get(name)
+                && (!current.from_ini
                     || self
                         .imported
                         .as_ref()
                         .and_then(|old| old.find_template_by_name(name))
-                        .is_some_and(|old| std::ptr::eq(old, row))
-                {
-                    continue;
-                }
+                        .is_some_and(|old| std::ptr::eq(old, row)))
+            {
+                continue;
             }
             self.insert(WeaponTemplate::from_parsed(row), true);
         }

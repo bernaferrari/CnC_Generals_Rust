@@ -113,6 +113,8 @@ fn is_cpp_weapon_template_field(key: &str) -> bool {
         .any(|field| field.eq_ignore_ascii_case(key))
 }
 
+type WeaponFieldParser = fn(&str) -> Result<Box<dyn std::any::Any>, String>;
+
 fn parse_cpp_weapon_field_for_table(value: &str) -> Result<Box<dyn std::any::Any>, String> {
     Ok(Box::new(AsciiString::from(value)) as Box<dyn std::any::Any>)
 }
@@ -434,19 +436,13 @@ impl WeaponTemplate {
     }
 
     /// Get the field parse table for this template
-    pub fn get_field_parse(
-        &self,
-    ) -> Vec<(
-        &'static str,
-        fn(&str) -> Result<Box<dyn std::any::Any>, String>,
-    )> {
+    pub fn get_field_parse(&self) -> Vec<(&'static str, WeaponFieldParser)> {
         CPP_WEAPON_TEMPLATE_FIELDS
             .iter()
             .map(|field| {
                 (
                     *field,
-                    parse_cpp_weapon_field_for_table
-                        as fn(&str) -> Result<Box<dyn std::any::Any>, String>,
+                    parse_cpp_weapon_field_for_table as WeaponFieldParser,
                 )
             })
             .collect()
