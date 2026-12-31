@@ -2,6 +2,15 @@
 // GPU grows blades from the ones in view into one buffer that all chunks
 // share, and draws it with a single indirect call.
 const BLADE_BYTES: u64 = 48;
+// One normal chunk fits in a page. Larger custom meshes use consecutive
+// aligned ranges of the same corner buffer, with no extra candidate storage.
+const PATCHES_PER_PAGE: u32 = 2 * crate::terrain::chunk::CHUNK_CELLS.pow(2);
+const PATCH_GROWTH_BYTES: u64 = 16 + 64 * BLADE_BYTES;
+
+struct MeadowBuffers {
+    instances: Buffer,
+    stand: Buffer,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TerrainQuality {
@@ -40,16 +49,16 @@ impl TerrainQuality {
 struct MeadowPatches {
     corners: Buffer,
     count: u32,
-    group: std::sync::OnceLock<BindGroup>,
+    group: std::sync::OnceLock<Vec<(BindGroup, u32)>>,
 }
 
 struct Meadow {
     layout: BindGroupLayout,
     grow: wgpu::ComputePipeline,
     count: wgpu::ComputePipeline,
+    pack: wgpu::ComputePipeline,
     draw: wgpu::RenderPipeline,
-    blades: std::sync::OnceLock<Buffer>,
-    stand: Buffer,
+    blades: std::sync::OnceLock<MeadowBuffers>,
     /// `stand` before anything has grown.
     bare: Buffer,
 }
@@ -122,29 +131,38 @@ impl Meadow {
         Self {
             grow: compute("grow_meadow"),
             count: compute("count_meadow"),
+            pack: compute("pack_meadow"),
             layout,
             draw,
             blades: std::sync::OnceLock::new(),
-            stand: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Meadow draw"), size: 16,
-                usage: Usage::STORAGE | Usage::INDIRECT | Usage::COPY_DST | Usage::COPY_SRC, mapped_at_creation: false,
-            }),
             bare: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some("Bare meadow"), contents: cast_slice(&bare), usage: Usage::COPY_SRC,
             }),
         }
     }
 
-    fn group<'a>(&self, device: &wgpu::Device, patches: &'a MeadowPatches, blades: &Buffer) -> &'a BindGroup {
-        patches.group.get_or_init(|| device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Meadow chunk"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: patches.corners.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: blades.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: self.stand.as_entire_binding() },
-            ],
-        }))
+    fn pages<'a>(&self, device: &wgpu::Device, patches: &'a MeadowPatches, buffers: &MeadowBuffers) -> &'a [(BindGroup, u32)] {
+        patches.group.get_or_init(|| {
+            let stride = 3 * std::mem::size_of::<MeadowCorner>() as u64;
+            (0..patches.count).step_by(PATCHES_PER_PAGE as usize).map(|first| {
+                let count = (patches.count - first).min(PATCHES_PER_PAGE);
+                let corners = wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &patches.corners,
+                    offset: u64::from(first) * stride,
+                    size: wgpu::BufferSize::new(u64::from(count) * stride),
+                });
+                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Meadow chunk"),
+                    layout: &self.layout,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: corners },
+                        wgpu::BindGroupEntry { binding: 1, resource: buffers.instances.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 2, resource: buffers.stand.as_entire_binding() },
+                    ],
+                });
+                (group, count)
+            }).collect()
+        })
     }
 }
 
@@ -222,25 +240,38 @@ impl TerrainVisualImpl {
         ) else {
             return frame;
         };
-        let blades = meadow.blades.get_or_init(|| device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Meadow blades"),
-            size: self.viewport.scene_quality.blade_limit() * BLADE_BYTES,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::VERTEX,
-            mapped_at_creation: false,
-        }));
-        encoder.copy_buffer_to_buffer(&meadow.bare, 0, &meadow.stand, 0, 16);
+        use wgpu::BufferUsages as Usage;
+        let buffers = meadow.blades.get_or_init(|| MeadowBuffers {
+            instances: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Meadow blades"),
+                size: self.viewport.scene_quality.blade_limit() * BLADE_BYTES,
+                usage: Usage::STORAGE | Usage::VERTEX | Usage::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+            stand: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Meadow draw and patch candidates"),
+                size: 16 + PATCH_GROWTH_BYTES * u64::from(PATCHES_PER_PAGE),
+                usage: Usage::STORAGE | Usage::INDIRECT | Usage::COPY_DST | Usage::COPY_SRC,
+                mapped_at_creation: false,
+            }),
+        });
+        encoder.copy_buffer_to_buffer(&meadow.bare, 0, &buffers.stand, 0, 16);
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("Grow meadow"), timestamp_writes: None });
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, quilt, &[]);
         pass.set_bind_group(2, memory, &[]);
-        pass.set_pipeline(&meadow.grow);
         for id in &frame.meadow {
             let patches = self.chunk_meshes[id].meadow.as_ref().expect("visible meadow");
-            pass.set_bind_group(3, meadow.group(device, patches, blades), &[]);
-            pass.dispatch_workgroups(patches.count, 1, 1);
+            for (group, count) in meadow.pages(device, patches, buffers) {
+                pass.set_bind_group(3, group, &[]);
+                pass.set_pipeline(&meadow.grow);
+                pass.dispatch_workgroups(*count, 1, 1);
+                pass.set_pipeline(&meadow.count);
+                pass.dispatch_workgroups(1, 1, 1);
+                pass.set_pipeline(&meadow.pack);
+                pass.dispatch_workgroups(*count, 1, 1);
+            }
         }
-        pass.set_pipeline(&meadow.count);
-        pass.dispatch_workgroups(1, 1, 1);
         frame.grown = true;
         frame
     }
@@ -259,7 +290,7 @@ impl TerrainVisualImpl {
         pass.set_pipeline(&meadow.draw);
         pass.set_bind_group(0, camera, &[]);
         pass.set_bind_group(1, sight, &[]);
-        pass.set_vertex_buffer(0, blades.slice(..));
-        pass.draw_indirect(&meadow.stand, 0);
+        pass.set_vertex_buffer(0, blades.instances.slice(..));
+        pass.draw_indirect(&blades.stand, 0);
     }
 }

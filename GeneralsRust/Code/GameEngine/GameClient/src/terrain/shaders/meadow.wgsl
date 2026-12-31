@@ -20,8 +20,19 @@ struct Blade {
 struct PatchCorner { p: vec3f, tint: u32 }
 @group(3) @binding(0) var<storage, read> corners: array<PatchCorner>;
 @group(3) @binding(1) var<storage, read_write> blades: array<Blade>;
-// Arguments of one indirect draw: vertices, instances, first of each.
-@group(3) @binding(2) var<storage, read_write> stand: array<atomic<u32>, 4>;
+// One reusable page of candidates follows the indirect draw arguments.
+// Keep both in one binding to stay within eight compute storage buffers.
+struct PatchGrowth {
+    live: vec2u,
+    start: u32,
+    candidates: array<Blade, 64>,
+}
+struct Stand {
+    draw: vec4u,
+    patches: array<PatchGrowth>,
+}
+@group(3) @binding(2) var<storage, read_write> stand: Stand;
+var<workgroup> live_blades: array<atomic<u32>, 2>;
 
 fn meadow_hash(p: vec2f, n: u32) -> vec3u {
     // Quarter units keep the seed exact however the chunk was built.
@@ -74,9 +85,8 @@ fn meadow_material(id: u32, p: vec2f) -> vec4f {
     return vec4f(color, max(max(quilt_grass(color), painted_cover(color)), dry) * soil);
 }
 
-@compute @workgroup_size(64)
-fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index) n: u32) {
-    let base = at.x * 3u;
+fn grow_blade(patch_id: u32, n: u32) {
+    let base = patch_id * 3u;
     if base + 2u >= arrayLength(&corners) { return; }
     let a = corners[base];
     let b = corners[base + 1u];
@@ -155,8 +165,7 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
     if burnt > 0.12 + 0.88 * random.y { return; }
     height *= 1. - 0.80 * smoothstep(0., 0.7, burnt);
     if height < 0.35 { return; }
-    let slot = atomicAdd(&stand[1], 1u);
-    if slot >= arrayLength(&blades) { return; }
+    atomicOr(&live_blades[n / 32u], 1u << (n % 32u));
 
     var flow = vec3f(0.);
     let moving = (u32(camera.position.w) & 8u) != 0u;
@@ -232,16 +241,69 @@ fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index
         high *= cool;
     }
 
-    blades[slot] = Blade(vec4f(root - vec3f(0., 0.15, 0.), stands * height + 0.15),
+    stand.patches[patch_id].candidates[n] = Blade(vec4f(root - vec3f(0., 0.15, 0.), stands * height + 0.15),
         vec4f(bend * height, across * width),
         pack4x8unorm(vec4f(low, 1.)), pack4x8unorm(vec4f(high, 1.)), pack4x8unorm(vec4f(glow, 1.)), 0u);
 }
 
-// More grass than the buffer holds must not draw past its end.
-@compute @workgroup_size(1)
-fn count_meadow() {
-    let grown = min(atomicLoad(&stand[1]), arrayLength(&blades));
-    atomicStore(&stand[1], grown);
+// Even an empty patch must replace the last page's mask. Discarded
+// candidates never reach the draw and need no clearing.
+@compute @workgroup_size(64)
+fn grow_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index) n: u32) {
+    grow_blade(at.x, n);
+    workgroupBarrier();
+    if n == 0u {
+        stand.patches[at.x].live = vec2u(atomicLoad(&live_blades[0]), atomicLoad(&live_blades[1]));
+    }
+}
+
+fn population(i: u32) -> u32 {
+    let count = countOneBits(stand.patches[i].live);
+    return count.x + count.y;
+}
+
+var<workgroup> starts: array<u32, 128>;
+
+// One workgroup scans the page in map order, starting after the previous
+// page. The same prefix determines which blades survive a full stand.
+@compute @workgroup_size(128)
+fn count_meadow(@builtin(local_invocation_index) lane: u32) {
+    let count = arrayLength(&corners) / 3u;
+    let stride = (count + 127u) / 128u;
+    let first = lane * stride;
+    let end = min(first + stride, count);
+    var total = 0u;
+    for (var i = first; i < end; i++) { total += population(i); }
+    starts[lane] = total;
+    workgroupBarrier();
+    if lane == 0u {
+        var cursor = stand.draw.y;
+        for (var i = 0u; i < 128u; i++) {
+            let length = starts[i];
+            starts[i] = cursor;
+            cursor += length;
+        }
+        stand.draw.y = min(cursor, arrayLength(&blades));
+    }
+    workgroupBarrier();
+    var offset = starts[lane];
+    for (var i = first; i < end; i++) {
+        stand.patches[i].start = offset;
+        offset += population(i);
+    }
+}
+
+@compute @workgroup_size(64)
+fn pack_meadow(@builtin(workgroup_id) at: vec3u, @builtin(local_invocation_index) n: u32) {
+    let live = stand.patches[at.x].live;
+    let word = live[n / 32u];
+    let bit = 1u << (n % 32u);
+    if (word & bit) == 0u { return; }
+    let rank = countOneBits(word & (bit - 1u)) + select(0u, countOneBits(live.x), n >= 32u);
+    let slot = stand.patches[at.x].start + rank;
+    if slot < arrayLength(&blades) {
+        blades[slot] = stand.patches[at.x].candidates[n];
+    }
 }
 
 struct MeadowOut {

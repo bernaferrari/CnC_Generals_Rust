@@ -59,7 +59,7 @@ fn grass_toggle_skips_growth_and_draw_and_restores_the_same_stand() {
     visual.hold_still(true);
     let draw = |v: &mut TerrainVisualImpl| render_terrain_in_wind(&device, &queue, v, top_down(), 256, 256, [0.; 4]);
     let capacity = |v: &TerrainVisualImpl| v.vegetation.meadow.as_ref().unwrap().blades.get()
-        .map(|buffer| buffer.size() / BLADE_BYTES);
+        .map(|buffer| buffer.instances.size() / BLADE_BYTES);
     assert_eq!(capacity(&visual), None);
     let on = draw(&mut visual);
     assert_eq!(capacity(&visual), Some(300_000));
@@ -95,13 +95,68 @@ fn grass_toggle_skips_growth_and_draw_and_restores_the_same_stand() {
     }
 }
 
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn repeated_meadow_draws_preserve_the_entire_blade_stream_across_chunk_seams() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Grass".into(),
+    }, [70, 140, 55])];
+    let mut visual = live_terrain_visual(&device, &queue, &classes, HeightMap::new(65, 65, 0., 1.5), 1.);
+    visual.create_shroud_overlay_pipelines(&device).unwrap();
+    visual.hold_still(true);
+    let draw = |visual: &mut TerrainVisualImpl| {
+        let pixels = render_terrain_in_wind(&device, &queue, visual, top_down(), 256, 256, [0.; 4]);
+        assert!(visual.visible_ground().meadow.len() > 1);
+        let count = blades(&device, &queue, visual);
+        assert!(count > 64);
+        let buffer = visual.vegetation.meadow.as_ref().unwrap().blades.get().unwrap();
+        let size = u64::from(count) * BLADE_BYTES;
+        let read = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Meadow order"), size,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&buffer.instances, 0, &read, 0, size);
+        queue.submit([encoder.finish()]);
+        read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let data = read.slice(..).get_mapped_range().unwrap().to_vec();
+        (pixels, data)
+    };
+    let (pixels, data) = draw(&mut visual);
+    for _ in 0..3 {
+        let (next, rows) = draw(&mut visual);
+        assert_eq!(rows.len(), data.len());
+        assert!(rows == data, "the same turf produced a different instance order");
+        assert!(pixels == next, "the same blades changed the final color");
+    }
+
+    // Repeat pages to exhaust the stand without changing blade density,
+    // which is itself a function of the output capacity.
+    for mesh in visual.chunk_meshes.values_mut() {
+        if let Some(pages) = mesh.meadow.as_mut().and_then(|p| p.group.get_mut()) {
+            let original = pages.clone();
+            for _ in 1..8 { pages.extend_from_slice(&original); }
+        }
+    }
+    let (_, full) = draw(&mut visual);
+    assert_eq!(full.len() as u64, visual.viewport.scene_quality.blade_limit() * BLADE_BYTES);
+    assert!(draw(&mut visual).1 == full, "the blade budget changed the surviving prefix");
+}
+
 /// Blades standing in view, read back from the indirect draw.
 fn blades(device: &wgpu::Device, queue: &wgpu::Queue, visual: &TerrainVisualImpl) -> u32 {
+    let Some(buffers) = visual.vegetation.meadow.as_ref().unwrap().blades.get() else {
+        assert!(visual.visible_ground().meadow.is_empty());
+        return 0;
+    };
     let read = device.create_buffer(&wgpu::BufferDescriptor {
         label: None, size: 16, usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());
-    encoder.copy_buffer_to_buffer(&visual.vegetation.meadow.as_ref().unwrap().stand, 0, &read, 0, 16);
+    encoder.copy_buffer_to_buffer(&buffers.stand, 0, &read, 0, 16);
     queue.submit([encoder.finish()]);
     read.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
