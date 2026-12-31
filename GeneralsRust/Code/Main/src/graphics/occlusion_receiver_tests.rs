@@ -127,10 +127,10 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         let viewport = (Vec2::ZERO, Vec2::new(1., if compact { 0.5 } else { 1. }));
         if markers {
             let mut overlay = OcclusionFrame {
-                roles: HashMap::from([
+                roles: Arc::new([
                     (ObjectId(1), Role::Building),
                     (ObjectId(2), Role::Unit { marker: Some(0), edge: None }),
-                ]),
+                ].into_iter().collect()),
                 buildings: Vec::new(),
                 hover: EdgeGroup::default(),
                 selection: EdgeGroup::default(),
@@ -152,7 +152,8 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                     lo = lo.min(position);
                     hi = hi.max(position);
                 }
-                overlay.push(ObjectId(id), Arc::clone(mesh), Mat4::IDENTITY,
+                let role = OcclusionRole(overlay.roles[&ObjectId(id)]);
+                overlay.push(role, Arc::clone(mesh), Mat4::IDENTITY,
                     bounded.then_some(((lo + hi) * 0.5, (hi - lo) * 0.5)));
             }
             overlay.enqueue(&mut renderer, &mut color_bindings, viewport);
@@ -182,7 +183,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 ),
             ] {
                 OcclusionFrame {
-                    roles: HashMap::new(),
+                    roles: Default::default(),
                     buildings,
                     hover: EdgeGroup::default(),
                     selection: EdgeGroup::default(),
@@ -206,7 +207,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             }
             edge_group.meshes.push(Arc::clone(&selected));
             OcclusionFrame {
-                roles: HashMap::new(),
+                roles: Default::default(),
                 buildings: Vec::new(),
                 units: Vec::new(),
                 hover: if edge == Edge::Hover {
@@ -389,4 +390,70 @@ fn scissor_accounts_for_offset_viewports_and_edge_padding() {
         Some([0, 0, 320, 240])
     );
     assert_eq!(Coverage::EMPTY.scissor(viewport, (320, 240), 4.), None);
+}
+
+#[test]
+fn retained_occlusion_reuses_membership_but_refreshes_camera_hover_and_publication() {
+    use crate::game_logic::{GameLogic, Team, ThingTemplate};
+
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("MarkerUnit");
+    template.set_health(80.);
+    template.add_kind_of(KindOf::Infantry);
+    template.add_kind_of(KindOf::Score);
+    logic.definitions.templates.insert("MarkerUnit".into(), template);
+    let id = logic.create_object("MarkerUnit", Team::USA, Vec3::X * 3.).unwrap();
+    let mut published = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let row = published.objects.iter_mut().find(|o| o.id == id).unwrap();
+    row.vision.safe_occlusion_frame = 0;
+    row.vision.fow_visibility = crate::fow_rendering::ObjectVisibility::VISIBLE;
+    row.visual.team_color = [1., 0.5, 0., 1.];
+    let position = row.position;
+    let frame = Arc::new(published);
+    let hover = Some(id.0);
+    let mut cache = None;
+    let roster = roster_for_draw(&mut cache, &frame, Some(0.5), true, hover);
+    assert!(roster.active);
+    let original = Arc::clone(&roster.roles);
+    assert_eq!(original[&id], Role::Unit { marker: Some(0), edge: Some(Edge::Hover) });
+    let mut units = roster.units(position);
+    assert_eq!(units[0].distance, 0.);
+    assert_eq!(units[0].color, [0.5, 0.25, 0., 0.5]);
+    units[0].coverage = Coverage::FULL;
+    units[0].meshes.push(Arc::new(MeshClass::new()));
+
+    logic.set_fixture_object_position(id, position + Vec3::Z * 100.);
+    let retained = roster_for_draw(&mut cache, &frame, Some(0.5), true, hover);
+    assert!(Arc::ptr_eq(&original, &retained.roles));
+    let moved = retained.units(position + Vec3::X * 5.);
+    assert_eq!(moved[0].distance, 25.);
+    assert_eq!(moved[0].coverage.min, Coverage::EMPTY.min);
+    assert!(moved[0].meshes.is_empty());
+
+    let off = roster_for_draw(&mut cache, &frame, Some(0.5), true, None);
+    assert!(!off.active, "no building and no outline");
+    assert_eq!(off.roles[&id], Role::Unit { marker: Some(0), edge: None });
+    let brighter = roster_for_draw(&mut cache, &frame, Some(1.), true, None);
+    assert_eq!(brighter.markers[0].color, [1., 0.5, 0., 0.5]);
+    let outline = roster_for_draw(&mut cache, &frame, None, true, hover);
+    assert_eq!(outline.roles[&id], Role::Unit { marker: None, edge: Some(Edge::Hover) });
+    let no_outline = roster_for_draw(&mut cache, &frame, Some(1.), false, hover);
+    assert_eq!(no_outline.roles[&id], Role::Unit { marker: Some(0), edge: None });
+
+    let mut next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    assert_eq!(next.frame, frame.frame);
+    next.objects.iter_mut().find(|o| o.id == id).unwrap().drawable_hidden = true;
+    let hidden = Arc::new(next);
+    let refreshed = roster_for_draw(&mut cache, &hidden, Some(1.), false, hover);
+    assert!(!refreshed.roles.contains_key(&id));
+    assert!(refreshed.markers.is_empty());
+    let expired = Arc::downgrade(&hidden);
+    drop(hidden);
+    assert!(expired.upgrade().is_none(), "the cache must not retain a world");
+    let mut destroyed = frame.as_ref().clone();
+    destroyed.objects.iter_mut().find(|o| o.id == id).unwrap().destroyed = true;
+    let empty = roster_for_draw(&mut cache, &Arc::new(destroyed), Some(0.5), true, hover);
+    assert!(!empty.active && empty.roles.is_empty());
+    let old_again = roster_for_draw(&mut cache, &frame, Some(0.5), true, hover);
+    assert_eq!(old_again.roles, original);
 }

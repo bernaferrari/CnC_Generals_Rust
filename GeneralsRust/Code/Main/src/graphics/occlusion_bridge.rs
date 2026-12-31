@@ -3,10 +3,11 @@ use crate::game_logic::{KindOf, ObjectId};
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 use crate::graphics::render_pipeline::{RenderPass, RenderPipeline};
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
+use game_engine::common::fast_hash::FxHashMap;
 use glam::{Mat4, Vec2, Vec3};
 use std::{
-    collections::{HashMap, VecDeque},
-    sync::Arc,
+    collections::VecDeque,
+    sync::{Arc, Weak},
 };
 use wgpu::util::DeviceExt;
 use ww3d_renderer_3d::rendering::{
@@ -80,6 +81,7 @@ fn crowded_selection_edges_fade_without_overtaking_hover_or_changing_rgb() {
     assert_eq!(Edge::Hover.selection_color(64, false), Edge::Hover.color());
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Role {
     Building,
     Unit { marker: Option<usize>, edge: Option<Edge> },
@@ -247,7 +249,7 @@ struct Unit {
 }
 
 pub(in crate::graphics) struct OcclusionFrame {
-    roles: HashMap<ObjectId, Role>,
+    roles: Arc<FxHashMap<ObjectId, Role>>,
     buildings: Vec<(Arc<MeshClass>, Coverage)>,
     units: Vec<Unit>,
     selection: EdgeGroup,
@@ -256,20 +258,64 @@ pub(in crate::graphics) struct OcclusionFrame {
     gpu: Arc<OcclusionOverlayPipeline>,
 }
 
-pub(crate) fn stage_occluded_player_color_pass(
-    pipeline: &mut RenderPipeline,
-    frame: Option<&PresentationFrame>,
-    camera: Vec3,
+struct Marker {
+    id: ObjectId,
+    position: Vec3,
+    color: [f32; 4],
+}
+
+// Only frozen membership and colors survive a draw. W3DScene::flagOccludedObjects
+// uses the current camera, and the receiving meshes can change between ticks.
+pub(super) struct OcclusionRoster {
+    owner: Weak<PresentationFrame>,
+    luminance: Option<u32>,
+    outline_units: bool,
+    hovered: Option<u32>,
+    roles: Arc<FxHashMap<ObjectId, Role>>,
+    markers: Vec<Marker>,
+    selection_color: [f32; 4],
+    active: bool,
+}
+
+impl OcclusionRoster {
+    fn units(&self, camera: Vec3) -> Vec<Unit> {
+        self.markers.iter().map(|marker| Unit {
+            id: marker.id,
+            distance: camera.distance_squared(marker.position),
+            coverage: Coverage::EMPTY,
+            color: marker.color,
+            meshes: Vec::new(),
+        }).collect()
+    }
+}
+
+fn roster_for_draw<'a>(
+    cache: &'a mut Option<OcclusionRoster>,
+    frame: &Arc<PresentationFrame>,
     luminance: Option<f32>,
     outline_units: bool,
     hovered: Option<u32>,
-) {
-    pipeline.forward_pass.pending_occlusion = None;
-    let Some(frame) = frame.filter(|_| luminance.is_some() || outline_units) else {
-        return;
-    };
+) -> &'a OcclusionRoster {
+    let hovered = hovered.filter(|_| outline_units);
+    if cache.as_ref().is_some_and(|roster| {
+        roster.owner.as_ptr() != Arc::as_ptr(frame)
+            || roster.luminance != luminance.map(f32::to_bits)
+            || roster.outline_units != outline_units
+            || roster.hovered != hovered
+    }) {
+        *cache = None;
+    }
+    cache.get_or_insert_with(|| collect_roster(frame, luminance, outline_units, hovered))
+}
+
+fn collect_roster(
+    frame: &Arc<PresentationFrame>,
+    luminance: Option<f32>,
+    outline_units: bool,
+    hovered: Option<u32>,
+) -> OcclusionRoster {
     let mut units = Vec::new();
-    let mut roles = HashMap::new();
+    let mut roles = FxHashMap::default();
     let mut any_edge = false;
     let mut selected_count = 0;
     for object in frame.drawable_objects() {
@@ -297,12 +343,10 @@ pub(crate) fn stage_occluded_player_color_pass(
                 let [r, g, b, _] = object.visual.team_color;
                 // W3DScene.cpp scales HSV value, which scales each RGB component.
                 let index = units.len();
-                units.push(Unit {
+                units.push(Marker {
                     id: object.id,
-                    distance: camera.distance_squared(object.position),
-                    coverage: Coverage::EMPTY,
+                    position: object.position,
                     color: [r * luminance, g * luminance, b * luminance, OCCLUDED_COLOR_ALPHA],
-                    meshes: Vec::new(),
                 });
                 index
             });
@@ -311,7 +355,35 @@ pub(crate) fn stage_occluded_player_color_pass(
             roles.insert(object.id, Role::Unit { marker, edge });
         }
     }
-    if !any_edge && (units.is_empty() || units.len() == roles.len()) {
+    OcclusionRoster {
+        owner: Arc::downgrade(frame),
+        luminance: luminance.map(f32::to_bits),
+        outline_units,
+        hovered,
+        active: any_edge || (!units.is_empty() && units.len() != roles.len()),
+        roles: Arc::new(roles),
+        markers: units,
+        selection_color: Edge::Selected.selection_color(selected_count, frame.scene.high_contrast),
+    }
+}
+
+pub(crate) fn stage_occluded_player_color_pass(
+    pipeline: &mut RenderPipeline,
+    frame: Option<&Arc<PresentationFrame>>,
+    camera: Vec3,
+    luminance: Option<f32>,
+    outline_units: bool,
+    hovered: Option<u32>,
+) {
+    pipeline.forward_pass.pending_occlusion = None;
+    let Some(frame) = frame.filter(|_| luminance.is_some() || outline_units) else {
+        pipeline.occlusion_roster = None;
+        return;
+    };
+    let roster = roster_for_draw(
+        &mut pipeline.occlusion_roster, frame, luminance, outline_units, hovered,
+    );
+    if !roster.active {
         return;
     }
     let (device, color, depth) = {
@@ -332,12 +404,12 @@ pub(crate) fn stage_occluded_player_color_pass(
         depth,
     );
     pipeline.forward_pass.pending_occlusion = Some(OcclusionFrame {
-        roles,
+        roles: Arc::clone(&roster.roles),
         buildings: Vec::new(),
         selection: EdgeGroup::default(),
-        selection_color: Edge::Selected.selection_color(selected_count, frame.scene.high_contrast),
+        selection_color: roster.selection_color,
         hover: EdgeGroup::default(),
-        units,
+        units: roster.units(camera),
         gpu,
     });
 }
@@ -354,22 +426,27 @@ fn is_potential_occludee(object: &RenderableObject, frame: u32) -> bool {
         .any(|kind| object.kind_of.contains(kind))
 }
 
-impl OcclusionFrame {
-    pub(in crate::graphics) fn wants(&self, item: &RenderItem) -> bool {
-        item.render_pass == RenderPass::ForwardOpaque
-            && matches!(item.owner, RenderItemOwner::Object(_))
-            && self.roles.contains_key(&item.object_id)
-    }
+#[derive(Clone, Copy)]
+pub(in crate::graphics) struct OcclusionRole(Role);
 
-    pub(in crate::graphics) fn accepts(&self, item: &RenderItem, mesh: &MeshClass) -> bool {
-        self.wants(item)
-            && mesh.is_not_hidden_at_all()
-            && !mesh.is_disabled_by_debugger
-            && !mesh.is_alpha()
+impl OcclusionRole {
+    pub(in crate::graphics) fn accepts(self, mesh: &MeshClass) -> bool {
+        mesh.is_not_hidden_at_all() && !mesh.is_disabled_by_debugger && !mesh.is_alpha()
+    }
+}
+
+impl OcclusionFrame {
+    pub(in crate::graphics) fn role(&self, item: &RenderItem) -> Option<OcclusionRole> {
+        if item.render_pass != RenderPass::ForwardOpaque
+            || !matches!(item.owner, RenderItemOwner::Object(_))
+        {
+            return None;
+        }
+        self.roles.get(&item.object_id).copied().map(OcclusionRole)
     }
 
     pub(in crate::graphics) fn push(
-        &mut self, id: ObjectId, mesh: Arc<MeshClass>, view_proj: Mat4,
+        &mut self, role: OcclusionRole, mesh: Arc<MeshClass>, view_proj: Mat4,
         bounds: Option<(Vec3, Vec3)>,
     ) {
         let coverage = || {
@@ -382,12 +459,12 @@ impl OcclusionFrame {
             };
             Coverage::project(view_proj * mesh.transform, bounds, bones)
         };
-        match self.roles.get(&id) {
-            Some(Role::Building) => {
+        match role.0 {
+            Role::Building => {
                 let bounds = coverage();
                 self.buildings.push((mesh, bounds));
             }
-            Some(Role::Unit { marker, edge }) => {
+            Role::Unit { marker, edge } => {
                 let bounds = coverage();
                 if let Some(edge) = edge {
                     let group = match edge {
@@ -398,11 +475,10 @@ impl OcclusionFrame {
                     group.meshes.push(Arc::clone(&mesh));
                 }
                 if let Some(index) = marker {
-                    self.units[*index].coverage.include(bounds);
-                    self.units[*index].meshes.push(mesh);
+                    self.units[index].coverage.include(bounds);
+                    self.units[index].meshes.push(mesh);
                 }
             }
-            None => {}
         }
     }
 

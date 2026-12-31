@@ -1,6 +1,7 @@
 use super::*;
 use crate::graphics::{
-    occlusion_bridge::OcclusionFrame, ui_radar::NativeRadarFrame, ui_render_pass::NativeUiOverlay,
+    occlusion_bridge::{OcclusionFrame, OcclusionRole},
+    ui_radar::NativeRadarFrame, ui_render_pass::NativeUiOverlay,
 };
 use game_engine::common::fast_hash::FxHashMap;
 use ww3d_engine::RenderFrame;
@@ -844,7 +845,8 @@ impl<'items> MeshQueue<'_, 'items> {
 
     fn queue_sprite_mask(&mut self, item: &RenderItem, casts_shadow: bool) {
         let occlusion = &mut self.output.occlusion;
-        if !casts_shadow && !occlusion.as_ref().is_some_and(|frame| frame.wants(item)) {
+        let role = occlusion.as_ref().and_then(|frame| frame.role(item));
+        if !casts_shadow && role.is_none() {
             return;
         }
         let Ok(Some(mesh)) =
@@ -856,10 +858,10 @@ impl<'items> MeshQueue<'_, 'items> {
         if casts_shadow {
             self.renderer.queue_shadow_caster(Arc::clone(&mesh));
         }
-        if let Some(frame) = occlusion
-            && frame.accepts(item, &mesh)
+        if let (Some(frame), Some(role)) = (occlusion, role)
+            && role.accepts(&mesh)
         {
-            frame.push(item.object_id, mesh, self.view_proj, None);
+            frame.push(role, mesh, self.view_proj, None);
         }
     }
 
@@ -881,18 +883,7 @@ impl<'items> MeshQueue<'_, 'items> {
         };
         let locked = !self.scene.skip_scene
             && filter_scene::is_locked_filter_item(item, self.scene.locked_binding);
-        let (visibility, world) = if locked || entry.is_empty {
-            (SceneVisibility::Main, None)
-        } else if entry.is_skinned {
-            // Animated meshes use live bone bounds in the occlusion mask.
-            if self
-                .output
-                .occlusion
-                .as_ref()
-                .is_some_and(|frame| frame.wants(item))
-            {
-                entry.bounds(self.pass, item);
-            }
+        let (visibility, world) = if locked || entry.is_empty || entry.is_skinned {
             (SceneVisibility::Main, None)
         } else {
             let world = item.world_matrix * item.mesh_local_transform;
@@ -923,13 +914,24 @@ impl<'items> MeshQueue<'_, 'items> {
         else {
             return Ok(());
         };
+        let role = if matches!(route, MeshRoute::Main { .. }) {
+            self.output.occlusion.as_ref()
+                .and_then(|frame| frame.role(item))
+                .filter(|role| role.accepts(&mesh))
+        } else {
+            None
+        };
+        // Animated meshes use live bone bounds only for accepted mask draws.
+        if role.is_some() && entry.is_skinned && !entry.is_empty {
+            entry.bounds(self.pass, item);
+        }
         let bounds = entry.bounds;
-        self.route_mesh(item, mesh, route, bounds)
+        self.route_mesh(role, mesh, route, bounds)
     }
 
     fn route_mesh(
         &mut self,
-        item: &RenderItem,
+        role: Option<OcclusionRole>,
         mesh: Arc<MeshClass>,
         route: MeshRoute,
         bounds: Option<(Vec3, Vec3)>,
@@ -953,12 +955,7 @@ impl<'items> MeshQueue<'_, 'items> {
             }
             MeshRoute::Main { shadow } => {
                 // Share only accepted instances, preserving pose and tint.
-                let mask = self
-                    .output
-                    .occlusion
-                    .as_mut()
-                    .filter(|frame| frame.accepts(item, &mesh));
-                let occluder = mask.map(|frame| (frame, Arc::clone(&mesh)));
+                let occluder = role.map(|role| (role, Arc::clone(&mesh)));
                 #[cfg(feature = "game_client")]
                 let reflected = reflect.then(|| Arc::clone(&mesh));
                 self.renderer
@@ -968,8 +965,8 @@ impl<'items> MeshQueue<'_, 'items> {
                 if let Some(mesh) = reflected {
                     self.output.reflected.push(mesh);
                 }
-                if let Some((frame, mesh)) = occluder {
-                    frame.push(item.object_id, mesh, self.view_proj, bounds);
+                if let (Some(frame), Some((role, mesh))) = (&mut self.output.occlusion, occluder) {
+                    frame.push(role, mesh, self.view_proj, bounds);
                 }
                 self.output.queued += 1;
             }

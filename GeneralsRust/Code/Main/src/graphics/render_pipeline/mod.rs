@@ -702,6 +702,7 @@ pub struct RenderPipeline {
     /// Frame callbacks clone the Arc so in-flight draws retain their resources.
     selection_renderer_cache: crate::graphics::selection_renderer::SelectionRendererCache,
 
+    pub(super) occlusion_roster: Option<crate::graphics::occlusion_bridge::OcclusionRoster>,
     pub(super) occlusion_overlay_pipeline:
         Option<Arc<crate::graphics::occlusion_bridge::OcclusionOverlayPipeline>>,
 

@@ -685,7 +685,7 @@ impl CnCGameEngine {
             let outline_units = self.modern_camera_enabled();
             crate::graphics::occlusion_bridge::stage_occluded_player_color_pass(
                 &mut self.render.render_pipeline,
-                self.last_presentation_frame.as_deref(),
+                self.last_presentation_frame.as_ref(),
                 camera_position,
                 occluded_luminance,
                 outline_units,

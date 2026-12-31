@@ -71,6 +71,7 @@ impl RenderPipeline {
             #[cfg(feature = "game_client")]
             camera_fade_resources: Default::default(),
             selection_renderer_cache: Default::default(),
+            occlusion_roster: None,
             occlusion_overlay_pipeline: None,
             minimap_renderer: None, // Will be initialized when needed
             minimap_base_needs_refresh: false,
