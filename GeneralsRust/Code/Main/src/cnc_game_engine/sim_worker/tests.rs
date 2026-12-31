@@ -308,9 +308,62 @@ fn overdue_worker_cannot_starve_a_poll_that_missed_its_notification() {
 
 #[cfg(feature = "game_client")]
 #[test]
+fn burst_handoff_keeps_the_last_turn_before_forced_or_expired_collection() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    use crate::presentation_frame::render_worker::{InterpKey, WorldStep};
+    use glam::Vec3;
+
+    let mut logic = GameLogic::new();
+    let mut template = ThingTemplate::new("TurningVehicle");
+    template.add_kind_of(KindOf::Vehicle);
+    template.set_health(200.);
+    template.set_authored_draw_models(Some("test_model"), &[]);
+    logic.definitions.templates.insert(template.name.clone(), template);
+    let id = logic.create_object("TurningVehicle", Team::USA, Vec3::ZERO).unwrap();
+    for expired in [false, true] {
+        let worker = SimWorker::spawn().unwrap();
+        let base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let replacement = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let start = logic.host_object(id).unwrap().get_position();
+        let corner = start + Vec3::X * 10.;
+        logic.timing.frame += 1;
+        logic.set_fixture_object_position(id, corner);
+        worker.steps.lock().publish(WorldStep::capture(&logic, &base, Vec::new()));
+        logic.timing.frame += 1;
+        logic.set_fixture_object_position(id, corner + Vec3::Z * 10.);
+        worker.steps.lock().publish(WorldStep::capture(&logic, &base, Vec::new()));
+        let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        if expired {
+            let now = Instant::now();
+            assert!(worker.steps.lock().draw_before_handoff(now));
+            assert!(!worker.steps.lock().draw_before_handoff(now + STEP * MAX_BATCH));
+        }
+        // Same owner and tick, different collection. A stale handoff cannot
+        // consume the real predecessor or apply it to a different match.
+        assert!(worker.take_predecessor(&replacement, &next, base.frame.0).is_none());
+        let mut peer = GameLogic::new();
+        peer.timing.frame = logic.timing.frame;
+        let foreign = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
+        assert!(worker.take_predecessor(&base, &foreign, base.frame.0).is_none());
+        assert!(worker.take_predecessor(&base, &next, next.frame.0 - 1).is_none());
+        let previous = worker.take_predecessor(&base, &next, base.frame.0).unwrap();
+        assert_eq!(previous.frame + 1, next.frame.0);
+        let (_, delta) = previous.changes.iter()
+            .find(|(key, _)| *key == InterpKey::Object(id)).unwrap();
+        assert!(delta.transform_point3(start).abs_diff_eq(corner, 1e-4));
+        assert!(worker.take_predecessor(&base, &next, base.frame.0).is_none());
+        let steps = worker.steps.lock();
+        assert_eq!(steps.pending.len(), 1);
+        assert_eq!(steps.pending[0].frame, next.frame.0);
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
 fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     let mut worker = SimWorker::spawn().unwrap();
     let step = |frame| crate::presentation_frame::render_worker::WorldStep {
+        anchor: Default::default(),
         effects: Default::default(),
         frame,
         epoch: 1,

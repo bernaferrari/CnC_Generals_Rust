@@ -950,6 +950,7 @@ End
     // Its shadow must neither rewind nor accumulate the offset twice.
     use crate::presentation_frame::render_worker::{InterpKey, WorldStep};
     render.advance_world_step(&WorldStep {
+        anchor: render.presentation_frame().unwrap().publication.clone(),
         base, epoch, frame: base + 1, completed: std::time::Instant::now(),
         effects: Default::default(),
         changes: vec![(InterpKey::Object(ID), Mat4::from_translation(Vec3::X * 16.))],

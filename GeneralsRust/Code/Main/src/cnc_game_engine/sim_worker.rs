@@ -533,6 +533,7 @@ fn execute_tick_and_publish_job(
                     && matches!(result, NativeTickProgress::Complete(_))
                     && let Some(base) = displayed
                     && logic.host_visual_world_epoch() == base.poses.host_physics_visuals.world_epoch
+                    && base.check_live_owner(logic).is_ok()
                 {
                     let simulated = Instant::now();
                     let vacant = steps.lock().spare.pop().unwrap_or_default();
@@ -1105,6 +1106,33 @@ impl SimWorker {
         Some(step)
     }
 
+    /// A forced handoff or an expired drain deadline can skip the last
+    /// corner of a turn. Keep the actual final segment of a batched job,
+    /// even when no full scene was collected at the preceding tick.
+    #[cfg(feature = "game_client")]
+    fn take_predecessor(
+        &self,
+        base: &PresentationFrame,
+        next: &PresentationFrame,
+        shown: u32,
+    ) -> Option<crate::presentation_frame::render_worker::WorldStep> {
+        let previous = next.frame.0.checked_sub(1)?;
+        let epoch = base.poses.host_physics_visuals.world_epoch;
+        if previous <= shown
+            || next.poses.host_physics_visuals.world_epoch != epoch
+            || base.local.player_id != next.local.player_id
+            || !Arc::ptr_eq(&base.publication.radar_owner, &next.publication.radar_owner)
+        {
+            return None;
+        }
+        let mut steps = self.steps.lock();
+        let index = steps.pending.iter().position(|step| {
+            step.frame == previous && step.base == base.frame.0 && step.epoch == epoch
+                && Arc::ptr_eq(&step.anchor, &base.publication)
+        })?;
+        steps.pending.remove(index)
+    }
+
     #[cfg(feature = "game_client")]
     pub(super) fn recycle_step(&self, step: crate::presentation_frame::render_worker::WorldStep) {
         self.steps.lock().spare.push(step.changes);
@@ -1478,6 +1506,19 @@ impl super::CnCGameEngine {
             self.dispatch_presentation_audio(events.audio)?;
         }
 
+        // Advance only the pose history. The full publication below still
+        // owns this draw and its one-shot effects.
+        #[cfg(feature = "game_client")]
+        if let Some(worker) = self.simulation.sim_worker.as_ref()
+            && let Some(base) = self.last_presentation_frame.as_deref()
+        {
+            let pipeline = &mut self.render.render_pipeline;
+            let shown = pipeline.retained_step(base.frame.0).map_or(base.frame.0, |s| s.0);
+            if let Some(step) = worker.take_predecessor(base, pres, shown) {
+                pipeline.advance_world_step(&step);
+                worker.recycle_step(step);
+            }
+        }
         if let Some(previous) = predecessor {
             self.render.render_pipeline
                 .install_interpolation_predecessor(&previous, pres);

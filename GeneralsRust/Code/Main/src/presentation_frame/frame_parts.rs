@@ -400,6 +400,7 @@ pub struct FrameVisibility {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(Default))]
 pub(crate) struct ScenePublication {
     /// Runtime identity for the map which produced these observations. This
     /// token survives client-side edits but never keeps the map alive.

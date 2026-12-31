@@ -308,6 +308,53 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
+    fn retained_camera_rebinds_skybox_before_the_next_tree_draw() {
+        crate::test_support::ensure_ambient_host();
+        let device = Arc::new(terrain_test_gpu_device());
+        let mut visual = TerrainVisualImpl::new();
+        visual.gpu.device = Some(Arc::clone(&device));
+        visual.create_skybox_background_pipeline(&device).unwrap();
+        for (index, name) in [(1, "east.tga"), (3, "west.tga")] {
+            visual.skybox.current_skybox_texture_names[index] = Some(name.into());
+            visual.skybox.skybox_textures[index] = Some(device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(name),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            }));
+        }
+        let snow = crate::snow::SnowRenderState {
+            manager: Default::default(),
+            definition: Default::default(),
+        };
+        let motion = TerrainVisualMotion {
+            sky: Default::default(), bolt: [0.; 4], frame: 1, paused: true,
+            gravity: -1., breeze: Default::default(),
+        };
+        let east = Mat4::look_at_rh(Vec3::ZERO, Vec3::X, Vec3::Y);
+        let west = Mat4::look_at_rh(Vec3::ZERO, Vec3::NEG_X, Vec3::Y);
+        let binding = |visual: &TerrainVisualImpl| {
+            Arc::clone(visual.skybox.skybox_background_bind_group.as_ref().unwrap())
+        };
+        visual.render_native_y_up(&east, &Mat4::IDENTITY, 0., &snow, None).unwrap();
+        assert_eq!(visual.last_skybox_face_bind(), Some("east.tga"));
+        let first = binding(&visual);
+        visual.render_retained_native_view(&west, &Mat4::IDENTITY, 0., &snow, motion).unwrap();
+        assert_eq!(visual.last_skybox_face_bind(), Some("west.tga"));
+        let turned = binding(&visual);
+        assert!(!Arc::ptr_eq(&first, &turned));
+        visual.render_native_y_up(&west, &Mat4::IDENTITY, 0., &snow, None).unwrap();
+        assert!(Arc::ptr_eq(&turned, &binding(&visual)));
+        visual.render_retained_native_view(&east, &Mat4::IDENTITY, 0., &snow, motion).unwrap();
+        assert!(Arc::ptr_eq(&first, &binding(&visual)));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
     fn disabled_water_grid_consumes_dirty_flag_without_rebuilding_all_overlays() {
         crate::test_support::ensure_ambient_host();
         // No W3DWater grid is allocated when the map has no active water

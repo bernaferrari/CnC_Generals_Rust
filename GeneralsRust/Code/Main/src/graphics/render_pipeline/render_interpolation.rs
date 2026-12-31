@@ -23,7 +23,8 @@ use glam::{Mat4, Quat, Vec3};
 use crate::game_logic::ObjectId;
 use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 
-use crate::presentation_frame::PresentationFrame;
+use crate::presentation_frame::{PresentationFrame, ScenePublication};
+use std::sync::Arc;
 #[cfg(feature = "game_client")]
 use crate::presentation_frame::PresentationCameraFade;
 use crate::presentation_frame::render_worker::InterpKey;
@@ -74,7 +75,10 @@ pub(super) struct RenderInterpolation {
     /// World and tick already shown without interpolation. A change of
     /// pacing can restart the scheduler before the next publication.
     unblended: Option<(u64, u32)>,
-    /// Presentation logic frame the current roots belong to.
+    /// Full collection that owns the roots. Retained steps advance the tick
+    /// without replacing this anchor or keeping the entire scene alive.
+    anchor: Option<Arc<ScenePublication>>,
+    /// Last accepted tick, including retained steps.
     curr_frame: Option<u32>,
     world_epoch: u64,
     #[cfg(feature = "game_client")]
@@ -145,6 +149,10 @@ impl FadeSegment {
 }
 
 impl RenderInterpolation {
+    fn anchored_to(&self, publication: &Arc<ScenePublication>) -> bool {
+        self.anchor.as_ref().is_some_and(|anchor| Arc::ptr_eq(anchor, publication))
+    }
+
     #[cfg(feature = "game_client")]
     pub(super) fn camera_fade(&mut self, frame: &PresentationFrame) -> PresentationCameraFade {
         // A retained motion step can run ahead of the last full observation.
@@ -175,6 +183,7 @@ impl RenderInterpolation {
     fn install_predecessor(&mut self, previous: &PresentationFrame, next: &PresentationFrame) {
         let id = next.frame.0;
         if !self.enabled
+            || !Arc::ptr_eq(&previous.publication.radar_owner, &next.publication.radar_owner)
             || id.checked_sub(previous.frame.0) != Some(1)
             || !matches!(
                 self.curr_frame.and_then(|last| id.checked_sub(last)),
@@ -194,6 +203,7 @@ impl RenderInterpolation {
         self.held = None;
         self.previous_displacements.clear();
         self.displacements.clear();
+        self.anchor = Some(previous.publication.clone());
         previous.project_interpolation_roots(&mut self.curr_roots);
         self.curr_frame = Some(previous.frame.0);
     }
@@ -201,7 +211,8 @@ impl RenderInterpolation {
     #[cfg(feature = "game_client")]
     fn advance_retained(&mut self, step: &crate::presentation_frame::render_worker::WorldStep) {
         let Some(last) = self.curr_frame else { return };
-        if self.world_epoch != step.epoch
+        if !self.anchored_to(&step.anchor)
+            || self.world_epoch != step.epoch
             || last >= step.frame
             || self.held.map(|(base, _)| base).or(self.curr_frame) != Some(step.base)
         {
@@ -274,7 +285,8 @@ impl RenderInterpolation {
         if self.world_epoch != frame.poses.host_physics_visuals.world_epoch {
             return None;
         }
-        (base == frame.frame.0).then_some((self.curr_frame?, time))
+        (base == frame.frame.0 && self.anchored_to(&frame.publication))
+            .then_some((self.curr_frame?, time))
     }
 
     /// Refresh corrections for this render against the installed presentation
@@ -282,8 +294,8 @@ impl RenderInterpolation {
     /// correction map. Root snapshots rotate when the presentation logic
     /// frame advances (short gaps retain the last pose; a long gap or
     /// decrease clears both so nothing blends across a load/reset/seek) and
-    /// are captured only on that change; re-preparing the same frame reuses
-    /// both snapshots.
+    /// are refreshed on a new publication, even at the same tick. Repeated
+    /// draws of that publication reuse both snapshots.
     fn prepare(&mut self, frame: Option<&crate::presentation_frame::PresentationFrame>) {
         let Some(frame) = frame else {
             self.unblended = None;
@@ -295,6 +307,14 @@ impl RenderInterpolation {
         let epoch = frame.poses.host_physics_visuals.world_epoch;
         #[cfg(not(feature = "game_client"))]
         let epoch = 0;
+        if self.anchor.as_ref().is_some_and(|anchor| {
+            !Arc::ptr_eq(&anchor.radar_owner, &frame.publication.radar_owner)
+        }) {
+            // A new map can reuse the epoch, tick and object IDs. Never blend
+            // its first observation against the previous map.
+            self.curr_frame = None;
+            self.unblended = None;
+        }
         // A retained step moves objects beyond the full scene's anchor.
         // Disabling blending must keep that displacement and visibility.
         let retained = self.retained_step_for(frame);
@@ -315,6 +335,7 @@ impl RenderInterpolation {
             // An unpaced full draw needs no root projection. Discard the
             // previous pair so a later draw cannot blend from a stale tick.
             self.curr_frame = None;
+            self.anchor = Some(frame.publication.clone());
             self.corrections.clear();
             return;
         }
@@ -327,7 +348,8 @@ impl RenderInterpolation {
         if replaced {
             self.finish_retained(same_tick);
         }
-        if !same_tick || replaced {
+        if !same_tick || replaced || !self.anchored_to(&frame.publication) {
+            self.anchor = Some(frame.publication.clone());
             if !same_tick {
                 self.begin_snapshot(id, epoch);
             }
@@ -689,6 +711,7 @@ mod tests {
                 .curr_roots
                 .insert(InterpKey::Object(ObjectId(*id)), *root);
         }
+        interp.anchor = Some(Default::default());
         interp.curr_frame = Some(2);
         interp.rebuild_moving();
         interp.alpha = alpha;
@@ -705,6 +728,7 @@ mod tests {
         items[0].presentation_opacity = 0.6;
         let mut interp = interp_with_roots(&[(1, root)], &[(1, root)], Some(1.));
         let mut step = WorldStep {
+            anchor: interp.anchor.clone().unwrap(),
             effects: Default::default(), base: 2, epoch: 0, frame: 3,
             completed: crate::platform::MonotonicInstant::now(), changes: Vec::new(),
         };
@@ -731,6 +755,7 @@ mod tests {
         let mut items = [object_item(1, root)];
         let mut interp = interp_with_roots(&[(1, root)], &[(1, root)], Some(0.75));
         let mut step = WorldStep {
+            anchor: interp.anchor.clone().unwrap(),
             effects: Default::default(), base: 2, epoch: 0, frame: 3,
             completed: crate::platform::MonotonicInstant::now(),
             changes: vec![(key, Mat4::from_translation(Vec3::X * 4.))],
@@ -771,6 +796,7 @@ mod tests {
         let mut interp = RenderInterpolation { enabled: true, ..Default::default() };
         interp.prepare(Some(&frame));
         let mut step = WorldStep {
+            anchor: interp.anchor.clone().unwrap(),
             effects: Default::default(),
             base: 12,
             epoch: frame.poses.host_physics_visuals.world_epoch,
@@ -803,6 +829,7 @@ mod tests {
         interp.apply_to_items(&mut items);
         assert!(items[0].interpolation_source.is_none());
         let mut step = WorldStep {
+            anchor: interp.anchor.clone().unwrap(),
             effects: Default::default(),
             base: 2,
             epoch: 0,
@@ -851,6 +878,7 @@ mod tests {
         let key = InterpKey::Object(ObjectId(42));
         let delta = Mat4::from_translation(Vec3::X * 4.);
         let mut step = WorldStep {
+            anchor: interp.anchor.clone().unwrap(),
             effects: Default::default(),
             base: 2, epoch: 0, frame: 3, completed: crate::platform::MonotonicInstant::now(), changes: Vec::new(),
         };
@@ -1230,6 +1258,80 @@ mod tests {
     }
 
     #[test]
+    fn matching_epochs_and_adjacent_ticks_cannot_blend_independent_matches() {
+        let (mut first, id) = moving_vehicle();
+        let (mut peer, peer_id) = moving_vehicle();
+        assert_eq!(id, peer_id);
+        let old = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
+        peer.timing.frame = old.frame.0 + 1;
+        peer.set_fixture_object_position(id, Vec3::X * 12.);
+        let new = PresentationFrame::try_build_from_logic(&mut peer, 0).unwrap();
+        let mut interp = RenderInterpolation {
+            enabled: true,
+            alpha: Some(0.25),
+            ..Default::default()
+        };
+        interp.prepare(Some(&old));
+        interp.prepare(Some(&new));
+        assert_eq!(interp.object_correction(id), None);
+        assert!(interp.prev_roots.is_empty());
+    }
+
+    #[test]
+    fn same_tick_replacement_moves_forward_into_the_next_collection() {
+        let (mut logic, id) = moving_vehicle();
+        let mut freeze = |tick, x| {
+            logic.timing.frame = tick;
+            logic.set_fixture_object_position(id, Vec3::X * x);
+            PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap()
+        };
+        let start = freeze(10, 0.);
+        let original = freeze(11, 4.);
+        let replacement = freeze(11, 20.);
+        let next = freeze(12, 24.);
+        let mut interp = RenderInterpolation { enabled: true, ..Default::default() };
+        let mut draw = |frame: &PresentationFrame, phase| {
+            interp.alpha = Some(phase);
+            interp.prepare(Some(frame));
+            let position = frame.objects.by_id(id).unwrap().position;
+            let mut hull = object_item(id.0, Mat4::from_translation(position));
+            interp.sources.clear();
+            interp.apply_to_items(std::slice::from_mut(&mut hull));
+            hull.world_position.x
+        };
+        assert_eq!(draw(&start, 1.), 0.);
+        assert_eq!(draw(&original, 0.5), 2.);
+        let corrected = draw(&replacement, 0.5);
+        let resumed = draw(&next, 0.125);
+        assert!(resumed >= corrected, "rewound from {corrected} to {resumed}");
+        assert_eq!(resumed, 20.5);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn retained_motion_belongs_to_the_exact_collection_even_at_the_same_tick() {
+        use crate::presentation_frame::render_worker::WorldStep;
+        let (mut logic, id) = moving_vehicle();
+        let original = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let replacement = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        logic.timing.frame += 1;
+        logic.set_fixture_object_position(id, Vec3::X * 4.);
+        let step = WorldStep::capture(&logic, &original, Vec::new());
+        let mut interp = RenderInterpolation { enabled: true, ..Default::default() };
+        interp.prepare(Some(&original));
+        interp.advance_retained(&step);
+        assert!(interp.retained_step_for(&original.clone()).is_some());
+        assert!(interp.retained_step_for(&replacement).is_none());
+        interp.prepare(Some(&replacement));
+        assert!(interp.effects.is_none());
+        interp.advance_retained(&step);
+        assert!(interp.retained_step_for(&replacement).is_none());
+        assert!(interp.effects.is_none());
+        interp.advance_retained(&WorldStep::capture(&logic, &replacement, Vec::new()));
+        assert!(interp.retained_step_for(&replacement).is_some());
+    }
+
+    #[test]
     fn unpaced_full_draw_does_not_replay_the_segment_when_pacing_resumes() {
         let (mut logic, id) = moving_vehicle();
         let mut sample = |tick, x| {
@@ -1375,6 +1477,7 @@ mod tests {
             interp.prepare(Some(&base));
             for tick in [3, 4] {
                 interp.advance_retained(&WorldStep {
+                    anchor: base.publication.clone(),
                     effects: Default::default(),
                     base: 2,
                     epoch: interp.world_epoch,
@@ -1391,6 +1494,35 @@ mod tests {
             let shown = interp.object_correction(id).unwrap().transform_point3(pos);
             assert!((shown.x - expected).abs() < 0.01, "{shown:?}");
         }
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn undrawn_worker_corner_becomes_the_full_scenes_starting_pose() {
+        use crate::presentation_frame::render_worker::WorldStep;
+        let (mut logic, id) = moving_vehicle();
+        let start = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let mut interp = RenderInterpolation {
+            enabled: true,
+            alpha: Some(0.5),
+            ..Default::default()
+        };
+        interp.prepare(Some(&start));
+        logic.timing.frame += 1;
+        let corner = Vec3::X * 10.;
+        logic.set_fixture_object_position(id, corner);
+        let step = WorldStep::capture(&logic, &start, Vec::new());
+        logic.timing.frame += 1;
+        let end = corner + Vec3::Z * 10.;
+        logic.set_fixture_object_position(id, end);
+        let next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+
+        // A forced handoff consumes this step without drawing it first.
+        interp.advance_retained(&step);
+        interp.prepare(Some(&next));
+        let shown = interp.object_correction(id).unwrap().transform_point3(end);
+        assert!(shown.abs_diff_eq(corner + Vec3::Z * 5., 1e-4), "{shown:?}");
+        assert!(interp.effects.is_none());
     }
 
     #[test]

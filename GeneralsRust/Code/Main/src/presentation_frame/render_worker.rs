@@ -55,6 +55,8 @@ fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> 
 /// renderer can discard an older step without replaying it or losing motion.
 #[cfg(feature = "game_client")]
 pub(crate) struct WorldStep {
+    /// Offset matrices only apply to the exact scene that supplied their roots.
+    pub(crate) anchor: std::sync::Arc<super::ScenePublication>,
     pub effects: std::sync::Arc<super::StepEffects>,
     pub base: u32,
     pub epoch: u64,
@@ -153,6 +155,7 @@ impl WorldStep {
         }
         Self {
             effects: std::sync::Arc::new(effects),
+            anchor: base.publication.clone(),
             base: base.frame.0,
             epoch: logic.host_visual_world_epoch(),
             frame: logic.timing.frame,

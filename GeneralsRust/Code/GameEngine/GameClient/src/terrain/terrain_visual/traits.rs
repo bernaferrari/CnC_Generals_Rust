@@ -325,6 +325,9 @@ impl TerrainVisualImpl {
             return Ok(());
         }
         self.set_skybox_view(view);
+        // W3DWater.cpp:1702–1708 draws the sky with the current camera.
+        // Retained draws skip the tree pass that normally binds its face.
+        self.refresh_skybox_background_binding_if_ready()?;
         self.advance_terrain_clock(Some(motion));
         // Unit poses move on retained draws even when the simulation owns
         // the trees. Upload only the changed receiver geometry and joints.
