@@ -799,59 +799,62 @@ impl ForwardPass {
             return Ok(Some(texture.clone()));
         }
 
-        if self.is_known_missing_texture(texture_name) {
-            let fallback = self.ensure_fallback_texture()?;
-            self.texture_cache.insert(cache_key, fallback.clone());
-            return Ok(Some(fallback));
-        }
-
-        if let Ok(texture) = self.create_texture_from_cached_assets(texture_name) {
-            self.texture_cache.insert(cache_key, texture.clone());
-            return Ok(Some(texture));
-        }
-
-        // First visible use: C++ Get_Texture loads synchronously (W3DAssetManager.cpp:127-225).
-        let _ = self.prime_texture_raw_blocking(texture_name);
-        if let Ok(texture) = self.create_texture_from_cached_assets(texture_name) {
-            self.texture_cache.insert(cache_key, texture.clone());
-            return Ok(Some(texture));
-        }
-
-        // True miss: MissingTexture surface (dx8wrapper.cpp:2875-2889), keep texturing on.
-        let fallback = self.ensure_fallback_texture()?;
-        self.texture_cache.insert(cache_key, fallback.clone());
-        Ok(Some(fallback))
+        let texture = match self.resolve_blocking_texture(texture_name) {
+            Ok(Some(texture)) => texture,
+            // Keep texturing enabled on a miss (dx8wrapper.cpp:2875-2889).
+            Ok(None) | Err(_) => self.ensure_fallback_texture()?,
+        };
+        self.texture_cache.insert(cache_key, texture.clone());
+        Ok(Some(texture))
     }
 
-    pub(super) fn create_texture_from_cached_assets(
-        &self,
-        texture_name: &str,
-    ) -> Result<Arc<TextureClass>> {
-        let asset_manager = self
+    /// First visible use and prewarming share the same archive lookup. None
+    /// denotes a previously confirmed miss. Prewarming can retry other errors.
+    pub(super) fn resolve_blocking_texture(
+        &mut self,
+        name: &str,
+    ) -> Result<Option<Arc<TextureClass>>> {
+        let assets = self
             .application_assets
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("Asset manager unavailable"))?;
-        let asset_manager = asset_manager
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Asset manager mutex poisoned"))?;
-        self.build_cached_texture(texture_name, asset_manager)
+        let lock = || {
+            assets
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Asset manager mutex poisoned"))
+        };
+        let mut manager = lock()?;
+        if manager.is_known_missing_texture(name) {
+            return Ok(None);
+        }
+        let key = name.to_lowercase();
+        if let Some(raw) = manager.get_raw_texture_shared(&key) {
+            match self.build_cached_texture(name, &key, manager, raw) {
+                Ok(texture) => return Ok(Some(texture)),
+                // Preserve the original retry if a resident payload failed
+                // to materialize. CPU conversion released the manager.
+                Err(_) => manager = lock()?,
+            }
+        }
+        manager.prime_frame_texture(name, &mut self.texture_dirs);
+        let raw = manager
+            .get_raw_texture_shared(&key)
+            .ok_or_else(|| anyhow::anyhow!("Texture '{name}' not cached"))?;
+        self.build_cached_texture(name, &key, manager, raw).map(Some)
     }
 
     fn build_cached_texture(
         &self,
         texture_name: &str,
+        texture_key: &str,
         mut asset_manager: std::sync::MutexGuard<'_, crate::assets::AssetManager>,
+        raw: Arc<RawTexture>,
     ) -> Result<Arc<TextureClass>> {
-        let texture_key = texture_name.to_lowercase();
-
-        let raw = asset_manager
-            .get_raw_texture_shared(&texture_key)
-            .ok_or_else(|| anyhow::anyhow!("Texture '{}' not cached", texture_name))?;
         if raw.dds_compression.is_some() {
             let gpu = asset_manager.gpu_texture_for_cached_raw(
                 &self.device,
                 &self.queue,
-                &texture_key,
+                texture_key,
             )?;
             return Ok(Arc::new(
                 TextureClass::from_gpu_texture(texture_name, gpu.view.clone())
@@ -861,33 +864,11 @@ impl ForwardPass {
         drop(asset_manager);
         // One CPU TextureClass per exact archive payload for the whole host.
         match self.shared_retail.as_ref() {
-            Some(shared) => shared.retail_texture_class_or_build(&texture_key, &raw, || {
+            Some(shared) => shared.retail_texture_class_or_build(texture_key, &raw, || {
                 Self::build_texture(texture_name, &raw)
             }),
             None => Self::build_texture(texture_name, &raw),
         }
-    }
-
-    pub(super) fn is_known_missing_texture(&self, texture_name: &str) -> bool {
-        let Some(asset_manager_arc) = self.application_assets.as_ref() else {
-            return false;
-        };
-        let Ok(asset_manager) = asset_manager_arc.lock() else {
-            return false;
-        };
-        asset_manager.is_known_missing_texture(texture_name)
-    }
-
-    pub(super) fn prime_texture_raw_blocking(&mut self, texture_name: &str) -> Result<()> {
-        let asset_manager = self
-            .application_assets
-            .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("Asset manager unavailable"))?;
-        let mut asset_manager = asset_manager
-            .lock()
-            .map_err(|_| anyhow::anyhow!("Asset manager mutex poisoned"))?;
-        asset_manager.prime_frame_texture(texture_name, &mut self.texture_dirs);
-        Ok(())
     }
 
     pub(super) fn queue_texture_stream(&mut self, texture_name: &str) {
@@ -950,10 +931,13 @@ impl ForwardPass {
                 }
                 continue;
             }
-            if let Some(raw) = manager.get_raw_texture(&key) {
-                bytes = bytes.saturating_add(raw.data.len());
-            }
-            match self.build_cached_texture(&name, manager) {
+            let Some(raw) = manager.get_raw_texture_shared(&key) else {
+                drop(manager);
+                self.queue_texture_stream(&name);
+                continue;
+            };
+            bytes = bytes.saturating_add(raw.data.len());
+            match self.build_cached_texture(&name, &key, manager, raw) {
                 Ok(texture) => { self.texture_cache.insert(key, texture); }
                 Err(_) => self.queue_texture_stream(&name),
             }
@@ -1070,6 +1054,63 @@ mod build_texture_tests {
 
     fn raw_with(width: u32, height: u32) -> RawTexture {
         RawTexture::solid_color("plain".to_string(), width, height, [128, 128, 128, 255])
+    }
+
+    #[test]
+    #[ignore = "requires native WGPU and retail TexturesZH.big"]
+    fn first_visible_and_prewarmed_textures_share_residency_and_missing_art() {
+        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+            width: 32,
+            height: 32,
+            ..Default::default()
+        })
+        .unwrap();
+        let graphics = {
+            let engine = engine.lock();
+            GraphicsSystem::new(
+                engine.device(),
+                engine.queue(),
+                engine.color_format(),
+                engine.depth_format(),
+            )
+            .unwrap()
+        };
+        let mut pass = ForwardPass::initialize(engine, &graphics).unwrap();
+        let mut assets = crate::assets::AssetManager::new().unwrap();
+        assets.archive_file_system_mut().set_local_search_roots(Vec::new());
+        assets.archive_file_system_mut()
+            .load_big_file(crate::fixture_content::retail_zero_hour_big_archive("TexturesZH.big"))
+            .unwrap();
+        let assets = Arc::new(Mutex::new(assets));
+        pass.application_assets = Some(Arc::clone(&assets));
+
+        const ART: &str = "EXLighteningTile2.tga";
+        const ABSENT: &str = "NoSuchMaterialTgdg.tga";
+        let visible = pass.ensure_texture(ART).unwrap().unwrap();
+        let fallback = pass.ensure_texture(ABSENT).unwrap().unwrap();
+        assert!(Arc::ptr_eq(&fallback, &pass.ensure_fallback_texture().unwrap()));
+        assert!(!Arc::ptr_eq(&visible, &fallback));
+        let (pixels, width, height) = archive_texture_rgba8(&assets, ART).unwrap();
+        assert_eq!((visible.width, visible.height), (width, height));
+        assert_eq!(pixels.len(), (width * height * 4) as usize);
+        let archive = resolve_archive_pass_texture(&assets, &pass.device, &pass.queue, ART).unwrap();
+        if let Some(view) = visible.gpu_view() {
+            assert_eq!(archive.gpu_view(), Some(view));
+        } else {
+            assert_eq!(archive.data, pixels);
+            assert_eq!(visible.data, pixels);
+        }
+
+        pass.texture_cache.clear();
+        let stats = pass.prewarm_textures_blocking([ART, ABSENT, "exlighteningtile2.tga"]).unwrap();
+        assert_eq!((stats.requested, stats.resolved, stats.missing), (2, 1, 1));
+        assert_eq!(stats.queued_remaining, 0);
+        let guard = assets.lock().unwrap();
+        assert!(guard.is_known_missing_texture(ABSENT));
+        let resident = pass.texture_cache.get(&ART.to_lowercase()).unwrap();
+        assert_eq!(resident.gpu_view(), visible.gpu_view());
+        assert_eq!(resident.data, visible.data);
+        assert!(Arc::ptr_eq(&pass.texture_cache[&ABSENT.to_lowercase()], &fallback));
     }
 
     #[test]

@@ -285,9 +285,17 @@ impl RenderPipeline {
         let Some(asset_manager_arc) = application_assets else {
             return RenderModelLoadResult::Deferred;
         };
-        let mut asset_manager = match asset_manager_arc.lock() {
+        // A busy worker has not attempted this request. Leave both the
+        // shell's budget and the negative cache untouched for the next draw.
+        use std::sync::TryLockError;
+        let acquired = match loading {
+            ModelLoading::Deferred(_) => asset_manager_arc.try_lock(),
+            ModelLoading::Synchronous => asset_manager_arc.lock().map_err(TryLockError::Poisoned),
+        };
+        let mut asset_manager = match acquired {
             Ok(manager) => manager,
-            Err(err) => {
+            Err(TryLockError::WouldBlock) => return RenderModelLoadResult::Deferred,
+            Err(TryLockError::Poisoned(err)) => {
                 debug!("Model load deferred for '{model_name}': {err}");
                 return RenderModelLoadResult::Deferred;
             }
@@ -496,4 +504,48 @@ fn canonical_model_hit_publishes_the_exact_draw_key_once() {
         RenderModelLoadResult::Deferred
     ));
     assert!(matches!(loading, ModelLoading::Deferred(1)));
+
+    // An asset worker may own the manager for the entire collection. The
+    // watchdog releases it on regression so a blocking lookup fails cleanly.
+    let assets = Mutex::new(crate::assets::AssetManager::new().unwrap());
+    let revision = graphics.model_revision();
+    std::thread::scope(|scope| {
+        let (locked, ready) = std::sync::mpsc::channel();
+        let (release, finished) = std::sync::mpsc::channel();
+        let worker_assets = &assets;
+        let worker = scope.spawn(move || {
+            let _guard = worker_assets.lock().unwrap();
+            locked.send(()).unwrap();
+            finished.recv_timeout(std::time::Duration::from_secs(5))
+        });
+        ready.recv().unwrap();
+        let result = RenderPipeline::ensure_render_model_loaded(
+            Some(&assets),
+            &mut failures,
+            &mut graphics,
+            "Unit",
+            "New",
+            &mut loading,
+        );
+        release
+            .send(())
+            .expect("deferred lookup waited for the asset worker");
+        worker.join().unwrap().unwrap();
+        assert!(matches!(result, RenderModelLoadResult::Deferred));
+    });
+    assert_eq!(loading.deferred_budget(), 1);
+    assert!(!failures.contains("New"));
+    assert_eq!(graphics.model_revision(), revision);
+
+    graphics.cache_shared_model("New".into(), Arc::clone(&model));
+    let retry = RenderPipeline::ensure_render_model_loaded(
+        Some(&assets),
+        &mut failures,
+        &mut graphics,
+        "Unit",
+        "New",
+        &mut loading,
+    );
+    assert!(matches!(retry, RenderModelLoadResult::Ready(found) if Arc::ptr_eq(&found, &model)));
+    assert_eq!(loading.deferred_budget(), 1);
 }

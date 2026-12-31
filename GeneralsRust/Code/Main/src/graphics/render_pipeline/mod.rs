@@ -89,13 +89,14 @@ fn resolve_archive_pass_texture(
     }
     let mut manager = lock_or_recover(asset_manager);
     manager.prime_texture_raw_blocking(requested);
-    let raw = manager.get_raw_texture(requested)?;
+    let raw = manager.get_raw_texture_shared(requested)?;
     if raw.dds_compression.is_some() {
         let gpu = manager
             .gpu_texture_for_cached_raw(device, queue, requested)
             .ok()?;
         return TextureClass::from_gpu_texture(requested, gpu.view.clone()).ok();
     }
+    drop(manager);
     let mut texture =
         TextureClass::with_format(requested, raw.width, raw.height, TextureFormat::Rgba8Unorm);
     texture.replace_pixels(raw.data.clone()).ok()?;
@@ -120,8 +121,9 @@ fn archive_texture_rgba8(
     }
     let mut manager = lock_or_recover(asset_manager);
     manager.prime_texture_raw_blocking(requested);
-    let raw = manager.get_raw_texture(requested)?;
+    let raw = manager.get_raw_texture_shared(requested)?;
 
+    drop(manager);
     let decoded = match raw.dds_compression {
         Some(DdsCompression::Dxt1) => decode_dxt1(&raw.data, raw.width, raw.height),
         Some(DdsCompression::Dxt3) => decode_dxt3(&raw.data, raw.width, raw.height),

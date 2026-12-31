@@ -205,25 +205,18 @@ impl ForwardPass {
                 continue;
             }
 
-            if self.is_known_missing_texture(&texture_name) {
-                stats.missing += 1;
-                if let Ok(fallback) = self.ensure_fallback_texture() {
-                    self.texture_cache.insert(cache_key, fallback);
-                }
-                continue;
-            }
-
-            if let Ok(texture) = self.create_texture_from_cached_assets(&texture_name) {
-                self.texture_cache.insert(cache_key, texture);
-                stats.resolved += 1;
-            } else {
-                let _ = self.prime_texture_raw_blocking(&texture_name);
-                if let Ok(texture) = self.create_texture_from_cached_assets(&texture_name) {
+            match self.resolve_blocking_texture(&texture_name) {
+                Ok(Some(texture)) => {
                     self.texture_cache.insert(cache_key, texture);
                     stats.resolved += 1;
-                } else {
-                    self.queue_texture_stream(&texture_name);
                 }
+                Ok(None) => {
+                    stats.missing += 1;
+                    if let Ok(fallback) = self.ensure_fallback_texture() {
+                        self.texture_cache.insert(cache_key, fallback);
+                    }
+                }
+                Err(_) => self.queue_texture_stream(&texture_name),
             }
         }
 
