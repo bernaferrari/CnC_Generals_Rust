@@ -645,3 +645,23 @@ fn synthesized_skirmish_config_registers_ai_opponents_and_sets_cash() {
         );
     }
 }
+
+#[test]
+fn map_shadow_tint_survives_release_and_older_environments_omit_it() {
+    let mut world = GameLogic::new();
+    let mut peer = GameLogic::new();
+    world.set_fixture_shadow_tint(Some(0x7f_11_33_55));
+    peer.set_fixture_shadow_tint(Some(0));
+    let frozen = PresentationWorldEnv::from_logic(&world);
+    world.set_fixture_shadow_tint(None);
+    assert_eq!(PresentationWorldEnv::from_logic(&peer).shadow_color_argb, Some(0));
+    assert_eq!(PresentationWorldEnv::from_logic(&world).shadow_color_argb, None);
+    drop(world);
+    drop(peer);
+    let mut archive = serde_json::to_value(&frozen).unwrap();
+    let decoded: PresentationWorldEnv = serde_json::from_value(archive.clone()).unwrap();
+    assert_eq!(decoded.shadow_color_argb, Some(0x7f_11_33_55));
+    archive.as_object_mut().unwrap().remove("shadow_color_argb");
+    let legacy: PresentationWorldEnv = serde_json::from_value(archive).unwrap();
+    assert_eq!(legacy.shadow_color_argb, None);
+}

@@ -186,17 +186,20 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_deref() else {
             return Ok(Vec::new());
         };
+        let epoch = self.render.host_direct_visual_world_epoch;
         let published = self.simulation.last_tick_meta.as_mut()
-            .and_then(|meta| PublishedTickMeta::take_materials(meta, frame, self.render.host_direct_visual_world_epoch));
+            .and_then(|meta| PublishedTickMeta::take_materials(meta, frame, epoch));
         let pre_resolved = match published {
-            Some(Ok(cached)) => cached,
-            Some(Err(error)) => return Err(error),
-            None => super::presentation_materials::capture_from_logic(&self.game_logic, frame)?,
+            Some(batch) => batch?,
+            None => {
+                let logic = self.game_logic.try_host().ok_or("Material fallback requires host control")?;
+                super::presentation_materials::capture_from_logic(logic, frame)?
+            }
         };
         let (observations, acks) = super::presentation_materials::apply_to_client(
             pre_resolved,
             &mut self.control.game_client,
-            self.render.host_direct_visual_world_epoch,
+            epoch,
         )?;
         if !acks.is_empty() {
             for ack in acks {

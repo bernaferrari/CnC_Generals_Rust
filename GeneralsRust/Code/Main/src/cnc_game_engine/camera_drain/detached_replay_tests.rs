@@ -54,6 +54,9 @@ fn replay() {
                 .unwrap();
         (frame, meta)
     };
+    // Use distinct channels to detect packed ARGB conversion mistakes.
+    const TINT: u32 = 0x7f_51_8a_c3;
+    world.set_fixture_shadow_tint(Some(TINT));
     let (visible, meta) = capture(&mut world);
     let center = visible.objects.by_id(id).unwrap().position;
     let view = DrawView::from_session_view(&world.view.session_view);
@@ -61,6 +64,8 @@ fn replay() {
     // Hold tick, camera, lighting and all other actors fixed for the negative control.
     world.host_object_mut(id).unwrap().set_drawable_hidden(true);
     let (hidden, hidden_meta) = capture(&mut world);
+    world.set_fixture_shadow_tint(None);
+    let (untinted, _) = capture(&mut world);
     let mut content = world
         .definitions
         .object_content
@@ -107,7 +112,7 @@ fn replay() {
     // Build the actual Lone Eagle surface from published heights. A map
     // file or a preview image must not substitute for the captured terrain.
     render_pipeline.set_presentation_frame(Some(visible.clone()));
-    CnCGameEngine::apply_skybox_hint(&mut render_pipeline);
+    CnCGameEngine::apply_published_map_settings(&mut render_pipeline);
     CnCGameEngine::hydrate_published_terrain(
         &mut render_pipeline,
         &graphics_system,
@@ -117,6 +122,12 @@ fn replay() {
     );
     render_pipeline.sync_runtime_map_roads().unwrap();
     CnCGameEngine::apply_map_lighting(&mut graphics_system, &mut render_pipeline);
+    assert_eq!(render_pipeline.shadow_color_argb(), Some(TINT));
+    // WorldHeightMap.cpp:822-827 leaves the manager untouched for a missing tint.
+    render_pipeline.set_presentation_frame(Some(untinted));
+    CnCGameEngine::apply_published_map_settings(&mut render_pipeline);
+    assert_eq!(render_pipeline.shadow_color_argb(), Some(TINT));
+    render_pipeline.set_presentation_frame(Some(visible.clone()));
     let surface = render_pipeline
         .native_terrain()
         .expect("Lone Eagle terrain");

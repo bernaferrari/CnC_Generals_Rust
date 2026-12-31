@@ -196,6 +196,11 @@ impl MeshRenderManager {
         }
     }
 
+    /// Last authored stencil tint received by this renderer, if any.
+    pub fn shadow_color_argb(&self) -> Option<u32> {
+        self.shadow_color_argb
+    }
+
     pub fn set_projected_shroud(&mut self, projected_shroud: Option<FrozenProjectedShroudTexture>) {
         let same_resources = self
             .projected_shroud

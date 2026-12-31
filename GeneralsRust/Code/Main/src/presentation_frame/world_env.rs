@@ -540,6 +540,9 @@ pub struct PresentationWorldEnv {
     pub skybox_enabled: bool,
     /// Optional skybox texture names (front, back, left, right, top).
     pub skybox_textures: Option<[String; 5]>,
+    /// Optional trailing GlobalLighting word, packed as authored by the map.
+    #[serde(default)]
+    pub shadow_color_argb: Option<u32>,
     pub sun_direction: Option<[f32; 3]>,
     pub sun_color: Option<[f32; 3]>,
     pub ambient_color: Option<[f32; 3]>,
@@ -935,6 +938,7 @@ impl PresentationWorldEnv {
             heightmap_hint,
             skybox_enabled: logic.is_skybox_enabled(),
             skybox_textures: meta.as_ref().and_then(|m| m.skybox_textures.clone()),
+            shadow_color_argb: meta.and_then(|m| m.shadow_color),
             sun_direction: unit_light
                 .map(|l| l.light_pos)
                 .or_else(|| meta.as_ref().and_then(|m| m.objects_sun_direction)),

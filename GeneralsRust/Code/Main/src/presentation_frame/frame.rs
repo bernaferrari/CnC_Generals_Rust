@@ -331,6 +331,16 @@ pub struct PresentationFrame {
 include!("frame_archive.rs");
 
 impl PresentationFrame {
+    /// A synchronous client may still be drawing an earlier shell tick, but it
+    /// must never look up those IDs in another match or a replacement map.
+    pub(crate) fn check_live_owner(&self, logic: &crate::game_logic::GameLogic) -> Result<(), String> {
+        if std::sync::Arc::ptr_eq(&self.publication.radar_owner, &logic.radar().owner_identity()) {
+            Ok(())
+        } else {
+            Err("Cannot resolve a presentation frame against a different map owner".into())
+        }
+    }
+
     #[cfg(feature = "game_client")]
     pub(crate) fn has_airborne_effects(&self) -> bool {
         !self.effects.nuclear_bursts.is_empty()

@@ -372,12 +372,16 @@ impl CnCGameEngine {
                 DirectDrawableFrame::published(pres, meta)?
             }
             // Map admission and the first load-game seed precede tick metadata.
-            _ => DirectDrawableFrame::validated(
-                pres,
-                epoch,
-                super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic),
-                |player| Some(self.game_logic.receiving_audio_locality_for_player(player)),
-            )?,
+            _ => {
+                let logic = self.game_logic.try_host().ok_or("Drawable fallback requires host control")?;
+                pres.check_live_owner(logic)?;
+                DirectDrawableFrame::validated(
+                    pres,
+                    epoch,
+                    super::native_view_effects::receiving_native_drawable_policy_for(logic),
+                    |player| Some(logic.receiving_audio_locality_for_player(player)),
+                )?
+            }
         };
         let client = &mut self.control.game_client;
         let factory = self

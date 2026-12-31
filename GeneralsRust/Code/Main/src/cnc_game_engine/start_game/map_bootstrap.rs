@@ -12,7 +12,7 @@ use std::time::Instant;
 use web_time::Instant;
 
 use glam::Vec3;
-use log::{error, info, warn};
+use log::{info, warn};
 
 use super::super::{CnCGameEngine, DEFAULT_SKIRMISH_MAP, GameMode, GraphicsSystem, RenderPipeline};
 use crate::assets::archive::ArchiveReadSnapshot;
@@ -221,34 +221,15 @@ impl CnCGameEngine {
         DEFAULT_SKIRMISH_MAP.to_string()
     }
 
-    /// Post-InGame presentation sync for a freshly loaded map: heightmap and
-    /// skybox hints, shadow tint, terrain visual hydration, minimap bounds, and
-    /// map lighting. Returns `(terrain_sync_elapsed, minimap_elapsed)`, or
-    /// `None` if the presentation environment could not be seeded.
-    pub(super) fn sync_loaded_map_presentation(
+    /// Install the same published map for the menu, new matches and restores.
+    /// Preserve the terrain/radar/roads order before minimap bounds repair.
+    pub(in crate::cnc_game_engine) fn sync_loaded_map_presentation(
         &mut self,
         loaded_map_name: &str,
-    ) -> Option<(Duration, Duration)> {
-        // Seed presentation env then apply presentation-only heightmap/skybox hints.
-        if let Err(error) = self.ensure_presentation_env_seeded() {
-            error!("Match start presentation environment unavailable: {error}");
-            return None;
-        }
+    ) -> Result<(Duration, Duration), String> {
+        self.ensure_presentation_env_seeded()?;
         Self::apply_heightmap_hint(&mut self.render.render_pipeline);
-        Self::apply_skybox_hint(&mut self.render.render_pipeline);
-        // C++ WorldHeightMap.cpp:822-827: apply map-authored shadow tint to the
-        // stencil shadow renderer when present in the GlobalLighting chunk.
-        if let Some(shadow_color) = self
-            .game_logic
-            .last_parsed_map_settings_ref()
-            .and_then(|meta| meta.shadow_color)
-        {
-            self.render.render_pipeline.set_shadow_color_argb(shadow_color);
-        }
-        if let Err(error) = self.ensure_presentation_env_seeded() {
-            error!("Match start presentation environment unavailable: {error}");
-            return None;
-        }
+        Self::apply_published_map_settings(&mut self.render.render_pipeline);
         let terrain_sync_started = Instant::now();
         Self::sync_render_terrain_visual(
             &mut self.game_logic,
@@ -264,13 +245,8 @@ impl CnCGameEngine {
         }
         let minimap_elapsed = minimap_started.elapsed();
 
-        // Apply map lighting if provided by map settings.
-        if let Err(error) = self.ensure_presentation_env_seeded() {
-            error!("Match start presentation environment unavailable: {error}");
-            return None;
-        }
         Self::apply_map_lighting(&mut self.render.graphics_system, &mut self.render.render_pipeline);
-        Some((terrain_sync_elapsed, minimap_elapsed))
+        Ok((terrain_sync_elapsed, minimap_elapsed))
     }
 
     pub(in crate::cnc_game_engine) fn apply_map_lighting(
@@ -324,7 +300,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    pub(in crate::cnc_game_engine) fn apply_heightmap_hint(render_pipeline: &mut RenderPipeline) {
+    fn apply_heightmap_hint(render_pipeline: &mut RenderPipeline) {
         // Presentation-only env boundary — no live GameLogic dual-read.
         let Some(pres) = render_pipeline.presentation_frame() else {
             return;
@@ -342,7 +318,7 @@ impl CnCGameEngine {
         render_pipeline.set_heightmap_hint(Some(path));
     }
 
-    pub(in crate::cnc_game_engine) fn sync_render_terrain_visual(
+    fn sync_render_terrain_visual(
         game_logic: &mut GameLogic,
         render_pipeline: &mut RenderPipeline,
         graphics_system: &GraphicsSystem,
@@ -441,26 +417,30 @@ impl CnCGameEngine {
         }
     }
 
-    pub(in crate::cnc_game_engine) fn apply_skybox_hint(render_pipeline: &mut RenderPipeline) {
+    pub(in crate::cnc_game_engine) fn apply_published_map_settings(render_pipeline: &mut RenderPipeline) {
         // Presentation-only env boundary — no live GameLogic dual-read.
         let Some(pres) = render_pipeline.presentation_frame() else {
             return;
         };
         let enabled = pres.world_env.skybox_enabled;
         let textures = pres.world_env.skybox_textures.clone();
+        let shadow_color = pres.world_env.shadow_color_argb;
         render_pipeline.set_skybox_enabled(enabled);
         if let Some(textures) = textures {
             render_pipeline.set_skybox_hint(textures);
         }
+        // WorldHeightMap.cpp:822-827 reads an optional ARGB after the lights.
+        // An absent value leaves the receiving shadow manager untouched.
+        if let Some(tint) = shadow_color {
+            render_pipeline.set_shadow_color_argb(tint);
+        }
     }
 
-    pub(in crate::cnc_game_engine) fn reinitialize_minimap_renderer(
+    fn reinitialize_minimap_renderer(
         &mut self,
     ) -> anyhow::Result<()> {
         // Presentation-first bounds; heightmap repair stamps
         // freeze then mirrors host world size for pathfinding.
-        self.ensure_presentation_env_seeded()
-            .map_err(anyhow::Error::msg)?;
         let mut world_bounds = self.presentation_world_bounds();
         self.render.render_pipeline.initialize_minimap_renderer(
             self.render.graphics_system.device_arc(),

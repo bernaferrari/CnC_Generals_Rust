@@ -817,6 +817,11 @@ impl Renderer {
         self.mesh_render_manager.set_shadow_color_argb(argb);
     }
 
+    /// Last authored stencil tint received by this renderer, if any.
+    pub fn shadow_color_argb(&self) -> Option<u32> {
+        self.mesh_render_manager.shadow_color_argb()
+    }
+
     /// Replace the projected-shroud resource for the current frozen
     /// presentation frame. `None` explicitly releases an earlier map's
     /// binding before any mesh draw can observe it.

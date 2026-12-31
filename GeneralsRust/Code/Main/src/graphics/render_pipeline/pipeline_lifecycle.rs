@@ -557,6 +557,14 @@ impl RenderPipeline {
         );
     }
 
+    #[cfg(test)]
+    pub(crate) fn shadow_color_argb(&self) -> Option<u32> {
+        ww3d_renderer_3d::Renderer::with_active_mut(&self.forward_pass.renderer.ww3d, |renderer| {
+            Ok(renderer.shadow_color_argb())
+        })
+        .expect("active WW3D renderer")
+    }
+
     /// Drain WW3D attachment records from the owned session renderer.
     pub(crate) fn drain_pending_attachments(&mut self) -> Vec<ww3d_renderer_3d::AttachmentRecord> {
         ww3d_renderer_3d::Renderer::with_global_mut(&self.forward_pass.renderer.ww3d, |renderer| {

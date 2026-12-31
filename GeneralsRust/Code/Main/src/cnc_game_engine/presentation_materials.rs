@@ -1,5 +1,5 @@
 //! Admission of logic-origin material writes into their receiving Drawable.
-//! The same operation serves match seeding and the ordinary native shell.
+//! Both the worker and synchronous host resolve the same material observations.
 use super::tick_meta::SimFeedback;
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::presentation_frame::PresentationFrame;
@@ -28,6 +28,7 @@ pub(super) fn capture_from_logic(
     logic: &GameLogic,
     frame: &PresentationFrame,
 ) -> MaterialBatch {
+    frame.check_live_owner(logic)?;
     // C++ destroys an Object's Drawable the moment the Object is destroyed
     // (GameLogic::sendObjectDestroyed -> GameClient::destroyDrawable,
     // GameLogic.cpp:4134-4151 / GameClient.cpp:799-805 remove it from
@@ -127,7 +128,8 @@ pub(super) fn apply_to_client(
     Ok((observations, acks))
 }
 
-pub(super) fn prepare(
+#[cfg(test)]
+fn prepare(
     logic: &mut GameLogic,
     frame: Option<&PresentationFrame>,
     client: &mut GameClient,

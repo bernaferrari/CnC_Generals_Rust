@@ -730,3 +730,13 @@ fn frozen_road_spans_survive_world_reset_without_reappearing_in_new_frames() {
     assert_eq!(first.road_segments[0].template_name, "RoadA");
     assert_eq!(first.road_segments[0].from, [9.0, 4.0, 2.0]);
 }
+
+impl GameLogic {
+    pub(crate) fn set_fixture_shadow_tint(&mut self, color: Option<u32>) {
+        let mut metadata = self.last_parsed_map_settings().unwrap_or_default();
+        metadata.shadow_color = color;
+        self.scenario.map_load.last_map_settings = Some(std::sync::Arc::new(
+            super::script_loader::InstalledMapSettings::new(metadata),
+        ));
+    }
+}

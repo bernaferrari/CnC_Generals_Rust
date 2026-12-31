@@ -307,3 +307,20 @@ fn failed_material_admission_preserves_pending_commands_and_receiving_owner() {
         None
     );
 }
+
+#[test]
+fn material_fallback_rejects_foreign_frames_before_acknowledging_same_id() {
+    let mut local = World::new(17);
+    let mut peer = World::new(17);
+    assert_eq!(local.id, peer.id);
+    let frame = local.frame();
+    let foreign = peer.frame();
+    local.logic.host_object_mut(local.id).unwrap().queue_second_material_pass(0.375);
+    assert!(local.admit(&foreign).is_err());
+    assert_eq!(local.opacity(), 0.);
+    // The shell can step between capture and a synchronous admission.
+    local.logic.timing.frame += 1;
+    assert_eq!(local.admit(&frame).unwrap()[0].pending_opacity, Some(0.375));
+    local.logic.reset();
+    assert!(capture_from_logic(&local.logic, &frame).is_err());
+}

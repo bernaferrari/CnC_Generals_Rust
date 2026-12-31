@@ -712,27 +712,7 @@ impl CnCGameEngine {
                 self.selection.selected_objects.clear();
 
                 if !headless_host {
-                    // Seed presentation env then apply presentation-only heightmap/skybox hints.
-                    // Seed presentation env then apply presentation-only hints.
-                    self.ensure_presentation_env_seeded()?;
-                    Self::apply_heightmap_hint(&mut self.render.render_pipeline);
-                    Self::apply_skybox_hint(&mut self.render.render_pipeline);
-                    self.ensure_presentation_env_seeded()?;
-                    Self::sync_render_terrain_visual(
-                        &mut self.game_logic,
-                        &mut self.render.render_pipeline,
-                        &self.render.graphics_system,
-                        &self.application.application_assets,
-                        loaded_map_name.as_str(),
-                    );
-                    if let Err(err) = self.reinitialize_minimap_renderer() {
-                        warn!(
-                            "Failed to reinitialize minimap renderer after load: {}",
-                            err
-                        );
-                    }
-                    self.ensure_presentation_env_seeded()?;
-                    Self::apply_map_lighting(&mut self.render.graphics_system, &mut self.render.render_pipeline);
+                    self.sync_loaded_map_presentation(&loaded_map_name)?;
                 }
 
                 // Seed presentation before first InGame render (units/HUD identity).

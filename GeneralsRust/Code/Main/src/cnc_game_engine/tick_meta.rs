@@ -157,14 +157,9 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     include_decoupled_render_snapshots: bool,
 ) -> Result<PublishedTickMeta, String> {
     // Validate before draining one-shot UI output.
-    if pres.frame.0 != logic.timing.frame
-        || pres.local.player_id != current_player_id
-        || !Arc::ptr_eq(
-            &pres.publication.radar_owner,
-            &logic.radar().owner_identity(),
-        )
-    {
-        return Err("Cannot publish native metadata for a different scene, viewer or tick".into());
+    pres.check_live_owner(logic)?;
+    if pres.frame.0 != logic.timing.frame || pres.local.player_id != current_player_id {
+        return Err("Cannot publish native metadata for a different viewer or tick".into());
     }
     let mut audio_locality_by_player = FxHashMap::default();
     for player in &pres.players {

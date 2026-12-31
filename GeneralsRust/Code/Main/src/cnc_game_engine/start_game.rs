@@ -572,11 +572,14 @@ impl CnCGameEngine {
         );
 
         let post_ingame_started = Instant::now();
-        let Some((terrain_sync_elapsed, minimap_elapsed)) =
-            self.sync_loaded_map_presentation(&loaded_map_name)
-        else {
-            return Ok(());
-        };
+        let (terrain_sync_elapsed, minimap_elapsed) =
+            match self.sync_loaded_map_presentation(&loaded_map_name) {
+                Ok(timings) => timings,
+                Err(error) => {
+                    error!("Match start presentation environment unavailable: {error}");
+                    return Ok(());
+                }
+            };
         self.initialize_startup_camera_for_loaded_map(is_challenge_session);
 
         if log::log_enabled!(log::Level::Info) {

@@ -395,33 +395,8 @@ impl CnCGameEngine {
                 info!("Loaded startup initial-file map: {}", active_map_name);
             }
 
-            // Seed presentation env then apply presentation-only heightmap/skybox hints.
-            // Windowed menu must still install the C++ ShellMapMD backdrop
-            // before GameState::Menu; fail-soft if later GPU setup warns.
-            self.ensure_presentation_env_seeded()
+            self.sync_loaded_map_presentation(&active_map_name)
                 .map_err(anyhow::Error::msg)?;
-            Self::apply_heightmap_hint(&mut self.render.render_pipeline);
-            Self::apply_skybox_hint(&mut self.render.render_pipeline);
-            self.ensure_presentation_env_seeded()
-                .map_err(anyhow::Error::msg)?;
-            Self::sync_render_terrain_visual(
-                &mut self.game_logic,
-                &mut self.render.render_pipeline,
-                &self.render.graphics_system,
-                &self.application.application_assets,
-                active_map_name.as_str(),
-            );
-            if let Err(err) = self.reinitialize_minimap_renderer() {
-                warn!(
-                    "Failed to reinitialize minimap renderer: {err}. Continuing without minimap."
-                );
-            }
-            self.ensure_presentation_env_seeded()
-                .map_err(anyhow::Error::msg)?;
-            Self::apply_map_lighting(
-                &mut self.render.graphics_system,
-                &mut self.render.render_pipeline,
-            );
             let startup_camera_defaults = Self::startup_camera_defaults_for(&self.game_logic);
             // Prefer pipeline presentation freeze; live GameLogic only if missing.
             let startup_camera_presentation = self
