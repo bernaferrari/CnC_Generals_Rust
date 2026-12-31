@@ -2,6 +2,41 @@
 
 use serde::{Deserialize, Serialize};
 
+/// Signed Drawable color operations authored by a logic update.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DrawableColorWrite {
+    Tint([f32; 3]),
+    Flash {
+        color: [f32; 3],
+        decay_frames: u32,
+        attack_frames: u32,
+        sustain_frames: u32,
+    },
+}
+
+/// EMPUpdate.cpp:45–56, 120–134. The tint is signed and intentionally
+/// unclamped. After the flash starts the existing envelope advances alone.
+pub fn emp_color_write(
+    frame: u32,
+    fade_frame: u32,
+    die_frame: u32,
+    start_color: [f32; 3],
+    end_color: [f32; 3],
+) -> Option<DrawableColorWrite> {
+    let saturate =
+        |color: [f32; 3], factor: f32| color.map(|channel| channel * factor - factor * 0.5);
+    match frame.cmp(&fade_frame) {
+        std::cmp::Ordering::Less => Some(DrawableColorWrite::Tint(saturate(start_color, 2.0))),
+        std::cmp::Ordering::Equal => Some(DrawableColorWrite::Flash {
+            color: saturate(end_color, 5.0),
+            decay_frames: 9999,
+            attack_frames: die_frame.wrapping_sub(fade_frame),
+            sustain_frames: 1,
+        }),
+        std::cmp::Ordering::Greater => None,
+    }
+}
+
 /// 3D vector for positions, rotations, and colors
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Vector3 {
@@ -174,5 +209,41 @@ impl TintEnvelope {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DrawableColorWrite, emp_color_write};
+
+    #[test]
+    fn emp_tints_before_the_attack_then_leaves_the_flash_running() {
+        let sample = |frame| emp_color_write(frame, 102, 114, [0., 0.5, 1.], [1., 0., 0.25]);
+        assert_eq!(sample(101), Some(DrawableColorWrite::Tint([-1., 0., 1.])));
+        assert_eq!(
+            sample(102),
+            Some(DrawableColorWrite::Flash {
+                color: [2.5, -2.5, -1.25],
+                decay_frames: 9999,
+                attack_frames: 12,
+                sustain_frames: 1,
+            })
+        );
+        assert_eq!(sample(103), None);
+        assert_eq!(sample(114), None);
+    }
+
+    #[test]
+    fn emp_flash_duration_uses_unsigned_frame_subtraction() {
+        let fade = u32::MAX - 1;
+        assert_eq!(
+            emp_color_write(fade, fade, 2, [0.; 3], [0.5; 3]),
+            Some(DrawableColorWrite::Flash {
+                color: [0.; 3],
+                decay_frames: 9999,
+                attack_frames: 4,
+                sustain_frames: 1,
+            })
+        );
     }
 }

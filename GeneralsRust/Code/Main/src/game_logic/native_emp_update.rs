@@ -67,22 +67,13 @@ impl GameLogic {
             effects.view.as_deref_mut(),
             self.objects.get_registered(&id),
         ) {
-            use game_client::core::game_client::NativeDrawableColorWrite;
-            let color = if frame < fade_frame {
-                Some(NativeDrawableColorWrite::Tint(saturate_rgb(
-                    definition.start_color,
-                    2.0,
-                )))
-            } else if frame == fade_frame {
-                Some(NativeDrawableColorWrite::Flash {
-                    color: saturate_rgb(definition.end_color, 5.0),
-                    decay_frames: 9999,
-                    attack_frames: die_frame.wrapping_sub(fade_frame),
-                    sustain_frames: 1,
-                })
-            } else {
-                None
-            };
+            let color = generals_presentation::tint_envelope::emp_color_write(
+                frame,
+                fade_frame,
+                die_frame,
+                definition.start_color,
+                definition.end_color,
+            );
             view.write_emp_drawable_visual(&self.live_draw_playback_identity(object), scale, color)
                 .map_err(generals_sim::GameLogicError::Configuration)?;
         }
@@ -269,9 +260,4 @@ impl GameLogic {
         }
         Ok(())
     }
-}
-
-#[cfg(feature = "game_client")]
-fn saturate_rgb(color: [f32; 3], factor: f32) -> [f32; 3] {
-    color.map(|channel| channel * factor - factor * 0.5)
 }

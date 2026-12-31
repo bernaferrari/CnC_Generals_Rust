@@ -484,7 +484,7 @@ pub(crate) trait NativeViewEffects {
         &mut self,
         _identity: &LiveDrawPlaybackIdentity,
         _instance_scale: f32,
-        _color: Option<game_client::core::game_client::NativeDrawableColorWrite>,
+        _color: Option<generals_presentation::tint_envelope::DrawableColorWrite>,
     ) -> Result<bool, String> {
         Err("receiving EMP Drawable visual write unavailable".into())
     }

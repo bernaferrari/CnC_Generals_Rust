@@ -108,17 +108,7 @@ impl GameClient {
         )
     }
 }
-/// Signed Drawable color operations authored by a logic update.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum NativeDrawableColorWrite {
-    Tint([f32; 3]),
-    Flash {
-        color: [f32; 3],
-        decay_frames: u32,
-        attack_frames: u32,
-        sustain_frames: u32,
-    },
-}
+pub use generals_presentation::tint_envelope::DrawableColorWrite as NativeDrawableColorWrite;
 
 impl NativeDrawableOwner<'_> {
     /// Whether this exact receiving owner has finished retiring its CPU

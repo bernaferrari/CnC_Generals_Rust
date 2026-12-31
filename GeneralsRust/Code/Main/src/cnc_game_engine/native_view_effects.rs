@@ -755,7 +755,7 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
         instance_scale: f32,
-        color: Option<game_client::core::game_client::NativeDrawableColorWrite>,
+        color: Option<generals_presentation::tint_envelope::DrawableColorWrite>,
     ) -> Result<bool, String> {
         let key = self
             .drawables
