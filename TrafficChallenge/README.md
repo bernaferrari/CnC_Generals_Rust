@@ -15,3 +15,7 @@ echo "$trace_dir/army.json"
 ```
 
 Use the printed path with `--trace` in the [standalone trace guide](https://github.com/bernaferrari/TrafficChallenge/blob/main/TRACES.md). The file contains terrain and movement inputs. Keep captures and derived replays private unless you have permission to distribute them. Traffic Challenge’s MIT license covers its own code and does not relicense the game or captured map data.
+
+## Evaluate a local planner
+
+[Run a local steering comparison](local_planner/README.md) against the standalone referee or a temporary Enhanced game build. Both require an independent local planner checkout. Ordinary builds have no additional dependencies.
