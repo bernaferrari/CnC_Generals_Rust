@@ -307,11 +307,6 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         self.drive_native_lifecycle_with_effects(id, true, effects)
     }
-    #[cfg(test)]
-    fn drive_native_lifecycle(&mut self, id: ObjectId, timers_only: bool) -> generals_sim::GameLogicResult<()> {
-        self.drive_native_lifecycle_with_effects(id, timers_only, &mut Default::default())
-    }
-
     fn drive_native_lifecycle_with_effects(
         &mut self,
         id: ObjectId,
@@ -605,23 +600,6 @@ impl GameLogic {
         }
         Some((terrain, terrain + extra))
     }
-    #[cfg(test)]
-    fn tick_native_height_die(
-        &mut self,
-        id: ObjectId,
-        index: usize,
-        identity: &std::sync::Arc<()>,
-        definition: HeightDieDefinition,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.tick_native_height_die_with_effects(
-            id,
-            index,
-            identity,
-            definition,
-            &mut Default::default(),
-        )
-    }
-
     fn tick_native_height_die_with_effects(
         &mut self,
         id: ObjectId,

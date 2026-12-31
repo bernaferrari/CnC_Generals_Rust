@@ -49,6 +49,7 @@ End
     });
 }
 
+#[test]
 fn retail_service_and_dozer_kindof_tags_survive_object_ini_parsing() {
 
     // Parse the actual retail definitions rather than a name-shaped

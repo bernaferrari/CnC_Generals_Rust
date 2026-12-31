@@ -96,3 +96,17 @@ const SCUD_DEFINITION: &str = r#"Object SCUDMissile
   Shadow = SHADOW_DECAL
 End
 "#;
+
+#[test]
+fn scud_missile_has_no_independent_height_death_timer() {
+    use crate::game_logic::native_lifecycle_definition::NativeLifecycleKind;
+    let mut parser = crate::assets::IniParser::new();
+    parser.parse_ini_content(SCUD_DEFINITION, "WeaponObjects.ini").unwrap();
+    let definition = parser.get_definition("SCUDMissile").unwrap();
+    let template = GameLogic::build_template_from_object_definition(
+        "SCUDMissile", definition, None,
+    );
+    assert!(template.is_kind_of(KindOf::Projectile));
+    let lifecycle = template.modules.native_lifecycle_definitions.as_deref().unwrap_or_default();
+    assert!(!lifecycle.iter().any(|entry| matches!(entry.kind, NativeLifecycleKind::HeightDie(_))));
+}

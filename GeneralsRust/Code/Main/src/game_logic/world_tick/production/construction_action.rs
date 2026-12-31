@@ -154,14 +154,6 @@ impl GameLogic {
         Ok(())
     }
     #[cfg(test)]
-    pub(in crate::game_logic) fn fixture_build_action_frames(
-        &mut self,
-        site_ids: &[ObjectId],
-        dt: f32,
-    ) -> generals_sim::GameLogicResult<()> {
-        self.fixture_build_action_frames_with_effects(site_ids, dt, &mut Default::default())
-    }
-    #[cfg(test)]
     pub(in crate::game_logic) fn fixture_build_action_frames_with_ui(
         &mut self,
         sites: &[ObjectId],

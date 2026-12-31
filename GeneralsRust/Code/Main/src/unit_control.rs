@@ -1170,12 +1170,10 @@ mod tests {
         );
     }
 
+    #[test]
     fn select_similar_prefers_presentation_identity() {
-        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
-        use crate::skirmish_config::{apply_skirmish_config, golden_skirmish_config};
         let mut logic = GameLogic::new();
-        let cfg = golden_skirmish_config("SelSimilarPres");
-        apply_skirmish_config(&mut logic, &cfg).expect("cfg");
+        logic.add_player(crate::game_logic::Player::new(0, Team::USA, "USA", true));
         for name in ["SimA", "SimB"] {
             if !logic.definitions.templates.contains_key(name) {
                 let mut t = ThingTemplate::new(name);
@@ -1195,9 +1193,7 @@ mod tests {
             .expect("b1");
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
         // Live renames one SimA to poison live dual-read if used.
-        if let Some(obj) = logic.host_object_mut(a2) {
-            obj.identity.template_name = "Poisoned".into();
-        }
+        logic.host_object_mut(a2).unwrap().identity.template_name = "Poisoned".into();
         let mut ctl = UnitControlSystem::new((800.0, 600.0), Team::USA, 0);
         ctl.set_presentation_frame(Some(frame));
         ctl.select_similar_units(a1, &logic);
@@ -1210,43 +1206,18 @@ mod tests {
         assert_eq!(ctl.selected_objects.len(), 2);
     }
 
+    #[test]
     fn pick_prefers_presentation_identity_not_live_move() {
         let (mut logic, id) = logic_with_selectable_unit();
         let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        // Move live object far away after snapshot.
-        if let Some(o) = logic.host_object_mut(id) {
-            o.set_position(glam::Vec3::new(5000.0, 0.0, 5000.0));
-        }
+        logic.set_fixture_object_position(id, Vec3::new(5000.0, 0.0, 5000.0));
         let mut ctl = UnitControlSystem::new((800.0, 600.0), Team::USA, 0);
-        // Camera default looks at origin-ish; use presentation pick helper directly.
-        ctl.set_presentation_frame(Some(frame.clone()));
-        let picked =
-            ctl.pick_object_at_screen_pos_from_presentation(Vec2::new(400.0, 300.0), &frame);
-        // May miss due to camera/projection; assert presentation path is required
-        // and live-only (no snapshot) returns None.
-        let live_only = UnitControlSystem::new((800.0, 600.0), Team::USA, 0);
-        // No presentation on live_only → presentation-only pick is empty.
-        let live_pick = live_only.pick_object_at_screen_pos(Vec2::new(400.0, 300.0), &logic);
-        assert!(
-            live_pick.is_none(),
-            "pick without presentation frame must not dual-read live GameLogic"
-        );
-        let pres_pick = ctl.pick_object_at_screen_pos(Vec2::new(400.0, 300.0), &logic);
-        // Snapshot still has unit at origin; live is at 5000.
-        if let Some(p) = pres_pick {
-            assert_eq!(p.object_id, id);
-            // world position from snapshot residual (origin), not live 5000.
-            assert!(p.world_position.x.abs() < 50.0);
-            assert!(p.world_position.z.abs() < 50.0);
-        } else {
-            // Camera may not intersect; still verify helper walks presentation objects.
-            assert!(frame.objects.iter().any(|o| o.id == id));
-            assert!(PresentationFrame::object_has_kind(
-                frame.objects.iter().find(|o| o.id == id).unwrap(),
-                KindOf::Selectable
-            ));
-            let _ = picked;
-        }
+        let center = Vec2::new(400.0, 300.0);
+        assert!(ctl.pick_object_at_screen_pos(center, &logic).is_none());
+        ctl.set_presentation_frame(Some(frame));
+        let picked = ctl.pick_object_at_screen_pos(center, &logic).expect("unit at camera target");
+        assert_eq!(picked.object_id, id);
+        assert_eq!(picked.world_position, Vec3::ZERO);
     }
 
     #[test]

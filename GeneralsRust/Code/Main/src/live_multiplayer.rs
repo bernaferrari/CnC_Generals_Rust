@@ -6,6 +6,7 @@
 
 use crate::command_system::GameCommand;
 
+#[cfg(feature = "network")]
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LoadingStatus {
     pub ready: usize,
@@ -866,9 +867,6 @@ mod disabled {
             Vec::new()
         }
         pub fn mark_load_complete(&self) {}
-        pub(crate) fn loading_status(&self) -> Option<super::LoadingStatus> {
-            None
-        }
         pub fn is_all_players_loaded(&self) -> bool {
             true
         }

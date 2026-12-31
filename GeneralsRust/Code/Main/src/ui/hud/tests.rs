@@ -123,6 +123,7 @@ fn construction_panel_does_not_invent_faction_cameos() {
     );
 }
 
+#[test]
 fn construction_click_emits_queue_unit_production_event() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");
@@ -261,6 +262,7 @@ fn minimap_click_places_pending_structure() {
     );
 }
 
+#[test]
 fn construction_hotkey_queues_pending_ui_event() {
     let mut hud = GameHUD::new();
     hud.initialize().expect("init");

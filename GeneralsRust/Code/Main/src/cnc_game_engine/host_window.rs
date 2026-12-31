@@ -246,6 +246,7 @@ impl HasDisplayHandle for HostWindow {
 
 /// Borrow the AppKit view only while its window handle is live on the UI thread.
 #[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "the borrowed NSView cannot outlive the AppKit window handle")]
 pub(super) fn appkit_view(
     handle: WindowHandle<'_>,
     _main: objc2::MainThreadMarker,

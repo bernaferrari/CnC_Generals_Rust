@@ -190,6 +190,7 @@ pub fn process_rss() -> (u64, u64) {
         // SAFETY: MACH_TASK_BASIC_INFO accepts a writable buffer of exactly
         // this Mach ABI type and count. The current task port is borrowed.
         // Both fields are read only after Mach reports a fully written buffer.
+        #[expect(unsafe_code, reason = "Mach fills the sized task info buffer for the current process")]
         unsafe {
             #[allow(deprecated)]
             let task = libc::mach_task_self();

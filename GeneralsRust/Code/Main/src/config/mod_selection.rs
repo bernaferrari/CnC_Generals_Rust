@@ -2,7 +2,7 @@
 //! installed entry name, then resolve it again at the next launch.
 use std::{
     fs,
-    io::{Read, Write},
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -136,6 +136,7 @@ fn kind(path: &Path) -> Result<Option<String>, String> {
 }
 
 impl ModSelection {
+    #[cfg(any(test, gpui_menu_native))]
     pub(crate) fn open(root: &Path) -> Self {
         // A read-only profile can still list and use existing mods.
         let _ = fs::create_dir_all(root.join("Mods"));
@@ -220,6 +221,7 @@ impl ModSelection {
         }
     }
 
+    #[cfg(any(test, gpui_menu_native))]
     pub(crate) fn labels(&self) -> Vec<String> {
         std::iter::once("Zero Hour".to_owned())
             .chain(
@@ -231,6 +233,7 @@ impl ModSelection {
             .collect()
     }
 
+    #[cfg(any(test, gpui_menu_native))]
     pub(crate) fn choose(&mut self, index: usize) {
         if index < self.labels().len() {
             self.selected = index;
@@ -246,6 +249,7 @@ impl ModSelection {
             .map(|entry| entry.0.as_str())
     }
 
+    #[cfg(any(test, gpui_menu_native))]
     pub(crate) fn save(&self) -> Result<(), String> {
         if self.saved.as_deref() == self.name() {
             return Ok(());
@@ -264,6 +268,7 @@ impl ModSelection {
             }
         }
         let mut file = tempfile::NamedTempFile::new_in(&self.root).map_err(|e| e.to_string())?;
+        use std::io::Write;
         file.write_all(self.name().unwrap_or_default().as_bytes())
             .map_err(|e| e.to_string())?;
         file.persist(self.root.join(SELECTION))

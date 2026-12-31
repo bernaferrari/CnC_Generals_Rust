@@ -230,12 +230,6 @@ fn bound_empty_deceptive_name_stays_empty_after_fresh_encoded_restore() {
     assert!(object.life.demise.height_die.is_none());
 }
 
-fn single_lifetime_source(name: &str) -> String {
-    format!(
-        "Object {name}\nBody = ActiveBody BodyTag\nMaxHealth = 100\nEnd\nBehavior = LifetimeUpdate SavedLife\nMinLifetime = 5000\nMaxLifetime = 5000\nEnd\nEnd"
-    )
-}
-
 #[test]
 fn explicit_empty_roster_round_trips_and_missing_or_conflicting_state_is_rejected() {
     let name = "AuthoredEmptyPoisonFieldSmall";

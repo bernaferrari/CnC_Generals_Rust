@@ -5,7 +5,6 @@ use super::*;
 #[derive(Default)]
 #[cfg(test)]
 pub(in crate::game_logic) struct PhysicsDamageSources {
-    pub players: [Option<(ObjectId, u32)>; 2],
     pub observations: [Option<(ObjectId, LastDamageSourceObservation)>; 2],
     /// Bounded values captured from this receiving store before its body loan.
     pub effects: [Option<crate::game_logic::host_transition_damage_fx::HostDamageFxVictim>; 2],

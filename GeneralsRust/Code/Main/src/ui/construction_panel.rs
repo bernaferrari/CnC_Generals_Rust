@@ -897,6 +897,7 @@ mod tests {
         assert_eq!(resolve_command_set_name("NoSuchTemplateXYZ", None), None);
     }
 
+    #[test]
     fn test_tab_label() {
         assert_eq!(ConstructionTab::Buildings.label(), "Buildings");
         assert_eq!(ConstructionTab::Infantry.label(), "Infantry");

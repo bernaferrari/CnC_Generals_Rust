@@ -57,9 +57,6 @@ fn install() -> (Receiver<Observation>, game_client::fx_list::FXListStore) {
 }
 const VICTIM: ObjectId = ObjectId(9701);
 const CRUSHER: ObjectId = ObjectId(9702);
-fn world(far: bool) -> GameLogic {
-    world_fx(far, None)
-}
 /// C++ FXList.ini is session content: the receiving world admits its
 /// catalog before any Object exists.
 fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> GameLogic {

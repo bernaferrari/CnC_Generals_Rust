@@ -1316,6 +1316,7 @@ mod camouflage_template_tests {
         );
     }
 
+    #[test]
     fn camouflage_kind_from_name() {
         assert_eq!(
             HostUpgradeKind::from_name("Upgrade_GLACamouflage"),

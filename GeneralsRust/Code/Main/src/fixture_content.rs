@@ -991,12 +991,6 @@ pub(crate) fn author_locomotors(world: &mut GameLogic, source: &str) -> usize {
         .expect("fixture Locomotor parses")
 }
 
-/// Declare named Objects with no authored modules (content-only witnesses).
-pub(crate) fn admit_declared_objects(world: &mut GameLogic, names: &[&str]) {
-    let objects: Vec<_> = names.iter().map(|name| FixtureObject::new(*name)).collect();
-    admit_fixture_objects(world, &objects);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

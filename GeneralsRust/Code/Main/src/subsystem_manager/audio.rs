@@ -402,6 +402,7 @@ impl Default for AudioManagerSubsystem {
 }
 
 impl AudioManagerSubsystem {
+    #[cfg(gpui_menu_native)]
     pub(crate) fn set_battle_mix(&mut self, mode: i32) {
         if mode != self.battle_mix.mode {
             self.battle_mix = BattleMix { mode, ..Default::default() };

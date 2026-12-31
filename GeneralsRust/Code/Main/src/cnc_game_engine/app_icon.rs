@@ -13,6 +13,7 @@ pub(super) fn icon(dark: bool) -> Option<winit::window::Icon> {
 }
 
 #[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "AppKit requires a live NSImage on the main thread")]
 pub(super) fn dock(dark: bool) {
     use objc2::{AnyThread, MainThreadMarker};
     use objc2_app_kit::{NSApplication, NSImage};

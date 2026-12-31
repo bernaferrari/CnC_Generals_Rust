@@ -23,7 +23,7 @@ use crate::game_logic::{
     SupplyTruckState, Team, ThingTemplate,
 };
 use glam::Vec3;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 fn fixture_save_info() -> SaveGameInfo {
     SaveGameInfo {
@@ -40,17 +40,6 @@ fn fixture_save_info() -> SaveGameInfo {
         difficulty: GameDifficulty::Medium,
         save_type: SaveFileType::Normal,
     }
-}
-
-fn unique_fixture_directory() -> std::path::PathBuf {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("system time after epoch")
-        .as_nanos();
-    std::env::temp_dir().join(format!(
-        "generalsrust-legacy-production-{}-{nonce}",
-        std::process::id()
-    ))
 }
 
 fn decode_versioned_archive(bytes: &[u8]) -> SaveArchive {

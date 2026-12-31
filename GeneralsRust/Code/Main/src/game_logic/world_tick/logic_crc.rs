@@ -27,6 +27,7 @@ impl GameLogic {
     }
 
     /// The checksum taken apart: one line per object, in roster order.
+    #[cfg(all(feature = "network", feature = "game_client"))]
     pub(crate) fn mismatch_report(&self) -> String {
         use std::fmt::Write as _;
         let mut out = format!("frame {} world {:08x}\n", self.timing.frame, self.logic_crc());
