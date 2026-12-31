@@ -203,6 +203,7 @@ impl SnapshotBuilder {
         // Validate detached lifecycle state before changing receiving terrain.
         records::player_team_chunks::validate_world_capsule(snapshot)?;
         Self::validate_continuations(snapshot)?;
+        records::world_codec::validate_drawable_records(snapshot)?;
         // Native input owns squads; validate its typed wire before world mutation.
         let _ =
             records::hotkey_squad_persist::read_typed_control_groups(&snapshot.lifecycle_records)?;
@@ -512,6 +513,8 @@ impl SnapshotBuilder {
         let side_scripts =
             records::script_lists_persist::prepare_from_snapshot(snapshot, game_logic)?;
         Self::validate_object_references(snapshot)?;
+        // Report missing gameplay references before any dependent visual record.
+        records::world_codec::validate_drawable_records(snapshot)?;
         self.validate_restore_receiver(snapshot, game_logic)?;
         let initial_skirmish = Self::prepare_skirmish(snapshot, game_logic)?;
         let camera =

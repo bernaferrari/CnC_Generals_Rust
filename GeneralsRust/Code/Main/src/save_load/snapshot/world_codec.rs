@@ -56,7 +56,7 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
 
 /// The compact world tail is keyed by object, independently of the optional
 /// full client archive. Validate both typed and file loads before world reset.
-fn validate_drawable_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+pub(super) fn validate_drawable_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
     use crate::game_logic::{DRAWABLE_FADE_IN, DRAWABLE_FADE_OUT, ObjectId};
     use generals_presentation::drawable_archive::IconType;
     use std::collections::HashSet;
@@ -115,7 +115,6 @@ fn validate_drawable_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
 }
 
 pub(super) fn validate_session_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
-    validate_drawable_records(snapshot)?;
     snapshot.world_runtime.validate_dynamics(snapshot.frame_number as u32)?;
     snapshot.world_runtime.crews.validate(
         snapshot.frame_number as u32,
@@ -156,7 +155,7 @@ pub(crate) fn validate_decoded_world_snapshot(snapshot: &WorldSnapshot) -> SaveL
         .map_err(SaveLoadError::Serialization)?;
     validate_world_path_links(snapshot)?;
     snapshot.airfield_parking.validate()?;
-    Ok(())
+    validate_drawable_records(snapshot)
 }
 
 pub(crate) fn decode_bincode_world_snapshot(payload: &[u8]) -> SaveLoadResult<WorldSnapshot> {
