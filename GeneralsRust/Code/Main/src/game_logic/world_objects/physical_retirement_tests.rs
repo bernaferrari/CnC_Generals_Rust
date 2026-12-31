@@ -137,19 +137,39 @@ fn bone_fx_outlives_the_delete_callback_until_its_object_is_unlinked() {
     let (mut world, id) = world();
     let mut receiver = Observe::new(&world, id, false);
     let mut particles = ParticleSystemManager::new();
-    let template = Arc::new(ParticleSystemTemplate::new("RetiringBoneFX".into()));
-    let particle = particles.create_particle_system(&template, false).unwrap();
+    particles.new_template("RetiringBoneFX".into());
+    particles.finish_definition_admission();
     receiver.particles = Some(particles);
 
     let mut bone_fx = crate::game_logic::host_bone_fx_damage::HostBoneFxDamageData::default();
-    bone_fx.track_particle_with_owner(
-        particle,
-        &mut ScriptPresentationEffects {
-            view: Some(&mut receiver),
-            ..Default::default()
-        },
-    );
+    bone_fx.authored.psys[0][0] = Some(crate::game_logic::host_bone_fx_damage::HostBoneFxSlot {
+        bone: "SmokeBone".into(),
+        name: "RetiringBoneFX".into(),
+        only_once: true,
+        delay_min: 0.,
+        delay_max: 0.,
+    });
     world.objects.get_mut(&id).unwrap().condition.damage.bone_fx_damage = Some(Box::new(bone_fx));
+    world
+        .update_owned_bone_fx_with_effects(
+            id,
+            &mut ScriptPresentationEffects {
+                view: Some(&mut receiver),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let particle = 1;
+    let particles = receiver.particles.as_mut().unwrap();
+    let system = particles.find_particle_system(particle).unwrap();
+    assert_eq!(system.attached_object_id(), id.0);
+    let live = world.objects[&id].condition.damage.bone_fx_damage.as_deref().unwrap();
+    let archive = generals_save::codec::encode(live).unwrap();
+    for mut detached in [live.clone(), generals_save::codec::decode_exact(&archive).unwrap()] {
+        assert_eq!(detached.running_particle_count(), 1);
+        detached.kill_running_particle_systems_with_owner(particles);
+        assert!(!particles.find_particle_system(particle).unwrap().is_destroyed());
+    }
 
     world
         .destroy_object_with_effects(

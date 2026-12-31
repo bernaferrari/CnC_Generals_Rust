@@ -12,6 +12,8 @@ use generals_sim::object::bone_fx::{BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES};
 pub use generals_sim::object::bone_fx::{
     BoneFxDefinition as HostBoneFxAuthored, BoneFxSlot as HostBoneFxSlot,
 };
+#[cfg(feature = "game_client")]
+use game_client::effects::particle_manager::{BoneParticleBindings, BoneParticleRestore};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
@@ -58,7 +60,7 @@ pub struct HostBoneFxDamageData {
     pristine: BoneFxPristineCache,
     #[cfg(feature = "game_client")]
     #[serde(skip)]
-    particle_owner: Option<game_client::effects::particle_manager::ParticleSystemOwner>,
+    particle_bindings: BoneParticleBindings,
 }
 
 /// C++ m_*BonePositions/m_bonesResolved: local translations survive body
@@ -85,7 +87,7 @@ impl Default for BoneFxPristineCache {
 pub(crate) struct BoneParticleRetirement {
     ids: Vec<u32>,
     #[cfg(feature = "game_client")]
-    owner: Option<game_client::effects::particle_manager::ParticleSystemOwner>,
+    bindings: BoneParticleBindings,
 }
 impl BoneParticleRetirement {
     pub(crate) fn is_empty(&self) -> bool {
@@ -95,7 +97,7 @@ impl BoneParticleRetirement {
         Self {
             ids: Vec::new(),
             #[cfg(feature = "game_client")]
-            owner: None,
+            bindings: BoneParticleBindings::default(),
         }
     }
 }
@@ -115,7 +117,7 @@ impl Clone for HostBoneFxDamageData {
             particle_system_ids: self.particle_system_ids.clone(),
             pristine: self.pristine.clone(),
             #[cfg(feature = "game_client")]
-            particle_owner: None,
+            particle_bindings: BoneParticleBindings::default(),
         }
     }
 }
@@ -124,13 +126,7 @@ pub(crate) fn retire_particle_ids(
     owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
 ) {
     #[cfg(feature = "game_client")]
-    if let Some(manager) = owner.particle_systems_mut()
-        && receipt.owner.as_ref() == Some(&manager.runtime_owner())
-    {
-        for id in receipt.ids {
-            manager.destroy_particle_system(id);
-        }
-    }
+    receipt.bindings.retire(receipt.ids, owner);
     #[cfg(not(feature = "game_client"))]
     let _ = (receipt, owner);
 }
@@ -141,18 +137,10 @@ impl crate::game_logic::GameLogic {
         manager: &game_client::effects::ParticleSystemManager,
         receipt: &game_client::effects::particle_manager::ParticleSystemRestoreReceipt,
     ) -> Result<(), String> {
-        if !receipt.belongs_to(manager) {
-            return Err("BoneFX particle receipt names another manager".into());
-        }
+        let restore = BoneParticleRestore::new(manager, receipt)?;
         for object in self.objects.registered_values_mut() {
             if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
-                bfx.particle_system_ids.retain(|id| {
-                    receipt.contains_system(*id)
-                        && manager
-                            .find_particle_system(*id)
-                            .is_some_and(|system| system.attached_object_id() == object.id.0)
-                });
-                bfx.particle_owner = Some(manager.runtime_owner());
+                bfx.particle_bindings = restore.adopt(object.id.0, &mut bfx.particle_system_ids);
             }
         }
         Ok(())
@@ -179,17 +167,13 @@ impl Default for HostBoneFxDamageData {
             particle_system_ids: Vec::new(),
             pristine: BoneFxPristineCache::default(),
             #[cfg(feature = "game_client")]
-            particle_owner: None,
+            particle_bindings: BoneParticleBindings::default(),
         }
     }
 }
 impl HostBoneFxDamageData {
     pub(crate) fn snapshot(&self) -> Self {
-        Self {
-            #[cfg(feature = "game_client")]
-            particle_owner: None,
-            ..self.clone()
-        }
+        self.clone()
     }
 
     pub fn from_authored(authored: HostBoneFxAuthored) -> Self {
@@ -395,28 +379,8 @@ impl HostBoneFxDamageData {
         BoneParticleRetirement {
             ids: std::mem::take(&mut self.particle_system_ids),
             #[cfg(feature = "game_client")]
-            owner: self.particle_owner.take(),
+            bindings: std::mem::take(&mut self.particle_bindings),
         }
-    }
-    pub(crate) fn track_particle_with_owner(
-        &mut self,
-        id: u32,
-        owner: &mut dyn crate::game_logic::combat_particles::ParticleBindingAccess,
-    ) {
-        if id == 0 {
-            return;
-        }
-        #[cfg(feature = "game_client")]
-        if let Some(manager) = owner.particle_systems_mut() {
-            let namespace = manager.runtime_owner();
-            if self.particle_owner.as_ref() != Some(&namespace) {
-                self.particle_system_ids.clear();
-            }
-            self.particle_owner = Some(namespace);
-            self.particle_system_ids.push(id);
-        }
-        #[cfg(not(feature = "game_client"))]
-        let _ = owner;
     }
     /// Detached component state has no native resources. Production always
     /// consumes the source receipt with kill/stop_with_owner below.
@@ -648,7 +612,7 @@ impl crate::game_logic::GameLogic {
             bfx.drain_pending()
         };
         for event in saved {
-            self.execute_owned_bone_fx_step(id, &event, effects)?;
+            play_bone_fx_event_with_effects(self, &event, id.0, effects)?;
         }
         for index in 0..BONE_FX_MAX_BONES {
             for kind in [FireKind::Fx, FireKind::Ocl, FireKind::Psys] {
@@ -660,7 +624,7 @@ impl crate::game_logic::GameLogic {
                 let Some(event) = event else {
                     continue;
                 };
-                self.execute_owned_bone_fx_step(id, &event, effects)?;
+                play_bone_fx_event_with_effects(self, &event, id.0, effects)?;
                 let frame = self.timing.frame as i32;
                 if let Some(bfx) = self
                     .objects
@@ -679,22 +643,6 @@ impl crate::game_logic::GameLogic {
                     }
                 }
             }
-        }
-        Ok(())
-    }
-    fn execute_owned_bone_fx_step(
-        &mut self,
-        id: crate::game_logic::ObjectId,
-        event: &HostBoneFxEvent,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<()> {
-        if let Some(system) = play_bone_fx_event_with_effects(self, event, id.0, effects)?
-            && let Some(bfx) = self
-                .objects
-                .get_mut(&id)
-                .and_then(|object| object.condition.damage.bone_fx_damage.as_mut())
-        {
-            bfx.track_particle_with_owner(system, effects);
         }
         Ok(())
     }
@@ -796,15 +744,14 @@ fn resolve_pristine_state(
 }
 
 /// Play leftover-authored FXList / OCL / PSys at the bone.
-/// Returns leftover particle-system id when a PSys was attached (C++ `m_particleSystemIDs`).
 /// Actual BoneFX update borrows the receiving native pose, FX, factory and particles.
 /// C++ BoneFXUpdate.cpp:375-448: pristine local bone, FX, OCL, then attached PSys.
-pub(crate) fn play_bone_fx_event_with_effects(
+fn play_bone_fx_event_with_effects(
     world: &mut crate::game_logic::GameLogic,
     ev: &HostBoneFxEvent,
     owner: u32,
     effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-) -> generals_sim::GameLogicResult<Option<u32>> {
+) -> generals_sim::GameLogicResult<()> {
     let state = ev.new_state.ordinal() as usize;
     let kind = if ev.ocl.is_some() {
         FireKind::Ocl
@@ -867,7 +814,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
         ),
     };
     if !allowed {
-        return Ok(None);
+        return Ok(());
     }
     if !position.iter().all(|value| value.is_finite()) {
         return Err(generals_sim::GameLogicError::Configuration(
@@ -879,7 +826,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
     let host_local = Vec3::new(local.x, local.z, local.y);
     let effect_position = {
         let Some(object) = world.host_object(crate::game_logic::ObjectId(owner)) else {
-            return Ok(None);
+            return Ok(());
         };
         object.get_transform_matrix().transform_point3(host_local)
     };
@@ -890,7 +837,7 @@ pub(crate) fn play_bone_fx_event_with_effects(
     if let Some(ocl) = ev.ocl.as_deref() {
         // Reacquire after FX: no ObjectStore loan survives a factory callback.
         let Some(object) = world.host_object(crate::game_logic::ObjectId(owner)) else {
-            return Ok(None);
+            return Ok(());
         };
         let (team, veterancy, yaw, velocity) = (
             object.team,
@@ -912,37 +859,27 @@ pub(crate) fn play_bone_fx_event_with_effects(
     #[cfg(feature = "game_client")]
     {
         let Some(ps) = ev.particle_system.as_deref() else {
-            return Ok(None);
+            return Ok(());
         };
-        let Some(object) = world.host_object(crate::game_logic::ObjectId(owner)) else {
-            return Ok(None);
+        // Reacquire after OCL. No native manager reference or bare ID crosses
+        // back into gameplay between creation and binding.
+        let Some(object) = world.objects.get_mut(&crate::game_logic::ObjectId(owner)) else {
+            return Ok(());
         };
-        let hidden = object.display.appearance.drawable_hidden;
-        // A match nobody is watching has no smoke to draw.
-        let Some(manager) = effects.particle_systems_mut() else {
-            return Ok(None);
-        };
-        manager
-            .admit_effective_definitions()
-            .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
-        let Some(template) = manager.find_template(ps) else {
-            return Ok(None);
-        };
-        let id = manager
-            .create_particle_system(&template, true)
-            .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
-        let system = manager.find_particle_system_mut(id).ok_or_else(|| {
-            generals_sim::GameLogicError::Configuration("created BoneFX particle system absent".into())
-        })?;
-        system.set_position(local);
-        system.attach_to_object(owner);
-        if hidden {
-            system.stop();
+        if let Some(bfx) = object.condition.damage.bone_fx_damage.as_mut() {
+            bfx.particle_bindings
+                .spawn(
+                    &mut bfx.particle_system_ids,
+                    effects,
+                    ps,
+                    owner,
+                    local,
+                    object.display.appearance.drawable_hidden,
+                )
+                .map_err(generals_sim::GameLogicError::Configuration)?;
         }
-        Ok(Some(id))
     }
-    #[cfg(not(feature = "game_client"))]
-    Ok(None)
+    Ok(())
 }
 
 #[cfg(test)]
