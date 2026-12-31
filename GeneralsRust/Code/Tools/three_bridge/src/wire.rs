@@ -5,6 +5,7 @@
 //! `GeneralsRust`'s active `W3DMesh` / `PresentationFrame` world basis).
 
 use serde::{Deserialize, Serialize};
+use std::sync::Arc;
 
 /// Summary returned by `GET /api/status`.
 #[derive(Debug, Clone, Serialize)]
@@ -250,7 +251,7 @@ pub struct WireFrame {
     pub dynamic_lights: Vec<WireDynamicLight>,
     /// Sent when the shroud revision changes (or on first frame / reconnect).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub fow_grid: Option<WireFowGrid>,
+    pub fow_grid: Option<Arc<WireFowGrid>>,
     pub fow_revision: u64,
     pub camera_commands: WireCameraCommands,
     pub hud: WireHud,
@@ -881,10 +882,41 @@ fn default_one() -> u32 {
     1
 }
 
+/// HTTP and reconnects need the current shroud. Live subscribers receive
+/// only changes. Both views share the same immutable actors and effects.
+#[derive(Debug, Clone, Serialize)]
+pub struct PublishedFrame {
+    #[serde(flatten)]
+    frame: Arc<WireFrame>,
+    #[serde(rename = "fowGrid", skip_serializing_if = "Option::is_none")]
+    retained_grid: Option<Arc<WireFowGrid>>,
+}
+
+impl PublishedFrame {
+    pub fn new(frame: Arc<WireFrame>) -> Self {
+        Self { frame, retained_grid: None }
+    }
+
+    /// Install the full snapshot and return a cheap stream delta. Never carry
+    /// a grid across a map change or an explicit shroud deactivation.
+    pub fn publish(&mut self, next: Arc<WireFrame>) -> Self {
+        self.retained_grid = if next.fow_grid.is_none()
+            && next.world_revision == self.frame.world_revision
+            && next.fow_revision == self.frame.fow_revision
+        {
+            self.frame.fow_grid.clone().or_else(|| self.retained_grid.take())
+        } else {
+            None
+        };
+        self.frame = Arc::clone(&next);
+        Self::new(next)
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ServerMessage {
-    Frame { data: Box<WireFrame> },
+    Frame { data: PublishedFrame },
     WorldChanged { world_revision: u64, map_path: String },
     Ack { command: String, ok: bool, detail: Option<String> },
     Error { message: String },

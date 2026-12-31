@@ -160,6 +160,34 @@ describe('combat effects', () => {
     dispose();
   });
 
+  it('keeps a one-tick explosion across redraws, skipped draws and replay seeks', () => {
+    const history = new CombatHistory();
+    const [base] = combatPreview('explosion', demo.nextFrame(), center, height);
+    const before = { ...base, frame: 30, events: [], particleSystems: [], groundBlasts: [] };
+    const hit = { ...before, frame: 31, events: [{
+      kind: 'particleSpawned', objectId: 17, targetId: null, position: center.toArray(),
+      amount: null, templateName: 'MediumExplosion', destroyed: null,
+    }] };
+    const after = { ...before, frame: 32 };
+    history.observe(before);
+    history.observe(hit);
+    const original = history.strikes[0];
+    expect(original).toMatchObject({ id: 17, start: 31, kind: 'blast' });
+    for (let i = 0; i < 4; i++) history.sample(structuredClone(hit));
+    history.observe(structuredClone(hit));
+    history.sample(after);
+    expect(history.strikes).toHaveLength(1);
+    expect(history.strikes[0]).toBe(original);
+
+    history.reset([before, hit, after]);
+    history.sample(after);
+    expect(history.strikes).toEqual([original]);
+    history.sample(before);
+    expect(history.strikes).toHaveLength(0);
+    history.sample(after);
+    expect(history.strikes).toEqual([original]);
+  });
+
   it('ingests missed live ticks, trims expired observations and resets when a new map starts', () => {
     const history = new CombatHistory();
     const [base] = combatPreview('explosion', demo.nextFrame(), center, height);

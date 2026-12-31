@@ -35,7 +35,7 @@ use tokio::sync::broadcast;
 pub struct SharedBridgeState {
     pub assets: parking_lot::Mutex<BridgeAssets>,
     pub world: RwLock<Arc<WireWorld>>,
-    pub latest_frame: RwLock<Arc<WireFrame>>,
+    pub latest_frame: RwLock<crate::wire::PublishedFrame>,
     pub status: RwLock<WireStatus>,
     pub command_tx: tokio::sync::mpsc::UnboundedSender<ClientCommand>,
     pub event_tx: broadcast::Sender<crate::wire::ServerMessage>,
@@ -986,7 +986,7 @@ impl FrameProjector {
                 if Some(key) != self.last_fow_texels_hash {
                     self.last_fow_texels_hash = Some(key);
                     self.fow_revision = self.fow_revision.wrapping_add(1);
-                    Some(WireFowGrid {
+                    Some(Arc::new(WireFowGrid {
                         active: !pf.fow_shell_bypass,
                         grid_width: ps.grid_width,
                         grid_height: ps.grid_height,
@@ -999,7 +999,7 @@ impl FrameProjector {
                         shroud_alpha: ps.metadata.shroud_alpha,
                         shroud_color: ps.metadata.shroud_color_rgb,
                         texels_b64: u8_slice_b64(&ps.texels),
-                    })
+                    }))
                 } else {
                     None
                 }
@@ -1599,21 +1599,6 @@ pub fn build_wire_world(
     }
 }
 
-// The stream sends deltas, but /api/frame and a newly connected viewer
-// must receive a complete shroud even when no unit has moved for a while.
-pub(crate) fn publish_snapshot(latest: &mut Arc<WireFrame>, mut frame: Arc<WireFrame>) {
-    if frame.fow_grid.is_none()
-        && frame.world_revision == latest.world_revision
-        && frame.fow_revision == latest.fow_revision
-    {
-        Arc::make_mut(&mut frame).fow_grid = match Arc::get_mut(latest) {
-            Some(previous) => previous.fow_grid.take(),
-            None => latest.fow_grid.clone(),
-        };
-    }
-    *latest = frame;
-}
-
 /// Dedicated simulation driver loop running on a 64 MB stack thread (matching
 /// `parallel_harness::HARNESS_THREAD_STACK`).
 pub fn run_sim_thread(
@@ -1677,8 +1662,7 @@ pub fn run_sim_thread(
                 Ok(frame) => {
                     let status = session.status(&assets);
                     drop(assets);
-                    let delta = Box::new((*frame).clone());
-                    publish_snapshot(&mut state.latest_frame.write(), frame);
+                    let delta = state.latest_frame.write().publish(frame);
                     *state.status.write() = status;
                     let _ = state.event_tx.send(crate::wire::ServerMessage::Frame {
                         data: delta,

@@ -207,7 +207,7 @@ async fn handle_request(
         }
         "/api/frame" => {
             let frame = state.latest_frame.read().clone();
-            json_response(StatusCode::OK, &*frame)
+            json_response(StatusCode::OK, &frame)
         }
         "/api/maps" => {
             let maps = state.assets.lock().list_maps().to_vec();
@@ -275,7 +275,7 @@ where
 
     // Immediately send current frame snapshot on connect.
     let initial = ServerMessage::Frame {
-        data: Box::new((**state.latest_frame.read()).clone()),
+        data: state.latest_frame.read().clone(),
     };
     if let Ok(text) = serde_json::to_string(&initial) {
         if sender.send(Message::Text(text.into())).await.is_err() {

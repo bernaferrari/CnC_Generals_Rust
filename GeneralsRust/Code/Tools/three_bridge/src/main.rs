@@ -115,7 +115,7 @@ async fn main() -> Result<()> {
     let state = Arc::new(SharedBridgeState {
         assets: Mutex::new(bridge_assets),
         world: RwLock::new(wire_world),
-        latest_frame: RwLock::new(wire_frame),
+        latest_frame: RwLock::new(wire::PublishedFrame::new(wire_frame)),
         status: RwLock::new(status),
         command_tx,
         event_tx,
@@ -134,6 +134,8 @@ async fn main() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use crate::wire;
+    use std::sync::Arc;
     use crate::assets::BridgeAssets;
     use crate::session::{BridgeConfig, SimSession, load_shared_retail_assets};
 
@@ -172,15 +174,34 @@ mod tests {
                 let next = session.tick_and_snapshot(true, &mut assets).expect("advance tick");
                 assert_eq!(next.frame, frame.frame + 1);
 
-                let mut snapshot = frame.clone();
+                let mut snapshot = wire::PublishedFrame::new(frame.clone());
+                assert_eq!(serde_json::to_value(&snapshot).unwrap(), json);
                 let mut delta = (*next).clone();
                 delta.fow_grid = None;
                 delta.fow_revision = frame.fow_revision;
-                crate::session::publish_snapshot(&mut snapshot, std::sync::Arc::new(delta.clone()));
-                assert!(snapshot.fow_grid.is_some(), "viewer reconnect lost the current shroud");
+                let shared = Arc::new(delta.clone());
+                let stream = snapshot.publish(Arc::clone(&shared));
+                let subscriber = stream.clone();
+                // The producer, retained snapshot and both deliveries all
+                // reference the same frame, including the full actor roster.
+                assert_eq!(Arc::strong_count(&shared), 4);
+                let msg = wire::ServerMessage::Frame { data: subscriber };
+                let packet = serde_json::to_value(msg).unwrap();
+                assert_eq!(packet["kind"], "frame");
+                assert_eq!(packet["data"], serde_json::to_value(&delta).unwrap());
+                snapshot.publish(shared);
+                let reconnect = snapshot.clone();
+                assert_eq!(serde_json::to_value(&reconnect).unwrap()["fowGrid"], json["fowGrid"]);
+                assert!(json["fowGrid"].is_object());
+                delta.fow_revision += 1;
+                snapshot.publish(Arc::new(delta.clone()));
+                assert!(serde_json::to_value(&snapshot).unwrap().get("fowGrid").is_none());
+                snapshot.publish(frame.clone());
+                delta.fow_revision = frame.fow_revision;
                 delta.world_revision += 1;
-                crate::session::publish_snapshot(&mut snapshot, std::sync::Arc::new(delta));
-                assert!(snapshot.fow_grid.is_none(), "retained a different map's shroud");
+                snapshot.publish(Arc::new(delta));
+                assert!(serde_json::to_value(&snapshot).unwrap().get("fowGrid").is_none());
+                assert_eq!(serde_json::to_value(&reconnect).unwrap()["fowGrid"], json["fowGrid"]);
 
                 let hq = assets.load_model("ABBtCmdHQ").expect("retail USA command center");
                 let building: Vec<_> = hq.meshes.iter().filter(|m| m.name == "BUILDING").collect();
