@@ -447,15 +447,17 @@ fn queue_upgrade_refuses_when_production_queue_full() {
     let mut player = Player::new(0, Team::USA, "USA", true);
     player.resources.supplies = 50_000;
     logic.add_player(player);
-    let mut bar = ThingTemplate::new("TestBarracks");
+    let mut bar = ThingTemplate::new("AmericaBarracks");
     bar.add_kind_of(KindOf::Structure)
         .add_kind_of(KindOf::FSBarracks)
         .set_health(1000.0);
-    logic.definitions.templates.insert("TestBarracks".into(), bar);
+    logic.definitions.templates.insert("AmericaBarracks".into(), bar);
     let bid = logic
-        .create_object("TestBarracks", Team::USA, glam::Vec3::ZERO)
+        .create_object("AmericaBarracks", Team::USA, glam::Vec3::ZERO)
         .expect("barracks");
-    if let Some(o) = logic.host_object_mut(bid) {
+    {
+        let o = logic.host_object_mut(bid).unwrap();
+        o.owner_player_id = Some(0);
         let mut bd = BuildingData::new(BuildingType::Barracks);
         for i in 0..DEFAULT_PRODUCTION_QUEUE_LIMIT {
             bd.production_queue.push(ProductionItem {
@@ -475,6 +477,12 @@ fn queue_upgrade_refuses_when_production_queue_full() {
         }
         o.work.building_data = Some(Box::new(bd));
     }
+    let eligible = |world: &GameLogic| {
+        crate::command_executor::CommandExecutor::can_queue_upgrade(
+            world, bid, 0, UPGRADE_AMERICA_FLASHBANG,
+        )
+    };
+    assert!(!eligible(&logic));
     let money_before = logic
         .get_player(0)
         .map(|p| p.effective_supplies())
@@ -489,7 +497,25 @@ fn queue_upgrade_refuses_when_production_queue_full() {
         selected_units: vec![bid],
         modifier_keys: ModifierKeys::default(),
     });
-    logic.process_commands();
+    struct Notices(Vec<(String, u32)>);
+    impl crate::game_logic::ScriptUiEffects for Notices {
+        fn weather_visible(&mut self, _: bool) {}
+        fn letterbox(
+            &mut self,
+            _: &mut crate::presentation_frame::camera::SessionCamera,
+            _: bool,
+            _: bool,
+            _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
+            _: bool,
+        ) {}
+        fn hud_message(&mut self, text: &str, frame: u32) {
+            self.0.push((text.to_owned(), frame));
+        }
+    }
+    let mut notices = Notices(Vec::new());
+    let frame = logic.get_frame();
+    logic.process_commands_with_ui(&mut Some(&mut notices));
+    assert_eq!(notices.0, [("GUI:ProductionQueueFull".to_owned(), frame)]);
     let money_after = logic
         .get_player(0)
         .map(|p| p.effective_supplies())
@@ -505,6 +531,10 @@ fn queue_upgrade_refuses_when_production_queue_full() {
             .unwrap_or(true),
         "must not queue upgrade when production queue full"
     );
+    // The same producer must be eligible as soon as one slot opens.
+    logic.host_object_mut(bid).unwrap().work.building_data.as_mut().unwrap()
+        .production_queue.pop();
+    assert!(eligible(&logic));
 }
 
 #[test]

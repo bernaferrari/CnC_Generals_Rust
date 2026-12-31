@@ -205,12 +205,18 @@ impl RenderLimit {
     pub(super) fn present_camera(
         &mut self, eye: glam::Vec3, alpha: Option<f32>, continuous: bool,
     ) -> glam::Vec3 {
+        // A fallback draw commits a different camera owner. A later change
+        // of draw rate must not replay the abandoned turn or a completed pan.
+        self.keyboard_from = None;
         self.keyboard_view = None;
         let display = match (continuous, self.tick_eye, alpha) {
-            (true, Some(from), Some(t)) if from.distance_squared(eye) <= 64. * 64. => {
+            (true, Some(from), Some(t)) if t < 1. && from.distance_squared(eye) <= 64. * 64. => {
                 from.lerp(eye, t)
             }
-            _ => eye,
+            _ => {
+                self.tick_eye = None;
+                eye
+            }
         };
         self.displayed = Some((eye, display));
         display
@@ -219,7 +225,7 @@ impl RenderLimit {
     /// LookAt tracks horizontally. Keep the camera altitude and remember
     /// the offset for selection rays without mutating its simulation pose.
     pub(super) fn track_drawable(&mut self, eye: glam::Vec3, offset: glam::Vec3) -> glam::Vec3 {
-        self.keyboard_view = None;
+        self.snap_camera();
         let display = eye + offset.with_y(0.);
         self.displayed = Some((eye, display));
         display
@@ -544,6 +550,63 @@ mod tests {
         limit.keyboard_motion(from, to.target);
         limit.begin(now, Some((2, period)));
         assert!(limit.present_keyboard(to, 0.5).is_none());
+    }
+
+    #[test]
+    fn faster_draw_rate_cannot_replay_an_orbit_already_shown_at_its_endpoint() {
+        let root = tempfile::tempdir().unwrap();
+        let mut limit = RenderLimit::load(root.path());
+        let now = Instant::now();
+        let tick = Duration::from_nanos(33_333_333);
+        let from = orbit(Vec3::ZERO, 0., 1.);
+        let to = orbit(Vec3::ZERO, 6., 1.);
+
+        limit.pending = 30;
+        limit.accept().unwrap();
+        assert!(limit.begin(now, Some((7, tick))));
+        limit.begin_camera_tick(from.eye);
+        limit.keyboard_motion(from, to.target);
+        assert!(limit.due(now));
+        let phase = limit.published_alpha(12, Some(now), now, true);
+        assert_eq!(phase, Some(1.));
+        assert!(limit.present_keyboard(to, phase.unwrap()).is_none());
+        assert_eq!(limit.present_camera(to.eye, phase, false), to.eye);
+
+        // Same client turn, now with an extra draw between logic ticks.
+        limit.pending = 60;
+        limit.accept().unwrap();
+        let redraw = now + tick / 2;
+        assert!(!limit.begin(redraw, Some((7, tick))));
+        assert!(limit.due(redraw));
+        let phase = limit.published_alpha(12, Some(now), redraw, true).unwrap();
+        let shown = limit.present_keyboard(to, phase).map_or(to.eye, |v| v.0);
+        assert_eq!(shown, to.eye);
+        assert_eq!(limit.displayed_view(to.eye, to.view), to.view);
+
+        let next = orbit(Vec3::ZERO, 12., 1.);
+        limit.keyboard_motion(to, next.target);
+        assert!(limit.present_keyboard(next, phase).is_some());
+    }
+
+    #[test]
+    fn switching_camera_owner_retires_the_interrupted_turn_and_pan() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.begin(Instant::now(), Some((7, Duration::from_nanos(33_333_333))));
+        let from = orbit(Vec3::ZERO, 0., 1.);
+        let to = orbit(Vec3::ZERO, 4., 1.);
+        for tracking in [false, true] {
+            limit.begin_camera_tick(from.eye);
+            limit.keyboard_motion(from, to.target);
+            assert!(limit.present_keyboard(to, 0.25).is_some());
+            if tracking {
+                limit.track_drawable(to.eye, Vec3::ZERO);
+            } else {
+                limit.present_camera(to.eye, Some(0.5), false);
+            }
+            assert_eq!(limit.displayed_view(to.eye, to.view), to.view);
+            assert!(limit.present_keyboard(to, 0.75).is_none());
+            assert_eq!(limit.present_camera(to.eye, Some(0.75), true), to.eye);
+        }
     }
 
     #[test]

@@ -466,6 +466,10 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .queue;
             assert_eq!(queue[0].cost_supplies, charge);
             assert!(queue[0].is_upgrade);
+            // ControlBarCommand.cpp:1244–1250 rejects the same object
+            // upgrade while queued, even with funds for another purchase.
+            assert!(queued.frame().local.supplies >= charge);
+            assert!(resolve(&pf, &game, plant.0, &upgrade.name, None, None).is_err());
             // Replay the command row without the world, command catalog or
             // presentation frame. Another world can reuse the producer ID.
             let detached = queued.panel().selection.unwrap().clone();
@@ -483,6 +487,15 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             // The same enabled upgrade and object ID exist in both matches.
             // An offer from one match cannot authorize a command in its peer.
             assert!(resolve(&pf, &peer, plant.0, &upgrade.name, None, None).is_err());
+            assert!(resolve(&other, &peer, plant.0, &upgrade.name, None, None).is_ok());
+            // A quote remains visible while a different order spends the last
+            // supplies. Recheck the exact price even without a tick change.
+            let set_cash = |peer: &mut HeadlessSkirmish, amount| {
+                peer.scenario_logic_mut().get_player_mut(0).unwrap().resources.supplies = amount;
+            };
+            set_cash(&mut peer, charge - 1);
+            assert!(resolve(&other, &peer, plant.0, &upgrade.name, None, None).is_err());
+            set_cash(&mut peer, charge);
             assert!(resolve(&other, &peer, plant.0, &upgrade.name, None, None).is_ok());
             drop(peer);
             for before in [&pf, &other] {
@@ -507,6 +520,9 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let refunded = game.build_command_frame(0, vec![plant]).unwrap();
             assert_eq!(queued.frame().frame.0, 663);
             assert_eq!(refunded.frame().frame.0, 664);
+            // The producer can accept the original offer again after refund.
+            assert!(resolve(&pf, &game, plant.0, &upgrade.name, None, None).is_ok());
+            assert!(resolve(&refunded, &game, plant.0, &upgrade.name, None, None).is_ok());
             assert!(resolve(&queued, &game, plant.0, &cancel.name, None, None).is_err());
             let replay = panel_actions(CommandPanel {
                 selection: Some(&detached),
@@ -767,3 +783,5 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
         .join()
         .unwrap();
 }
+
+mod training;

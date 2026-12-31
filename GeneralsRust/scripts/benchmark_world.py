@@ -47,10 +47,11 @@ def scene_args(name, options):
         if vars(options).get("pan_latency"):
             args += ["--pan-latency"]
             args[args.index("--end-tick") + 1] = "210"
-        # The visible gate already records draw traces for the camera fixtures.
-        # Check the same stream during real battles, including the chain blast.
-        if ((vars(options).get("check_budgets") and not options.offscreen_comparison)
-                or (vars(options).get("virtual_host") and options.check_scene_clock)):
+        # Scene order is observable on retained and occluded draws too.
+        # Only the surface budgets require continuous visible presentation.
+        if options.check_scene_clock or (
+            vars(options).get("check_budgets") and not options.offscreen_comparison
+        ):
             args.append("--check-scene-clock")
         if options.baseline:
             args += ["--baseline", str(options.baseline)]

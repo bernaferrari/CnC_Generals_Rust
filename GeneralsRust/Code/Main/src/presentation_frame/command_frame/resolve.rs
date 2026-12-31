@@ -1,7 +1,8 @@
 //! Translate an offered button to a match command. No wire or renderer types
 //! cross this boundary. The executor remains responsible for applying orders.
 use super::{
-    CommandAim as Aim, CommandFrame, CommandKind, CommandType, GameLogic, ObjectId, PowerTarget,
+    CommandAim as Aim, CommandExecutor, CommandFrame, CommandKind, CommandType, GameLogic,
+    ObjectId, PowerTarget,
 };
 use anyhow::{Result, bail, ensure};
 use generals_sim::command::{WeaponSlot, WeaponTarget};
@@ -128,13 +129,32 @@ impl CommandFrame {
                     location,
                 }
             }
-            "UNIT_BUILD" => CommandType::QueueUnitCreate {
-                template_name: def.object,
-                quantity: 1,
-            },
-            "PLAYER_UPGRADE" | "OBJECT_UPGRADE" => CommandType::QueueUpgrade {
-                upgrade_name: def.upgrade,
-            },
+            "UNIT_BUILD" => {
+                // ControlBarCommandProcessing.cpp:370–413 checks the live
+                // factory again before appending MSG_QUEUE_UNIT_CREATE.
+                ensure!(
+                    world.can_make_unit_ok(object_id, &def.object),
+                    "Factory cannot train this unit"
+                );
+                CommandType::QueueUnitCreate {
+                    template_name: def.object,
+                    quantity: 1,
+                }
+            }
+            "PLAYER_UPGRADE" | "OBJECT_UPGRADE" => {
+                ensure!(
+                    CommandExecutor::can_queue_upgrade(
+                        world,
+                        object_id,
+                        pf.local.player_id,
+                        &def.upgrade,
+                    ),
+                    "Upgrade no longer available"
+                );
+                CommandType::QueueUpgrade {
+                    upgrade_name: def.upgrade,
+                }
+            }
             "SELL" => CommandType::Sell { object_id },
             "DOZER_CONSTRUCT_CANCEL" => CommandType::DozerCancelConstruct { object_id },
             "EVACUATE" => CommandType::Evacuate,

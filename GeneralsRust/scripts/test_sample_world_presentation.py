@@ -197,12 +197,40 @@ class BenchmarkSuiteTest(unittest.TestCase):
         camera = scene_args("camera", options)
         self.assertTrue(camera.drive and camera.gpu_timings)
         self.assertEqual(camera.check_presentation, "scene")
+        # An explicit clock check must also reach the occluded crowd host.
+        self.assertEqual(scene_args("chain", options).check_presentation, "scene")
+        options.offscreen_comparison = False
+        self.assertEqual(scene_args("chain", options).check_presentation, "scene")
+        options.check_scene_clock = False
+        self.assertFalse(scene_args("chain", options).check_presentation)
         options.check_budgets = True
+        options.offscreen_comparison = True
         self.assertFalse(scene_args("chain", options).check_presentation)
         options.offscreen_comparison = False
         self.assertEqual(scene_args("chain", options).check_presentation, "scene")
         options.baseline = None
         self.assertEqual(scene_args("chain", options).check_presentation, "scene")
+
+    def test_reused_hosts_share_camera_settings_regardless_of_scene_order(self):
+        from benchmark_world import scene_args
+        from sample_world_presentation import measure_suite
+
+        options = Mock(binary=Path("new"), baseline=Path("old"), offscreen_comparison=True,
+                       repeats=2, check_scene_clock=False, cold_start=False, gpu_timings=False, headroom=False)
+        for names in (("march", "pan"), ("pan", "chain"), ("march", "camera"), ("chain",)):
+            profiles = {}
+            def match(args, process, directory, timing_log, log, sequence):
+                profiles[process.pid] = (directory / "user" / "Options.ini").read_text()
+                return {}
+            cases = [(name, scene_args(name, options)) for name in names]
+            with self.subTest(names=names), patch("sample_world_presentation.subprocess.Popen") as popen, \
+                    patch("sample_world_presentation.shutil.copy2", side_effect=lambda src, dst: dst.touch()), \
+                    patch("sample_world_presentation.measure_match", side_effect=match), \
+                    patch("sample_world_presentation.paired_report"), patch("builtins.print"):
+                popen.return_value.__enter__.side_effect = [Mock(pid=10), Mock(pid=20)]
+                list(measure_suite(cases))
+                self.assertEqual(profiles[10], profiles[20])
+                self.assertEqual("ModernShake = 0" in profiles[10], "pan" in names)
 
     def test_one_launch_per_build_even_with_camera_first_and_repeats(self):
         from benchmark_world import scene_args

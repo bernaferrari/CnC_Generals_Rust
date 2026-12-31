@@ -1,6 +1,7 @@
 //! Sell, science purchase, and upgrade queue/cancel.
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use game_engine::common::system::{build_assistant::CanMakeType, upgrade::UpgradeType};
 
 impl<'a> CommandExecutor<'a> {
     pub(super) fn execute_sell(&mut self, object_id: ObjectId, player_id: u32) -> generals_sim::GameLogicResult<CommandResult> {
@@ -157,6 +158,91 @@ impl<'a> CommandExecutor<'a> {
         CommandResult::InvalidCommand
     }
 
+    /// The click and the queued command must agree about the receiving
+    /// factory, even after a command set override or an ownership transfer.
+    fn upgrade_producer_owner(
+        world: &GameLogic,
+        id: ObjectId,
+        issuer: u32,
+        name: &str,
+        scope: UpgradeType,
+    ) -> Option<(u32, Team)> {
+        let source = world.host_object(id)?;
+        if !Self::can_source_queue_upgrade(source) {
+            return None;
+        }
+        let queue = &source.work.building_data.as_ref()?.production_queue;
+        if queue.iter().any(|item| {
+                item.is_upgrade() && item.template_name.eq_ignore_ascii_case(name)
+            })
+            || (scope == UpgradeType::Object && source.refuses_object_upgrade(name))
+        {
+            return None;
+        }
+        // ProductionUpdate::queueUpgrade checks Object::canProduceUpgrade
+        // against the receiving world's CommandSet before charging the owner.
+        if !crate::game_logic::host_upgrades::object_can_produce_upgrade_receiving(
+            world.definitions.object_content.receiving_module_content
+                .as_ref()
+                .map(|content| content.action_definitions()),
+            world.control_bar_overrides(),
+            source,
+            name,
+        ) {
+            return None;
+        }
+        // Only wholly ownerless scripted fixtures may resolve by team.
+        let owner = match source.owner_player_id {
+            Some(owner) if owner == issuer => owner,
+            None if world.uses_legacy_team_ownership_fallback() => {
+                world.unique_player_id_for_team(source.team)?
+            }
+            _ => return None,
+        };
+        Some((owner, source.team))
+    }
+
+    /// ControlBarCommandProcessing.cpp:486–550 checks affordability before
+    /// queue capacity. Both dispatch and execution inspect the receiving
+    /// player without withdrawing money or emitting presentation events.
+    fn upgrade_admission(
+        world: &GameLogic,
+        id: ObjectId,
+        issuer: u32,
+        name: &str,
+        scope: UpgradeType,
+        cost: &Resources,
+    ) -> Result<(u32, Team), CanMakeType> {
+        let (owner, team) = Self::upgrade_producer_owner(world, id, issuer, name, scope)
+            .ok_or(CanMakeType::NoPrereq)?;
+        let player = world.get_player(owner)
+            .filter(|p| p.is_alive && p.team == team && p.accepts_upgrade(name, scope))
+            .ok_or(CanMakeType::NoPrereq)?;
+        if !player.can_afford(cost) {
+            return Err(CanMakeType::NoMoney);
+        }
+        if world.producer_upgrade_queue_is_full(id) {
+            return Err(CanMakeType::QueueFull);
+        }
+        Ok((owner, team))
+    }
+
+    pub(crate) fn can_queue_upgrade(
+        world: &GameLogic,
+        id: ObjectId,
+        issuer: u32,
+        name: &str,
+    ) -> bool {
+        if name.trim().is_empty() {
+            return false;
+        }
+        let cost = Resources {
+            supplies: Self::upgrade_cost_supplies(world, name),
+            power: 0,
+        };
+        Self::upgrade_admission(world, id, issuer, name, world.upgrade_type(name), &cost).is_ok()
+    }
+
     pub(super) fn execute_queue_upgrade(
         &mut self,
         units: &[ObjectId],
@@ -177,95 +263,20 @@ impl<'a> CommandExecutor<'a> {
         let mut recorded: Vec<(u32, crate::game_logic::Team, ObjectId)> = Vec::new();
         let mut queue_full_warned = false;
         for &unit_id in units {
-            // C++ queueMaxed / MaxQueueEntries: refuse before charging.
-            let producer_ok =
-                self.game_logic.host_object(unit_id).is_some_and(|source| {
-                    if !Self::can_source_queue_upgrade(source) {
-                        return false;
-                    }
-                    let Some(building) = source.work.building_data.as_ref() else {
-                        return false;
-                    };
-                    if (building.production_queue.len() as u32)
-                        >= self
-                            .game_logic
-                            .production_max_queue_entries_for_object(source)
-                    {
-                        return false;
-                    }
-                    // C++ isUpgradeInQueue.
-                    if building.production_queue.iter().any(|i| {
-                        i.is_upgrade() && i.template_name.eq_ignore_ascii_case(upgrade_name)
-                    }) {
-                        return false;
-                    }
-                    // C++ queueUpgrade OBJECT: hasUpgrade || !affectedByUpgrade.
-                    if upgrade_type == game_engine::common::system::upgrade::UpgradeType::Object
-                        && source.refuses_object_upgrade(upgrade_name)
-                    {
-                        return false;
-                    }
-                    // C++ ProductionUpdate::queueUpgrade — STOP cheaters:
-                    // Object::canProduceUpgrade CommandSet walk.
-                    if !crate::game_logic::host_upgrades::object_can_produce_upgrade_receiving(
-                        self.game_logic
-                            .definitions.object_content.receiving_module_content
-                            .as_ref()
-                            .map(|content| content.action_definitions()),
-                        self.game_logic.control_bar_overrides(),
-                        source,
-                        upgrade_name,
-                    ) {
-                        return false;
-                    }
-
-                    true
-                });
-            if !producer_ok {
-                continue;
-            }
-            // `GameCommand::player_id` and the selected producer identify the
-            // actual research owner.  A faction can have multiple players;
-            // never charge/queue against the first player with this Team.
-            // C++ ProductionUpdate::queueUpgrade charges the producer's
-            // getControllingPlayer(); a host producer without a concrete
-            // owner resolves through the legacy team-owner fallback when the
-            // whole world is ownerless (synthetic/scripted spawns).
-            let owner = self.game_logic.host_object(unit_id).and_then(|source| {
-                if source.owner_player_id == Some(self.current_player_id) {
-                    Some((self.current_player_id, source.team))
-                } else if source.owner_player_id.is_none()
-                    && self.game_logic.uses_legacy_team_ownership_fallback()
-                {
-                    self.game_logic
-                        .unique_player_id_for_team(source.team)
-                        .map(|player_id| (player_id, source.team))
-                } else {
-                    None
-                }
-            });
-            let Some((player_id, team)) = owner else {
-                continue;
-            };
-            if !seen_players.insert(player_id) {
-                continue;
-            }
-            let player_is_matching_owner = self
-                .game_logic
-                .get_player(player_id)
-                .is_some_and(|player| player.is_alive && player.team == team);
-            if !player_is_matching_owner {
-                continue;
-            }
-            // C++ ControlBarCommandProcessing.cpp:505-509 — producer queue at
-            // capacity fires GUI:ProductionQueueFull on the click, no charge.
-            if self.game_logic.producer_upgrade_queue_is_full(unit_id) {
-                if !queue_full_warned {
+            let (player_id, team) = match Self::upgrade_admission(
+                self.game_logic, unit_id, self.current_player_id, upgrade_name, upgrade_type, &cost,
+            ) {
+                Ok(owner) => owner,
+                Err(CanMakeType::QueueFull) if !queue_full_warned => {
                     queue_full_warned = true;
                     if let Some(ui) = self.ui.ui.as_deref_mut() {
                         ui.hud_message("GUI:ProductionQueueFull", self.game_logic.get_frame());
                     }
+                    continue;
                 }
+                Err(_) => continue,
+            };
+            if !seen_players.insert(player_id) {
                 continue;
             }
             if let Some((player, economy_events)) =

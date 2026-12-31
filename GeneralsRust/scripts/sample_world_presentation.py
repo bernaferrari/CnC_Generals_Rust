@@ -1490,7 +1490,8 @@ def scene_profile(args):
     grass = 0 if args.no_blades else -1
     # check_pan_draws compares world-space eyes. An impact can move
     # the eye against the drag while the map target remains stationary.
-    shake = "ModernShake = 0\n" if vars(args).get("pan_latency") and args.check_presentation else ""
+    checked_pan = vars(args).get("pan_latency") and args.check_presentation
+    shake = "ModernShake = 0\n" if getattr(args, "isolate_pan_shake", checked_pan) else ""
     return (f"{shake}ParticleEffects = {args.particles}\nSceneGrass = {grass}\n"
             f"SceneQuality = {quality}\nSceneScale = {args.world_scale}\n")
 
@@ -2022,9 +2023,17 @@ def measure_suite(cases):
             staged.replace(path)
             return path
 
+        def host_options(template, binary):
+            # A reused process reads Options.ini once, before any match starts.
+            options = argparse.Namespace(**vars(template))
+            options.binary = stage(binary)
+            options.crowd_4k = any(args.crowd_4k for _, args in cases)
+            options.pan_latency = any(args.pan_latency for _, args in cases)
+            options.isolate_pan_shake = any(args.pan_latency and args.check_presentation for _, args in cases)
+            return options
+
         if paired:
-            options = argparse.Namespace(**vars(paired[0][1]))
-            options.binary = stage(options.baseline)
+            options = host_options(paired[0][1], paired[0][1].baseline)
             options.require_worker = False
             with game_session(options, reuse=True, trace=trace) as trial:
                 for index, args in paired:
@@ -2034,10 +2043,7 @@ def measure_suite(cases):
                     launch.require_visible = not args.offscreen_comparison
                     baseline[index] = [trial(launch) for _ in range(args.repeats)]
 
-        options = argparse.Namespace(**vars(first))
-        options.binary = stage(first.binary)
-        options.crowd_4k = any(args.crowd_4k for _, args in cases)
-        options.pan_latency = any(args.pan_latency for _, args in cases)
+        options = host_options(first, first.binary)
         with game_session(options, reuse=True, trace=trace) as trial:
             for index, (name, args) in enumerate(cases):
                 print(f"Measuring {name}", file=sys.stderr)

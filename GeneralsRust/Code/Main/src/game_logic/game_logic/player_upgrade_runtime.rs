@@ -26,6 +26,13 @@ impl Player {
         economy_events.record(self.id, self.effective_supplies(), self.power_available);
     }
 
+    /// ProductionUpdate.cpp:250–272. Player research is unique across
+    /// factories. Object research is checked on each individual producer.
+    pub(crate) fn accepts_upgrade(&self, name: &str, scope: UpgradeType) -> bool {
+        scope == UpgradeType::Object
+            || !(self.has_unlocked_upgrade(name) || self.has_queued_upgrade(name))
+    }
+
     pub fn queue_upgrade(
         &mut self,
         upgrade_name: &str,
@@ -33,13 +40,7 @@ impl Player {
         upgrade_type: UpgradeType,
         economy_events: &mut crate::game_logic::host_economy_log::EconomyEvents,
     ) -> bool {
-        // C++ ProductionUpdate.cpp:250-272 — PLAYER refuses if complete or
-        // already in production. OBJECT is per-producer (`giveUpgrade`), not
-        // a player-wide unlock (one add-on per unit, not per player).
-        let object_scoped = upgrade_type == UpgradeType::Object;
-        if !object_scoped
-            && (self.has_unlocked_upgrade(upgrade_name) || self.has_queued_upgrade(upgrade_name))
-        {
+        if !self.accepts_upgrade(upgrade_name, upgrade_type) {
             return false;
         }
         // Money::withdraw is not ScoreKeeper::addMoneySpent. Research
