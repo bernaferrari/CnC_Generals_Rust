@@ -121,12 +121,20 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                     break;
                 }
             }
-            let cells = crate::combat::visible_contamination(game.logic(), &|_| true);
+            let mut impact = game.build_presentation_frame(0).unwrap();
+            let grid = &mut impact.visibility.fow_grid;
+            assert!(grid.active && !grid.cells.is_empty());
+            std::sync::Arc::make_mut(&mut grid.cells).fill(
+                generals_main::fow_rendering::PresentationFowGrid::CELL_HIDDEN,
+            );
+            impact.fow_shell_bypass = true;
+            let cells = crate::combat::CombatFrame::capture(&impact, game.logic()).contamination;
             assert!(
                 cells.iter().any(|cell| cell[2] > 0.001
                     && (cell[0] - target.x).hypot(cell[1] - target.z) <= 220.0)
             );
-            assert!(crate::combat::visible_contamination(game.logic(), &|_| false).is_empty());
+            impact.fow_shell_bypass = false;
+            assert!(crate::combat::CombatFrame::capture(&impact, game.logic()).contamination.is_empty());
         })
         .unwrap()
         .join()

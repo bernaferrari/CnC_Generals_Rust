@@ -1,6 +1,7 @@
 //! Read-only, local-player combat observations for the web renderer.
 //! Keep host coordinates (Y up), not the particle renderer's Z-up convention.
 use crate::wire::{WireDamageField, WireGroundBlast, WireMissileWake, WireNuclearBurst};
+use generals_main::fow_rendering::PresentationFowGrid;
 use generals_main::game_logic::host_toxin_tractor::{
     AnthraxFieldTier, HostToxinTractorRegistry, TOXIN_MED_FIELD_TICK_FRAMES,
 };
@@ -19,9 +20,42 @@ use generals_sim::special_power_strikes::{
 use glam::Vec3;
 use std::collections::HashSet;
 
+/// Combat observations owned by one published frame. Projection must not
+/// revisit the match's strike, flight or landscape registries.
+pub(crate) struct CombatFrame {
+    pub(crate) exhaust: HashSet<u32>,
+    pub(crate) nuclear_bursts: Vec<WireNuclearBurst>,
+    pub(crate) damage_fields: Vec<WireDamageField>,
+    pub(crate) contamination: Vec<[f32; 7]>,
+    pub(crate) ground_blasts: Vec<WireGroundBlast>,
+}
+
+impl CombatFrame {
+    pub(crate) fn capture(frame: &PresentationFrame, world: &GameLogic) -> Self {
+        let seen = |p| visible(frame, p);
+        let now = frame.frame.0;
+        let strikes = world.special_power_strikes();
+        Self {
+            exhaust: suppressed_exhaust_ids(frame, world),
+            nuclear_bursts: nuclear_bursts(strikes, now, &seen),
+            damage_fields: damage_fields(world, now, &seen),
+            contamination: visible_contamination(world, &seen),
+            ground_blasts: ground_blasts(strikes, now, &seen),
+        }
+    }
+}
+
+/// FXList.cpp admits effects at clear local-player cells. Host ground is X/Z.
+pub(crate) fn visible(frame: &PresentationFrame, p: Vec3) -> bool {
+    p.is_finite()
+        && (frame.fow_shell_bypass
+            || frame.visibility.fow_grid.state_at_world_xy(p.x, p.z)
+                == PresentationFowGrid::CELL_VISIBLE)
+}
+
 /// The landscape uses X/Y for map coordinates while the wire scene is Y up.
 /// Filter before serialization so the field can never reveal shrouded cells.
-pub fn visible_contamination(world: &GameLogic, seen: &impl Fn(Vec3) -> bool) -> Vec<[f32; 7]> {
+fn visible_contamination(world: &GameLogic, seen: &impl Fn(Vec3) -> bool) -> Vec<[f32; 7]> {
     world
         .ground_contamination()
         .filter(|(p, _)| seen(Vec3::new(p.x, 0.0, p.y)))
@@ -32,7 +66,7 @@ pub fn visible_contamination(world: &GameLogic, seen: &impl Fn(Vec3) -> bool) ->
 /// Main's strike_missile_flights uses a generic DeathExplosion every fifth
 /// tick to mark SCUD exhaust. The web client has a continuous wake instead.
 /// Ground contact clears the flight state before the actual blast effects.
-pub fn suppressed_exhaust_ids(frame: &PresentationFrame, world: &GameLogic) -> HashSet<u32> {
+fn suppressed_exhaust_ids(frame: &PresentationFrame, world: &GameLogic) -> HashSet<u32> {
     // CombatParticleRegistry binds exhaust to the projectile via target_object.
     let hidden: HashSet<_> = frame
         .effects.projectiles
@@ -73,7 +107,7 @@ pub fn wind_xz(motion: PresentationTerrainMotion) -> Option<[f32; 2]> {
     air.is_finite().then(|| air.to_array())
 }
 
-pub fn nuclear_bursts(
+fn nuclear_bursts(
     strikes: &Strikes,
     now: u32,
     seen: &impl Fn(Vec3) -> bool,
@@ -102,7 +136,7 @@ pub fn nuclear_bursts(
         .collect()
 }
 
-pub fn damage_fields(
+fn damage_fields(
     world: &GameLogic,
     now: u32,
     seen: &impl Fn(Vec3) -> bool,
@@ -246,7 +280,7 @@ fn registered_fields(
 /// Only completed one-shot impacts and committed shells whose actual centers
 /// are available. Live delivery actors can miss the target selected at queue
 /// time and are deliberately excluded. Never send a future targeting plan.
-pub fn ground_blasts(
+fn ground_blasts(
     strikes: &Strikes,
     now: u32,
     seen: &impl Fn(Vec3) -> bool,
@@ -432,6 +466,63 @@ mod tests {
     use super::*;
     use generals_main::game_logic::{ObjectId, Team};
     use serde_json::json;
+
+    #[test]
+    fn captured_combat_keeps_only_visible_fields_after_the_match_changes() {
+        use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+
+        std::thread::Builder::new()
+            .stack_size(64 * 1024 * 1024)
+            .spawn(|| {
+                let assets = SharedSkirmishAssets::load_retail().unwrap();
+                let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
+                game.advance();
+                let source = game.owned_ids(0, "AmericaCommandCenter")[0];
+                let now = game.frame();
+                let clear = Vec3::new(105., 7., 205.);
+                let fog = clear + 10. * Vec3::Z;
+                let hidden = clear + 20. * Vec3::Z;
+                let strikes = game.logic_mut().special_power_strikes_mut();
+                let id = strikes.spawn_radiation_field(source, Team::USA, clear, now, 1);
+                strikes.spawn_toxin_field(source, Team::USA, fog, now, 2);
+                strikes.spawn_toxin_field(source, Team::USA, hidden, now, 3);
+
+                let mut frame = game.build_presentation_frame(0).unwrap();
+                frame.fow_shell_bypass = false;
+                frame.visibility.fow_grid = PresentationFowGrid {
+                    width: 1,
+                    height: 3,
+                    world_origin_xy: [100., 200.],
+                    cell_size: 10.,
+                    cells: [
+                        PresentationFowGrid::CELL_VISIBLE,
+                        PresentationFowGrid::CELL_EXPLORED,
+                        PresentationFowGrid::CELL_HIDDEN,
+                    ]
+                    .into(),
+                    active: true,
+                };
+                let captured = CombatFrame::capture(&frame, game.logic());
+                frame.fow_shell_bypass = true;
+                assert!(!visible(&frame, Vec3::NAN));
+                let all = CombatFrame::capture(&frame, game.logic());
+                assert_eq!(all.damage_fields.len(), 3);
+
+                *game.logic_mut().special_power_strikes_mut() = Strikes::new();
+                let next = game.build_presentation_frame(0).unwrap();
+                assert!(CombatFrame::capture(&next, game.logic()).damage_fields.is_empty());
+                drop(game);
+
+                assert_eq!(captured.damage_fields.len(), 1);
+                let field = &captured.damage_fields[0];
+                assert_eq!((field.id, field.kind), (u64::from(id), "radiation"));
+                assert_eq!(field.center, clear.to_array());
+                assert_eq!(field.next_tick_frame, Some(now));
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 
     #[test]
     fn nuclear_front_tracks_the_host_clock_and_visibility() {

@@ -55,14 +55,32 @@ pub struct SimSession {
     skirmish: HeadlessSkirmish,
     map_path: String,
     world_revision: u64,
-    fow_revision: u64,
-    last_fow_texels_hash: Option<(u64, bool)>,
+    projector: FrameProjector,
     local_player_id: u32,
     sim_paused: bool,
     sim_speed: f32,
     selected_ids: Vec<u32>,
     next_command_id: u32,
     seed: u32,
+}
+
+/// All match observations for one client tick. The projector can run after
+/// the match advances or is dropped.
+struct CapturedFrame {
+    commands: CommandFrame,
+    combat: crate::combat::CombatFrame,
+    world_revision: u64,
+    sim_paused: bool,
+    sim_speed: f32,
+}
+
+/// Per-view history in delivery order. A map change invalidates the previous
+/// shroud even when two maps happen to have identical texture bytes.
+#[derive(Default)]
+struct FrameProjector {
+    world_revision: Option<u64>,
+    fow_revision: u64,
+    last_fow_texels_hash: Option<(u64, bool)>,
     missile_history: crate::combat::MissileHistory,
     destruction_history: crate::destruction::DestructionHistory,
 }
@@ -157,20 +175,17 @@ impl SimSession {
             skirmish,
             map_path,
             world_revision: 1,
-            fow_revision: 1,
-            last_fow_texels_hash: None,
+            projector: FrameProjector::new(),
             local_player_id,
             sim_paused: config.start_paused,
             sim_speed: 1.0,
             selected_ids: Vec::new(),
             next_command_id: 100,
             seed: config.seed,
-            missile_history: Default::default(),
-            destruction_history: Default::default(),
         };
 
-        let commands = session.build_command_frame()?;
-        let pf = commands.frame();
+        let capture = session.capture_frame()?;
+        let pf = capture.commands.frame();
         session.register_template_models(pf, assets);
         let props = session.extract_world_props(pf, assets);
         let wire_world = Arc::new(build_wire_world(
@@ -180,7 +195,7 @@ impl SimSession {
             props,
             assets,
         ));
-        let wire_frame = Arc::new(session.project_wire_frame(&commands, true));
+        let wire_frame = Arc::new(session.projector.project(capture));
         Ok((session, wire_world, wire_frame))
     }
 
@@ -611,7 +626,6 @@ impl SimSession {
                 self.map_path = map_path;
                 self.seed = new_seed;
                 self.world_revision = self.world_revision.wrapping_add(1);
-                self.last_fow_texels_hash = None;
                 self.selected_ids.clear();
                 let commands = self.build_command_frame()?;
                 let pf = commands.frame();
@@ -648,12 +662,35 @@ impl SimSession {
         if advance {
             self.skirmish.advance();
         }
-        let commands = self.build_command_frame()?;
-        self.register_template_models(commands.frame(), assets);
-        Ok(Arc::new(self.project_wire_frame(&commands, false)))
+        let capture = self.capture_frame()?;
+        self.register_template_models(capture.commands.frame(), assets);
+        Ok(Arc::new(self.projector.project(capture)))
     }
 
-    fn project_wire_frame(&mut self, commands: &CommandFrame, force_fow: bool) -> WireFrame {
+    fn capture_frame(&mut self) -> Result<CapturedFrame> {
+        let commands = self.build_command_frame()?;
+        let combat = crate::combat::CombatFrame::capture(commands.frame(), self.skirmish.logic());
+        Ok(CapturedFrame {
+            commands,
+            combat,
+            world_revision: self.world_revision,
+            sim_paused: self.sim_paused,
+            sim_speed: self.sim_speed,
+        })
+    }
+}
+
+impl FrameProjector {
+    fn new() -> Self {
+        Self { fow_revision: 1, ..Self::default() }
+    }
+
+    fn project(&mut self, capture: CapturedFrame) -> WireFrame {
+        let CapturedFrame { commands, combat, world_revision, sim_paused, sim_speed } = capture;
+        if self.world_revision != Some(world_revision) {
+            self.last_fow_texels_hash = None;
+            self.world_revision = Some(world_revision);
+        }
         let pf = commands.frame();
         let unit_inputs = pf.unit_render_inputs();
         let mut raw_by_id = HashMap::with_capacity(pf.objects.len());
@@ -661,7 +698,7 @@ impl SimSession {
             raw_by_id.insert(obj.id.0, obj);
         }
         let selected_set: std::collections::HashSet<u32> =
-            self.selected_ids.iter().copied().collect();
+            pf.selected.iter().map(|id| id.0).collect();
 
         let mut objects = Vec::with_capacity(unit_inputs.len());
         for u in unit_inputs {
@@ -777,12 +814,7 @@ impl SimSession {
             });
         }
 
-        let seen = |p: Vec3| {
-            p.is_finite()
-                && (pf.fow_shell_bypass
-                    || pf.visibility.fow_grid.state_at_world_xy(p.x, p.z)
-                        == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE)
-        };
+        let seen = |p| crate::combat::visible(pf, p);
         let projectiles = pf
             .effects.projectiles
             .iter()
@@ -800,8 +832,7 @@ impl SimSession {
             })
             .collect();
 
-        let world = self.skirmish.logic();
-        let exhaust = crate::combat::suppressed_exhaust_ids(pf, world);
+        let exhaust = combat.exhaust;
         let particle_systems = pf
             .effects.particle_systems
             .iter()
@@ -906,7 +937,7 @@ impl SimSession {
             let ps = &pf.visibility.projected_shroud;
             if ps.active && ps.texture_width > 0 && ps.texture_height > 0 && !ps.texels.is_empty() {
                 let key = (hash_bytes(&ps.texels), pf.fow_shell_bypass);
-                if force_fow || Some(key) != self.last_fow_texels_hash {
+                if Some(key) != self.last_fow_texels_hash {
                     self.last_fow_texels_hash = Some(key);
                     self.fow_revision = self.fow_revision.wrapping_add(1);
                     Some(WireFowGrid {
@@ -956,7 +987,7 @@ impl SimSession {
         };
 
         let hud = WireHud {
-            actions: crate::actions::actions(commands),
+            actions: crate::actions::actions(&commands),
             rank: pf.local.rank_level,
             rank_progress: pf.local.rank_progress_percent,
             promotion_points: pf.local.science_purchase_points,
@@ -971,7 +1002,7 @@ impl SimSession {
             local_color_rgb: [pf.local.color_rgb.0, pf.local.color_rgb.1, pf.local.color_rgb.2],
             local_is_alive: pf.local.is_alive,
             radar_ui_enabled: pf.indicators.radar_ui_enabled,
-            selected: self.selected_ids.clone(),
+            selected: pf.selected.iter().map(|id| id.0).collect(),
             players: pf
                 .players
                 .iter()
@@ -1015,29 +1046,28 @@ impl SimSession {
             victory_label: pf.match_info.victory_label.clone(),
         };
 
-        let strikes = world.special_power_strikes();
         WireFrame {
-            world_revision: self.world_revision,
+            world_revision,
             frame: pf.frame.0,
             time_seconds: pf.match_info.total_play_time_seconds,
-            sim_paused: self.sim_paused,
-            sim_speed: self.sim_speed,
-            local_player_id: self.local_player_id,
+            sim_paused,
+            sim_speed,
+            local_player_id: pf.local.player_id,
             fow_shell_bypass: pf.fow_shell_bypass,
             objects,
             projectiles,
-            nuclear_bursts: crate::combat::nuclear_bursts(strikes, pf.frame.0, &seen),
-            damage_fields: crate::combat::damage_fields(world, pf.frame.0, &seen),
-            destructions: self.destruction_history.observe(self.world_revision, pf, &seen),
-            contamination: crate::combat::visible_contamination(world, &seen),
+            nuclear_bursts: combat.nuclear_bursts,
+            damage_fields: combat.damage_fields,
+            destructions: self.destruction_history.observe(world_revision, pf, &seen),
+            contamination: combat.contamination,
             bridge_damage: pf.world_env.bridge_damage.iter().enumerate()
                 .map(|(index, damage)| crate::wire::WireBridgeDamage {
                     index,
                     state: ["normal", "damaged", "reallyDamaged", "rubble"][damage.ordinal() as usize],
                 })
                 .collect(),
-            ground_blasts: crate::combat::ground_blasts(strikes, pf.frame.0, &seen),
-            missile_wakes: self.missile_history.observe(self.world_revision, pf, &seen),
+            ground_blasts: combat.ground_blasts,
+            missile_wakes: self.missile_history.observe(world_revision, pf, &seen),
             wind_xz: crate::combat::wind_xz(pf.world_env.terrain_motion),
             particle_systems,
             laser_beams,
@@ -1052,6 +1082,55 @@ impl SimSession {
             hud,
         }
     }
+}
+
+#[test]
+fn projection_outlives_the_match_and_resends_shroud_on_map_change() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let shared = SharedSkirmishAssets::load_retail().unwrap();
+            let mut assets = BridgeAssets::mount(shared.install_root()).unwrap();
+            let config = BridgeConfig {
+                retail_root: None,
+                map_path: None,
+                seed: 42,
+                start_paused: true,
+                demo_orders: false,
+                local_player_id: 0,
+            };
+            let (mut session, _, initial) = SimSession::start(shared, &config, &mut assets).unwrap();
+            let hq = session.skirmish.owned_ids(0, "AmericaCommandCenter")[0].0;
+            session.selected_ids.push(hq);
+            let selected = session.capture_frame().unwrap();
+            session.selected_ids.clear();
+            session.sim_speed = 2.0;
+            let cleared = session.capture_frame().unwrap();
+            // Same texels on a new world must still be sent to the receiver.
+            session.world_revision += 1;
+            let replacement = session.capture_frame().unwrap();
+            session.skirmish.advance();
+            drop(session);
+
+            let mut projector = FrameProjector::new();
+            let first = projector.project(selected);
+            let second = projector.project(cleared);
+            let third = projector.project(replacement);
+            assert_eq!(first.frame, initial.frame);
+            assert_eq!(first.hud.selected, [hq]);
+            assert!(first.objects.iter().any(|o| o.id == hq && o.selected));
+            assert_eq!(first.sim_speed, 1.0);
+            assert_eq!(second.sim_speed, 2.0);
+            assert!(second.hud.selected.is_empty());
+            assert!(first.fow_grid.is_some());
+            assert!(second.fow_grid.is_none());
+            assert_eq!(second.fow_revision, first.fow_revision);
+            assert_eq!(third.fow_revision, first.fow_revision + 1);
+            assert_eq!(third.fow_grid.unwrap().texels_b64, first.fow_grid.unwrap().texels_b64);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
 
 fn veterancy_label(v: PresentationVeterancy) -> &'static str {
