@@ -117,6 +117,13 @@ impl ReplayPendingState {
             .push(GameMessage::new(GameMessageType::ClearGameData));
     }
 
+    #[cfg(gpui_menu_native)]
+    pub(crate) fn deferred_clear_pending(&self) -> bool {
+        self.lifecycle_messages.iter().any(|message| {
+            matches!(message.get_type(), GameMessageType::ClearGameData)
+        })
+    }
+
     pub(crate) fn take_lifecycle_messages_owned(&mut self) -> Vec<GameMessage> {
         std::mem::take(&mut self.lifecycle_messages)
     }

@@ -16,6 +16,7 @@ default = ["game_client"]
 # Core features
 game_client = ["dep:game_client"]
 gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
+virtual-host = ["gpui-menu", "dep:gpui-virtual"]
 network = ["dep:game_network", "dep:tokio", "game_client?/network"]
 
 # Development tools and debugging
@@ -260,6 +261,7 @@ objc2-app-kit = { workspace = true, features = [
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
 gpui-kit = { workspace = true, optional = true }
+gpui-virtual = { package = "gpui-pre", version = "0.3.15", optional = true, default-features = false, features = ["test-support"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 rustix = { version = "1.1.4", features = ["time"] }

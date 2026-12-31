@@ -44,6 +44,17 @@ python3 scripts/sample_world_presentation.py --workload march --quality light --
 python3 scripts/sample_world_presentation.py --workload march --quality high --world-scale 100 --gpu-timings --end-tick 180
 ```
 
+## Run a battle without opening a window
+
+For a long unattended run, build the optional host and select one or more crowd fixtures. The host creates a GPUI test window in memory, enters the map with a private profile and uses the regular simulation worker, frame deadlines and WGPU world renderer. It requires a GPU and installed game data. GPUI computes layout and handles events. The native compositor and the copy to a portable desktop window are absent.
+
+```sh
+cargo +1.100.0 build --locked --profile play -p generals_main --bin generals --features virtual-host
+python3 scripts/benchmark_world.py --virtual-host --scene march --scene chain --check-scene-clock > /tmp/virtual-world.jsonl
+```
+
+Compare `gpu_output_fps` for offscreen submissions and `worker_step_p99_ms_upper` for simulation stalls. Add `--gpu-timings` to measure pass intervals on supported hardware. Missing or invalid timestamp pairs fail that run because a partial span would understate GPU cost. For a paired run, supply `--baseline` with another executable built with the same feature. The sampler requires the virtual host to identify itself and rejects any surface present. Visible FPS stays zero. Use a separate desktop run for visible delivery, display latency and the 120 FPS target. The older `--offscreen-comparison` flag by itself still starts a desktop application.
+
 ## Reading the results
 
 The inspector shows the wait for world ownership on the last pointer press and the time from press to the next completed render call. Physical display latency also depends on submission and the compositor.

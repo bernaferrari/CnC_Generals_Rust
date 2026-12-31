@@ -13,6 +13,9 @@ builds (ABBA with two repeats), including when comparing old binaries.
 Paired runs require a visible window by default. --offscreen-comparison
 accepts only runs where every frame used the occluded GPU path. It does
 not change window visibility or establish a visible frame rate.
+Use --virtual-host --workload march for an offscreen WGPU run without a
+desktop window. Both executables in a pair must support --ui gpui-offscreen.
+Read gpu_output_fps for submission rate. No display latency is measured.
 
 For a discrete camera latency run under load use --workload march --pan-latency
 --settle-ticks 6 --end-tick 210 --require-worker --hud-backend gpui --no-vsync.
@@ -496,7 +499,7 @@ def check_pan_draws(lines):
 def pan_latency_report(lines):
     """Group delivery and first response separately if the output changes mid-drag."""
     rows = []
-    outputs = ("Surface", "OcclusionFallback")
+    outputs = ("Surface", "OcclusionFallback", "Offscreen")
     first = {output: [] for output in outputs}
     errors = {output: [] for output in outputs}
     target_errors = {output: [] for output in outputs}
@@ -557,7 +560,7 @@ def pan_latency_report(lines):
 
 
 def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=False, limit=60,
-           end_tick=None, require_visible=False, pan_reader=None):
+           end_tick=None, require_visible=False, pan_reader=None, virtual_host=False):
     pan_index = 0
     surface = SurfaceWindow(warmup, end_tick)
     worker_peaks = {}
@@ -597,6 +600,13 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         if first and status.get("state") and status["state"] not in states:
             raise RuntimeError("The game left the measured scene")
         if status.get("state") in states:
+            if virtual_host:
+                # Check cumulative counters, including any presents before warmup.
+                if status.get("virtual_host") != "1":
+                    raise RuntimeError("Missing virtual_host=1 from the offscreen host")
+                if (int(status["windowed_surface_presents"]) != 0
+                        or int(status["windowed_occlusion_frames"]) != int(status["windowed_presented_frames"])):
+                    raise RuntimeError("Virtual host requires exclusively offscreen GPU output")
             tick = int(status["logic_frame"])
             surface.observe(status, now)
             if first is None and tick >= warmup:
@@ -749,7 +759,10 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
 
     if len(timings) < 2 or rate("logic_frame") <= 0:
         raise RuntimeError("Insufficient samples or stalled simulation")
-    if rate("windowed_occlusion_frames") > 0:
+    if virtual_host:
+        if rate("windowed_occlusion_frames") <= 0:
+            raise RuntimeError("No offscreen GPU submissions during measurement")
+    elif rate("windowed_occlusion_frames") > 0:
         print("Warning: occlusion fallback during measurement. Surface FPS and gap counts "
               "do not represent continuous visible play.", file=sys.stderr)
 
@@ -774,6 +787,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     surface_ns = delta("surface_step_ns")
     surface_steps = delta("surface_world_steps")
     result = {
+        "virtual_host": virtual_host,
         "render_size": first["render_size"],
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
@@ -1476,8 +1490,10 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
         (user / "RenderLimit.txt").write_text(str(args.limit))
         control = directory / "control.txt"
         control.touch()
+        # Old binaries reject unknown UI presets before opening any window.
+        ui = "gpui-offscreen" if args.virtual_host else "gpui"
         command = [
-            str(args.binary.resolve()), "--ui", "gpui", "-runtime_host=windowed",
+            str(args.binary.resolve()), "--ui", ui, "-runtime_host=windowed",
             "-runtime_host_private_profile=1", f"-userdata={user}", "-windowed",
             "-width=1920", "-height=1080", f"-gpui_control={control}",
             f"-gpui_status={directory / 'status.txt'}", f"-gpui_frame={directory / 'frame.png'}",
@@ -1565,7 +1581,7 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
 
 @contextmanager
 def game_session(args, *, reuse=False, trace=False):
-    """One window and GPU device. Only match-owned state changes between samples."""
+    """One host and GPU device. Only match-owned state changes between samples."""
     with private_game_host(args, reuse=reuse, trace=trace) as (process, directory, timing_log, log):
         sequence = 0
 
@@ -1619,7 +1635,8 @@ def measure_match(args, process, directory, timing_log, log, sequence):
             pan_reader.seek(offset)
         report = sample(process, directory, args.seconds, args.warmup + args.settle_ticks,
                         states, args.memory, args.pan, args.limit, args.end_tick,
-                        require_visible=args.require_visible, pan_reader=pan_reader)
+                        require_visible=args.require_visible, pan_reader=pan_reader,
+                        virtual_host=args.virtual_host)
     if log:
         with timing_log.open("rb") as reader:
             reader.seek(offset)
@@ -1792,6 +1809,8 @@ def parse_args(argv=None):
                       help="Reject measurements with any occlusion fallback after warmup.")
     mode.add_argument("--offscreen-comparison", action="store_true",
                       help="With --baseline, require a fully occluded window and compare GPU submission rates only.")
+    parser.add_argument("--virtual-host", action="store_true",
+                        help="Run a named crowd fixture without a desktop window. Measure GPU submissions only.")
     parser.add_argument("--headroom", action="store_true",
                         help="Offer 32 fixed simulation ticks/s in the private worker probe")
     parser.add_argument("--gpu-phases", action="store_true",
@@ -1875,6 +1894,16 @@ def parse_args(argv=None):
             parser.error("choose one crowd fixture")
         args.extreme_crowd = args.workload != "forest"
     direct_fixture = args.extreme_crowd or args.shore_strike or args.town_strike or bool(args.workload)
+    if args.virtual_host:
+        if not direct_fixture:
+            parser.error("--virtual-host requires a named direct crowd fixture such as --workload march")
+        if args.require_visible or args.check_presentation == "full":
+            parser.error("--virtual-host cannot verify visible delivery. Use --check-scene-clock for draw order.")
+        if args.hud_backend == "wnd":
+            parser.error("--virtual-host requires the GPUI HUD")
+        args.hud_backend = "gpui"
+        if args.baseline:
+            args.offscreen_comparison = True
     if args.limit is None:
         args.limit = 120 if direct_fixture else 60
     if args.warmup is None:

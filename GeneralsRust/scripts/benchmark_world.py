@@ -6,6 +6,7 @@ complete result, so a later failure leaves earlier measurements intact.
     python3 scripts/benchmark_world.py --fresh-30 --gpu-timings > visible.jsonl
     python3 scripts/benchmark_world.py --headroom --fresh-30 --verify-against visible.jsonl > stress.jsonl
     python3 scripts/benchmark_world.py --scene pan --gpu-timings
+    python3 scripts/benchmark_world.py --virtual-host --scene march --check-scene-clock
     python3 scripts/benchmark_world.py --scene chain --pan-latency --baseline /tmp/old-generals --gpu-timings
     python3 scripts/benchmark_world.py --realtime > world.jsonl
     python3 scripts/benchmark_world.py --scene battle --scene march --baseline /tmp/old-generals --max-loss 5
@@ -38,6 +39,8 @@ def scene_args(name, options):
     limit = "144" if vars(options).get("fps_120") else "120"
     args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", limit,
             "--seconds", "240", "--require-worker", "--no-vsync"]
+    if vars(options).get("virtual_host"):
+        args.append("--virtual-host")
     if name in CROWDS:
         args += CROWDS[name] + ["--settle-ticks", "6", "--end-tick", "180",
                                 "--repeats", str(options.repeats), "--verify-digest"]
@@ -46,7 +49,8 @@ def scene_args(name, options):
             args[args.index("--end-tick") + 1] = "210"
         # The visible gate already records draw traces for the camera fixtures.
         # Check the same stream during real battles, including the chain blast.
-        if vars(options).get("check_budgets") and not options.offscreen_comparison:
+        if ((vars(options).get("check_budgets") and not options.offscreen_comparison)
+                or (vars(options).get("virtual_host") and options.check_scene_clock)):
             args.append("--check-scene-clock")
         if options.baseline:
             args += ["--baseline", str(options.baseline)]
@@ -227,7 +231,10 @@ def main():
     parser.add_argument("--pan-latency", action="store_true",
                         help="Drive 40 measured camera drags in each explicitly selected crowd workload")
     parser.add_argument("--repeats", type=int, default=2, help="Runs per crowd and build, or per pan scene")
-    parser.add_argument("--offscreen-comparison", action="store_true")
+    parser.add_argument("--offscreen-comparison", action="store_true",
+                        help="Require an occluded comparison. This alone still opens a desktop window.")
+    parser.add_argument("--virtual-host", action="store_true",
+                        help="Use an offscreen WGPU target without a desktop window for explicit crowd scenes")
     parser.add_argument("--check-scene-clock", action="store_true",
                         help="Verify scene order only, omitting the visible camera HUD check")
     parser.add_argument("--max-loss", type=float, help="Maximum percent drop in either median rate")
@@ -259,6 +266,11 @@ def main():
         options.require_all_ticks = True
     if options.realtime or options.fresh_30:
         options.min_fresh_hz = max(30, options.min_fresh_hz or 0)
+    if options.virtual_host:
+        if not options.scene or any(name not in CROWDS for name in options.scene):
+            parser.error("--virtual-host requires explicit crowd scenes such as --scene march")
+        if options.min_fresh_hz is not None or options.require_all_ticks:
+            parser.error("--virtual-host cannot measure visible delivery or surface budgets")
     if options.min_fresh_hz is not None and (options.offscreen_comparison or not options.min_fresh_hz > 0):
         parser.error("--min-fresh-hz requires visible measurements and a positive rate")
     scenes = options.scene or SCENES

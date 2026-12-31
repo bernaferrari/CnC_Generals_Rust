@@ -83,6 +83,85 @@ class ShoreStrikeTest(unittest.TestCase):
             self.assertFalse(args.shore_strike or args.nuclear_crowd)
 
 
+class VirtualHostTest(unittest.TestCase):
+    def test_single_and_paired_suites_launch_only_the_private_virtual_host(self):
+        import io
+        import json
+        from benchmark_world import main
+
+        def match(args, *_):
+            self.assertTrue(args.virtual_host and args.direct and args.crowd_4k)
+            self.assertFalse(args.require_visible)
+            self.assertEqual(args.check_presentation, "scene")
+            return dict(virtual_host=True, ticks=[30, 180], render_size="3840x2160",
+                        gpu_output_fps=72, occlusion_fps=72, fps=0, logic_hz=30,
+                        camera_targets=["1,2,3"] * 2,
+                        crowd_digests={str(t): "ok" for t in range(30, 181, 30)})
+
+        for paired in (False, True):
+            argv = ["bench", "--virtual-host", "--scene", "march", "--check-scene-clock", "--repeats", "1"]
+            if paired:
+                argv.extend(["--baseline", "old", "--max-loss", "5"])
+            with self.subTest(paired=paired), patch("sys.argv", argv), patch("sys.stderr"), \
+                    patch("sys.stdout", new_callable=io.StringIO) as out, \
+                    patch("sample_world_presentation.subprocess.Popen") as popen, \
+                    patch("sample_world_presentation.shutil.copy2", side_effect=lambda src, dst: dst.touch()), \
+                    patch("sample_world_presentation.measure_match", side_effect=match):
+                popen.return_value.__enter__.return_value.pid = 10
+                main()
+                self.assertEqual(popen.call_count, 2 if paired else 1)
+                for call in popen.call_args_list:
+                    command = call.args[0]
+                    self.assertEqual(command[1:3], ["--ui", "gpui-offscreen"])
+                    self.assertIn("-runtime_host=windowed", command)
+                    self.assertIn("-runtime_host_private_profile=1", command)
+                    self.assertIn("-hud_backend=gpui", command)
+                report = json.loads(out.getvalue())["report"]
+                if paired:
+                    self.assertEqual(report["paired_gpu_output_fps_delta"], [0])
+                else:
+                    self.assertTrue(report["virtual_host"])
+
+    def test_only_explicit_crowd_scenes_without_surface_gates(self):
+        from benchmark_world import main
+        from sample_world_presentation import parse_args
+
+        with patch("sys.stderr"), patch("benchmark_world.measure_suite") as suite:
+            for options in ([], ["--scene", "pan"], ["--scene", "march", "--scene", "camera"],
+                            *[["--scene", "march", flag] for flag in
+                              ("--require-all-ticks", "--realtime", "--fresh-30", "--fps-120", "--check-budgets")],
+                            ["--scene", "march", "--min-fresh-hz", "1"]):
+                with self.subTest(options=options), patch("sys.argv", ["bench", "--virtual-host", *options]), \
+                        self.assertRaises(SystemExit):
+                    main()
+            suite.assert_not_called()
+            for options in ([], ["--direct", "--lone-eagle"], ["--workload", "battle", "--require-visible"],
+                            ["--extreme-crowd", "--hud-backend", "wnd"], ["--town-strike", "--check-presentation"]):
+                with self.subTest(options=options), self.assertRaises(SystemExit):
+                    parse_args(["--virtual-host", *options])
+
+    def test_windowless_sampling_requires_host_confirmation_and_only_offscreen_draws(self):
+        def measure(**change):
+            frames = [dict(state="InGame", logic_frame=24 + i, virtual_host="1", windowed_surface_presents=0,
+                           windowed_presented_frames=10 + i, windowed_occlusion_frames=10 + i,
+                           render_size="3840x2160", present_ms=3, present_period_ms=1000 / 60)
+                      for i in range(3)]
+            frames[1].update(change)
+            with patch("sample_world_presentation.read_status", side_effect=frames), \
+                    patch("sample_world_presentation.time.monotonic", side_effect=range(4)), \
+                    patch("sample_world_presentation.time.sleep"):
+                return sample(Mock(poll=Mock(return_value=None)), Path("."), 15, 24,
+                              states={"InGame"}, end_tick=26, virtual_host=True)
+
+        result = measure()
+        self.assertTrue(result["virtual_host"])
+        self.assertEqual((result["fps"], result["gpu_output_fps"]), (0, 1))
+        for change in (dict(virtual_host=None), dict(virtual_host="0"),
+                       dict(windowed_surface_presents=1), dict(windowed_occlusion_frames=10)):
+            with self.subTest(change=change), self.assertRaisesRegex(RuntimeError, "virtual_host|offscreen"):
+                measure(**change)
+
+
 class BenchmarkSuiteTest(unittest.TestCase):
     def test_suite_keeps_presentation_checks_separate_from_paired_workloads(self):
         from benchmark_world import CROWDS, SCENES, scene_args
@@ -233,12 +312,13 @@ class WorkloadsTest(unittest.TestCase):
         lines = [f"trace pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
                  for x in PAN_STEPS]
         lines[-1] = f"pan_draw x={PAN_STEPS[-1]} epoch=7 output=OcclusionFallback queue_us=1250 total_us=4000"
+        lines[-2] = lines[-2].replace("output=Surface", "output=Offscreen")
         report = pan_latency_report(["unrelated", *lines])
-        self.assertEqual(report["Surface"]["accept_to_draw_ms"]["count"], 39)
+        self.assertEqual(report["Surface"]["accept_to_draw_ms"]["count"], 38)
         self.assertEqual(report["Surface"]["delivery_to_draw_ms"]["median"], 2)
         self.assertEqual(report["Surface"]["queue_ms"]["max"], 0.25)
         self.assertEqual(report["OcclusionFallback"]["accept_to_draw_ms"]["median"], 4)
-        for output in ("Surface", "OcclusionFallback"):
+        for output in ("Surface", "OcclusionFallback", "Offscreen"):
             first = report["first_response"][output]
             self.assertEqual(first["accept_to_draw_ms"], report[output]["accept_to_draw_ms"])
             self.assertEqual(first["preview_count"], 0)

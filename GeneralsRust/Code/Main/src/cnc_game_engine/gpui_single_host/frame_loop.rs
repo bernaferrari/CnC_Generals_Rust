@@ -50,6 +50,22 @@ fn requires_command_world(command: &str) -> bool {
     !command.starts_with("gpui_pointer|") && !command.starts_with("gpui_key|")
 }
 
+// Shell.cpp:448-475 posts a clear when the startup shell map is disabled.
+// A direct launch bypasses the menu interaction that normally lets this
+// command reach GameLogic. The clear can also be waiting for the host
+// after the logic cursor has consumed its input batch.
+fn direct_map_waits_for_clear(
+    stream: &game_engine::common::message_stream::MessageStream,
+    pending: &crate::command_system::ReplayPendingState,
+) -> bool {
+    use game_engine::common::message_stream::GameMessageType;
+    pending.deferred_clear_pending()
+        || pending.receiving_clear_command_pending()
+        || stream.get_messages().iter().any(|msg| {
+            matches!(msg.get_type(), GameMessageType::ClearGameData)
+        })
+}
+
 fn quickload_command(command: &str) -> bool {
     command
         .split('|')
@@ -472,6 +488,10 @@ impl GeneralsGpuiHostView {
             && let Ok(map) = std::env::var("GENERALS_PROBE_DIRECT_MAP")
             && let Some(engine) = self.engine.as_mut()
         {
+            if direct_map_waits_for_clear(engine.host_message_stream(), &engine.game_logic.timing.replay_pending) {
+                cx.notify();
+                return Break(Wait);
+            }
             self.awaiting_main_menu = false;
             let command = format!("queue_new_game|mode=skirmish|faction=USA|map={map}");
             if let Err(error) = engine.sync_sim_worker() {
@@ -619,6 +639,26 @@ mod tests {
         assert!(quickload_command(" QuickLoad |slot=quicksave"));
         assert!(!quickload_command("gpui_key|quickload"));
         assert!(!quickload_command("quicksave"));
+    }
+
+    #[test]
+    fn direct_start_cannot_overtake_the_shell_clear_at_any_handoff() {
+        use game_engine::common::message_stream::{GameMessage, GameMessageType, MessageStream};
+        let mut stream = MessageStream::new();
+        let mut pending = crate::command_system::ReplayPendingState::default();
+        let peer = crate::command_system::ReplayPendingState::default();
+        stream.append_message(GameMessageType::ClearGameData);
+        assert!(super::direct_map_waits_for_clear(&stream, &pending));
+        stream.consume_messages(|_| true);
+        pending.receive_client_messages(vec![GameMessage::new(GameMessageType::ClearGameData)]);
+        assert!(super::direct_map_waits_for_clear(&stream, &pending));
+        assert!(!super::direct_map_waits_for_clear(&stream, &peer));
+        assert!(pending.receiving_clear_command_pending());
+        pending.clear();
+        pending.defer_lifecycle_message(GameMessage::new(GameMessageType::ClearGameData));
+        assert!(super::direct_map_waits_for_clear(&stream, &pending));
+        assert_eq!(pending.take_lifecycle_messages_owned().len(), 1);
+        assert!(!super::direct_map_waits_for_clear(&stream, &pending));
     }
 
     #[test]

@@ -8,7 +8,9 @@ impl GeneralsGpuiHostView {
         cx: &mut Context<Self>,
     ) -> FrameStep<RenderTarget> {
         #[cfg(target_os = "macos")]
-        self.sync_dock_icon(window);
+        if !self.runtime_bridge.as_ref().is_some_and(|bridge| bridge.virtual_host) {
+            self.sync_dock_icon(window);
+        }
         if self.init_error.is_some() {
             return Break(Stop);
         }

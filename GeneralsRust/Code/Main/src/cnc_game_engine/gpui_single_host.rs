@@ -24,6 +24,8 @@ mod native_radar;
 mod native_side;
 mod plights;
 mod portable;
+#[cfg(feature = "virtual-host")]
+mod virtual_host;
 pub(super) mod transport;
 use battlefield_input::{BattlefieldInput, Input};
 use super::gpui_menu_host::{GpuiMenuHost, MenuProjection};
@@ -189,7 +191,7 @@ impl GeneralsGpuiHostView {
 
         // GPUI owns the native window, so no winit focus event will arrive.
         // Seed activation too, since the window may already be key at boot.
-        forward_activation(&mut engine, window.is_window_active());
+        forward_activation(&mut engine, cmd_args.virtual_host() || window.is_window_active());
         let activation_sub = cx.observe_window_activation(window, |view, window, _cx| {
             let active = window.is_window_active();
             // Focus loss resets the native keyboard and pointer latches. No
@@ -220,7 +222,7 @@ impl GeneralsGpuiHostView {
             deployment_paint: None,
             menu_events,
             game_focus,
-            portable: portable.then(portable::Frames::default),
+            portable: (portable && !cmd_args.virtual_host()).then(portable::Frames::default),
             #[cfg(target_os = "macos")]
             icon_dark: None,
             layout_scale: layout_scale::WindowLayoutScale::default(),
@@ -257,11 +259,90 @@ impl GeneralsGpuiHostView {
         })
     }
 
+    fn boot_error(cx: &mut Context<Self>, width: u32, height: u32, err: String) -> Self {
+        GeneralsGpuiHostView {
+            gpui_host: None,
+            engine: None,
+            services: None,
+            menu_view: None,
+            menu_visible: false,
+            startup_art: None,
+            awaiting_main_menu: true,
+            deployment_paint: None,
+            menu_events: std::sync::mpsc::sync_channel(1).1,
+            game_focus: cx.focus_handle(),
+            portable: None,
+            #[cfg(target_os = "macos")]
+            icon_dark: None,
+            layout_scale: layout_scale::WindowLayoutScale::default(),
+            crowd_probe_4k: false,
+            crowd_probe: None,
+            inspector: Default::default(),
+            budget_monitor: FrameBudgetMonitor::new(),
+            last_surface_size: (width, height),
+            runtime_bridge: None,
+            last_frame_start: None,
+            pending_quickload: None,
+            last_modifiers: gpui::Modifiers::default(),
+            held_buttons: Vec::new(),
+            scripted: None,
+            input: BattlefieldInput::default(),
+            radar: Default::default(),
+            housing: Default::default(),
+            dock: Default::default(),
+            hovered_order: None,
+            factory_tools: Default::default(),
+            economy: Default::default(),
+            cancelled_site: None,
+            hand: host_input::HandTool::default(),
+            translated: Default::default(),
+            last_cursor: gpui::CursorStyle::Arrow, pointer_on_field: false, pointer_target: Default::default(),
+            init_error: Some(err),
+            _activation_sub: None,
+        }
+    }
+
+    fn tick_host(
+        &mut self,
+        started: Instant,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Duration> {
+        if !self.step_frame(window, cx) {
+            return None;
+        }
+        let engine = self.engine.as_ref()?;
+        let deadline = if matches!(
+            engine.startup.load_state,
+            StartupLoadState::InProgress { .. }
+        ) {
+            started + Duration::from_millis(16)
+        } else {
+            engine.window_deadline(started)
+        };
+        // Yield to the host even if GPU work ran late.
+        Some(deadline.saturating_duration_since(Instant::now())
+            .max(Duration::from_micros(100)))
+    }
+
     fn shutdown(&mut self) {
         self.menu_view = None;
         self.engine = None;
         self.services = None;
     }
+}
+
+fn configure_app(app: &mut App) -> Receiver<MenuEvent> {
+    gpui::init(app);
+    crate::gpui_menu::configure_menu_theme(app);
+    app.bind_keys([
+        gpui::KeyBinding::new("escape", Cancel, Some("GeneralsMenu")),
+        // Suppress the toolkit root's Tab action only on the battlefield.
+        gpui::KeyBinding::new("tab", gpui::NoAction {}, Some("GeneralsBattlefield")),
+    ]);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<MenuEvent>(64);
+    app.set_global(MenuEventDispatcher { tx });
+    rx
 }
 
 /// Entry point when `-menu_backend gpui` is requested on desktop.
@@ -273,6 +354,10 @@ pub fn run_cnc_game_in_gpui(
     archive_images: Vec<crate::assets::archive::ArchiveImage>,
 ) -> anyhow::Result<()> {
     let _main_services_scope = crate::main_services::MainServicesScope::new();
+    #[cfg(feature = "virtual-host")]
+    if cmd_args.virtual_host() {
+        return virtual_host::run(width, height, cmd_args, archive_images);
+    }
     info!(
         "🎮 Starting Command & Conquer Generals Zero Hour (single-process GPUI + live 3D WGPU, {}x{})",
         width, height
@@ -285,16 +370,7 @@ pub fn run_cnc_game_in_gpui(
     gpui::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |app: &mut App| {
-            gpui::init(app);
-            crate::gpui_menu::configure_menu_theme(app);
-            app.bind_keys([
-                gpui::KeyBinding::new("escape", Cancel, Some("GeneralsMenu")),
-                // Suppress the toolkit root's Tab action only on the battlefield.
-                gpui::KeyBinding::new("tab", gpui::NoAction {}, Some("GeneralsBattlefield")),
-            ]);
-            let (tx, rx) = std::sync::mpsc::sync_channel::<MenuEvent>(64);
-            app.set_global(MenuEventDispatcher { tx });
-
+            let rx = configure_app(app);
             let bounds = Bounds::centered(None, size(px(width as f32), px(height as f32)), app);
             let err_slot = Arc::clone(&startup_error);
             let mut built_root: Option<Entity<GeneralsGpuiHostView>> = None;
@@ -341,46 +417,7 @@ pub fn run_cnc_game_in_gpui(
                                     *slot = Some(err.clone());
                                 }
                                 error!("Single-process GPUI boot failed: {err}");
-                                GeneralsGpuiHostView {
-                                    gpui_host: None,
-                                    engine: None,
-                                    services: None,
-                                    menu_view: None,
-                                    menu_visible: false,
-                                    startup_art: None,
-                                    awaiting_main_menu: true,
-                                    deployment_paint: None,
-                                    menu_events: std::sync::mpsc::sync_channel(1).1,
-                                    game_focus: cx.focus_handle(),
-                                    portable: None,
-                                    #[cfg(target_os = "macos")]
-                                    icon_dark: None,
-                                    layout_scale: layout_scale::WindowLayoutScale::default(),
-                                    crowd_probe_4k: false,
-                                    crowd_probe: None,
-                                    inspector: Default::default(),
-                                    budget_monitor: FrameBudgetMonitor::new(),
-                                    last_surface_size: (width, height),
-                                    runtime_bridge: None,
-                                    last_frame_start: None,
-                                    pending_quickload: None,
-                                    last_modifiers: gpui::Modifiers::default(),
-                                    held_buttons: Vec::new(),
-                                    scripted: None,
-                                    input: BattlefieldInput::default(),
-                                    radar: Default::default(),
-                                    housing: Default::default(),
-                                    dock: Default::default(),
-                                    hovered_order: None,
-                                    factory_tools: Default::default(),
-                                    economy: Default::default(),
-                                    cancelled_site: None,
-                                    hand: host_input::HandTool::default(),
-                                    translated: Default::default(),
-                                    last_cursor: gpui::CursorStyle::Arrow, pointer_on_field: false, pointer_target: Default::default(),
-                                    init_error: Some(err),
-                                    _activation_sub: None,
-                                }
+                                GeneralsGpuiHostView::boot_error(cx, width, height, err)
                             }
                         }
                     });
@@ -418,21 +455,7 @@ pub fn run_cnc_game_in_gpui(
                     let delay = app
                         .update_window(handle.into(), |_, window, app| {
                             root_view.update(app, |view, cx| {
-                                if !view.step_frame(window, cx) {
-                                    return None;
-                                }
-                                let engine = view.engine.as_ref()?;
-                                let deadline = if matches!(
-                                    engine.startup.load_state,
-                                    StartupLoadState::InProgress { .. }
-                                ) {
-                                    started + Duration::from_millis(16)
-                                } else {
-                                    engine.window_deadline(started)
-                                };
-                                // Yield to AppKit even if GPU work ran late.
-                                Some(deadline.saturating_duration_since(Instant::now())
-                                    .max(Duration::from_micros(100)))
+                                view.tick_host(started, window, cx)
                             })
                         })
                         .ok()

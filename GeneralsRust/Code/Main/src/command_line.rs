@@ -80,6 +80,12 @@ impl CommandLineArgs {
         self.runtime_host_soft_ui = false;
     }
 
+    /// Only the explicit diagnostic preset can select the virtual compositor.
+    pub fn virtual_host(&self) -> bool {
+        cfg!(all(gpui_menu_native, feature = "virtual-host"))
+            && self.options.get("ui").and_then(Option::as_deref) == Some("gpui-offscreen")
+    }
+
     /// Parse command line arguments from environment
     pub fn parse() -> Result<Self> {
         let args = Self::startup_args();
@@ -121,6 +127,14 @@ impl CommandLineArgs {
             if arg.starts_with('-') {
                 // Parse option
                 let (option, value) = Self::parse_option(arg, &args, &mut i)?;
+                // Never let a second preset turn an unattended run into a desktop launch.
+                if option == "ui"
+                    && let Some(previous) = parsed.options.get("ui")
+                    && previous != &value
+                    && [previous, &value].iter().any(|v| v.as_deref() == Some("gpui-offscreen"))
+                {
+                    anyhow::bail!("--ui gpui-offscreen cannot be combined with another UI preset");
+                }
                 parsed.options.insert(option.clone(), value.clone());
                 Self::store_hyphen_underscore_twin(&mut parsed.options, &option, &value);
 
@@ -334,9 +348,14 @@ impl CommandLineArgs {
         // Resolve the whole-interface preset once. Individual switches override
         // it in either argument order for side-by-side HUD comparisons.
         if let Some(value) = parsed.options.get("ui").cloned() {
-            if !matches!(value.as_deref(), Some("wnd" | "gpui")) {
-                anyhow::bail!("--ui requires wnd or gpui");
-            }
+            let value = match value.as_deref() {
+                Some("wnd" | "gpui") => value,
+                Some("gpui-offscreen") if parsed.virtual_host() => Some("gpui".to_owned()),
+                Some("gpui-offscreen") => anyhow::bail!(
+                    "--ui gpui-offscreen requires a desktop build with the virtual-host feature"
+                ),
+                _ => anyhow::bail!("--ui requires wnd or gpui"),
+            };
             for key in ["menu_backend", "hud_backend"] {
                 if !parsed.options.contains_key(key) {
                     Self::store_option_aliases(&mut parsed.options, &[key], &value);
@@ -566,6 +585,29 @@ impl CommandLineArgs {
 
     /// Validate command line arguments for consistency
     fn validate(&self) -> Result<()> {
+        if self.virtual_host() {
+            for (key, expected) in [
+                ("runtime_host", "windowed"),
+                ("runtime_host_private_profile", "1"),
+                ("menu_backend", "gpui"),
+                ("hud_backend", "gpui"),
+            ] {
+                anyhow::ensure!(
+                    self.get_option_value(key).map(String::as_str) == Some(expected),
+                    "--ui gpui-offscreen requires -{key}={expected}"
+                );
+            }
+            // The private profile guard validates the user directory. The
+            // runtime bridge needs all three paths even with capture disabled.
+            for key in ["userdata", "gpui_control", "gpui_status", "gpui_frame"] {
+                anyhow::ensure!(
+                    self.get_option_value(key)
+                        .is_some_and(|path| !path.trim().is_empty() && !path.starts_with('-')),
+                    "--ui gpui-offscreen requires an explicit -{key} path"
+                );
+            }
+        }
+
         if let Some(backend) = self.options.get("menu_backend") {
             match backend.as_deref() {
                 Some("wnd") => {}
@@ -807,6 +849,37 @@ mod tests {
                 assert_eq!(args.get_option_value("hud_backend").unwrap(), "wnd");
             }
         }
+    }
+
+    #[test]
+    fn virtual_host_requires_explicit_preset_and_private_bridge() {
+        let parse = |args: &str| {
+            CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
+        };
+        let launch = "generals --ui gpui-offscreen --runtime-host=windowed \
+                      -runtime_host_private_profile=1 -userdata=/tmp/profile \
+                      --gpui-control=control --gpui-status=status -gpui_frame=frame.png";
+        let parsed = parse(launch);
+        if cfg!(all(gpui_menu_native, feature = "virtual-host")) {
+            let args = parsed.unwrap();
+            assert!(args.virtual_host());
+            for key in ["menu_backend", "hud_backend"] {
+                assert_eq!(args.get_option_value(key).unwrap(), "gpui");
+            }
+        } else {
+            assert!(parsed.is_err());
+        }
+        assert!(!parse(&launch.replace("gpui-offscreen", "wnd")).unwrap().virtual_host());
+        for required in launch.split_whitespace().skip(3) {
+            assert!(parse(&launch.replace(required, "")).is_err(), "{required}");
+        }
+        for conflict in [
+            "--ui=wnd", "--ui=gpui", "--hud-backend=wnd", "-menu_backend=wnd",
+            "--runtime-host=headless", "-runtime_host_private_profile=0", "--gpui-status=",
+        ] {
+            assert!(parse(&format!("{launch} {conflict}")).is_err(), "{conflict}");
+        }
+        assert!(parse(&launch.replace("--ui", "--ui=wnd --ui")).is_err());
     }
 
     #[test]

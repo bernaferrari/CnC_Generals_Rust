@@ -342,6 +342,7 @@ fn failed_scene_and_completion_submit_without_publishing() {
         assert!(!ww3d_engine::frame_is_active(&state.lock()));
         assert_eq!(ww3d_engine::total_owned_submits(&state.lock()), before + 1);
         paint_recovery_frame(&mut renderer);
+        assert_eq!(renderer.last_window_frame_output(), Some(WindowFrameOutput::Offscreen));
         assert_recovery_frame_captured(&engine, picture);
     }
 }

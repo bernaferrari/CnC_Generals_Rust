@@ -186,6 +186,7 @@ struct SurfaceCounts {
 
 #[derive(Debug)]
 pub(super) struct RuntimeHostBridge {
+    pub(super) virtual_host: bool,
     control_path: PathBuf,
     status_path: PathBuf,
     frame_path: PathBuf,
@@ -412,16 +413,20 @@ impl RuntimeHostSnapshot {
         Ok(())
     }
 
-    fn write_playability(&self, payload: &mut String, live_frame_ok: bool) -> std::fmt::Result {
+    fn write_playability(&self, payload: &mut String, live_frame_ok: bool, virtual_host: bool) -> std::fmt::Result {
+        let visible = self.window_visible && !virtual_host;
+        if virtual_host {
+            writeln!(payload, "virtual_host=1")?;
+        }
         let navigation = self.evidence.wnd_menu_to_match_complete();
         writeln!(payload, "live_frame_ok={live_frame_ok}")?;
-        writeln!(payload, "window_visible={}", self.window_visible)?;
+        writeln!(payload, "window_visible={visible}")?;
         writeln!(payload, "wnd_widget_tree_nav={navigation}")?;
         let ingame = matches!(self.state.as_str(), "InGame" | "Paused");
         let gameplay = self.evidence.gameplay_complete();
         let sit_through_missing =
             crate::executable_smoke::ExecutableSmokeResult::retail_sit_through_missing_flags(
-                self.window_visible,
+                visible,
                 navigation,
                 live_frame_ok,
                 ingame,
@@ -588,7 +593,7 @@ impl RuntimeHostBridge {
                     }
                 }
             }
-            WindowFrameOutput::OcclusionFallback => {
+            WindowFrameOutput::OcclusionFallback | WindowFrameOutput::Offscreen => {
                 self.last_surface_present = None;
                 self.surface.occlusions += 1;
             }
@@ -639,6 +644,7 @@ impl RuntimeHostBridge {
         let _ = fs::remove_file(&frame_meta_path);
 
         Some(Self {
+            virtual_host: args.virtual_host(),
             control_path,
             status_path,
             frame_path,
@@ -824,7 +830,7 @@ impl RuntimeHostBridge {
             }
         }
         snapshot.write_match(payload)?;
-        snapshot.write_playability(payload, self.has_published_live_frame)?;
+        snapshot.write_playability(payload, self.has_published_live_frame, self.virtual_host)?;
         snapshot.render.write_counts(payload)?;
         writeln!(payload, "radar_pixels={}", snapshot.world.radar_pixels)?;
         writeln!(

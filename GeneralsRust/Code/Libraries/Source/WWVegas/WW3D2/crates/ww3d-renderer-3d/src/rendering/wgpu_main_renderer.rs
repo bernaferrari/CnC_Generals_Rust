@@ -94,6 +94,8 @@ pub struct MainRendererStats {
 pub enum WindowFrameOutput {
     Surface,
     OcclusionFallback,
+    /// An intentional texture target, including the portable GPUI compositor.
+    Offscreen,
 }
 
 /// Primary high level renderer coordinating frame lifetime over the host-owned
@@ -485,7 +487,9 @@ impl WgpuMainRenderer {
             } else if frame.has_gpu_color_target() {
                 Some(WindowFrameOutput::OcclusionFallback)
             } else {
-                None
+                // A headless engine also owns a color texture. Publish it
+                // only after successful recording and submission below.
+                Some(WindowFrameOutput::Offscreen)
             };
             // One arena upload per frame: queue.write_buffer ordering makes
             // every write land before this frame's single submit, so the
