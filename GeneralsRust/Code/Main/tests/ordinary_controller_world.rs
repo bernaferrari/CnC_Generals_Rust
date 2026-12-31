@@ -99,8 +99,9 @@ fn write_map(root: &std::path::Path) -> std::path::PathBuf {
     let map = root.join("OrdinaryController.map");
     let mut data = DataChunkOutput::new();
     data.open_data_chunk("HeightMapData", 4);
-    // The physical map is larger than the human-controlled area.
-    for value in [41, 41, 1, 1, 10, 10, 1681] {
+    // The active 10-cell boundary limits humans. A second authored boundary
+    // extends the resident path grid past the computer destination at x=145.
+    for value in [41, 41, 1, 2, 10, 10, 20, 20, 1681] {
         data.write_int(value);
     }
     for _ in 0..1681 {
@@ -123,6 +124,12 @@ fn queued_ordinary_path_uses_controller_type_and_survives_save_load() {
     no_controller.clear_all_players();
     assert_eq!(computer_id, human_id);
     assert_eq!(computer_id, no_controller_id);
+    for session in [&computer, &human, &no_controller] {
+        assert!(
+            !session.is_pathfinding_static_blocked(14, 5),
+            "the human-only boundary must not create a permanent terrain obstacle"
+        );
+    }
 
     // Save before the queued search executes and resume it in another session.
     let builder = generals_main::save_load::SnapshotBuilder::new();

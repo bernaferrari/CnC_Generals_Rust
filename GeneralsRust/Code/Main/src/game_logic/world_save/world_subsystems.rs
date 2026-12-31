@@ -1258,7 +1258,18 @@ if let Ok(mut list) = __arc_bind.write() {
         };
         let size = grid.grid_size();
         let origin = grid.origin();
-        let (min, max) = terrain.world_bounds();
+        // Pathfinder::newMap / classifyMap (AIPathfind.cpp:4528, 4583)
+        // classify every authored cell. Only human queries use the active
+        // boundary above. A smaller boundary must never bake walls into saves.
+        let physical = geometry.maximum_pathfind_extent();
+        let (min, max) = if physical.hi.x > physical.lo.x && physical.hi.y > physical.lo.y {
+            (
+                Vec3::new(physical.lo.x, 0.0, physical.lo.y),
+                Vec3::new(physical.hi.x, 0.0, physical.hi.y),
+            )
+        } else {
+            terrain.world_bounds()
+        };
         for y in 0..grid.height() {
             for x in 0..grid.width() {
                 let tl = Vec3::new(origin.x + x as f32 * size, 0.0, origin.z + y as f32 * size);
