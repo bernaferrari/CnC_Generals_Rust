@@ -81,7 +81,11 @@ impl CnCGameEngine {
         // interval with a near-zero one at the full-scene handoff.
         #[cfg(all(target_os = "macos", feature = "game_client"))]
         let drawable_wait = (self.game_logic.is_simulating() || self.async_full_tick_eligible())
-            .then(|| self.render.ww3d.lock().reserve_window_drawable());
+            .then(|| {
+                let awaiting_pose = self.game_logic.is_simulating()
+                    && self.simulation.sim_worker.as_ref().is_some_and(|worker| !worker.has_world_step());
+                self.render.ww3d.lock().reserve_window_drawable(awaiting_pose)
+            });
         let result = self.render_frozen_frame();
         #[cfg(all(target_os = "macos", feature = "game_client"))]
         if let Some(wait) = drawable_wait {

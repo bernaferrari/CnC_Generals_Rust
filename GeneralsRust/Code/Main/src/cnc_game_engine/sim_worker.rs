@@ -1074,6 +1074,11 @@ impl SimWorker {
         Ok(())
     }
 
+    #[cfg(all(feature = "game_client", target_os = "macos"))]
+    pub(super) fn has_world_step(&self) -> bool {
+        !self.steps.lock().pending.is_empty()
+    }
+
     #[cfg(feature = "game_client")]
     pub(super) fn next_world_step(
         &self,

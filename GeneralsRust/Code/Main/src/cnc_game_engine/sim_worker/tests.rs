@@ -323,6 +323,8 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     for frame in 1..=MAX_BATCH + 2 {
         worker.steps.lock().publish(step(frame));
     }
+    #[cfg(target_os = "macos")]
+    assert!(worker.has_world_step());
     // Extra polls between display deadlines cannot consume poses.
     let now = Instant::now();
     for frame in 3..MAX_BATCH + 2 {
@@ -341,6 +343,8 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
             .draw_before_handoff(now + STEP * MAX_BATCH)
     );
     worker.steps.lock().reset();
+    #[cfg(target_os = "macos")]
+    assert!(!worker.has_world_step());
     assert!(worker.next_world_step().is_none());
     worker.steps.lock().publish(step(5));
     worker.steps.lock().publish(step(6));

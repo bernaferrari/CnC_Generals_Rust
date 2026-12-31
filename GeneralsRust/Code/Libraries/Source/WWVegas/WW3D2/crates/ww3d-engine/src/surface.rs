@@ -14,7 +14,7 @@ pub(super) enum SurfaceMode {
 pub(super) struct WindowSurfaceState {
     // Keep the exact acquisition result, even on timeout. Retrying in
     // begin_render would block twice or bypass the occlusion fallback.
-    pub(super) reserved: Option<Result<wgpu::SurfaceTexture, ww3d_gpu::GpuError>>,
+    pub(super) reserved: Option<EngineResult<Drawable<wgpu::SurfaceTexture>>>,
     surface: wgpu::Surface<'static>,
     source: Option<WindowSource>,
     pub(super) config: wgpu::SurfaceConfiguration,
@@ -94,13 +94,42 @@ fn acquire_with_recovery<S, T>(
     acquire(surface)
 }
 
+#[derive(Debug, PartialEq)]
+pub(super) enum Drawable<T> {
+    Surface(T),
+    Fallback,
+    PendingFallback,
+}
+
+// A real drawable always sets the sampling deadline. Offscreen, overlap
+// scene preparation with prior GPU work unless a newer pose can arrive.
+fn reserve_drawable<T>(
+    acquired: Result<T, GpuError>,
+    sample_after_wait: bool,
+    wait_for_fallback: impl FnOnce() -> EngineResult<()>,
+) -> EngineResult<Drawable<T>> {
+    match acquired {
+        Ok(frame) => Ok(Drawable::Surface(frame)),
+        Err(GpuError::SurfaceOccluded | GpuError::SurfaceTimeout) => {
+            if sample_after_wait {
+                wait_for_fallback()?;
+                Ok(Drawable::Fallback)
+            } else {
+                Ok(Drawable::PendingFallback)
+            }
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 impl WindowSurfaceState {
     pub(super) fn acquire(
         &mut self,
         instance: &wgpu::Instance,
         device: &wgpu::Device,
-    ) -> Result<wgpu::SurfaceTexture, GpuError> {
-        acquire_with_recovery(
+        sample_after_wait: bool,
+    ) -> EngineResult<Drawable<wgpu::SurfaceTexture>> {
+        let acquired = acquire_with_recovery(
             &mut self.surface,
             ww3d_gpu::acquire_surface_texture,
             || {
@@ -110,6 +139,25 @@ impl WindowSurfaceState {
                 })
             },
             |surface| surface.configure(device, &self.config),
+        );
+        reserve_drawable(acquired, sample_after_wait, || self.wait_for_fallback(device))
+    }
+
+    pub(super) fn wait_for_fallback(&mut self, device: &wgpu::Device) -> EngineResult<()> {
+        reserve_fallback(
+            &mut self.fallback_submissions,
+            self.config.desired_maximum_frame_latency,
+            |index| {
+                device
+                    .poll(wgpu::PollType::Wait {
+                        submission_index: Some(index.clone()),
+                        timeout: Some(Duration::from_secs(5)),
+                    })
+                    .map(|_| ())
+                    .map_err(|err| EngineError::Rendering(format!(
+                        "waiting for occluded frame: {err}"
+                    )))
+            },
         )
     }
 
@@ -478,6 +526,31 @@ fn select_alpha_mode(supported: &[wgpu::CompositeAlphaMode]) -> wgpu::CompositeA
 mod tests {
     use super::acquire_with_recovery;
     use ww3d_gpu::GpuError::*;
+
+    #[test]
+    fn acquisition_fences_only_fallback_draws_and_propagates_wait_failure() {
+        use super::{reserve_drawable, Drawable, EngineError};
+
+        let visible = reserve_drawable(Ok(7), true, || panic!("visible drawable already acquired"));
+        assert_eq!(visible.unwrap(), Drawable::Surface(7));
+        for reason in [SurfaceOccluded, SurfaceTimeout] {
+            let mut waited = false;
+            let fallback = reserve_drawable::<u32>(Err(reason), true, || {
+                waited = true;
+                Ok(())
+            });
+            assert!(waited);
+            assert_eq!(fallback.unwrap(), Drawable::Fallback);
+        }
+        let pending = reserve_drawable::<u32>(Err(SurfaceTimeout), false, || panic!("too early"));
+        assert_eq!(pending.unwrap(), Drawable::PendingFallback);
+        let failed = reserve_drawable::<u32>(Err(SurfaceOccluded), true, || {
+            Err(EngineError::Rendering("fence failed".into()))
+        });
+        assert!(matches!(failed, Err(EngineError::Rendering(message)) if message == "fence failed"));
+        let lost = reserve_drawable::<u32>(Err(DeviceLost), true, || panic!("device lost"));
+        assert!(lost.is_err());
+    }
 
     #[test]
     fn fallback_limits_queued_frames_and_retries_failed_waits_in_order() {

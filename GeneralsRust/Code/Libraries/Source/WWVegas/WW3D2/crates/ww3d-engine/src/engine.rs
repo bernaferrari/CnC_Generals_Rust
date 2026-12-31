@@ -288,13 +288,13 @@ impl Engine {
     /// Wait for the window before sampling a retained scene. No render
     /// clock, encoder or frame is opened until the normal begin_render call.
     #[cfg(target_os = "macos")]
-    pub fn reserve_window_drawable(&mut self) -> Duration {
+    pub fn reserve_window_drawable(&mut self, awaiting_pose: bool) -> Duration {
         self.wait_for_window_submit();
         if !self.frame_active && let SurfaceMode::Windowed(window) = &mut self.surface
             && window.reserved.is_none()
         {
             let start = Instant::now();
-            window.reserved = Some(window.acquire(&self._instance, &self.device));
+            window.reserved = Some(window.acquire(&self._instance, &self.device, awaiting_pose));
             self.pending_frame_waits.acquire = start.elapsed();
             return self.pending_frame_waits.acquire;
         }
@@ -393,13 +393,13 @@ impl Engine {
             SurfaceMode::Windowed(surface_state) => {
                 let drawable = surface_state.reserved.take().unwrap_or_else(|| {
                     let start = Instant::now();
-                    let result = surface_state.acquire(&self._instance, &self.device);
+                    let result = surface_state.acquire(&self._instance, &self.device, true);
                     stats_probe.waits.acquire = start.elapsed();
                     result
                 });
                 stats_probe.record_started = Instant::now();
-                match drawable {
-                    Ok(frame) => {
+                match drawable? {
+                    surface::Drawable::Surface(frame) => {
                         let view = Arc::new(
                             frame
                                 .texture
@@ -431,35 +431,13 @@ impl Engine {
                             timing,
                         })
                     }
-                    Err(err)
-                        if matches!(
-                            err,
-                            ww3d_gpu::GpuError::SurfaceOccluded
-                                | ww3d_gpu::GpuError::SurfaceTimeout
-                        ) =>
-                    {
-                        // Metal returns Occluded when the Aqua window is not
-                        // composited (common for non-interactive smoke). Keep
-                        // drawing into a COPY_SRC fallback so screenshots and
-                        // live_frame residuals still observe real GPU content.
-                        let wait_started = Instant::now();
-                        surface::reserve_fallback(
-                            &mut surface_state.fallback_submissions,
-                            surface_state.config.desired_maximum_frame_latency,
-                            |index| {
-                                self.device
-                                    .poll(wgpu::PollType::Wait {
-                                        submission_index: Some(index.clone()),
-                                        timeout: Some(Duration::from_secs(5)),
-                                    })
-                                    .map(|_| ())
-                                    .map_err(|err| EngineError::Rendering(format!(
-                                        "waiting for occluded frame: {err}"
-                                    )))
-                            },
-                        )?;
-                        stats_probe.waits.acquire += wait_started.elapsed();
-                        stats_probe.record_started = Instant::now();
+                    fallback => {
+                        if matches!(fallback, surface::Drawable::PendingFallback) {
+                            let started = Instant::now();
+                            surface_state.wait_for_fallback(&self.device)?;
+                            stats_probe.waits.acquire += started.elapsed();
+                            stats_probe.record_started = Instant::now();
+                        }
                         let view = surface_state.occlusion_fallback.color_view();
                         let depth_view = surface_state
                             .occlusion_fallback
@@ -491,7 +469,6 @@ impl Engine {
                             timing,
                         })
                     }
-                    Err(err) => Err(err.into()),
                 }
             }
             SurfaceMode::Headless(target) => {
