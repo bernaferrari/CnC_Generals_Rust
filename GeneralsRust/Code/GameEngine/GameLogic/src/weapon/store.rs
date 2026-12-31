@@ -382,7 +382,18 @@ impl WeaponTemplate {
             .map(|(x, y)| Coord2D::new(x, y))
             .collect();
         self.anti_mask = WeaponAntiMask::new(source.anti_mask);
-        self.projectile_name = source.effects.projectile_object.as_str().to_owned();
+        // Weapon.cpp:170,1706 resolves NONE after parsing, including when
+        // an override clears a previously inherited projectile.
+        let projectile = source
+            .effects
+            .projectile_object
+            .as_str()
+            .split_whitespace()
+            .next()
+            .unwrap_or_default();
+        if !projectile.eq_ignore_ascii_case("None") {
+            self.projectile_name = projectile.to_owned();
+        }
         self.projectile_stream_name = source.projectile_stream_name.clone();
         self.laser_name = source.laser_name.clone();
         self.laser_bone_name = source.laser_bone_name.clone();

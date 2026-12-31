@@ -311,14 +311,9 @@ impl WeaponTemplate {
                 self.infantry_inaccuracy_dist = parse_f32_field(base_key, value)?;
             }
             "ProjectileObject" => {
-                // Weapon.cpp:170,1706. The post-parse None sentinel clears
-                // the inherited projectile on a map override.
-                let name = value.split_whitespace().next().unwrap_or_default();
-                self.effects.projectile_object = if name.eq_ignore_ascii_case("None") {
-                    AsciiString::from("")
-                } else {
-                    AsciiString::from(name)
-                };
+                // Keep the authored NONE token for the raw INI view. The
+                // post-parse step resolves it when building the runtime rule.
+                self.effects.projectile_object = AsciiString::from(value);
             }
             "FireSound" => {
                 self.effects.sound_effect = AsciiString::from(value);

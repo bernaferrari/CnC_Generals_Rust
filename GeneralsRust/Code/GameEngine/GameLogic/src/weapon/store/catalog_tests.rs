@@ -136,6 +136,16 @@ fn authored_projectile_survives_common_admission_and_none_clears_it() {
                     INILoadType::CreateOverrides,
                 )
                 .unwrap();
+            let rows = world.common().ini.weapon_handle();
+            assert_eq!(
+                rows.read()
+                    .find_template_by_name("MissileLauncher")
+                    .unwrap()
+                    .effects
+                    .projectile_object
+                    .as_str(),
+                token
+            );
             initialize_weapon_store().unwrap();
             with_weapon_store(|store| {
                 let weapon = store.find_weapon_template("MissileLauncher").unwrap();
