@@ -408,6 +408,7 @@ impl CapturedSave {
     pub(crate) fn write(self) -> SaveLoadResult<()> {
         let encoded = self.encode()?;
         write_encoded_save(&self.path, &encoded)?;
+        log::debug!(target: "match_handoff", "handoff saved={}", self.archive.snapshot.frame_number);
         log::info!("Game saved successfully to: {}", self.path.display());
         Ok(())
     }

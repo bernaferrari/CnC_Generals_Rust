@@ -16,6 +16,17 @@ import time
 import sample_world_presentation as world
 
 
+def check_frames(log_text, restores):
+    """Compare the written snapshot and installed worlds before worker resumption."""
+    events = re.findall(r"handoff (saved|restored)=(\d+)\b", log_text)
+    if not events or events[0][0] != "saved" or int(events[0][1]) == 0:
+        raise RuntimeError(f"Missing initial nonzero snapshot frame in {events}")
+    frame = events[0][1]
+    if events[1:] != [("restored", frame)] * restores:
+        raise RuntimeError(f"Expected {restores} restores at frame {frame}, got {events[1:]}")
+    return int(frame)
+
+
 def check_terrain(log, restores):
     """Check structural work on first draw. Wall-clock speed varies by machine."""
     rows = [dict(re.findall(r"(\w+)=([^ ]+)", line))
@@ -41,7 +52,7 @@ def check(binary, *, terrain=False):
         "--binary", str(binary), "--lone-eagle", "--direct", "--require-worker",
         "--hud-backend", "gpui", "--quality", "light", "--world-scale", "70",
     ] + (["--no-vsync"] if terrain else []))
-    with world.private_game_host(args, options="AutosaveMinutes = 0\n") as (game, directory, log_path, _):
+    with world.private_game_host(args, handoff=True, options="AutosaveMinutes = 0\n") as (game, directory, log_path, _):
         def status():
             return world.read_status(directory / "status.txt")
 
@@ -99,10 +110,12 @@ def check(binary, *, terrain=False):
             resumed = advance(6)
             if int(resumed["logic_frame"]) <= int(restored["logic_frame"]):
                 raise RuntimeError("Worker did not advance the restored world")
-            print(f"Saved at {saved['logic_frame']}, advanced to {later['logic_frame']}, "
-                  f"loaded at {restored['logic_frame']}, resumed through {resumed['logic_frame']}")
+            print(f"Save observed at {saved['logic_frame']}, advanced to {later['logic_frame']}, "
+                  f"load observed at {restored['logic_frame']}, resumed through {resumed['logic_frame']}")
             if terrain:
                 command("zoom|z=1.0", "camera_zoom_ok:1.000")
+        frame = check_frames(log_path.read_text(errors="replace"), restores)
+        print(f"Snapshot and all {restores} restored worlds matched at frame {frame}")
         world.follow_unit(game, directory, target=(615, 1710))
         if terrain:
             advance(6)

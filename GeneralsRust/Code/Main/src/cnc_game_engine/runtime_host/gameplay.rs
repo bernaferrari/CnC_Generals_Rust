@@ -296,6 +296,7 @@ impl CnCGameEngine {
                     if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
                         self.request_state_change(GameState::InGame);
                     }
+                    log::debug!(target: "match_handoff", "handoff restored={}", self.game_logic.timing.frame);
                     self.host.last_gameplay_cmd = "load_ok:quicksave".into();
                 }
                 Err(err) => {

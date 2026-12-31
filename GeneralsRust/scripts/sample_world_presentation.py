@@ -1185,7 +1185,7 @@ def scene_profile(args):
 
 
 @contextmanager
-def private_game_host(args, *, reuse=False, trace=False, options=""):
+def private_game_host(args, *, reuse=False, trace=False, options="", handoff=False):
     """Isolate saves, settings, status and commands in a disposable profile."""
     with tempfile.TemporaryDirectory(prefix="world-sample-") as temp:
         directory = Path(temp)
@@ -1216,6 +1216,8 @@ def private_game_host(args, *, reuse=False, trace=False, options=""):
                        GENERALS_GOLDEN_LOGIC_FRAME=str(args.end_tick), GENERALS_GOLDEN_STATE="ingame")
         if trace or args.check_presentation:
             env["RUST_LOG"] = "error,presentation_clock=trace"
+        if handoff:
+            env["RUST_LOG"] += ",match_handoff=debug"
         for key, enabled in [("GENERALS_MEADOW_PROBE", args.meadow),
                              ("GENERALS_SHORE_PROBE", args.shore_strike),
                              ("GENERALS_TOWN_PROBE", args.town_strike)]:
@@ -1252,7 +1254,7 @@ def private_game_host(args, *, reuse=False, trace=False, options=""):
             env["GENERALS_GPU_PHASES"] = "1"
         if args.gpu_timings:
             env["GENERALS_GPU_TIMINGS"] = "1"
-        capture_log = trace or args.gpu_timings or args.require_worker or args.check_presentation
+        capture_log = handoff or trace or args.gpu_timings or args.require_worker or args.check_presentation
         with (timing_log.open("wb") if capture_log else nullcontext()) as log, subprocess.Popen(
             command, stdout=subprocess.DEVNULL, stderr=log, env=env
         ) as process:
