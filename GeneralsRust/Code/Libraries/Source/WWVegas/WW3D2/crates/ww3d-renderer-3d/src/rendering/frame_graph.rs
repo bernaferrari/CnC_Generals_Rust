@@ -7,6 +7,8 @@
 //! the behaviour of the original WW3D renderer where composite sort keys governed transparent
 //! ordering.
 
+pub(crate) mod scene;
+
 use crate::render_object_system::{RenderInfoClass, RenderObjClass};
 use crate::rendering::mesh_system::{MeshClass, StaticSortManager};
 use crate::rendering::shader_system::shader::{DepthMaskType, MaterialBlendMode, ShaderClass};

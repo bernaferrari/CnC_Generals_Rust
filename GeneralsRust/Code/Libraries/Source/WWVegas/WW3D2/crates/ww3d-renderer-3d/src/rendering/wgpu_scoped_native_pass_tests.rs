@@ -525,3 +525,39 @@ fn scene_choices_and_jitter_are_independent() {
     assert!(total.length() < 1e-5);
 }
 
+
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --include-ignored"]
+fn sorted_draw_reaches_overlay_with_identical_pixels_across_timing_samples() {
+    use crate::rendering::mesh_system::MeshGeometryClass;
+
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let mut mesh = authored_static_mesh("sorted", 0, glam::Vec3::X);
+    let model = Arc::get_mut(Arc::get_mut(&mut mesh).unwrap().model.as_mut().unwrap()).unwrap();
+    model.set_flag(MeshGeometryClass::SORT, true);
+
+    let mut draw = |submit: bool| {
+        renderer.begin_frame().unwrap();
+        if submit {
+            renderer.renderer.lock().unwrap().queue_mesh(mesh.clone()).unwrap();
+        }
+        let pixel = static_sort_pixel_readback(&mut renderer);
+        renderer.end_frame().unwrap();
+        mapped_static_sort_pixel(&renderer, &pixel)
+    };
+    let clear = draw(false);
+    let expected = draw(true);
+    assert_ne!(expected, clear);
+    // Scene timing samples every 17th frame. The diagnostic pass split
+    // must load the same color and depth as an uninterrupted scene pass.
+    for _ in 0..17 {
+        assert_eq!(draw(true), expected);
+    }
+    assert_eq!(draw(false), clear);
+}

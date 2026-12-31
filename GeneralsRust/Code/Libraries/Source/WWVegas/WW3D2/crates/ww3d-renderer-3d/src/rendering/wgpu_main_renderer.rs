@@ -127,6 +127,7 @@ pub struct WgpuMainRenderer {
 }
 
 pub use crate::rendering::frame_schedule::{FRAME_SCHEDULE, FramePhase, ScopedNativePass};
+use crate::rendering::frame_graph::scene::{SceneStep, scene_steps};
 use crate::rendering::frame_schedule::{FrameSchedule, FrameWork};
 
 type ScopedNativePassHandler<'a> =
@@ -416,81 +417,66 @@ impl WgpuMainRenderer {
         let frame_mesh_stats = if let Some(mut frame) = self.pending_frame.take() {
             let frame_timing = frame.timing;
             self.ww3d.sync(frame_timing.total_time.as_millis() as u32);
-            let mut schedule = std::mem::take(&mut self.schedule);
+            let schedule = std::mem::take(&mut self.schedule);
             let mut frame_work_result: RendererResult<_> = Ok(Default::default());
             let mut callback_result: RendererResult<()> = Ok(());
-            if !skip_scene {
-                // Plan once. Small batches compact before terrain opens the
-                // scene pass. Dense batches can use this frame's ground depth.
-                if let Ok(mut renderer) = self.renderer.lock() {
-                    if let Err(err) =
-                        renderer.prepare_indirect_frame(&mut frame, schedule.has_ground())
-                    {
-                        log::error!("indirect frame preparation failed: {err:?}");
-                    }
-                }
-                // Work before the mesh flush is the frame's foundation: its
-                // first error abandons the rest of that work and the meshes.
-                // Later work only logs its failures so the frame still submits.
-                let mut recorded_before_opaque = false;
-                let mut opaque_reached = false;
-                let mut foundation_failed = false;
-                let mut opaque_failed = false;
-                for phase in FRAME_SCHEDULE {
-                    if phase == FramePhase::Overlay2D && frame_work_result.is_ok() {
-                        if let Some(request) = self.finish_requested {
-                            super::post_process::SceneFinish::record(&mut self.scene_finish, &mut frame, request);
-                        } else {
-                            self.scene_finish = None;
+            if skip_scene {
+                drop(schedule);
+            } else {
+                for (step, work) in scene_steps(schedule) {
+                    let phase = match step {
+                        SceneStep::PlanMeshes { ground_depth } => {
+                            if let Ok(mut renderer) = self.renderer.lock() {
+                                if let Err(err) = renderer.prepare_indirect_frame(&mut frame, ground_depth) {
+                                    log::error!("indirect frame preparation failed: {err:?}");
+                                }
+                            }
+                            continue;
                         }
-                    }
-                    match phase {
-                        FramePhase::Opaque => {
-                            opaque_reached = true;
-                            if foundation_failed {
-                                continue;
+                        SceneStep::Foundation(_) => {
+                            if frame_work_result.is_ok() {
+                                for item in work {
+                                    if let Err(err) = Self::run_frame_work(item, &mut frame, &mut scoped_native) {
+                                        frame_work_result = Err(err);
+                                        break;
+                                    }
+                                }
                             }
-                            let clear = (!recorded_before_opaque).then_some(clear_color);
-                            frame_work_result = self.record_mesh_flush(&mut frame, clear);
-                            opaque_failed = frame_work_result.is_err();
+                            continue;
                         }
-                        FramePhase::Sorted => {
-                            if foundation_failed || opaque_failed {
-                                continue;
+                        SceneStep::Opaque { clear } => {
+                            if frame_work_result.is_ok() {
+                                frame_work_result = self.record_mesh_flush(&mut frame, clear.then_some(clear_color));
                             }
-                            if let Err(err) = self.record_sorted_flush(&mut frame) {
-                                frame_work_result = Err(err);
-                            }
+                            continue;
                         }
-                        _ if !opaque_reached => {
-                            let work = schedule.take(phase);
-                            if foundation_failed {
-                                continue;
-                            }
-                            recorded_before_opaque |= !work.is_empty();
-                            for item in work {
-                                if let Err(err) =
-                                    Self::run_frame_work(item, &mut frame, &mut scoped_native)
-                                {
+                        SceneStep::Sorted => {
+                            if frame_work_result.is_ok() {
+                                if let Err(err) = self.record_sorted_flush(&mut frame) {
                                     frame_work_result = Err(err);
-                                    foundation_failed = true;
-                                    break;
                                 }
                             }
+                            continue;
                         }
-                        _ => {
-                            for item in schedule.take(phase) {
-                                if let Err(err) =
-                                    Self::run_frame_work(item, &mut frame, &mut scoped_native)
-                                {
-                                    log::error!("{phase:?} frame work failed: {err:?}");
+                        SceneStep::Layer(phase) => phase,
+                        SceneStep::ResolveAndOverlay => {
+                            if frame_work_result.is_ok() {
+                                if let Some(request) = self.finish_requested {
+                                    super::post_process::SceneFinish::record(&mut self.scene_finish, &mut frame, request);
+                                } else {
+                                    self.scene_finish = None;
                                 }
                             }
+                            FramePhase::Overlay2D
+                        }
+                    };
+                    for item in work {
+                        if let Err(err) = Self::run_frame_work(item, &mut frame, &mut scoped_native) {
+                            log::error!("{phase:?} frame work failed: {err:?}");
                         }
                     }
                 }
             }
-            schedule.clear();
             if let Some(callback) = post_render.as_mut() {
                 callback_result = callback(&mut frame);
             }

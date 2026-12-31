@@ -685,6 +685,7 @@ impl Renderer {
             return Ok(());
         }
         let size = frame.size();
+        frame.profile_scene_phase("sorted");
         let sort_pass = frame.scene_pass();
         // The sorting flush draws through the same tactical viewport as
         // the mesh flush (it used to cover the full attachment).
