@@ -202,7 +202,7 @@ const expected = new Map([['webgl2', 'WebGL 2'], ['webgpu', 'WebGL 2 + WebGPU'],
 assert.ok(expected, 'Choose webgl2, webgpu or webgpu-native');
 const binary = resolve(process.argv[2] || '../GeneralsRust/target/debug/generals-three-bridge');
 const bridge = spawn(binary, ['--port', '0', '--seed', '42', '--paused', '--demo-orders=false'], {
-  stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, RUST_LOG: 'error,generals_three_bridge=warn,generals_three_bridge::server=info' },
+  stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, RUST_LOG: 'error,generals_three_bridge=warn,generals_three_transport::server=info' },
 });
 let browser, vite, page;
 try {
