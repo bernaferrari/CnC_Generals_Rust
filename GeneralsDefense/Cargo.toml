@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 generals-three-bridge = { path = "../GeneralsRust/Code/Tools/three_bridge" }
 switchback = { path = "../Switchback" }
-generals_main = { path = "../GeneralsRust/Code/Main" }
+generals_main = { path = "../GeneralsRust/Code/Main", features = ["scenario-authoring"] }
 generals-sim = { path = "../GeneralsRust/Code/GameEngine/Sim" }
 game_engine = { path = "../GeneralsRust/Code/GameEngine/Common" }
 game_client = { path = "../GeneralsRust/Code/GameEngine/GameClient", package = "game-client-rust" }

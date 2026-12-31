@@ -31,6 +31,7 @@ serde_json.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 
 [dev-dependencies]
+generals_main = { path = "../../Main", features = ["scenario-authoring"] }
 generals-three-transport = { path = "../three_transport", features = ["test-support"] }
 game_client = { path = "../../GameEngine/GameClient", package = "game-client-rust" }
 

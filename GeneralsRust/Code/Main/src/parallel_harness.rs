@@ -629,10 +629,23 @@ impl HeadlessSkirmish {
         &self.logic
     }
 
-    /// Mutable access to the instance's world (for building presentation frames
-    /// or issuing host commands in tooling bridges).
-    pub fn logic_mut(&mut self) -> &mut GameLogic {
+    /// Full authority for scenario authors and integration fixtures only.
+    #[cfg(feature = "scenario-authoring")]
+    pub fn scenario_logic_mut(&mut self) -> &mut GameLogic {
         &mut self.logic
+    }
+
+    /// Capture offers against the same world that will receive the commands.
+    pub fn build_command_frame(
+        &mut self,
+        player: u32,
+        selected: Vec<crate::game_logic::ObjectId>,
+    ) -> Result<crate::presentation_frame::CommandFrame, String> {
+        crate::presentation_frame::CommandFrame::capture(&mut self.logic, player, selected)
+    }
+
+    pub fn destroy_object(&mut self, id: crate::game_logic::ObjectId) -> generals_sim::GameLogicResult<()> {
+        self.logic.destroy_object(id)
     }
 
     /// Build a frozen presentation frame on this instance's own services scope.
@@ -1024,4 +1037,20 @@ pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
         .cloned()
         .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_string()))
         .unwrap_or_else(|| "<non-string panic>".into())
+}
+
+/// Initialize a standalone world with real application-selected definitions.
+/// Like the application boot (C++ GameEngine::init loads GameData.ini before
+/// any map), this admits the GameData baselines, PlayerTemplate, Locomotor,
+/// Multiplayer, Armor, Terrain, Roads, OCL and Upgrade catalogs with the Object INI;
+/// a world holding only Objects has PartitionCellSize 0 (GlobalData.cpp:679)
+/// and cannot partition a retail map.
+pub fn start_standalone_game(
+    world: &mut crate::game_logic::GameLogic,
+    mode: crate::game_logic::GameMode,
+) -> Result<(), String> {
+    let definitions =
+        RetailWorldDefinitions::load().map_err(|error| error.to_string())?;
+    world.with_own_services_mut(|world| definitions.admit(world))?;
+    world.start_new_game(mode)
 }

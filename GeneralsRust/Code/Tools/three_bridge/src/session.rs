@@ -287,12 +287,12 @@ impl SimSession {
     }
 
     fn build_command_frame(&mut self) -> Result<CommandFrame> {
-        CommandFrame::capture(
-            self.skirmish.logic_mut(),
-            self.local_player_id,
-            self.selected_ids.iter().copied().map(ObjectId).collect(),
-        )
-        .map_err(|e| anyhow!("{e}"))
+        self.skirmish
+            .build_command_frame(
+                self.local_player_id,
+                self.selected_ids.iter().copied().map(ObjectId).collect(),
+            )
+            .map_err(|e| anyhow!("{e}"))
     }
 
     fn register_template_models(inputs: &[UnitRenderInput], assets: &mut BridgeAssets) {
@@ -654,7 +654,7 @@ impl SimSession {
                     .start_map(&map_path, new_seed)
                     .map_err(|e| anyhow!("{e}"))?;
                 // A failed initial capture must leave the published map playable.
-                let commands = CommandFrame::capture(skirmish.logic_mut(), self.local_player_id, Vec::new())
+                let commands = skirmish.build_command_frame(self.local_player_id, Vec::new())
                     .map_err(|e| anyhow!("{e}"))?;
                 self.skirmish = skirmish;
                 self.map_path = map_path;
@@ -1190,7 +1190,7 @@ fn projection_outlives_the_match_and_resends_shroud_on_map_change() {
             let selected = session.capture_frame().unwrap();
             // Simulate the receiving world admitting the first selection while
             // the client already displays the subsequent clear.
-            session.skirmish.logic_mut().select_objects_no_sound(0, vec![ObjectId(hq)]);
+            session.skirmish.scenario_logic_mut().select_objects_no_sound(0, vec![ObjectId(hq)]);
             session.selected_ids.clear();
             session.sim_speed = 2.0;
             let cleared = session.capture_frame().unwrap();

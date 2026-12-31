@@ -8,6 +8,8 @@ rust-version.workspace = true
 workspace = true
 
 [features]
+# Trusted scenario writers and bridge test fixtures can stage arbitrary worlds.
+scenario-authoring = []
 # Default features for a standard non-network game build (network is opt-in)
 default = ["game_client"]
 

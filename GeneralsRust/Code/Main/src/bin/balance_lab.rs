@@ -144,7 +144,7 @@ mod tests {
                         .map(|o| o.id)
                         .collect();
                     for id in ids {
-                        game.logic_mut().destroy_object(id).unwrap();
+                        game.destroy_object(id).unwrap();
                     }
                     let record = drive(game, 180).unwrap();
                     assert_eq!(record["result"], result);

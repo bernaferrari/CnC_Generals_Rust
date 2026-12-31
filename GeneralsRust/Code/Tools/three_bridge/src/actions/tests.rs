@@ -88,7 +88,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             // Only skip the initial countdown. All command and recharge paths
             // below run against the retail template and live world.
             for i in 0..3 {
-                game.logic_mut()
+                game.scenario_logic_mut()
                     .create_object_for_player(
                         "AmericaPowerPlant",
                         0,
@@ -97,7 +97,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                     .unwrap();
             }
             let silo = game
-                .logic_mut()
+                .scenario_logic_mut()
                 .create_object_for_player(
                     "ChinaNuclearMissileLauncher",
                     0,
@@ -107,12 +107,12 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             game.advance();
             let power = SpecialPowerType::NuclearMissile;
             assert!(
-                game.logic_mut()
+                game.scenario_logic_mut()
                     .script_set_special_power_countdown(silo, &power, 0)
             );
             game.advance();
             assert!(game.logic().is_special_power_ready_for(silo, &power));
-            let frame = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let frame = game.build_command_frame(0, vec![]).unwrap();
             let buttons = actions(&frame);
             let launch = buttons
                 .iter()
@@ -121,7 +121,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             assert!(launch.enabled, "{launch:?}");
             assert_eq!(launch.target, Aim::Ground);
             assert_eq!(launch.label, "SuperweaponNeutronMissile");
-            let selected = CommandFrame::capture(game.logic_mut(), 0, vec![silo]).unwrap();
+            let selected = game.build_command_frame(0, vec![silo]).unwrap();
             compare_launcher(&game, &selected, launch);
             assert_eq!(
                 actions(&selected)
@@ -133,7 +133,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
 
             let target = position + Vec3::new(-32., 0., 43.);
             let point = Some(target.to_array());
-            let enemy = CommandFrame::capture(game.logic_mut(), 1, vec![silo]).unwrap();
+            let enemy = game.build_command_frame(1, vec![silo]).unwrap();
             assert!(resolve(&enemy, &game, silo.0, &launch.name, point, None).is_err());
             assert!(resolve(&frame, &game, base.0, &launch.name, point, None).is_err());
             for (location, id) in [
@@ -173,7 +173,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             );
             // Even a stale ready presentation cannot authorize a second shot.
             assert!(resolve(&frame, &game, silo.0, &launch.name, point, None).is_err());
-            let charging = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let charging = game.build_command_frame(0, vec![]).unwrap();
             let buttons = actions(&charging);
             let cooldown = buttons
                 .iter()
@@ -181,7 +181,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                 .unwrap();
             assert!(!cooldown.enabled);
             assert!(cooldown.progress.is_some_and(|n| n < 1.));
-            let selected = CommandFrame::capture(game.logic_mut(), 0, vec![silo]).unwrap();
+            let selected = game.build_command_frame(0, vec![silo]).unwrap();
             compare_launcher(&game, &selected, cooldown);
 
             // Follow the actual missile through impact and transport. A
@@ -228,7 +228,7 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
             let base = game.owned_ids(0, "AmericaCommandCenter")[0];
             let position = game.logic().host_object(base).unwrap().get_position();
             let burton = game
-                .logic_mut()
+                .scenario_logic_mut()
                 .create_object_for_player(
                     "AmericaInfantryColonelBurton",
                     0,
@@ -236,11 +236,11 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
                 )
                 .unwrap();
             let barracks = game
-                .logic_mut()
+                .scenario_logic_mut()
                 .create_object_for_player("GLABarracks", 1, position + Vec3::X * 100.)
                 .unwrap();
             game.advance();
-            let frame = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
+            let frame = game.build_command_frame(0, vec![burton]).unwrap();
             let bar = native_bar(&game, &frame, false);
             let panel = actions(&frame);
             // SpecialAbilityUpdate.cpp:546–557 checks the command's context
@@ -295,7 +295,7 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
             assert!(retained.iter().any(|a| a.name == PLANT && a.enabled));
             assert!(retained.iter().any(|a| a.name == DETONATE && !a.enabled));
 
-            let armed = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
+            let armed = game.build_command_frame(0, vec![burton]).unwrap();
             let native = native_bar(&game, &armed, false);
             assert!(
                 native
@@ -319,7 +319,7 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
                     .is_none_or(|o| !o.is_alive()),
                 "the detonation order left Burton's charge live"
             );
-            let spent = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
+            let spent = game.build_command_frame(0, vec![burton]).unwrap();
             assert!(
                 actions(&armed)
                     .iter()
@@ -346,11 +346,11 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
             let assets = SharedSkirmishAssets::load_retail().unwrap();
             let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
             game.advance();
-            game.logic_mut()
+            game.scenario_logic_mut()
                 .get_player_mut(0)
                 .unwrap()
                 .science_purchase_points = 1;
-            let pf = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let pf = game.build_command_frame(0, vec![]).unwrap();
             let buttons = actions(&pf);
             let choice = buttons
                 .iter()
@@ -377,7 +377,7 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
                     .any(|a| a.name == choice.name && a.enabled)
             );
             assert!(resolve(&pf, &game, 0, &choice.name, None, None).is_err());
-            let purchased = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
+            let purchased = game.build_command_frame(0, vec![]).unwrap();
             let acquired = actions(&purchased)
                 .into_iter()
                 .find(|a| a.name == choice.name && a.kind == "promotion")
@@ -412,7 +412,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             select(&mut game, 100, builder);
             select(&mut game, 101, base);
             select(&mut game, 102, builder);
-            let build = CommandFrame::capture(game.logic_mut(), 0, vec![builder]).unwrap();
+            let build = game.build_command_frame(0, vec![builder]).unwrap();
             let name = "Command_ConstructAmericaPowerPlant";
             let bar = native_bar(&game, &build, false);
             assert!(bar.native_commands().any(|c| c.button.command_name == name && c.enabled));
@@ -439,7 +439,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let sample = game.construction(0, "AmericaPowerPlant");
             assert!(matches!(sample.as_slice(), [(id, false, _)] if *id == plant));
             select(&mut game, 104, plant);
-            let pf = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            let pf = game.build_command_frame(0, vec![plant]).unwrap();
             assert_eq!(pf.frame().local.supplies, 9200);
             let buttons = actions(&pf);
             let upgrade = buttons
@@ -450,7 +450,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let order = resolve(&pf, &game, plant.0, &upgrade.name, None, None).unwrap();
             game.issue(0, 105, vec![plant], order);
             game.advance();
-            let queued = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            let queued = game.build_command_frame(0, vec![plant]).unwrap();
             let charge = pf.frame().local.supplies - queued.frame().local.supplies;
             assert_eq!(Some(charge), upgrade.cost);
             let queue = &queued
@@ -471,12 +471,12 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             // A second match can reuse the exact same actor ID without inheriting the queue.
             let mut peer = HeadlessSkirmish::start(&assets, 42).unwrap();
             let peer_plant = peer
-                .logic_mut()
+                .scenario_logic_mut()
                 .create_object_for_player("AmericaPowerPlant", 0, position + Vec3::X * 80.)
                 .unwrap();
             assert_eq!(peer_plant, plant);
             peer.advance();
-            let other = CommandFrame::capture(peer.logic_mut(), 0, vec![peer_plant]).unwrap();
+            let other = peer.build_command_frame(0, vec![peer_plant]).unwrap();
             // The same enabled upgrade and object ID exist in both matches.
             // An offer from one match cannot authorize a command in its peer.
             assert!(resolve(&pf, &peer, plant.0, &upgrade.name, None, None).is_err());
@@ -501,7 +501,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             let order = resolve(&queued, &game, plant.0, &cancel.name, None, None).unwrap();
             game.issue(0, 106, vec![plant], order);
             game.advance();
-            let refunded = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            let refunded = game.build_command_frame(0, vec![plant]).unwrap();
             assert_eq!(queued.frame().frame.0, 663);
             assert_eq!(refunded.frame().frame.0, 664);
             assert!(resolve(&queued, &game, plant.0, &cancel.name, None, None).is_err());
@@ -583,7 +583,7 @@ fn placement_keeps_the_offered_dozer_and_rechecks_the_current_selection() {
             game.advance();
             let builder = game.owned_ids(0, "AmericaVehicleDozer")[0];
             let center = game.owned_ids(0, "AmericaCommandCenter")[0];
-            let frame = CommandFrame::capture(game.logic_mut(), 0, vec![builder]).unwrap();
+            let frame = game.build_command_frame(0, vec![builder]).unwrap();
             let offer = actions(&frame)
                 .into_iter()
                 .find(|a| a.kind == "build" && a.label == "AmericaPowerPlant")
@@ -620,11 +620,11 @@ fn placement_keeps_the_offered_dozer_and_rechecks_the_current_selection() {
                 .expect("legal power plant site");
             let point = Some(site.to_array());
             game.advance();
-            let changed = CommandFrame::capture(game.logic_mut(), 0, vec![center]).unwrap();
+            let changed = game.build_command_frame(0, vec![center]).unwrap();
             assert_eq!(changed.frame().commands.can_make_producer_id, Some(center.0));
             assert_eq!(frame.frame().commands.can_make_producer_id, Some(builder.0));
             assert!(resolve(&changed, &game, builder.0, &offer.name, point, None).is_err());
-            let current = CommandFrame::capture(game.logic_mut(), 0, vec![builder]).unwrap();
+            let current = game.build_command_frame(0, vec![builder]).unwrap();
             for (location, id) in [
                 (None, None),
                 (Some([f32::NAN, 0., 1.]), None),
@@ -674,14 +674,14 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
             let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
             let base = game.owned_ids(0, "AmericaCommandCenter")[0];
             let at = game.logic().host_object(base).unwrap().get_position();
-            let center = game.logic_mut()
+            let center = game.scenario_logic_mut()
                 .create_object_for_player("AmericaStrategyCenter", 0, at + Vec3::X * 150.)
                 .unwrap();
-            let rebel = game.logic_mut()
+            let rebel = game.scenario_logic_mut()
                 .create_object_for_player("GLAInfantryRebel", 0, at + Vec3::Z * 60.)
                 .unwrap();
             game.advance();
-            let plans = CommandFrame::capture(game.logic_mut(), 0, vec![center]).unwrap();
+            let plans = game.build_command_frame(0, vec![center]).unwrap();
             let bar = native_bar(&game, &plans, false);
             let panel = actions(&plans);
             let mut orders = Vec::new();
@@ -706,7 +706,7 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
             game.advance();
             assert_eq!(game.logic().battle_plans().selection_count(), 1);
             assert_eq!(game.logic().battle_plans().selections()[0].strategy_center_id, Some(center));
-            let active = CommandFrame::capture(game.logic_mut(), 0, vec![center]).unwrap();
+            let active = game.build_command_frame(0, vec![center]).unwrap();
             let name = "Command_InitiateBattlePlanBombardment";
             let native = native_bar(&game, &active, false);
             let current = native.native_commands().find(|c| c.button.command_name == name).unwrap();
@@ -716,15 +716,15 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
             assert!(actions(&plans).iter().any(|a| a.name == name && a.enabled));
 
             let trap = "Command_GLAInfantryRebelBoobyTrapAttack";
-            let locked = CommandFrame::capture(game.logic_mut(), 0, vec![rebel]).unwrap();
+            let locked = game.build_command_frame(0, vec![rebel]).unwrap();
             assert!(resolve(&locked, &game, rebel.0, trap, None, Some(base.0)).is_err());
             // Use the retail producer and let its completion callback unpause
             // the Rebel module. Editing the player's upgrade list skips it.
-            let barracks = game.logic_mut()
+            let barracks = game.scenario_logic_mut()
                 .create_object_for_player("GLABarracks", 0, at - Vec3::X * 150.)
                 .unwrap();
             game.advance();
-            let producer = CommandFrame::capture(game.logic_mut(), 0, vec![barracks]).unwrap();
+            let producer = game.build_command_frame(0, vec![barracks]).unwrap();
             let upgrade = "Command_UpgradeGLAInfantryRebelBoobyTrapAttack";
             let research = resolve(&producer, &game, barracks.0, upgrade, None, None).unwrap();
             game.issue(0, 2, vec![barracks], research);
@@ -734,11 +734,11 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
             assert!(game.logic().get_player(0).unwrap()
                 .has_unlocked_upgrade("Upgrade_GLAInfantryRebelBoobyTrapAttack"));
             let other = game
-                .logic_mut()
+                .scenario_logic_mut()
                 .create_object_for_player("GLABarracks", 1, at + Vec3::X * 80.)
                 .unwrap();
             game.advance();
-            let armed = CommandFrame::capture(game.logic_mut(), 0, vec![rebel]).unwrap();
+            let armed = game.build_command_frame(0, vec![rebel]).unwrap();
             let native = native_bar(&game, &armed, false);
             let button = native.native_commands().find(|c| c.button.command_name == trap).unwrap();
             let action = actions(&armed).into_iter().find(|a| a.name == trap).unwrap();
@@ -750,13 +750,13 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
                 CommandType::PlantBoobyTrap { target_id } if target_id == base));
             let target = Some(other.0);
             assert!(resolve(&armed, &game, rebel.0, trap, None, target).is_err());
-            game.logic_mut()
+            game.scenario_logic_mut()
                 .get_player_mut(0)
                 .unwrap()
                 .set_map_relationship(1, game_engine::common::game_common::Relationship::Neutral);
             assert!(matches!(resolve(&armed, &game, rebel.0, trap, None, target).unwrap(),
                 CommandType::PlantBoobyTrap { target_id } if target_id == other));
-            game.logic_mut().destroy_object(other).unwrap();
+            game.scenario_logic_mut().destroy_object(other).unwrap();
             assert!(resolve(&armed, &game, rebel.0, trap, None, target).is_err());
             assert!(!actions(&locked).iter().any(|a| a.name == trap && a.enabled));
         })

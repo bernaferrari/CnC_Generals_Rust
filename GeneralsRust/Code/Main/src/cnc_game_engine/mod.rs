@@ -134,7 +134,8 @@ mod native_view_effects;
 #[cfg(feature = "game_client")]
 mod native_visual_time;
 pub(crate) mod object_ini_boot;
-pub use object_ini_boot::{StandaloneStartupSources, load_standalone_startup_sources, start_standalone_game};
+pub use object_ini_boot::{StandaloneStartupSources, load_standalone_startup_sources};
+pub use crate::parallel_harness::start_standalone_game;
 mod options_bridge;
 #[cfg(feature = "game_client")]
 mod presentation_materials;

@@ -482,7 +482,7 @@ mod tests {
                 let clear = Vec3::new(105., 7., 205.);
                 let fog = clear + 10. * Vec3::Z;
                 let hidden = clear + 20. * Vec3::Z;
-                let strikes = game.logic_mut().special_power_strikes_mut();
+                let strikes = game.scenario_logic_mut().special_power_strikes_mut();
                 let id = strikes.spawn_radiation_field(source, Team::USA, clear, now, 1);
                 strikes.spawn_toxin_field(source, Team::USA, fog, now, 2);
                 strikes.spawn_toxin_field(source, Team::USA, hidden, now, 3);
@@ -508,7 +508,7 @@ mod tests {
                 let all = CombatFrame::capture(&frame, game.logic());
                 assert_eq!(all.damage_fields.len(), 3);
 
-                *game.logic_mut().special_power_strikes_mut() = Strikes::new();
+                *game.scenario_logic_mut().special_power_strikes_mut() = Strikes::new();
                 let next = game.build_presentation_frame(0).unwrap();
                 assert!(CombatFrame::capture(&next, game.logic()).damage_fields.is_empty());
                 drop(game);

@@ -65,7 +65,7 @@ impl Actors {
         field: Field,
         squads: &[Squad],
     ) -> Result<Self> {
-        let world = sim.logic_mut();
+        let world = sim.scenario_logic_mut();
         world.pause_skirmish_ai_and_clear_combat(1);
         world.set_skirmish_rules(false, false, false, true, 1.);
         world.reveal_lobby_slot_players_after_map_load();
@@ -140,7 +140,7 @@ impl Actors {
         battle: &Battle,
         squads: &[Squad],
     ) -> Result<()> {
-        let world = sim.logic_mut();
+        let world = sim.scenario_logic_mut();
         let state = battle.state();
         let plan = &state.plan;
         // Bring each real host actor in from beyond the camera, then keep
