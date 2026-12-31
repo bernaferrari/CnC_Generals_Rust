@@ -19,8 +19,12 @@ For a discrete camera latency run under load use --workload march --pan-latency
 The test schedules one right drag every four logic ticks and waits for the
 previous drag to be drawn before sending the next. The timer starts on GPUI
 input acceptance, excluding control file polling, and ends when the host returns
-from rendering the changed camera. Queue time is included. Surface and occluded
-draws are separate. GPU completion and physical display latency are unmeasured.
+from rendering the delivered camera change. Queue time is included. The separate
+first_response result uses an earlier preview draw when recorded, grouped by
+that draw's output. preview_error measures the distance from the delivered
+camera in world units, including any shake between frames. preview_target_error
+compares horizontal map targets. GPU completion and physical display latency
+are unmeasured.
 Use stationary runs for throughput comparisons because panning changes culling.
 
 The window is 1920x1080 logical pixels. Check render_size in the report for
@@ -420,21 +424,58 @@ def pan_ready(reader, index):
 
 
 def pan_latency_report(lines):
-    """GPUI input acceptance through the first matching camera draw on the CPU."""
+    """Group delivery and first response separately if the output changes mid-drag."""
     rows = []
+    outputs = ("Surface", "OcclusionFallback")
+    first = {output: [] for output in outputs}
+    errors = {output: [] for output in outputs}
+    target_errors = {output: [] for output in outputs}
+    preview_fields = {"preview_us", "preview_output", "preview_error", "preview_target_error"}
+    dragging = False
     for line in lines:
+        if "gpui_pointer|right_down|" in line:
+            dragging = True
+        if dragging and "WM_KILLFOCUS:" in line and len(rows) < len(PAN_STEPS):
+            raise RuntimeError(f"Window lost focus during drag after {len(rows)} confirmed draws")
         if "pan_draw " not in line:
             continue
-        fields = dict(item.split("=", 1) for item in line.split("pan_draw ", 1)[1].split())
-        queue, total = int(fields["queue_us"]), int(fields["total_us"])
-        if not 0 <= queue <= total or fields["output"] not in ("Surface", "OcclusionFallback"):
-            raise RuntimeError(f"Invalid pan timing: {fields}")
-        rows.append((int(fields["x"]), int(fields["epoch"]), fields["output"], queue, total))
+        tokens = line.split("pan_draw ", 1)[1].split()
+        try:
+            fields = dict(item.split("=", 1) for item in tokens)
+            x, epoch = int(fields["x"]), int(fields["epoch"])
+            queue, total = int(fields["queue_us"]), int(fields["total_us"])
+            output = fields["output"]
+            if len(tokens) != len(fields) or not 0 <= queue <= total or output not in outputs:
+                raise ValueError("invalid delivery")
+            if preview_fields.intersection(fields):
+                preview = int(fields["preview_us"])
+                kind = fields["preview_output"]
+                error = float(fields["preview_error"])
+                if not 0 <= preview <= queue or kind not in outputs or not math.isfinite(error) or error < 0:
+                    raise ValueError("invalid preview")
+                target_error = float(fields["preview_target_error"])
+                if not math.isfinite(target_error) or target_error < 0:
+                    raise ValueError("invalid preview target")
+                target_errors[kind].append(target_error)
+                errors[kind].append(error)
+                first[kind].append(preview / 1000)
+            else:
+                first[output].append(total / 1000)
+        except (KeyError, ValueError, OverflowError) as exc:
+            raise RuntimeError(f"Invalid pan timing: {line}") from exc
+        rows.append((x, epoch, output, queue, total))
     observed = tuple(row[0] for row in rows)
     if observed != PAN_STEPS or len({row[1] for row in rows}) != 1:
         raise RuntimeError(f"Expected {len(PAN_STEPS)} ordered pan draws in one match, got {observed}")
-    report = {}
-    for output in ("Surface", "OcclusionFallback"):
+    report = {"first_response": {}}
+    for output in outputs:
+        if first[output]:
+            report["first_response"][output] = {
+                "accept_to_draw_ms": metric_stats(first[output]),
+                "preview_count": len(errors[output]),
+                "preview_error": metric_stats(errors[output], digits=9),
+                "preview_target_error": metric_stats(target_errors[output], digits=9),
+            }
         samples = [(q, t) for _, _, kind, q, t in rows if kind == output]
         if samples:
             report[output] = {
@@ -920,19 +961,19 @@ def gpu_pass_summary(lines):
 BUDGET_120FPS_MS = 1000.0 / 120.0
 
 
-def metric_stats(values):
+def metric_stats(values, *, digits=3):
     if not values:
         return None
     if len(values) == 1:
-        v = round(float(values[0]), 3)
+        v = round(float(values[0]), digits)
         return {"count": 1, "min": v, "median": v, "p95": v, "p99": v, "max": v}
     return {
         "count": len(values),
-        "min": round(float(min(values)), 3),
-        "median": round(float(statistics.median(values)), 3),
-        "p95": round(float(statistics.quantiles(values, n=20, method="inclusive")[-1]), 3),
-        "p99": round(float(statistics.quantiles(values, n=100, method="inclusive")[-1]), 3),
-        "max": round(float(max(values)), 3),
+        "min": round(float(min(values)), digits),
+        "median": round(float(statistics.median(values)), digits),
+        "p95": round(float(statistics.quantiles(values, n=20, method="inclusive")[-1]), digits),
+        "p99": round(float(statistics.quantiles(values, n=100, method="inclusive")[-1]), digits),
+        "max": round(float(max(values)), digits),
     }
 
 

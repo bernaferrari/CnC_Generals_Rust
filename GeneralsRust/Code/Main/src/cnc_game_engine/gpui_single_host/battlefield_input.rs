@@ -78,7 +78,16 @@ fn keypad_digit(key: &str, code: u16) -> Option<KeyCode> {
     })
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PanPreview {
+    pub(super) elapsed: Duration,
+    pub(super) eye: glam::Vec3,
+    pub(super) target: glam::Vec3,
+    pub(super) output: ww3d_renderer_3d::rendering::wgpu_main_renderer::WindowFrameOutput,
+}
+
 struct Delivery {
+    preview: Option<PanPreview>,
     at: Option<Instant>,
     timed_click: bool,
     view: Option<glam::Mat4>,
@@ -117,6 +126,13 @@ impl BattlefieldInput {
         false
     }
 
+    // A repeated modifier snapshot has no keyboard edges. An intervening
+    // key or press may change the applied state before this snapshot runs.
+    fn redundant_modifiers(&self, input: &Input, applied: gpui::Modifiers) -> bool {
+        matches!(input, Input::Modifiers(next) if *next == applied)
+            && self.pending.iter().all(|delivery| delivery.pan)
+    }
+
     fn push(&mut self, delivery: Delivery) -> bool {
         let merged = self
             .pending
@@ -127,6 +143,36 @@ impl BattlefieldInput {
         }
         self.pending.push_back(delivery);
         merged
+    }
+
+    // Only the front event may affect this draw. A later release cannot
+    // erase the pending motion, and a preceding command must run first.
+    fn queued_grab(&self, epoch: u64) -> Option<Position> {
+        if self.epoch != Some(epoch) {
+            return None;
+        }
+        let delivery = self.pending.front()?;
+        let Input::Motion(event, _) = &delivery.input else { return None };
+        (delivery.pan && event.pressed_button == Some(MouseButton::Right))
+            .then_some(event.position)
+    }
+
+    pub(super) fn record_preview(&mut self, engine: &CnCGameEngine, eye: glam::Vec3) {
+        if let Some(delivery) = self.pending.front_mut()
+            && delivery.preview.is_none()
+            && let Some(at) = delivery.at
+            && log::log_enabled!(target: "pan_latency", log::Level::Trace)
+            && let Some(display) = engine.game_logic.displayed()
+            && let Some(output) = engine.render.render_pipeline.last_window_frame_output()
+            && engine.clock.render_limit.last_draw_eye(glam::Vec3::NAN).abs_diff_eq(eye, 0.001)
+        {
+            delivery.preview = Some(PanPreview {
+                elapsed: at.elapsed(),
+                eye,
+                target: display.view.target,
+                output,
+            });
+        }
     }
 
     fn next_ready(&mut self, simulating: bool) -> Option<Delivery> {
@@ -158,6 +204,30 @@ impl BattlefieldInput {
 }
 
 impl GeneralsGpuiHostView {
+    pub(super) fn queued_terrain_grab(&self) -> Option<super::super::match_owner::TerrainGrab> {
+        let engine = self.engine.as_ref()?;
+        let point = self.input.queued_grab(engine.render.host_direct_visual_world_epoch)?;
+        if !engine.game_logic.is_simulating()
+            || self.menu_visible || self.hand.anchor.is_some() || self.radar.pan_button.is_some()
+            || self.held_buttons.as_slice() != [NativeButton::Right]
+            || engine.transition.current_state != crate::cnc_game_engine::GameState::InGame
+            || engine.simulation.pending_viewport_size.is_some()
+            || engine.camera.tracking_selection
+            || !engine.lookat_input_enabled() || engine.published_render_meta().is_none()
+        {
+            return None;
+        }
+        let frame = engine.last_presentation_frame.as_deref()?;
+        if frame.captions.cinematic_letterbox || frame.camera_follow_object_id.is_some() {
+            return None;
+        }
+        // Mirror forward_cursor and apply_cursor_position across DPI changes.
+        let scale = self.gpui_host.as_ref().map_or(1., |h| h.scale_factor().max(0.5) as f32);
+        let window = engine.application.window.scale_factor().max(0.0001) as f32;
+        let to = (f32::from(point.x) * scale / window, f32::from(point.y) * scale / window);
+        engine.terrain_grab_at(to)
+    }
+
     pub(super) fn owns_pointer(&mut self, button: NativeButton) -> bool {
         self.observe_input_epoch();
         self.input.captured(
@@ -201,6 +271,9 @@ impl GeneralsGpuiHostView {
         let Some(engine) = self.engine.as_ref() else {
             return;
         };
+        if self.input.redundant_modifiers(&input, self.last_modifiers) {
+            return;
+        }
         let busy = engine.game_logic.is_simulating();
         let delayed = busy || !self.input.is_empty();
         let trace_drag = matches!(&input, Input::Motion(m, _) if m.pressed_button == Some(gpui::MouseButton::Right))
@@ -222,6 +295,7 @@ impl GeneralsGpuiHostView {
                 Input::Down(..) | Input::Up(..) | Input::OverHud(..) | Input::Motion(..)
             );
         let delivery = Delivery {
+            preview: None,
             at,
             timed_click,
             view: pick.then(|| engine.displayed_view_matrix()),
@@ -273,7 +347,7 @@ impl GeneralsGpuiHostView {
                     if let Some((at, delivered, before)) = trace
                         && let Some(engine) = self.engine.as_ref()
                     {
-                        self.inspector.pan_delivered(engine, at, delivered, before, event.position.x.into());
+                        self.inspector.pan_delivered(engine, at, delivered, before, event.position.x.into(), delivery.preview);
                     }
                 }
                 Input::Wheel(event) => self.forward_scroll(&event),
@@ -330,6 +404,7 @@ mod tests {
 
     fn sample(input: Input) -> Delivery {
         Delivery {
+            preview: None,
             input,
             at: Some(Instant::now()),
             timed_click: false,
@@ -348,6 +423,41 @@ mod tests {
             pan,
             ..sample(Input::Motion(event, true))
         }
+    }
+
+    #[test]
+    fn identical_modifiers_preserve_drag_coalescing_without_erasing_edges() {
+        let mut input = BattlefieldInput::default();
+        let plain = gpui::Modifiers::default();
+        let shifted = gpui::Modifiers { shift: true, ..plain };
+        let repeat = Input::Modifiers(plain);
+        assert!(input.redundant_modifiers(&repeat, plain));
+        input.push(motion(8., true, true));
+        assert!(input.redundant_modifiers(&repeat, plain));
+        assert!(!input.redundant_modifiers(&Input::Modifiers(shifted), plain));
+        input.push(sample(Input::Modifiers(shifted)));
+        assert!(!input.redundant_modifiers(&repeat, plain));
+        assert!(!input.redundant_modifiers(&repeat, shifted));
+    }
+
+    #[test]
+    fn preview_tracks_only_the_front_grab_and_leaves_delivery_intact() {
+        let mut input = BattlefieldInput::default();
+        input.observe(7);
+        input.push(motion(5., true, false));
+        input.push(motion(11., true, true));
+        assert!(input.queued_grab(7).is_none());
+        input.next_ready(false).unwrap();
+        assert!(input.queued_grab(8).is_none());
+        assert!(input.push(motion(14., true, true)));
+        input.push(sample(Input::Up(pos(15.), NativeButton::Right)));
+        assert_eq!(input.queued_grab(7), Some(pos(14.)));
+        assert!(input.next_ready(true).is_none());
+        assert_eq!(input.queued_grab(7), Some(pos(14.)));
+        assert!(matches!(input.next_ready(false).unwrap().input, Input::Motion(m, _) if m.position == pos(14.)));
+        assert!(input.queued_grab(7).is_none());
+        input.observe(8);
+        assert!(input.is_empty());
     }
 
     #[test]

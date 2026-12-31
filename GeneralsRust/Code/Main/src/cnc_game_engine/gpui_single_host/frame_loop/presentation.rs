@@ -10,6 +10,7 @@ impl GeneralsGpuiHostView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> FrameStep<DrawReport> {
+        let grab = if restoring { None } else { self.queued_terrain_grab() };
         let Some(engine) = self.engine.as_mut() else {
             return Break(Stop);
         };
@@ -40,6 +41,10 @@ impl GeneralsGpuiHostView {
         let render_start = self.runtime_bridge.as_ref().map(|_| Instant::now());
         let mut presented = false;
         if present {
+            let preview = engine.game_logic.preview_terrain_grab(grab);
+            if preview.is_some() {
+                engine.clock.render_limit.snap_camera();
+            }
             engine.roll_film();
             #[cfg(target_os = "macos")]
             engine.render.ww3d.lock().overlap_window_submit(
@@ -55,6 +60,9 @@ impl GeneralsGpuiHostView {
                 Err(error) => return Break(Failed(error)),
             };
             if presented {
+                if let Some(eye) = preview {
+                    self.input.record_preview(engine, eye);
+                }
                 self.inspector.observe(engine);
                 let present_ms = engine.render.render_pipeline.debug_last_present_ms();
                 if present_ms.is_finite() && present_ms > 0.0 {

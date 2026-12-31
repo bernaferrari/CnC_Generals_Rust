@@ -112,6 +112,40 @@ fn terrain_drag(
     Some(Vec3::new(delta.x, 0., delta.z))
 }
 
+#[cfg(feature = "game_client")]
+impl super::super::native_frame_receiver::DrawView {
+    /// Preview one coalesced drag from the original displayed view. The
+    /// receiving world still handles the queued input and its side effects.
+    pub(in crate::cnc_game_engine) fn preview_grab(
+        &mut self,
+        from: (f32, f32),
+        to: (f32, f32),
+        plane: f32,
+    ) -> bool {
+        let camera = &mut self.camera;
+        if camera.camera_slave_mode.is_some() || camera.constraint_bounds().is_none() {
+            return false;
+        }
+        let (x, y) = camera.viewport.origin();
+        let (w, h) = camera.viewport.size();
+        let local = |(px, py): (f32, f32)| (px - x as f32, py - y as f32);
+        let Some(delta) = terrain_drag(
+            camera.view_matrix, camera.projection_matrix, (w as f32, h as f32),
+            plane, local(from), local(to),
+        ) else { return false };
+        if !delta.is_finite() || delta.length_squared() <= f32::EPSILON {
+            return false;
+        }
+        let target = camera.constrain_target_if_cached(self.target + delta);
+        if !target.is_finite() || target == self.target {
+            return false;
+        }
+        self.target = target;
+        camera.commit_orbit_pose(target, self.impulse);
+        true
+    }
+}
+
 /// Distance needed to fit a sphere inside the narrower dimension of the
 /// perspective frustum. Leave room for overhead labels and selection rings.
 fn framing_distance(projection: Mat4, radius: f32) -> f32 {
@@ -200,6 +234,18 @@ impl CnCGameEngine {
             && self.camera.look_at_modes.formation_drag.is_none()
             && self.orders.pending_structure_placement.is_none() && self.orders.pending_map_command.is_none()
             && self.modern_camera_enabled()
+    }
+
+    #[cfg(gpui_menu_native)]
+    pub(in crate::cnc_game_engine) fn terrain_grab_at(
+        &self,
+        to: (f32, f32),
+    ) -> Option<super::super::match_owner::TerrainGrab> {
+        self.can_batch_pan().then_some(super::super::match_owner::TerrainGrab {
+            from: self.pointer.rmb_scroll_anchor?,
+            to,
+            plane: self.camera.look_at_modes.grab_plane,
+        })
     }
 
     fn drag_terrain_to_cursor(&mut self) {
@@ -1812,6 +1858,71 @@ mod modern_camera_tests {
         assert!(pan(1., 3.).abs_diff_eq(pan(0.125, 0.375) * 8., 0.0001));
         assert!(pan(32., 0.).abs_diff_eq(terrain_drag(view, projection,
             (1280., 720.), target.y, (624., 360.), (656., 360.)).unwrap(), 0.001));
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn preview_grab_matches_live_camera_after_clamp_and_reversal() {
+        use crate::cnc_game_engine::native_frame_receiver::DrawView;
+        use crate::presentation_frame::SessionView;
+
+        let bounds = (Vec3::ZERO, Vec3::new(2000., 0., 2000.));
+        let mut live = SessionView::default();
+        live.camera.viewport.set_rect(96, 32, 512, 384).unwrap();
+        live.camera.constraints.recalculate(bounds.0, bounds.1, 30.).unwrap();
+        live.camera.camera_yaw_radians = 0.3;
+        live.target = Vec3::new(1000., 0., 1000.);
+        live.impulse.offset = Vec3::new(1., 0., -2.);
+        live.set_camera_transform(bounds, &mut |_| unreachable!()).unwrap();
+        let original = DrawView::from_session_view(&live);
+        let start = (352., 224.);
+        // Coalescing replaces the endpoint. Compute each preview from the
+        // same admitted view even if the previous one hit a map edge.
+        for end in [(8000., 224.), (306., 250.)] {
+            let mut shown = original.clone();
+            assert!(shown.preview_grab(start, end, 19.));
+            let delta = terrain_drag(
+                original.camera.view_matrix, original.camera.projection_matrix,
+                (512., 384.), 19., (256., 192.), (end.0 - 96., end.1 - 32.),
+            ).unwrap();
+            let requested = original.target + delta;
+            live.target = requested;
+            live.set_camera_transform(bounds, &mut |_| unreachable!()).unwrap();
+            assert_eq!(live.target != requested, end.0 == 8000.);
+            assert_eq!(shown.target, live.target);
+            assert_eq!(shown.camera.camera_position, live.camera.camera_position);
+            assert_eq!(shown.camera.view_matrix, live.camera.view_matrix);
+            assert_eq!(shown.camera.projection_matrix, original.camera.projection_matrix);
+            assert_eq!(shown.camera.projection_matrix, live.camera.projection_matrix);
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn preview_grab_rejects_unavailable_or_stationary_views() {
+        use crate::cnc_game_engine::native_frame_receiver::DrawView;
+        use crate::game_logic::mission_scripts::CameraSlaveModeRequest;
+        use crate::presentation_frame::SessionView;
+
+        let mut live = SessionView::default();
+        let bounds = (Vec3::ZERO, Vec3::new(2000., 0., 2000.));
+        live.target = Vec3::new(1000., 0., 1000.);
+        live.set_camera_transform(bounds, &mut |_| unreachable!()).unwrap();
+        let mut shown = DrawView::from_session_view(&live);
+        let start = (320., 240.);
+        let end = (360., 240.);
+        assert!(!shown.preview_grab(start, start, 0.));
+        assert!(!shown.preview_grab(start, end, f32::NAN));
+        shown.camera.camera_slave_mode = Some(CameraSlaveModeRequest {
+            thing_template_name: "Unit".into(), bone_name: "Camera".into(),
+        });
+        assert!(!shown.preview_grab(start, end, 0.));
+        shown.camera.camera_slave_mode = None;
+        shown.camera.invalidate_constraints();
+        assert!(!shown.preview_grab(start, end, 0.));
+        assert_eq!(shown.target, live.target);
+        assert_eq!(shown.camera.view_matrix, live.camera.view_matrix);
+        assert_eq!(shown.camera.camera_position, live.camera.camera_position);
     }
 
     #[test]

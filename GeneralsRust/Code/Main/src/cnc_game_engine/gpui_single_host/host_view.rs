@@ -10,11 +10,13 @@ fn visible_error(error: &str) -> &str {
 // Per-window diagnostic only. Delayed motion may be coalesced, and a draw
 // can still use an older worker publication after the translator has run.
 struct PendingPan {
+    preview: Option<battlefield_input::PanPreview>,
     epoch: u64,
     accepted: Instant,
     delivered: Instant,
     x: f32,
     eye: glam::Vec3,
+    target: glam::Vec3,
 }
 
 #[derive(Default)]
@@ -52,15 +54,18 @@ impl Inspector {
         delivered: Instant,
         before: glam::Vec3,
         x: f32,
+        preview: Option<battlefield_input::PanPreview>,
     ) {
         let eye = engine.game_logic.view.session_view.camera.camera_position;
         if before != eye {
             self.pan = Some(PendingPan {
+                preview,
                 epoch: engine.render.host_direct_visual_world_epoch,
                 accepted,
                 delivered,
                 x,
                 eye,
+                target: engine.game_logic.view.session_view.target,
             });
         }
     }
@@ -71,8 +76,13 @@ impl Inspector {
             && engine.render.host_direct_visual_world_epoch == pan.epoch
             && engine.clock.render_limit.last_draw_eye(glam::Vec3::NAN).abs_diff_eq(pan.eye, 0.001)
         {
+            let preview = pan.preview.map_or_else(String::new, |p| format!(
+                " preview_us={} preview_output={:?} preview_error={} preview_target_error={}",
+                p.elapsed.as_micros(), p.output, p.eye.distance(pan.eye),
+                (p.target - pan.target).with_y(0.).length()
+            ));
             log::trace!(target: "pan_latency",
-                "pan_draw x={} epoch={} output={output:?} queue_us={} total_us={}",
+                "pan_draw x={} epoch={} output={output:?} queue_us={} total_us={}{preview}",
                 pan.x, pan.epoch, (pan.delivered - pan.accepted).as_micros(), pan.accepted.elapsed().as_micros());
             self.pan = None;
         }

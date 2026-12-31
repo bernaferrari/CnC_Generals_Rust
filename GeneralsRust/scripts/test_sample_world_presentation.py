@@ -237,11 +237,65 @@ class WorkloadsTest(unittest.TestCase):
         self.assertEqual(report["Surface"]["delivery_to_draw_ms"]["median"], 2)
         self.assertEqual(report["Surface"]["queue_ms"]["max"], 0.25)
         self.assertEqual(report["OcclusionFallback"]["accept_to_draw_ms"]["median"], 4)
+        for output in ("Surface", "OcclusionFallback"):
+            first = report["first_response"][output]
+            self.assertEqual(first["accept_to_draw_ms"], report[output]["accept_to_draw_ms"])
+            self.assertEqual(first["preview_count"], 0)
+            self.assertIsNone(first["preview_error"])
         for invalid in ([], lines[:-1], lines[::-1], lines + [lines[0]],
                         [lines[0].replace("epoch=7", "epoch=8"), *lines[1:]],
                         [lines[0].replace("total_us=2250", "total_us=249"), *lines[1:]]):
             with self.assertRaises(RuntimeError):
                 pan_latency_report(invalid)
+
+    def test_pan_focus_loss_only_interrupts_an_active_drag(self):
+        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
+                 for x in PAN_STEPS]
+        lost = "WM_KILLFOCUS: resetting keyboard state, releasing mouse focus"
+        down = "gpui_pointer|right_down|860|420"
+        self.assertEqual(pan_latency_report([lost, down, *lines, lost]), pan_latency_report(lines))
+        with self.assertRaisesRegex(RuntimeError, "lost focus during drag after 2 confirmed draws"):
+            pan_latency_report([down, *lines[:2], lost])
+
+    def test_pan_preview_uses_first_output_without_changing_delivery_statistics(self):
+        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
+                 for x in PAN_STEPS]
+        delivery = pan_latency_report(lines)["Surface"]
+        lines[0] += " preview_us=125 preview_output=OcclusionFallback preview_error=0.00012 preview_target_error=0"
+        lines[1] += " preview_us=250 preview_output=Surface preview_error=0 preview_target_error=0"
+        lines[2] += " preview_us=0 preview_output=Surface preview_error=2e-5 preview_target_error=0.00004"
+        report = pan_latency_report(lines)
+        self.assertEqual(report["Surface"], delivery)
+        self.assertNotIn("OcclusionFallback", report)
+        first = report["first_response"]
+        surface = first["Surface"]
+        self.assertEqual(surface["accept_to_draw_ms"]["count"], len(PAN_STEPS) - 1)
+        self.assertEqual(surface["accept_to_draw_ms"]["min"], 0)
+        self.assertEqual(surface["accept_to_draw_ms"]["median"], 2.25)
+        self.assertEqual(surface["preview_count"], 2)
+        self.assertEqual(surface["preview_error"]["median"], 0.00001)
+        self.assertEqual(surface["preview_target_error"]["max"], 0.00004)
+        fallback = first["OcclusionFallback"]
+        self.assertEqual(fallback["accept_to_draw_ms"]["count"], 1)
+        self.assertEqual(fallback["accept_to_draw_ms"]["median"], 0.125)
+        self.assertEqual(fallback["preview_count"], 1)
+        self.assertEqual(fallback["preview_error"]["max"], 0.00012)
+
+    def test_pan_latency_rejects_incomplete_or_invalid_preview_measurements(self):
+        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
+                 for x in PAN_STEPS]
+        fields = " preview_us=125 preview_output=Surface preview_error=0.00012 preview_target_error=0"
+        invalid = [fields.replace(field, "") for field in fields.split()]
+        invalid += [fields.replace("125", value) for value in ("-1", "251", "1.5")]
+        invalid += [fields.replace("0.00012", value) for value in ("-0.1", "inf", "nan", "bad")]
+        invalid += [fields.replace("target_error=0", f"target_error={v}") for v in ("-1", "nan", "inf")]
+        invalid += [fields.replace("Surface", "Unknown"), fields + " preview_us=1"]
+        for suffix in invalid:
+            with self.subTest(suffix=suffix), self.assertRaisesRegex(RuntimeError, "Invalid pan timing"):
+                pan_latency_report([lines[0] + suffix, *lines[1:]])
 
     def test_camera_command_observations_measure_each_ack_separately(self):
         from sample_world_presentation import follow_unit

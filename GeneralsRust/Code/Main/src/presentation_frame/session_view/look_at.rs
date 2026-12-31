@@ -96,21 +96,28 @@ impl SessionView {
 
     /// Rebuild the completed pose only. No HAG/scalar/filter frame advances.
     pub(crate) fn commit_orbit_pose(&mut self) {
-        if self.camera.camera_slave_mode.is_some() {
+        self.camera.commit_orbit_pose(self.target, self.impulse.offset);
+    }
+}
+
+impl super::camera::SessionCamera {
+    /// Use the existing shake and constraints without advancing either clock.
+    pub(crate) fn commit_orbit_pose(&mut self, target: Vec3, impulse: Vec3) {
+        if self.camera_slave_mode.is_some() {
             return;
         }
         let (eye, look) = super::camera::pose::camera_orbit_pose(
-            &self.camera.native_camera,
-            self.target,
-            self.camera.displayed_shake(self.impulse.offset),
-            self.camera.camera_zoom,
-            self.camera.camera_pitch_radians,
-            self.camera.camera_yaw_radians,
-            self.camera.camera_fx_pitch,
-            self.camera.constraint_bounds(),
+            &self.native_camera,
+            target,
+            self.displayed_shake(impulse),
+            self.camera_zoom,
+            self.camera_pitch_radians,
+            self.camera_yaw_radians,
+            self.camera_fx_pitch,
+            self.constraint_bounds(),
         );
-        self.camera.camera_position = eye;
-        self.camera.view_matrix =
-            super::camera::pose::camera_orbit_view(eye, look, self.camera.displayed_shake(self.camera.camera_shake_rotation));
+        self.camera_position = eye;
+        self.view_matrix =
+            super::camera::pose::camera_orbit_view(eye, look, self.displayed_shake(self.camera_shake_rotation));
     }
 }

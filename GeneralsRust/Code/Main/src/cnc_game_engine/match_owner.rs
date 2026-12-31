@@ -10,10 +10,39 @@ pub(super) struct DisplayedMatch {
     epoch: u64,
     owner: Weak<gamelogic::system::engine_stores::WorldServices>,
     pub(super) view: super::native_frame_receiver::DrawView,
+    #[cfg(gpui_menu_native)]
+    grab_origin: Option<GrabOrigin>,
     pub(super) power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
     pub(super) status: Option<super::dispatch::RuntimeWorldStatus>,
     pub(super) input_enabled: bool,
     pub(super) visual_speed: f32,
+}
+
+#[cfg(gpui_menu_native)]
+pub(super) struct TerrainGrab {
+    pub(super) from: (f32, f32),
+    pub(super) to: (f32, f32),
+    pub(super) plane: f32,
+}
+
+// Only these three fields change when projecting a drag on the displayed view.
+// Rebase every coalesced event on the same camera, including after a map edge.
+#[cfg(gpui_menu_native)]
+struct GrabOrigin {
+    target: glam::Vec3,
+    eye: glam::Vec3,
+    view: glam::Mat4,
+}
+
+#[cfg(gpui_menu_native)]
+impl DisplayedMatch {
+    fn restore_grab_origin(&mut self) {
+        if let Some(base) = self.grab_origin.take() {
+            self.view.target = base.target;
+            self.view.camera.camera_position = base.eye;
+            self.view.camera.view_matrix = base.view;
+        }
+    }
 }
 
 pub(crate) struct MatchOwner {
@@ -53,13 +82,37 @@ impl MatchOwner {
         }
     }
 
+    #[cfg(gpui_menu_native)]
+    pub(super) fn preview_terrain_grab(
+        &mut self,
+        gesture: Option<TerrainGrab>,
+    ) -> Option<glam::Vec3> {
+        let State::Simulating(display) = &mut self.state else { return None };
+        display.restore_grab_origin();
+        let TerrainGrab { from, to, plane } = gesture?;
+        let base = GrabOrigin {
+            eye: display.view.camera.camera_position,
+            view: display.view.camera.view_matrix,
+            target: display.view.target,
+        };
+        if !display.view.preview_grab(from, to, plane) {
+            return None;
+        }
+        display.grab_origin = Some(base);
+        Some(display.view.camera.camera_position)
+    }
+
     #[cfg(feature = "game_client")]
     pub(super) fn displayed_camera_mut(
         &mut self,
     ) -> &mut crate::presentation_frame::camera::SessionCamera {
         match &mut self.state {
             State::Host(world) => &mut world.view.session_view.camera,
-            State::Simulating(display) => &mut display.view.camera,
+            State::Simulating(display) => {
+                #[cfg(gpui_menu_native)]
+                display.restore_grab_origin();
+                &mut display.view.camera
+            }
         }
     }
 
@@ -96,6 +149,8 @@ impl MatchOwner {
             view: super::native_frame_receiver::DrawView::from_session_view(
                 &world.view.session_view,
             ),
+            #[cfg(gpui_menu_native)]
+            grab_origin: None,
             power,
             status,
             input_enabled: world.script_input_enabled(),
@@ -154,6 +209,34 @@ mod tests {
         world.add_object(unit);
         world.view.session_view.camera.camera_position = position;
         MatchOwner::new(world)
+    }
+
+    #[cfg(gpui_menu_native)]
+    #[test]
+    fn repeated_grabs_are_absolute_and_expire_at_handoff_or_resize() {
+        let mut owner = fixture(23);
+        let bounds = (Vec3::ZERO, Vec3::new(2000., 0., 2000.));
+        let view = &mut owner.host_mut().view.session_view;
+        view.target = Vec3::new(1000., 0., 1000.);
+        view.camera.constraints.recalculate(bounds.0, bounds.1, 30.).unwrap();
+        view.set_camera_transform(bounds, &mut |_| unreachable!()).unwrap();
+        let original = view.camera.camera_position;
+        let mut world = owner.start_tick(3, None, None);
+        let drag = |x| Some(TerrainGrab { from: (320., 240.), to: (x, 240.), plane: 0. });
+        let first = owner.preview_terrain_grab(drag(360.)).unwrap();
+        assert_ne!(first, original);
+        assert_eq!(owner.preview_terrain_grab(drag(360.)), Some(first));
+        assert_ne!(owner.preview_terrain_grab(drag(300.)).unwrap(), first);
+        assert_eq!(owner.preview_terrain_grab(drag(320.)), None);
+        assert_eq!(owner.displayed().unwrap().view.camera.camera_position, original);
+        assert_eq!(owner.preview_terrain_grab(drag(360.)), Some(first));
+        assert_eq!(owner.displayed_camera_mut().camera_position, original);
+        assert_eq!(owner.preview_terrain_grab(drag(360.)), Some(first));
+        assert_eq!(world.view.session_view.camera.camera_position, original);
+        world.view.session_view.camera.camera_position = Vec3::X;
+        owner.finish_tick(3, world).unwrap();
+        assert_eq!(owner.host().view.session_view.camera.camera_position, Vec3::X);
+        assert_eq!(owner.preview_terrain_grab(drag(360.)), None);
     }
 
     #[test]
