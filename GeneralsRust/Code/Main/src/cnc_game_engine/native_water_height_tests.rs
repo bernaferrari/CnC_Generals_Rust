@@ -404,6 +404,39 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
         assert_eq!(wakes.used_handles().len(), 1);
         wakes.track(wakes.used_handles()[0]).unwrap().elapsed_ms()
     };
+    let mut draw = |pipeline: &mut RenderPipeline,
+                    client: &mut GameClient,
+                    presentation: std::sync::Arc<PresentationFrame>,
+                    view: super::DrawView,
+                    terrain: super::DrawTerrain| {
+        let frame = presentation.frame.0;
+        pipeline.set_presentation_frame(Some(presentation.clone()));
+        let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
+        let mut receiver = super::NativeFrameReceiver {
+            ground: &Default::default(),
+            view,
+            terrain,
+            shroud: Some(presentation.fow_grid()),
+            feedback: Default::default(),
+            drawables: Some(client.borrow_native_drawable_owner()),
+            look_at_modes: &mut modes,
+            world_bounds: (Vec3::ZERO, Vec3::splat(70.0)),
+            slave_source: None,
+            slave_binding_key: None,
+            host_epoch: 19,
+            logic_frame: frame,
+            use_shadow_decals: true,
+        };
+        pipeline.execute(
+            &mut graphics,
+            crate::graphics::render_pipeline::RenderFrame::for_test(
+                &mut bridge, &mut receiver, &snow, frame,
+            ),
+            None,
+        ).unwrap();
+        assert_eq!(pipeline.last_presentation_live_fallback_reads(), 0);
+        receiver.view
+    };
     let mut offer = |world: &mut GameLogic,
                      pipeline: &mut RenderPipeline,
                      client: &mut GameClient,
@@ -412,31 +445,9 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
             world.set_current_frame(u64::from(frame));
             let presentation =
                 std::sync::Arc::new(PresentationFrame::try_build_from_logic(world, 0).unwrap());
-            pipeline.set_presentation_frame(Some(presentation));
-            let mut modes = crate::cnc_game_engine::mouse::LookAtHostModes::default();
-            let mut receiver = super::NativeFrameReceiver {
-                ground: &Default::default(),
-                view: super::DrawView::take(&mut world.view.session_view),
-                terrain: super::DrawTerrain::capture(world.services.world_services.terrain()),
-                shroud: None,
-                feedback: Default::default(),
-                drawables: Some(client.borrow_native_drawable_owner()),
-                look_at_modes: &mut modes,
-                world_bounds: (Vec3::ZERO, Vec3::splat(70.0)),
-                slave_source: None,
-                slave_binding_key: None,
-                host_epoch: 19,
-                logic_frame: frame,
-                use_shadow_decals: true,
-            };
-            pipeline
-                .execute(
-                    &mut graphics,
-                    crate::graphics::render_pipeline::RenderFrame::for_test(&mut bridge, &mut receiver, &snow, frame),
-                    None,
-                )
-                .unwrap();
-            receiver.view.finish(&mut world.view.session_view);
+            let view = super::DrawView::take(&mut world.view.session_view);
+            let terrain = super::DrawTerrain::capture(world.services.world_services.terrain());
+            draw(pipeline, client, presentation, view, terrain).finish(&mut world.view.session_view);
         });
         (elapsed(pipeline), engine.lock().last_frame_stats().render_passes)
     };
@@ -461,4 +472,31 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
     assert_eq!(retained.0, fresh.0, "a retained scene offers no water draw");
     assert_eq!(resumed, (66.0, fresh.1));
     assert_eq!(elapsed(&mut peer_pipeline), 33.0);
+
+    // Replay a fresh scene and its retained redraw after releasing BOTH
+    // matches. The client advances its private filter, never the source view.
+    first.set_current_frame(4);
+    first.view.session_view.filter.set_mode(FilterMode::MBInAndOutAlpha);
+    let mut view = super::DrawView::from_session_view(&first.view.session_view);
+    let presentation = std::sync::Arc::new(
+        PresentationFrame::try_build_from_logic(&mut first, 0).unwrap(),
+    );
+    let terrain = super::PublishedTerrain::capture(&first);
+    drop(first);
+    drop(peer);
+
+    for retained in [false, true] {
+        assert_eq!(view.filter.skip_render(), retained);
+        view = draw(
+            &mut first_pipeline,
+            &mut first_client,
+            presentation.clone(),
+            view,
+            terrain.for_draw(),
+        );
+        let passes = engine.lock().last_frame_stats().render_passes;
+        assert_eq!(passes < fresh.1, retained);
+        assert_eq!(elapsed(&mut first_pipeline), 99.0);
+        assert_eq!(elapsed(&mut peer_pipeline), 33.0);
+    }
 }

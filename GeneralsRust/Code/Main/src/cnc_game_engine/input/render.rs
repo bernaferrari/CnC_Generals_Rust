@@ -427,11 +427,7 @@ impl CnCGameEngine {
                     } else if self.modern_camera_enabled() && !in_waypoint_mode {
                         self.modern_order_paths(hovered)
                     } else if let Some(meta) = decoupled_meta {
-                        if in_waypoint_mode {
-                            meta.waypoint_paths_selected.clone()
-                        } else {
-                            Vec::new()
-                        }
+                        meta.waypoint_paths.paths(in_waypoint_mode, hovered).to_vec()
                     } else {
                         crate::presentation_frame::waypoint_overlay::capture(
                             &self.game_logic,

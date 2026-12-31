@@ -55,8 +55,7 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     #[cfg(feature = "game_client")]
     pub terrain: Option<Arc<super::native_frame_receiver::PublishedTerrain>>,
     #[cfg(feature = "game_client")]
-    pub waypoint_paths_selected:
-        Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath>,
+    pub waypoint_paths: crate::presentation_frame::waypoint_overlay::WaypointSnapshot,
 }
 
 #[cfg(feature = "game_client")]
@@ -163,10 +162,13 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     let radar_owner_identity = logic.radar().owner_identity();
 
     #[cfg(feature = "game_client")]
-    let waypoint_paths_selected = if include_decoupled_render_snapshots {
-        crate::presentation_frame::waypoint_overlay::capture(logic, true, None)
+    let waypoint_paths = if include_decoupled_render_snapshots {
+        crate::presentation_frame::waypoint_overlay::WaypointSnapshot::capture(
+            logic,
+            pres.objects.iter().map(|object| object.id),
+        )
     } else {
-        Vec::new()
+        Default::default()
     };
     #[cfg(not(feature = "game_client"))]
     let _ = include_decoupled_render_snapshots;
@@ -199,7 +201,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
             Arc::new(super::native_frame_receiver::PublishedTerrain::capture(logic))
         }),
         #[cfg(feature = "game_client")]
-        waypoint_paths_selected,
+        waypoint_paths,
     }
 }
 
@@ -280,5 +282,65 @@ impl CnCGameEngine {
         while let Some(item) = self.simulation.sim_feedback.pop_front() {
             apply_sim_feedback_item(&mut self.game_logic, item);
         }
+    }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+#[test]
+fn published_waypoint_overlay_keeps_the_receiving_worlds_enemy_goal() {
+    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+    use crate::presentation_frame::{PresentationFrame, waypoint_overlay};
+    use glam::Vec3;
+
+    fn publish(goal: Vec3) -> (ObjectId, PublishedTickMeta) {
+        let mut world = GameLogic::new();
+        for (index, team) in [(0, Team::USA), (1, Team::China)] {
+            let mut player = Player::new(index, team, "Player", index == 0);
+            player.alliance_team = index as i32;
+            world.add_player(player);
+        }
+        assert!(world.select_local_player(Some(0)));
+        let mut spawn = |name: &str, team, owner, position, kind| {
+            let mut template = ThingTemplate::new(name);
+            template.set_health(100.0);
+            template.add_kind_of(kind);
+            world.definitions.templates.insert(name.into(), template);
+            let id = world.create_object(name, team, position).unwrap();
+            let actor = world.host_object_mut(id).unwrap();
+            actor.owner_player_id = Some(owner);
+            actor.sensors.vision.vision_range = 60.;
+            id
+        };
+        let outpost = spawn(
+            "Listener",
+            Team::USA,
+            0,
+            Vec3::ZERO,
+            KindOf::RevealsEnemyPaths,
+        );
+        let enemy = spawn("Opponent", Team::China, 1, Vec3::X, KindOf::Vehicle);
+        world.selection.selected_objects = vec![outpost];
+        world
+            .host_object_mut(enemy)
+            .unwrap()
+            .unit_ai_runtime
+            .set_machine_goal_position(goal);
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let expected = waypoint_overlay::capture(&world, false, Some(enemy));
+        assert_eq!(expected.len(), 1);
+        let meta = capture_published_tick_meta_from_logic(&mut world, &frame, 1, 0, false, true);
+        assert_eq!(meta.waypoint_paths.paths(false, Some(enemy)), expected);
+        (enemy, meta)
+    }
+
+    let (enemy, first) = publish(Vec3::X * 40.);
+    let (peer_enemy, peer) = publish(Vec3::Z * 70.);
+    assert_eq!(enemy, peer_enemy);
+    for (meta, goal) in [(&first, Vec3::X * 40.), (&peer, Vec3::Z * 70.)] {
+        assert!(meta.waypoint_paths.paths(false, None).is_empty());
+        assert_eq!(
+            meta.waypoint_paths.paths(false, Some(enemy))[0].goals,
+            [goal]
+        );
     }
 }

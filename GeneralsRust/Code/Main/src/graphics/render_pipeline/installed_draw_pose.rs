@@ -76,10 +76,10 @@ pub(super) struct ObjectVisualState {
     /// available after normal prewarm, while a loaded snapshot must never
     /// invent a timeline that was absent when it was saved.
     pub force_bind_pose: bool,
+    /// Draw module data for a later fire callback, independent of any barrel's damped rate.
+    pub(super) bound_initial_recoil: f32,
     pub last_seen_weapon_discharge_sequence: u64,
     pub recoil_slots: [Vec<ObjectWeaponRecoilState>; 3],
-    pub loco_acceleration_pitch_rate: f32,
-    pub loco_acceleration_roll_rate: f32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

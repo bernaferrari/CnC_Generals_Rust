@@ -85,7 +85,8 @@ pub(crate) fn capture(
 ) -> Vec<WaypointOverlayPath> {
     if in_waypoint_mode {
         world
-            .selection.selected_objects
+            .selection
+            .selected_objects
             .iter()
             .filter_map(|id| world.host_object(*id))
             .filter(|object| {
@@ -100,29 +101,35 @@ pub(crate) fn capture(
             })
             .collect()
     } else {
-        revealed_enemy_path(world, hovered_actor)
+        hovered_actor
+            .and_then(|id| revealed_enemy_path(world, first_revealer(world)?, id))
             .into_iter()
             .collect()
     }
 }
 
-fn revealed_enemy_path(
-    world: &GameLogic,
-    hovered_actor: Option<ObjectId>,
-) -> Option<WaypointOverlayPath> {
-    let enemy = world.host_object(hovered_actor?)?;
+fn first_revealer(world: &GameLogic) -> Option<&Object> {
     // The original breaks at the first locally controlled revealer, even if
     // that revealer cannot see the enemy. A later outpost may not take over.
-    let revealer = world
-        .selection.selected_objects
+    world
+        .selection
+        .selected_objects
         .iter()
         .filter_map(|id| world.host_object(*id))
         .find(|object| {
             object.is_kind_of(KindOf::RevealsEnemyPaths)
                 && world.is_object_locally_controlled(object.id)
-        })?;
-    let in_vision_range =
-        enemy.get_position().distance(revealer.get_position()) <= revealer.sensors.vision.vision_range;
+        })
+}
+
+fn revealed_enemy_path(
+    world: &GameLogic,
+    revealer: &Object,
+    id: ObjectId,
+) -> Option<WaypointOverlayPath> {
+    let enemy = world.host_object(id)?;
+    let in_vision_range = enemy.get_position().distance(revealer.get_position())
+        <= revealer.sensors.vision.vision_range;
     if !enemy.has_ai_update_interface()
         || world.object_relationship(enemy, revealer) != Relationship::Enemies
         || !in_vision_range
@@ -143,6 +150,48 @@ fn revealed_enemy_path(
         goals,
         style: WaypointPathStyle::RevealedEnemy,
     })
+}
+
+/// W3dWaypointBuffer.cpp:172–305. The pointer can move after publication.
+/// Freeze eligible AI goals, but let the client choose the hovered drawable.
+#[cfg(any(test, feature = "game_client"))]
+#[derive(Clone, Default)]
+pub(crate) struct WaypointSnapshot {
+    selected: Vec<WaypointOverlayPath>,
+    revealed: game_engine::common::fast_hash::FxHashMap<ObjectId, WaypointOverlayPath>,
+}
+
+#[cfg(any(test, feature = "game_client"))]
+impl WaypointSnapshot {
+    pub(crate) fn capture(world: &GameLogic, actors: impl Iterator<Item = ObjectId>) -> Self {
+        let mut snapshot = Self {
+            selected: capture(world, true, None),
+            revealed: Default::default(),
+        };
+        // A normal selection does not need to visit the rest of the roster.
+        if let Some(revealer) = first_revealer(world) {
+            for id in actors {
+                if let Some(path) = revealed_enemy_path(world, revealer, id) {
+                    snapshot.revealed.insert(id, path);
+                }
+            }
+        }
+        snapshot
+    }
+
+    pub(crate) fn paths(
+        &self,
+        selected: bool,
+        hovered: Option<ObjectId>,
+    ) -> &[WaypointOverlayPath] {
+        if selected {
+            &self.selected
+        } else {
+            hovered
+                .and_then(|id| self.revealed.get(&id))
+                .map_or(&[], std::slice::from_ref)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -222,6 +271,8 @@ mod tests {
         assert_eq!(path.style, WaypointPathStyle::Selected);
         assert_eq!(path.origin, Vec3::Y);
         assert_eq!(path.goals, goals[1..]);
+        let published = WaypointSnapshot::capture(&world, std::iter::empty());
+        assert_eq!(published.paths(true, None), paths);
         let ribbon: Vec<_> = path.ribbon_points().collect();
         assert_eq!(ribbon.len(), 513);
         assert_eq!(ribbon[512], goals[512]);
@@ -265,6 +316,9 @@ mod tests {
 
         world.selection.selected_objects = vec![high, near];
         assert!(capture(&world, false, Some(enemy)).is_empty());
+        let publish =
+            |world: &GameLogic| WaypointSnapshot::capture(world, [near, high, enemy].into_iter());
+        let blocked = publish(&world);
         world.selection.selected_objects = vec![near, high];
         let paths = capture(&world, false, Some(enemy));
         assert_eq!(
@@ -276,5 +330,23 @@ mod tests {
             }]
         );
         assert!(capture(&world, true, Some(enemy)).is_empty());
+
+        let visible = publish(&world);
+        let omitted = WaypointSnapshot::capture(&world, [near, high].into_iter());
+        world
+            .host_object_mut(enemy)
+            .unwrap()
+            .unit_ai_runtime
+            .set_machine_goal_position(Vec3::ZERO);
+        let stopped = publish(&world);
+        drop(world);
+
+        assert!(blocked.paths(false, Some(enemy)).is_empty());
+        assert!(omitted.paths(false, Some(enemy)).is_empty());
+        assert!(stopped.paths(false, Some(enemy)).is_empty());
+        assert!(visible.paths(true, Some(enemy)).is_empty());
+        assert!(visible.paths(false, None).is_empty());
+        assert!(visible.paths(false, Some(near)).is_empty());
+        assert_eq!(visible.paths(false, Some(enemy)), paths);
     }
 }

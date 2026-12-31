@@ -457,6 +457,14 @@ pub type FrameAnimationBindingCache = game_engine::common::fast_hash::FxHashMap<
 
 type Shot = crate::presentation_frame::FrozenWeaponVisualDispatchPlan;
 
+fn initial_recoil(kinematics: &crate::assets::AuthoredDrawRecoilKinematics) -> f32 {
+    if kinematics.is_visual_usable() {
+        kinematics.initial_recoil_per_logic_frame()
+    } else {
+        0.
+    }
+}
+
 /// Admit each discharge once, in event order, including culled emitters. The
 /// per-source lists borrow the original snapshot through the entire draw.
 pub(super) fn index_fire_starts<'a>(
@@ -488,30 +496,32 @@ pub(super) fn index_fire_starts<'a>(
             if state.recoil_slots[slot].len() <= barrel {
                 state.recoil_slots[slot].resize(barrel + 1, ObjectWeaponRecoilState::default());
             }
-            if let Some(recoil) = state.recoil_slots[slot].get_mut(barrel) {
-                recoil.start(
-                    crate::assets::AuthoredDrawRecoilKinematics::default()
-                        .initial_recoil_per_logic_frame(),
-                );
-            }
+            // Resident modules already have a selected Draw. Otherwise a first
+            // shot can precede model admission, even by several culled frames.
+            let rate = state
+                .native_selected_condition
+                .as_ref()
+                .map_or(state.bound_initial_recoil, |selected| {
+                    initial_recoil(&selected.recoil_kinematics)
+                });
+            state.recoil_slots[slot][barrel].start(rate);
             state.last_seen_weapon_discharge_sequence = plan.discharge.sequence;
         }
     }
     by_source
 }
 
+/// Drawable.cpp:4216–4228 applies the body impulse once on the owning
+/// Drawable before dispatching to Draw modules. A module only needs barrel
+/// events. Repeated submissions must not accumulate a second body impulse.
 fn module_discharges(
     plans: &[&Shot],
     object_id: crate::game_logic::ObjectId,
     draw_module_index: u32,
     source_template_name: &str,
     draw_model: &crate::assets::AuthoredDrawModel,
-) -> (
-    Vec<(u8, u8, u64)>,
-    Option<crate::presentation_frame::FrozenWeaponVisualImpulse>,
-) {
+) -> Vec<(u8, u8, u64)> {
     let mut discharges = Vec::new();
-    let mut impulse = None;
     for plan in plans {
         debug_assert_eq!(plan.discharge.source, object_id);
         let Some(target_index) = plan
@@ -548,16 +558,13 @@ fn module_discharges(
                         plan.discharge.sequence,
                     ));
                 }
-                if impulse.is_none() && plan.impulse.recoil_amount != 0.0 {
-                    impulse = Some(plan.impulse);
-                }
             }
             crate::presentation_frame::FrozenWeaponVisualDelivery::DiscardStateMismatch => {}
             crate::presentation_frame::FrozenWeaponVisualDelivery::RetainUntilVisible
             | crate::presentation_frame::FrozenWeaponVisualDelivery::NotTargeted => {}
         }
     }
-    (discharges, impulse)
+    discharges
 }
 
 fn discard_unvisualizable_discharges(
@@ -590,9 +597,7 @@ pub(super) fn start_weapon_barrel_recoil(
     if !binding.has_recoil_or_muzzle() {
         return;
     }
-    if !recoil_slots_match_topology(&state.recoil_slots, topology) {
-        state.recoil_slots = recoil_layout_for_topology(topology);
-    }
+    state.fit_recoil_slots(topology);
     let recoil = &mut state.recoil_slots[usize::from(slot)][usize::from(barrel)];
     recoil.start(kinematics.initial_recoil_per_logic_frame());
 }
@@ -603,9 +608,7 @@ fn evolve_recoil_and_build_controls(
     kinematics: &crate::assets::AuthoredDrawRecoilKinematics,
     discharges: &[(u8, u8, u64)],
 ) -> Vec<crate::assets::W3dWeaponVisualControl> {
-    if !recoil_slots_match_topology(&visual_state.recoil_slots, topology) {
-        visual_state.recoil_slots = recoil_layout_for_topology(topology);
-    }
+    visual_state.fit_recoil_slots(topology);
 
     let usable_kinematics = kinematics.is_visual_usable();
     for &(weapon_slot, fired_barrel, sequence) in discharges {
@@ -715,6 +718,24 @@ fn should_animate_for_presentation(
 }
 
 impl ObjectVisualState {
+    /// Indexing a shot before the first draw creates only the firing barrel
+    /// and its predecessors. Expand that sparse layout without losing the
+    /// start already consumed by the module's sequence watermark. A new
+    /// Draw identity clears the previous layout in bind_draw_identity.
+    fn fit_recoil_slots(&mut self, topology: &crate::assets::W3dWeaponBarrelTopology) {
+        if recoil_slots_match_topology(&self.recoil_slots, topology) {
+            return;
+        }
+        for (states, barrels) in self.recoil_slots.iter_mut().zip(&topology.slots) {
+            states.resize(barrels.len(), ObjectWeaponRecoilState::default());
+            for (state, barrel) in states.iter_mut().zip(barrels) {
+                if !barrel.has_recoil_or_muzzle() {
+                    *state = ObjectWeaponRecoilState::default();
+                }
+            }
+        }
+    }
+
     /// A Draw state change resets clip-local motion. The installed pose, pause
     /// state, native bindings and supply latches belong to the Drawable.
     fn bind_draw_identity(
@@ -726,6 +747,10 @@ impl ObjectVisualState {
         if self.identity.as_ref() == Some(identity) {
             return;
         }
+        // W3DModelDraw.cpp:3735–3742 takes the rate from this module.
+        // Resolve pre-bind starts once. An already installed or restored
+        // barrel owns its current damped rate, including on repeated draws.
+        self.bound_initial_recoil = initial_recoil(&draw_model.recoil_kinematics);
         let retain_motion = identity.animation.is_none()
             && matches!(
                 &self.installed_draw_pose,
@@ -739,10 +764,14 @@ impl ObjectVisualState {
         if self.identity.is_some() {
             self.recoil_slots = Default::default();
             self.last_seen_weapon_discharge_sequence = 0;
+        } else {
+            for barrel in self.recoil_slots.iter_mut().flatten() {
+                if barrel.muzzle_visible() {
+                    barrel.start(self.bound_initial_recoil);
+                }
+            }
         }
         self.force_bind_pose = false;
-        self.loco_acceleration_pitch_rate = 0.;
-        self.loco_acceleration_roll_rate = 0.;
         self.identity = Some(identity.clone());
     }
 }
@@ -929,17 +958,13 @@ impl RenderPipeline {
             .entry(key)
             .or_default();
         state.bind_draw_identity(&identity, model, draw_model);
-        let (discharges, loco_impulse) = module_discharges(
+        let discharges = module_discharges(
             visual_plans,
             object_id,
             draw_module_index,
             source_template_name,
             draw_model,
         );
-        if let Some(impulse) = loco_impulse {
-            state.loco_acceleration_pitch_rate += impulse.loco_pitch_delta();
-            state.loco_acceleration_roll_rate += impulse.loco_roll_delta();
-        }
         let discharges = discharges.as_slice();
         // Restore, bind pose and animated draws all consume the same discharges.
         // Resolve lazily so rejected restores never populate the topology cache.
@@ -1149,28 +1174,25 @@ mod tests {
         assert_eq!(state.last_seen_weapon_discharge_sequence, 12);
 
         state.force_bind_pose = true;
-        state.loco_acceleration_pitch_rate = 0.5;
+        state.recoil_slots[0].push(ObjectWeaponRecoilState::default());
+        state.recoil_slots[0][0].start(0.5);
         state.bind_draw_identity(&identity, &model, &draw);
         assert!(state.force_bind_pose);
-        assert_eq!(state.loco_acceleration_pitch_rate, 0.5);
+        assert!(state.recoil_slots[0][0].muzzle_visible());
 
         identity.selected_condition_state_index = 1;
         state.bind_draw_identity(&identity, &model, &draw);
         assert_eq!(state.last_seen_weapon_discharge_sequence, 0);
         assert!(!state.force_bind_pose);
-        assert_eq!(state.loco_acceleration_pitch_rate, 0.);
+        assert!(state.recoil_slots[0].is_empty());
         assert!(state.animation_paused);
         assert_eq!(state.native_transform_revision, Some(42));
     }
 
-    #[test]
-    fn recoil_and_muzzle_follow_original_draws_across_snapshot_restore() {
-        use crate::assets::{
-            AuthoredDrawRecoilKinematics, W3dWeaponBarrelBinding, W3dWeaponBarrelTopology,
-        };
-        use crate::save_load::snapshot::ClientDrawableRecoilPhase::{Idle, RecoilStart, Settle};
+    fn two_barrel_topology() -> crate::assets::W3dWeaponBarrelTopology {
+        use crate::assets::{W3dWeaponBarrelBinding, W3dWeaponBarrelTopology};
 
-        let topology = W3dWeaponBarrelTopology {
+        W3dWeaponBarrelTopology {
             slots: [
                 vec![
                     W3dWeaponBarrelBinding {
@@ -1186,7 +1208,15 @@ mod tests {
                 Vec::new(),
                 Vec::new(),
             ],
-        };
+        }
+    }
+
+    #[test]
+    fn recoil_and_muzzle_follow_original_draws_across_snapshot_restore() {
+        use crate::assets::AuthoredDrawRecoilKinematics;
+        use crate::save_load::snapshot::ClientDrawableRecoilPhase::{Idle, RecoilStart, Settle};
+
+        let topology = two_barrel_topology();
         let kinematics = AuthoredDrawRecoilKinematics::default();
         let identity = FrozenVisualDrawIdentity {
             source_template_name: "TwoBarrels".into(),
@@ -1527,9 +1557,8 @@ End
         assert!(snapshot_from_visual_state(1, 0, &unresolved).is_none());
     }
 
-    #[test]
-    fn culled_module_retains_recoil_start_without_a_queue() {
-        let plan = crate::presentation_frame::FrozenWeaponVisualDispatchPlan {
+    fn first_barrel_shot() -> Shot {
+        crate::presentation_frame::FrozenWeaponVisualDispatchPlan {
             discharge: crate::presentation_frame::FrozenWeaponVisualDischarge {
                 world_epoch: 1,
                 source: crate::game_logic::ObjectId(41),
@@ -1555,7 +1584,71 @@ End
             ],
             fire_fx_falls_back_to_drawable_position: false,
             impulse: crate::presentation_frame::FrozenWeaponVisualImpulse::default(),
+        }
+    }
+
+    #[test]
+    fn first_shot_survives_binding_a_second_barrel_without_restarting_on_redraw() {
+        use crate::assets::{
+            AuthoredDrawModel, AuthoredDrawRecoilKinematics, NativeDrawOwnerId, W3DModel,
         };
+
+        let plan = first_barrel_shot();
+        let topology = two_barrel_topology();
+        let draw = AuthoredDrawModel {
+            model_key: "CullMesh".into(),
+            recoil_kinematics: AuthoredDrawRecoilKinematics {
+                initial_recoil_per_logic_frame_bits: 1.25f32.to_bits(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let model = W3DModel::new("CullMesh".into());
+        let identity = frozen_visual_identity_for_draw_model("CullHost", &draw).unwrap();
+        let key = (NativeDrawOwnerId::Actor(41), 2);
+
+        for culled in [false, true] {
+            let mut states = std::collections::BTreeMap::new();
+            if culled {
+                // The emitter first becomes visible after the firing frame retired.
+                index_fire_starts(&mut states, std::iter::once(&plan));
+            }
+            let mut collect = || {
+                let shots = index_fire_starts(&mut states, (!culled).then_some(&plan).into_iter());
+                let state = states.get_mut(&key).unwrap();
+                state.bind_draw_identity(&identity, &model, &draw);
+                let plans = shots
+                    .get(&plan.discharge.source)
+                    .map_or(&[][..], Vec::as_slice);
+                let discharges =
+                    module_discharges(plans, plan.discharge.source, 2, "CullHost", &draw);
+                recoil_controls_for_topology(
+                    state,
+                    Some(&topology),
+                    &draw.recoil_kinematics,
+                    &discharges,
+                )
+            };
+            let first = collect();
+            assert!(first[0].muzzle_flash_visible);
+            assert!(!first[1].muzzle_flash_visible);
+            assert_eq!(first[0].recoil_shift, 1.25);
+            assert_eq!(
+                collect()[0].recoil_shift,
+                1.75,
+                "only damped motion remains"
+            );
+            let mut next = plan.clone();
+            next.discharge.sequence += 1;
+            index_fire_starts(&mut states, std::iter::once(&next));
+            let state = &states[&key];
+            assert_eq!(state.recoil_slots[0][0].recoil_rate, 1.25);
+        }
+    }
+
+    #[test]
+    fn culled_module_retains_recoil_start_without_a_queue() {
+        let plan = first_barrel_shot();
         assert!(plan.is_valid());
         let mut states = std::collections::BTreeMap::new();
         let shots = index_fire_starts(&mut states, std::iter::once(&plan));
