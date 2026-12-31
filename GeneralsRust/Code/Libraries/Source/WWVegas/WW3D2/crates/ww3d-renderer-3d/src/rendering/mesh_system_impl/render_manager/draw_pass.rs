@@ -334,6 +334,25 @@ impl MeshRenderManager {
             );
     }
 
+    pub(crate) fn composite_sun_mask(
+        &mut self,
+        pass: &mut wgpu::RenderPass<'_>,
+        mask: &crate::sun_occlusion::SunShadowMask,
+        depth_format: wgpu::TextureFormat,
+    ) {
+        let device = self.gpu_device.wgpu_device();
+        let tint = super::super::shadow_volume::shadow_tint(self.shadow_color_argb);
+        self.soft_shadows
+            .get_or_insert_with(|| {
+                super::super::soft_shadow::SoftShadowResolve::new(
+                    device,
+                    self.color_format,
+                    depth_format,
+                )
+            })
+            .composite_direct(device, self.gpu_device.queue(), pass, mask.view(), tint);
+    }
+
     /// Multiply the soft mask into the reopened scene pass.
     pub fn composite_soft_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>) {
         if let Some(soft) = self.soft_shadows.as_ref() {

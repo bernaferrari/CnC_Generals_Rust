@@ -27,6 +27,17 @@ use super::{MeshClass, MeshModelClass};
 /// C++ `W3DShadowManager::m_shadowColor` default (0x7fa0a0a0): rgb 160/255.
 pub const SHADOW_COLOR: [f32; 4] = [160.0 / 255.0, 160.0 / 255.0, 160.0 / 255.0, 1.0];
 
+/// Shared by volume shadows and depth-based sun occlusion.
+pub(super) fn shadow_tint(color: Option<u32>) -> [f32; 4] {
+    let Some(argb) = color else {
+        return SHADOW_COLOR;
+    };
+    let r = ((argb >> 16) & 0xFF) as f32 / 255.0;
+    let g = ((argb >> 8) & 0xFF) as f32 / 255.0;
+    let b = (argb & 0xFF) as f32 / 255.0;
+    [r, g, b, 1.0]
+}
+
 /// Extra extrusion below the ground plane (`y = 0`) so flying aircraft and
 /// elevated sub-meshes always pierce the terrain cleanly.
 const GROUND_MARGIN: f32 = 20.0;
@@ -484,10 +495,7 @@ impl ShadowVolumeRenderer {
     /// Update the shadow volume multiply tint from a C++ `0xAARRGGBB` shadow
     /// color (`WorldHeightMap.cpp:822-827` -> `W3DShadowManager::setShadowColor`).
     pub(super) fn set_shadow_color_argb(&mut self, argb: u32) {
-        let r = ((argb >> 16) & 0xFF) as f32 / 255.0;
-        let g = ((argb >> 8) & 0xFF) as f32 / 255.0;
-        let b = (argb & 0xFF) as f32 / 255.0;
-        self.shadow_color = [r, g, b, 1.0];
+        self.shadow_color = shadow_tint(Some(argb));
     }
 
     /// Map-authored multiply tint applied wherever a volume covers the scene.

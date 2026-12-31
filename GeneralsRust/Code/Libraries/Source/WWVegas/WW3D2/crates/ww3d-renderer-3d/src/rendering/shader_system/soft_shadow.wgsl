@@ -4,7 +4,7 @@
 // filter averages the same nonzero stencil samples as a bilinear mask.
 struct Params {
     color: vec4f, // shadow tint
-    blur: vec4f,  // x = tap spacing in half-resolution pixels
+    blur: vec4f,  // x = tap spacing, y = attachment pixels per mask texel
     rect: vec4f, // inclusive minimum, exclusive maximum in full pixels
 };
 @group(0) @binding(4) var stencil: texture_2d<u32>;
@@ -100,8 +100,8 @@ fn blur_y(@builtin(position) p: vec4f) -> @location(0) vec4f {
 // Multiplied into the scene (src = dst colour, dst = zero), like the hard fill.
 @fragment
 fn composite(@builtin(position) p: vec4f) -> @location(0) vec4f {
-    let half_size = vec2f(textureDimensions(source));
-    let m = textureSampleLevel(source, linear_sampler, p.xy / (2.0 * half_size), 0.0).r;
+    let extent = params.blur.y * vec2f(textureDimensions(source));
+    let m = textureSampleLevel(source, linear_sampler, p.xy / extent, 0.0).r;
     if m <= 0.0 { discard; }
     return vec4f(mix(vec3f(1.0), params.color.rgb, m), 1.0);
 }

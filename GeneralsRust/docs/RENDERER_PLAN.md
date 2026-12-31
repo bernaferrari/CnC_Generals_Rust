@@ -614,7 +614,26 @@ after the main queue drains. Classic and Enhanced consume the same
 The [CPU ray test](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/sun_shadow/tests.rs)
 shows how to consume it without a device or a game world.
 
-A ray-query pass can borrow this view before the opaque render pass opens.
+For a first ray-traced effect, implement [`SunOcclusion`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion.rs)
+and install it with `Renderer::set_sun_occlusion`. The [native compute test](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_tests.rs)
+is a minimal working example. It uses ordinary depth sampling so it can run on
+a device without ray hardware. No provider is installed by default.
+
+Enhanced calls the provider after opaque draws and before blended geometry.
+It closes the scene pass before lending out the encoder. Record builds and
+dispatches there, on the supplied device. Leave submission to the renderer.
+Use a depth-only texture view. The [receiver reference](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/shadow_receivers.rs)
+reconstructs world positions at pixel centers with the planned camera inverse
+and fractional viewport. The integer scissor bounds the work. Skip clear depth
+and trace from visible receivers towards `-scene.direction`.
+
+Cache a `SunShadowMask` per renderer and replace it when `matches` fails.
+Write coverage to red at attachment resolution, including zero for misses.
+Returning a current mask skips stencil generation and blur. Both paths use
+the same multiply and map tint. Return `None` if any resources are missing.
+A declined or incorrectly sized mask falls back to Enhanced stencil in that
+draw. Classic bypasses the provider entirely.
+
 Build bottom-level acceleration structures from the original local vertices
 and triangle indices. Cache them per device by `geometry.key()` and retire
 entries when `is_live()` becomes false. `materials()` returns whole-mesh
@@ -625,23 +644,12 @@ structure. An instance can move without changing its geometry key. Queue
 position is not persistent identity. Rebuild the instance list from the
 current draw unless persistent instance IDs and removal tracking are available.
 
-Trace from receivers towards `-scene.direction`. Preserve the tactical viewport,
-shroud and shadow tint. Select the technique before recording so only one
-shadow contribution reaches the frame. Keep the stencil path for Classic,
-unsupported devices and incomplete ray resources. Device feature negotiation
-belongs in `ww3d-gpu/src/device_authority.rs`. The current path requests no
-ray features and allocates no acceleration structures.
-
-For a first GPU implementation, use the Enhanced split in
-[`Renderer::render_frame`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/lib.rs).
-Prepare acceleration structures before opening the opaque pass. After
-`render_opaque_meshes`, close that pass before sampling depth. Reconstruct
-receivers using the inverse of the planned view-projection and the fractional
-`attachment_rect` at pixel centers. The integer scissor only bounds work.
-Skip clear depth. Write shadow coverage and apply the authored tint before
-`render_blended_meshes`. The current soft mask takes its bounds from stencil
-volumes. A ray pass needs its own bounds (start with the tactical viewport)
-and must skip both stencil generation and the stencil-based resolve.
+Hardware support is a separate device decision. The current build requests
+no experimental features. If enabled in the future, negotiate ray queries
+and acceleration structure limits in `ww3d-gpu` at device creation. Verify
+the actual device features and limits before installing the provider,
+including on shared host devices. Keep acceleration structures, input
+buffers and pipelines local to that device and drop them on replacement.
 
 Compare the two techniques with a fixed camera and a moving rigid caster.
 Check the same blocker as the CPU ray test, a caster outside the color view,

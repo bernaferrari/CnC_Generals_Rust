@@ -39,6 +39,9 @@ pub mod particle_bridge;
 pub mod pointgr;
 mod render_batch;
 pub mod rendering;
+mod shadow_receivers;
+pub mod sun_occlusion;
+use shadow_receivers::SceneViewport;
 pub mod seglinerenderer;
 pub mod utils;
 pub mod w3d_animation_loader;
@@ -176,6 +179,7 @@ pub struct Renderer {
     frame_uniform_index: usize,
     swapchain_state: Option<RendererSwapchainState>,
 
+    sun_occlusion: Option<Box<dyn sun_occlusion::SunOcclusion>>,
     mesh_render_manager: rendering::mesh_system::MeshRenderManager,
     // Registration observes model identity; submitted meshes own its lifetime.
     registered_mesh_models: HashMap<usize, RegisteredMesh>,
@@ -238,6 +242,7 @@ impl Renderer {
             frame_uniform_arenas,
             frame_uniform_index: 0,
             swapchain_state: None,
+            sun_occlusion: None,
             mesh_render_manager,
             registered_mesh_models: HashMap::new(),
             frame_graph: FrameGraph::new(),
@@ -390,14 +395,15 @@ impl Renderer {
         let Some(camera) = camera.filter(|_| aw > 0 && ah > 0) else {
             return [0, 0, aw, ah];
         };
-        let [x0, y0, vw, vh] = camera.get_viewport().attachment_rect((aw, ah));
-        pass.set_viewport(x0, y0, vw, vh, 0.0, 1.0);
-        let sx = (x0 as u32).min(aw - 1);
-        let sy = (y0 as u32).min(ah - 1);
-        let sw = (vw as u32).clamp(1, aw - sx);
-        let sh = (vh as u32).clamp(1, ah - sy);
-        pass.set_scissor_rect(sx, sy, sw, sh);
-        [sx, sy, sw, sh]
+        let viewport = SceneViewport::new(camera, (aw, ah));
+        viewport.apply(pass);
+        viewport.scissor
+    }
+
+    /// Replace or remove this renderer’s Enhanced sun mask provider.
+    /// Classic always uses stencil shadows.
+    pub fn set_sun_occlusion(&mut self, provider: Option<Box<dyn sun_occlusion::SunOcclusion>>) {
+        self.sun_occlusion = provider;
     }
 
     /// An explicit view overrides even a pre-terrain plan. Keep its queued
@@ -503,26 +509,43 @@ impl Renderer {
         // terrain depth (units vanish behind terrain). The scene pass cleared
         // the stencil when the frame opened it, so the shadow-volume counts
         // start at zero.
-        let viewport = Self::apply_camera_viewport(Some(&info.camera), render_pass, size);
+        let viewport = SceneViewport::new(&info.camera, size);
+        viewport.apply(render_pass);
         if let Some(depth) = soft_depth {
             mesh_manager.render_opaque_meshes(render_pass, &prepared.opaque, info, arena)?;
-            frame.profile_scene_phase("shadow_stencil");
-            let pass = frame.scene_pass();
-            Self::apply_camera_viewport(Some(&info.camera), pass, size);
-            let drawn = mesh_manager.stencil_available()
-                && mesh_manager.record_shadow_volume_stencil(
-                    pass, shadows, info, true,
-                ).is_some();
-            if drawn {
-                let (encoder, timing) = frame.encoder_with_timings();
-                mesh_manager.resolve_soft_shadow_mask(encoder, &depth, viewport, timing);
+            let mask = sun_occlusion::record_mask(
+                &mut self.sun_occlusion,
+                &self.gpu_device,
+                frame,
+                shadows,
+                viewport,
+                &info.camera,
+                depth.texture(),
+            );
+            let render_pass = if let Some(mask) = mask {
                 frame.set_scene_phase("shadow_composite_blended");
-            }
-            let render_pass = frame.scene_pass();
-            Self::apply_camera_viewport(Some(&info.camera), render_pass, size);
-            if drawn {
-                mesh_manager.composite_soft_shadow(render_pass);
-            }
+                let pass = frame.scene_pass();
+                viewport.apply(pass);
+                mesh_manager.composite_sun_mask(pass, mask, depth.texture().format());
+                pass
+            } else {
+                frame.profile_scene_phase("shadow_stencil");
+                let pass = frame.scene_pass();
+                viewport.apply(pass);
+                let drawn = mesh_manager.stencil_available()
+                    && mesh_manager.record_shadow_volume_stencil(pass, shadows, info, true).is_some();
+                if drawn {
+                    let (encoder, timing) = frame.encoder_with_timings();
+                    mesh_manager.resolve_soft_shadow_mask(encoder, &depth, viewport.scissor, timing);
+                    frame.set_scene_phase("shadow_composite_blended");
+                }
+                let pass = frame.scene_pass();
+                viewport.apply(pass);
+                if drawn {
+                    mesh_manager.composite_soft_shadow(pass);
+                }
+                pass
+            };
             mesh_manager.render_blended_meshes(render_pass, &blended_and_decals, info, arena)?;
         } else {
             mesh_manager.render_pass_with_shadow_volumes(

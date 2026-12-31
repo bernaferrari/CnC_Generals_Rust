@@ -833,3 +833,6 @@ fn planned_sun_and_depth_view_end_with_the_receiving_frame() {
         assert!(scene.frame_graph.recorded_view().is_none());
     }
 }
+
+#[path = "sun_occlusion_tests.rs"]
+mod sun_occlusion_tests;

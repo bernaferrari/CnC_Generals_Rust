@@ -332,10 +332,8 @@ impl SoftShadowResolve {
         data[8..].copy_from_slice(&[x, y, x + w, y + h].map(|v| v as f32));
         data[..4].copy_from_slice(&shadow_color);
         data[4] = blur_spacing(size.1);
-        if self.last_params != Some(data) {
-            queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
-            self.last_params = Some(data);
-        }
+        data[5] = 2.0;
+        self.upload_params(queue, data);
         // Scissor the fragment work. Clear every attachment in full, including
         // regions occupied by last frame's shadows. The farthest tap is 3.231
         // half-res texels at 4K, plus bilinear filtering. The horizontal pass
@@ -386,6 +384,32 @@ impl SoftShadowResolve {
             pass.set_pipeline(pipeline);
             pass.draw(0..3, 0..1);
         }
+    }
+
+    fn upload_params(&mut self, queue: &wgpu::Queue, data: [f32; 12]) {
+        if self.last_params != Some(data) {
+            queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&data));
+            self.last_params = Some(data);
+        }
+    }
+
+    /// A direct mask covers the full attachment. It has no volume bounds,
+    /// stencil dependency or half-resolution blur targets.
+    pub(super) fn composite_direct(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        pass: &mut wgpu::RenderPass<'_>,
+        mask: &wgpu::TextureView,
+        tint: [f32; 4],
+    ) {
+        let mut data = [0.; 12];
+        data[..4].copy_from_slice(&tint);
+        data[5] = 1.;
+        self.upload_params(queue, data);
+        pass.set_bind_group(0, &self.source_group(device, mask), &[]);
+        pass.set_pipeline(&self.composite);
+        pass.draw(0..3, 0..1);
     }
 
     /// Multiply the blurred mask into the reopened scene pass.
