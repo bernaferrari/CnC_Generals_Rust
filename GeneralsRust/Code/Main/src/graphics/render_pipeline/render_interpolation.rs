@@ -404,6 +404,45 @@ impl RenderInterpolation {
         Some((end, delta, (1. - alpha) / self.span_ticks.max(1) as f32))
     }
 
+    /// Project the same point of a submitted mesh on each draw. Using the
+    /// expected interpolation correction here would hide a stale mesh matrix.
+    /// Undo the collected part offset so sorting or a different visible part
+    /// cannot move the probe. Only called by the opt-in presentation trace.
+    pub(super) fn trace_mesh_ndc(
+        &self,
+        item: &RenderItem,
+        anchor: Vec3,
+        view_projection: Mat4,
+        (min, max): (glam::Vec2, glam::Vec2),
+    ) -> Option<glam::Vec2> {
+        if item.presentation_opacity <= 0. {
+            return None;
+        }
+        let original = match item.interpolation_source {
+            Some(index) => self.sources.get(index.get() as usize - 1)?.1,
+            None => item.world_matrix,
+        };
+        if original.determinant().abs() <= MIN_ROOT_DETERMINANT {
+            return None;
+        }
+        let local = original.inverse().transform_point3(anchor);
+        let mut shown = item.world_matrix.transform_point3(local);
+        if let Some((end, delta, lag)) = item.rigid_motion {
+            // The GPU replaces the mesh translation with this rigid sample.
+            let cpu = (item.world_matrix * item.mesh_local_transform.w_axis).truncate();
+            shown += end + delta * lag - cpu;
+        }
+        let clip = view_projection * shown.extend(1.);
+        if !clip.is_finite() || clip.w <= 1e-7 {
+            return None;
+        }
+        // Viewport bounds use a top-left origin. Report full-surface NDC.
+        let local = clip.truncate().truncate() / clip.w;
+        let center = (min + max - glam::Vec2::ONE) * glam::Vec2::new(1., -1.);
+        let point = center + local * (max - min);
+        point.is_finite().then_some(point)
+    }
+
     fn has_hidden(&self) -> bool {
         #[cfg(feature = "game_client")]
         if self.held.is_some() && self.effects.as_ref().is_some_and(|fx| !fx.hidden.is_empty()) {
@@ -1127,6 +1166,30 @@ mod tests {
         assert!(interp.object_correction(ObjectId(1)).is_none());
     }
 
+    #[test]
+    fn projected_motion_uses_the_drawn_part_and_tactical_viewport() {
+        use glam::Vec2;
+        let root = Mat4::IDENTITY;
+        let end = Mat4::from_translation(Vec3::X);
+        let mut interp = interp_with_roots(&[(1, root)], &[(1, end)], Some(0.5));
+        let mut item = object_item(1, Mat4::from_translation(Vec3::X * 4.));
+        interp.apply_to_items(std::slice::from_mut(&mut item));
+        let view = Mat4::from_translation(-Vec3::X * 0.5);
+        let viewport = (Vec2::new(0.25, 0.), Vec2::new(1., 0.75));
+        let project = |item: &RenderItem| interp.trace_mesh_ndc(item, Vec3::X, view, viewport);
+        assert_eq!(project(&item), Some(Vec2::splat(0.25)));
+        let (at, delta, _) = item.rigid_motion.unwrap();
+        item.rigid_motion = Some((at, delta, 0.75));
+        assert_eq!(project(&item), Some(Vec2::new(0.0625, 0.25)));
+        item.rigid_motion = None;
+        item.set_world_matrix(Mat4::from_translation(Vec3::X * 3.25));
+        assert_eq!(project(&item), Some(Vec2::new(0.0625, 0.25)));
+        item.presentation_opacity = 0.;
+        assert_eq!(project(&item), None);
+        item.presentation_opacity = 1.;
+        assert_eq!(interp.trace_mesh_ndc(&item, Vec3::X, Mat4::ZERO, viewport), None);
+    }
+
     #[cfg(feature = "game_client")]
     #[test]
     fn moving_vehicle_never_rewinds_when_a_full_draw_replaces_a_worker_step() {
@@ -1145,6 +1208,7 @@ mod tests {
         interp.prepare(Some(&base));
         let mut hull = object_item(id.0, Mat4::IDENTITY);
         let mut previous = 0.;
+        let viewport = (glam::Vec2::ZERO, glam::Vec2::ONE);
         for tick in 1..=24 {
             let end = Vec3::X * tick as f32;
             logic.timing.frame = tick;
@@ -1156,6 +1220,10 @@ mod tests {
                 interp.refresh_retained(std::slice::from_mut(&mut hull));
                 assert!(hull.world_position.x >= previous);
                 assert!((hull.world_position.x - (tick as f32 - 1. + alpha)).abs() < 1e-4);
+                let view = Mat4::from_translation(Vec3::NEG_X * (tick as f32 - 1. + alpha));
+                let anchor = base.objects.by_id(id).unwrap().position;
+                let ndc = interp.trace_mesh_ndc(&hull, anchor, view, viewport).unwrap();
+                assert!(ndc.length() < 1e-4);
                 previous = hull.world_position.x;
             }
             if tick % 3 != 1 {
@@ -1165,6 +1233,8 @@ mod tests {
                 hull = object_item(id.0, Mat4::from_translation(end));
                 interp.apply_to_items(std::slice::from_mut(&mut hull));
                 assert!((hull.world_position.x - previous).abs() < 1e-4);
+                let view = Mat4::from_translation(Vec3::NEG_X * previous);
+                assert!(interp.trace_mesh_ndc(&hull, end, view, viewport).unwrap().length() < 1e-4);
                 if let Some((at, delta, lag)) = hull.rigid_motion {
                     assert!((at + delta * lag).distance(hull.world_position) < 1e-4);
                 }

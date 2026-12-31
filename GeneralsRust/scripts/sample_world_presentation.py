@@ -786,13 +786,73 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     return result
 
 
-def check_presentation(lines, start_tick, follow=False, *, check_motion=False):
+def follow_projection(rows, render_size):
+    """Measure the tracked root in output pixels, relative to the screen centre."""
+    if not re.fullmatch(r"[1-9][0-9]*x[1-9][0-9]*", render_size or ""):
+        raise RuntimeError(f"Invalid follow projection extent: {render_size}")
+    width, height = map(int, render_size.split("x"))
+    steps = ([], [])
+    reversals = [0, 0]
+    previous = None
+    observed = 0
+    for row in rows:
+        draw = int(row["draw"])
+        try:
+            source, ndc = row["tracked_id"], row["tracked_ndc"]
+            if source != "none" and not (source.isdecimal() and int(source) <= 0xffffffff):
+                raise ValueError
+            if ndc == "none":
+                previous = None
+                continue
+            x, y = map(float, ndc.split(","))
+            point = x * width / 2, y * height / 2
+            if source == "none" or not all(map(math.isfinite, point)):
+                raise ValueError
+        except (ValueError, KeyError) as error:
+            raise RuntimeError(f"Invalid follow projection on draw {draw}: {row}") from error
+        observed += 1
+        key = row["epoch"], source
+        if previous is None or previous[:2] != (key, draw - 1):
+            direction = [None, None]
+            turn = [None, None]
+        else:
+            for axis, (a, b) in enumerate(zip(previous[2], point)):
+                delta = b - a
+                steps[axis].append(abs(delta))
+                if abs(delta) < 1.:
+                    continue
+                # A crest may change direction once. A second switch within
+                # three draws is a visible out-and-back, even across a hold.
+                last = direction[axis]
+                if last and draw - last[0] <= 3 and last[1] * delta < 0:
+                    reversals[axis] += 1
+                    if turn[axis] is not None and draw - turn[axis] <= 3:
+                        raise RuntimeError(
+                            f"Follow projection reversed on {'xy'[axis]} for unit {source} "
+                            f"at draws {turn[axis]} and {draw} (tick {row['tick']}, "
+                            f"worker={row['worker']}, steps {last[1]:.3f}, {delta:.3f} px)")
+                    turn[axis] = draw
+                direction[axis] = draw, delta
+        previous = key, draw, point
+    adjacent = len(steps[0])
+    # The same missing-data fraction as the follow stall gate must not
+    # silently turn a long drive into a handful of usable samples.
+    pairs = len(rows) - 1
+    if not adjacent or (len(rows) >= 12 and (adjacent < 10 or (pairs - adjacent) * 4 >= pairs)):
+        raise RuntimeError(f"Missing consecutive follow projections: {adjacent} pairs in {len(rows)} draws")
+    return dict(draws=len(rows), projected_draws=observed, adjacent_frames=adjacent,
+                x_step_px=metric_stats(steps[0]), y_step_px=metric_stats(steps[1]),
+                x_reversals=reversals[0], y_reversals=reversals[1])
+
+
+def check_presentation(lines, start_tick, follow=False, *, check_motion=False, render_size=None):
     """Check consecutive draws, including repeats while the worker owns the next tick."""
     previous = None
     draws = repeats = wraps = busy = 0
     frozen = reversals = 0
     last_eye = last_move = None
     travel = []
+    tracked = []
     travel_draws = 0
     dock_keys, actions, shortcuts = set(), set(), set()
     history = []
@@ -838,6 +898,7 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False):
             # scene records, as status polling can miss every other draw.
             driving = check_motion and 40 <= tick <= 240
             if driving:
+                tracked.append(row)
                 travel_draws += 1
                 if eye:
                     travel.append((travel_draws, eye))
@@ -891,6 +952,7 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False):
             raise RuntimeError(f"Follow camera stalled during continuous movement: {motion}")
     return dict(draws=draws, stable_unit_checks=checked, worker_draws=busy, repeated_ticks=repeats, deadline_rewinds=wraps,
                 follow_motion=motion,
+                follow_projection=follow_projection(tracked, render_size) if tracked else None,
                 frozen_poses=frozen, camera_reversals=reversals,
                 dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
 
@@ -1457,7 +1519,10 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         if args.check_presentation:
             require_hud = args.drive and args.check_presentation == "full"
             report["presentation"] = check_presentation(
-                lines, args.warmup + args.settle_ticks, require_hud, check_motion=args.drive)
+                lines, args.warmup + args.settle_ticks, require_hud,
+                check_motion=args.drive, render_size=report["render_size"])
+            if args.drive and not report["presentation"]["follow_projection"]:
+                raise RuntimeError("Missing follow projection window. Include steady drive ticks 40–240.")
             report["presentation"]["follow_hud_checked"] = require_hud
         if args.gpu_timings:
             report["split_gpu_phases"] = args.gpu_phases
@@ -1699,6 +1764,8 @@ def parse_args(argv=None):
         args.limit = 120 if direct_fixture else 60
     if args.warmup is None:
         args.warmup = 24 if direct_fixture else 300
+        if args.drive and args.check_presentation:
+            args.warmup = 40
     if direct_fixture:
         if args.meadow or args.crowd or args.nuclear_crowd or sum((args.shore_strike, args.town_strike, args.extreme_crowd)) > 1:
             parser.error("choose one crowd fixture")

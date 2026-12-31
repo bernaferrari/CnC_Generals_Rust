@@ -40,12 +40,23 @@ impl RenderPipeline {
     /// Trace the mesh owners submitted by the renderer independently of
     /// eligibility. Keep large army samples bounded and skip all work unless
     /// the presentation trace is enabled by the caller.
-    pub(crate) fn trace_unit_draws(&self, frame: Option<&crate::presentation_frame::PresentationFrame>) -> String {
+    pub(crate) fn trace_unit_draws(
+        &self,
+        frame: Option<&crate::presentation_frame::PresentationFrame>,
+        tracking_selection: bool,
+    ) -> String {
         use crate::game_logic::KindOf;
         use std::fmt::Write;
         let Some(frame) = frame else { return String::new() };
+        let tracked = if tracking_selection {
+            frame.selected.first().copied()
+        } else {
+            frame.camera_follow_object_id
+        };
         let mut eligible = std::collections::BTreeSet::new();
-        for o in frame.objects.iter().filter(|o| {
+        // Reserve a place for the followed unit even in a large selection.
+        let focus = tracked.and_then(|id| frame.objects.by_id(id));
+        for o in focus.into_iter().chain(frame.objects.iter().filter(|o| Some(o.id) != tracked)).filter(|o| {
             !o.destroyed && !o.stealth.masked && !o.drawable_hidden && !o.stealth.effectively_stealthed
                 && !o.construction.sold && o.health_current > 0. && o.occupants.contained_by.is_none()
                 && frame.is_owned_by_local(o) && !o.vision.fow_visibility.fully_obscures_drawable()
@@ -53,6 +64,7 @@ impl RenderPipeline {
         }).take(128) {
             eligible.insert(o.id.0);
         }
+        let mut tracked_ndc = None;
         let mut owners = std::collections::BTreeSet::new();
         for item in &self.render_items {
             if let RenderItemOwner::Object(id) = item.owner
@@ -61,12 +73,31 @@ impl RenderPipeline {
                 && eligible.contains(&id.0)
             {
                 owners.insert(id.0);
+                if tracked == Some(id) && tracked_ndc.is_none()
+                    && !item.shadow_only && !item.is_relic() && item.ruin.is_none()
+                    && let Some(row) = frame.objects.by_id(id)
+                {
+                    tracked_ndc = self.interpolation.trace_mesh_ndc(
+                        item, row.position, self.forward_pass.camera.get_cached_view_projection_matrix(),
+                        self.forward_pass.tactical_viewport.normalized_bounds(),
+                    );
+                }
             }
         }
         let mut trace = String::from("eligible=");
         for id in eligible { let _ = write!(trace, "{id},"); }
         trace.push_str(" owners=");
         for id in owners { let _ = write!(trace, "{id},"); }
+        if let Some(id) = tracked {
+            let _ = write!(trace, " tracked_id={}", id.0);
+        } else {
+            trace.push_str(" tracked_id=none");
+        }
+        if let Some(point) = tracked_ndc {
+            let _ = write!(trace, " tracked_ndc={:.7},{:.7}", point.x, point.y);
+        } else {
+            trace.push_str(" tracked_ndc=none");
+        }
         trace
     }
 

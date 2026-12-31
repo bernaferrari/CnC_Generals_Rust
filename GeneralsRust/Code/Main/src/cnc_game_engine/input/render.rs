@@ -252,7 +252,9 @@ impl CnCGameEngine {
             interpolation_alpha.unwrap_or(1.), camera_position.x, camera_position.y, camera_position.z,
             self.render.render_pipeline.debug_render_item_count(),
             self.render.render_pipeline.debug_last_terrain_visible_chunks(),
-            self.render.render_pipeline.trace_unit_draws(self.last_presentation_frame.as_deref()));
+            self.render.render_pipeline.trace_unit_draws(
+                self.last_presentation_frame.as_deref(), self.camera.tracking_selection,
+            ));
         let render_pipeline_elapsed = render_pipeline_started.elapsed();
 
         let attachments_started = Instant::now();

@@ -365,18 +365,78 @@ class WorkloadsTest(unittest.TestCase):
 
 
 class PresentationClockTest(unittest.TestCase):
+    def test_projected_follow_catches_backsteps_with_monotone_eye_and_clock(self):
+        from sample_world_presentation import check_presentation, parse_args
+
+        def trace(points, start=40):
+            return [
+                f"[TRACE presentation_clock] scene draw={i} epoch=1 tick={start + i // 2} "
+                f"worker={str(bool(i % 2)).lower()} scheduled=0 blend={(i % 2) / 2} "
+                f"eye={i},0,0 tracked_id=7 tracked_ndc={x / 1920},{y / 1080}"
+                for i, (x, y) in enumerate(points)
+            ]
+
+        def check(rows, size="3840x2160"):
+            return check_presentation(rows, 40, check_motion=True, render_size=size)["follow_projection"]
+
+        # Slow terrain changes and subpixel jitter are allowed on both axes.
+        terrain = trace([(0.4 * (-1)**i, abs(i - 8) * 2) for i in range(18)])
+        report = check(terrain)
+        self.assertEqual(report["adjacent_frames"], 17)
+        self.assertEqual(report["x_step_px"]["max"], 0.8)
+        self.assertEqual(report["y_step_px"]["median"], 2)
+        self.assertEqual(report["y_reversals"], 1)
+        for axis in (0, 1):
+            with self.subTest(axis=axis):
+                rows = trace([(x, 0) if axis == 0 else (0, x) for x in [0, 1.5, 3, 3, 1.5, 3]])
+                with self.assertRaisesRegex(RuntimeError, "Follow projection reversed"):
+                    check(rows)
+                # The same NDC displacement at half resolution is subpixel.
+                check(rows, "1920x1080")
+                check_presentation(rows, 40)
+                outside = [r.replace("tick=4", "tick=34") for r in rows]
+                self.assertEqual(check(terrain + outside), report)
+
+        # Start a new motion segment at an epoch, identity or draw gap.
+        step = trace([(0, 0), (3, 0), (0, 0), (3, 0)])
+        for old, new in [("epoch=1", "epoch=2"), ("tracked_id=7", "tracked_id=8"),
+                         ("draw=", "draw=1")]:
+            split = step[:2] + [r.replace(old, new) for r in step[2:]]
+            self.assertEqual(check(split)["adjacent_frames"], 2)
+        gap = step.copy()
+        gap[2] = gap[2].split("tracked_id=")[0] + "tracked_id=none tracked_ndc=none"
+        self.assertEqual(check(gap)["adjacent_frames"], 1)
+        # Ten good pairs cannot vouch for a long run with no later mesh.
+        sparse = trace([(0, 0)] * 60)
+        for i in range(11, len(sparse)):
+            sparse[i] = sparse[i].split("tracked_id=")[0] + "tracked_id=none tracked_ndc=none"
+        with self.assertRaisesRegex(RuntimeError, "Missing consecutive follow projections"):
+            check(sparse)
+        args = parse_args(["--lone-eagle", "--drive", "--check-scene-clock"])
+        self.assertEqual(args.warmup, 40)
+
+    def test_checked_follow_requires_valid_projection_evidence(self):
+        from sample_world_presentation import check_presentation
+        for fields in ("", "tracked_id=none tracked_ndc=none", "tracked_id=7",
+                       "tracked_id=none tracked_ndc=0,0", "tracked_id=7 tracked_ndc=nan,0",
+                       "tracked_id=a tracked_ndc=0,0", "tracked_id=7 tracked_ndc=0,0,0"):
+            rows = [f"[TRACE presentation_clock] scene draw={i} epoch=3 tick={40+i} "
+                    f"worker=true scheduled=0 blend=1 eye={i},0,0 {fields}" for i in range(16)]
+            with self.subTest(fields=fields), self.assertRaisesRegex(RuntimeError, "follow projection"):
+                check_presentation(rows, 40, check_motion=True, render_size="1920x1080")
+
     def test_follow_checks_subtick_travel_even_when_every_pose_advances(self):
         from sample_world_presentation import check_presentation
 
         def trace(positions, start=40):
             return [
                 f"[TRACE presentation_clock] scene draw={i} epoch=3 tick={start + i // 2} "
-                f"worker=true scheduled=0 blend={(i % 2) / 2} eye={x},0,0"
+                f"worker=true scheduled=0 blend={(i % 2) / 2} eye={x},0,0 tracked_id=7 tracked_ndc=0,0"
                 for i, x in enumerate(positions)
             ]
 
         rows = trace(range(60))
-        result = check_presentation(rows, 40, check_motion=True)
+        result = check_presentation(rows, 40, check_motion=True, render_size="1920x1080")
         self.assertEqual(result["follow_motion"]["adjacent_frames"], 59)
         self.assertEqual(result["follow_motion"]["repeated_positions"], 0)
         for path in ([x // 2 for x in range(60)], [0] * 60,
@@ -393,7 +453,7 @@ class PresentationClockTest(unittest.TestCase):
         reset = trace([0, 1, 2]) + [
             row.replace("epoch=3", "epoch=4") for row in trace([2, 1, 0])
         ]
-        self.assertEqual(check_presentation(reset, 40, check_motion=True)["camera_reversals"], 0)
+        self.assertEqual(check_presentation(reset, 40, check_motion=True, render_size="1920x1080")["camera_reversals"], 0)
         # A fixed view or a dozer that has already reached its destination is valid.
         check_presentation(trace([0] * 60), 40)
         check_presentation(trace([0] * 60, 600), 600, check_motion=True)
