@@ -398,7 +398,7 @@ impl GameLogic {
                     super::super::ground_surface::GroundSurface::from_map(
                         dimensions,
                         tiles,
-                        &self.view.terrain_visuals.runtime_road_segments,
+                        &self.battle.environment.roads,
                     );
             }
             self.battle.terrain = Some(super::super::terrain::TerrainData::from_authored_map(

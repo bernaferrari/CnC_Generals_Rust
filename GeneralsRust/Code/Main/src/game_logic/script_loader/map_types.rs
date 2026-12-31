@@ -202,6 +202,24 @@ pub struct RuntimeRoadSegment {
     pub curve_radius: f32,
 }
 
+impl From<RuntimeRoadSegment> for generals_game_domain::terrain::RoadSegment {
+    fn from(road: RuntimeRoadSegment) -> Self {
+        Self {
+            template_name: road.template_name,
+            from: [road.from.x, road.from.y, road.from.z],
+            to: [road.to.x, road.to.y, road.to.z],
+            width: road.width,
+            width_in_texture: road.width_in_texture,
+            road_type_id: road.road_type_id,
+            start_is_angled: road.start_is_angled,
+            start_is_join: road.start_is_join,
+            end_is_angled: road.end_is_angled,
+            end_is_join: road.end_is_join,
+            curve_radius: road.curve_radius,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct RuntimeSidesData {
     pub side_dicts: Vec<Dict>,

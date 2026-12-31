@@ -8,6 +8,24 @@ pub const MAP_XY_FACTOR: f32 = 10.0;
 /// Multiplier from a raw height sample to world elevation.
 pub const MAP_HEIGHT_SCALE: f32 = MAP_XY_FACTOR / 16.0;
 
+/// One ordered pair of authored road points in SAGE world XYZ. The travelled
+/// width is distinct from the texture width (W3DRoadBuffer::addMapObjects).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename = "PresentationRoadSegment")]
+pub struct RoadSegment {
+    pub template_name: String,
+    pub from: [f32; 3],
+    pub to: [f32; 3],
+    pub width: f32,
+    pub width_in_texture: f32,
+    pub road_type_id: u32,
+    pub start_is_angled: bool,
+    pub start_is_join: bool,
+    pub end_is_angled: bool,
+    pub end_is_join: bool,
+    pub curve_radius: f32,
+}
+
 /// Sparse cell in the saved padded mesh, including the original motion flags.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WaterGridCellSnapshot {

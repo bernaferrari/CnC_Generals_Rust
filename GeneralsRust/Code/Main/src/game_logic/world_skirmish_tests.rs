@@ -702,7 +702,7 @@ fn frozen_road_spans_survive_world_reset_without_reappearing_in_new_frames() {
     use std::sync::Arc;
 
     let mut world = GameLogic::new();
-    world.view.terrain_visuals.runtime_road_segments = vec![PresentationRoadSegment {
+    world.battle.environment.roads = vec![PresentationRoadSegment {
         template_name: "RoadA".into(),
         from: [9.0, 4.0, 2.0],
         to: [20.0, 4.0, 5.0],
@@ -711,11 +711,22 @@ fn frozen_road_spans_survive_world_reset_without_reappearing_in_new_frames() {
     }]
     .into();
     let first = PresentationWorldEnv::from_logic(&world);
+    let mut peer = GameLogic::new();
+    peer.battle.environment.roads = vec![PresentationRoadSegment {
+        template_name: "RoadB".into(),
+        road_type_id: 17,
+        ..Default::default()
+    }]
+    .into();
     let second = PresentationWorldEnv::from_logic(&world);
     assert!(Arc::ptr_eq(&first.road_segments, &second.road_segments));
+    assert!(Arc::ptr_eq(&first.road_segments, &world.battle.environment.roads));
     world.reset();
     let cleared = PresentationWorldEnv::from_logic(&world);
     assert!(cleared.road_segments.is_empty());
+    let peer_frame = PresentationWorldEnv::from_logic(&peer);
+    assert_eq!(peer_frame.road_segments[0].template_name, "RoadB");
+    assert!(!Arc::ptr_eq(&first.road_segments, &peer_frame.road_segments));
     assert_eq!(first.road_segments[0].template_name, "RoadA");
     assert_eq!(first.road_segments[0].from, [9.0, 4.0, 2.0]);
 }

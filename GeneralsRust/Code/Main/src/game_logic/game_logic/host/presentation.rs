@@ -142,9 +142,8 @@ impl MatchBeacons {
     }
 }
 
-/// Road geometry and terrain texture classes for the installed map.
+/// Terrain texture classes for the installed map.
 #[derive(Default)]
 pub(super) struct TerrainVisuals {
-    pub(super) runtime_road_segments: Arc<[crate::presentation_frame::PresentationRoadSegment]>,
     pub(super) runtime_terrain_texture_classes: Vec<super::script_loader::BlendTileTextureClass>,
 }

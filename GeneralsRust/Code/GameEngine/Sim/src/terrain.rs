@@ -4,6 +4,9 @@
 //! → `WorldHeightMap::getCliffState`. Bits are packed 8 cells/byte and initialized
 //! from the four-corner world-Z range vs `PATHFIND_CLIFF_SLOPE_LIMIT_F` (9.8).
 
+mod roads;
+pub use roads::apply_road_materials;
+
 pub use crate::terrain_boundaries::TerrainBoundaries;
 pub use crate::terrain_bridge::{
     BRIDGE_MAX_TOWERS, Bridge, BridgeAttackInfo, BridgeInfo, BridgeList, BridgeTowerType, Region2D,

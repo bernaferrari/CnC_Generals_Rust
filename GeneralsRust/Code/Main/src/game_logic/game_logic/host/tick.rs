@@ -5,6 +5,8 @@ pub(crate) struct MatchEnvironment {
     pub(in crate::game_logic) surface_work: generals_sim::environment::landscape::SurfaceWork,
     pub(crate) landscape: generals_sim::environment::landscape::Landscape,
     pub(crate) atmosphere: generals_sim::environment::atmosphere::Atmosphere,
+    /// Map-order geometry shared with frozen frames, also used for Enhanced traction.
+    pub(super) roads: Arc<[generals_game_domain::terrain::RoadSegment]>,
     pub(crate) ground_surface: Option<crate::game_logic::ground_surface::GroundSurface>,
     pub(in crate::game_logic) hazard_hum: crate::game_logic::hazard_hum::HazardHum,
     pub(super) weather_state: RuntimeWeatherState,
@@ -15,6 +17,7 @@ impl MatchEnvironment {
     pub(super) fn clear_simulation(&mut self) {
         self.landscape = Default::default();
         self.atmosphere = Default::default();
+        self.roads = Default::default();
         self.ground_surface = None;
     }
 }

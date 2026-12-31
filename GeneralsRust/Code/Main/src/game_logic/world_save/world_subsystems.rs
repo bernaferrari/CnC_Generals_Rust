@@ -879,8 +879,8 @@ if let Ok(mut list) = __arc_bind.write() {
     /// Snapshot map road spans parsed from map-object ROAD_POINT flags.
     pub(crate) fn terrain_road_segments(
         &self,
-    ) -> Arc<[crate::presentation_frame::PresentationRoadSegment]> {
-        Arc::clone(&self.view.terrain_visuals.runtime_road_segments)
+    ) -> Arc<[generals_game_domain::terrain::RoadSegment]> {
+        Arc::clone(&self.battle.environment.roads)
     }
 
     pub fn terrain_texture_classes_snapshot(

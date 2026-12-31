@@ -315,16 +315,16 @@ impl GameLogic {
             "Fast sync roads",
         )?;
         // Roads already decoded with bridges (single ObjectsList pass).
-        self.view.terrain_visuals.runtime_road_segments = parsed_roads
+        self.battle.environment.roads = parsed_roads
             .into_iter()
-            .map(crate::presentation_frame::PresentationRoadSegment::from)
+            .map(generals_game_domain::terrain::RoadSegment::from)
             .collect();
         log::info!(
             "Fast legacy runtime sync roads installed for '{}' in {:.2}s (stage={:.2}s, roads={})",
             map_path.display(),
             sync_started.elapsed().as_secs_f32(),
             stage_started.elapsed().as_secs_f32(),
-            self.view.terrain_visuals.runtime_road_segments.len()
+            self.battle.environment.roads.len()
         );
         stage_started = Instant::now();
         report_progress(

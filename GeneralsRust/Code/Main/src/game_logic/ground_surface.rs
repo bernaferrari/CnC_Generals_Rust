@@ -12,7 +12,7 @@
 use generals_game_domain::math::PortableMath as _;
 use super::script_loader::BlendTileData;
 use crate::save_load::snapshot::GroundSnapshot;
-use crate::presentation_frame::PresentationRoadSegment;
+use generals_game_domain::terrain::RoadSegment;
 use game_engine::common::crc::Crc;
 use generals_sim::{material::Material, terrain::MAP_XY_FACTOR};
 use glam::Vec2;
@@ -35,71 +35,22 @@ impl GroundSurface {
     pub(crate) fn from_map(
         (width, height, border): (i32, i32, i32),
         tiles: &BlendTileData,
-        roads: &[PresentationRoadSegment],
+        roads: &[RoadSegment],
     ) -> Option<Self> {
-        if width <= 0 || height <= 0 || tiles.tile_ndxes.len() != width as usize * height as usize {
+        if width <= 0
+            || height <= 0
+            || (width as usize).checked_mul(height as usize)? != tiles.tile_ndxes.len()
+        {
             return None;
         }
-        let mut edges = std::collections::BTreeMap::new();
         let mut cells: Vec<_> = tiles
             .base_tile_values(|name| Material::from_tile(name) as u8)
             .collect();
-        for road in roads {
-            // Road coordinates remain in authored XY. Rasterize the travelled
-            // strip, excluding transparent texture shoulders.
-            let a = Vec2::new(road.from[0], road.from[1]);
-            let b = Vec2::new(road.to[0], road.to[1]);
-            let radius = road.width * 0.5;
-            let axis = b - a;
-            let len_sq = axis.length_squared();
-            if !len_sq.is_finite() || len_sq <= 0. || !radius.is_finite() || radius <= 0. {
-                continue;
-            }
-            // Sample the travelled strip on a quarter-tile lattice. Retain
-            // at least one sample along roads narrower than that spacing.
-            let step = MAP_XY_FACTOR / 4.;
-            let radius = radius.max(step * 0.5);
-            let limit = Vec2::new(width as f32, height as f32);
-            let tile = |p: Vec2| (p / MAP_XY_FACTOR + border as f32).clamp(Vec2::ZERO, limit);
-            let lo = tile(a.min(b) - radius).floor().as_ivec2();
-            let hi = tile(a.max(b) + radius).ceil().as_ivec2();
-            let surface = Material::from_tile(&road.template_name);
-            for row in lo.y..hi.y {
-                for col in lo.x..hi.x {
-                    let p =
-                        (Vec2::new(col as f32, row as f32) + 0.5 - border as f32) * MAP_XY_FACTOR;
-                    let distance_sq = |point: Vec2| {
-                        let t = ((point - a).dot(axis) / len_sq).clamp(0., 1.);
-                        point.distance_squared(a + axis * t)
-                    };
-                    let i = row as usize * width as usize + col as usize;
-                    let distance = distance_sq(p).sqrt();
-                    let reach = step * 1.5 * std::f32::consts::SQRT_2;
-                    if distance > radius + reach {
-                        continue;
-                    }
-                    if distance + reach <= radius {
-                        edges.remove(&(i as u32));
-                        cells[i] = surface as u8;
-                        continue;
-                    }
-                    let patch = edges.entry(i as u32).or_insert([cells[i]; 16]);
-                    for (n, value) in patch.iter_mut().enumerate() {
-                        let offset = Vec2::new((n % 4) as f32, (n / 4) as f32) - 1.5;
-                        if distance_sq(p + offset * step) <= radius * radius {
-                            *value = surface as u8;
-                        }
-                    }
-                    if distance <= radius {
-                        cells[i] = surface as u8;
-                    }
-                    if patch.iter().all(|&value| value == cells[i]) {
-                        edges.remove(&(i as u32));
-                    }
-                }
-            }
-        }
-        let edges = edges.into_iter().collect::<Vec<_>>();
+        let edges = generals_sim::terrain::apply_road_materials(
+            (width, height, border),
+            &mut cells,
+            roads,
+        )?;
         Some(Self::with_edges(width, border, cells.into(), edges.into()))
     }
 
@@ -553,7 +504,7 @@ mod tests {
             blended_tiles: vec![],
             cell_cliff_state: None,
         };
-        let road = PresentationRoadSegment {
+        let road = RoadSegment {
             template_name: "PavedRoad".into(),
             from: [0., z, 90.],
             to: [40., z, 90.],

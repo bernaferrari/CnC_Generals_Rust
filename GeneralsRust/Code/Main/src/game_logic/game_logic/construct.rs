@@ -187,6 +187,7 @@ impl GameLogic {
                     surface_work: Default::default(),
                     landscape: Default::default(),
                     atmosphere: Default::default(),
+                    roads: Default::default(),
                     ground_surface: None,
                     hazard_hum: Default::default(),
                     weather_state: RuntimeWeatherState::default(),
@@ -631,7 +632,6 @@ impl GameLogic {
         self.mission.beacons.clear_markers();
         self.battle.terrain = None;
         self.battle.environment.clear_simulation();
-        self.view.terrain_visuals.runtime_road_segments = Default::default();
         self.battle.environment.weather_state = RuntimeWeatherState::default();
         // Host AI is match-scoped. Wipe so rematch / start_new_game cannot leave
         // orphan AI slots with stale object_ids while players were cleared above.
