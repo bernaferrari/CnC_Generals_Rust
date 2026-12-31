@@ -685,6 +685,50 @@ mod ground_memory_gpu_tests {
 
     #[test]
     #[ignore = "requires a serialized native GPU"]
+    fn clean_ground_skips_distant_stains_but_keeps_clamped_stains_and_doses() {
+        let instance = wgpu::Instance::default();
+        let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+        let (device, queue) = (Arc::new(device), Arc::new(queue));
+        let mut visual = TerrainVisualImpl::new();
+        visual.create_terrain_pipeline(&device).unwrap();
+        visual.gpu.device = Some(Arc::clone(&device));
+        visual.gpu.queue = Some(Arc::clone(&queue));
+        visual.hold_still(false);
+
+        // The witness at (0.25, 0.5) clamps to the first corner even at
+        // maximum drift. A remote deposit enables the live shader branch.
+        let mut field = EnvironmentField::new(Vec2::splat(32.), 64., 64.);
+        field.set_materials(|_| Material::Turf);
+        visual.sync_ground_memory(Some(&field));
+        let clean = centre_pixel(&visual, &device, &queue, 4.);
+        let mut stain = generals_sim::environment::landscape::Cell::default();
+        stain.fallout = 1.;
+        field.remember_ground(Vec2::splat(88.), &stain);
+        visual.sync_ground_memory(Some(&field));
+        let state = &visual.overlays.ground_memory_gpu;
+        assert_eq!(state.last_params.unwrap().light[3], 1.);
+        assert_eq!(centre_pixel(&visual, &device, &queue, 4.), clean);
+
+        // Isolate each packed channel without waiting for the simulation
+        // to decay its dose. A constant field is the exact clamp reference.
+        let draw = |words: [u32; 16]| {
+            let offset = std::mem::size_of_val(&words) as u64;
+            queue.write_buffer(state.cells.as_ref().unwrap(), offset, bytemuck::cast_slice(&words));
+            centre_pixel(&visual, &device, &queue, 4.)
+        };
+        for word in [0xff, 0xff00, 0xff0000, 0xff000000] {
+            let reference = draw([word; 16]);
+            assert_ne!(reference, clean, "inactive channel {word:#x}");
+            let mut corner = [0; 16];
+            corner[0] = word;
+            assert_eq!(draw(corner), reference, "clamped channel {word:#x}");
+        }
+        assert_eq!(draw([0; 16]), clean);
+    }
+
+    #[test]
+    #[ignore = "requires a serialized native GPU"]
     fn scorched_memory_darkens_pixels_until_the_field_is_detached() {
         let instance = wgpu::Instance::default();
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
