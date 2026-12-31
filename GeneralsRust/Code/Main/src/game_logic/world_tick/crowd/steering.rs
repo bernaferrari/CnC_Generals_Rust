@@ -438,7 +438,7 @@ impl HeadingSearch<'_> {
         let clearance = goal.queue.map_or(free[best], |room| free[best].min(room));
         if clearance < if me.is_walker { 0.8 } else { 2. } {
             plan.course = Some(if can_probe {
-                self.probe_or_hold(crowd, grid, o, goal)
+                self.probe_or_hold(crowd, grid, o, goal, &free)
             } else {
                 Course::hold(me)
             });

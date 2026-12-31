@@ -189,6 +189,47 @@ impl HeadingSearch<'_> {
         None
     }
 
+    /// A short blocked lane can still win on turn cost. Before probing
+    /// through predicted traffic, try the narrowest forward turn with room
+    /// for the nose. Check both the current hull and its projected heading.
+    fn open_shoulder(
+        &self,
+        grid: &PathfindingGrid,
+        o: &Object,
+        goal: &SteeringGoal,
+        free: &[f32; LANES],
+    ) -> Option<Vec3> {
+        if o.ai_state() != AIState::Moving
+            || o.motion.locomotor.loco_appearance != LocomotorAppearance::Treads
+            || o.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+            || o.motion.blocking.ignored_obstacle_id.is_some()
+            || reserved_leg(o)
+        {
+            return None;
+        }
+        let from = o.get_position();
+        let span = self.me.disc_offset + self.me.radius;
+        let radii = Vec2::new(span, self.me.radius);
+        let crush = o.motion.collision.crusher_level > 0;
+        // The fan alternates sides in increasing turn order. Never send
+        // a chassis backwards into the ranks behind the crossing.
+        for (&dir, &room) in self.directions.iter().zip(free).skip(1) {
+            if room < span || dir.dot(goal.want) <= 0. {
+                continue;
+            }
+            let heading = Vec3::new(dir.x, 0., dir.y).normalize_or_zero();
+            let end = from + heading * span;
+            if grid.can_enter_heading(o, heading, span)
+                && grid.ground_leg_clear(from, end, o.ground_surfaces(), crush)
+                && grid.segment_risk(from, end, false) == 0
+                && grid.steering_contact(from, end, heading.xz(), radii, crush).is_none()
+            {
+                return Some(heading);
+            }
+        }
+        None
+    }
+
     /// At zero speed there is no step for the contact pass to slide along
     /// an obstacle. Only an unreserved mover may attempt a short swept step.
     pub(super) fn probe_or_hold(
@@ -197,6 +238,7 @@ impl HeadingSearch<'_> {
         grid: &PathfindingGrid,
         o: &Object,
         goal: &SteeringGoal,
+        free: &[f32; LANES],
     ) -> Course {
         let me = self.me;
         let ahead = Vec3::new(goal.want.x, 0., goal.want.y);
@@ -209,8 +251,17 @@ impl HeadingSearch<'_> {
         if goal.close_pass
             && goal.left > 2. * (me.disc_offset + me.radius)
             && o.motion.blocking.standstill.1 >= PROBE_TICKS
-            && let Some(lane) = crowd.rank_course(o, ahead)
+            && !crowd.guided(me.id)
         {
+            if let Some(heading) = self.open_shoulder(grid, o, goal, free) {
+                return Course {
+                    heading,
+                    speed_limit: self.pace * 0.2,
+                };
+            }
+            let Some(lane) = crowd.rank_course(o, ahead) else {
+                return Course::hold(me);
+            };
             // Stopped hulls can each predict every exit is occupied. Try
             // the formation's passing side at a crawl if the terrain fits.
             let heading = lane.normalize_or_zero();
