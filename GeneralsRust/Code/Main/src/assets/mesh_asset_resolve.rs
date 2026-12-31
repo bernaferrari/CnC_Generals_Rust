@@ -8,7 +8,6 @@ use crate::assets::models::{W3DLoader, W3DModel};
 use crate::game_logic::ThingTemplate;
 use crate::release_candidate;
 use glam::{Mat4, Vec3};
-use std::collections::HashMap;
 use std::sync::Arc;
 use std::path::PathBuf;
 
@@ -1068,29 +1067,7 @@ pub fn create_placeholder_mesh_model() -> W3DModel {
         source_attributes: 0,
     };
 
-    W3DModel {
-        name: PLACEHOLDER_MODEL_KEY.to_string(),
-        meshes: vec![mesh],
-        materials: HashMap::new(),
-        texture_names: Vec::new(),
-        bounding_box_min: Vec3::new(-5.0, -5.0, -5.0),
-        bounding_box_max: Vec3::new(5.0, 5.0, 5.0),
-        hierarchy: None,
-        hierarchies: Vec::new(),
-        hlods: Vec::new(),
-        hmodels: Vec::new(),
-        emitters: Vec::new(),
-        dazzles: Vec::new(),
-        boxes: Vec::new(),
-        rings: Vec::new(),
-        spheres: Vec::new(),
-        nulls: Vec::new(),
-        collections: Vec::new(),
-        aggregates: Vec::new(),
-        dist_lods: Vec::new(),
-        hlod_parse_failed: false,
-        animations: Vec::new(),
-    }
+    W3DModel::single_mesh(PLACEHOLDER_MODEL_KEY, mesh, Vec3::splat(-5.0), Vec3::splat(5.0))
 }
 
 /// Try to load a model from filesystem W3D bytes using the supplied owner.

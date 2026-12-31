@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Fail if a diff from <base> touches or removes a seal without an Unseal line.
-# Usage: scripts/check_sealed_diff.sh <base-ref>
+# Usage: scripts/check_sealed_diff.sh <base-ref>       # committed range
+#        scripts/check_sealed_diff.sh --working-tree   # staged and unstaged edits
 # Unseal form (in a commit message in base..HEAD):
 #   Unseal: <path> — <reason>
 # Path must match a sealed module path (GeneralsRust-relative) exactly or as a prefix.
@@ -9,7 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$ROOT/.." && pwd)"
 BASE="${1:-}"
 if [[ -z "$BASE" ]]; then
-  echo "usage: $0 <base-ref>" >&2
+  echo "usage: $0 <base-ref> | --working-tree" >&2
   exit 2
 fi
 
@@ -18,6 +19,9 @@ import re, sys, subprocess, tomllib
 from pathlib import Path
 
 repo, base = sys.argv[1:]
+preflight = base == "--working-tree"
+if preflight:
+    base = "HEAD"
 git = ["git", "-C", repo]
 registry = "GeneralsRust/sealed_modules.toml"
 merge_base = subprocess.check_output(git + ["merge-base", base, "HEAD"], text=True).strip()
@@ -76,16 +80,19 @@ if added:
     if errors:
         sys.exit("\n".join(errors))
 
-# Changed files under GeneralsRust/ relative to GeneralsRust
-diff = subprocess.check_output(
-    git + ["diff", "--name-only", "--no-renames", "-z", merge_base, "HEAD"],
-    text=True,
-)
-changed = [
-    path[len("GeneralsRust/"):]
-    for path in diff.split("\0")
-    if path.lower().startswith("generalsrust/")
-]
+def changed_paths(*revisions):
+    paths = subprocess.check_output(
+        git + ["diff", "--name-only", "--no-renames", "-z", *revisions], text=True,
+    )
+    return {
+        path[len("GeneralsRust/"):] for path in paths.split("\0")
+        if path.lower().startswith("generalsrust/")
+    }
+
+# Inspect each side of the index separately. An unstaged undo must not
+# hide a staged edit. The committed range remains the authority in CI.
+changed = (changed_paths("--cached", "HEAD") | changed_paths()
+           if preflight else changed_paths(merge_base, "HEAD"))
 
 touched = {(path, path) for path in previous_paths - current_paths}
 for path in changed:
@@ -96,6 +103,11 @@ for path in changed:
 if not touched:
     print("no sealed paths touched; ok")
     sys.exit(0)
+
+if preflight:
+    for sealed in sorted({sealed for _, sealed in touched}):
+        print(f"Required commit line: Unseal: {sealed} — <reason>", file=sys.stderr)
+    sys.exit(1)
 
 # Collect Unseal lines from commits in range
 log = subprocess.check_output(

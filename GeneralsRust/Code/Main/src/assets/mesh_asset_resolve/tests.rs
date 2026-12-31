@@ -166,7 +166,12 @@ fn placeholder_mesh_has_geometry_and_honesty() {
     );
     assert!(result.is_placeholder(), "expected placeholder for missing");
     assert!(result.mesh_count() > 0, "placeholder must have mesh tris");
-    assert_eq!(result.model().unwrap().name, PLACEHOLDER_MODEL_KEY);
+    let model = result.model().unwrap();
+    assert_eq!(model.name, PLACEHOLDER_MODEL_KEY);
+    assert_eq!(model.bounding_box_min, glam::Vec3::splat(-5.0));
+    assert_eq!(model.bounding_box_max, glam::Vec3::splat(5.0));
+    assert_eq!(model.meshes.len(), 1);
+    assert!(model.texture_dependencies().next().is_none());
     let after = resolver.mesh_resolve.honesty();
     assert!(
         after.placeholder > before.placeholder,

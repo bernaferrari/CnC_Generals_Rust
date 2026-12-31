@@ -32,6 +32,16 @@ impl W3DModel {
         }
     }
 
+    /// Diagnostic geometry and procedural markers share the CPU model defaults.
+    pub(crate) fn single_mesh(name: &str, mesh: W3DMesh, min: Vec3, max: Vec3) -> Self {
+        Self {
+            meshes: vec![mesh],
+            bounding_box_min: min,
+            bounding_box_max: max,
+            ..Self::new(name.to_owned())
+        }
+    }
+
     pub fn new(name: String) -> Self {
         Self {
             name,

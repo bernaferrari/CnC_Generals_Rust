@@ -496,29 +496,7 @@ impl GraphicsSystem {
             source_attributes: 0,
         };
 
-        W3DModel {
-            name: key.to_owned(),
-            meshes: vec![mesh],
-            materials: HashMap::new(),
-            texture_names: Vec::new(),
-            bounding_box_min: min,
-            bounding_box_max: max,
-            hierarchy: None,
-            hierarchies: Vec::new(),
-            hlods: Vec::new(),
-            hmodels: Vec::new(),
-            emitters: Vec::new(),
-            dazzles: Vec::new(),
-            boxes: Vec::new(),
-            rings: Vec::new(),
-            spheres: Vec::new(),
-            nulls: Vec::new(),
-            collections: Vec::new(),
-            aggregates: Vec::new(),
-            dist_lods: Vec::new(),
-            hlod_parse_failed: false,
-            animations: Vec::new(),
-        }
+        W3DModel::single_mesh(key, mesh, min, max)
     }
 
     /// End frame - equivalent to C++ GraphicsSystem::EndFrame()
