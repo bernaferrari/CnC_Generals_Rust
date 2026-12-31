@@ -15,10 +15,13 @@
 //! Skinned meshes are skipped (their pose lives on the GPU).
 
 use std::collections::HashMap;
+#[cfg(test)]
 use std::sync::Arc;
 
 use glam::{Mat4, Vec3};
 
+use super::sun_shadow::{GeometryKey, ShadowGeometry, SunShadowScene};
+#[cfg(test)]
 use super::{MeshClass, MeshModelClass};
 
 /// C++ `W3DShadowManager::m_shadowColor` default (0x7fa0a0a0): rgb 160/255.
@@ -42,11 +45,11 @@ struct EdgeMesh {
 }
 
 impl EdgeMesh {
-    fn build(model: &MeshModelClass) -> Self {
+    fn build(model: ShadowGeometry<'_>) -> Self {
         let mut weld: HashMap<[i32; 3], u32> = HashMap::new();
         let mut positions = Vec::new();
         let remap: Vec<u32> = model
-            .vertices
+            .vertices()
             .iter()
             .map(|v| {
                 let key = [
@@ -61,7 +64,7 @@ impl EdgeMesh {
             })
             .collect();
         let triangles: Vec<[u32; 3]> = model
-            .triangles
+            .triangles()
             .iter()
             .filter_map(|t| {
                 let i = t.vindex.map(|v| remap.get(v as usize).copied());
@@ -166,9 +169,9 @@ impl EdgeMesh {
     }
 }
 
-/// `(model_ptr, transform_bits, shadow_length_scale_bits)`: the exact input
+/// `(geometry, transform_bits, shadow_length_scale_bits)`: the exact input
 /// of one extrusion, so a hit in the volume cache is byte-identical.
-type CasterKey = (usize, [u32; 16], u32);
+type CasterKey = (GeometryKey, [u32; 16], u32);
 
 /// Extruded world-space side quads of one caster key, reused until the key
 /// or the light changes. Stencil increment/decrement passes are commutative,
@@ -251,8 +254,7 @@ pub(super) struct ShadowVolumeRenderer {
     pub(super) coverage: [f32; 4],
     uploaded_light: Option<[u32; 3]>,
     scratch_vertices: Vec<[f32; 4]>,
-    /// Keyed by model address; the Arc keeps the address from being reused.
-    edge_meshes: HashMap<usize, (Arc<MeshModelClass>, EdgeMesh)>,
+    edge_meshes: HashMap<GeometryKey, EdgeMesh>,
     /// Map-authored shadow tint (`C++ W3DShadowManager::m_shadowColor`, default `SHADOW_COLOR`).
     shadow_color: [f32; 4],
     last_uniform_bits: Option<[u32; 20]>,
@@ -262,21 +264,6 @@ pub(super) struct ShadowVolumeRenderer {
     pub(super) dynamic_uploads: usize,
     #[cfg(test)]
     pub(super) extrusion_count: usize,
-}
-
-fn shadow_volume_model(mesh: &MeshClass) -> Option<&Arc<MeshModelClass>> {
-    if mesh.is_hidden || mesh.is_animation_hidden {
-        return None;
-    }
-    mesh.model.as_ref().filter(|model| model.vertex_influences.is_empty())
-}
-
-fn caster_geometry_key(mesh: &MeshClass, model: &Arc<MeshModelClass>) -> (usize, [u32; 16], u32) {
-    (
-        Arc::as_ptr(model) as usize,
-        mesh.transform.to_cols_array().map(f32::to_bits),
-        mesh.shadow_length_scale.to_bits(),
-    )
 }
 
 const SHADER: &str = r#"
@@ -515,11 +502,10 @@ impl ShadowVolumeRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
-        casters: &[Arc<MeshClass>],
+        scene: SunShadowScene<'_>,
         view_proj: Mat4,
-        light_dir: Vec3,
     ) -> u32 {
-        let Some(quads) = self.record_stencil(device, queue, pass, casters, view_proj, light_dir)
+        let Some(quads) = self.record_stencil(device, queue, pass, scene, view_proj)
         else {
             return 0;
         };
@@ -536,12 +522,11 @@ impl ShadowVolumeRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         pass: &mut wgpu::RenderPass<'_>,
-        casters: &[Arc<MeshClass>],
+        scene: SunShadowScene<'_>,
         view_proj: Mat4,
-        light_dir: Vec3,
     ) -> Option<u32> {
-        let light_dir = light_dir.normalize_or_zero();
-        if casters.is_empty() || light_dir == Vec3::ZERO {
+        let light_dir = scene.direction;
+        if !scene.has_candidates() {
             return None;
         }
         let light = light_dir.to_array().map(f32::to_bits);
@@ -558,21 +543,29 @@ impl ShadowVolumeRenderer {
         }
         self.frame_counter += 1;
         let now = self.frame_counter;
+        // Retire derived edges after model unload without scanning every draw.
+        if now.is_multiple_of(super::shadow_cache::DEFAULT_IDLE_FRAMES_BEFORE_EVICT) {
+            self.edge_meshes.retain(|key, _| key.is_live());
+        }
         // Extrude only what the cache does not already hold. A caster whose
         // model, transform and shadow scale are all unchanged reuses its
         // world-space volume verbatim — identical bytes by construction.
         let mut keys = Vec::new();
-        for (mesh, model) in casters.iter().filter_map(|m| shadow_volume_model(m).map(|model| (m, model))) {
-            let key = caster_geometry_key(mesh, model);
-            keys.push(key);
+        for caster in scene.casters() {
+            let key = (
+                caster.geometry.key(),
+                caster.world_from_local.to_cols_array().map(f32::to_bits),
+                caster.length_scale.to_bits(),
+            );
+            keys.push(key.clone());
             if let Some(cached) = self.caster_volumes.get_mut(&key) {
                 cached.last_seen = now;
                 continue;
             }
-            let (_, edges) = self.edge_meshes.entry(key.0)
-                .or_insert_with(|| (Arc::clone(model), EdgeMesh::build(model)));
+            let edges = self.edge_meshes.entry(key.0.clone())
+                .or_insert_with(|| EdgeMesh::build(caster.geometry));
             let mut vertices = Vec::new();
-            edges.extrude(&mesh.transform, light_dir, mesh.shadow_length_scale, &mut vertices);
+            edges.extrude(&caster.world_from_local, light_dir, caster.length_scale, &mut vertices);
             #[cfg(test)]
             {
                 self.extrusion_count += 1;
@@ -599,19 +592,18 @@ impl ShadowVolumeRenderer {
         self.coverage = rect;
         // Static tier: keys already present on the previous frame. New or
         // moved casters spend one frame in the dynamic tier before promotion.
-        let current: std::collections::HashSet<CasterKey> = keys.iter().copied().collect();
+        let current: std::collections::HashSet<CasterKey> = keys.iter().cloned().collect();
         let static_keys: Vec<CasterKey> = keys
             .iter()
-            .copied()
-            .filter(|key| self.prev_keys.contains(key))
+            .filter(|key| self.prev_keys.contains(*key))
+            .cloned()
             .collect();
         if static_keys != self.static_keys {
             self.static_keys = static_keys;
             self.static_dirty = true;
         }
         let dynamic_keys: Vec<CasterKey> = keys
-            .iter()
-            .copied()
+            .into_iter()
             .filter(|key| !self.prev_keys.contains(key))
             .collect();
         self.prev_keys = current;
@@ -905,9 +897,8 @@ mod tests {
                         &device,
                         &queue,
                         &mut pass,
-                        &casters,
-                        Mat4::IDENTITY,
-                        -Vec3::Y
+                        SunShadowScene::new(&casters, -Vec3::Y),
+                        Mat4::IDENTITY
                     ),
                     // The translated volume misses the target completely.
                     // Still verify the same clear pixels below.
@@ -1017,7 +1008,7 @@ mod tests {
                     }),
                     timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
                 });
-                renderer.record(&device, &queue, &mut pass, casters, Mat4::IDENTITY, light);
+                renderer.record(&device, &queue, &mut pass, SunShadowScene::new(casters, light), Mat4::IDENTITY);
             }
             queue.submit([encoder.finish()]);
         };
@@ -1055,8 +1046,9 @@ mod tests {
                 }),
                 timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
             });
-            renderer.record(&device, &queue, &mut pass, &[building, tank],
-                Mat4::IDENTITY, Vec3::new(-0.5, -0.85, 0.2).normalize());
+            renderer.record(&device, &queue, &mut pass,
+                SunShadowScene::new(&[building, tank], Vec3::new(-0.5, -0.85, 0.2).normalize()),
+                Mat4::IDENTITY);
         }
         queue.submit([encoder.finish()]);
         assert_eq!(renderer.extrusion_count, extrusions_f1 + 4, "light change re-extrudes every caster");
@@ -1102,17 +1094,24 @@ mod tests {
     fn stationary_casters_are_not_reextruded_and_moving_ones_are() {
         // Simulate the key-level contract: repeated keys hit the cache.
         let mut cache: HashMap<CasterKey, CachedCasterVolume> = HashMap::new();
-        let building = (1usize, [0u32; 16], 0u32);
-        let tank_frame1 = (2usize, [1u32; 16], 0u32);
-        let tank_frame2 = (2usize, [2u32; 16], 0u32);
-        for (key, seen) in [(building, 1u64), (tank_frame1, 1)] {
+        let model_key = || {
+            let mut mesh = MeshClass::new();
+            mesh.model = Some(Arc::new(MeshModelClass::new("model")));
+            let meshes = [Arc::new(mesh)];
+            SunShadowScene::new(&meshes, -Vec3::Y).casters().next().unwrap().geometry.key()
+        };
+        let tank = model_key();
+        let building = (model_key(), [0u32; 16], 0u32);
+        let tank_frame1 = (tank.clone(), [1u32; 16], 0u32);
+        let tank_frame2 = (tank, [2u32; 16], 0u32);
+        for (key, seen) in [(building.clone(), 1u64), (tank_frame1.clone(), 1)] {
             cache.insert(key, CachedCasterVolume::new(vec![[0.0; 4]; 6], seen));
         }
         // Frame 2: the building's key is unchanged -> cache hit, no extrusion.
         assert!(cache.contains_key(&building));
         // The moved tank produces a new key -> cache miss -> exactly one extrusion.
         assert!(!cache.contains_key(&tank_frame2));
-        cache.insert(tank_frame2, CachedCasterVolume::new(vec![[0.0; 4]; 6], 2));
+        cache.insert(tank_frame2.clone(), CachedCasterVolume::new(vec![[0.0; 4]; 6], 2));
         // Eviction: keys absent for more than one frame are dropped.
         cache.retain(|_, v| 3u64 - v.last_seen <= 1);
         assert!(!cache.contains_key(&tank_frame1), "stale keys are evicted");

@@ -569,6 +569,38 @@ read `OBJECT_REGISTRY`, `get_global_data()`, the published GameClient, or the as
 during `record`. Asset resolution happens in `prepare` through an injected
 `&dyn AssetSource`.
 
+#### Sun shadows and optional ray queries
+
+The live WGPU renderer calls `FrameGraphPreparedQueues::sun_shadows(info)` once
+after the main queue drains. Classic and Enhanced consume the same
+[`SunShadowScene`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/sun_shadow.rs).
+The [CPU ray test](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/sun_shadow/tests.rs)
+shows how to consume it without a device or a game world.
+
+A ray-query pass can borrow this view before the opaque render pass opens.
+Build bottom-level acceleration structures from the original local vertices
+and triangle indices. Cache them per device by `geometry.key()` and retire
+entries when `is_live()` becomes false. `materials()` returns whole-mesh
+passes or per-face batches. Batch face IDs refer to
+these original triangles. Welding happens only inside the stencil renderer.
+Each occurrence contributes its own `world_from_local` to the top-level
+structure. An instance can move without changing its geometry key. Queue
+position is not persistent identity. Rebuild the instance list from the
+current draw unless persistent instance IDs and removal tracking are available.
+
+Trace from receivers towards `-scene.direction`. Preserve the tactical viewport,
+shroud and shadow tint. Select the technique before recording so only one
+shadow contribution reaches the frame. Keep the stencil path for Classic,
+unsupported devices and incomplete ray resources. Device feature negotiation
+belongs in `ww3d-gpu/src/device_authority.rs`. The current path requests no
+ray features and allocates no acceleration structures.
+
+The queue includes off-camera rigid casters selected by presentation. It
+does not describe every object a reflection might hit. Terrain, foliage and
+deformed geometry need their own visibility-safe inputs. Test with matched
+hidden-enemy controls before extending coverage. Reading the live world would
+reveal information the player has not seen.
+
 ### 3.3 Fidelity decisions (explicit, testable)
 
 - **Formats:** surface `Bgra8Unorm` (falling back to the first non-sRGB format), textures `*Unorm`.

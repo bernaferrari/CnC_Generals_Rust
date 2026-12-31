@@ -296,6 +296,14 @@ impl MeshModelClass {
         false
     }
 
+    pub(super) fn resolved_materials(&self) -> MeshMaterials<'_> {
+        if self.material_batches.is_empty() {
+            MeshMaterials::WholeMesh(&self.material_passes)
+        } else {
+            MeshMaterials::FaceBatches(&self.material_batches)
+        }
+    }
+
     pub(crate) fn has_opaque_shadow_geometry(&self) -> bool {
         if self.triangles.is_empty() {
             return false;
@@ -320,15 +328,11 @@ impl MeshModelClass {
                 .unwrap_or(true);
             blend_opaque && mat_opaque
         };
-        if !self.material_batches.is_empty() {
-            return self
-                .material_batches
+        match self.resolved_materials() {
+            MeshMaterials::FaceBatches(batches) => batches
                 .iter()
-                .any(|batch| pass_is_opaque(&batch.material_pass));
+                .any(|batch| pass_is_opaque(&batch.material_pass)),
+            MeshMaterials::WholeMesh(passes) => passes.is_empty() || passes.iter().any(pass_is_opaque),
         }
-        if !self.material_passes.is_empty() {
-            return self.material_passes.iter().any(pass_is_opaque);
-        }
-        true
     }
 }

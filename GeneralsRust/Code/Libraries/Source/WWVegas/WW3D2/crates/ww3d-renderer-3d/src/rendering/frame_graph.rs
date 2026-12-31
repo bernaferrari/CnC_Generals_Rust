@@ -103,6 +103,12 @@ pub struct FrameGraphPreparedQueues {
 }
 
 impl FrameGraphPreparedQueues {
+    /// Borrow the same rigid occluders and sun as the classic stencil pass.
+    /// Inspect before consuming the queues, with this draw's lighting.
+    pub fn sun_shadows(&self, info: &RenderInfoClass) -> super::mesh_system::sun_shadow::SunShadowScene<'_> {
+        super::mesh_system::sun_shadow::SunShadowScene::from_queue(&self.shadow_casters, info)
+    }
+
     /// Transfer the live blended draw list without cloning each mesh handle.
     /// Only the main node ingests authored static bins. They remain last.
     pub(crate) fn take_blended(&mut self) -> Vec<Arc<MeshClass>> {

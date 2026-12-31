@@ -85,6 +85,7 @@ mod shadow_volume;
 mod soft_shadow;
 mod skin_deform;
 mod static_sort;
+pub mod sun_shadow;
 
 #[cfg(test)]
 mod tests;
@@ -253,6 +254,14 @@ pub struct MeshModelClass {
     pub w3d_attributes: u32,       // Equivalent to C++ W3dAttributes
     pub user_text: Option<String>, // Equivalent to C++ user text buffer
     revision: u64,
+}
+
+/// Resolved W3D draw materials before GPU index packing. Batches override
+/// whole-mesh passes. An empty whole-mesh slice uses the default material.
+#[derive(Clone, Copy)]
+pub enum MeshMaterials<'a> {
+    WholeMesh(&'a [MaterialPassClass]),
+    FaceBatches(&'a [MeshMaterialBatch]),
 }
 
 /// A subset of source triangles drawn with one resolved material state.

@@ -471,8 +471,9 @@ impl Renderer {
 
         // Enhanced surface detail resolves the shadow stencil with soft edges;
         // Classic keeps the single in-pass hard multiply.
+        let shadows = prepared.sun_shadows(info);
         let soft_depth = frame.depth_view_arc().filter(|depth| {
-            !prepared.shadow_casters.is_empty()
+            shadows.has_candidates()
                 && rendering::mesh_system::soft_shadow_edges(
                     info.camera.surface_detail,
                     depth.texture(),
@@ -505,7 +506,7 @@ impl Renderer {
             Self::apply_camera_viewport(self.camera.as_ref(), pass, size);
             let drawn = mesh_manager.stencil_available()
                 && mesh_manager.record_shadow_volume_stencil(
-                    pass, &prepared.shadow_casters, info, true,
+                    pass, shadows, info, true,
                 ).is_some();
             if drawn {
                 let (encoder, timing) = frame.encoder_with_timings();
@@ -522,7 +523,7 @@ impl Renderer {
             mesh_manager.render_pass_with_shadow_volumes(
                 render_pass,
                 &prepared.opaque,
-                &prepared.shadow_casters,
+                shadows,
                 &blended_and_decals,
                 info,
                 arena,

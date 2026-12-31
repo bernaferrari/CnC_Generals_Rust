@@ -3,6 +3,7 @@
 //! flushing for [`MeshRenderManager`].
 
 use super::super::shadow_cache::{ShadowCacheStats, ShadowVolumeCache};
+use super::super::sun_shadow::SunShadowScene;
 use super::gpu_upload::PreparedMeshModel;
 use super::material_binds::{apply_pass_bind_groups, mesh_bone_palette};
 use super::MeshRenderManager;
@@ -10,7 +11,6 @@ use crate::bounding_volumes::aabox::AABoxClass;
 use crate::material_system::MaterialPassClass;
 use crate::render_object_system::RenderInfoClass;
 use crate::rendering::frame_uniform_arena::{FrameUniformArena, FrameUniformSlice};
-use crate::rendering::lighting_system::LightType;
 use crate::rendering::mesh_system::{
     DX8FVFCategoryContainer, DX8PolygonRendererClass, DX8TextureCategoryClass, MeshClass,
     StaticSortEntry, StaticSortManager,
@@ -21,7 +21,7 @@ use crate::rendering::wgpu_renderer::wgpu_pipeline_manager::{
     MAX_TEXTURE_STAGES, OcclusionMaskLayer,
 };
 use crate::texture_system::TextureClass;
-use glam::{Mat4, Vec3, Vec4};
+use glam::{Mat4, Vec4};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -29,23 +29,6 @@ use ww3d_core::errors::W3DResult as W3dResult;
 
 fn lock_or_recover<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// Direction the first enabled directional light travels (C++ volumetric
-/// shadows use `TheGlobalData->m_terrainLightPos[0]`, the sun).
-fn sun_direction(render_info: &RenderInfoClass) -> Vec3 {
-    render_info
-        .lighting
-        .as_ref()
-        .and_then(|environment| {
-            environment.lights.iter().find(|light| {
-                light.enabled
-                    && light.light_type == LightType::Directional
-                    && light.direction.length_squared() > 1e-6
-            })
-        })
-        .map(|light| light.direction)
-        .unwrap_or(Vec3::new(0.35, -0.85, 0.35))
 }
 
 pub(super) struct LastCameraBind {
@@ -244,14 +227,14 @@ impl MeshRenderManager {
         self.render_pass_with_shadow_volumes(
             render_pass,
             opaque_meshes,
-            &[],
+            SunShadowScene::from_queue(&[], render_info),
             blended_meshes,
             render_info,
             arena,
         )
     }
 
-    /// Opaque meshes, then the stencil shadow volumes of `shadow_casters`
+    /// Opaque meshes, then the stencil shadow volumes of `shadows`
     /// (C++ `DoShadows` stencil slot), then blended meshes. The pass's depth
     /// attachment must carry a stencil aspect cleared to zero when casters
     /// are given.
@@ -259,7 +242,7 @@ impl MeshRenderManager {
         &mut self,
         render_pass: &mut wgpu::RenderPass<'_>,
         opaque_meshes: &[Arc<MeshClass>],
-        shadow_casters: &[Arc<MeshClass>],
+        shadows: SunShadowScene<'_>,
         blended_meshes: &[Arc<MeshClass>],
         render_info: &RenderInfoClass,
         arena: &mut FrameUniformArena,
@@ -275,8 +258,8 @@ impl MeshRenderManager {
                 arena,
                 &mut pass_resources,
             )?;
-            if !shadow_casters.is_empty() && self.stencil_available() {
-                self.record_shadow_volumes(render_pass, shadow_casters, render_info);
+            if shadows.has_candidates() && self.stencil_available() {
+                self.record_shadow_volume_stencil(render_pass, shadows, render_info, false);
                 // This pass writes pipeline and group state directly, outside
                 // RenderPassResources' tracked setters.
                 pass_resources.invalidate_command_state();
@@ -405,20 +388,11 @@ impl MeshRenderManager {
         self.shadow_cache.as_ref()
     }
 
-    fn record_shadow_volumes(
-        &mut self,
-        render_pass: &mut wgpu::RenderPass<'_>,
-        casters: &[Arc<MeshClass>],
-        render_info: &RenderInfoClass,
-    ) {
-        self.record_shadow_volume_stencil(render_pass, casters, render_info, false);
-    }
-
     /// Record the volumes; `stencil_only` skips the hard fill.
     pub(crate) fn record_shadow_volume_stencil(
         &mut self,
         render_pass: &mut wgpu::RenderPass<'_>,
-        casters: &[Arc<MeshClass>],
+        scene: SunShadowScene<'_>,
         render_info: &RenderInfoClass,
         stencil_only: bool,
     ) -> Option<u32> {
@@ -441,11 +415,10 @@ impl MeshRenderManager {
             self.gpu_device.queue(),
             render_info.camera.get_cached_view_projection_matrix(),
         );
-        let light = sun_direction(render_info);
         let drawn = if stencil_only {
-            volumes.record_stencil(device, queue, render_pass, casters, view_proj, light)
+            volumes.record_stencil(device, queue, render_pass, scene, view_proj)
         } else {
-            Some(volumes.record(device, queue, render_pass, casters, view_proj, light))
+            Some(volumes.record(device, queue, render_pass, scene, view_proj))
         };
         self.last_shadow_volume_quads = drawn.unwrap_or(0);
         drawn
