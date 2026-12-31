@@ -265,6 +265,10 @@ impl CnCGameEngine {
         // stamp and this anchor differ only by microseconds.
         let fixed_logic_step = self.clock.fixed_logic_step;
         let frame_timing = frame_timing.map(|mut timing| {
+            // A frozen capture deliberately has zero elapsed game time.
+            if self.golden_frame_frozen() {
+                return timing;
+            }
             if let Some(step) = fixed_logic_step {
                 timing.delta_time = step;
                 return timing;

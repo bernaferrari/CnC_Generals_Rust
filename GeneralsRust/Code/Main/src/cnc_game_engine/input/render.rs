@@ -265,7 +265,7 @@ impl CnCGameEngine {
     }
 
     fn visual_delta_seconds(&self) -> f32 {
-        if self.presentation_or_boot_time_frozen() {
+        if self.presentation_or_boot_time_frozen() || self.golden_frame_frozen() {
             return 0.0;
         }
         self.clock.render_limit.draw_delta().map(|dt| dt.as_secs_f32())
@@ -470,10 +470,7 @@ impl CnCGameEngine {
             && !is_paused
             && !self.presentation_or_boot_time_frozen()
             && self.clock.fixed_logic_step.is_none()
-            && self
-                .host.golden_capture
-                .as_ref()
-                .is_none_or(|golden| !golden.logic_frozen())
+            && !self.golden_frame_frozen()
         {
             Some(phase.unwrap_or_else(|| {
                 if let Some(meta) = decoupled_meta {
@@ -704,7 +701,8 @@ impl CnCGameEngine {
     ) -> glam::Mat4 {
         let DrawCamera { projection_matrix, view_matrix, .. } = camera;
         use ww3d_renderer_3d::rendering::post_process::SceneEffects;
-        let effects = SceneEffects::for_quality(display.quality, display.aa, display.occlusion, display.bloom);
+        let mut effects = SceneEffects::for_quality(display.quality, display.aa, display.occlusion, display.bloom);
+        effects.hold_history = self.golden_frame_frozen();
         let view_projection = projection_matrix * view_matrix;
         let scene = self.last_presentation_frame.as_ref();
         let view = game_client::terrain::terrain_visual::SurfaceView::new(view_projection);

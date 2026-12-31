@@ -142,7 +142,7 @@ impl GoldenCapture {
     pub(crate) fn frozen_clock(&self) -> ww3d_engine::FixedClock {
         ww3d_engine::FixedClock {
             total_time: LOGIC_FRAME * self.freeze_logic_frame,
-            delta_time: LOGIC_FRAME,
+            delta_time: Duration::ZERO,
         }
     }
 
@@ -372,6 +372,11 @@ impl super::CnCGameEngine {
         }
     }
 
+    /// Inspect the current capture phase without firing strikes or advancing it.
+    pub(super) fn golden_frame_frozen(&self) -> bool {
+        self.host.golden_capture.as_ref().is_some_and(GoldenCapture::logic_frozen)
+    }
+
     /// Freeze the world once the golden logic frame is reached. Returns true
     /// while frozen: the caller must skip every logic/client update.
     pub(super) fn golden_logic_frozen(&mut self) -> bool {
@@ -496,6 +501,7 @@ mod tests {
         assert!(golden.logic_frozen());
         assert_eq!(golden.remaining_logic_steps(0), Some(0));
         assert_eq!(golden.frozen_clock().total_time, LOGIC_FRAME * 90);
+        assert_eq!(golden.frozen_clock().delta_time, Duration::ZERO);
     }
 
     #[test]

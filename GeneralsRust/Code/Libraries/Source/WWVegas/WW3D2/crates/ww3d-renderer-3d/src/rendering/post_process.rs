@@ -107,6 +107,9 @@ pub enum EdgeFilter {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SceneEffects {
     pub aa: EdgeFilter,
+    /// Redraw a still using the same incoming temporal sample. The image
+    /// is resolved again, but does not become the next history input.
+    pub hold_history: bool,
     pub occlusion: f32,
     pub bloom: f32,
     /// Occlusion falloff in view units and sample stride; zero with no AO.
@@ -210,6 +213,7 @@ impl SceneEffects {
             _ => (0., 0),
         };
         Self {
+            hold_history: false,
             aa: match resolve(aa, filter) {
                 1 => EdgeFilter::Fxaa,
                 2 => EdgeFilter::Temporal,
@@ -243,7 +247,7 @@ impl SceneEffects {
     }
 
     pub fn jitter(self, sample: u32, size: (f32, f32), projection: glam::Mat4) -> glam::Mat4 {
-        if self.aa != EdgeFilter::Temporal || size.0 < 1. || size.1 < 1. {
+        if self.hold_history || self.aa != EdgeFilter::Temporal || size.0 < 1. || size.1 < 1. {
             return projection;
         }
         // Centered eight-sample sequence. Never change the simulation camera.
@@ -468,6 +472,10 @@ impl SceneFinish {
         let source = frame.color_texture();
         let format = frame.color_format();
         let size = source.size();
+        // Holding is a property of this draw, not a change of filter.
+        // Keep the incoming projection paired with its history texture.
+        let mut request = request;
+        let hold = std::mem::take(&mut request.settings.hold_history);
         let settings = request.settings;
         let temporal = settings.aa == EdgeFilter::Temporal;
         if !source.usage().contains(TextureUsages::COPY_SRC)
@@ -667,8 +675,14 @@ impl SceneFinish {
         pass.set_pipeline(&state.pipeline);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);
-        state.write = prev;
-        state.previous = Some((index, request));
+        if temporal && hold {
+            // Extend adjacency only for a valid input. A missed frame,
+            // resize or viewport change must never resurrect stale color.
+            state.previous = previous.map(|(_, input)| (index, input));
+        } else {
+            state.write = prev;
+            state.previous = Some((index, request));
+        }
     }
 }
 
@@ -728,6 +742,53 @@ mod scene_preset_tests {
             });
             assert_eq!((half.width, half.height), expected);
         }
+    }
+
+    #[test]
+    #[ignore = "requires a native WGPU device"]
+    fn frozen_resolve_keeps_the_input_texture_and_camera_until_live_draws_resume() {
+        let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+            width: 64,
+            height: 32,
+            ..Default::default()
+        }).expect("native GPU");
+        let mut cache = None;
+        let mut render = |hold, viewport| {
+            let mut frame = engine.lock().begin_render().unwrap();
+            frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                color: wgpu::Color::BLACK,
+                depth: 0.5,
+            });
+            let mut settings = SceneEffects::from_options(2, 0, 0);
+            settings.hold_history = hold;
+            let projection = settings.jitter(1, (64., 32.), glam::Mat4::IDENTITY);
+            assert_eq!(projection == glam::Mat4::IDENTITY, hold);
+            SceneFinish::record(&mut cache, &mut frame, SceneRequest {
+                settings,
+                viewport,
+                projection,
+                view_projection: projection,
+                air: SceneAir::default(),
+            });
+            let state = cache.as_ref().unwrap();
+            let input = state.previous.map(|(index, request)| {
+                assert_eq!(index, frame.frame_index());
+                request.projection
+            });
+            engine.lock().end_render(frame).unwrap();
+            (state.write, input)
+        };
+        let full = [0., 0., 1., 1.];
+        let first = render(false, full);
+        assert!(first.1.is_some());
+        for _ in 0..3 {
+            assert_eq!(render(true, full), first);
+        }
+        let next = render(false, full);
+        assert_ne!(next.0, first.0);
+        assert_eq!(render(true, [0., 0., 0.5, 1.]).1, None);
+        assert_eq!(render(true, full).1, None);
+        assert!(render(false, full).1.is_some());
     }
 
     #[test]

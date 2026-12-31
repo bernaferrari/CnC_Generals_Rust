@@ -43,7 +43,9 @@ impl RenderPipeline {
             pass.temporal_camera = Some(camera);
         }
         pass.scene_effects = effects;
-        if effects.aa != ww3d_renderer_3d::rendering::post_process::EdgeFilter::Temporal {
+        if effects.hold_history
+            || effects.aa != ww3d_renderer_3d::rendering::post_process::EdgeFilter::Temporal
+        {
             return projection;
         }
         let size = pass.renderer.engine.lock().surface_size();
