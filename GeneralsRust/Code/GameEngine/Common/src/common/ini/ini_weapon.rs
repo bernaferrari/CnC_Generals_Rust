@@ -8,11 +8,11 @@
 //! Author: Colin Day, November 2001 (Converted to Rust)
 //! Desc:   Parsing Weapon INI entries
 
-use crate::common::owned_lock::ProjectedWriteGuard;
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::INILoadType;
+use crate::common::owned_lock::ProjectedWriteGuard;
 use std::collections::HashMap;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::Arc;
 
 /// Result type for weapon parsing operations
 pub type WeaponResult<T> = Result<T, WeaponError>;
@@ -333,7 +333,6 @@ pub struct WeaponTemplate {
     pub can_fire_while_moving: bool,
     pub requires_los: bool, // Line of sight
     pub effects: FiringEffects,
-    pub projectile_template: AsciiString,
     pub damage_fx_template: AsciiString,
     pub prerequisites: Vec<AsciiString>,
     pub properties: HashMap<String, String>,
@@ -426,7 +425,6 @@ impl WeaponTemplate {
             can_fire_while_moving: false,
             requires_los: true,
             effects: FiringEffects::default(),
-            projectile_template: AsciiString::from(""),
             damage_fx_template: AsciiString::from(""),
             prerequisites: Vec::new(),
             properties: HashMap::new(),
@@ -462,390 +460,371 @@ impl WeaponTemplate {
         let mut entries: Vec<(&String, &String)> = properties.iter().collect();
         entries.sort_by(|a, b| weapon_property_order(a.0).cmp(&weapon_property_order(b.0)));
         for (key, value) in entries {
-            let base_key = if let Some((base, repeat)) = key.rsplit_once('#') {
-                if repeat.parse::<usize>().is_ok() {
-                    base
+            let field = key
+                .rsplit_once('#')
+                .filter(|(_, repeat)| repeat.parse::<usize>().is_ok())
+                .map_or(key.as_str(), |(base, _)| base);
+            self.apply_field(field, value)?;
+        }
+        Ok(())
+    }
+
+    fn apply_field(&mut self, base_key: &str, value: &str) -> WeaponResult<()> {
+        match base_key {
+            "DamageType" => {
+                self.damage_type_index = scan_index(value, DAMAGE_TYPE_NAMES, "DamageType")?;
+            }
+            "DamageStatusType" => {
+                self.damage_status_type =
+                    scan_index(value, OBJECT_STATUS_NAMES, "DamageStatusType")?;
+            }
+            "DeathType" => {
+                self.death_type_index = scan_index(value, DEATH_TYPE_NAMES, "DeathType")?;
+            }
+            "PrimaryDamage" => {
+                self.primary_damage = parse_f32_field(base_key, value)?;
+            }
+            "SecondaryDamage" => {
+                self.secondary_damage = parse_f32_field(base_key, value)?;
+            }
+            "PrimaryDamageRadius" => {
+                self.damage_radius = parse_f32_field(base_key, value)?;
+            }
+            "AttackRange" => {
+                self.range = parse_f32_field(base_key, value)?;
+            }
+            "MinimumAttackRange" => {
+                self.min_range = parse_f32_field(base_key, value)?;
+            }
+            "WeaponSpeed" => {
+                // C++ Weapon.cpp:163 `INI::parseVelocityReal` stores dist/frame
+                // (`ConvertVelocityInSecsToFrames`, multiply by rounded 1/30). The ctor
+                // default 999999 is already in that unit and is not scaled.
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.projectile_speed = super::INI::parse_velocity_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!(
+                        "Invalid {} value '{}': expected distance per second",
+                        base_key, value
+                    ))
+                })?;
+            }
+            "AcceptableAimDelta" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.acceptable_aim_delta = super::INI::parse_angle_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid AcceptableAimDelta '{}'", value))
+                })?;
+            }
+            "AntiAirborneVehicle"
+            | "AntiGround"
+            | "AntiProjectile"
+            | "AntiSmallMissile"
+            | "AntiMine"
+            | "AntiAirborneInfantry"
+            | "AntiBallisticMissile"
+            | "AntiParachute" => {
+                apply_anti_mask_bit(&mut self.anti_mask, base_key, value)?;
+            }
+            "MinWeaponSpeed" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.min_weapon_speed = super::INI::parse_velocity_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid MinWeaponSpeed '{}'", value))
+                })?;
+            }
+            "ScaleWeaponSpeed" => {
+                self.scale_weapon_speed = parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "WeaponRecoil" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.weapon_recoil = super::INI::parse_angle_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid WeaponRecoil '{}'", value))
+                })?;
+            }
+            "MinTargetPitch" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.min_target_pitch = super::INI::parse_angle_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid MinTargetPitch '{}'", value))
+                })?;
+            }
+            "MaxTargetPitch" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.max_target_pitch = super::INI::parse_angle_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid MaxTargetPitch '{}'", value))
+                })?;
+            }
+            "RadiusDamageAngle" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.radius_damage_angle = super::INI::parse_angle_real(token).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid RadiusDamageAngle '{}'", value))
+                })?;
+            }
+            "FireSoundLoopTime" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.fire_sound_loop_time = super::INI::parse_duration_unsigned_int(token)
+                    .map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid FireSoundLoopTime '{}'", value))
+                    })?;
+            }
+            "ContinuousFireCoast" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.continuous_fire_coast = super::INI::parse_duration_unsigned_int(token)
+                    .map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid ContinuousFireCoast '{}'", value))
+                    })?;
+            }
+            "AutoReloadWhenIdle" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.auto_reload_when_idle = super::INI::parse_duration_unsigned_int(token)
+                    .map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid AutoReloadWhenIdle '{}'", value))
+                    })?;
+            }
+            "ClipReloadTime" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.clip_reload_time =
+                    super::INI::parse_duration_unsigned_int(token).map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid ClipReloadTime '{}'", value))
+                    })?;
+            }
+            "FireFX" => {
+                let name = fx_list_name(value)?;
+                for slot in &mut self.fire_fx {
+                    *slot = Some(name.clone());
+                }
+            }
+            "ProjectileDetonationFX" => {
+                let name = fx_list_name(value)?;
+                for slot in &mut self.projectile_detonate_fx {
+                    *slot = Some(name.clone());
+                }
+            }
+            "VeterancyFireFX" => {
+                let (level, name) = vet_fx_list(value)?;
+                self.fire_fx[level] = Some(name);
+            }
+            "VeterancyProjectileDetonationFX" => {
+                let (level, name) = vet_fx_list(value)?;
+                self.projectile_detonate_fx[level] = Some(name);
+            }
+            "FireOCL" => fill_all_names(&mut self.fire_ocl, value)?,
+            "ProjectileDetonationOCL" => fill_all_names(&mut self.projectile_detonate_ocl, value)?,
+            "ProjectileExhaust" => fill_all_names(&mut self.projectile_exhaust, value)?,
+            "VeterancyFireOCL" => {
+                let (level, name) = vet_fx_list(value)?;
+                self.fire_ocl[level] = Some(name);
+            }
+            "VeterancyProjectileDetonationOCL" => {
+                let (level, name) = vet_fx_list(value)?;
+                self.projectile_detonate_ocl[level] = Some(name);
+            }
+            "VeterancyProjectileExhaust" => {
+                let (level, name) = vet_fx_list(value)?;
+                self.projectile_exhaust[level] = Some(name);
+            }
+            "ClipSize" => {
+                self.clip_size = parse_i32_field(base_key, value)?;
+            }
+            "ContinuousFireOne" => {
+                self.continuous_fire_one = parse_i32_field(base_key, value)?;
+            }
+            "ContinuousFireTwo" => {
+                self.continuous_fire_two = parse_i32_field(base_key, value)?;
+            }
+            "ShotsPerBarrel" => {
+                self.shots_per_barrel = parse_i32_field(base_key, value)?;
+            }
+            "HistoricBonusTime" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.historic_bonus_time =
+                    super::INI::parse_duration_unsigned_int(token).map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid HistoricBonusTime '{}'", value))
+                    })?;
+            }
+            "HistoricBonusRadius" => {
+                self.historic_bonus_radius = parse_f32_field(base_key, value)?;
+            }
+            "HistoricBonusCount" => {
+                self.historic_bonus_count = parse_i32_field(base_key, value)?;
+            }
+            "PreAttackDelay" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.pre_attack_delay =
+                    super::INI::parse_duration_unsigned_int(token).map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid PreAttackDelay '{}'", value))
+                    })?;
+            }
+            "ContinueAttackRange" => {
+                self.continue_attack_range = parse_f32_field(base_key, value)?;
+            }
+            "SuspendFXDelay" => {
+                let token = value.split_whitespace().next().unwrap_or(value);
+                self.suspend_fx_delay =
+                    super::INI::parse_duration_unsigned_int(token).map_err(|_| {
+                        WeaponError::ParseError(format!("Invalid SuspendFXDelay '{}'", value))
+                    })?;
+            }
+            "DelayBetweenShots" => {
+                let (min_delay, max_delay) = parse_shot_delay(value)?;
+                self.min_delay_between_shots = min_delay;
+                self.max_delay_between_shots = max_delay;
+            }
+            "DamageDealtAtSelfPosition" => {
+                self.damage_dealt_at_self_position =
+                    parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "LeechRangeWeapon" => {
+                self.leech_range_weapon = parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "PlayFXWhenStealthed" => {
+                self.play_fx_when_stealthed = parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "MissileCallsOnDie" => {
+                self.die_on_detonate = parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "CapableOfFollowingWaypoints" => {
+                self.capable_of_following_waypoints =
+                    parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "ShowsAmmoPips" => {
+                self.shows_ammo_pips = parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "AllowAttackGarrisonedBldgs" => {
+                self.allow_attack_garrisoned_bldgs =
+                    parse_bool(value).map_err(WeaponError::ParseError)?;
+            }
+            "AutoReloadsClip" => {
+                self.reload_type =
+                    scan_index(value, &["YES", "NO", "RETURN_TO_BASE"], "AutoReloadsClip")?;
+            }
+            "RadiusDamageAffects" => {
+                self.affects_mask = parse_bit_string(
+                    value,
+                    &[
+                        "SELF",
+                        "ALLIES",
+                        "ENEMIES",
+                        "NEUTRALS",
+                        "SUICIDE",
+                        "NOT_SIMILAR",
+                        "NOT_AIRBORNE",
+                    ],
+                    self.affects_mask,
+                    "RadiusDamageAffects",
+                )?;
+            }
+            "ProjectileCollidesWith" => {
+                self.collide_mask = parse_bit_string(
+                    value,
+                    &[
+                        "ALLIES",
+                        "ENEMIES",
+                        "STRUCTURES",
+                        "SHRUBBERY",
+                        "PROJECTILES",
+                        "WALLS",
+                        "SMALL_MISSILES",
+                        "BALLISTIC_MISSILES",
+                        "CONTROLLED_STRUCTURES",
+                    ],
+                    self.collide_mask,
+                    "ProjectileCollidesWith",
+                )?;
+            }
+            "PreAttackType" => {
+                self.prefire_type = scan_index(
+                    value,
+                    &["PER_SHOT", "PER_ATTACK", "PER_CLIP"],
+                    "PreAttackType",
+                )?;
+            }
+            "ShockWaveAmount" => {
+                self.shockwave_amount = parse_f32_field(base_key, value)?;
+            }
+            "ShockWaveRadius" => {
+                self.shockwave_radius = parse_f32_field(base_key, value)?;
+            }
+            "ShockWaveTaperOff" => {
+                self.shockwave_taper_off = parse_f32_field(base_key, value)?;
+            }
+            "ProjectileStreamName" => {
+                self.projectile_stream_name =
+                    value.split_whitespace().next().unwrap_or("").to_string();
+            }
+            "LaserName" => {
+                self.laser_name = value.split_whitespace().next().unwrap_or("").to_string();
+            }
+            "LaserBoneName" => {
+                self.laser_bone_name = value.split_whitespace().next().unwrap_or("").to_string();
+            }
+            "HistoricBonusWeapon" => {
+                let name = value.split_whitespace().next().unwrap_or("");
+                if name.is_empty() {
+                    return Err(WeaponError::ParseError(
+                        "Invalid HistoricBonusWeapon: missing token".to_string(),
+                    ));
+                }
+                self.historic_bonus_weapon = Some(name.to_string());
+            }
+            "SecondaryDamageRadius" => {
+                self.secondary_damage_radius = parse_f32_field(base_key, value)?;
+            }
+            "RequestAssistRange" => {
+                self.request_assist_range = parse_f32_field(base_key, value)?;
+            }
+            "ScatterRadius" => {
+                self.scatter_radius = parse_f32_field(base_key, value)?;
+            }
+            "ScatterTargetScalar" => {
+                self.scatter_target_scalar = parse_f32_field(base_key, value)?;
+            }
+            "ScatterRadiusVsInfantry" => {
+                self.infantry_inaccuracy_dist = parse_f32_field(base_key, value)?;
+            }
+            "ProjectileObject" => {
+                // Weapon.cpp:170,1706. The post-parse None sentinel clears
+                // the inherited projectile on a map override.
+                let name = value.split_whitespace().next().unwrap_or_default();
+                self.effects.projectile_object = if name.eq_ignore_ascii_case("None") {
+                    AsciiString::from("")
                 } else {
-                    key.as_str()
-                }
-            } else {
-                key.as_str()
-            };
-            match base_key {
-                "DamageType" => {
-                    self.damage_type_index = scan_index(value, DAMAGE_TYPE_NAMES, "DamageType")?;
-                }
-                "DamageStatusType" => {
-                    self.damage_status_type =
-                        scan_index(value, OBJECT_STATUS_NAMES, "DamageStatusType")?;
-                }
-                "DeathType" => {
-                    self.death_type_index = scan_index(value, DEATH_TYPE_NAMES, "DeathType")?;
-                }
-                "PrimaryDamage" => {
-                    self.primary_damage = parse_f32_field(base_key, value)?;
-                }
-                "SecondaryDamage" => {
-                    self.secondary_damage = parse_f32_field(base_key, value)?;
-                }
-                "PrimaryDamageRadius" => {
-                    self.damage_radius = parse_f32_field(base_key, value)?;
-                }
-                "AttackRange" => {
-                    self.range = parse_f32_field(base_key, value)?;
-                }
-                "MinimumAttackRange" => {
-                    self.min_range = parse_f32_field(base_key, value)?;
-                }
-                "WeaponSpeed" => {
-                    // C++ Weapon.cpp:163 `INI::parseVelocityReal` stores dist/frame
-                    // (`ConvertVelocityInSecsToFrames`, multiply by rounded 1/30). The ctor
-                    // default 999999 is already in that unit and is not scaled.
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.projectile_speed =
-                        super::INI::parse_velocity_real(token).map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid {} value '{}': expected distance per second",
-                                base_key, value
-                            ))
-                        })?;
-                }
-                "AcceptableAimDelta" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.acceptable_aim_delta =
-                        super::INI::parse_angle_real(token).map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid AcceptableAimDelta '{}'",
-                                value
-                            ))
-                        })?;
-                }
-                "AntiAirborneVehicle"
-                | "AntiGround"
-                | "AntiProjectile"
-                | "AntiSmallMissile"
-                | "AntiMine"
-                | "AntiAirborneInfantry"
-                | "AntiBallisticMissile"
-                | "AntiParachute" => {
-                    apply_anti_mask_bit(&mut self.anti_mask, base_key, value)?;
-                }
-                "MinWeaponSpeed" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.min_weapon_speed =
-                        super::INI::parse_velocity_real(token).map_err(|_| {
-                            WeaponError::ParseError(format!("Invalid MinWeaponSpeed '{}'", value))
-                        })?;
-                }
-                "ScaleWeaponSpeed" => {
-                    self.scale_weapon_speed = parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "WeaponRecoil" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.weapon_recoil = super::INI::parse_angle_real(token).map_err(|_| {
-                        WeaponError::ParseError(format!("Invalid WeaponRecoil '{}'", value))
-                    })?;
-                }
-                "MinTargetPitch" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.min_target_pitch = super::INI::parse_angle_real(token).map_err(|_| {
-                        WeaponError::ParseError(format!("Invalid MinTargetPitch '{}'", value))
-                    })?;
-                }
-                "MaxTargetPitch" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.max_target_pitch = super::INI::parse_angle_real(token).map_err(|_| {
-                        WeaponError::ParseError(format!("Invalid MaxTargetPitch '{}'", value))
-                    })?;
-                }
-                "RadiusDamageAngle" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.radius_damage_angle =
-                        super::INI::parse_angle_real(token).map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid RadiusDamageAngle '{}'",
-                                value
-                            ))
-                        })?;
-                }
-                "FireSoundLoopTime" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.fire_sound_loop_time = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid FireSoundLoopTime '{}'",
-                                value
-                            ))
-                        })?;
-                }
-                "ContinuousFireCoast" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.continuous_fire_coast = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid ContinuousFireCoast '{}'",
-                                value
-                            ))
-                        })?;
-                }
-                "AutoReloadWhenIdle" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.auto_reload_when_idle = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid AutoReloadWhenIdle '{}'",
-                                value
-                            ))
-                        })?;
-                }
-                "ClipReloadTime" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.clip_reload_time = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!("Invalid ClipReloadTime '{}'", value))
-                        })?;
-                }
-                "FireFX" => {
-                    let name = fx_list_name(value)?;
-                    for slot in &mut self.fire_fx {
-                        *slot = Some(name.clone());
-                    }
-                }
-                "ProjectileDetonationFX" => {
-                    let name = fx_list_name(value)?;
-                    for slot in &mut self.projectile_detonate_fx {
-                        *slot = Some(name.clone());
-                    }
-                }
-                "VeterancyFireFX" => {
-                    let (level, name) = vet_fx_list(value)?;
-                    self.fire_fx[level] = Some(name);
-                }
-                "VeterancyProjectileDetonationFX" => {
-                    let (level, name) = vet_fx_list(value)?;
-                    self.projectile_detonate_fx[level] = Some(name);
-                }
-                "FireOCL" => fill_all_names(&mut self.fire_ocl, value)?,
-                "ProjectileDetonationOCL" => {
-                    fill_all_names(&mut self.projectile_detonate_ocl, value)?
-                }
-                "ProjectileExhaust" => fill_all_names(&mut self.projectile_exhaust, value)?,
-                "VeterancyFireOCL" => {
-                    let (level, name) = vet_fx_list(value)?;
-                    self.fire_ocl[level] = Some(name);
-                }
-                "VeterancyProjectileDetonationOCL" => {
-                    let (level, name) = vet_fx_list(value)?;
-                    self.projectile_detonate_ocl[level] = Some(name);
-                }
-                "VeterancyProjectileExhaust" => {
-                    let (level, name) = vet_fx_list(value)?;
-                    self.projectile_exhaust[level] = Some(name);
-                }
-                "ClipSize" => {
-                    self.clip_size = parse_i32_field(base_key, value)?;
-                }
-                "ContinuousFireOne" => {
-                    self.continuous_fire_one = parse_i32_field(base_key, value)?;
-                }
-                "ContinuousFireTwo" => {
-                    self.continuous_fire_two = parse_i32_field(base_key, value)?;
-                }
-                "ShotsPerBarrel" => {
-                    self.shots_per_barrel = parse_i32_field(base_key, value)?;
-                }
-                "HistoricBonusTime" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.historic_bonus_time = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!(
-                                "Invalid HistoricBonusTime '{}'",
-                                value
-                            ))
-                        })?;
-                }
-                "HistoricBonusRadius" => {
-                    self.historic_bonus_radius = parse_f32_field(base_key, value)?;
-                }
-                "HistoricBonusCount" => {
-                    self.historic_bonus_count = parse_i32_field(base_key, value)?;
-                }
-                "PreAttackDelay" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.pre_attack_delay = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!("Invalid PreAttackDelay '{}'", value))
-                        })?;
-                }
-                "ContinueAttackRange" => {
-                    self.continue_attack_range = parse_f32_field(base_key, value)?;
-                }
-                "SuspendFXDelay" => {
-                    let token = value.split_whitespace().next().unwrap_or(value);
-                    self.suspend_fx_delay = super::INI::parse_duration_unsigned_int(token)
-                        .map_err(|_| {
-                            WeaponError::ParseError(format!("Invalid SuspendFXDelay '{}'", value))
-                        })?;
-                }
-                "DelayBetweenShots" => {
-                    let (min_delay, max_delay) = parse_shot_delay(value)?;
-                    self.min_delay_between_shots = min_delay;
-                    self.max_delay_between_shots = max_delay;
-                }
-                "DamageDealtAtSelfPosition" => {
-                    self.damage_dealt_at_self_position =
-                        parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "LeechRangeWeapon" => {
-                    self.leech_range_weapon = parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "PlayFXWhenStealthed" => {
-                    self.play_fx_when_stealthed =
-                        parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "MissileCallsOnDie" => {
-                    self.die_on_detonate = parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "CapableOfFollowingWaypoints" => {
-                    self.capable_of_following_waypoints =
-                        parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "ShowsAmmoPips" => {
-                    self.shows_ammo_pips = parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "AllowAttackGarrisonedBldgs" => {
-                    self.allow_attack_garrisoned_bldgs =
-                        parse_bool(value).map_err(WeaponError::ParseError)?;
-                }
-                "AutoReloadsClip" => {
-                    self.reload_type =
-                        scan_index(value, &["YES", "NO", "RETURN_TO_BASE"], "AutoReloadsClip")?;
-                }
-                "RadiusDamageAffects" => {
-                    self.affects_mask = parse_bit_string(
-                        value,
-                        &[
-                            "SELF",
-                            "ALLIES",
-                            "ENEMIES",
-                            "NEUTRALS",
-                            "SUICIDE",
-                            "NOT_SIMILAR",
-                            "NOT_AIRBORNE",
-                        ],
-                        self.affects_mask,
-                        "RadiusDamageAffects",
-                    )?;
-                }
-                "ProjectileCollidesWith" => {
-                    self.collide_mask = parse_bit_string(
-                        value,
-                        &[
-                            "ALLIES",
-                            "ENEMIES",
-                            "STRUCTURES",
-                            "SHRUBBERY",
-                            "PROJECTILES",
-                            "WALLS",
-                            "SMALL_MISSILES",
-                            "BALLISTIC_MISSILES",
-                            "CONTROLLED_STRUCTURES",
-                        ],
-                        self.collide_mask,
-                        "ProjectileCollidesWith",
-                    )?;
-                }
-                "PreAttackType" => {
-                    self.prefire_type = scan_index(
-                        value,
-                        &["PER_SHOT", "PER_ATTACK", "PER_CLIP"],
-                        "PreAttackType",
-                    )?;
-                }
-                "ShockWaveAmount" => {
-                    self.shockwave_amount = parse_f32_field(base_key, value)?;
-                }
-                "ShockWaveRadius" => {
-                    self.shockwave_radius = parse_f32_field(base_key, value)?;
-                }
-                "ShockWaveTaperOff" => {
-                    self.shockwave_taper_off = parse_f32_field(base_key, value)?;
-                }
-                "ProjectileStreamName" => {
-                    self.projectile_stream_name =
-                        value.split_whitespace().next().unwrap_or("").to_string();
-                }
-                "LaserName" => {
-                    self.laser_name = value.split_whitespace().next().unwrap_or("").to_string();
-                }
-                "LaserBoneName" => {
-                    self.laser_bone_name =
-                        value.split_whitespace().next().unwrap_or("").to_string();
-                }
-                "HistoricBonusWeapon" => {
-                    let name = value.split_whitespace().next().unwrap_or("");
-                    if name.is_empty() {
-                        return Err(WeaponError::ParseError(
-                            "Invalid HistoricBonusWeapon: missing token".to_string(),
-                        ));
-                    }
-                    self.historic_bonus_weapon = Some(name.to_string());
-                }
-                "SecondaryDamageRadius" => {
-                    self.secondary_damage_radius = parse_f32_field(base_key, value)?;
-                }
-                "RequestAssistRange" => {
-                    self.request_assist_range = parse_f32_field(base_key, value)?;
-                }
-                "ScatterRadius" => {
-                    self.scatter_radius = parse_f32_field(base_key, value)?;
-                }
-                "ScatterTargetScalar" => {
-                    self.scatter_target_scalar = parse_f32_field(base_key, value)?;
-                }
-                "ScatterRadiusVsInfantry" => {
-                    self.infantry_inaccuracy_dist = parse_f32_field(base_key, value)?;
-                }
-                "ProjectileObject" => {
-                    self.effects.projectile_object = AsciiString::from(value);
-                }
-                "FireSound" => {
-                    self.effects.sound_effect = AsciiString::from(value);
-                }
-                "WeaponBonus" => {
-                    let mut tokens = value.split_whitespace();
-                    let condition = tokens.next().unwrap_or("");
-                    let field = tokens.next().unwrap_or("");
-                    let percent = tokens.next().unwrap_or("");
-                    let condition = if condition.eq_ignore_ascii_case("DEMORALIZED") {
-                        "DEMORALIZED_OBSOLETE"
-                    } else {
-                        condition
-                    };
-                    let condition = scan_index(condition, WEAPON_BONUS_CONDITIONS, "WeaponBonus")?;
-                    let field = scan_index(field, WEAPON_BONUS_FIELDS, "WeaponBonus")?;
-                    let percent = super::INI::parse_percent_to_real(percent).map_err(|_| {
-                        WeaponError::ParseError(format!("Invalid WeaponBonus percent '{}'", value))
-                    })?;
-                    self.weapon_bonus[condition as usize][field as usize] = percent;
-                }
-                "ScatterTarget" => {
-                    self.scatter_targets.push(parse_scatter_coord(value)?);
-                }
-                _ => {
-                    if is_cpp_weapon_template_field(base_key) {
-                        validate_unmodeled_cpp_weapon_field(base_key, value)?;
-                        self.properties.insert(base_key.to_string(), value.clone());
-                    } else {
-                        return Err(WeaponError::ParseError(format!(
-                            "Unknown weapon field '{}'",
-                            key
-                        )));
-                    }
+                    AsciiString::from(name)
+                };
+            }
+            "FireSound" => {
+                self.effects.sound_effect = AsciiString::from(value);
+            }
+            "WeaponBonus" => {
+                let mut tokens = value.split_whitespace();
+                let condition = tokens.next().unwrap_or("");
+                let field = tokens.next().unwrap_or("");
+                let percent = tokens.next().unwrap_or("");
+                let condition = if condition.eq_ignore_ascii_case("DEMORALIZED") {
+                    "DEMORALIZED_OBSOLETE"
+                } else {
+                    condition
+                };
+                let condition = scan_index(condition, WEAPON_BONUS_CONDITIONS, "WeaponBonus")?;
+                let field = scan_index(field, WEAPON_BONUS_FIELDS, "WeaponBonus")?;
+                let percent = super::INI::parse_percent_to_real(percent).map_err(|_| {
+                    WeaponError::ParseError(format!("Invalid WeaponBonus percent '{}'", value))
+                })?;
+                self.weapon_bonus[condition as usize][field as usize] = percent;
+            }
+            "ScatterTarget" => {
+                self.scatter_targets.push(parse_scatter_coord(value)?);
+            }
+            _ => {
+                if is_cpp_weapon_template_field(base_key) {
+                    validate_unmodeled_cpp_weapon_field(base_key, value)?;
+                    self.properties
+                        .insert(base_key.to_string(), value.to_owned());
+                } else {
+                    return Err(WeaponError::ParseError(format!(
+                        "Unknown weapon field '{}'",
+                        base_key
+                    )));
                 }
             }
         }
-
         Ok(())
     }
 
@@ -870,65 +849,72 @@ impl WeaponTemplate {
             _ => false,
         }
     }
-
 }
 
-/// Weapon store - manages all weapon templates
-#[derive(Debug)]
+/// C++ Weapon.cpp:1546-1586 keeps exact names in declaration order.
+/// A snapshot shares immutable rows until this parser edits a definition.
+#[derive(Debug, Clone, Default)]
 pub struct WeaponStore {
-    templates: HashMap<String, WeaponTemplate>,
-    template_order: Vec<String>,
+    rows: Arc<WeaponRows>,
+}
+
+#[derive(Debug, Clone, Default)]
+struct WeaponRows {
+    indices: HashMap<String, usize>,
+    ordered: Vec<(String, Arc<WeaponTemplate>)>,
 }
 
 impl WeaponStore {
     pub fn new() -> Self {
-        Self {
-            templates: HashMap::new(),
-            template_order: Vec::new(),
-        }
+        Self::default()
     }
 
-    /// Find a template by name
+    /// Identity check for consumers already holding a snapshot of this catalog.
+    pub fn same_snapshot(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.rows, &other.rows)
+    }
+
     pub fn find_template(&self, name: &AsciiString) -> Option<&WeaponTemplate> {
         self.find_template_by_name(name.as_str())
     }
 
     pub fn find_template_by_name(&self, name: &str) -> Option<&WeaponTemplate> {
-        self.templates.get(name)
+        let index = *self.rows.indices.get(name)?;
+        Some(&self.rows.ordered[index].1)
     }
 
     pub fn iter_templates(&self) -> impl Iterator<Item = &WeaponTemplate> {
-        self.templates.values()
+        self.rows.ordered.iter().map(|(_, row)| row.as_ref())
     }
 
-    /// Find a mutable template by name
     pub fn find_template_mut(&mut self, name: &AsciiString) -> Option<&mut WeaponTemplate> {
-        self.templates.get_mut(name.as_str())
+        let index = *self.rows.indices.get(name.as_str())?;
+        Some(Arc::make_mut(
+            &mut Arc::make_mut(&mut self.rows).ordered[index].1,
+        ))
     }
 
-    /// Create a new template
     pub fn new_template(&mut self, name: AsciiString) -> &mut WeaponTemplate {
-        let key = name.as_str().to_string();
-        let template = WeaponTemplate::new(name);
-        match self.templates.entry(key) {
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                entry.insert(template);
-                entry.into_mut()
-            }
-            std::collections::hash_map::Entry::Vacant(entry) => {
-                self.template_order.push(entry.key().clone());
-                entry.insert(template)
-            }
-        }
+        self.insert(WeaponTemplate::new(name))
     }
 
-    /// Register a template
     pub fn register_template(&mut self, template: WeaponTemplate) {
-        let name = template.name.as_str().to_string();
-        if !self.templates.contains_key(&name) {
-            self.template_order.push(name.clone());
-        }
-        self.templates.insert(name, template);
+        self.insert(template);
+    }
+
+    fn insert(&mut self, template: WeaponTemplate) -> &mut WeaponTemplate {
+        let rows = Arc::make_mut(&mut self.rows);
+        let key = template.name.as_str();
+        let index = if let Some(&index) = rows.indices.get(key) {
+            rows.ordered[index].1 = Arc::new(template);
+            index
+        } else {
+            let index = rows.ordered.len();
+            rows.indices.insert(key.to_owned(), index);
+            rows.ordered.push((key.to_owned(), Arc::new(template)));
+            index
+        };
+        Arc::make_mut(&mut rows.ordered[index].1)
     }
 
     pub fn register_definition(
@@ -936,6 +922,31 @@ impl WeaponStore {
         name: AsciiString,
         properties: &HashMap<String, String>,
         load_type: INILoadType,
+    ) -> WeaponResult<()> {
+        self.edit_definition(name, load_type, |template| {
+            template.update_from_properties(properties)
+        })
+    }
+
+    pub(super) fn register_fields(
+        &mut self,
+        name: AsciiString,
+        fields: &[(String, String)],
+        load_type: INILoadType,
+    ) -> WeaponResult<()> {
+        self.edit_definition(name, load_type, |template| {
+            for (key, value) in fields {
+                template.apply_field(key, value)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn edit_definition(
+        &mut self,
+        name: AsciiString,
+        load_type: INILoadType,
+        edit: impl FnOnce(&mut WeaponTemplate) -> WeaponResult<()>,
     ) -> WeaponResult<()> {
         let mut template = if let Some(existing) = self.find_template(&name).cloned() {
             if load_type != INILoadType::CreateOverrides {
@@ -946,7 +957,7 @@ impl WeaponStore {
             WeaponTemplate::new(name)
         };
 
-        template.update_from_properties(properties)?;
+        edit(&mut template)?;
         if !template.is_valid() {
             return Err(WeaponError::ParseError(
                 "Invalid weapon template configuration".to_string(),
@@ -957,41 +968,18 @@ impl WeaponStore {
         Ok(())
     }
 
-    /// Get all template names
     pub fn get_template_names(&self) -> Vec<&String> {
-        self.template_order
-            .iter()
-            .filter(|name| self.templates.contains_key(name.as_str()))
-            .collect()
+        self.rows.ordered.iter().map(|(name, _)| name).collect()
     }
 
-    /// Clear all templates
     pub fn clear(&mut self) {
-        self.templates.clear();
-        self.template_order.clear();
+        *self = Self::new();
     }
 
-    /// Get template count
     pub fn get_template_count(&self) -> usize {
-        self.templates.len()
-    }
-
-}
-
-impl Default for WeaponStore {
-    fn default() -> Self {
-        Self::new()
+        self.rows.ordered.len()
     }
 }
-
-/// Initialize the global weapon store
-
-/// Explicitly clear registered weapon definitions.
-///
-/// Initialization must be idempotent because every parsed `Weapon` calls it;
-/// resetting there previously discarded the preceding retail definition and
-/// left the store containing only the final weapon.
-/// Get a reference to the global weapon store
 
 fn ini_weapon_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::GameplayIniDefs,
@@ -1008,8 +996,8 @@ pub fn initialize_weapon_store() {
 }
 
 /// Get a mutable reference to the instance weapon store
-pub fn get_weapon_store(
-) -> Option<ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, WeaponStore>> {
+pub fn get_weapon_store()
+-> Option<ProjectedWriteGuard<crate::common::ini_stores::GameplayIniDefs, WeaponStore>> {
     let cell = ini_weapon_cell();
     Some(cell.write_arc())
 }
@@ -1457,40 +1445,17 @@ fn vet_fx_list(value: &str) -> WeaponResult<(usize, String)> {
 }
 
 fn weapon_property_order(key: &str) -> (u32, &str) {
-    let (base, index) = if let Some((base, repeat)) = key.rsplit_once('#') {
-        if let Ok(index) = repeat.parse::<u32>() {
-            (base, index)
-        } else {
-            (key, 0)
-        }
-    } else {
-        (key, 0)
-    };
-    let slot = matches!(
-        base,
-        "FireFX"
-            | "ProjectileDetonationFX"
-            | "FireOCL"
-            | "ProjectileDetonationOCL"
-            | "ProjectileExhaust"
-            | "VeterancyFireFX"
-            | "VeterancyProjectileDetonationFX"
-            | "VeterancyFireOCL"
-            | "VeterancyProjectileDetonationOCL"
-            | "VeterancyProjectileExhaust"
-    );
-    if slot {
-        (index, "")
-    } else {
-        (index, key)
-    }
+    let index = key
+        .rsplit_once('#')
+        .and_then(|(_, suffix)| suffix.parse().ok())
+        .unwrap_or(0);
+    (index, key)
 }
 
 /// INI parsing functions for weapons
 pub struct IniWeapon;
 
 impl IniWeapon {
-
     /// Parse a complete weapon template block from INI data
     pub fn parse_weapon_template_block(
         name: AsciiString,
@@ -1870,35 +1835,37 @@ mod tests {
 
         let mut properties = HashMap::new();
         properties.insert("WeaponSpeed".to_string(), "fast".to_string());
-        assert!(IniWeapon::parse_weapon_template_block(
-            AsciiString::from("BadWeaponSpeed"),
-            properties
-        )
-        .is_err());
+        assert!(
+            IniWeapon::parse_weapon_template_block(AsciiString::from("BadWeaponSpeed"), properties)
+                .is_err()
+        );
 
         let mut properties = HashMap::new();
         properties.insert("RequestAssistRange".to_string(), "far".to_string());
-        assert!(IniWeapon::parse_weapon_template_block(
-            AsciiString::from("BadRequestAssistRange"),
-            properties
-        )
-        .is_err());
+        assert!(
+            IniWeapon::parse_weapon_template_block(
+                AsciiString::from("BadRequestAssistRange"),
+                properties
+            )
+            .is_err()
+        );
 
         let mut properties = HashMap::new();
         properties.insert("ScaleWeaponSpeed".to_string(), "sometimes".to_string());
-        assert!(IniWeapon::parse_weapon_template_block(
-            AsciiString::from("BadScaleWeaponSpeed"),
-            properties
-        )
-        .is_err());
+        assert!(
+            IniWeapon::parse_weapon_template_block(
+                AsciiString::from("BadScaleWeaponSpeed"),
+                properties
+            )
+            .is_err()
+        );
 
         let mut properties = HashMap::new();
         properties.insert("ClipSize".to_string(), "many".to_string());
-        assert!(IniWeapon::parse_weapon_template_block(
-            AsciiString::from("BadClipSize"),
-            properties
-        )
-        .is_err());
+        assert!(
+            IniWeapon::parse_weapon_template_block(AsciiString::from("BadClipSize"), properties)
+                .is_err()
+        );
     }
 
     #[test]
@@ -1912,19 +1879,23 @@ mod tests {
 
         let mut properties = HashMap::new();
         properties.insert("CanTargetAir".to_string(), "false".to_string());
-        assert!(IniWeapon::parse_weapon_template_block(
-            AsciiString::from("RustCanTargetAir"),
-            properties
-        )
-        .is_err());
+        assert!(
+            IniWeapon::parse_weapon_template_block(
+                AsciiString::from("RustCanTargetAir"),
+                properties
+            )
+            .is_err()
+        );
 
         let mut properties = HashMap::new();
         properties.insert("TotallyUnknown".to_string(), "value".to_string());
-        assert!(IniWeapon::parse_weapon_template_block(
-            AsciiString::from("UnknownWeaponField"),
-            properties
-        )
-        .is_err());
+        assert!(
+            IniWeapon::parse_weapon_template_block(
+                AsciiString::from("UnknownWeaponField"),
+                properties
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -1,7 +1,11 @@
 //! Per-world weapon definitions and scheduled impacts.
 
+use game_engine::common::common_services::CommonServices;
+use game_engine::common::ini::ini_weapon::{
+    WeaponStore as ParsedWeapons, WeaponTemplate as ParsedWeapon,
+};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use crate::damage::{DamageType, DeathType};
 use crate::{GameLogicError, GameLogicResult};
@@ -22,6 +26,12 @@ enum HostBootstrapAdmission {
     Complete,
 }
 
+#[derive(Debug)]
+struct Definition {
+    template: Arc<WeaponTemplate>,
+    from_ini: bool,
+}
+
 /// Weapon store managing all weapon templates
 #[derive(Debug)]
 pub struct WeaponStore {
@@ -29,10 +39,11 @@ pub struct WeaponStore {
     pub(super) projectiles: Vec<LiveProjectile>,
     pub(super) defenses: super::point_defense::Defenses,
     pub(super) streams: super::streams::Streams,
-    pub(crate) weapon_templates: HashMap<String, Arc<WeaponTemplate>>,
-    pub(crate) weapon_templates_by_key: HashMap<u32, Arc<WeaponTemplate>>,
+    weapon_templates: HashMap<String, Definition>,
+    template_order: Vec<String>,
+    common: Weak<CommonServices>,
     pub(crate) delayed_damage_info: Vec<WeaponDelayedDamageInfo>,
-    last_imported_common_count: usize,
+    imported: Option<ParsedWeapons>,
     host_bootstrap_admission: HostBootstrapAdmission,
 }
 
@@ -46,182 +57,59 @@ impl WeaponStore {
             defenses: Default::default(),
             streams: Default::default(),
             weapon_templates: HashMap::new(),
-            weapon_templates_by_key: HashMap::new(),
+            template_order: Vec::new(),
+            common: Weak::new(),
             delayed_damage_info: Vec::new(),
-            last_imported_common_count: 0,
+            imported: None,
             host_bootstrap_admission: HostBootstrapAdmission::Pending,
         }
     }
 
-    /// Initialize the weapon store
     pub fn init(&mut self) -> GameLogicResult<()> {
-        self.import_common_weapon_templates();
+        let world = receiving_world()?;
+        self.synchronize(world.common(), catalog(&world));
         Ok(())
     }
 
-    fn import_common_weapon_templates(&mut self) {
-        game_engine::common::ini::ini_weapon::initialize_weapon_store();
-        // Admission resolves authored references through the same parser store.
-        // Own the immutable rows in authored order and release its guard before
-        // calling admission; otherwise reference lookup reenters that write lock.
-        let sources = {
-            let Some(common) = game_engine::common::ini::ini_weapon::get_weapon_store() else {
-                return;
-            };
-            let common_count = common.iter_templates().count();
-            if common_count == self.last_imported_common_count {
-                return;
-            }
-            self.last_imported_common_count = common_count;
-            common.iter_templates().cloned().collect::<Vec<_>>()
-        };
-        for source in &sources {
-            let name = source.name.as_str();
-            if name.is_empty() || self.weapon_templates.contains_key(name) {
+    fn matches(&self, source: &ParsedWeapons) -> bool {
+        self.imported
+            .as_ref()
+            .is_some_and(|prior| prior.same_snapshot(source))
+    }
+
+    /// Import only changed parser rows. Explicit host definitions take priority.
+    /// Parser and runtime locks never overlap, including on reference lookup.
+    fn synchronize(&mut self, common: &Arc<CommonServices>, source: ParsedWeapons) {
+        if self.matches(&source) {
+            return;
+        }
+        self.common = Arc::downgrade(common);
+        if self.imported.is_some() {
+            self.weapon_templates.retain(|name, entry| {
+                !entry.from_ini || source.find_template_by_name(name).is_some()
+            });
+            self.template_order
+                .retain(|name| self.weapon_templates.contains_key(name));
+        }
+        for row in source.iter_templates() {
+            let name = row.name.as_str();
+            if name.is_empty() {
                 continue;
             }
-            let mut template = WeaponTemplate::new(name.to_string());
-            template.primary_damage = source.primary_damage;
-            template.primary_damage_radius = source.damage_radius;
-            template.secondary_damage = source.secondary_damage;
-            template.secondary_damage_radius = source.secondary_damage_radius;
-            template.attack_range = source.range;
-            template.minimum_attack_range = source.min_range;
-            template.weapon_speed = source.projectile_speed;
-            template.min_weapon_speed = source.min_weapon_speed;
-            template.is_scale_weapon_speed = source.scale_weapon_speed;
-            template.aim_delta = source.acceptable_aim_delta;
-            template.weapon_recoil = source.weapon_recoil;
-            template.min_target_pitch = source.min_target_pitch;
-            template.max_target_pitch = source.max_target_pitch;
-            template.radius_damage_angle = source.radius_damage_angle;
-            template.min_delay_between_shots = source.min_delay_between_shots;
-            template.max_delay_between_shots = source.max_delay_between_shots;
-            template.clip_size = source.clip_size;
-            template.clip_reload_time = source.clip_reload_time as i32;
-            template.pre_attack_delay = source.pre_attack_delay as i32;
-            template.auto_reload_when_idle_frames = source.auto_reload_when_idle;
-            template.suspend_fx_delay = source.suspend_fx_delay;
-            template.fire_sound_loop_time = source.fire_sound_loop_time;
-            template.continuous_fire_coast_frames = source.continuous_fire_coast;
-            template.continuous_fire_one_shots_needed = source.continuous_fire_one;
-            template.continuous_fire_two_shots_needed = source.continuous_fire_two;
-            template.shots_per_barrel = source.shots_per_barrel;
-            template.historic_bonus_time = source.historic_bonus_time;
-            template.historic_bonus_radius = source.historic_bonus_radius;
-            template.historic_bonus_count = source.historic_bonus_count;
-            template.scatter_radius = source.scatter_radius;
-            template.scatter_target_scalar = source.scatter_target_scalar;
-            template.infantry_inaccuracy_dist = source.infantry_inaccuracy_dist;
-            template.scatter_targets = source
-                .scatter_targets
-                .iter()
-                .copied()
-                .map(|(x, y)| Coord2D::new(x, y))
-                .collect();
-            template.anti_mask = WeaponAntiMask::new(source.anti_mask);
-            template.projectile_name = source.projectile_template.as_str().to_string();
-            template.projectile_stream_name = source.projectile_stream_name.clone();
-            template.laser_name = source.laser_name.clone();
-            template.laser_bone_name = source.laser_bone_name.clone();
-            template.shock_wave_amount = source.shockwave_amount;
-            template.shock_wave_radius = source.shockwave_radius;
-            template.shock_wave_taper_off = source.shockwave_taper_off;
-            template.request_assist_range = source.request_assist_range;
-            template.continue_attack_range = source.continue_attack_range;
-            template.damage_dealt_at_self_position = source.damage_dealt_at_self_position;
-            template.leech_range_weapon = source.leech_range_weapon;
-            template.capable_of_following_waypoint = source.capable_of_following_waypoints;
-            template.is_shows_ammo_pips = source.shows_ammo_pips;
-            template.allow_attack_garrisoned_bldgs = source.allow_attack_garrisoned_bldgs;
-            template.play_fx_when_stealthed = source.play_fx_when_stealthed;
-            template.die_on_detonate = source.die_on_detonate;
-            template.affects_mask = WeaponAffectsMask::new(source.affects_mask);
-            template.collide_mask = WeaponCollideMask::new(source.collide_mask);
-            template.damage_type = DamageType::from_u32(source.damage_type_index as u32);
-            template.death_type = DeathType::from_u32(source.death_type_index as u32);
-            template.damage_status_type =
-                ObjectStatusTypes::new(source.damage_status_type.max(0) as u32);
-            let sound = source.effects.sound_effect.as_str().trim();
-            if !sound.is_empty() {
-                template.fire_sound = generals_sim::weapon::WeaponSound::new(sound.to_string());
-            }
-            template.reload_type = match source.reload_type {
-                1 => WeaponReloadType::NoReload,
-                2 => WeaponReloadType::ReturnToBaseToReload,
-                _ => WeaponReloadType::AutoReload,
-            };
-            template.prefire_type = match source.prefire_type {
-                1 => WeaponPrefireType::PrefirePerAttack,
-                2 => WeaponPrefireType::PrefirePerClip,
-                _ => WeaponPrefireType::PrefirePerShot,
-            };
-            if let Some(name) = source.historic_bonus_weapon.as_deref() {
-                template.set_historic_bonus_weapon_name(name);
-            }
-            template.fire_fx = source
-                .fire_fx
-                .clone()
-                .map(|name| name.map(|name| generals_sim::weapon::WeaponFxName::new(&name)));
-            template.projectile_detonate_fx = source
-                .projectile_detonate_fx
-                .clone()
-                .map(|name| name.map(|name| generals_sim::weapon::WeaponFxName::new(&name)));
-            template.fire_ocl_names = source.fire_ocl.clone();
-            template.projectile_detonation_ocl_names = source.projectile_detonate_ocl.clone();
-            template.projectile_exhaust_names = source.projectile_exhaust.clone();
-            for (condition, row) in source.weapon_bonus.iter().enumerate() {
-                let Some(condition) = bonus_condition_from_index(condition) else {
-                    continue;
-                };
-                let mut bonus = WeaponBonus::new();
-                let mut used = false;
-                for (field, value) in row.iter().copied().enumerate() {
-                    if (value - 1.0).abs() > f32::EPSILON
-                        && let Some(field) = bonus_field_from_index(field)
-                    {
-                        bonus.set_field(field, value);
-                        used = true;
-                    }
-                }
-                if used {
-                    template
-                        .extra_bonus
-                        .get_or_insert_with(WeaponBonusSet::new)
-                        .set_bonus(condition, bonus);
-                }
-            }
-            self.add_weapon_template(template);
-        }
-        let pending: Vec<(String, String)> = self
-            .weapon_templates
-            .iter()
-            .filter_map(|(name, template)| {
-                if template.historic_bonus_weapon.is_none()
-                    && !template.historic_bonus_weapon_name.is_empty()
+            if let Some(current) = self.weapon_templates.get(name) {
+                if !current.from_ini
+                    || self
+                        .imported
+                        .as_ref()
+                        .and_then(|old| old.find_template_by_name(name))
+                        .is_some_and(|old| std::ptr::eq(old, row))
                 {
-                    Some((name.clone(), template.historic_bonus_weapon_name.clone()))
-                } else {
-                    None
+                    continue;
                 }
-            })
-            .collect();
-        for (owner, bonus_name) in pending {
-            let Some(bonus) = self.find_weapon_template_ci(&bonus_name).cloned() else {
-                continue;
-            };
-            let Some(existing) = self.weapon_templates.get(&owner).cloned() else {
-                continue;
-            };
-            let mut updated = (*existing).clone();
-            updated.historic_bonus_weapon = Some(Arc::downgrade(&bonus));
-            let key = updated.name_key;
-            let arc = Arc::new(updated);
-            self.weapon_templates.insert(owner, Arc::clone(&arc));
-            if key != 0 {
-                self.weapon_templates_by_key.insert(key, arc);
             }
+            self.insert(WeaponTemplate::from_parsed(row), true);
         }
+        self.imported = Some(source);
     }
 
     pub(super) fn clear_pending_fire(&mut self) {
@@ -235,9 +123,9 @@ impl WeaponStore {
     pub fn reset(&mut self) -> GameLogicResult<()> {
         self.histories = Default::default();
         self.weapon_templates.clear();
-        self.weapon_templates_by_key.clear();
+        self.template_order.clear();
         self.clear_pending_fire();
-        self.last_imported_common_count = 0;
+        self.imported = None;
         self.host_bootstrap_admission = HostBootstrapAdmission::Pending;
         Ok(())
     }
@@ -344,7 +232,7 @@ impl WeaponStore {
         if name.eq_ignore_ascii_case("None") {
             return None;
         }
-        self.weapon_templates.get(name)
+        self.weapon_templates.get(name).map(|entry| &entry.template)
     }
 
     /// Case-insensitive fallback for callers that do not have the original key.
@@ -355,10 +243,10 @@ impl WeaponStore {
         if name.eq_ignore_ascii_case("None") {
             return None;
         }
-        self.weapon_templates
+        self.template_order
             .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case(name))
-            .map(|(_, template)| template)
+            .find(|key| key.eq_ignore_ascii_case(name))
+            .and_then(|key| self.find_weapon_template(key))
     }
 
     /// Create a new weapon instance
@@ -375,30 +263,28 @@ impl WeaponStore {
         &mut self,
         template: impl Into<WeaponTemplate>,
     ) -> Arc<WeaponTemplate> {
-        let mut template = template.into();
+        self.insert(template.into(), false)
+    }
+
+    fn insert(&mut self, mut template: WeaponTemplate, from_ini: bool) -> Arc<WeaponTemplate> {
         if template.name_key == 0 && !template.name.is_empty() {
-            template.name_key = NameKeyGenerator::name_to_key(&template.name);
+            template.name_key = match self.common.upgrade() {
+                Some(common) => NameKeyGenerator::name_to_key_on(&common, &template.name),
+                None => NameKeyGenerator::name_to_key(&template.name),
+            };
         }
-        template.fill_historic_bonus_weapon_name();
-        if template.historic_bonus_weapon.is_none()
-            && !template.historic_bonus_weapon_name.is_empty()
-        {
-            template.historic_bonus_weapon = self
-                .find_weapon_template_ci(&template.historic_bonus_weapon_name)
-                .map(Arc::downgrade);
-        }
+        // HistoricBonusWeapon belongs to this row. The receiver resolves the
+        // authored name at fire time; no second lookup in a published parser.
         let name = template.name.clone();
-        let name_key = template.name_key;
-        let arc_template = Arc::new(template);
-
-        self.weapon_templates
-            .insert(name, Arc::clone(&arc_template));
-        if name_key != 0 {
-            self.weapon_templates_by_key
-                .insert(name_key, Arc::clone(&arc_template));
+        let template = Arc::new(template);
+        let entry = Definition {
+            template: Arc::clone(&template),
+            from_ini,
+        };
+        if self.weapon_templates.insert(name.clone(), entry).is_none() {
+            self.template_order.push(name);
         }
-
-        arc_template
+        template
     }
 
     pub fn get_template_count(&self) -> usize {
@@ -410,7 +296,7 @@ impl WeaponStore {
     }
 
     pub fn get_template_names(&self) -> Vec<String> {
-        self.weapon_templates.keys().cloned().collect()
+        self.template_order.clone()
     }
 }
 
@@ -420,90 +306,220 @@ impl Default for WeaponStore {
     }
 }
 
-fn try_weapon_store_cell() -> Option<
-    game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::WorldDefStores,
-        Option<WeaponStore>,
-    >,
-> {
-    crate::system::engine_stores::try_active_services().map(|services| services.weapon_store())
+// Weapon.cpp:1536-1586. A replacement is a distinct definition; live weapons
+// retain the immutable row they were issued with.
+impl WeaponTemplate {
+    fn from_parsed(source: &ParsedWeapon) -> Self {
+        let mut template = Self::new(source.name.as_str().to_owned());
+        template.apply_damage_and_flight(source);
+        template.apply_firing_cycle(source);
+        template.apply_targeting_and_payload(source);
+        template.apply_effects(source);
+        template.apply_bonuses(source);
+        template
+    }
+
+    fn apply_damage_and_flight(&mut self, source: &ParsedWeapon) {
+        self.primary_damage = source.primary_damage;
+        self.primary_damage_radius = source.damage_radius;
+        self.secondary_damage = source.secondary_damage;
+        self.secondary_damage_radius = source.secondary_damage_radius;
+        self.attack_range = source.range;
+        self.minimum_attack_range = source.min_range;
+        self.weapon_speed = source.projectile_speed;
+        self.min_weapon_speed = source.min_weapon_speed;
+        self.is_scale_weapon_speed = source.scale_weapon_speed;
+        self.aim_delta = source.acceptable_aim_delta;
+        self.weapon_recoil = source.weapon_recoil;
+        self.min_target_pitch = source.min_target_pitch;
+        self.max_target_pitch = source.max_target_pitch;
+        self.radius_damage_angle = source.radius_damage_angle;
+    }
+
+    fn apply_firing_cycle(&mut self, source: &ParsedWeapon) {
+        self.min_delay_between_shots = source.min_delay_between_shots;
+        self.max_delay_between_shots = source.max_delay_between_shots;
+        self.clip_size = source.clip_size;
+        self.clip_reload_time = source.clip_reload_time as i32;
+        self.pre_attack_delay = source.pre_attack_delay as i32;
+        self.auto_reload_when_idle_frames = source.auto_reload_when_idle;
+        self.suspend_fx_delay = source.suspend_fx_delay;
+        self.fire_sound_loop_time = source.fire_sound_loop_time;
+        self.continuous_fire_coast_frames = source.continuous_fire_coast;
+        self.continuous_fire_one_shots_needed = source.continuous_fire_one;
+        self.continuous_fire_two_shots_needed = source.continuous_fire_two;
+        self.shots_per_barrel = source.shots_per_barrel;
+        self.historic_bonus_time = source.historic_bonus_time;
+        self.historic_bonus_radius = source.historic_bonus_radius;
+        self.historic_bonus_count = source.historic_bonus_count;
+    }
+
+    fn apply_targeting_and_payload(&mut self, source: &ParsedWeapon) {
+        self.scatter_radius = source.scatter_radius;
+        self.scatter_target_scalar = source.scatter_target_scalar;
+        self.infantry_inaccuracy_dist = source.infantry_inaccuracy_dist;
+        self.scatter_targets = source
+            .scatter_targets
+            .iter()
+            .copied()
+            .map(|(x, y)| Coord2D::new(x, y))
+            .collect();
+        self.anti_mask = WeaponAntiMask::new(source.anti_mask);
+        self.projectile_name = source.effects.projectile_object.as_str().to_owned();
+        self.projectile_stream_name = source.projectile_stream_name.clone();
+        self.laser_name = source.laser_name.clone();
+        self.laser_bone_name = source.laser_bone_name.clone();
+        self.shock_wave_amount = source.shockwave_amount;
+        self.shock_wave_radius = source.shockwave_radius;
+        self.shock_wave_taper_off = source.shockwave_taper_off;
+        self.request_assist_range = source.request_assist_range;
+        self.continue_attack_range = source.continue_attack_range;
+        self.damage_dealt_at_self_position = source.damage_dealt_at_self_position;
+        self.leech_range_weapon = source.leech_range_weapon;
+        self.capable_of_following_waypoint = source.capable_of_following_waypoints;
+        self.is_shows_ammo_pips = source.shows_ammo_pips;
+        self.allow_attack_garrisoned_bldgs = source.allow_attack_garrisoned_bldgs;
+        self.play_fx_when_stealthed = source.play_fx_when_stealthed;
+        self.die_on_detonate = source.die_on_detonate;
+        self.affects_mask = WeaponAffectsMask::new(source.affects_mask);
+        self.collide_mask = WeaponCollideMask::new(source.collide_mask);
+        self.damage_type = DamageType::from_u32(source.damage_type_index as u32);
+        self.death_type = DeathType::from_u32(source.death_type_index as u32);
+        self.damage_status_type = ObjectStatusTypes::new(source.damage_status_type.max(0) as u32);
+    }
+
+    fn apply_effects(&mut self, source: &ParsedWeapon) {
+        let sound = source.effects.sound_effect.as_str().trim();
+        if !sound.is_empty() {
+            self.fire_sound = generals_sim::weapon::WeaponSound::new(sound.to_string());
+        }
+        self.reload_type = match source.reload_type {
+            1 => WeaponReloadType::NoReload,
+            2 => WeaponReloadType::ReturnToBaseToReload,
+            _ => WeaponReloadType::AutoReload,
+        };
+        self.prefire_type = match source.prefire_type {
+            1 => WeaponPrefireType::PrefirePerAttack,
+            2 => WeaponPrefireType::PrefirePerClip,
+            _ => WeaponPrefireType::PrefirePerShot,
+        };
+        if let Some(name) = source.historic_bonus_weapon.as_deref() {
+            self.set_historic_bonus_weapon_name(name);
+        }
+        self.fire_fx = source
+            .fire_fx
+            .clone()
+            .map(|name| name.map(|name| generals_sim::weapon::WeaponFxName::new(&name)));
+        self.projectile_detonate_fx = source
+            .projectile_detonate_fx
+            .clone()
+            .map(|name| name.map(|name| generals_sim::weapon::WeaponFxName::new(&name)));
+        self.fire_ocl_names = source.fire_ocl.clone();
+        self.projectile_detonation_ocl_names = source.projectile_detonate_ocl.clone();
+        self.projectile_exhaust_names = source.projectile_exhaust.clone();
+    }
+
+    fn apply_bonuses(&mut self, source: &ParsedWeapon) {
+        for (condition, row) in source.weapon_bonus.iter().enumerate() {
+            let Some(condition) = bonus_condition_from_index(condition) else {
+                continue;
+            };
+            let mut bonus = WeaponBonus::new();
+            let mut used = false;
+            for (field, value) in row.iter().copied().enumerate() {
+                if (value - 1.0).abs() > f32::EPSILON
+                    && let Some(field) = bonus_field_from_index(field)
+                {
+                    bonus.set_field(field, value);
+                    used = true;
+                }
+            }
+            if used {
+                self.extra_bonus
+                    .get_or_insert_with(WeaponBonusSet::new)
+                    .set_bonus(condition, bonus);
+            }
+        }
+    }
 }
 
-fn weapon_store_cell() -> GameLogicResult<
-    game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::WorldDefStores,
-        Option<WeaponStore>,
-    >,
-> {
-    try_weapon_store_cell().ok_or_else(|| {
+fn receiving_world() -> GameLogicResult<Arc<WorldServices>> {
+    crate::system::engine_stores::try_active_services().ok_or_else(|| {
         GameLogicError::SystemNotInitialized(
-            "WeaponStore requires with_world_services / install_services (no process bag)".into(),
+            "WeaponStore requires with_world_services / install_services".into(),
         )
     })
 }
 
-/// Initialize the per-world weapon store
-pub fn initialize_weapon_store() -> GameLogicResult<()> {
-    let cell = weapon_store_cell()?;
-    let mut store = cell.write();
+fn catalog(world: &WorldServices) -> ParsedWeapons {
+    world.common().ini.weapon_handle().read().clone()
+}
 
-    if store.is_none() {
-        let mut weapon_store = WeaponStore::new();
-        weapon_store.init()?;
-        *store = Some(weapon_store);
-    } else if let Some(weapon_store) = store.as_mut() {
-        weapon_store.import_common_weapon_templates();
+fn missing_store() -> GameLogicError {
+    GameLogicError::SystemNotInitialized("Weapon store not initialized".into())
+}
+
+impl WorldServices {
+    pub fn initialize_weapon_store(&self) {
+        let source = catalog(self);
+        self.weapon_store()
+            .write()
+            .get_or_insert_with(WeaponStore::new)
+            .synchronize(self.common(), source);
     }
 
+    /// Once admitted, ordinary lookups take shared borrows only.
+    pub fn with_weapon_store<R>(&self, f: impl FnOnce(&WeaponStore) -> R) -> GameLogicResult<R> {
+        let source = catalog(self);
+        let cell = self.weapon_store();
+        {
+            let read = cell.read();
+            let store = read.as_ref().ok_or_else(missing_store)?;
+            if store.matches(&source) {
+                return Ok(f(store));
+            }
+        }
+        cell.write()
+            .as_mut()
+            .ok_or_else(missing_store)?
+            .synchronize(self.common(), source);
+        Ok(f(cell.read().as_ref().ok_or_else(missing_store)?))
+    }
+
+    pub fn with_weapon_store_mut<R>(
+        &self,
+        f: impl FnOnce(&mut WeaponStore) -> R,
+    ) -> GameLogicResult<R> {
+        let source = catalog(self);
+        let cell = self.weapon_store();
+        let mut write = cell.write();
+        let store = write.as_mut().ok_or_else(missing_store)?;
+        store.synchronize(self.common(), source);
+        Ok(f(store))
+    }
+}
+
+pub fn initialize_weapon_store() -> GameLogicResult<()> {
+    receiving_world()?.initialize_weapon_store();
     Ok(())
 }
 
-/// Get reference to the active world's weapon store
 pub fn with_weapon_store<F, R>(f: F) -> GameLogicResult<R>
 where
     F: FnOnce(&WeaponStore) -> R,
 {
-    let cell = weapon_store_cell()?;
-    {
-        let mut store = cell.write();
-        if let Some(weapon_store) = store.as_mut() {
-            weapon_store.import_common_weapon_templates();
-        }
-    }
-    let store = cell.read();
-
-    match store.as_ref() {
-        Some(weapon_store) => Ok(f(weapon_store)),
-        None => Err(GameLogicError::SystemNotInitialized(
-            "Weapon store not initialized".to_string(),
-        )),
-    }
+    receiving_world()?.with_weapon_store(f)
 }
 
-/// Get mutable reference to the active world's weapon store
 pub fn with_weapon_store_mut<F, R>(f: F) -> GameLogicResult<R>
 where
     F: FnOnce(&mut WeaponStore) -> R,
 {
-    let cell = weapon_store_cell()?;
-    let mut store = cell.write();
-
-    match store.as_mut() {
-        Some(weapon_store) => {
-            weapon_store.import_common_weapon_templates();
-            Ok(f(weapon_store))
-        }
-        None => Err(GameLogicError::SystemNotInitialized(
-            "Weapon store not initialized".to_string(),
-        )),
-    }
+    receiving_world()?.with_weapon_store_mut(f)
 }
 
-/// Shutdown the active world's weapon store.
 pub fn shutdown_weapon_store() -> GameLogicResult<()> {
-    let cell = weapon_store_cell()?;
-    let mut store = cell.write();
-    *store = None;
+    *receiving_world()?.weapon_store().write() = None;
     Ok(())
 }
 
@@ -551,3 +567,6 @@ fn bonus_condition_from_index(index: usize) -> Option<WeaponBonusConditionType> 
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod catalog_tests;

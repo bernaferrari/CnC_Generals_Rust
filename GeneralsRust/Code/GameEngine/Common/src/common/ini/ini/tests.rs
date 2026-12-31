@@ -104,7 +104,11 @@ fn strict_loader_rejects_model_top_level_token() {
 #[test]
 fn truncated_head_loader_accepts_comment_only_defaults() {
     let input = tempfile::NamedTempFile::new().unwrap();
-    fs::write(input.path(), "; Default/Voice.ini\r\n\r\n  ; No defaults here.").unwrap();
+    fs::write(
+        input.path(),
+        "; Default/Voice.ini\r\n\r\n  ; No defaults here.",
+    )
+    .unwrap();
     let mut ini = INI::new();
 
     assert_eq!(ini.load_recovering_truncated_head(input.path()), Ok(()));
@@ -118,7 +122,8 @@ fn truncated_head_loader_accepts_comment_only_defaults() {
     let intact = "AudioEvent TestCue\r\nEnd";
     fs::write(input.path(), format!("damaged header\r\n{intact}")).unwrap();
     assert_eq!(
-        ini.read_recovering_truncated_head_source(input.path()).unwrap(),
+        ini.read_recovering_truncated_head_source(input.path())
+            .unwrap(),
         intact
     );
 }
@@ -263,21 +268,21 @@ End
         })
         .expect("actual retail weapon INI/property reader");
     assert_eq!(name, "ComancheRocketPodWeapon");
-    assert_eq!(
-        properties.get("ScatterTarget").unwrap(),
-        "X: 0.000 Y: 0.133"
-    );
-    assert_eq!(
-        properties.get("ScatterTarget#19").unwrap(),
-        "X: 0.133 Y:-0.200"
-    );
+    let scatter: Vec<_> = properties
+        .iter()
+        .filter(|(key, _)| key == "ScatterTarget")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(scatter.len(), 20);
+    assert_eq!(scatter[0], "X: 0.000 Y: 0.133");
+    assert_eq!(scatter[19], "X: 0.133 Y:-0.200");
     let defaults = WeaponTemplate::new(AsciiString::from("UnspecifiedScatter"));
     assert!(defaults.scatter_targets.is_empty());
     assert_eq!(defaults.scatter_target_scalar, 0.);
     let mut store = WeaponStore::new();
     let name = AsciiString::from(name.as_str());
     store
-        .register_definition(name.clone(), &properties, INILoadType::Overwrite)
+        .register_fields(name.clone(), &properties, INILoadType::Overwrite)
         .expect("retail ScatterTarget whitespace must not reject the weapon");
     let expected = vec![
         (0., 0.133),

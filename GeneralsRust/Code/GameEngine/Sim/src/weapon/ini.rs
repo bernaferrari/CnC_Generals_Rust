@@ -140,7 +140,6 @@ where
 /// A named reference and an explicit `None` both replace the cached handle.
 #[derive(Default)]
 pub struct WeaponEffectOverrides {
-    pub clears_historic_bonus_weapon: bool,
     pub fire_ocl: [bool; 4],
     pub projectile_detonation_ocl: [bool; 4],
     pub projectile_exhaust: [bool; 4],
@@ -367,15 +366,9 @@ pub fn apply_weapon_ini_fields(
         template.historic_bonus_count = count;
     }
 
-    let clears_historic_bonus_weapon =
-        properties
-            .get("HistoricBonusWeapon")
-            .copied()
-            .is_some_and(|val| {
-                template.historic_bonus_weapon_name =
-                    parse_weapon_reference_name(val).unwrap_or_default();
-                template.historic_bonus_weapon_name.is_empty()
-            });
+    if let Some(&name) = properties.get("HistoricBonusWeapon") {
+        template.historic_bonus_weapon_name = parse_weapon_reference_name(name).unwrap_or_default();
+    }
 
     if let Some(&val) = properties.get("LaserName") {
         template.laser_name = val.trim().to_string();
@@ -442,7 +435,6 @@ pub fn apply_weapon_ini_fields(
     // scalar-property parsing above because a HashMap has already discarded
     // repeated `Veterancy…` / `WeaponBonus` / `ScatterTarget` assignments.
     WeaponEffectOverrides {
-        clears_historic_bonus_weapon,
         ..apply_weapon_effect_references(template, ordered)
     }
 }

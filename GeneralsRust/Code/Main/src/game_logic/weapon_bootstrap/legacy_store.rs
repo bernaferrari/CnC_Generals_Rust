@@ -112,9 +112,6 @@ fn register_weapon_template_ordered(name: &str, ordered: &OrderedIniProperties) 
     .flatten()
     .unwrap_or_else(|| gamelogic::weapon::WeaponTemplate::new(name.to_owned()));
     let changes = apply_weapon_ini_fields(&mut template, ordered);
-    if changes.clears_historic_bonus_weapon {
-        template.historic_bonus_weapon = None;
-    }
     for index in 0..4 {
         if changes.fire_ocl[index] {
             template.fire_ocl[index] = None;

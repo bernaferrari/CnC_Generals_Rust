@@ -1,6 +1,6 @@
 //! Canonical leftover WeaponTemplate extracted from weapon/mod.rs.
 
-use std::sync::{Arc, RwLock, Weak};
+use std::sync::{Arc, RwLock};
 
 use crate::common::Coord3D;
 use crate::common::KindOf;
@@ -28,7 +28,6 @@ use generals_sim::weapon::WeaponDefinition;
 pub struct WeaponTemplate {
     definition: Arc<WeaponDefinition>,
     pub name_key: u32,
-    pub historic_bonus_weapon: Option<Weak<WeaponTemplate>>,
     pub fire_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_detonation_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_exhaust: [Option<Arc<ParticleSystemTemplate>>; 4],
@@ -73,7 +72,6 @@ impl WeaponTemplate {
         Self {
             definition,
             name_key: 0,
-            historic_bonus_weapon: None,
             fire_ocl: [None, None, None, None],
             projectile_detonation_ocl: [None, None, None, None],
             projectile_exhaust: [None, None, None, None],
@@ -137,19 +135,8 @@ impl WeaponTemplate {
         let name = name.split_whitespace().next().unwrap_or(name).trim();
         if name.is_empty() || name.eq_ignore_ascii_case("None") {
             self.historic_bonus_weapon_name.clear();
-            self.historic_bonus_weapon = None;
         } else {
             self.historic_bonus_weapon_name = name.to_string();
-        }
-    }
-
-    /// Fill HistoricBonusWeapon name from Common Weapon.ini when the Weak is empty.
-    pub fn fill_historic_bonus_weapon_name(&mut self) {
-        if !self.historic_bonus_weapon_name.trim().is_empty() {
-            return;
-        }
-        if let Some(name) = common_historic_bonus_weapon_name(&self.name) {
-            self.set_historic_bonus_weapon_name(&name);
         }
     }
 
@@ -287,22 +274,4 @@ fn estimate_weapon_targetability_specials(
         return Some(1.0);
     }
     None
-}
-
-/// Weapon.ini `HistoricBonusWeapon` is stored on the Common parser template
-/// even when the GameLogic Weak has not been wired yet.
-fn common_historic_bonus_weapon_name(owner: &str) -> Option<String> {
-    // Fail closed when no CommonServices is bound (synthetic templates / unit tests):
-    // the ambient Common INI lookup is optional at template-add time.
-    game_engine::common::common_services::try_common_services()?;
-    game_engine::common::ini::ini_weapon::initialize_weapon_store();
-    let store = game_engine::common::ini::ini_weapon::get_weapon_store()?;
-    let tmpl = store.find_template(&AsciiString::from(owner))?;
-    let raw = tmpl.historic_bonus_weapon.as_deref()?;
-    let name = raw.split_whitespace().next().unwrap_or(raw).trim();
-    if name.is_empty() || name.eq_ignore_ascii_case("None") {
-        None
-    } else {
-        Some(name.to_string())
-    }
 }

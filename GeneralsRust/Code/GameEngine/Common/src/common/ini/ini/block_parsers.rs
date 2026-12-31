@@ -261,84 +261,40 @@ fn insert_repeatable_named_property(
     }
 }
 
-fn weapon_slot_key(key: &str) -> bool {
-    matches!(
-        key,
-        "FireFX"
-            | "ProjectileDetonationFX"
-            | "FireOCL"
-            | "ProjectileDetonationOCL"
-            | "ProjectileExhaust"
-            | "VeterancyFireFX"
-            | "VeterancyProjectileDetonationFX"
-            | "VeterancyFireOCL"
-            | "VeterancyProjectileDetonationOCL"
-            | "VeterancyProjectileExhaust"
-    )
-}
-
 pub(super) fn parse_named_property_block(
     ini: &mut INI,
 ) -> INIResult<(String, HashMap<String, String>)> {
-    let name = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-    if name.trim().is_empty() {
-        return Err(INIError::InvalidData);
-    }
-
     let mut properties = HashMap::new();
-    loop {
-        let ended = read_block_line(ini)?;
-        if ended {
-            break;
-        }
-
-        if ini.buffer.trim().is_empty() {
-            continue;
-        }
-
-        if ini.buffer.trim().eq_ignore_ascii_case("End") {
-            break;
-        }
-
-        if let Some((key, value)) = parse_key_value_line(&ini.buffer) {
-            insert_repeatable_named_property(&mut properties, key, value);
-        }
-    }
-
+    let name = read_named_fields(ini, |key, value| {
+        insert_repeatable_named_property(&mut properties, key, value)
+    })?;
     Ok((name, properties))
 }
 
-pub(super) fn parse_weapon_property_block(
-    ini: &mut INI,
-) -> INIResult<(String, HashMap<String, String>)> {
+type WeaponFields = Vec<(String, String)>;
+
+pub(super) fn parse_weapon_property_block(ini: &mut INI) -> INIResult<(String, WeaponFields)> {
+    // Weapon.cpp's field table mutates the current template one line at a time.
+    // Keep duplicates, including edits to an existing bit mask or veteran slot.
+    let mut fields = Vec::new();
+    let name = read_named_fields(ini, |key, value| fields.push((key, value)))?;
+    Ok((name, fields))
+}
+
+fn read_named_fields(ini: &mut INI, mut accept: impl FnMut(String, String)) -> INIResult<String> {
     let name = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
     if name.trim().is_empty() {
         return Err(INIError::InvalidData);
     }
-
-    let mut properties = HashMap::new();
-    let mut line: u32 = 0;
-    loop {
-        let ended = read_block_line(ini)?;
-        if ended {
-            break;
-        }
-        if ini.buffer.trim().is_empty() {
-            continue;
-        }
+    while !read_block_line(ini)? {
         if ini.buffer.trim().eq_ignore_ascii_case("End") {
             break;
         }
         if let Some((key, value)) = parse_key_value_line(&ini.buffer) {
-            line = line.saturating_add(1);
-            if weapon_slot_key(&key) {
-                properties.insert(format!("{key}#{line}"), value);
-            } else {
-                insert_repeatable_named_property(&mut properties, key, value);
-            }
+            accept(key, value);
         }
     }
-    Ok((name, properties))
+    Ok(name)
 }
 
 pub(super) fn parse_unnamed_property_block(ini: &mut INI) -> INIResult<HashMap<String, String>> {
@@ -423,24 +379,25 @@ fn parse_fx_list_block(ini: &mut INI) -> INIResult<()> {
             properties.insert(key.to_ascii_uppercase(), value);
         }
 
-        let nugget = super::super::ini_fx_list::parse_fx_nugget_definition(&nugget_kind, &properties)
-            .map_err(|error| {
-                eprintln!(
-                    "FXList '{}' nugget '{}' failed near line {}: {}",
-                    name,
-                    nugget_kind,
-                    ini.get_line_num(),
-                    error
-                );
-                log::warn!(
-                    "FXList '{}' nugget '{}' failed near line {}: {}",
-                    name,
-                    nugget_kind,
-                    ini.get_line_num(),
-                    error
-                );
-                INIError::InvalidData
-            })?;
+        let nugget =
+            super::super::ini_fx_list::parse_fx_nugget_definition(&nugget_kind, &properties)
+                .map_err(|error| {
+                    eprintln!(
+                        "FXList '{}' nugget '{}' failed near line {}: {}",
+                        name,
+                        nugget_kind,
+                        ini.get_line_num(),
+                        error
+                    );
+                    log::warn!(
+                        "FXList '{}' nugget '{}' failed near line {}: {}",
+                        name,
+                        nugget_kind,
+                        ini.get_line_num(),
+                        error
+                    );
+                    INIError::InvalidData
+                })?;
         fx_list.add_nugget(nugget);
     }
 
@@ -574,26 +531,34 @@ fn parse_water_transparency_block(ini: &mut INI) -> INIResult<()> {
 
 fn parse_weapon_block(ini: &mut INI) -> INIResult<()> {
     let (name, properties) = parse_weapon_property_block(ini)?;
-    super::super::ini_weapon::IniWeapon::register_definition(
-        AsciiString::from(name.as_str()),
-        properties,
-        ini.get_load_type(),
-    )
-    .map_err(|error| {
-        eprintln!(
-            "Weapon '{}' failed near line {}: {}",
-            name,
-            ini.get_line_num(),
-            error
-        );
-        log::warn!(
-            "Weapon '{}' failed near line {}: {}",
-            name,
-            ini.get_line_num(),
-            error
-        );
-        INIError::InvalidData
-    })?;
+    let common = ini
+        .receiving_common()
+        .cloned()
+        .unwrap_or_else(crate::common::common_services::common_services);
+    common
+        .ini
+        .weapon_handle()
+        .write()
+        .register_fields(
+            AsciiString::from(name.as_str()),
+            &properties,
+            ini.get_load_type(),
+        )
+        .map_err(|error| {
+            eprintln!(
+                "Weapon '{}' failed near line {}: {}",
+                name,
+                ini.get_line_num(),
+                error
+            );
+            log::warn!(
+                "Weapon '{}' failed near line {}: {}",
+                name,
+                ini.get_line_num(),
+                error
+            );
+            INIError::InvalidData
+        })?;
     Ok(())
 }
 
