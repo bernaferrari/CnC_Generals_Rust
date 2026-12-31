@@ -117,7 +117,7 @@ impl Crowd {
         // Fast columns need to pick a passing side before meeting nose
         // to nose. Keep the shorter lookahead for parallel traffic.
         let reach = me.radius + me.disc_offset + self.widest + if me.is_walker { 12. } else { 48. };
-        for b in self.rank_near(me, reach) {
+        for (_, b) in self.rank_near(me, reach) {
             if b.id == me.id || b.layer != me.layer || (!me.is_walker && b.is_walker) {
                 continue;
             }

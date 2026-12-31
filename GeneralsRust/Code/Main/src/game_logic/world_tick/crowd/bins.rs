@@ -1,89 +1,23 @@
-//! A read-only spatial index for one movement pass. Local battles use
-//! counting sort to store consecutive cell ranges in one array. A lone unit
-//! on the other side of the map must never force a map-sized allocation.
-use super::{Body, CELL, FxHashMap, Vec2, cell};
+//! Movement-specific traversal over the frozen survey, including the
+//! rotating prediction window and the uncapped contact sweep.
+use super::{Body, CELL, Vec2, cell};
+use generals_sim::spatial_index::FrozenCellGrid;
 
 type Key = (i32, i32);
 
 #[derive(Default)]
-pub(super) struct Bins {
-    origin: Key,
-    width: usize,
-    height: usize,
-    offsets: Vec<u32>,
-    rows: Vec<u32>,
-    sparse: FxHashMap<Key, Vec<u32>>,
-}
+pub(super) struct Bins(FrozenCellGrid);
 
 impl Bins {
     pub(super) fn build(bodies: &[Body]) -> Self {
-        let Some(first) = bodies.first() else {
-            return Self::default();
-        };
-        let mut low = cell(first.at);
-        let mut high = low;
-        for b in &bodies[1..] {
-            let (x, z) = cell(b.at);
-            low = (low.0.min(x), low.1.min(z));
-            high = (high.0.max(x), high.1.max(z));
-        }
-        let width = high.0.abs_diff(low.0) as usize + 1;
-        let height = high.1.abs_diff(low.1) as usize + 1;
-        let area = width.saturating_mul(height);
-        if area > bodies.len().saturating_mul(8).min(65536) {
-            let mut bins = Self::default();
-            for (index, body) in bodies.iter().enumerate() {
-                bins.sparse
-                    .entry(cell(body.at))
-                    .or_default()
-                    .push(index as u32);
-            }
-            return bins;
-        }
-        let index = |b: &Body| {
-            let (x, z) = cell(b.at);
-            (z - low.1) as usize * width + (x - low.0) as usize
-        };
-        let mut offsets = vec![0u32; area + 1];
-        for b in bodies {
-            offsets[index(b)] += 1;
-        }
-        for i in 1..offsets.len() {
-            offsets[i] += offsets[i - 1];
-        }
-        // Consume each end offset backwards. This preserves survey order
-        // inside each cell and leaves the start offsets ready for queries.
-        let mut rows = vec![0; bodies.len()];
-        for (i, b) in bodies.iter().enumerate().rev() {
-            let next = &mut offsets[index(b)];
-            *next -= 1;
-            rows[*next as usize] = i as u32;
-        }
-        Self {
-            origin: low,
-            width,
-            height,
-            offsets,
-            rows,
-            sparse: FxHashMap::default(),
-        }
+        Self(FrozenCellGrid::build(
+            bodies.iter().map(|body| cell(body.at)),
+        ))
     }
 
     #[inline]
     pub(super) fn get(&self, key: Key) -> &[u32] {
-        if self.width == 0 {
-            return self.sparse.get(&key).map_or(&[], Vec::as_slice);
-        }
-        let x = key.0.wrapping_sub(self.origin.0) as u32 as usize;
-        if x >= self.width {
-            return &[];
-        }
-        let z = key.1.wrapping_sub(self.origin.1) as u32 as usize;
-        if z >= self.height {
-            return &[];
-        }
-        let i = z * self.width + x;
-        &self.rows[self.offsets[i] as usize..self.offsets[i + 1] as usize]
+        self.0.get(key)
     }
 
     /// The rotating prediction window is one contiguous run unless it
@@ -167,7 +101,7 @@ fn packed_and_sparse_visits_keep_local_order_and_rotate_dense_windows() {
             bodies.push(actor(90_000., -90_000.));
         }
         let bins = Bins::build(&bodies);
-        assert_eq!(bins.width == 0, sparse);
+        assert_eq!(bins.0.is_sparse(), sparse);
         assert_eq!(bins.get((-1, 1)), &[0, 2]);
         assert!(bins.get((2, 0)).is_empty());
         assert!(bins.get((0, 2)).is_empty());

@@ -610,10 +610,7 @@ impl Passage {
     ) {
         let occupants = crowd
             .occupants(self.gap.at, self.gap.half + 60.)
-            .filter_map(|body| {
-                let heading = headings[*crowd.places.get(&body.id)? as usize]?;
-                self.gap.occupant(body, heading)
-            });
+            .filter_map(|(slot, body)| self.gap.occupant(body, headings[slot]?));
         let Some(flow) = self.select_flow(occupants) else {
             return;
         };
@@ -693,6 +690,7 @@ impl GameLogic {
         &self,
         crowd: &Crowd,
         headings: &[Option<Vec2>],
+        drivers: Vec<usize>,
         doors: &mut Vec<Passage>,
     ) {
         // Only looking runs in parallel. Commit discoveries in survey order
@@ -701,37 +699,31 @@ impl GameLogic {
         let (grid, now) = (&self.pathfinding_system.grid, self.timing.frame);
         let look = |slot: usize| {
             let body = &crowd.bodies[slot];
-            let way = (*headings.get(slot)?)?;
+            let way = headings[slot]?;
             let unit = objects.get(&body.id)?;
             // Keep guiding the tail of a column after the other drivers
             // leave. A lone stalled hull can also need a centerline.
             if let Some(crossing) = Passage::known_crossing(known, unit, body) {
                 return Some((DriverLook { body, route: RouteCheck::Known(crossing) }, None));
             }
-            let met = crowd.rank_near(body, 2. * SIGHT).any(|peer| {
+            let met = crowd.rank_near(body, 2. * SIGHT).any(|(row, peer)| {
                 peer.id != body.id
                     && peer.owner == body.owner
                     && !peer.is_walker
                     && peer.moving
-                    && crowd
-                        .places
-                        .get(&peer.id)
-                        .and_then(|&k| headings[k as usize])
-                        .is_some_and(|theirs| {
-                            theirs.dot(way) < -0.3
-                                || peer.at.distance_squared(body.at) < 80. * 80.
-                        })
+                    && headings[row].is_some_and(|theirs| {
+                        theirs.dot(way) < -0.3 || peer.at.distance_squared(body.at) < 80. * 80.
+                    })
             });
             if !met && !unit.needs_turning_room() { return None; }
             let door = door_ahead(grid, &route_ahead(unit, body.at), body, now);
             Some((DriverLook { body, route: RouteCheck::Probe }, door))
         };
-        let slots = 0..crowd.bodies.len();
-        let found: Vec<_> = if slots.len() >= PARALLEL_SEARCH_THRESHOLD {
+        let found: Vec<_> = if drivers.len() >= PARALLEL_SEARCH_THRESHOLD {
             use rayon::prelude::*;
-            slots.into_par_iter().with_min_len(24).map(look).collect()
+            drivers.into_par_iter().with_min_len(24).map(look).collect()
         } else {
-            slots.map(look).collect()
+            drivers.into_iter().map(look).collect()
         };
         for (driver, discovery) in found.into_iter().flatten() {
             if let Some(unit) = self.objects.get(&driver.body.id) {
@@ -782,14 +774,24 @@ impl GameLogic {
             .take(MAX_QUEUES)
             .map(Passage::new)
             .collect();
-        let headings: Vec<_> = crowd
-            .bodies
-            .iter()
-            .map(|body| self.doorway_heading(body))
-            .collect();
-        self.discover_passages(crowd, &headings, &mut doors);
-        for passage in &mut doors {
-            passage.guide_vehicles(grid, crowd, &headings, now);
+        // Keep headings aligned with the frozen cell rows, but schedule
+        // only eligible drivers. Walkers still need remembered passages.
+        let mut drivers = Vec::new();
+        let mut headings = Vec::new();
+        for (slot, body) in crowd.bodies.iter().enumerate() {
+            if let Some(heading) = self.doorway_heading(body) {
+                if headings.is_empty() {
+                    headings.resize(crowd.bodies.len(), None);
+                }
+                headings[slot] = Some(heading);
+                drivers.push(slot);
+            }
+        }
+        if !drivers.is_empty() {
+            self.discover_passages(crowd, &headings, drivers, &mut doors);
+            for passage in &mut doors {
+                passage.guide_vehicles(grid, crowd, &headings, now);
+            }
         }
         self.guide_walkers_at_passages(crowd, &doors);
         self.logistics.field_operations.fieldcraft.room.gaps = doors.into_iter().map(|door| door.gap).collect();
@@ -1162,6 +1164,47 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn remembered_passage_guides_walkers_without_drivers_until_expiry() {
+        use generals_sim::pathfinding::PathfindCellType;
+
+        let mut world = GameLogic::new();
+        let grid = &mut world.pathfinding_system.grid;
+        *grid = PathfindingGrid::new(400., 400., 10.);
+        for z in [185., 215.] {
+            let cell = grid.world_to_grid(Vec3::new(205., 0., z));
+            grid.set_cell_type(cell, PathfindCellType::Impassable);
+        }
+        let mut template = ThingTemplate::new("DoorwayWalker");
+        template.add_kind_of(KindOf::Infantry).set_health(100.);
+        let id = ObjectId(1);
+        let mut unit = Object::new(template, id, Team::Neutral);
+        unit.motion.locomotor.loco_appearance = LocomotorAppearance::LegsTwo;
+        unit.motion.pathfind_layer = GROUND;
+        unit.set_position(Vec3::new(150., 0., 205.));
+        unit.set_physical_velocity(Vec3::X * 8.);
+        unit.movement.target_position = Some(Vec3::new(300., 0., 200.));
+        world.objects.insert(id, unit);
+        world.logistics.field_operations.fieldcraft.room.gaps = vec![Gap {
+            at: Vec2::splat(200.),
+            axis: Vec2::X,
+            half: 10.,
+            width: 20.,
+            flow: -1.,
+            seen: 0,
+        }];
+        for now in [GAP_MEMORY_TICKS, GAP_MEMORY_TICKS + 1] {
+            world.timing.frame = now;
+            let mut crowd = Crowd::survey(&world);
+            assert_eq!(crowd.bodies.len(), 1);
+            assert!(world.doorway_heading(&crowd.bodies[0]).is_none());
+            world.mind_doorways(&mut crowd);
+            let remembered = now == GAP_MEMORY_TICKS;
+            assert_eq!(crowd.bays.contains_key(&id), remembered);
+            assert_eq!(world.logistics.field_operations.fieldcraft.room.gaps.len(), usize::from(remembered));
         }
     }
 

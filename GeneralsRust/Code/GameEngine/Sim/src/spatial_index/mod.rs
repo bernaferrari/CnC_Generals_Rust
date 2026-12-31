@@ -10,6 +10,7 @@
 //!
 //! - `shapes`: [`CollisionShape`], OBB basis transforms, slab clipping, and
 //!   broadphase shape bounds/intersection predicates.
+//! - `frozen`: [`FrozenCellGrid`], survey-ordered point rows for parallel readers.
 //! - `grid`: [`UnifiedSpatialIndex`], incremental cell-span diffing, oversized
 //!   fallback bucket, wrapping query-stamp deduplication, and broadphase queries.
 //! - `sweeps`: continuous swept TOI solvers (circle-circle, Minkowski
@@ -29,6 +30,7 @@
 //! - No process statics, TLS, or interior mutability are used; every index
 //!   instance is self-contained and `Send + Sync`.
 
+mod frozen;
 mod grid;
 mod shapes;
 mod sweeps;
@@ -38,6 +40,7 @@ mod tests;
 
 use glam::Vec3;
 
+pub use frozen::FrozenCellGrid;
 pub use grid::{CellSpan, DEFAULT_MAX_SPAN_CELLS, UnifiedSpatialIndex};
 pub use shapes::CollisionShape;
 pub use sweeps::{query_first_hit, sweep_circle_circle, sweep_circle_obb};

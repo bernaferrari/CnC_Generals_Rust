@@ -194,7 +194,7 @@ impl Crowd {
         let step = post - at;
         let radius = walker_radius(unit);
         let reach = 0.5 * step.length() + self.widest + radius;
-        self.occupants(at.lerp(post, 0.5), reach).all(|body| {
+        self.occupants(at.lerp(post, 0.5), reach).all(|(_, body)| {
             if body.id == unit.id || body.layer != unit.motion.pathfind_layer {
                 return true;
             }
@@ -211,10 +211,10 @@ impl Crowd {
 
     /// Inspect every body in the overlapping cells before granting a post
     /// or a passage. A late arrival can be the only occupant of the lane.
-    pub(super) fn occupants(&self, at: Vec2, reach: f32) -> impl Iterator<Item = &Body> {
+    pub(super) fn occupants(&self, at: Vec2, reach: f32) -> impl Iterator<Item = (usize, &Body)> {
         bins::cells(cell(at - reach), cell(at + reach))
             .flat_map(|key| self.cells.get(key))
-            .map(|&i| &self.bodies[i as usize])
+            .map(|&i| (i as usize, &self.bodies[i as usize]))
     }
 
     /// Bounded steering sample for estimates such as a parked row's width.
@@ -223,11 +223,11 @@ impl Crowd {
         self.cells.nearby(lo, hi, 0).map(|i| &self.bodies[i])
     }
 
-    pub(super) fn rank_near(&self, me: &Body, reach: f32) -> impl Iterator<Item = &Body> {
+    pub(super) fn rank_near(&self, me: &Body, reach: f32) -> impl Iterator<Item = (usize, &Body)> {
         let (lo, hi) = (cell(me.at - reach), cell(me.at + reach));
         self.cells
             .nearby(lo, hi, me.id.0 as usize)
-            .map(|i| &self.bodies[i])
+            .map(|i| (i, &self.bodies[i]))
     }
 }
 
