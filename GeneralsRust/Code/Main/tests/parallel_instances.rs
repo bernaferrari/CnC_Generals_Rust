@@ -191,11 +191,17 @@ fn human_power_plant_completes_in_its_cpp_build_time_while_worlds_take_turns() {
         .stack_size(64 * 1024 * 1024)
         .spawn(|| {
             let assets = SharedSkirmishAssets::load_retail().expect("retail harness assets");
-            let specs = [
-                SkirmishSpec { seed: 1234, frames: 0, human_orders: true },
-                SkirmishSpec { seed: 0x8765_4321, frames: 0, human_orders: true },
-            ];
-            let mut worlds: Vec<_> = specs.iter().map(|&spec| start(&assets, spec)).collect();
+            // The C++ dock endpoint assertion below requires Classic movement.
+            // Enhanced dozers can roll into work before reaching the path end.
+            let mut worlds = [1234, 0x8765_4321].map(|seed| {
+                let mut game = HeadlessSkirmish::start_with_motion_rules(
+                    &assets,
+                    seed,
+                    generals_sim::world_rules::MotionRules::Classic,
+                ).expect("Classic world start");
+                game.issue_human_orders().expect("human orders");
+                game
+            });
             let human = HumanOrders::PLAYER;
             let expected = cpp_build_frames(&worlds[0], human, HumanOrders::STRUCTURE);
             assert_eq!(cpp_build_frames(&worlds[1], human, HumanOrders::STRUCTURE), expected,

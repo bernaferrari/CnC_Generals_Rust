@@ -291,9 +291,7 @@ impl SharedSkirmishAssets {
             }
             Ok(())
         })?;
-        let mut game = HeadlessSkirmish { logic };
-        game.advance();
-        Ok(game)
+        Ok(HeadlessSkirmish::from_prepared(logic))
     }
 
     fn match_config(&self, seed: u32) -> SkirmishMatchConfig {
@@ -602,13 +600,28 @@ impl HeadlessSkirmish {
     /// Admit the shared content into a fresh world and start the skirmish.
     /// Must run on the thread that will drive the instance.
     pub fn start(assets: &SharedSkirmishAssets, seed: u32) -> Result<Self, String> {
-        let logic = assets.prepare_skirmish(seed)?;
+        Ok(Self::from_prepared(assets.prepare_skirmish(seed)?))
+    }
+
+    /// Pin movement and combat timing for a reference run before the first
+    /// logic tick. Ordinary runs use the build's configured rules.
+    pub fn start_with_motion_rules(
+        assets: &SharedSkirmishAssets,
+        seed: u32,
+        rules: generals_sim::world_rules::MotionRules,
+    ) -> Result<Self, String> {
+        let mut logic = assets.prepare_skirmish(seed)?;
+        logic.apply_motion_rules(rules);
+        Ok(Self::from_prepared(logic))
+    }
+
+    fn from_prepared(logic: GameLogic) -> Self {
         let mut game = Self { logic };
         // Hand out the world after its first logic frame, when a player first
         // has control: C++ DozerAIUpdate::getMostRecentCommand only selects a
         // task whose m_taskOrderFrame is above 0, so a frame-0 order is inert.
         game.advance();
-        Ok(game)
+        game
     }
 
     /// The instance's world, for read-only observation between frames.
