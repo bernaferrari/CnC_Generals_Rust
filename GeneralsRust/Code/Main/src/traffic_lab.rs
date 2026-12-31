@@ -10,6 +10,8 @@
 //! during travel, final separation and the same p95 target
 //! (one logic tick, or LAB_MAX_P95_MS on a calibrated runner). Use
 //! --stress to report all three mass crossings
+//! thousand-outbound, thousand-return and thousand-staggered to isolate
+//! each stream and separate departures without changing the scored run,
 //! --battle [n] for two armies of n units fighting each other,
 //! --arsenal [unit] to have every armed unit hurt something on a firing range,
 //! --falls [name] to shoot buildings down and see whether they fall as foretold,
@@ -148,18 +150,9 @@ pub fn run(name: &str, picture: Option<&str>) -> Result<String, String> {
             ))
         };
     }
-    let scene = SCENES
-        .iter()
-        .chain(CROSSINGS)
-        .find(|s| s.name == name)
-        .ok_or_else(|| {
-            SCENES
-                .iter()
-                .chain(CROSSINGS)
-                .map(|s| s.name)
-                .collect::<Vec<_>>()
-                .join(" ")
-        })?;
+    let scene = scenes::all().find(|s| s.name == name).ok_or_else(|| {
+        scenes::all().map(|s| s.name).collect::<Vec<_>>().join(" ")
+    })?;
     Ok(measure(&definitions, scene, picture)?.report)
 }
 

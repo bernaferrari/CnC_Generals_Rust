@@ -162,9 +162,7 @@ impl Capture {
 }
 
 pub fn export(name: &str, path: &str) -> Result<String, String> {
-    let scene = SCENES
-        .iter()
-        .chain(CROSSINGS)
+    let scene = scenes::all()
         .find(|s| s.name == name)
         .ok_or("unknown traffic lab scene")?;
     let definitions =
