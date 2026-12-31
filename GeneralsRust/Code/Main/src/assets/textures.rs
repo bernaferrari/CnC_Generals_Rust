@@ -11,6 +11,8 @@ use anyhow::{Result, anyhow};
 use log::{debug, warn};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Weak;
 use ww3d_assets::image::dds::{
     DdsCompression, DdsTextureType, decode_dxt1, decode_dxt3, decode_dxt5, load_dds_from_memory,
 };
@@ -153,12 +155,74 @@ pub struct GPUTexture {
 
 const MISSING_TEXTURE: &str = "default_white";
 
-/// All GPU handles have one owner. Switching devices discards them together
-/// and leaves the decoded archive data available for re-upload.
+// The archive catalogue can outlive every renderer. Index the active devices
+// weakly so retaining decoded files cannot pin an old device or its uploads.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Default)]
+pub(super) struct SharedUploads {
+    devices: Arc<parking_lot::Mutex<Vec<Weak<DeviceUploads>>>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl SharedUploads {
+    fn for_device(&self, device: &wgpu::Device) -> Arc<DeviceUploads> {
+        let mut devices = self.devices.lock();
+        devices.retain(|owner| owner.strong_count() > 0);
+        if let Some(pool) = devices
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|pool| pool.device == *device)
+        {
+            return pool;
+        }
+        let pool = Arc::new(DeviceUploads {
+            device: device.clone(),
+            textures: Default::default(),
+        });
+        devices.push(Arc::downgrade(&pool));
+        pool
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct DeviceUploads {
+    device: wgpu::Device,
+    // WW3DAssetManager::Release_Unused_Textures releases unreferenced entries.
+    // Here the last manager clearing its local cache drops the resident texture.
+    textures: parking_lot::Mutex<HashMap<String, Weak<GPUTexture>>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DeviceUploads {
+    fn get_or_upload(
+        &self,
+        key: &str,
+        upload: impl FnOnce() -> Result<GPUTexture>,
+    ) -> Result<Arc<GPUTexture>> {
+        if let Some(texture) = self.textures.lock().get(key).and_then(Weak::upgrade) {
+            return Ok(texture);
+        }
+        // Never hold the index across a GPU call. Concurrent publishers adopt
+        // the same winner, even if both began uploading before it was ready.
+        let texture = Arc::new(upload()?);
+        let mut textures = self.textures.lock();
+        let slot = textures.entry(key.to_owned()).or_default();
+        if let Some(winner) = slot.upgrade() {
+            return Ok(winner);
+        }
+        *slot = Arc::downgrade(&texture);
+        Ok(texture)
+    }
+}
+
+/// Switching devices drops this manager's handles together, leaving decoded
+/// archive data and other managers' live uploads available for reuse.
 struct DeviceTextures {
     device: wgpu::Device,
     sampler: wgpu::Sampler,
-    textures: HashMap<String, GPUTexture>,
+    textures: HashMap<String, Arc<GPUTexture>>,
+    #[cfg(not(target_arch = "wasm32"))]
+    uploads: Option<Arc<DeviceUploads>>,
 }
 
 impl DeviceTextures {
@@ -176,6 +240,8 @@ impl DeviceTextures {
             device: device.clone(),
             sampler,
             textures: HashMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            uploads: None,
         }
     }
 }
@@ -344,7 +410,7 @@ impl TextureManager {
             ),
         ] {
             let texture = Self::create_gpu_texture(device, queue, &raw, &gpu.sampler)?;
-            gpu.textures.insert(raw.name.clone(), texture);
+            gpu.textures.insert(raw.name.clone(), Arc::new(texture));
             self.raw_cache.insert(raw.name.clone(), Arc::new(raw));
         }
         Ok(())
@@ -411,21 +477,19 @@ impl TextureManager {
             Entry::Occupied(hit) => return Ok(hit.into_mut()),
             Entry::Vacant(entry) => entry,
         };
-        let shared = self.shared.as_ref().zip(self.shared_keys.get(entry.key()));
-        if let Some((content, id)) = shared
-            && let Some(texture) = content.retail_texture_gpu(id, device)
-        {
-            return Ok(entry.insert(texture));
-        }
         let raw = self
             .raw_cache
             .get(entry.key())
             .ok_or_else(|| anyhow!("Raw texture '{}' not cached after load", entry.key()))?;
-        let texture = Self::create_gpu_texture(device, queue, raw, &gpu.sampler)?;
-        if let Some((content, id)) = shared {
-            content.publish_retail_texture_gpu(id, device, &texture);
+        let upload = || Self::create_gpu_texture(device, queue, raw, &gpu.sampler);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Some(content), Some(id)) = (&self.shared, self.shared_keys.get(entry.key())) {
+            let pool = gpu
+                .uploads
+                .get_or_insert_with(|| content.texture_uploads.for_device(device));
+            return Ok(entry.insert(pool.get_or_upload(id, upload)?));
         }
-        Ok(entry.insert(texture))
+        Ok(entry.insert(Arc::new(upload()?)))
     }
 
     pub fn prime_raw_texture_sync(
@@ -622,7 +686,11 @@ impl TextureManager {
 
     /// The missing-art marker is available after initialization or the first fallback.
     pub fn get_default_texture(&self) -> Option<&GPUTexture> {
-        self.gpu.as_ref()?.textures.get(MISSING_TEXTURE)
+        self.gpu
+            .as_ref()?
+            .textures
+            .get(MISSING_TEXTURE)
+            .map(Arc::as_ref)
     }
 
     /// Get cached raw texture data if available.
@@ -853,6 +921,8 @@ impl TextureManager {
     pub fn clear_cache(&mut self) {
         self.raw_cache
             .retain(|name, _| name.starts_with("default_"));
+        self.shared_keys
+            .retain(|name, _| self.raw_cache.contains_key(name));
         if let Some(gpu) = &mut self.gpu {
             gpu.textures.retain(|name, _| name.starts_with("default_"));
         }
@@ -1151,18 +1221,114 @@ mod tests {
         assert_eq!(raw.dds_level(2), Some(&[3; 8][..]));
     }
 
+    fn texture_device(instance: &wgpu::Instance) -> (wgpu::Device, wgpu::Queue) {
+        let adapter =
+            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
+                .expect("texture cache regression requires a GPU adapter");
+        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
+            .expect("texture cache regression requires a device")
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn overlapping_uploads_adopt_the_first_published_texture() {
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let (device, queue) = texture_device(&instance);
+        let pool = SharedUploads::default().for_device(&device);
+        let mut manager = TextureManager::new();
+        manager.init(&device, &queue).unwrap();
+        let texture = manager.get_default_texture().unwrap();
+        // Interleave the two publishers deterministically during the GPU call.
+        let mut winner = None;
+        let late = pool
+            .get_or_upload("same", || {
+                winner = Some(pool.get_or_upload("same", || Ok(texture.clone()))?);
+                Ok(texture.clone())
+            })
+            .unwrap();
+        assert!(Arc::ptr_eq(&late, &winner.unwrap()));
+        let hit = pool
+            .get_or_upload("same", || panic!("repeated upload"))
+            .unwrap();
+        assert!(Arc::ptr_eq(&late, &hit));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn archive_uploads_follow_each_live_device_and_release_unused_textures() {
+        const NAME: &str = "skin.dds";
+        const KEY: &str = "retail.big\0Art/Textures/skin.dds\0skin.dds";
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        });
+        let (a, qa) = texture_device(&instance);
+        let (b, qb) = texture_device(&instance);
+        let content = crate::assets::ww3d_asset_manager::SharedRetailContent::default();
+        let raw = Arc::new(RawTexture::solid_color(
+            NAME.into(),
+            4,
+            4,
+            [10, 20, 30, 255],
+        ));
+        content.publish_retail_texture_raw(KEY, raw.clone());
+        let manager = || {
+            let mut manager = TextureManager::new();
+            manager.shared = Some(content.clone());
+            manager
+                .raw_cache
+                .insert(NAME.into(), content.retail_texture_raw(KEY).unwrap());
+            manager.shared_keys.insert(NAME.into(), KEY.into());
+            manager
+        };
+        let upload = |manager: &mut TextureManager, device: &wgpu::Device, queue: &wgpu::Queue| {
+            manager
+                .gpu_texture_for_cached_raw(device, queue, "SKIN.DDS")
+                .unwrap();
+            Arc::downgrade(&manager.gpu.as_ref().unwrap().textures[NAME])
+        };
+        let mut first = manager();
+        let mut second = manager();
+        let mut third = manager();
+        let on_a = upload(&mut first, &a, &qa);
+        let pool_a = Arc::downgrade(first.gpu.as_ref().unwrap().uploads.as_ref().unwrap());
+        let on_b = upload(&mut second, &b, &qb);
+        assert_ne!(
+            on_a.upgrade().unwrap().texture,
+            on_b.upgrade().unwrap().texture
+        );
+        // An intervening upload on B must not evict A's live entry.
+        assert!(on_a.ptr_eq(&upload(&mut third, &a, &qa)));
+        assert!(on_b.ptr_eq(&upload(&mut first, &b, &qb)));
+        assert!(on_a.upgrade().is_some());
+        third.clear_cache();
+        assert!(on_a.upgrade().is_none());
+        drop(third);
+        assert!(pool_a.upgrade().is_none());
+
+        // A fresh loose-file load must not pick up the old BIG binding.
+        first.clear_cache();
+        first.raw_cache.insert(
+            NAME.into(),
+            Arc::new(RawTexture::solid_color(NAME.into(), 4, 4, [0, 0, 0, 255])),
+        );
+        assert!(!on_b.ptr_eq(&upload(&mut first, &b, &qb)));
+        assert!(on_b.upgrade().is_some());
+        second.clear_cache();
+        assert!(on_b.upgrade().is_none());
+        assert!(Arc::ptr_eq(&raw, &content.retail_texture_raw(KEY).unwrap()));
+    }
+
     #[test]
     fn cached_dds_upload_is_shared_without_copying_raw_levels() {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::all(),
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .expect("texture cache regression requires a GPU adapter");
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .expect("texture cache regression requires a device");
+        let (device, queue) = texture_device(&instance);
         let mut cold = TextureManager::new();
         let mut archive = ArchiveFileSystem::new();
         assert!(cold.get_default_texture().is_none());
@@ -1206,12 +1372,7 @@ mod tests {
         manager.init(&device, &queue).unwrap();
         assert_eq!(sampler, manager.get_default_texture().unwrap().sampler);
         assert_ne!(first, manager.get_default_texture().unwrap().texture);
-        let other_adapter =
-            pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-                .expect("second texture adapter");
-        let (other, other_queue) =
-            pollster::block_on(other_adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .expect("second texture device");
+        let (other, other_queue) = texture_device(&instance);
         let rebuilt = manager
             .gpu_texture_for_cached_raw(&other, &other_queue, "skin.dds")
             .unwrap();

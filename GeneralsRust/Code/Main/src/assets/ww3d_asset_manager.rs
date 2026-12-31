@@ -28,7 +28,7 @@ mod ini_parallel;
 mod shared_content;
 
 pub use shared_content::{ObjectCatalog, SharedRetailContent};
-pub(crate) use shared_content::{SharedRetailTexture, retail_sources_fingerprint};
+pub(crate) use shared_content::retail_sources_fingerprint;
 
 /// WW3D Asset Manager - Manages object definitions and their associated assets
 /// Equivalent to C++ WW3DAssetManager::Get_Texture() and object template system

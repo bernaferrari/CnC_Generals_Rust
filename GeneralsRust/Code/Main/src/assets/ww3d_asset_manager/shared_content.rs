@@ -66,11 +66,11 @@ pub struct SharedRetailContent {
     /// Held while one engine builds the catalogue, so engines booting in
     /// parallel wait and adopt it instead of each parsing a private copy.
     catalog_build: Arc<Mutex<()>>,
-    /// Decoded archive textures (and their upload on the shared device),
-    /// keyed by the exact BIG file + entry + requested name. Archive entries
-    /// are immutable, so every engine reading the same entry adopts one copy
-    /// (C++ WW3DAssetManager keeps one TextureClass per name per process).
-    retail_textures: Arc<Mutex<HashMap<String, SharedRetailTexture>>>,
+    /// Immutable CPU payloads keyed by exact BIG file, entry and requested name.
+    retail_textures: Arc<Mutex<HashMap<String, Arc<crate::assets::textures::RawTexture>>>>,
+    /// Only live renderer caches own device resources. Browser uploads remain local.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::assets) texture_uploads: crate::assets::textures::SharedUploads,
     /// Uncompressed W3D TextureClasses built from a shared raw payload, keyed
     /// by lowercase name; valid only for that exact payload (pointer-equal).
     #[cfg(not(target_arch = "wasm32"))]
@@ -85,15 +85,6 @@ pub struct SharedRetailContent {
             >,
         >,
     >,
-}
-
-/// One shared archive texture: CPU payload plus, once uploaded, the GPU
-/// texture on the device that created it.
-#[derive(Clone)]
-pub(crate) struct SharedRetailTexture {
-    pub(crate) raw: Arc<crate::assets::textures::RawTexture>,
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) gpu: Option<(wgpu::Device, crate::assets::textures::GPUTexture)>,
 }
 
 impl std::fmt::Debug for SharedRetailContent {
@@ -148,8 +139,7 @@ impl SharedRetailContent {
         &self,
         key: &str,
     ) -> Option<Arc<crate::assets::textures::RawTexture>> {
-        let textures = self.retail_textures.lock();
-        textures.get(key).map(|texture| Arc::clone(&texture.raw))
+        self.retail_textures.lock().get(key).cloned()
     }
 
     /// Publish a decoded archive texture; an engine that raced another keeps
@@ -160,47 +150,7 @@ impl SharedRetailContent {
         raw: Arc<crate::assets::textures::RawTexture>,
     ) -> Arc<crate::assets::textures::RawTexture> {
         let mut textures = self.retail_textures.lock();
-        Arc::clone(
-            &textures
-                .entry(key.to_string())
-                .or_insert(SharedRetailTexture {
-                    raw,
-                    #[cfg(not(target_arch = "wasm32"))]
-                    gpu: None,
-                })
-                .raw,
-        )
-    }
-
-    /// The upload of a shared archive texture on exactly `device`, if any.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn retail_texture_gpu(
-        &self,
-        key: &str,
-        device: &wgpu::Device,
-    ) -> Option<crate::assets::textures::GPUTexture> {
-        let textures = self.retail_textures.lock();
-        textures
-            .get(key)
-            .and_then(|texture| texture.gpu.as_ref())
-            .filter(|(owner, _)| owner == device)
-            .map(|(_, gpu)| gpu.clone())
-    }
-
-    /// Publish the upload of a shared archive texture (first upload wins).
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn publish_retail_texture_gpu(
-        &self,
-        key: &str,
-        device: &wgpu::Device,
-        gpu: &crate::assets::textures::GPUTexture,
-    ) {
-        let mut textures = self.retail_textures.lock();
-        if let Some(texture) = textures.get_mut(key)
-            && texture.gpu.is_none()
-        {
-            texture.gpu = Some((device.clone(), gpu.clone()));
-        }
+        Arc::clone(textures.entry(key.to_string()).or_insert(raw))
     }
 
     /// The TextureClass built from exactly `raw`, or build and publish one.
@@ -229,26 +179,6 @@ impl SharedRetailContent {
                 Ok(class)
             }
         }
-    }
-
-    // WebGPU handles stay in the browser's existing asset and renderer caches.
-    // The application channel still shares the decoded raw content on wasm.
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn retail_texture_gpu(
-        &self,
-        _key: &str,
-        _device: &wgpu::Device,
-    ) -> Option<crate::assets::textures::GPUTexture> {
-        None
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub(crate) fn publish_retail_texture_gpu(
-        &self,
-        _key: &str,
-        _device: &wgpu::Device,
-        _gpu: &crate::assets::textures::GPUTexture,
-    ) {
     }
 
     #[cfg(target_arch = "wasm32")]
