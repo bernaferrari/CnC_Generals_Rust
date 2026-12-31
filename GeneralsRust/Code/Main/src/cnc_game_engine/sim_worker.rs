@@ -336,6 +336,7 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     #[cfg(feature = "game_client")]
     steps: Arc<parking_lot::Mutex<StepExchange>>,
     pub(super) rendered_steps: u64,
+    pub(super) skipped_rendered_steps: u64,
     pub(super) surface_steps: u64,
     pub(super) skipped_surface_steps: u64,
     surface_origin: Option<Instant>,
@@ -916,6 +917,7 @@ impl SimWorker {
             #[cfg(feature = "game_client")]
             steps,
             rendered_steps: 0,
+            skipped_rendered_steps: 0,
             surface_steps: 0,
             skipped_surface_steps: 0,
             surface_origin: None,
@@ -1120,6 +1122,9 @@ impl SimWorker {
             .last_rendered_step
             .is_none_or(|(world, last)| world != epoch || tick > last)
         {
+            if let Some((world, last)) = self.last_rendered_step && world == epoch {
+                self.skipped_rendered_steps += u64::from(tick - last - 1);
+            }
             self.last_rendered_step = Some((epoch, tick));
             self.rendered_steps += 1;
         }

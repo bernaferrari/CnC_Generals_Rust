@@ -334,12 +334,16 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     worker.record_rendered_step(2, 1, true);
     assert_eq!(worker.surface_steps, 2);
     assert_eq!(worker.rendered_steps, 3);
+    assert_eq!(worker.skipped_rendered_steps, 0);
     assert_eq!(worker.skipped_surface_steps, 0);
     worker.record_rendered_step(2, 4, true);
     let elapsed = worker.surface_elapsed;
     worker.record_rendered_step(2, 5, false);
     worker.record_rendered_step(2, 4, true);
     assert_eq!(worker.skipped_surface_steps, 2);
+    assert_eq!(worker.last_rendered_step, Some((2, 5)));
+    assert_eq!(worker.skipped_rendered_steps, 2);
+    assert_eq!(worker.rendered_steps, 5);
     assert_eq!(worker.surface_elapsed, elapsed);
 }
 

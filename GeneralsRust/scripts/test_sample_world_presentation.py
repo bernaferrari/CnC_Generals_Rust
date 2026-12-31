@@ -8,6 +8,29 @@ from sample_world_presentation import (
 )
 
 
+class RenderedWindowTest(unittest.TestCase):
+    def test_draw_ahead_and_an_actual_skip_have_different_evidence(self):
+        from sample_world_presentation import rendered_window
+        first = dict(logic_frame="30", rendered_epoch="2", rendered_tick="30",
+                     rendered_world_steps="100", skipped_rendered_steps="4")
+        last = dict(logic_frame="180", rendered_epoch="2", rendered_tick="180",
+                    rendered_world_steps="249", skipped_rendered_steps="4")
+        ahead = rendered_window(dict(first, rendered_tick="31"), last)
+        self.assertEqual(ahead["rendered_ticks"], [31, 180])
+        self.assertFalse(ahead["rendered_ticks_aligned"])
+        self.assertEqual(ahead["skipped_rendered_steps"], 0)
+        gap = rendered_window(first, dict(last, skipped_rendered_steps="5"))
+        self.assertTrue(gap["rendered_ticks_aligned"])
+        self.assertEqual(gap["skipped_rendered_steps"], 1)
+        summary = summarize_runs([ahead, gap, {}])
+        self.assertEqual(summary["rendered_windows"], {"count": 2, "misaligned": 1, "skipped_steps": 1})
+        with self.assertRaisesRegex(RuntimeError, "Inconsistent"):
+            rendered_window(first, last)
+        with self.assertRaisesRegex(RuntimeError, "world changed"):
+            rendered_window(first, dict(last, rendered_epoch="3"))
+        self.assertEqual(rendered_window({}, last), {})
+
+
 class FrozenCaptureTest(unittest.TestCase):
     def verify(self, pictures, last_tick="180"):
         from sample_world_presentation import verify_frozen_capture
@@ -536,7 +559,7 @@ class BattleWindowTest(unittest.TestCase):
         self.assertIn("range 18.15 to 30.00 Hz", text)
 
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False, identity=False,
-                frame_stats=None):
+                frame_stats=None, rendered=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        rendered_world_steps=100 + (i + 1) // 2,
                        surface_step_ns=100 + (i + 1) // 2 * 40_000_000, skipped_surface_steps=11,
@@ -551,6 +574,10 @@ class BattleWindowTest(unittest.TestCase):
                        windowed_occlusion_frames=3 + int(t == hidden_at),
                        render_size="3840x2160", present_ms=11, present_period_ms=1000/60)
                   for i, t in enumerate(ticks)]
+        if rendered:
+            for frame in frames:
+                frame.update(rendered_epoch=2, rendered_tick=frame["rendered_world_steps"] - 75,
+                             skipped_rendered_steps=3)
         if frame_stats:
             for frame, stats in zip(frames, frame_stats):
                 frame["render_frame_stats"] += " " + stats
@@ -574,7 +601,10 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["logic_hz"], 1.)
 
     def test_offscreen_draws_do_not_count_as_visible_snapshots(self):
-        result = self.measure(15, hidden_at=26)
+        result = self.measure(15, hidden_at=26, rendered=True)
+        self.assertEqual(result["rendered_ticks"], [25, 26])
+        self.assertFalse(result["rendered_ticks_aligned"])
+        self.assertEqual(result["skipped_rendered_steps"], 0)
         self.assertEqual(result["fresh_world_steps"], 1)
         self.assertEqual(result["fresh_surface_steps"], 0)
         self.assertEqual(result["fresh_surface_hz"], 0.)

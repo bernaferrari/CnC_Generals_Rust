@@ -285,6 +285,27 @@ def worker_times(first, last):
                     "worker_steps_over_25ms": sum(counts[26:])}
 
 
+def rendered_window(first, last):
+    """Draws include occluded frames and may lead the published simulation."""
+    if not all("rendered_tick" in row for row in (first, last)):
+        # Older hosts and windows that start before the first world draw.
+        return {}
+    epoch = int(first["rendered_epoch"])
+    if epoch != int(last["rendered_epoch"]):
+        raise RuntimeError("Rendered world changed during sampling")
+    ticks = [int(row["rendered_tick"]) for row in (first, last)]
+    fresh = int(last["rendered_world_steps"]) - int(first["rendered_world_steps"])
+    skipped = int(last["skipped_rendered_steps"]) - int(first["skipped_rendered_steps"])
+    if fresh < 0 or skipped < 0 or ticks[1] - ticks[0] != fresh + skipped:
+        raise RuntimeError("Inconsistent rendered tick counters")
+    return {
+        "rendered_epoch": epoch,
+        "rendered_ticks": ticks,
+        "rendered_ticks_aligned": ticks == [int(row["logic_frame"]) for row in (first, last)],
+        "skipped_rendered_steps": skipped,
+    }
+
+
 class SurfaceWindow:
     """Match first-draw endpoints to the measured simulation tick IDs."""
 
@@ -576,6 +597,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "logic_hz": rate("logic_frame"),
         "fresh_world_hz": rate("rendered_world_steps") if "rendered_world_steps" in first and "rendered_world_steps" in last else None,
         "fresh_world_steps": delta("rendered_world_steps"),
+        **rendered_window(first, last),
         "fresh_surface_hz": rate("surface_world_steps") if delta("surface_world_steps") is not None else None,
         "worker_period_ns": int(last.get("worker_period_ns", 0)),
         "fresh_surface_steps": surface_steps,
@@ -869,6 +891,13 @@ def summarize_runs(runs):
         "fresh_world_hz": metric_stats(collect("fresh_world_hz")),
         "fresh_surface_hz": metric_stats(collect("fresh_surface_hz")),
     }
+    identified = [r for r in runs if "rendered_ticks_aligned" in r]
+    if identified:
+        summary["rendered_windows"] = {
+            "count": len(identified),
+            "misaligned": sum(not r["rendered_ticks_aligned"] for r in identified),
+            "skipped_steps": sum(r["skipped_rendered_steps"] for r in identified),
+        }
     host_update = {
         stat: metric_stats(collect(f"sampled_host_update_ms_{stat}"))
         for stat in ("median", "p95", "p99")
@@ -959,6 +988,11 @@ def has_occlusion(summary):
     return (summary.get("occlusion_fps") or {}).get("max", 0) > 0
 
 
+def rendered_summary(windows):
+    return (f"Measured draw windows {windows['count']}, skipped ticks {windows['skipped_steps']}. "
+            f"Draw and simulation endpoints differed in {windows['misaligned']}.")
+
+
 def format_summary(repeats, summary, budget_table, digest_verification):
     lines = [
         f"=== Repeat Summary (n={repeats}, 120 FPS budget = {BUDGET_120FPS_MS:.2f} ms) ===",
@@ -1017,6 +1051,8 @@ def format_summary(repeats, summary, budget_table, digest_verification):
             f"Distinct world snapshots drawn   median {hz['median']:.2f} Hz, "
             f"range {hz['min']:.2f} to {hz['max']:.2f} Hz"
         )
+    if windows := summary.get("rendered_windows"):
+        lines.append(rendered_summary(windows))
     if hz := summary.get("fresh_surface_hz"):
         lines.append(
             f"Distinct snapshots on surface    median {hz['median']:.2f} Hz, "
@@ -1371,6 +1407,8 @@ def paired_report(args, runs, order):
     print(f"Paired {label} FPS change {statistics.median(deltas):+.2f} "
           f"(range {min(deltas):+.2f} to {max(deltas):+.2f})", file=sys.stderr)
     for build, metrics in summary.items():
+        if windows := metrics.get("rendered_windows"):
+            print(build, rendered_summary(windows), file=sys.stderr)
         if hz := metrics["logic_hz"]:
             print(f"{build} simulation {hz['median']:.2f} Hz "
                   f"(range {hz['min']:.2f} to {hz['max']:.2f}, target 30)", file=sys.stderr)

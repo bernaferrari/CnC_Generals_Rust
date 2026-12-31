@@ -114,6 +114,8 @@ pub(super) struct WorkerStatus {
     ticks: u64,
     tick_ms: Option<super::sim_worker::TickHistogram>,
     rendered_world_steps: u64,
+    rendered_identity: Option<(u64, u32)>,
+    skipped_rendered_steps: u64,
     surface_world_steps: u64,
     surface_identity: Option<(u64, u32)>,
     sample: Option<super::sim_worker::StepSample>,
@@ -137,6 +139,8 @@ impl WorkerStatus {
             surface_identity: worker.last_surface_step,
             surface_world_steps: worker.surface_steps,
             rendered_world_steps: worker.rendered_steps,
+            rendered_identity: worker.last_rendered_step,
+            skipped_rendered_steps: worker.skipped_rendered_steps,
             retained_motion_steps: worker.retained_motion_steps,
             retained_mesh_updates: worker.retained_mesh_updates,
         }
@@ -276,11 +280,11 @@ impl WorkerStatus {
         if let Some(buckets) = &self.tick_ms {
             writeln!(payload, "worker_tick_ms={buckets:?}")?;
         }
-        writeln!(
-            payload,
-            "rendered_world_steps={}",
-            self.rendered_world_steps
-        )?;
+        writeln!(payload, "rendered_world_steps={}", self.rendered_world_steps)?;
+        writeln!(payload, "skipped_rendered_steps={}", self.skipped_rendered_steps)?;
+        if let Some((epoch, tick)) = self.rendered_identity {
+            writeln!(payload, "rendered_epoch={epoch}\nrendered_tick={tick}")?;
+        }
         writeln!(
             payload,
             "worker_period_ns={}\nsurface_step_ns={}\nskipped_surface_steps={}\nworker_logic_ms={:.3}\nworker_pose_ms={:.3}",
@@ -306,6 +310,28 @@ impl WorkerStatus {
             self.retained_mesh_updates
         )?;
         Ok(())
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn worker_status_distinguishes_offscreen_draws_from_visible_steps() {
+    let mut worker = super::sim_worker::SimWorker::spawn().unwrap();
+    let mut payload = String::new();
+    WorkerStatus::capture(&worker).write_status(&mut payload).unwrap();
+    assert!(!payload.contains("rendered_tick="));
+    assert!(!payload.contains("rendered_epoch="));
+    assert!(payload.lines().any(|line| line == "skipped_rendered_steps=0"));
+
+    worker.record_rendered_step(7, 30, true);
+    worker.record_rendered_step(7, 32, false);
+    payload.clear();
+    WorkerStatus::capture(&worker).write_status(&mut payload).unwrap();
+    for field in [
+        "rendered_epoch=7", "rendered_tick=32", "rendered_world_steps=2",
+        "skipped_rendered_steps=1", "surface_tick=30", "skipped_surface_steps=0",
+    ] {
+        assert!(payload.lines().any(|line| line == field), "{field} missing from {payload}");
     }
 }
 
