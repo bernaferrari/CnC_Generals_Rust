@@ -606,6 +606,19 @@ frustum, shroud and material decisions to the relevant pass. For primitive
 diagnostics, call `ShadowCasterSubmission::from_mesh` on a prepared shadow queue
 entry. The renderer no longer builds or retains a second list of counts.
 
+#### Camera visibility
+
+Install a tactical view and projection together with `CameraClass::set_matrices`.
+The camera updates its inverse view, combined matrix and culling planes in the
+same call. A sea mirror gets its own copy. Camera culling, terrain, object
+selection for drawing and GPU indirect draws use
+[`ww3d_core::scene::extract_frustum_planes`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-core/src/scene.rs).
+For WGPU, a point must satisfy `-w <= x,y <= w` and `0 <= z <= w`.
+The near plane comes from the third row. Plane normals have unit length so a
+sphere radius is measured in world units. Keep any intentional margins in the
+caller. The collision adapter reverses the plane distance sign and preserves
+its public ordering.
+
 #### Sun shadows and optional ray queries
 
 The live WGPU renderer calls `FrameGraphPreparedQueues::sun_shadows(info)` once
@@ -616,8 +629,10 @@ shows how to consume it without a device or a game world.
 
 For a first ray-traced effect, implement [`SunOcclusion`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion.rs)
 and install it with `Renderer::set_sun_occlusion`. The [native compute test](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_tests.rs)
-is a minimal working example. It uses ordinary depth sampling so it can run on
-a device without ray hardware. No provider is installed by default.
+and its [compute shader](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_test.wgsl)
+trace a sun ray against a moving rigid triangle without ray hardware.
+Run `cargo test -p ww3d-renderer-3d --lib sun_occlusion_tests -- --ignored`
+on a native adapter. No provider is installed by default.
 
 Enhanced calls the provider after opaque draws and before blended geometry.
 It closes the scene pass before lending out the encoder. Record builds and
@@ -634,8 +649,11 @@ the same multiply and map tint. Return `None` if any resources are missing.
 A declined or incorrectly sized mask falls back to Enhanced stencil in that
 draw. Classic bypasses the provider entirely.
 
-Build bottom-level acceleration structures from the original local vertices
-and triangle indices. Cache them per device by `geometry.key()` and retire
+Build bottom-level acceleration structures from local `geometry.vertices()`
+and `geometry.opaque_triangles()`. The iterator visits each solid face once,
+even when multiple passes address it. A glass canopy or alpha-tested card
+can share a model with a solid hull. Use `triangles()` and `materials()` when
+implementing material-specific hit tests. Classic keeps whole-model silhouettes. Cache them per device by `geometry.key()` and retire
 entries when `is_live()` becomes false. `materials()` returns whole-mesh
 passes or per-face batches. Batch face IDs refer to
 these original triangles. Welding happens only inside the stencil renderer.

@@ -37,7 +37,7 @@ fn triangle() -> MeshModelClass {
 fn occluded(scene: SunShadowScene<'_>, origin: Vec3) -> bool {
     let ray = -scene.direction;
     scene.casters().any(|caster| {
-        caster.geometry.triangles().iter().any(|face| {
+        caster.geometry.opaque_triangles().any(|face| {
             let [a, b, c] = face.vindex.map(|i| {
                 let v = &caster.geometry.vertices()[i as usize];
                 caster
@@ -145,4 +145,100 @@ fn whole_mesh_materials_survive_without_a_batch_table() {
     };
     assert_eq!(passes.len(), 1);
     assert!(std::ptr::eq(&passes[0], &model.material_passes[0]));
+}
+
+#[test]
+fn mixed_hull_keeps_only_solid_faces_in_original_order() {
+    use crate::rendering::shader_system::{AlphaTestType, shader::ShaderClass};
+
+    let mut model = triangle();
+    let base = model.triangles[0];
+    for x in 1..=4 {
+        let start = model.vertices.len() as u32;
+        model.vertices.extend_from_within(0..3);
+        for vertex in &mut model.vertices[start as usize..] {
+            vertex.x += x as f32;
+        }
+        model.triangles.push(W3dTriangleStruct {
+            vindex: base.vindex.map(|index| index + start),
+            ..base
+        });
+    }
+    // Face 4 has no batch. The whole-mesh fallback must not cover it.
+    model.material_passes.push(MaterialPassClass::new());
+    model.material_batches[0].face_indices = vec![3, 0, 3, u32::MAX];
+    let mut glass = MaterialPassClass::new();
+    glass.shader = ShaderClass::get_alpha_shader();
+    let mut cutout = MaterialPassClass::new();
+    cutout.shader.set_alpha_test(AlphaTestType::Enable);
+    for (pass, ids) in [
+        (glass, vec![0, 1]),
+        (cutout, vec![2]),
+        (MaterialPassClass::new(), vec![0]),
+    ] {
+        model.material_batches.push(MeshMaterialBatch {
+            source_pass_index: model.material_batches.len(),
+            material_pass: pass,
+            face_indices: ids,
+        });
+    }
+
+    let mut mesh = MeshClass::new();
+    mesh.model = Some(Arc::new(model));
+    assert!(mesh.has_opaque_shadow_geometry());
+    let meshes = [Arc::new(mesh)];
+    let scene = SunShadowScene::new(&meshes, -Vec3::Y);
+    let geometry = scene.casters().next().unwrap().geometry;
+    assert_eq!(geometry.triangles().len(), 5);
+    let mut solid = geometry.opaque_triangles();
+    for index in [0, 3] {
+        assert!(std::ptr::eq(
+            solid.next().unwrap(),
+            &geometry.triangles()[index]
+        ));
+    }
+    assert!(solid.next().is_none());
+    for x in 0..5 {
+        let origin = Vec3::new(x as f32 + 0.25, -1., 0.25);
+        assert_eq!(occluded(scene, origin), matches!(x, 0 | 3));
+    }
+}
+
+#[test]
+fn unbatched_defaults_and_invalid_vertices_respect_source_faces() {
+    use crate::material_system::VertexMaterialClass;
+
+    let mut model = triangle();
+    model.material_batches.clear();
+    let valid = model.triangles[0];
+    model.triangles.insert(
+        0,
+        W3dTriangleStruct {
+            vindex: [0, 2, 3],
+            ..valid
+        },
+    );
+    let mut model = Arc::new(model);
+    let geometry = ShadowGeometry(&model);
+    let mut solid = geometry.opaque_triangles();
+    assert!(std::ptr::eq(
+        solid.next().unwrap(),
+        &geometry.triangles()[1]
+    ));
+    assert!(solid.next().is_none());
+    drop(solid);
+
+    let mut material = VertexMaterialClass::new("glass");
+    material.opacity = 0.4;
+    let mut pass = MaterialPassClass::new();
+    pass.vertex_material = Some(Arc::new(material));
+    Arc::get_mut(&mut model).unwrap().material_passes.push(pass);
+    assert!(!model.has_opaque_shadow_geometry());
+    assert_eq!(ShadowGeometry(&model).opaque_triangles().count(), 0);
+    Arc::get_mut(&mut model)
+        .unwrap()
+        .material_passes
+        .extend([MaterialPassClass::new(), MaterialPassClass::new()]);
+    assert!(model.has_opaque_shadow_geometry());
+    assert_eq!(ShadowGeometry(&model).opaque_triangles().count(), 1);
 }

@@ -305,34 +305,34 @@ impl MeshModelClass {
     }
 
     pub(crate) fn has_opaque_shadow_geometry(&self) -> bool {
-        if self.triangles.is_empty() {
-            return false;
-        }
-        let pass_is_opaque = |pass: &MaterialPassClass| {
-            // Stencil volumes extrude whole triangles. A leaf card with a
-            // binary coverage mask would shadow the sky through its holes.
-            if pass.shader.get_alpha_test()
-                == crate::rendering::shader_system::AlphaTestType::Enable
-            {
-                return false;
+        !self.triangles.is_empty() && self.resolved_materials().has_opaque_shadow_pass()
+    }
+}
+
+impl MeshMaterials<'_> {
+    pub(super) fn has_opaque_shadow_pass(self) -> bool {
+        match self {
+            Self::FaceBatches(batches) => batches
+                .iter()
+                .any(|batch| batch.material_pass.casts_opaque_shadow()),
+            Self::WholeMesh(passes) => {
+                passes.is_empty() || passes.iter().any(MaterialPassClass::casts_opaque_shadow)
             }
-            let blend = pass.shader.blend_mode();
-            let blend_opaque = !matches!(
-                blend,
+        }
+    }
+}
+
+impl MaterialPassClass {
+    /// Whole-triangle shadows would fill the holes in a cutout leaf card.
+    pub(super) fn casts_opaque_shadow(&self) -> bool {
+        self.shader.get_alpha_test() != crate::rendering::shader_system::AlphaTestType::Enable
+            && !matches!(
+                self.shader.blend_mode(),
                 MaterialBlendMode::Alpha | MaterialBlendMode::Additive | MaterialBlendMode::Decal
-            );
-            let mat_opaque = pass
+            )
+            && self
                 .vertex_material
                 .as_ref()
-                .map(|material| material.opacity >= 1.0 && material.translucency <= 0.0)
-                .unwrap_or(true);
-            blend_opaque && mat_opaque
-        };
-        match self.resolved_materials() {
-            MeshMaterials::FaceBatches(batches) => batches
-                .iter()
-                .any(|batch| pass_is_opaque(&batch.material_pass)),
-            MeshMaterials::WholeMesh(passes) => passes.is_empty() || passes.iter().any(pass_is_opaque),
-        }
+                .is_none_or(|material| material.opacity >= 1.0 && material.translucency <= 0.0)
     }
 }

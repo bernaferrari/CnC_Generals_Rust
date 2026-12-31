@@ -84,6 +84,41 @@ impl<'a> ShadowGeometry<'a> {
         self.0.resolved_materials()
     }
 
+    /// Solid faces for ray queries, in original polygon order. A face can
+    /// have several material passes. Include it once if any pass is opaque.
+    /// Classic stencil silhouettes still use the entire admitted mesh
+    /// (W3DVolumetricShadow.cpp:629–639).
+    pub fn opaque_triangles(self) -> impl Iterator<Item = &'a W3dTriangleStruct> {
+        let mut faces = self.triangles();
+        let included = match self.materials() {
+            whole @ MeshMaterials::WholeMesh(_) => {
+                if !whole.has_opaque_shadow_pass() {
+                    faces = &[];
+                }
+                None
+            }
+            MeshMaterials::FaceBatches(batches) => {
+                let mut mask = vec![false; faces.len()];
+                for batch in batches {
+                    if batch.material_pass.casts_opaque_shadow() {
+                        for &index in &batch.face_indices {
+                            if let Some(flag) = mask.get_mut(index as usize) {
+                                *flag = true;
+                            }
+                        }
+                    }
+                }
+                Some(mask)
+            }
+        };
+        let vertex_count = self.vertices().len();
+        faces.iter().enumerate().filter_map(move |(index, face)| {
+            let accepted = included.as_ref().is_none_or(|mask| mask[index])
+                && face.vindex.iter().all(|&v| (v as usize) < vertex_count);
+            accepted.then_some(face)
+        })
+    }
+
     pub fn key(self) -> GeometryKey {
         GeometryKey {
             owner: Arc::downgrade(self.0),
