@@ -40,8 +40,23 @@ struct Body {
 
 @group(0) @binding(0) var<uniform> gas: Gas;
 @group(0) @binding(1) var<storage, read> bodies: array<Body>;
-// Two words naming the nonempty ones, then two 1024-bit masks per tile (view, shadow).
-@group(0) @binding(2) var<storage, read> tiles: array<u32>;
+// Each summary names the nonempty words in its 1024-bit body mask.
+struct GasTile {
+    view_words: u32,
+    shadow_words: u32,
+    view: array<u32, 32>,
+    shadow: array<u32, 32>,
+};
+struct SunBin {
+    words: u32,
+    bodies: array<u32, 32>,
+};
+struct GasMasks {
+    screen: array<GasTile, 1024>,
+    horizontal: array<SunBin, 128>,
+    vertical: array<SunBin, 128>,
+};
+@group(0) @binding(2) var<storage, read> masks: GasMasks;
 @group(0) @binding(3) var depth_map: texture_depth_2d;
 @group(0) @binding(4) var noise_map: texture_3d<f32>;
 @group(0) @binding(5) var noise_sampler: sampler;
@@ -112,12 +127,9 @@ fn falloff(b: Body, p: vec3f) -> f32 {
         // measure the field uses for depth, so a joint never pinches.
         return t.x * pow(t.y, 0.3333);
     }
-    if b.center.w == 0. {
-        let local = q * b.motion.zzw;
-        return max(0., 1. - dot(local, local));
-    }
-    let local = vec2f(length(q.xy) - b.center.w, q.z) * b.motion.zw;
-    return max(0., 1. - dot(local, local));
+    let local = q * b.motion.zzw;
+    let ring = vec2f(length(q.xy) - b.center.w, q.z) * b.motion.zw;
+    return max(0., 1. - select(dot(local, local), dot(ring, ring), b.center.w > 0.));
 }
 
 struct Sample {
@@ -169,32 +181,9 @@ fn main_lobe(at: vec3f, grain: f32, size: f32) -> f32 {
     return smoothstep(0.20, 0.80, n.r * 0.64 + n.g * 0.36);
 }
 
-// Between two depth crossings the same bodies contribute. Preserve the
-// original summation order. Refinement may step backwards, even past the
-// last entry plane, so the cached interval has a lower bound too.
-struct Interval {
-    lo: f32,
-    hi: f32,
-    next: f32,
-    bits: vec2u,
-};
-
-fn interval_at(t: f32) -> Interval {
-    var run = Interval(t, 1e6, 1e6, vec2u(0u));
-    for (var i = 0u; i < active_count; i++) {
-        let span = active_span[i];
-        if t < span.x {
-            run.next = min(run.next, span.x);
-        } else if t <= span.y {
-            run.hi = min(run.hi, span.y);
-            run.bits[i >> 5u] |= 1u << (i & 31u);
-        }
-    }
-    run.hi = min(run.hi, run.next);
-    return run;
-}
-
-fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
+// Scan the short active list in input order. Check both ends on every
+// sample because refinement can move backwards across a body boundary.
+fn sample_gas(p: vec3f, t: f32) -> Sample {
     var s: Sample;
     s.next = 1e6;
     var torn = 0.;
@@ -203,22 +192,10 @@ fn sample_gas(p: vec3f, t: f32, run: Interval) -> Sample {
     var mass = 0.;
     var lead = 0.;
     var carry = vec3f(0.);
-    var bits = run.bits;
-    let grouped = active_count >= 8u;
-    if grouped { s.next = run.next; }
-    for (var lane = 0u; lane < active_count; lane++) {
-        var k = lane;
-        if grouped {
-            if (bits.x | bits.y) == 0u { break; }
-            let word = select(0u, 1u, bits.x == 0u);
-            k = word * 32u + countTrailingZeros(bits[word]);
-            bits[word] &= bits[word] - 1u;
-        }
+    for (var k = 0u; k < active_count; k++) {
         let span = active_span[k];
-        if !grouped {
-            if t < span.x { s.next = min(s.next, span.x); continue; }
-            if t > span.y { continue; }
-        }
+        if t < span.x { s.next = min(s.next, span.x); continue; }
+        if t > span.y { continue; }
         let b = bodies[active_bodies[k]];
         let w = falloff(b, p) * span.w;
         if w <= 0. { continue; }
@@ -373,11 +350,19 @@ fn cast_light(p: vec3f, n: vec3f, ray: vec3f, tile: u32) -> vec4f {
     var depth = 0.;
     // How far the shade has fallen, weighed by what cast it.
     var fallen = 0.;
-    var words = tiles[tile * 66u + 1u];
+    // Match index_sun. A low sun can stretch the same screen mask
+    // across hundreds of receivers that cannot share a shadow ray.
+    let q = p - gas.eye.xyz;
+    let h = vec3f(-gas.sun.y, gas.sun.x, 0.);
+    let v = cross(gas.sun.xyz, h);
+    let x = u32(clamp(64. + dot(q, h) / 16., 0., 127.));
+    let y = u32(clamp(64. + dot(q, v) / 8., 0., 127.));
+    var words = masks.screen[tile].shadow_words & masks.horizontal[x].words & masks.vertical[y].words;
     while words != 0u {
         let word = countTrailingZeros(words);
         words &= words - 1u;
-        var bits = tiles[tile * 66u + 34u + word];
+        var bits = masks.screen[tile].shadow[word]
+            & masks.horizontal[x].bodies[word] & masks.vertical[y].bodies[word];
         while bits != 0u {
             let b = bodies[word * 32u + countTrailingZeros(bits)];
             bits &= bits - 1u;
@@ -449,11 +434,11 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var veil_t = 0.;
     // Where thick gas starts, to put the veil on the right side of it.
     var hit_t = 1e6;
-    var words = tiles[tile * 66u];
+    var words = masks.screen[tile].view_words;
     while words != 0u {
         let word = countTrailingZeros(words);
         words &= words - 1u;
-        var bits = tiles[tile * 66u + 2u + word];
+        var bits = masks.screen[tile].view[word];
         while bits != 0u {
             let id = word * 32u + countTrailingZeros(bits);
             bits &= bits - 1u;
@@ -531,14 +516,10 @@ fn fs_gas(@builtin(position) pos: vec4f) -> @location(0) vec4f {
         var t = near_t + stride * offset;
         var close = 0;
         var taken = stride;
-        var run: Interval;
         var optical = vec2f(0.);
         for (var i = 0; i < 32 && t < far_t; i++) {
             let p = eye + ray * t;
-            if active_count >= 8u && (t < run.lo || t >= run.hi) {
-                run = interval_at(t);
-            }
-            let s = sample_gas(p, t, run);
+            let s = sample_gas(p, t);
             // Hurry as steps run out, so no ray ends inside a cloud.
             if s.fill > 0.01 { stride = clamp(s.size * pace * (1. + 0.6 * s.vapour), span / 50., span / 6.) * (1. + 0.05 * f32(i)); }
             // Dust in front of a fireball must not use up the ray before it gets

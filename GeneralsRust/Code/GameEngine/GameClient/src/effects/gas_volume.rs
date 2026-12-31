@@ -23,6 +23,9 @@ const TILES: usize = 32 * 32;
 // Two summaries per tile, naming the nonempty view and shadow words, followed
 // by those words.
 const TILE_WORDS: usize = 2 + 2 * WORDS;
+const SUN_BINS: usize = 128;
+const BIN_WORDS: usize = 1 + WORDS;
+const MASK_WORDS: usize = TILES * TILE_WORDS + 2 * SUN_BINS * BIN_WORDS;
 
 fn index_gas_tiles(tiles: &mut [u32]) {
     for tile in tiles.chunks_exact_mut(TILE_WORDS) {
@@ -32,6 +35,37 @@ fn index_gas_tiles(tiles: &mut [u32]) {
         }
     }
 }
+
+// Project on two axes perpendicular to sunlight. Every point on a shadow
+// ray has the same two coordinates. Intersecting these masks with the
+// screen tile keeps the original body order and the original shadow reach.
+fn index_sun(bins: &mut [u32], bodies: &[RayBody], eye: Vec3, sun: Vec3) {
+    let horizontal = Vec3::new(-sun.y, sun.x, 0.);
+    let axes = [(horizontal, 16.), (sun.cross(horizontal), 8.)];
+    for (bank, (axis, width)) in bins.chunks_exact_mut(SUN_BINS * BIN_WORDS).zip(axes) {
+        // Clamp outliers into the edge bins on both CPU and GPU. At zenith
+        // both axes collapse, leaving the screen mask as the only filter.
+        let bin = |x: f32| ((SUN_BINS / 2) as f32 + x / width).clamp(0., (SUN_BINS - 1) as f32) as usize;
+        for (id, b) in bodies.iter().enumerate() {
+            let center = (Vec3::from_slice(&b.center) - eye).dot(axis);
+            let radius = b.shape[0] + b.center[3];
+            let extent = if b.axis[3] > 0. {
+                // Include the blended ends of a trail as well as its width.
+                b.axis[3] + 2. * b.shape[0]
+            } else {
+                // Support of the same ellipsoid used by cast_light, including rings.
+                (axis * Vec3::new(radius, radius, b.shape[1])).length()
+            };
+            // One world unit of slack covers rounding at bin boundaries.
+            for i in bin(center - extent - 1.)..=bin(center + extent + 1.) {
+                let offset = i * BIN_WORDS;
+                bank[offset] |= 1 << (id / 32);
+                bank[offset + 1 + id / 32] |= 1 << (id % 32);
+            }
+        }
+    }
+}
+
 const NOISE: u32 = 64;
 const NOISE_MIPS: u32 = 4;
 
@@ -645,7 +679,7 @@ impl GasPlan {
         let view = Mat4::from_cols_array_2d(&camera.view_matrix);
         let eye = view.inverse().w_axis.truncate();
         fit(&mut bodies, eye);
-        let mut tiles = vec![0_u32; TILES * TILE_WORDS];
+        let mut tiles = vec![0_u32; MASK_WORDS];
         let mut rows = [0_u32; 32];
         let glowing = fires(&bodies, frame.light.night);
         let mut lamps = [Fire::zeroed(); FIRES];
@@ -663,7 +697,10 @@ impl GasPlan {
                 mark_tiles(&mut tiles[2 + half * WORDS..], TILE_WORDS, id, mask);
             }
         }
-        index_gas_tiles(&mut tiles);
+        let bodies: Vec<_> = bodies.iter().map(RayBody::from).collect();
+        let (screen, sunlight) = tiles.split_at_mut(TILES * TILE_WORDS);
+        index_gas_tiles(screen);
+        index_sun(sunlight, &bodies, eye, sun);
         let clip = Mat4::from_cols_array_2d(&camera.projection_matrix) * view;
         let uniforms = GasUniforms {
             clip_to_world: clip.inverse().to_cols_array_2d(),
@@ -673,7 +710,7 @@ impl GasPlan {
             rows,
             fires: lamps,
         };
-        Some(Self { bodies: bodies.iter().map(RayBody::from).collect(), tiles, rows, uniforms })
+        Some(Self { bodies, tiles, rows, uniforms })
     }
 }
 
@@ -881,7 +918,7 @@ impl Resources {
             layout,
             uniforms: buffer("Gas camera", std::mem::size_of::<GasUniforms>(), BufferUsages::UNIFORM),
             bodies: buffer("Gas bodies", MAX_BODIES * std::mem::size_of::<RayBody>(), BufferUsages::STORAGE),
-            tiles: buffer("Gas tiles", TILES * TILE_WORDS * 4, BufferUsages::STORAGE),
+            tiles: buffer("Gas tiles", MASK_WORDS * 4, BufferUsages::STORAGE),
             noise: noise.create_view(&Default::default()),
             sampler: device.create_sampler(&SamplerDescriptor {
                 address_mode_u: AddressMode::Repeat,
@@ -896,6 +933,10 @@ impl Resources {
         }
     }
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "gas_volume_gpu_tests.rs"]
+mod gpu_tests;
 
 #[cfg(test)]
 mod tests {
@@ -917,6 +958,53 @@ mod tests {
     }
 
     #[test]
+    fn sunlight_masks_keep_receivers_on_the_same_ray() {
+        let eye = Vec3::new(512., 128., 330.);
+        let center = Vec3::new(512., 192., 74.);
+        let mut ring = GasBody::ball(center, 14., 3.);
+        ring.ring = 48.;
+        let trail = GasBody::tube(center - Vec3::Y * 70., center + Vec3::Y * 70., 4.);
+        let mut bodies = vec![RayBody::from(&ring); MAX_BODIES];
+        bodies[31] = RayBody::from(&trail);
+        bodies[32] = RayBody::from(&GasBody::ball(center, 2., 65.));
+        // A distant cloud clamps to the outermost bin instead of vanishing.
+        let distant = center + Vec3::Y * 3000.;
+        bodies[1023] = RayBody::from(&GasBody::ball(distant, 3., 4.));
+        for sun in [Vec3::X, Vec3::Z, Vec3::new(-0.9, 0.2, 0.15).normalize()] {
+            let mut bins = vec![0; 2 * SUN_BINS * BIN_WORDS];
+            index_sun(&mut bins, &bodies, eye, sun);
+            let h = Vec3::new(-sun.y, sun.x, 0.);
+            let admits = |point: Vec3, id: usize| {
+                let offset = point - eye;
+                [offset.dot(h) / 16., offset.dot(sun.cross(h)) / 8.]
+                    .into_iter()
+                    .enumerate()
+                    .all(|(bank, x)| {
+                        let bin = (64. + x).clamp(0., 127.) as usize;
+                        let start = (bank * SUN_BINS + bin) * BIN_WORDS;
+                        bins[start] & (1 << (id / 32)) != 0
+                            && bins[start + 1 + id / 32] & (1 << (id % 32)) != 0
+                    })
+            };
+            for (id, point) in [
+                (0, center - Vec3::Y * 62.),
+                (31, center + Vec3::Y * 73.),
+                (32, center + Vec3::Z * 65.),
+                (1023, distant),
+            ] {
+                for distance in [0., 20., 1024.] {
+                    assert!(admits(point - sun * distance, id), "lost body {id} at {distance}");
+                }
+            }
+            if sun == Vec3::X {
+                assert!(!admits(center + Vec3::Y * 128., 0));
+                assert!(!admits(center + Vec3::Z * 80., 31));
+                assert!(!admits(center, 1023));
+            }
+        }
+    }
+
+    #[test]
     fn gas_shader_validates_and_matches_the_host_layout() {
         let module = naga::front::wgsl::parse_str(include_str!("shaders/gas_volume.wgsl")).expect("gas parses");
         naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all())
@@ -925,6 +1013,7 @@ mod tests {
         let size = |name: &str| module.types.iter()
             .find(|(_, ty)| ty.name.as_deref() == Some(name))
             .map(|(_, ty)| ty.inner.size(module.to_ctx()) as usize);
+        assert_eq!(size("GasMasks"), Some(MASK_WORDS * 4));
         assert_eq!(size("Gas"), Some(std::mem::size_of::<GasUniforms>()));
         assert_eq!(size("Body"), Some(std::mem::size_of::<RayBody>()));
     }
@@ -984,7 +1073,7 @@ mod tests {
     }
 
     /// `fires` columns, each a rising, widening, fading column of puffs.
-    fn burning_base(fires: usize, time: f32) -> Vec<GasBody> {
+    pub(super) fn burning_base(fires: usize, time: f32) -> Vec<GasBody> {
         let mut bodies = Vec::new();
         for fire in 0..fires {
             let foot = Vec3::new((fire % 8) as f32 * 45., (fire / 8) as f32 * 45., 0.);
