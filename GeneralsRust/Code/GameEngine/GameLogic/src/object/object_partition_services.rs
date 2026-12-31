@@ -302,6 +302,18 @@ impl Object {
         self.with_deferred_world_vision(&world, VisionClock::Compatibility, f);
     }
 
+    pub(crate) fn maintain_partition_for_world_at_frame(
+        &mut self,
+        world: &WorldServices,
+        frame: u32,
+    ) {
+        self.with_deferred_world_vision(
+            world,
+            VisionClock::DrivingFrame(frame),
+            Self::partition_maintenance,
+        );
+    }
+
     fn with_deferred_world_vision(
         &mut self,
         world: &WorldServices,

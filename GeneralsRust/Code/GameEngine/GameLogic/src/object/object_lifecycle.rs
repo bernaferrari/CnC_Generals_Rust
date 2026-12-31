@@ -48,17 +48,21 @@ impl DeleteOwner<'_> {
 }
 
 fn release_destroy_container(owner: &mut DeleteOwner<'_>) {
-    let Some((object_id, Some(container_id))) =
-        owner.with_mut(|object| (object.id, object.get_container_id()))
+    let Some((object_id, Some(container_id), world)) =
+        owner.with_ref(|object| (object.id, object.get_container_id(), object.observation_services()))
     else {
         return;
     };
-    let _ = crate::object::registry::OBJECT_REGISTRY.with_object(container_id, |container| {
-        if let Some(contain) = container.get_contain()
-            && let Ok(mut contain) = contain.lock() {
-                let _ = contain.release_object(object_id);
+    if let Some(world) = world {
+        world.object_registry().with_object(container_id, |container| {
+            if let Some(contain) = container.get_contain()
+                && let Ok(mut contain) = contain.lock()
+                && let Err(error) = contain.release_object(object_id)
+            {
+                log::warn!("cannot release {object_id} from {container_id}: {error}");
             }
-    });
+        });
+    }
     owner.with_mut(|object| {
         let _ = object.on_removed_from(container_id);
     });
@@ -277,6 +281,7 @@ impl Object {
             pose,
             membership,
             owner_world: None,
+            admission: Weak::new(),
             installed: Default::default(),
             partition_data: Some(Box::new(PartitionData::new())),
             radar_data: None,
@@ -505,6 +510,24 @@ impl Object {
         });
     }
 
+    pub(crate) fn record_admission(&mut self, actor: &Arc<RwLock<Object>>) {
+        self.admission = Arc::downgrade(actor);
+    }
+
+    pub(crate) fn is_admitted_as(&self, actor: &Arc<RwLock<Object>>) -> bool {
+        self.admission.ptr_eq(&Arc::downgrade(actor))
+    }
+
+    /// The replacement now owns all ID-indexed services. Only release
+    /// private state of the retired instance held by an outstanding query.
+    pub(crate) fn retire_replaced_instance(&mut self) {
+        self.lifecycle = ObjectLifecycle::Finalized;
+        self.installed.updates.clear();
+        self.installed.release_after_callbacks();
+        self.drawable = None;
+        self.id = INVALID_ID;
+    }
+
     /// Finish logical deletion even if a query Arc keeps Rust storage alive.
     pub(crate) fn finish_destroy_with_game_logic_services(
         &mut self,
@@ -541,9 +564,11 @@ impl Object {
         }
 
         if self.radar_data.is_some() {
-            let radar = game_engine::common::system::radar::get_radar_system();
-            if let Ok(mut radar_guard) = radar.write() {
-                radar_guard.remove_object(self.id);
+            if let Some(world) = self.observation_services() {
+                let radar = game_engine::common::system::radar::radar_system_for(world.common());
+                if let Ok(mut radar_guard) = radar.write() {
+                    radar_guard.remove_object(self.id);
+                }
             }
             self.radar_data = None;
         }

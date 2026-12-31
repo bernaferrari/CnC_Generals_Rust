@@ -142,19 +142,6 @@ impl Object {
     /// - Applies special effects based on which status bits changed
     /// - Updates partition cells if visibility-related status changed
     pub fn set_status(&mut self, object_status: ObjectStatusMaskType, set: bool) {
-        self.set_status_with_construction_refresh(
-            object_status,
-            set,
-            Self::handle_partition_cell_maintenance,
-        );
-    }
-
-    fn set_status_with_construction_refresh(
-        &mut self,
-        object_status: ObjectStatusMaskType,
-        set: bool,
-        refresh_construction_partition: fn(&mut Self),
-    ) {
         use crate::common::types::ObjectStatusTypes;
 
         let old_status = self.flags.status;
@@ -250,17 +237,24 @@ impl Object {
                         }
                     }
                     Relationship::Allies | Relationship::Neutral => {
-                        let _ = match world.as_ref() {
-                            Some(world) => world.destroy_logic_object(object_id),
-                            None => crate::helpers::TheGameLogic::destroy_object_by_id(object_id),
-                        };
+                        if let Some(world) = &world {
+                            world.destroy_logic_object(object_id);
+                        } else if let Err(error) =
+                            crate::helpers::TheGameLogic::destroy_object_by_id(object_id)
+                        {
+                            log::error!("cannot destroy mine {object_id}: {error}");
+                        }
                     }
                 }
             }
 
             // C++ Object.cpp:1011 queues PartitionData::makeDirty(true).
             // Keep the current synchronous refresh until that queue is ported.
-            refresh_construction_partition(self);
+            if let Some(world) = world {
+                self.maintain_partition_for_world_at_frame(&world, world.logic_frame());
+            } else {
+                self.handle_partition_cell_maintenance();
+            }
         }
     }
 

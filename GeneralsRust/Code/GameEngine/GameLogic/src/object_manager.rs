@@ -1133,14 +1133,12 @@ impl ObjectManager {
     /// # Example
     ///
     /// ```rust
-    /// use gamelogic::object_manager::get_object_manager;
+    /// use gamelogic::system::engine_stores::new_world_services;
     ///
-    /// let manager = get_object_manager();
-    /// let obj_mgr = manager.read().expect("object manager lock");
-    /// for obj_id in obj_mgr.all_object_ids() {
-    ///     if let Some(obj) = obj_mgr.get_object(obj_id) {
-    ///         // Process object
-    ///     }
+    /// let world = new_world_services();
+    /// let objects = world.objects().read().expect("object manager lock");
+    /// for id in objects.all_object_ids() {
+    ///     assert!(objects.get_object(id).is_some());
     /// }
     /// ```
     pub fn all_object_ids(&self) -> Vec<ObjectID> {

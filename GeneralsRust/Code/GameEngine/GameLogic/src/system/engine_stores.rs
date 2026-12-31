@@ -478,23 +478,9 @@ impl WorldServices {
         }
         self.logic_clock.load(std::sync::atomic::Ordering::Relaxed)
     }
-    /// C++ `TheGameLogic->destroyObject(obj)` on this world's own GameLogic.
-    pub(crate) fn destroy_logic_object(
-        &self,
-        object_id: crate::common::ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if object_id == crate::common::INVALID_ID {
-            return Ok(());
-        }
-        let logic = self
-            .object_registry
-            .owning_logic()
-            .ok_or("world has no GameLogic to destroy the object in")?;
-        logic
-            .lock()
-            .map_err(|_| "Failed to lock game logic")?
-            .destroy_object(object_id);
-        Ok(())
+    /// May be called by a construction callback inside GameLogic::update.
+    pub(crate) fn destroy_logic_object(self: &Arc<Self>, id: crate::common::ObjectID) {
+        crate::system::game_logic::Destruction::in_world(self).request(id);
     }
     pub fn common(&self) -> &Arc<CommonServices> {
         &self.common
@@ -1439,6 +1425,10 @@ impl Default for ObjectIds {
 impl ObjectIds {
     pub(super) fn next(&self) -> u32 { self.0.load(std::sync::atomic::Ordering::Relaxed) }
     pub(super) fn reset(&self) { self.0.store(1, std::sync::atomic::Ordering::Relaxed); }
+    pub(super) fn observe(&self, id: u32) {
+        self.0
+            .fetch_max(id.saturating_add(1), std::sync::atomic::Ordering::Relaxed);
+    }
     pub(super) fn allocate(&self) -> u32 {
         use std::sync::atomic::Ordering::Relaxed;
         loop {

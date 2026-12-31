@@ -1,15 +1,10 @@
-//! Global object registry used by legacy gameplay systems.
-//!
-//! The original C++ code relied on a singleton registry to look up objects
-//! quickly from behaviours that only had an `ObjectID`.  The modern port keeps
-//! the interface so the remaining legacy modules (crate collide logic, factory
-//! helpers, etc.) can continue to function while the ownership model migrates
-//! towards explicit handles.
+//! World-owned object lookup and deferred destruction. Compatibility callers
+//! use the same registry as their GameLogic, even inside an update.
 
 use crate::common::ObjectID;
 use crate::object::Object;
 use crate::scripting::engine::{ScriptEngineHandle, WeakScriptEngineHandle};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
@@ -23,7 +18,8 @@ pub type SharedObjectHandle = Arc<RwLock<Object>>;
 #[derive(Default)]
 struct RegistryStore {
     /// Strong handles: registry is the ID→Object authority until unregister/destroy.
-    objects: HashMap<ObjectID, Arc<RwLock<Object>>>,
+    objects: HashMap<ObjectID, SharedObjectHandle>,
+    destroy_list: VecDeque<(ObjectID, SharedObjectHandle)>,
 }
 
 impl RegistryStore {
@@ -46,10 +42,6 @@ impl RegistryStore {
     fn contains(&self, id: ObjectID) -> bool {
         self.objects.contains_key(&id)
     }
-
-    fn clear(&mut self) -> HashMap<ObjectID, Arc<RwLock<Object>>> {
-        std::mem::take(&mut self.objects)
-    }
 }
 
 struct OwningGameLogic {
@@ -65,8 +57,7 @@ pub struct ObjectRegistry {
     /// Kept in sync under the same write lock as map mutations.
     live_count: AtomicUsize,
     /// GameLogic of the world that owns this registry (C++ `TheGameLogic` of
-    /// that engine). Store misses consult only this logic, never whichever
-    /// world is published on the calling thread.
+    /// that engine). Used by modules needing the driving instance.
     owning_logic: OnceLock<OwningGameLogic>,
     /// The owning world's `TheScriptEngine` slot (weak: the engine holds this
     /// registry for cave actions).
@@ -128,13 +119,20 @@ impl ObjectRegistry {
     }
 
     /// Register a live object handle.
-    pub fn register_object(&self, id: ObjectID, object: &Arc<RwLock<Object>>) {
-        let replaced = if let Ok(mut guard) = self.store.write() {
+    pub fn register_object(&self, id: ObjectID, object: &SharedObjectHandle) {
+        // Direct factory registrations can precede GameLogic admission.
+        if let Ok(mut actor) = object.try_write() {
+            actor.record_admission(object);
+        }
+        self.register_admitted(id, object);
+    }
+
+    pub(crate) fn register_admitted(&self, id: ObjectID, object: &SharedObjectHandle) {
+        let replaced = {
+            let mut guard = crate::write_or_recover(&self.store);
             let replaced = guard.register(id, object);
             self.set_live_count(guard.objects.len());
             replaced
-        } else {
-            None
         };
         // Object::drop can query the registry through pathfinder cleanup.
         // Never run it while this registry's write lock is held.
@@ -156,60 +154,52 @@ impl ObjectRegistry {
         self.clear_owned_attack_priority(id);
     }
 
-    /// Retrieve a strong reference to an object by identifier.
-    pub fn get_object(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-        // Wave 247: host path (empty registry) skips RwLock entirely.
-        if !self.is_empty()
-            && let Ok(guard) = self.store.read()
-                && let Some(arc) = guard.get(id) {
-                    return Some(arc);
-                }
-        // C++ has no dual-world skip: the owning GameLogic.objects is the authority.
-        match self.owning_logic()?.try_lock() {
-            Ok(logic) => logic.find_object_by_id(id),
-            // C++ findObjectByID (GameLogic.h:386-397) is a plain array
-            // index: lock contention NEVER means the object is missing. The
-            // global GameLogic mutex is held across the entire update
-            // (game_logic_impl/globals.rs update_game_logic), so this arm is
-            // "store miss + update in flight". Surface it instead of a
-            // silent None; callers that can borrow GameLogic directly
-            // (e.g. GameLogic::resolve_damage_and_physics) should use
-            // find_object_by_id.
-            Err(_) => {
-                log::warn!(
-                    "OBJECT_REGISTRY::get_object({id}): GameLogic lock held; reporting None on store miss — lock-held is not missing (C++ GameLogic.h:386-397)"
-                );
-                None
-            }
-        }
+    /// Callbacks can already hold GameLogic. Queue exact handles in the
+    /// world registry, and never hold its lock while notifying an actor.
+    pub(crate) fn queue_destroy(&self, id: ObjectID, actor: &SharedObjectHandle) {
+        let mut store = crate::write_or_recover(&self.store);
+        store.destroy_list.push_back((id, Arc::clone(actor)));
     }
-    /// True when `id` is currently registered (no Arc clone).
-    pub fn contains(&self, id: ObjectID) -> bool {
-        // Wave 247: host path (empty registry) skips RwLock entirely.
+
+    pub(crate) fn pop_destroy(&self) -> Option<(ObjectID, SharedObjectHandle)> {
+        crate::write_or_recover(&self.store)
+            .destroy_list
+            .pop_front()
+    }
+
+    pub(crate) fn retry_destroy(&self, id: ObjectID, actor: &SharedObjectHandle) {
+        crate::write_or_recover(&self.store)
+            .destroy_list
+            .push_front((id, Arc::clone(actor)));
+    }
+
+    /// A queued object can outlive its ID. Retire only the original registration.
+    pub(crate) fn unregister_if_same(&self, id: ObjectID, actor: &SharedObjectHandle) -> bool {
+        let mut store = crate::write_or_recover(&self.store);
+        if !store
+            .objects
+            .get(&id)
+            .is_some_and(|live| Arc::ptr_eq(live, actor))
+        {
+            return false;
+        }
+        store.unregister(id);
+        self.set_live_count(store.objects.len());
+        drop(store);
+        self.clear_owned_attack_priority(id);
+        true
+    }
+
+    /// The world and its GameLogic share one index, including during update.
+    pub fn get_object(&self, id: ObjectID) -> Option<SharedObjectHandle> {
         if self.is_empty() {
-            return false;
+            return None;
         }
-        if let Ok(guard) = self.store.read()
-            && guard.contains(id) {
-                return true;
-            }
-        // C++ GameLogic.objects is the authority when the factory registry is empty.
-        let Some(owning_logic) = self.owning_logic() else {
-            return false;
-        };
-        match owning_logic.try_lock() {
-            Ok(logic) => logic.find_object_by_id(id).is_some(),
-            // Lock-held ≠ missing (C++ GameLogic.h:386-397): the global
-            // GameLogic mutex is held across the entire update, so this arm
-            // is "store miss + update in flight". Surface it instead of a
-            // silent false.
-            Err(_) => {
-                log::warn!(
-                    "OBJECT_REGISTRY::contains({id}): GameLogic lock held; reporting false on store miss — lock-held is not missing (C++ GameLogic.h:386-397)"
-                );
-                false
-            }
-        }
+        self.store.read().ok()?.get(id)
+    }
+
+    pub fn contains(&self, id: ObjectID) -> bool {
+        !self.is_empty() && self.store.read().is_ok_and(|store| store.contains(id))
     }
 
     /// Borrow-first object access without keeping an Arc at the call site.
@@ -228,99 +218,47 @@ impl ObjectRegistry {
         Some(f(&mut guard))
     }
 
-    /// Host/presentation path: true when no dual-world factory objects are registered.
-    ///
-    /// Wave 247: lock-free via `live_count` (updated under write lock).
     #[inline]
     pub fn is_empty(&self) -> bool {
-        if self.live_count.load(Ordering::Acquire) != 0 {
-            return false;
-        }
-        // C++ GameLogic.objects is the authority: empty registry + live logic
-        // objects is not an empty world.
-        let Some(owning_logic) = self.owning_logic() else {
-            return true;
-        };
-        match owning_logic.try_lock() {
-            Ok(logic) => logic.get_object_count() == 0,
-            Err(_) => false,
-        }
-    }
-
-    /// True when the factory registry **store** has no handles.
-    ///
-    /// Unlike [`is_empty`], this does **not** consult GameLogic and does **not**
-    /// fail-open when the GameLogic mutex is already held. Used only by the
-    /// full `GameLogic::update()` empty-noop path. Do **not** use this as a
-    /// blanket skip on terrain/pathfind APIs (`dual_world_registry_unavailable`
-    /// / [`is_empty`] stay fail-open under lock for those).
-    #[inline]
-    pub fn store_is_empty(&self) -> bool {
         self.live_count.load(Ordering::Acquire) == 0
     }
 
-    /// Retrieve all registered objects.
-    pub fn get_all_objects(&self) -> Vec<Arc<RwLock<Object>>> {
-        // Wave 247: host path short-circuit when both registry and GameLogic empty.
-        if self.live_count.load(Ordering::Acquire) == 0
-            && let Some(Ok(logic)) = self.owning_logic().as_deref().map(Mutex::try_lock) {
-                if logic.get_object_count() == 0 {
-                    return Vec::new();
-                }
-                let mut result: Vec<Arc<RwLock<Object>>> = logic
-                    .get_all_object_ids()
-                    .iter()
-                    .filter_map(|id| logic.find_object_by_id(*id))
-                    .collect();
-                result.sort_by_key(|obj| obj.read().map(|o| o.get_id()).unwrap_or(0));
-                return result;
-            }
-        if let Ok(guard) = self.store.read() {
-            let mut result: Vec<Arc<RwLock<Object>>> = guard.objects.values().cloned().collect();
-            result.sort_by_key(|obj| obj.read().map(|o| o.get_id()).unwrap_or(0));
-            result
-        } else {
-            Vec::new()
-        }
+    pub fn store_is_empty(&self) -> bool {
+        self.is_empty()
     }
 
-    /// Object IDs currently registered (no Arc clones).
+    pub fn get_all_objects(&self) -> Vec<SharedObjectHandle> {
+        if self.is_empty() {
+            return Vec::new();
+        }
+        let mut objects: Vec<_> = crate::read_or_recover(&self.store)
+            .objects
+            .iter()
+            .map(|(&id, actor)| (id, Arc::clone(actor)))
+            .collect();
+        objects.sort_unstable_by_key(|(id, _)| *id);
+        objects.into_iter().map(|(_, actor)| actor).collect()
+    }
+
     pub fn get_all_object_ids(&self) -> Vec<ObjectID> {
-        // Wave 247: host path short-circuit when both registry and GameLogic empty.
-        if self.live_count.load(Ordering::Acquire) == 0 {
-            let Some(owning_logic) = self.owning_logic() else {
-                return Vec::new();
-            };
-            return match owning_logic.try_lock() {
-                Ok(logic) => logic.get_all_object_ids().to_vec(),
-                // Lock-held ≠ missing (C++ GameLogic.h:386-397): the global
-                // GameLogic mutex is held across the entire update, so an
-                // empty-looking store mid-update can still have live
-                // GameLogic objects. Surface it instead of a silent empty
-                // vec.
-                Err(_) => {
-                    log::warn!(
-                        "OBJECT_REGISTRY::get_all_object_ids: GameLogic lock held; returning empty on empty store — lock-held is not missing (C++ GameLogic.h:386-397)"
-                    );
-                    Vec::new()
-                }
-            };
+        if self.is_empty() {
+            return Vec::new();
         }
-        if let Ok(guard) = self.store.read() {
-            guard.objects.keys().copied().collect()
-        } else {
-            Vec::new()
-        }
+        crate::read_or_recover(&self.store)
+            .objects
+            .keys()
+            .copied()
+            .collect()
     }
 
     /// Clear all registered handles.
     pub fn clear(&self) {
         let removed = if let Ok(mut guard) = self.store.write() {
-            let removed = guard.clear();
+            let removed = std::mem::take(&mut *guard);
             self.set_live_count(0);
             removed
         } else {
-            HashMap::new()
+            RegistryStore::default()
         };
         // Destructors may re-enter ObjectRegistry while unwinding their
         // world-side registrations, so release the lock before dropping them.

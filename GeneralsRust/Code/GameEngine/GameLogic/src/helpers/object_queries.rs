@@ -127,7 +127,7 @@ impl ThePartitionManager {
         let radius = geometry.get_bounding_circle_radius().max(1.0);
         let partition = world.object_registry().owning_partition();
         let candidates = read_or_recover(partition.as_ref().unwrap_or(&world.logic_managers().partition))
-            .find_objects_in_radius_by_center(*pos, radius);
+            .find_objects_in_radius(pos, radius, &[]);
         Self::filter_partition_positions(candidates, pos, radius, &[(held, *pos)], |id| {
             world.object_registry().with_object(id, |object| *object.get_position())
         })

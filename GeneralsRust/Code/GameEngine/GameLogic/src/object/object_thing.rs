@@ -114,6 +114,17 @@ impl Object {
             .map_or(0, |world| world.logic_frame())
     }
 
+    pub(crate) fn admit_to_world(
+        &mut self,
+        world: &Arc<crate::system::engine_stores::WorldServices>,
+    ) -> bool {
+        if let Some(owner) = &self.owner_world {
+            return owner.ptr_eq(&Arc::downgrade(world));
+        }
+        self.owner_world = Some(Arc::downgrade(world));
+        true
+    }
+
     /// Fixture Objects built outside assembly join `world` as if assembled there.
     #[cfg(test)]
     pub(crate) fn bind_owner_world_for_test(

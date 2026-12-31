@@ -1,6 +1,4 @@
-//! Minimal compatibility stub for `system::game_logic`.
-//! Preserves exact external types, fields, enums, consts, traits, free fns,
-//! and method signatures without legacy simulation logic.
+//! Legacy GameLogic compatibility surface and world-owned object lifecycle.
 
 #![allow(dead_code, unused_variables, unused_mut)]
 
@@ -180,6 +178,9 @@ impl PartitionManager {
     pub fn update_orphaned_ghosts(&mut self, player_index: usize, current_status: impl Fn(W3DGhostSceneId) -> ObjectShroudStatus, manager: &mut W3DGhostObjectManager) { self.host.update_orphaned_ghosts(player_index, current_status, manager); }
 }
 
+mod destruction;
+pub(crate) use destruction::Destruction;
+
 pub struct GameLogic {
     width: Real,
     height: Real,
@@ -188,7 +189,7 @@ pub struct GameLogic {
     random_seed: u64,
     object_ids: Arc<crate::system::engine_stores::ObjectIds>,
     all_objects: Vec<ObjectID>,
-    objects: HashMap<ObjectID, Arc<RwLock<Object>>>,
+    objects: Arc<crate::object::registry::ObjectRegistry>,
     pathfinding_owner: Option<Arc<EngineStores>>,
     world_services: Option<Weak<WorldServices>>,
     cave_system: CaveSystem,
@@ -224,7 +225,7 @@ impl GameLogic {
             random_seed: 0,
             object_ids: Arc::default(),
             all_objects: Vec::new(),
-            objects: HashMap::new(),
+            objects: Arc::default(),
             pathfinding_owner: None,
             world_services: None,
             cave_system: CaveSystem::new(),
@@ -250,6 +251,7 @@ impl GameLogic {
     pub fn new_with_engine_stores(engine_stores: Arc<EngineStores>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&engine_stores.services().logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(engine_stores.services().control_bar_overrides());
+        logic.objects = Arc::clone(engine_stores.services().object_registry());
         logic.object_ids = Arc::clone(&engine_stores.services().object_ids);
         logic.frame = Arc::clone(&engine_stores.services().logic_clock);
         logic.pathfinding_owner = Some(engine_stores);
@@ -259,6 +261,7 @@ impl GameLogic {
     pub(crate) fn new_with_world_services(services: Arc<WorldServices>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&services.logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(services.control_bar_overrides());
+        logic.objects = Arc::clone(services.object_registry());
         logic.object_ids = Arc::clone(&services.object_ids);
         logic.frame = Arc::clone(&services.logic_clock);
         logic.world_services = Some(Arc::downgrade(&services));
@@ -301,6 +304,7 @@ impl GameLogic {
 
     pub fn update(&mut self, frame: u32, _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>) -> Result<(), GameLogicError> {
         if !self.game_paused {
+            self.process_destroy_list()?;
             self.set_current_frame(u64::from(frame));
         }
         Ok(())
@@ -318,20 +322,11 @@ impl GameLogic {
     pub fn register_sleepy_update_module(&mut self, _object_id: ObjectID, _module: UpdateModulePtr, _wake_frame: UnsignedInt) {}
     pub fn unregister_update_module(&mut self, _object_id: ObjectID, _module: UpdateModulePtr) {}
 
-    pub fn cleanup_dead_objects(&mut self) -> Result<(), GameLogicError> { Ok(()) }
-    pub fn register_object(&mut self, _object: Arc<RwLock<Object>>) -> Result<ObjectID, GameLogicError> { Ok(0) }
-    pub fn register_object_with_partition(&mut self, _object_id: ObjectID, _object: &Arc<RwLock<Object>>) {}
-    pub(crate) fn register_scaffold_with_partition(&mut self, _object_id: ObjectID, _object: &Arc<RwLock<Object>>) -> Result<(), String> { Ok(()) }
-    pub fn track_object_in_update_list(&mut self, _object: Arc<RwLock<Object>>) -> Result<ObjectID, GameLogicError> { Ok(0) }
-    pub(crate) fn track_object_in_update_list_with_borrowed_head(&mut self, _object: Arc<RwLock<Object>>, _borrowed_head: Option<&mut Object>) -> Result<ObjectID, GameLogicError> { Ok(0) }
-    pub fn destroy_object(&mut self, _object_id: ObjectID) {}
-    pub(crate) fn destroy_object_with_borrowed_owner(&mut self, _object: &mut Object) {}
-    pub fn find_object_by_id(&self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.objects.get(&object_id).cloned() }
     pub fn allocate_object_id(&mut self) -> ObjectID { self.object_ids.allocate() }
     pub fn get_object_id_counter(&self) -> ObjectID { self.object_ids.next() }
     pub fn get_all_object_ids(&self) -> &[ObjectID] { &self.all_objects }
-    pub(crate) fn contains_object_id(&self, object_id: ObjectID) -> bool { self.objects.contains_key(&object_id) }
-    pub fn get_object_count(&self) -> usize { self.objects.len() }
+    pub(crate) fn contains_object_id(&self, object_id: ObjectID) -> bool { self.objects.contains(object_id) }
+    pub fn get_object_count(&self) -> usize { self.all_objects.len() }
     pub fn get_frame(&self) -> UnsignedInt { self.frame.load(Ordering::Relaxed) }
     pub fn set_dimensions(&mut self, width: Real, height: Real) { self.width = width; self.height = height; }
     pub fn get_width(&self) -> Real { self.width }
@@ -346,17 +341,15 @@ impl GameLogic {
     pub fn queue_command(&mut self, _command: GameCommand) {}
     pub fn queue_objects_changed_trigger_areas(&mut self, _object_id: ObjectID) {}
     pub fn update_objects_changed_trigger_areas(&mut self) {}
-    pub fn get_object(&self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.objects.get(&object_id).cloned() }
-    pub fn get_object_mut(&mut self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.objects.get(&object_id).cloned() }
+    pub fn get_object(&self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.find_object_by_id(object_id) }
+    pub fn get_object_mut(&mut self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.find_object_by_id(object_id) }
     pub fn get_player(&self, _player_id: u32) -> Option<Arc<RwLock<Player>>> { None }
     pub fn get_player_mut(&mut self, _player_id: u32) -> Option<Arc<RwLock<Player>>> { None }
     pub fn get_current_frame(&self) -> u64 { u64::from(self.get_frame()) }
     pub fn set_current_frame(&mut self, frame: u64) { self.frame.store(frame as u32, Ordering::Relaxed); }
     pub fn get_random_seed(&self) -> u64 { self.random_seed }
     pub fn set_random_seed(&mut self, seed: u64) { self.random_seed = seed; }
-    pub fn clear_all_objects(&mut self) { self.all_objects.clear(); self.objects.clear(); }
     pub fn set_defaults(&mut self, loading_save_game: bool) { self.set_current_frame(0); if !loading_save_game { self.object_ids.reset(); } }
-    pub fn process_destroy_list(&mut self) -> Result<(), GameLogicError> { Ok(()) }
     pub fn select_object(&mut self, _object_id: ObjectID, _create_new_selection: bool, _player_mask: PlayerMaskType, _affect_client: bool) {}
     pub fn deselect_object(&mut self, _object_id: ObjectID, _player_mask: PlayerMaskType, _affect_client: bool) {}
     pub fn start_new_game(&mut self, _loading_save_game: bool) {}
@@ -437,3 +430,6 @@ pub fn update_game_logic(
     let frame = logic.get_frame().wrapping_add(1);
     logic.update(frame, observe_camera).map_err(|err| err.to_string())
 }
+
+#[cfg(test)]
+mod destruction_tests;

@@ -45,16 +45,23 @@ impl TheGameLogic {
             return Ok(());
         }
 
-        let owner = crate::system::game_logic::get_game_logic();
-        let mut logic = owner.lock().map_err(|_| "Failed to lock game logic")?;
-        logic.destroy_object(object_id);
+        let world = object
+            .observation_services()
+            .ok_or("object has no live world")?;
+        if world
+            .object_registry()
+            .get_object(object_id)
+            .is_some_and(|live| object.is_admitted_as(&live))
+        {
+            world.destroy_logic_object(object_id);
+        }
         Ok(())
     }
 
     /// C++ DestroyDie passes its existing victim pointer to GameLogic.
     pub(crate) fn destroy_borrowed_object(object: &mut crate::object::Object) {
-        if let Ok(mut logic) = crate::system::game_logic::get_game_logic().lock() {
-            logic.destroy_object_with_borrowed_owner(object);
+        if let Some(world) = object.observation_services() {
+            crate::system::game_logic::Destruction::in_world(&world).request_borrowed(object);
         }
     }
 
@@ -66,9 +73,8 @@ impl TheGameLogic {
             return Ok(());
         }
 
-        let owner = crate::system::game_logic::get_game_logic();
-        let mut logic = owner.lock().map_err(|_| "Failed to lock game logic")?;
-        logic.destroy_object(object_id);
+        let world = crate::system::engine_stores::try_active_services().ok_or("no live world")?;
+        world.destroy_logic_object(object_id);
         Ok(())
     }
 
@@ -542,14 +548,12 @@ impl TheGameLogic {
         object: Arc<RwLock<crate::object::Object>>,
         borrowed_head: Option<&mut crate::object::Object>,
     ) -> Result<(), GameError> {
-        let id = { object.read().map_err(|_| GameError::LockError)?.get_id() };
-        OBJECT_REGISTRY.register_object(id, &object);
+        crate::system::game_logic::get_game_logic()
+            .lock()
+            .map_err(|_| GameError::LockError)?
+            .track_object_in_update_list_with_borrowed_head(Arc::clone(&object), borrowed_head)
+            .map_err(|error| GameError::GenericError(error.to_string()))?;
         register_legacy_object(&object);
-
-        if let Ok(mut logic) = crate::system::game_logic::get_game_logic().lock() {
-            let _ = logic.track_object_in_update_list_with_borrowed_head(object, borrowed_head);
-        }
-
         Ok(())
     }
 

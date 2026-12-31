@@ -1165,6 +1165,8 @@ pub struct Object {
     pose: ObjectPose,
     membership: TeamMembership,
     owner_world: Option<Weak<crate::system::engine_stores::WorldServices>>,
+    /// Exact identity for callbacks that already hold the object write guard.
+    admission: Weak<RwLock<Object>>,
     installed: InstalledModules,
     partition_data: Option<Box<PartitionData>>,
     radar_data: Option<Box<RadarObject>>,

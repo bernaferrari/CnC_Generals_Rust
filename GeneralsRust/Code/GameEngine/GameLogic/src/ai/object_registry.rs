@@ -58,6 +58,18 @@ impl LegacyObjectRegistryFacade {
         self.live_count.store(n, Ordering::Release);
     }
 
+    pub(crate) fn unregister_if_same(&self, id: ObjectID, actor: &Arc<RwLock<Object>>) {
+        let mut store = crate::write_or_recover(&self.store);
+        if store
+            .objects
+            .get(&id)
+            .is_some_and(|entry| entry.ptr_eq(&Arc::downgrade(actor)))
+        {
+            store.unregister(id);
+            self.set_live_count(store.len());
+        }
+    }
+
     #[inline]
     fn is_empty(&self) -> bool {
         self.live_count.load(Ordering::Acquire) == 0
