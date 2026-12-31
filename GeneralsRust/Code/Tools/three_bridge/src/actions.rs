@@ -2,7 +2,8 @@
 //! issuing the order. Never accept weapon slots, upgrade IDs or cooldowns
 //! supplied by a client.
 use anyhow::{Result, bail, ensure};
-use generals_main::game_logic::{GameLogic, ObjectId};
+use generals_main::game_logic::ObjectId;
+use generals_main::parallel_harness::HeadlessSkirmish;
 use generals_main::presentation_frame::{CasterCommands, CommandFrame, is_superweapon};
 use generals_main::ui::UnitCommandAvailability;
 use generals_sim::command::{
@@ -132,6 +133,7 @@ fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, glo
                 a.kind = if def.command.eq_ignore_ascii_case("UNIT_BUILD") {
                     "train"
                 } else {
+                    a.target = Aim::Ground;
                     "build"
                 };
                 a.label = def.object.clone();
@@ -259,13 +261,14 @@ pub fn actions(frame: &CommandFrame) -> Vec<Action> {
 
 pub fn resolve(
     frame: &CommandFrame,
-    world: &GameLogic,
+    game: &HeadlessSkirmish,
     source: u32,
     name: &str,
     location: Option<[f32; 3]>,
     target_id: Option<u32>,
 ) -> Result<CommandType> {
     let pf = frame.frame();
+    let world = game.logic();
     let Some(a) = actions(frame)
         .into_iter()
         .find(|a| a.source_id == source && a.name == name)
@@ -379,6 +382,28 @@ pub fn resolve(
         "SET_RALLY_POINT" => CommandType::SetRallyPoint {
             location: pos.ok_or_else(|| anyhow::anyhow!("Missing rally point"))?,
         },
+        "DOZER_CONSTRUCT" => {
+            // PlaceEventTranslator.cpp:160–164 keeps the armed builder. Check
+            // its current production rules before testing the ground location.
+            use game_engine::common::system::build_assistant::CanMakeType;
+            use generals_main::game_logic::host_production_buildable_command_residual::LBC_OK;
+            let location = pos.ok_or_else(|| anyhow::anyhow!("Missing build site"))?;
+            ensure!(
+                world.can_make_unit_for_place(object_id, &def.object) == CanMakeType::Ok,
+                "Builder cannot construct this structure"
+            );
+            ensure!(
+                world.legal_build_code_at_for_builder(
+                    pf.local_team(), location, &def.object, Some(object_id),
+                ) == LBC_OK,
+                "Invalid build site"
+            );
+            CommandType::DozerConstruct {
+                orientation: game.placement_orientation(&def.object),
+                template_name: def.object,
+                location,
+            }
+        }
         "UNIT_BUILD" => CommandType::QueueUnitCreate {
             template_name: def.object,
             quantity: 1,

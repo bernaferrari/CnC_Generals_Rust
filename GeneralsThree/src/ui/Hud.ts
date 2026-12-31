@@ -148,7 +148,7 @@ export class Hud {
       this.rankButton.setAttribute('aria-pressed', String(this.promotions));
     });
     this.commands = new CommandPanel(root.querySelector('#hud-cameo-row')!, action => {
-      if (action.kind === 'build' || (action.kind === 'legacy' && STRUCTURE_CAMEO_RE.test(action.label))) {
+      if (action.kind === 'legacy' && STRUCTURE_CAMEO_RE.test(action.label)) {
         cb.onStartPlacement?.(action.label);
       } else if (action.kind === 'legacy') {
         cb.sendCommand({ type: 'trainUnit', producerId: action.sourceId, templateName: action.label, quantity: 1 });

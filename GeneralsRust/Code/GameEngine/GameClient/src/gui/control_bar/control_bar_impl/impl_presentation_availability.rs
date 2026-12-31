@@ -46,6 +46,8 @@ pub struct PresentationAvailabilityResidual {
     pub disabled_subdued: bool,
     /// Object-level applied upgrades (OBJECT_UPGRADE hasUpgrade).
     pub object_applied_upgrades: Vec<String>,
+    /// Research queued on this producer, independent of player-wide research.
+    pub object_queued_upgrades: Vec<String>,
     /// Player-level completed upgrades (PLAYER_UPGRADE hasUpgradeComplete).
     pub player_completed_upgrades: Vec<String>,
     /// OBJECT_UPGRADE names this object is not affected by.

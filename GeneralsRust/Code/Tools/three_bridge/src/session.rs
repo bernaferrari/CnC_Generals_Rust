@@ -512,7 +512,7 @@ impl SimSession {
         match cmd {
             ClientCommand::Action { source_id, name, location, target_id } => {
                 let pf = self.build_command_frame()?;
-                let order = crate::actions::resolve(&pf, self.skirmish.logic(), source_id, &name, location, target_id)?;
+                let order = crate::actions::resolve(&pf, &self.skirmish, source_id, &name, location, target_id)?;
                 let cid = self.alloc_cmd_id();
                 let selection = if matches!(&order, CommandType::PurchaseScience { .. }) {
                     Vec::new()
@@ -778,8 +778,6 @@ impl FrameProjector {
         for obj in pf.objects.iter() {
             raw_by_id.insert(obj.id.0, obj);
         }
-        let selected_set: std::collections::HashSet<u32> =
-            pf.selected.iter().map(|id| id.0).collect();
 
         let mut objects = Vec::with_capacity(unit_inputs.len());
         for u in unit_inputs {
@@ -852,7 +850,7 @@ impl FrameProjector {
                 health_current,
                 health_max,
                 health_fraction,
-                selected: selected_set.contains(&u.id.0) || u.selected,
+                selected: u.selected,
                 selection_radius: u.selection_radius,
                 selection_flash_remaining: u.selection_flash_remaining,
                 selection_flash_color: u.selection_flash_color,
@@ -1231,9 +1229,13 @@ fn projection_outlives_the_match_and_resends_shroud_on_map_change() {
             let hq = session.skirmish.owned_ids(0, "AmericaCommandCenter")[0].0;
             session.selected_ids.push(hq);
             let selected = session.capture_frame().unwrap();
+            // Simulate the receiving world admitting the first selection while
+            // the client already displays the subsequent clear.
+            session.skirmish.logic_mut().select_objects_no_sound(0, vec![ObjectId(hq)]);
             session.selected_ids.clear();
             session.sim_speed = 2.0;
             let cleared = session.capture_frame().unwrap();
+            assert_eq!(session.skirmish.build_presentation_frame(0).unwrap().selected, [ObjectId(hq)]);
             // Same texels on a new world must still be sent to the receiver.
             session.world_revision += 1;
             let replacement = session.capture_frame().unwrap();
@@ -1246,10 +1248,13 @@ fn projection_outlives_the_match_and_resends_shroud_on_map_change() {
             let third = projector.project(replacement);
             assert_eq!(first.frame, initial.frame);
             assert_eq!(first.hud.selected, [hq]);
+            assert_eq!(first.hud.can_make_producer_id, Some(hq));
             assert!(first.objects.iter().any(|o| o.id == hq && o.selected));
             assert_eq!(first.sim_speed, 1.0);
             assert_eq!(second.sim_speed, 2.0);
             assert!(second.hud.selected.is_empty());
+            assert!(second.hud.can_make_producer_id.is_none());
+            assert!(!second.objects.iter().any(|o| o.selected));
             assert!(first.fow_grid.is_some());
             assert!(second.fow_grid.is_none());
             assert_eq!(second.fow_revision, first.fow_revision);

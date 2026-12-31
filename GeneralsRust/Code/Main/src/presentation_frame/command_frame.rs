@@ -66,11 +66,7 @@ impl CommandFrame {
         selected: Vec<ObjectId>,
     ) -> Result<Self, String> {
         logic.with_own_services_mut(|logic| {
-            let mut frame = PresentationFrame::try_build_from_logic(logic, player)?;
-            if frame.selected != selected {
-                frame.selected = selected;
-                frame.stamp_restrict_a(logic);
-            }
+            let frame = PresentationFrame::try_build_for_selection(logic, player, Some(selected))?;
             let promotions = frame
                 .purchase_science_buttons()
                 .filter_map(|button| {

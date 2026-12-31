@@ -5,7 +5,7 @@
 
 import './styles.css';
 import { BattleAudio } from './audio/BattleAudio.ts';
-import { actionLabel } from './ui/CommandPanel.ts';
+import { actionLabel, hasCommandOffer, targetedCommand } from './ui/CommandPanel.ts';
 import { Vector3 } from 'three';
 import { combatPreview, EFFECTS, type PreviewKind } from './protocol/CombatPreview.ts';
 import { openingFocus } from './camera/OpeningView.ts';
@@ -105,7 +105,7 @@ async function bootstrap(): Promise<void> {
       // before the following position-only frame replaces them.
       if (frame.worldRevision !== currentWorld?.worldRevision) return;
       if (frame.fowGrid) renderer.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
-      if (targeting && !frame.hud.actions?.some(a => a.enabled && a.name === targeting?.name && a.sourceId === targeting?.sourceId)) {
+      if (targeting && !hasCommandOffer(frame.hud, targeting)) {
         cancelPlacement();
         showToast('Command no longer available', 'warn');
       }
@@ -154,7 +154,25 @@ async function bootstrap(): Promise<void> {
   let pendingBuildTemplate: string | null = null;
   let pendingBuilderIds: number[] = [];
 
+  const previewBuilding = (templateName: string): void => {
+    renderer.setPlacementPreview(templateName, resolveStructureModelKey(templateName));
+    renderer.updatePlacementCursor(renderer.cameraCtrl.target.clone());
+    input.setPlacementArmed(true);
+    showToast(`Place ${templateName.replace(/^(America|China|GLA)/, '')} — LMB confirm · RMB/Esc cancel`);
+  };
+
   const startPlacement = (templateName: string): void => {
+    // The debug hook can request placement by template. A live command strip
+    // still decides whether that template is offered and by which builder.
+    if (currentFrame?.hud.actions) {
+      const offer = currentFrame.hud.actions.find(a => a.kind === 'build' && a.enabled && a.label === templateName);
+      if (!offer || appMode !== 'live') return;
+      cancelPlacement();
+      targeting = offer;
+      previewBuilding(templateName);
+      return;
+    }
+    // Catalog-only hosts have no command identity to retain.
     const selected = currentFrame?.objects.filter((o) => o.selected && !o.destroyed) ?? [];
     const localPlayer = currentFrame?.localPlayerId ?? 0;
     let builders = selected
@@ -176,11 +194,7 @@ async function bootstrap(): Promise<void> {
     cancelPlacement();
     pendingBuildTemplate = templateName;
     pendingBuilderIds = builders;
-    const modelKey = resolveStructureModelKey(templateName);
-    renderer.setPlacementPreview(templateName, modelKey);
-    renderer.updatePlacementCursor(renderer.cameraCtrl.target.clone());
-    input.setPlacementArmed(true);
-    showToast(`Place ${templateName.replace(/^(America|China|GLA)/, '')} — LMB confirm · RMB/Esc cancel`);
+    previewBuilding(templateName);
   };
 
   const cancelPlacement = (): void => {
@@ -209,6 +223,15 @@ async function bootstrap(): Promise<void> {
     onAction: a => {
       if (appMode !== 'live') return;
       cancelPlacement();
+      if (!currentFrame || !hasCommandOffer(currentFrame.hud, a)) {
+        showToast('Command no longer available', 'warn');
+        return;
+      }
+      if (a.kind === 'build') {
+        targeting = a;
+        previewBuilding(a.label);
+        return;
+      }
       if (a.target === 'none') {
         sendCommand({ type: 'action', sourceId: a.sourceId, name: a.name });
         return;
@@ -445,25 +468,20 @@ async function bootstrap(): Promise<void> {
       }
     },
     onPlacementMove: (pos) => {
-      if (targeting) renderer.overlay.setTarget(pos, targeting.label);
+      if (targeting && targeting.kind !== 'build') renderer.overlay.setTarget(pos, targeting.label);
       else renderer.updatePlacementCursor(pos);
     },
     onPlacementConfirm: (pos, object) => {
       if (targeting) {
-        const { name, sourceId, target } = targeting;
-        if (target === 'object' && !object) {
+        const dest: [number, number, number] = [pos.x, pos.y, pos.z];
+        const command = targetedCommand(targeting, dest, object?.id);
+        if (!command) {
           showToast('Pick a visible unit or building', 'warn');
           return;
         }
-        const dest: [number, number, number] = [pos.x, pos.y, pos.z];
-        if (object && target !== 'ground') {
-          sendCommand({ type: 'action', sourceId, name, targetId: object.id });
-        } else {
-          sendCommand({ type: 'action', sourceId, name, location: dest });
-        }
-        renderer.overlay.addOrderPing(dest, /rally/i.test(name) ? 'move' : 'attack');
-      }
-      if (pendingBuildTemplate && pendingBuilderIds.length > 0) {
+        sendCommand(command);
+        renderer.overlay.addOrderPing(dest, targeting.kind === 'build' || /rally/i.test(targeting.name) ? 'move' : 'attack');
+      } else if (pendingBuildTemplate && pendingBuilderIds.length > 0) {
         const dest: [number, number, number] = [pos.x, pos.y, pos.z];
         sendCommand({
           type: 'buildStructure',

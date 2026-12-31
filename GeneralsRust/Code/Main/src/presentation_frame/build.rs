@@ -1021,8 +1021,20 @@ impl PresentationFrame {
     /// Freeze a query frame from this world, leaving accepted weapon discharges pending.
     /// Completed health and construction receipts are captured in the frame.
     pub fn try_build_from_logic(logic: &mut GameLogic, local_player_id: u32) -> Result<Self, String> {
+        Self::try_build_for_selection(logic, local_player_id, None)
+    }
+
+    /// A client's local selection can precede the simulation command phase.
+    /// Resolve the producer, prices and restrictions from that same selection.
+    pub(super) fn try_build_for_selection(
+        logic: &mut GameLogic,
+        local_player_id: u32,
+        selection: Option<Vec<ObjectId>>,
+    ) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
-        let mut frame = Self::freeze_world(logic, local_player_id, None, Vec::new(), camera_fade, Default::default(), None);
+        let mut frame = Self::freeze_world(
+            logic, local_player_id, selection, None, Vec::new(), camera_fade, Default::default(), None,
+        );
         frame.finish_selection_and_tints(logic, None);
         frame.messages.new_script_messages = logic.peek_new_script_messages().to_vec();
         Ok(frame)
@@ -1054,6 +1066,7 @@ impl PresentationFrame {
         let mut frame = Self::freeze_world(
             logic,
             local_player_id,
+            None,
             runtime_heightmap,
             discharges,
             camera_fade,
@@ -1134,6 +1147,7 @@ impl PresentationFrame {
     fn freeze_world(
         logic: &mut GameLogic,
         local_player_id: u32,
+        local_selection: Option<Vec<ObjectId>>,
         runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
         discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
         camera_fade: PresentationCameraFade,
@@ -1152,7 +1166,7 @@ impl PresentationFrame {
         let world_env =
             PresentationWorldEnv::from_receiving_logic(logic, runtime_heightmap);
         let scene::Scene {
-            objects,
+            mut objects,
             direct_host_drawables,
             native_ghost_scale_sources,
             object_poses,
@@ -1194,11 +1208,23 @@ impl PresentationFrame {
         let superweapon_timers = freeze_superweapon_timers(
             logic, local_player_id, &players, superweapon_candidates,
         );
-        let selection = player.map_or(&[][..], |p| p.selected_objects.as_slice());
-        let mut selected = Vec::with_capacity(selection.len());
-        selected.extend(selection.iter().copied().filter(|&id| {
-            logic.host_object(id).is_some_and(|o| !o.drawable_is_effectively_hidden())
-        }));
+        let visible = |id: &ObjectId| {
+            logic.host_object(*id).is_some_and(|o| !o.drawable_is_effectively_hidden())
+        };
+        let selected = if let Some(mut ids) = local_selection {
+            ids.retain(visible);
+            // An explicit deselection must also clear the previous tick's flags.
+            let marked: std::collections::HashSet<_> = ids.iter().copied().collect();
+            for row in &mut objects {
+                row.selected = marked.contains(&row.id);
+            }
+            ids
+        } else {
+            let selection = player.map_or(&[][..], |p| p.selected_objects.as_slice());
+            let mut ids = Vec::with_capacity(selection.len());
+            ids.extend(selection.iter().copied().filter(visible));
+            ids
+        };
 
         let (can_make_producer_id, can_make_cameos) = freeze_production_preview(
             logic, local_player_id, local_team, all_ownerless, &selected,

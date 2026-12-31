@@ -934,6 +934,10 @@ impl PresentationFrame {
         if let Some(ro) = object {
             residual.moving = ro.motion.moving;
             residual.has_production = !ro.production.queue.is_empty();
+            residual.object_queued_upgrades = ro.production.queue.iter()
+                .filter(|item| item.is_upgrade)
+                .map(|item| item.template_name.clone())
+                .collect();
             residual.occupant_count = ro.occupants.occupant_count as usize;
             residual.rappeller_count = self.host_rappeller_count(ro);
             residual.hacking_packing_or_unpacking = ro.orders.hacking_packing_or_unpacking;
@@ -1050,14 +1054,6 @@ impl PresentationFrame {
             self.local.science_purchase_points,
             manager,
         );
-        // Special-power shortcut buttons come from the PlayerTemplate's
-        // SpecialPowerShortcutCommandSet (ControlBar.cpp:3256 populateSpecialPowerShortcut),
-        // admitted through the receiving shortcut snapshot, never from selection.
-        control_bar.sync_radar_and_queues_from_presentation(
-            self.local.radar_count,
-            self.local.radar_disabled,
-            &self.local.queued_upgrades,
-        );
         control_bar.sync_upgrade_cameos_from_presentation(
             &panel.upgrade_cameo_names,
             &completed_upgrades,
@@ -1084,10 +1080,19 @@ impl PresentationFrame {
         manager: &mut WindowManager,
         effects: &mut WindowEventEffects<'_>,
     ) {
+        // Player research must be current before this draw evaluates the grid.
+        control_bar.sync_radar_and_queues_from_presentation(
+            self.local.radar_count,
+            self.local.radar_disabled,
+            &self.local.queued_upgrades,
+        );
         control_bar.apply_presentation_money(self.local.supplies as i32);
         control_bar.apply_presentation_beacon_limit(self.local.beacon_button_enabled);
         control_bar.apply_presentation_command_overrides(&self.hud.control_bar_overrides);
         control_bar.apply_presentation_cameo_flashes(&self.indicators.cameo_flash);
+        // Special-power shortcut buttons come from the PlayerTemplate's
+        // SpecialPowerShortcutCommandSet (ControlBar.cpp:3256 populateSpecialPowerShortcut),
+        // admitted through the receiving shortcut snapshot, never from selection.
         control_bar.apply_receiving_shortcuts(
             self.commands.receiving_shortcuts.clone(),
             manager,

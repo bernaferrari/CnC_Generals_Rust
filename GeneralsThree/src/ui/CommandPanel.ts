@@ -1,4 +1,25 @@
-import type { WireAction, WireHud } from '../protocol/types.ts';
+import type { ClientCommand, WireAction, WireHud } from '../protocol/types.ts';
+
+/** A different builder or a replacement button must never inherit an armed target. */
+export function hasCommandOffer(hud: WireHud, offer: WireAction): boolean {
+  return hud.actions?.some(a => a.enabled && a.sourceId === offer.sourceId && a.name === offer.name
+    && a.kind === offer.kind && a.target === offer.target && a.label === offer.label) ?? false;
+}
+
+export function targetedCommand(
+  offer: WireAction, location: [number, number, number], targetId?: number,
+): ClientCommand | null {
+  const { sourceId, name, target } = offer;
+  if (!offer.enabled) return null;
+  // Older bridges advertised build buttons without a ground-target action.
+  if (target === 'none') {
+    return offer.kind === 'build'
+      ? { type: 'buildStructure', builderIds: [sourceId], templateName: offer.label, location }
+      : null;
+  }
+  if (target !== 'ground' && targetId !== undefined) return { type: 'action', sourceId, name, targetId };
+  return target === 'object' ? null : { type: 'action', sourceId, name, location };
+}
 
 export function actionLabel(label: string): string {
   return label.replace(/^(?:SupW|Lazr|AirF|Nuke|Inf|Tank|Demo|Chem|Slth)_/i, '')

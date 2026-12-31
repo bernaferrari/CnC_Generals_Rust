@@ -1,7 +1,7 @@
 use super::*;
 use game_client::gui::control_bar::{CommandAvailability, ControlBar, NativeCommandSlot};
 use game_client::gui::game_window::WindowEventEffects;
-use game_client::gui::window_manager::WindowManagerOwner;
+use game_client::gui::window_manager::{WindowManager, WindowManagerOwner};
 use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_sim::command::SpecialPowerType;
 use generals_sim::special_power_strikes::HostSuperweaponKind;
@@ -11,18 +11,25 @@ use generals_sim::special_power_strikes::HostSuperweaponKind;
 fn native_bar(game: &HeadlessSkirmish, frame: &CommandFrame, promotions: bool) -> ControlBar {
     let pf = frame.frame();
     assert_eq!(pf.frame.0, game.frame());
+    with_native_bar(game, |bar, manager, effects| {
+        pf.apply_to_control_bar(bar, manager, effects);
+        if promotions {
+            bar.show_purchase_science_receiving(false, manager, effects);
+        }
+    })
+}
+
+fn with_native_bar(
+    game: &HeadlessSkirmish,
+    draw: impl FnOnce(&mut ControlBar, &mut WindowManager, &mut WindowEventEffects<'_>),
+) -> ControlBar {
     game.logic().with_own_services(|| {
         let owner = WindowManagerOwner::new();
         let mut bar = ControlBar::new();
         bar.set_native_hud(true);
         generals_main::presentation_frame::bind_control_bar_definitions(game.logic(), &mut bar);
         WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| {
-                pf.apply_to_control_bar(&mut bar, manager, effects);
-                if promotions {
-                    bar.show_purchase_science_receiving(false, manager, effects);
-                }
-            });
+            owner.with_manager(|manager| draw(&mut bar, manager, effects));
         });
         bar
     })
@@ -127,18 +134,18 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
             let target = position + Vec3::new(-32., 0., 43.);
             let point = Some(target.to_array());
             let enemy = CommandFrame::capture(game.logic_mut(), 1, vec![silo]).unwrap();
-            assert!(resolve(&enemy, game.logic(), silo.0, &launch.name, point, None).is_err());
-            assert!(resolve(&frame, game.logic(), base.0, &launch.name, point, None).is_err());
+            assert!(resolve(&enemy, &game, silo.0, &launch.name, point, None).is_err());
+            assert!(resolve(&frame, &game, base.0, &launch.name, point, None).is_err());
             for (location, id) in [
                 (None, None),
                 (None, Some(base.0)),
                 (point, Some(base.0)),
                 (Some([f32::NAN, 0., 0.]), None),
             ] {
-                assert!(resolve(&frame, game.logic(), silo.0, &launch.name, location, id).is_err());
+                assert!(resolve(&frame, &game, silo.0, &launch.name, location, id).is_err());
             }
 
-            let order = resolve(&frame, game.logic(), silo.0, &launch.name, point, None).unwrap();
+            let order = resolve(&frame, &game, silo.0, &launch.name, point, None).unwrap();
             game.issue(0, 1, vec![silo], order);
             game.advance();
             let world = game.logic();
@@ -165,7 +172,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                     .any(|a| a.source_id == silo.0 && a.name == launch.name && a.enabled)
             );
             // Even a stale ready presentation cannot authorize a second shot.
-            assert!(resolve(&frame, world, silo.0, &launch.name, point, None).is_err());
+            assert!(resolve(&frame, &game, silo.0, &launch.name, point, None).is_err());
             let charging = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
             let buttons = actions(&charging);
             let cooldown = buttons
@@ -228,7 +235,7 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
                 .find(|a| a.kind == "promotion" && a.enabled)
                 .expect("the starting faction has a rank-one promotion");
             compare_promotion(&game, &pf, choice);
-            let command = resolve(&pf, game.logic(), 0, &choice.name, None, None).unwrap();
+            let command = resolve(&pf, &game, 0, &choice.name, None, None).unwrap();
             assert!(matches!(command, CommandType::PurchaseScience { .. }));
             game.issue(0, 1, vec![], command);
             game.advance();
@@ -247,7 +254,7 @@ fn promotions_use_the_local_players_authored_choices_and_points() {
                     .iter()
                     .any(|a| a.name == choice.name && a.enabled)
             );
-            assert!(resolve(&pf, game.logic(), 0, &choice.name, None, None).is_err());
+            assert!(resolve(&pf, &game, 0, &choice.name, None, None).is_err());
             let purchased = CommandFrame::capture(game.logic_mut(), 0, vec![]).unwrap();
             let acquired = actions(&purchased)
                 .into_iter()
@@ -282,7 +289,7 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .find(|a| a.label == "Upgrade_AmericaAdvancedControlRods")
                 .unwrap();
             assert_eq!(upgrade.cost, Some(500));
-            let order = resolve(&pf, game.logic(), plant.0, &upgrade.name, None, None).unwrap();
+            let order = resolve(&pf, &game, plant.0, &upgrade.name, None, None).unwrap();
             game.issue(0, 10, vec![plant], order);
             game.advance();
             let queued = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
@@ -326,13 +333,16 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                 .iter()
                 .find(|a| a.kind == "cancel" && a.label == upgrade.label)
                 .unwrap();
-            let order = resolve(&queued, game.logic(), plant.0, &cancel.name, None, None).unwrap();
+            let order = resolve(&queued, &game, plant.0, &cancel.name, None, None).unwrap();
             game.issue(0, 11, vec![plant], order);
             game.advance();
-            let refunded = game.build_presentation_frame(0).unwrap();
-            assert_eq!(refunded.local.supplies, pf.frame().local.supplies);
+            let refunded = CommandFrame::capture(game.logic_mut(), 0, vec![plant]).unwrap();
+            assert!(pf.frame().frame.0 < queued.frame().frame.0);
+            assert!(queued.frame().frame.0 < refunded.frame().frame.0);
+            assert_eq!(refunded.frame().local.supplies, pf.frame().local.supplies);
             assert!(
                 refunded
+                    .frame()
                     .objects
                     .iter()
                     .find(|o| o.id == plant)
@@ -340,6 +350,139 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
                     .production
                     .queue
                     .is_empty()
+            );
+
+            // The live plant is now idle. Replay older frames on one HUD to
+            // catch both live queue reads and cached state from the last draw.
+            with_native_bar(&game, |bar, manager, effects| {
+                let mut slot = None;
+                for (frame, pending) in [
+                    (&pf, false),
+                    (&queued, true),
+                    (&refunded, false),
+                    (&queued, true),
+                ] {
+                    frame.frame().apply_to_control_bar(bar, manager, effects);
+                    assert_eq!(bar.get_context().selected_objects, [plant.0]);
+                    let native = bar
+                        .native_commands()
+                        .find(|c| {
+                            matches!(c.slot, NativeCommandSlot::Grid(_))
+                                && c.button.command_name == upgrade.name
+                        })
+                        .expect("native control rods upgrade");
+                    assert_eq!(*slot.get_or_insert(native.slot), native.slot);
+                    // ControlBarCommand.cpp:1244–1250 disables a duplicate
+                    // object upgrade even when the player can afford it.
+                    let expected = if pending {
+                        CommandAvailability::CantAfford
+                    } else {
+                        CommandAvailability::Available
+                    };
+                    assert_eq!(native.availability, expected);
+                    assert_eq!(native.enabled, !pending);
+                    let panel = actions(frame);
+                    let bridge = panel.iter().find(|a| a.name == upgrade.name).unwrap();
+                    assert_eq!(bridge.enabled, native.enabled);
+                    assert_eq!(bridge.status == "Queued", pending);
+                    assert_eq!(bridge.cost, (!pending).then_some(charge));
+                    assert_eq!(
+                        panel.iter().any(|a| a.name == cancel.name && a.enabled),
+                        pending
+                    );
+                }
+            });
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn placement_keeps_the_offered_dozer_and_rechecks_the_current_selection() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let assets = SharedSkirmishAssets::load_retail().unwrap();
+            let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
+            game.advance();
+            let builder = game.owned_ids(0, "AmericaVehicleDozer")[0];
+            let center = game.owned_ids(0, "AmericaCommandCenter")[0];
+            let frame = CommandFrame::capture(game.logic_mut(), 0, vec![builder]).unwrap();
+            let offer = actions(&frame)
+                .into_iter()
+                .find(|a| a.kind == "build" && a.label == "AmericaPowerPlant")
+                .unwrap();
+            let bar = native_bar(&game, &frame, false);
+            let native = bar
+                .native_commands()
+                .find(|c| {
+                    matches!(c.slot, NativeCommandSlot::Grid(_))
+                        && c.button.command_name == offer.name
+                })
+                .unwrap();
+            assert!(native.enabled && offer.enabled);
+            assert_eq!(offer.source_id, builder.0);
+            assert_eq!(offer.target, Aim::Ground);
+            // The local selection precedes the next simulation command phase.
+            assert_eq!(frame.frame().commands.can_make_producer_id, Some(builder.0));
+            assert!(offer.cost.is_some_and(|cost| cost > 0));
+
+            let hq = game.logic().host_object(center).unwrap().get_position();
+            use generals_main::game_logic::host_production_buildable_command_residual::LBC_OK;
+            let site = (1..=8)
+                .flat_map(|ring| {
+                    (0..12).map(move |step| {
+                        let angle = step as f32 * std::f32::consts::TAU / 12.;
+                        hq + Vec3::new(angle.cos(), 0., angle.sin()) * (40. + ring as f32 * 15.)
+                    })
+                })
+                .find(|&at| {
+                    game.logic().legal_build_code_at_for_builder(
+                        frame.frame().local_team(), at, &offer.label, Some(builder),
+                    ) == LBC_OK
+                })
+                .expect("legal power plant site");
+            let point = Some(site.to_array());
+            game.advance();
+            let changed = CommandFrame::capture(game.logic_mut(), 0, vec![center]).unwrap();
+            assert_eq!(changed.frame().commands.can_make_producer_id, Some(center.0));
+            assert_eq!(frame.frame().commands.can_make_producer_id, Some(builder.0));
+            assert!(resolve(&changed, &game, builder.0, &offer.name, point, None).is_err());
+            let current = CommandFrame::capture(game.logic_mut(), 0, vec![builder]).unwrap();
+            for (location, id) in [
+                (None, None),
+                (Some([f32::NAN, 0., 1.]), None),
+                (None, Some(center.0)),
+                (point, Some(center.0)),
+                (Some(hq.to_array()), None),
+            ] {
+                assert!(resolve(&current, &game, builder.0, &offer.name, location, id).is_err());
+            }
+            let order = resolve(&current, &game, builder.0, &offer.name, point, None).unwrap();
+            let CommandType::DozerConstruct {
+                ref template_name,
+                location,
+                orientation,
+            } = order
+            else {
+                panic!("expected construction")
+            };
+            assert_eq!(template_name, &offer.label);
+            assert_eq!(location, site);
+            assert_eq!(orientation, game.placement_orientation(template_name));
+            game.issue(0, 1, vec![builder], order);
+            game.advance();
+            let sites = game.construction(0, &offer.label);
+            assert_eq!(sites.len(), 1);
+            assert_eq!(
+                game.logic()
+                    .host_object(sites[0].0)
+                    .unwrap()
+                    .work
+                    .construction
+                    .builder_id,
+                Some(builder)
             );
         })
         .unwrap()

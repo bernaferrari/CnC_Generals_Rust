@@ -1526,7 +1526,6 @@ fn leftover_presentation_queue_upgrade_availability(
     }
     let key = leftover_presentation_upgrade_key(command);
     let residual = &bar.presentation_availability;
-    let queued = leftover_presentation_upgrade_matches(&bar.presentation_queued_upgrades, &key);
     let object_upgrade = if bar.presentation_selected_context.is_some() {
         command.gui_command.eq_ignore_ascii_case("OBJECT_UPGRADE")
     } else {
@@ -1536,11 +1535,12 @@ fn leftover_presentation_queue_upgrade_availability(
         let has = leftover_presentation_upgrade_matches(&residual.object_applied_upgrades, &key);
         let unaffected =
             leftover_presentation_upgrade_matches(&residual.object_unaffected_upgrades, &key);
+        let queued = leftover_presentation_upgrade_matches(&residual.object_queued_upgrades, &key);
         if has || queued || unaffected {
             return Some(CommandAvailability::CantAfford);
         }
     } else if leftover_presentation_upgrade_matches(&residual.player_completed_upgrades, &key)
-        || queued
+        || leftover_presentation_upgrade_matches(&bar.presentation_queued_upgrades, &key)
     {
         return Some(CommandAvailability::CantAfford);
     }
@@ -1827,6 +1827,31 @@ mod command_availability_window_tests {
             leftover_presentation_queue_upgrade_availability(&bar, &fresh),
             None
         );
+    }
+
+    #[test]
+    fn presentation_research_uses_the_queue_of_the_authored_upgrade_owner() {
+        crate::test_support::ensure_ambient_host();
+        let mut bar = ControlBar::new();
+        let mut command = button(CommandType::QueueUpgrade);
+        command.upgrade = "Upgrade_Test".into();
+        for player in [true, false] {
+            bar.sync_radar_and_queues_from_presentation(
+                0, false, if player { std::slice::from_ref(&command.upgrade) } else { &[] },
+            );
+            bar.apply_presentation_availability(PresentationAvailabilityResidual {
+                object_queued_upgrades: if player { vec![] } else { vec![command.upgrade.clone()] },
+                ..Default::default()
+            });
+            for (kind, queued) in [("PLAYER_UPGRADE", player), ("OBJECT_UPGRADE", !player)] {
+                command.gui_command = kind.into();
+                assert_eq!(
+                    leftover_presentation_queue_upgrade_availability(&bar, &command),
+                    queued.then_some(CommandAvailability::CantAfford),
+                    "{kind}, player queue occupied = {player}"
+                );
+            }
+        }
     }
 
     #[test]
