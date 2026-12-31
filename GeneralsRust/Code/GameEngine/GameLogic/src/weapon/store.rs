@@ -15,7 +15,7 @@ use super::template::WeaponTemplate;
 use super::weapon_instance::Weapon;
 use super::weapon_instance_combat::LiveProjectile;
 use crate::system::engine_stores::WorldServices;
-use game_engine::common::name_key_generator::NameKeyGenerator;
+use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyNamespace};
 
 /// Host-only admission memo. It follows this exact catalog through replacement;
 /// it is not gameplay state and has no C++ Snapshot/Xfer field.
@@ -42,6 +42,7 @@ pub struct WeaponStore {
     weapon_templates: HashMap<String, Definition>,
     template_order: Vec<String>,
     common: Weak<CommonServices>,
+    standalone_keys: Option<NameKeyNamespace>,
     pub(crate) delayed_damage_info: Vec<WeaponDelayedDamageInfo>,
     imported: Option<ParsedWeapons>,
     host_bootstrap_admission: HostBootstrapAdmission,
@@ -59,6 +60,7 @@ impl WeaponStore {
             weapon_templates: HashMap::new(),
             template_order: Vec::new(),
             common: Weak::new(),
+            standalone_keys: None,
             delayed_damage_info: Vec::new(),
             imported: None,
             host_bootstrap_admission: HostBootstrapAdmission::Pending,
@@ -82,6 +84,18 @@ impl WeaponStore {
     fn synchronize(&mut self, common: &Arc<CommonServices>, source: ParsedWeapons) {
         if self.matches(&source) {
             return;
+        }
+        // A detached store can be populated before installation. Re-intern
+        // its names in order, leaving any already allocated weapons intact.
+        if self.standalone_keys.take().is_some() {
+            for name in &self.template_order {
+                let row = self
+                    .weapon_templates
+                    .get_mut(name)
+                    .expect("ordered weapon row");
+                Arc::make_mut(&mut row.template).name_key =
+                    NameKeyGenerator::name_to_key_on(common, name);
+            }
         }
         self.common = Arc::downgrade(common);
         if self.imported.is_some() {
@@ -270,7 +284,10 @@ impl WeaponStore {
         if template.name_key == 0 && !template.name.is_empty() {
             template.name_key = match self.common.upgrade() {
                 Some(common) => NameKeyGenerator::name_to_key_on(&common, &template.name),
-                None => NameKeyGenerator::name_to_key(&template.name),
+                None => self
+                    .standalone_keys
+                    .get_or_insert_with(NameKeyNamespace::new)
+                    .name_to_key(&template.name),
             };
         }
         // HistoricBonusWeapon belongs to this row. The receiver resolves the

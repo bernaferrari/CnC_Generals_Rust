@@ -149,7 +149,14 @@ fn authored_projectile_survives_common_admission_and_none_clears_it() {
 fn load_weapon(world: &WorldServices) {
     use game_engine::common::ini::INI;
     let mut ini = INI::for_common(world.common().clone());
-    ini.with_inline_source("Weapon OrderedGun\n RadiusDamageAffects = ALLIES SELF\n RadiusDamageAffects = +ENEMIES -SELF\n ProjectileCollidesWith = NONE\n ProjectileCollidesWith = +WALLS\nEnd\n", |ini| ini.parse_current_file()).unwrap();
+    let source = "Weapon OrderedGun
+        RadiusDamageAffects = ALLIES SELF
+        RadiusDamageAffects = +ENEMIES -SELF
+        ProjectileCollidesWith = NONE
+        ProjectileCollidesWith = +WALLS
+    End";
+    ini.with_inline_source(source, |ini| ini.parse_current_file())
+        .unwrap();
 }
 
 #[test]
@@ -212,4 +219,42 @@ fn explicit_world_reloads_mutated_rows_without_a_published_context() {
     assert_eq!(weapon(&b).primary_damage, 4.);
     assert_eq!(weapon(&a).primary_damage, 9.);
     assert_eq!(live.primary_damage, 2.);
+}
+
+#[test]
+fn detached_catalog_has_private_keys_and_admits_rows_to_the_receiving_namespace() {
+    let owner = new_world_services();
+    let peer = new_world_services();
+    let mut detached = WeaponStore::new();
+    let (one, two) = with_common_services(peer.common(), || {
+        (
+            detached.add_weapon_template(WeaponTemplate::new("First".into())),
+            detached.add_weapon_template(WeaponTemplate::new("Second".into())),
+        )
+    });
+    assert_ne!(one.name_key, two.name_key);
+    assert_eq!(
+        peer.common()
+            .name_key_namespace
+            .lock()
+            .unwrap()
+            .key_for_name("First"),
+        None
+    );
+    NameKeyGenerator::name_to_key_on(owner.common(), "Reserved");
+    let expected = NameKeyGenerator::name_to_key_on(owner.common(), "Second");
+    *owner.weapon_store().write() = Some(detached);
+    owner.initialize_weapon_store();
+    owner
+        .with_weapon_store(|store| {
+            assert_eq!(
+                store.find_weapon_template("Second").unwrap().name_key,
+                expected
+            );
+            assert!(!Arc::ptr_eq(
+                store.find_weapon_template("Second").unwrap(),
+                &two
+            ));
+        })
+        .unwrap();
 }
