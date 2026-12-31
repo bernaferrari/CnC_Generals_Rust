@@ -214,6 +214,15 @@ impl RenderInterpolation {
         std::mem::swap(&mut self.previous_displacements, &mut self.displacements);
         self.displacements.clear();
         self.moving.clear();
+        // Hidden objects have no published transform. A tracking camera
+        // can still reference the last selection until the full frame arrives.
+        // Hold the pose actually shown, never an unseen endpoint or a return
+        // to the collection anchor. Visible omissions still mean zero delta.
+        for &key in &step.effects.hidden {
+            if let Some(&shown) = self.corrections.get(&key) {
+                self.displacements.insert(key, shown);
+            }
+        }
         for &(key, delta) in &step.changes {
             let Some(&anchor) = self.curr_roots.get(&key) else { continue };
             self.displacements.insert(key, delta);
@@ -224,7 +233,7 @@ impl RenderInterpolation {
         }
         if self.span_ticks != 0 {
             for (&key, &delta) in &self.previous_displacements {
-                if !self.displacements.contains_key(&key) {
+                if !self.displacements.contains_key(&key) && !step.effects.hidden.contains(&key) {
                     let anchor = self.curr_roots[&key];
                     self.moving.extend(MovingRoot::between(key, delta * anchor, anchor, anchor));
                 }
@@ -646,6 +655,44 @@ mod tests {
         interp.advance_retained(&step);
         interp.refresh_retained(&mut items);
         assert_eq!(items[0].presentation_opacity, 0.6);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn hidden_tracking_target_keeps_its_last_visible_pose_between_collections() {
+        use crate::presentation_frame::render_worker::WorldStep;
+        let root = Mat4::IDENTITY;
+        let key = InterpKey::Object(ObjectId(1));
+        let mut items = [object_item(1, root)];
+        let mut interp = interp_with_roots(&[(1, root)], &[(1, root)], Some(0.75));
+        let mut step = WorldStep {
+            effects: Default::default(), base: 2, epoch: 0, frame: 3,
+            completed: crate::platform::MonotonicInstant::now(),
+            changes: vec![(key, Mat4::from_translation(Vec3::X * 4.))],
+        };
+        interp.advance_retained(&step);
+        interp.refresh_corrections();
+        interp.refresh_retained(&mut items);
+        assert_eq!(items[0].world_matrix.w_axis.x, 3.);
+        step.changes.clear();
+        step.effects = Default::default();
+        std::sync::Arc::get_mut(&mut step.effects).unwrap().hidden.insert(key);
+        for alpha in [0.5, 1.] {
+            step.frame += 1;
+            interp.alpha = Some(alpha);
+            interp.advance_retained(&step);
+            interp.refresh_corrections();
+            interp.refresh_retained(&mut items);
+            assert_eq!(items[0].presentation_opacity, 0.);
+            assert_eq!(interp.object_correction(ObjectId(1)).unwrap().w_axis.x, 3.);
+        }
+        step.frame += 1;
+        step.effects = Default::default();
+        interp.advance_retained(&step);
+        interp.refresh_corrections();
+        interp.refresh_retained(&mut items);
+        assert_eq!(items[0].world_matrix, root);
+        assert_eq!(items[0].presentation_opacity, 1.);
     }
 
     #[cfg(feature = "game_client")]

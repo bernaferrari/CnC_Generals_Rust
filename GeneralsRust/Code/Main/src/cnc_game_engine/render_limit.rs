@@ -29,6 +29,7 @@ pub(super) struct RenderLimit {
     // A window deadline can pass while the worker is still computing. The
     // displayed pair changes only when another simulation frame is installed.
     displayed_phase: Option<(u32, f32, Instant)>,
+    paused_endpoint: Option<(u64, u32)>,
     tick_eye: Option<glam::Vec3>,
     keyboard_from: Option<(KeyboardView, Vec3)>,
     // Source and displayed views for rays between keyboard-driven draws.
@@ -98,6 +99,7 @@ impl RenderLimit {
             draw_delta: None,
             alpha: None,
             displayed_phase: None,
+            paused_endpoint: None,
             tick_eye: None,
             keyboard_from: None,
             keyboard_view: None,
@@ -283,6 +285,12 @@ impl RenderLimit {
 
     pub(super) fn begin(&mut self, now: Instant, cadence: Option<(u64, Duration)>) -> bool {
         if self.cadence != cadence {
+            // Changing speed resets deadlines, but a retained scene still
+            // describes the same segment. Keep its drawn fraction until a
+            // new publication arrives. A new world can reuse the tick ID.
+            if !matches!((self.cadence, cadence), (Some((a, _)), Some((b, _))) if a == b) {
+                self.displayed_phase = None;
+            }
             self.cadence = cadence;
             self.wheel = None;
             self.next = None;
@@ -290,7 +298,6 @@ impl RenderLimit {
             self.last_draw = None;
             self.draw_delta = None;
             self.alpha = None;
-            self.displayed_phase = None;
             self.snap_camera();
         }
         let Some((_, period)) = cadence else {
@@ -326,6 +333,12 @@ impl RenderLimit {
     pub(super) fn alpha(&self) -> Option<f32> {
         self.alpha
     }
+    /// A paused draw presents the endpoint without blending. Restarting
+    /// deadlines cannot replay this segment while the worker is catching up.
+    pub(super) fn hold_paused_endpoint(&mut self, epoch: u64, frame: u32) {
+        self.paused_endpoint = Some((epoch, frame));
+    }
+
     /// Resolve the draw clock against the publication we are actually
     /// painting. Starting the next tick does not rewind this one. A worker
     /// can finish early, late, or take several display intervals to publish.
@@ -339,7 +352,11 @@ impl RenderLimit {
         streaming: bool,
     ) -> Option<f32> {
         let scheduled = self.alpha()?;
-        let (_, tick) = self.cadence?;
+        let (epoch, tick) = self.cadence?;
+        if self.paused_endpoint == Some((epoch, frame)) {
+            return Some(1.);
+        }
+        self.paused_endpoint = None;
         // A cheap step and its full scene describe the same instant. Never
         // restart a segment when the more expensive publication arrives.
         // Advance by elapsed display time across adjacent segments, bounded
@@ -716,6 +733,49 @@ mod tests {
             last = pose;
         }
         assert_eq!(last, 2.);
+    }
+
+    #[test]
+    fn resuming_a_held_frame_never_rewinds_the_paused_endpoint() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let now = Instant::now();
+        let tick = Duration::from_millis(33);
+        limit.begin(now, None);
+        limit.hold_paused_endpoint(7, 17);
+        let resumed = now + tick * 8;
+        limit.begin(resumed, Some((7, tick)));
+        assert!(limit.due(resumed));
+        assert_eq!(limit.published_alpha(17, Some(now), resumed, true), Some(1.));
+        assert_eq!(limit.published_alpha(17, None, resumed, false), Some(1.));
+        assert_eq!(limit.published_alpha(18, Some(resumed), resumed, true), Some(0.));
+        limit.hold_paused_endpoint(7, 18);
+        limit.begin(resumed, Some((8, tick)));
+        assert!(limit.due(resumed));
+        assert_eq!(limit.published_alpha(18, Some(resumed), resumed, true), Some(0.));
+    }
+
+    #[test]
+    fn speed_change_keeps_the_last_drawn_fraction_of_a_held_tick() {
+        let mut limit = RenderLimit::load(Path::new("."));
+        limit.rate = 120;
+        let start = Instant::now();
+        let tick = Duration::from_millis(32);
+        let mut shown = 0.;
+        for n in 0..4 {
+            let now = start + Duration::from_millis(9 * n);
+            limit.begin(now, Some((7, tick)));
+            assert!(limit.due(now));
+            shown = limit.published_alpha(12, None, now, false).unwrap();
+        }
+        assert!(shown > 0.7);
+        let now = start + tick;
+        assert!(limit.begin(now, Some((7, tick * 2))));
+        assert!(limit.due(now));
+        assert!(limit.published_alpha(12, None, now, false).unwrap() >= shown);
+        assert!(limit.begin(now, Some((8, tick * 2))));
+        assert!(limit.due(now));
+        assert_eq!(limit.published_alpha(12, None, now, false), Some(0.));
     }
 
     #[test]

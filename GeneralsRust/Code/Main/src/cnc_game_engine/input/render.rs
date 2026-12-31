@@ -13,6 +13,27 @@ struct DrawTiming {
     render_time_delta: f32,
 }
 
+/// W3DView ramps a normal follow to the target over several client ticks.
+/// Only then can the display move the eye by the same offset as the mesh.
+/// Tether lag, airborne yaw, camera cuts and authored motion remain independent.
+fn settled_follow_anchor(
+    camera: &crate::presentation_frame::camera::SessionCamera,
+    target: glam::Vec3,
+    locked: Option<crate::game_logic::ObjectId>,
+    facts: Option<crate::presentation_frame::follow::FollowTargetFacts>,
+    tether: Option<f32>,
+) -> Option<(crate::game_logic::ObjectId, glam::Vec3)> {
+    let facts = facts?;
+    if locked != Some(facts.id) || tether.is_some() || facts.airborne_orientation.is_some()
+        || camera.camera_follow_factor != 1.
+    {
+        return None;
+    }
+    let anchor = camera.constrain_target_if_cached(facts.position);
+    ((target - anchor).with_y(0.).length_squared() <= 0.0001)
+        .then_some((facts.id, facts.position))
+}
+
 impl CnCGameEngine {
     /// Only boot can classify the mouse against a live world. The worker
     /// may own that world while the host displays a published snapshot.
@@ -487,6 +508,11 @@ impl CnCGameEngine {
         } else {
             None
         };
+        if interpolation_alpha.is_none() && is_paused && self.last_presentation_frame.is_some() {
+            self.clock.render_limit.hold_paused_endpoint(
+                self.render.host_direct_visual_world_epoch, draw_tick,
+            );
+        }
         self.render.render_pipeline
             .set_interpolation_alpha(interpolation_alpha);
         self.render.render_pipeline.prepare_interpolation();
@@ -500,12 +526,13 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")] decoupled_meta: Option<&super::tick_meta::PublishedTickMeta>,
     ) -> DrawCamera {
         let DrawTiming { draw_tick, interpolation_alpha, .. } = timing;
-        let following = if self.game_logic.is_simulating() {
+        let lock = if self.game_logic.is_simulating() {
             self.last_presentation_frame.as_deref()
-                .is_some_and(|frame| frame.camera_follow_object_id.is_some())
+                .and_then(|frame| frame.camera_follow_object_id)
         } else {
-            self.presentation_or_boot_camera_follow_active()
+            self.game_logic.camera_follow_object_id()
         };
+        let following = lock.is_some();
         let continuous = self.camera.tracking_selection
             || following
             || self.camera.look_at_modes.look_at_host_is_scrolling();
@@ -527,14 +554,20 @@ impl CnCGameEngine {
         let projection_matrix = camera.projection_matrix;
         #[cfg(feature = "game_client")]
         let camera_viewport = camera.viewport;
-        // The worker can advance the selected unit before the host runs
+        // The worker can advance the tracked unit before the host runs
         // LookAt again. Sample its actual mesh displacement in that case.
         // Applying the new phase to the old eye pair moves the view backwards.
         let tracking = self.last_presentation_frame.as_deref()
-            .filter(|_| self.camera.tracking_selection && interpolation_alpha.is_some())
+            .filter(|_| interpolation_alpha.is_some())
             .and_then(|frame| {
-                let id = *frame.selected.first()?;
-                let anchor = frame.objects.by_id(id)?.position;
+                let (id, anchor) = if self.camera.tracking_selection {
+                    let id = *frame.selected.first()?;
+                    (id, frame.objects.by_id(id)?.position)
+                } else {
+                    settled_follow_anchor(
+                        camera, camera_target, lock, frame.camera.follow_facts, frame.camera.tether_play,
+                    )?
+                };
                 let shown = self.render.render_pipeline.interpolate_object_point(id, anchor);
                 let camera = self.displayed_camera();
                 Some(camera.constrain_target_if_cached(shown) - camera.constrain_target_if_cached(anchor))
@@ -1107,3 +1140,42 @@ impl CnCGameEngine {
 
 #[cfg(feature = "game_client")]
 include!("native_draw.rs");
+
+#[cfg(test)]
+mod settled_follow_draw_tests {
+    use super::settled_follow_anchor;
+    use crate::game_logic::ObjectId;
+    use crate::presentation_frame::{camera::SessionCamera, follow::FollowTargetFacts};
+    use glam::Vec3;
+
+    #[test]
+    fn grounded_lock_tracks_the_same_screen_point_across_worker_handoffs() {
+        let mut camera = SessionCamera::default();
+        let id = ObjectId(42);
+        let mut facts = FollowTargetFacts {
+            id, position: Vec3::X * 10., airborne_orientation: None,
+        };
+        let locked = |camera: &SessionCamera, facts: FollowTargetFacts| {
+            settled_follow_anchor(camera, facts.position, Some(id), Some(facts), None)
+        };
+        camera.camera_follow_factor = 0.95;
+        assert!(locked(&camera, facts).is_none());
+        camera.camera_follow_factor = 1.;
+        assert!(settled_follow_anchor(&camera, facts.position, Some(id), Some(facts), Some(0.)).is_none());
+        assert!(settled_follow_anchor(&camera, facts.position, Some(ObjectId(9)), Some(facts), None).is_none());
+        assert!(settled_follow_anchor(&camera, Vec3::ZERO, Some(id), Some(facts), None).is_none());
+        let mut limit = crate::cnc_game_engine::render_limit::RenderLimit::load(std::path::Path::new("."));
+        let eye_offset = Vec3::new(0., 80., 100.);
+        for (base, shown) in [(10., 10.75), (10., 11.75), (12., 11.75), (12., 12.25)] {
+            facts.position.x = base;
+            let (followed, anchor) = locked(&camera, facts).unwrap();
+            assert_eq!(followed, id);
+            let mesh = Vec3::X * shown;
+            let offset = camera.constrain_target_if_cached(mesh) - camera.constrain_target_if_cached(anchor);
+            let eye = limit.track_drawable(facts.position + eye_offset, offset);
+            assert_eq!(mesh - eye, -eye_offset);
+        }
+        facts.airborne_orientation = Some(0.);
+        assert!(locked(&camera, facts).is_none());
+    }
+}
