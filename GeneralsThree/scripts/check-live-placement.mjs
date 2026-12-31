@@ -193,8 +193,37 @@ async function check(page, origin) {
     { type: 'action', sourceId: plant.id, name: 'Command_UpgradeAmericaAdvancedControlRods' },
     { type: 'action', sourceId: plant.id, name: 'queue/0/Upgrade_AmericaAdvancedControlRods' },
   ]);
+  // Observe the renderer after actual browser draws. The server may finish
+  // another tick before it handles pause, so check ordering across either case.
+  const clock = await page.evaluate(async () => {
+    const g = window.__generalsThree;
+    const sample = async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      return g.renderer.combat.time * 30;
+    };
+    const limit = performance.now() + 15000;
+    const drawn = [];
+    for (const paused of [false, true, false, true]) {
+      const start = g.getFrame().frame;
+      g.client.sendCommand({ type: 'simControl', paused, speed: 0.25 });
+      do {
+        if (performance.now() > limit) throw new Error('No response to live pause control');
+        drawn.push(await sample());
+      } while (g.getFrame().simPaused !== paused || (!paused && g.getFrame().frame === start));
+      if (paused) {
+        const frozen = await sample();
+        drawn.push(frozen, await sample(), await sample());
+        if (drawn.at(-1) !== frozen) throw new Error('Combat clock advanced during pause');
+      }
+    }
+    return drawn;
+  });
+  assert.ok(clock.at(-1) > clock[0], JSON.stringify(clock));
+  for (let i = 1; i < clock.length; i++) {
+    assert.ok(clock[i] >= clock[i - 1], 'Combat clock reversed: ' + JSON.stringify(clock));
+  }
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ draw, actions: actions.slice(1), balance: await money() }));
+  console.log(JSON.stringify({ drawsChecked: clock.length, draw, actions: actions.slice(1), balance: await money() }));
 }
 
 const backend = process.argv[3] ?? 'webgl2';

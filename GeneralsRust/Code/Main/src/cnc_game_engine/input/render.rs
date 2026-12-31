@@ -522,7 +522,7 @@ impl CnCGameEngine {
         };
         self.render.render_pipeline
             .set_interpolation_alpha(interpolation_alpha);
-        self.render.render_pipeline.prepare_interpolation();
+        let interpolation_alpha = self.render.render_pipeline.prepare_interpolation();
         DrawTiming { draw_tick, interpolation_alpha, render_time_delta }
     }
 

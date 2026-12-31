@@ -8,6 +8,7 @@ import {
   encodeInt16,
   encodeUint8,
 } from './types.ts';
+import type { WireFrame } from './types.ts';
 import { EngineClient, FrameInterpolator, isOlderLiveTick, mergeLiveFrame, lerpAngleShortest, wrapAnglePi } from './EngineClient.ts';
 import { HOUSE_COLOR_SCALE, isHouseColorTextureName } from '../assets/TextureCache.ts';
 import { OfflineDemoProvider } from './OfflineDemoProvider.ts';
@@ -105,6 +106,76 @@ describe('frame interpolation', () => {
     interp.reset();
     interp.pushFrame(demo.nextFrame(), 200);
     expect(interp.alpha(200 + 1000 / 60)).toBeCloseTo(0.5);
+  });
+
+  function liveFrames() {
+    const base = new OfflineDemoProvider().nextFrame();
+    return (frame: number, x: number, simPaused = false): WireFrame => ({
+      ...base, frame, simPaused,
+      objects: [{ ...base.objects[0], position: [x, 0, 0] }],
+    });
+  }
+
+  it('holds the last displayed live fraction through same-tick pauses and resumes without a catch-up jump', () => {
+    const frame = liveFrames();
+    const interp = new FrameInterpolator();
+    const tick = 1000 / 30;
+    interp.pushFrame(frame(40, 0), 0);
+    const moving = frame(41, 10);
+    interp.pushFrame(moving, tick);
+    const drawn = interp.alpha(tick * 1.6);
+    expect(drawn).toBeCloseTo(.6);
+    interp.pushFrame(frame(41, 10, true), tick * 1.8);
+    for (const now of [90, 350, 950]) {
+      interp.pushFrame(frame(41, 10, true), now);
+      expect(interp.alpha(now)).toBe(drawn);
+      expect(interp.sample(moving.objects[0], interp.alpha(now)).x).toBeCloseTo(6);
+    }
+    interp.pushFrame(moving, 1000);
+    expect(interp.alpha(1000)).toBeCloseTo(drawn);
+    expect(interp.alpha(1000 + tick * .2)).toBeCloseTo(.8);
+    expect(interp.alpha(1001)).toBeCloseTo(.8);
+    interp.pushFrame(frame(42, 20), 1020);
+    expect(interp.alpha(1020)).toBe(0);
+    expect(interp.alpha(1020 + tick / 2)).toBeCloseTo(.5);
+  });
+
+  it('steps to an exact paused pose, including counter wrap, without replaying the preceding motion', () => {
+    const frame = liveFrames();
+    const interp = new FrameInterpolator();
+    interp.pushFrame(frame(0xffff_ffff, 10, true), 10);
+    const step = frame(0, 20, true);
+    interp.pushFrame(step, 250);
+    expect(interp.alpha(800)).toBe(0);
+    expect(interp.sample(step.objects[0], 0).x).toBe(20);
+    interp.pushFrame(frame(0, 20), 810);
+    expect(interp.sample(step.objects[0], interp.alpha(812)).x).toBe(20);
+    interp.pushFrame(frame(1, 30), 840);
+    expect(interp.sample(step.objects[0], .5).x).toBe(25);
+  });
+
+  it('uses corrected same-tick poses at the next boundary and clears paused state on reconnect', () => {
+    const frame = liveFrames();
+    const interp = new FrameInterpolator();
+    interp.pushFrame(frame(5, 5), 0);
+    interp.pushFrame(frame(5, 10), 20);
+    const next = frame(6, 20);
+    interp.pushFrame(next, 33);
+    expect(interp.sample(next.objects[0], 0).x).toBe(10);
+    interp.pushFrame(frame(6, 20, true), 44);
+    interp.reset();
+    const restart = frame(1, 80);
+    interp.pushFrame(restart, 1000);
+    expect(interp.alpha(1000 + 1000 / 60)).toBeCloseTo(.5);
+    expect(interp.sample(restart.objects[0], .5).x).toBe(80);
+  });
+
+  it('interpolates explicitly paused pack samples across a backward seek', () => {
+    const frame = liveFrames();
+    const interp = new FrameInterpolator();
+    interp.setReplayPair(frame(11, 20, true), frame(12, 30, true));
+    interp.setReplayPair(frame(8, 5, true), frame(9, 15, true));
+    expect(interp.sample(frame(8, 5, true).objects[0], .75).x).toBeCloseTo(12.5);
   });
 
   it('snaps across teleports larger than threshold', () => {

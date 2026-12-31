@@ -946,16 +946,18 @@ End
         render.synchronize_native_projected_shadow_casters();
         assert!(pixels(&mut render) == shaded, "retained draw changed the projected shadow");
     }
-    // Move the same caster on two retained draws. Its old footprint must
-    // clear and neither draw may accumulate the offset a second time.
+    // Move the caster, then disable and restart pacing on that same step.
+    // Its shadow must neither rewind nor accumulate the offset twice.
     use crate::presentation_frame::render_worker::{InterpKey, WorldStep};
     render.advance_world_step(&WorldStep {
         base, epoch, frame: base + 1, completed: std::time::Instant::now(),
         effects: Default::default(),
         changes: vec![(InterpKey::Object(ID), Mat4::from_translation(Vec3::X * 16.))],
     });
-    for _ in 0..2 {
-        render.prepare_interpolation();
+    for (enabled, requested) in [(true, None), (true, None), (false, None), (true, Some(0.25))] {
+        render.set_render_interpolation_enabled(enabled);
+        render.set_interpolation_alpha(requested);
+        assert_eq!(render.prepare_interpolation(), requested.map(|_| 1.0));
         admit(&mut render);
         render.synchronize_native_projected_shadow_casters();
         let moved = pixels(&mut render);

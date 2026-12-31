@@ -505,7 +505,9 @@ export class GeneralsRenderer {
         this.lastSimulationFrame = frame.frame;
 
         const alpha = overrideAlpha ?? interpolator.alpha();
-        const tick = combatTick ?? frame.frame + (frame.simPaused ? 0 : alpha);
+        // Pausing holds the live pose fraction. Dropping it here rewinds
+        // impact flashes, wind and debris while the units stay in place.
+        const tick = combatTick ?? frame.frame + alpha;
         const effectDt = combatTick === undefined ? (frame.simPaused ? 0 : dt * frame.simSpeed)
           : THREE.MathUtils.clamp(tick / 30 - this.combat.time, 0, 0.1);
         this.combat.update(frame, tick, this.camera);

@@ -65,7 +65,10 @@ export function mergeLiveFrame(base: WireFrame, update: WireFrame): WireFrame {
 export class FrameInterpolator {
   private prev = new Map<number, PoseSample>();
   private curr = new Map<number, PoseSample>();
-  private lastTickTimeMs = performance.now();
+  private lastTickTimeMs = 0;
+  private lastArrivalMs: number | null = null;
+  private paused = false;
+  private displayedAlpha = 0;
   private tickIntervalMs = 1000 / 30;
   private lastFrameNumber = -1;
   private replayFrame = -1;
@@ -76,7 +79,10 @@ export class FrameInterpolator {
     this.lastFrameNumber = -1;
     this.replayFrame = -1;
     this.tickIntervalMs = 1000 / 30;
-    this.lastTickTimeMs = performance.now();
+    this.lastArrivalMs = null;
+    this.paused = false;
+    this.displayedAlpha = 0;
+    this.lastTickTimeMs = 0;
   }
 
   /** The pack already knows both poses. Never blend from the previous seek. */
@@ -84,25 +90,46 @@ export class FrameInterpolator {
     if (this.replayFrame === current.frame) return;
     if (this.lastFrameNumber !== current.frame) {
       this.reset();
-      this.pushFrame(current);
+      this.capture(current);
     }
-    if (next) this.pushFrame(next);
+    if (next) {
+      this.prev = this.curr;
+      this.capture(next);
+    }
     this.replayFrame = current.frame;
   }
 
   pushFrame(frame: WireFrame, nowMs = performance.now()): void {
     if (frame.frame === this.lastFrameNumber) {
+      // A pause or HUD update can arrive between draws. Freeze the fraction
+      // actually shown, then exclude the wait from both clocks on resume.
+      if (this.paused !== frame.simPaused) {
+        this.lastArrivalMs = null;
+        this.lastTickTimeMs = nowMs - this.displayedAlpha * Math.max(16, this.tickIntervalMs);
+        this.paused = frame.simPaused;
+      }
+      this.capture(frame);
       return;
     }
-    const elapsed = nowMs - this.lastTickTimeMs;
-    if (this.lastFrameNumber >= 0 && elapsed > 8 && elapsed < 250) {
-      // Smooth estimate of tick arrival cadence.
-      this.tickIntervalMs = this.tickIntervalMs * 0.7 + elapsed * 0.3;
+    if (this.lastArrivalMs !== null && !frame.simPaused) {
+      const elapsed = nowMs - this.lastArrivalMs;
+      if (elapsed > 8 && elapsed < 250) {
+        this.tickIntervalMs = this.tickIntervalMs * 0.7 + elapsed * 0.3;
+      }
     }
+    this.paused = frame.simPaused;
+    this.lastArrivalMs = this.paused ? null : nowMs;
     this.lastTickTimeMs = nowMs;
-    this.lastFrameNumber = frame.frame;
+    this.displayedAlpha = 0;
+    // A manual step has already reached its destination. Holding alpha at
+    // zero must show the new pose, including on a same-tick resume.
+    if (this.paused) this.prev.clear();
+    else this.prev = this.curr;
+    this.capture(frame);
+  }
 
-    this.prev = this.curr;
+  private capture(frame: WireFrame): void {
+    this.lastFrameNumber = frame.frame;
     const next = new Map<number, PoseSample>();
     for (const obj of frame.objects) {
       next.set(obj.id, {
@@ -116,7 +143,11 @@ export class FrameInterpolator {
   }
 
   alpha(nowMs = performance.now()): number {
-    return clampAlpha((nowMs - this.lastTickTimeMs) / Math.max(16, this.tickIntervalMs));
+    if (!this.paused) {
+      const elapsed = (nowMs - this.lastTickTimeMs) / Math.max(16, this.tickIntervalMs);
+      this.displayedAlpha = Math.max(this.displayedAlpha, clampAlpha(elapsed));
+    }
+    return this.displayedAlpha;
   }
 
   sample(obj: WireObject, alpha: number): InterpolatedPose {
