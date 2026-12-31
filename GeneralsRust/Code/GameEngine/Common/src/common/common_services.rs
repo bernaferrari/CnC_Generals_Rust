@@ -164,6 +164,8 @@ pub struct ApplicationChannels {
     /// `ThePlayerList->getLocalPlayer()->getPlayerIndex()`).
     pub message_local_player_index: AtomicI32,
     pub file_system: Arc<Mutex<FileSystem>>,
+    /// Application capability, independent of the user's mutable sound preferences.
+    pub(crate) audio_output_enabled: bool,
     /// The BIG index used by loose-file fallback and legacy archive readers.
     pub(crate) archives: std::sync::OnceLock<Arc<ParkingMutex<ArchiveFileSystem>>>,
     /// Authored HUD images and animations admitted once for this application.
@@ -186,10 +188,19 @@ impl ApplicationChannels {
             message_stream: Arc::new(RwLock::new(MessageStream::new())),
             message_local_player_index: AtomicI32::new(0),
             file_system,
+            audio_output_enabled: true,
             archives: Default::default(),
             mapped_image_load_cache: Default::default(),
             extensions: ParkingMutex::new(HashMap::new()),
         }
+    }
+
+    /// Keep authored audio and script timing available without acquiring a
+    /// playback device. Select this before sharing the application's channels.
+    #[must_use]
+    pub fn without_audio_output(mut self) -> Self {
+        self.audio_output_enabled = false;
+        self
     }
 
     /// The application's `T`, created by `init` on first use.

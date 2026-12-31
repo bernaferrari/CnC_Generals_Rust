@@ -129,7 +129,8 @@ pub fn register_animation_sound_library(manager: Arc<Mutex<AudioManager>>) {
     set_sound_library(&anim_mgr, bridge);
 }
 
-/// Initialize the global audio manager singleton.
+/// Initialize this application's audio catalog. Script timing needs the
+/// catalog even when the application has no playback device.
 pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
     let services = crate::common::common_services::common_services();
     {
@@ -151,11 +152,11 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
     // `new()` leaves effective music/sound/speech volumes at 0 until init.
     created.init();
     #[cfg(all(not(target_arch = "wasm32"), feature = "native-playback"))]
+    if services.application.audio_output_enabled
+        && services.system.runtime_global_data.read().writable.audio_on
     {
-        if crate::common::global_data::read().writable.audio_on {
-            created.movie_pcm_output =
-                get_rodio_stream_handle().map(movie_pcm::MoviePcmOutput::from_device);
-        }
+        created.movie_pcm_output =
+            get_rodio_stream_handle().map(movie_pcm::MoviePcmOutput::from_device);
     }
     let manager = Arc::new(Mutex::new(created));
     {
@@ -172,10 +173,13 @@ pub fn initialize_global_audio_manager() -> Arc<Mutex<AudioManager>> {
         }
         *slot = Some(manager.clone());
     }
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-playback"))]
-    register_rodio_playback_hook();
-    #[cfg(target_arch = "wasm32")]
-    register_wasm_playback_hook();
+    #[cfg(any(target_arch = "wasm32", feature = "native-playback"))]
+    if services.application.audio_output_enabled {
+        #[cfg(not(target_arch = "wasm32"))]
+        register_rodio_playback_hook();
+        #[cfg(target_arch = "wasm32")]
+        register_wasm_playback_hook();
+    }
     register_animation_sound_library(manager.clone());
     // Parsers register via THE_AUDIO; load after the singleton is published.
     load_audio_event_inis();

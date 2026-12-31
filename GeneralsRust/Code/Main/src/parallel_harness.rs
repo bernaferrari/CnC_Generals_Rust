@@ -353,7 +353,9 @@ impl RetailWorldDefinitions {
             .as_ref()
             .map(|(_, fs)| Arc::clone(fs))
             .map_err(Clone::clone)?;
-        let application = Arc::new(ApplicationChannels::with_shared_file_system(shared_fs));
+        let application = Arc::new(
+            ApplicationChannels::with_shared_file_system(shared_fs).without_audio_output(),
+        );
         Ok(GameLogic::in_application(&application))
     }
 

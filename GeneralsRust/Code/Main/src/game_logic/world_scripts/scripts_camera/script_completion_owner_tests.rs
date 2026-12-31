@@ -497,3 +497,67 @@ fn actual_main_completion_continues_through_typed_script_restore() {
         },
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn headless_completion_loads_retail_audio_without_opening_a_device() {
+    super::sequential_actor_tests::isolated(
+        module_path!(),
+        "headless_completion_loads_retail_audio_without_opening_a_device",
+        || {
+            use crate::parallel_harness::RetailWorldDefinitions;
+            use game_engine::common::audio::game_audio::{
+                get_audio_manager_in, initialize_global_audio_manager,
+                sound_playback_hook_registered,
+            };
+            use game_engine::common::common_services::ApplicationChannels;
+
+            let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+            let mut world = definitions.new_mounted_world().unwrap();
+            let common = Arc::clone(world.services.world_services.common());
+            assert!(get_audio_manager_in(&common).is_none());
+            common.system.runtime_global_data.write().writable.audio_on = true;
+            let random = world.timing.logic_random.seed_words();
+            let mut engine =
+                ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+            install_completion_scripts(&mut engine, "GUIClick");
+            world.timing.frame = 10;
+            world.with_own_services_mut(|world| {
+                walk(world, engine);
+            });
+
+            // ScriptEngine.cpp:7280,7315 needs the event catalog and duration
+            // even when there is no client to consume playback requests.
+            let manager =
+                get_audio_manager_in(&common).expect("cold audio query loaded the catalog");
+            assert!(manager
+                .lock()
+                .unwrap()
+                .find_audio_event_info("GUIClick")
+                .is_some());
+            assert_eq!(world.timing.logic_random.seed_words(), random);
+            assert!(
+                common.system.rodio_stream_slot.lock().is_none(),
+                "attempted to open a device"
+            );
+            assert!(!world.with_own_services(sound_playback_hook_registered));
+
+            // The same mounts may also back an ordinary client. Keep its hooks
+            // enabled even when the user's audio setting suppresses device I/O.
+            let application = ApplicationChannels::with_shared_file_system(Arc::clone(
+                &common.application.file_system,
+            ));
+            let peer = GameLogic::in_application(&Arc::new(application));
+            peer.with_own_services(|| {
+                game_engine::common::global_data::write().writable.audio_on = false;
+                let other = initialize_global_audio_manager();
+                assert!(!Arc::ptr_eq(&manager, &other));
+                assert!(sound_playback_hook_registered());
+            });
+            world.with_own_services(|| {
+                assert!(Arc::ptr_eq(&manager, &initialize_global_audio_manager()));
+                assert!(!sound_playback_hook_registered());
+            });
+        },
+    );
+}
