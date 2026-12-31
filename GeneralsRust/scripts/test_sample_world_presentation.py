@@ -47,8 +47,12 @@ class FrozenCaptureTest(unittest.TestCase):
                 patch("sample_world_presentation.capture", side_effect=capture):
             directory = Path(tmp)
             target = directory / "capture.png"
-            result = verify_frozen_capture(Mock(**{"poll.return_value": None}), directory, target, 180)
-            self.assertEqual(target.read_bytes(), pictures[0])
+            try:
+                result = verify_frozen_capture(Mock(**{"poll.return_value": None}), directory, target, 180)
+            finally:
+                self.assertEqual(target.read_bytes(), pictures[0])
+                saved = list(directory.glob("capture-draw-*.png"))
+                self.assertEqual([p.read_bytes() for p in saved], [pictures[1]] if pictures[1] != pictures[0] else [])
             return result
 
     def test_waits_for_distinct_draws_despite_partial_status(self):
@@ -559,7 +563,7 @@ class BattleWindowTest(unittest.TestCase):
         self.assertIn("range 18.15 to 30.00 Hz", text)
 
     def measure(self, seconds, ticks=(24, 25, 26), hidden_at=None, require_visible=False, identity=False,
-                frame_stats=None, rendered=False):
+                frame_stats=None, rendered=False, skipped=False):
         frames = [dict(state="battle", logic_frame=t, windowed_presented_frames=i,
                        rendered_world_steps=100 + (i + 1) // 2,
                        surface_step_ns=100 + (i + 1) // 2 * 40_000_000, skipped_surface_steps=11,
@@ -578,6 +582,9 @@ class BattleWindowTest(unittest.TestCase):
             for frame in frames:
                 frame.update(rendered_epoch=2, rendered_tick=frame["rendered_world_steps"] - 75,
                              skipped_rendered_steps=3)
+        if skipped:
+            frames[-1].update(windowed_presented_frames=5, rendered_tick=29, rendered_world_steps=103,
+                              skipped_rendered_steps=4)
         if frame_stats:
             for frame, stats in zip(frames, frame_stats):
                 frame["render_frame_stats"] += " " + stats
@@ -600,9 +607,18 @@ class BattleWindowTest(unittest.TestCase):
         self.assertEqual(result["retained_mesh_updates"], 20)
         self.assertEqual(result["logic_hz"], 1.)
 
+    def test_coalesced_draws_bound_a_gap_without_guessing_its_position(self):
+        result = self.measure(15, rendered=True, skipped=True)
+        self.assertEqual(result["fresh_world_steps"], 3)
+        self.assertEqual(result["skipped_rendered_steps"], 1)
+        self.assertEqual(result["rendered_gaps"], [
+            {"rendered_ticks": [26, 29], "skipped": 1, "output_frames": [1, 5]}
+        ])
+
     def test_offscreen_draws_do_not_count_as_visible_snapshots(self):
         result = self.measure(15, hidden_at=26, rendered=True)
         self.assertEqual(result["rendered_ticks"], [25, 26])
+        self.assertEqual(result["rendered_gaps"], [])
         self.assertFalse(result["rendered_ticks_aligned"])
         self.assertEqual(result["skipped_rendered_steps"], 0)
         self.assertEqual(result["fresh_world_steps"], 1)

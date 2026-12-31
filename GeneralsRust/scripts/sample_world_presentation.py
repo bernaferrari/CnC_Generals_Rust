@@ -218,8 +218,14 @@ def verify_frozen_capture(process, directory, destination, tick):
         if first is None:
             first = digest
         elif digest != first:
+            # The disposable host profile is deleted on exit. Preserve both
+            # sides for pixel inspection without replacing an earlier failure.
+            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=f"{destination.stem}-draw-{frames[-1]}-",
+                                             suffix=".png", delete=False) as mismatch:
+                with path.open("rb") as source:
+                    shutil.copyfileobj(source, mismatch)
             raise RuntimeError(f"Frozen tick {tick} changed between draws {frames[0]} and {frames[-1]} "
-                               f"({first} vs {digest})")
+                               f"({first} vs {digest}). Compare {destination} with {mismatch.name}")
     return {"logic_frame": tick, "request_frames": frames, "png_sha256": first}
 
 
@@ -404,6 +410,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
     # rates. Each row contains only simultaneous samples from a single frame.
     windows = {}
     window_bounds = {}
+    draw_gaps = []
     draws = []
     positions = []
     samples = []
@@ -449,6 +456,17 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
                 # The host retains the last fixed-step timers on interpolated frames.
                 # Only count them on observed advances without skipped presents.
                 adjacent = last and int(status["windowed_presented_frames"]) == int(last["windowed_presented_frames"]) + 1
+                # Attribute only observed counter jumps. A slow poll may
+                # cover multiple draws, so report the bracket and its count
+                # instead of inventing which intermediate poses were lost.
+                if last and status.get("skipped_rendered_steps") != last.get("skipped_rendered_steps"):
+                    interval = rendered_window(last, status)
+                    if interval.get("skipped_rendered_steps"):
+                        draw_gaps.append({
+                            "rendered_ticks": interval["rendered_ticks"],
+                            "skipped": interval["skipped_rendered_steps"],
+                            "output_frames": [int(row["windowed_presented_frames"]) for row in (last, status)],
+                        })
                 advanced = adjacent and tick > int(last["logic_frame"])
                 if not advanced:
                     for key in update_stages:
@@ -598,6 +616,7 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "fresh_world_hz": rate("rendered_world_steps") if "rendered_world_steps" in first and "rendered_world_steps" in last else None,
         "fresh_world_steps": delta("rendered_world_steps"),
         **rendered_window(first, last),
+        **({"rendered_gaps": draw_gaps} if "rendered_tick" in first and "rendered_tick" in last else {}),
         "fresh_surface_hz": rate("surface_world_steps") if delta("surface_world_steps") is not None else None,
         "worker_period_ns": int(last.get("worker_period_ns", 0)),
         "fresh_surface_steps": surface_steps,
@@ -1492,7 +1511,7 @@ def parse_args(argv=None):
     parser.add_argument("--require-worker", action="store_true",
                         help="require the simulation worker to complete every measured tick")
     parser.add_argument("--verify-frozen-capture", action="store_true",
-                        help="freeze at --end-tick and check three identical PNGs with --capture")
+                        help="freeze at --end-tick and check three identical PNGs with --capture, keeping any mismatch beside it")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     parser.add_argument("--repeats", type=int, default=1,
                         help="number of benchmark matches to execute (default 1)")
