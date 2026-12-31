@@ -2,8 +2,9 @@
 //!
 //! The canonical registry state, core behavior, and save-wire representation
 //! live in `generals_sim::combat_particles`. This module owns only Main-side
-//! resources and sequencing: client receipt bindings, receiving bone/pose
-//! resolution, object-store pose following, and FX-list dispatch adaptation.
+//! resources and sequencing, including the receiving bone/pose adapter,
+//! object-store pose following, and FX-list dispatch. GameClient implements
+//! the live receipt checks and manages native system lifetimes.
 //! Legacy method syntax is supplied by `CombatParticleRegistryMainExt` on
 //! `CombatParticleHost`, following the special-power-strike migration shape.
 
@@ -16,18 +17,19 @@ pub use generals_sim::combat_particles::{
     CombatParticleSystemEntry,
 };
 use generals_sim::combat_particles::{
-    MAX_BODY_PARTICLE_BONES, body_auto_particle_specs, host_local_to_cpp, rotate_yaw_host,
+    MAX_BODY_PARTICLE_BONES, body_auto_particle_specs, rotate_yaw_host,
     spawn_attached_system, usable_particle_template_name,
 };
 use glam::Vec3;
-use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 
 #[path = "combat_particle_bindings.rs"]
 mod client_bindings;
 pub use client_bindings::ParticleBindingAccess;
 pub(crate) use client_bindings::ReceivingParticlePoseAccess;
-use client_bindings::{ClientParticleBindings, with_receipt_sink};
+use client_bindings::with_receipt_sink;
+#[cfg(feature = "game_client")]
+use game_client::effects::particle_manager::CombatParticleBindings;
 
 pub(crate) fn needs_particle_pose(bone: &str) -> bool {
     !bone.trim().is_empty() && !bone.eq_ignore_ascii_case("none")
@@ -40,14 +42,27 @@ pub(crate) fn needs_particle_pose(bone: &str) -> bool {
 /// definition and can travel through the typed world snapshot unchanged.
 pub struct CombatParticleHost {
     registry: CombatParticleRegistry,
-    receipts: ClientParticleBindings,
+    #[cfg(feature = "game_client")]
+    receipts: CombatParticleBindings,
 }
 
 impl CombatParticleHost {
+    fn release_inactive_receipts(&mut self) -> Result<(), String> {
+        if !self.can_clear() {
+            return Err("particle registry requires its actual live receiving manager".into());
+        }
+        #[cfg(feature = "game_client")]
+        {
+            self.receipts = CombatParticleBindings::default();
+        }
+        Ok(())
+    }
+
     pub fn new() -> Self {
         Self {
             registry: CombatParticleRegistry::new(),
-            receipts: ClientParticleBindings::default(),
+            #[cfg(feature = "game_client")]
+            receipts: CombatParticleBindings::default(),
         }
     }
 }
@@ -65,7 +80,8 @@ impl Clone for CombatParticleHost {
             // Client numeric IDs are runtime resource handles owned by the
             // receiving presentation namespace. A cloned host must re-admit
             // or re-stamp them rather than aliasing the source namespace.
-            receipts: ClientParticleBindings::default(),
+            #[cfg(feature = "game_client")]
+            receipts: CombatParticleBindings::default(),
         }
     }
 }
@@ -341,14 +357,16 @@ pub trait CombatParticleRegistryMainExt {
 
 impl CombatParticleRegistryMainExt for CombatParticleHost {
     fn can_clear(&self) -> bool {
-        self.receipts.can_clear()
+        #[cfg(feature = "game_client")]
+        {
+            self.receipts.can_clear()
+        }
+        #[cfg(not(feature = "game_client"))]
+        true
     }
 
     fn clear(&mut self) -> Result<(), String> {
-        if !self.receipts.can_clear() {
-            return Err("particle registry requires its actual live receiving manager".into());
-        }
-        self.receipts.clear();
+        self.release_inactive_receipts()?;
         self.registry.clear_state();
         Ok(())
     }
@@ -358,10 +376,7 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
         next_id: u32,
         systems: impl IntoIterator<Item = CombatParticleSystemEntry>,
     ) -> Result<(), String> {
-        if !self.receipts.can_clear() {
-            return Err("particle registry requires its actual live receiving manager".into());
-        }
-        self.receipts.clear();
+        self.release_inactive_receipts()?;
         self.registry.restore_core(next_id, systems)
     }
 

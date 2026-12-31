@@ -62,6 +62,56 @@ fn client_id(registry: &CombatParticleHost, id: u32) -> u32 {
 }
 
 #[test]
+fn sweep_without_a_manager_respects_existing_receipts_but_not_saved_ids() {
+    let mut manager = manager("OwnedSweep");
+    let mut live = CombatParticleHost::new();
+    let host = source(&mut live, "OwnedSweep", &mut manager);
+    let id = client_id(&live, host);
+    let mut copy = live.clone();
+    copy.sweep_expired_systems(2);
+    live.sweep_expired_systems(2);
+    assert!(!copy.get(host).unwrap().active);
+    assert!(live.get(host).unwrap().active);
+    assert!(!live.try_deactivate(host, &mut ()));
+    assert!(live.get(host).unwrap().active);
+    assert!(!manager.find_particle_system(id).unwrap().is_destroyed());
+    assert!(live.try_deactivate(host, &mut manager));
+    assert!(manager.find_particle_system(id).unwrap().is_destroyed());
+}
+
+#[test]
+fn projectile_position_updates_only_the_receiving_generation() {
+    let name = "ExhaustPosition";
+    let mut first = manager(name);
+    let mut peer = manager(name);
+    let mut host = CombatParticleHost::new();
+    let projectile = ObjectId(8);
+    let shooter = ObjectId(5);
+    let id = host
+        .spawn_projectile_exhaust(Vec3::ZERO, 1, shooter, Some(projectile), name, &mut first)
+        .unwrap();
+    let client = client_id(&host, id);
+    let peer_id = peer.create_preset_system_at(name, Vec3::ZERO).unwrap();
+    assert_eq!(client, peer_id);
+    let moved = Vec3::new(11., 22., 33.);
+    let updates = [(projectile, shooter, moved, name.to_owned())];
+    host.sync_projectile_exhausts(2, &updates, &mut peer);
+    assert_eq!(host.get(id).unwrap().position, moved);
+    assert_eq!(peer.find_particle_system(peer_id).unwrap().position(), Vec3::ZERO);
+    assert_eq!(first.find_particle_system(client).unwrap().position(), Vec3::ZERO);
+    host.sync_projectile_exhausts(3, &updates, &mut first);
+    assert_eq!(
+        first.find_particle_system(client).unwrap().position(),
+        Vec3::new(11., 33., 22.)
+    );
+    first.reset().unwrap();
+    let reused = first.create_preset_system_at(name, Vec3::ZERO).unwrap();
+    assert_eq!(client, reused);
+    host.sync_projectile_exhausts(4, &updates, &mut first);
+    assert_eq!(first.find_particle_system(reused).unwrap().position(), Vec3::ZERO);
+}
+
+#[test]
 fn source_point_systems_keep_distinct_ids_across_observation_frames() {
     let mut particles = manager("ReceivingSource");
     let mut registry = CombatParticleHost::new();
@@ -376,7 +426,7 @@ fn receiving_particle_wrong_owner_restore_rejects_before_mutating_registry() {
     );
     assert_eq!(registry.systems_snapshot(), before);
     assert_eq!(registry.next_id(), next);
-    assert!(registry.receipts.entries.contains_key(&host));
+    assert_eq!(registry.receipts.host_id(&particles.runtime_owner(), actual_id), Some(host));
     assert!(
         !particles
             .find_particle_system(actual_id)
@@ -471,7 +521,8 @@ fn receiving_particle_loaded_receipt_rejects_peer_without_mutating_host_bindings
             .is_err()
     );
     assert_eq!(registry.systems_snapshot(), before);
-    assert!(registry.receipts.entries.is_empty());
+    assert!(registry.can_clear());
+    assert!(!registry.receipts.sink(&mut ()).has_receipt(1));
     assert_eq!(
         registry
             .adopt_loaded_client_systems(&first, &receipt)
@@ -764,7 +815,8 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
     );
     assert_eq!(wrong.systems_snapshot(), before);
     assert_eq!(wrong.next_id(), next);
-    assert!(wrong.receipts.entries.is_empty());
+    assert!(wrong.can_clear());
+    assert!(!wrong.receipts.sink(&mut ()).has_receipt(1));
     assert_eq!(receiving.active_system_count(), 2);
     assert!(!receiving.find_particle_system(id).unwrap().is_destroyed());
     wrong.clear_with_client_manager(&mut receiving);
@@ -789,9 +841,9 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
             .is_err()
     );
     assert_eq!(valid.systems_snapshot(), before);
-    assert_eq!(valid.receipts.entries.len(), 2);
-    assert_eq!(valid.receipts.get(&1).unwrap().id, id);
-    assert_eq!(valid.receipts.get(&2).unwrap().id, second_id);
+    let owner = receiving.runtime_owner();
+    assert_eq!(valid.receipts.host_id(&owner, id), Some(1));
+    assert_eq!(valid.receipts.host_id(&owner, second_id), Some(2));
     valid.get_mut(2).unwrap().template_name = "MissingEffect".into();
     let before = valid.systems_snapshot();
     assert!(
@@ -800,10 +852,16 @@ fn receiving_particle_companion_rejects_same_id_wrong_template_before_mutation()
             .is_err()
     );
     assert_eq!(valid.systems_snapshot(), before);
-    assert_eq!(valid.receipts.entries.len(), 2);
+    assert_eq!(valid.receipts.host_id(&owner, id), Some(1));
+    assert_eq!(valid.receipts.host_id(&owner, second_id), Some(2));
     valid.get_mut(2).unwrap().template_name = "LoadedEffect".into();
     assert_eq!(receiving.active_system_count(), 2);
     valid.deactivate_with_client_manager(1, &mut receiving);
     assert!(receiving.find_particle_system(id).unwrap().is_destroyed());
+    assert!(!receiving.find_particle_system(second_id).unwrap().is_destroyed());
+    assert!(!valid.can_clear());
+    valid.deactivate_with_client_manager(2, &mut receiving);
+    assert!(receiving.find_particle_system(second_id).unwrap().is_destroyed());
+    assert!(valid.can_clear());
     assert!(!source.find_particle_system(id).unwrap().is_destroyed());
 }

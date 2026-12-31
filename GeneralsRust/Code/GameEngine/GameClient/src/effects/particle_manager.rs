@@ -1503,6 +1503,10 @@ pub fn initialize_particle_system_manager(slot: &mut Option<ParticleSystemManage
     *slot = Some(manager);
 }
 
+#[path = "particle_manager/combat_bindings.rs"]
+mod combat_bindings;
+pub use combat_bindings::{CombatParticleBindings, ParticleBindingAccess};
+
 #[path = "particle_manager/state.rs"]
 mod state;
 pub use state::ParticleSystemRestoreReceipt;
