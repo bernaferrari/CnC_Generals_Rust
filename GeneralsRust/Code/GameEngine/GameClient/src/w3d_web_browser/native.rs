@@ -15,6 +15,7 @@ pub(super) fn open(_: &str, _: (i32, i32), _: (i32, i32)) -> Option<Page> {
 }
 
 #[cfg(all(not(test), target_os = "macos"))]
+#[expect(unsafe_code, reason = "WebKit and AppKit require main-thread creation and retained ownership")]
 pub(super) fn open(url: &str, (x, y): (i32, i32), (width, height): (i32, i32)) -> Option<Page> {
     use objc2::{MainThreadMarker, MainThreadOnly};
     use objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};

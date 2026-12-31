@@ -89,6 +89,7 @@ pub(crate) enum LocalArchiveReadProbe {
 // A miss on a case-folding volume is definitive. Test the directory
 // containing the missing component, since a search root may cross mounts.
 #[cfg(target_os = "macos")]
+#[expect(unsafe_code, reason = "Darwin pathconf borrows a NUL-terminated path for one call")]
 pub fn folds_case(dir: &Path) -> bool {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;

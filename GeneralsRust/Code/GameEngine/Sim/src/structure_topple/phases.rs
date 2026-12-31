@@ -1,6 +1,5 @@
 //! CPP StructureToppleUpdate.cpp194–296. Each returned effect phase is
 //! executed immediately by the driving GameLogic after releasing its Object.
-use generals_game_domain::math::PortableMath as _;
 use super::*;
 
 impl StructureToppleRuntime {

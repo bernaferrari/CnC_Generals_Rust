@@ -4,7 +4,6 @@
 //! identity rules. Hosts supply the concrete Team and object admission effects.
 
 use crate::team::TeamID;
-use game_engine::common::thing::thing_factory::Team as ThingFactoryTeam;
 use rustc_hash::FxHashMap;
 use std::collections::hash_map::Entry;
 use std::sync::{Arc, RwLock};
@@ -169,9 +168,6 @@ impl<T> TeamInstanceRoster<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::any::Any;
-    use std::cell::RefCell;
-    use std::collections::HashMap;
 
     #[test]
     fn roster_keeps_exact_handles_and_live_cursor_order() {
@@ -216,25 +212,4 @@ mod tests {
         assert!(Arc::ptr_eq(peer.get(&70).unwrap(), &same_id));
         assert!(!Arc::ptr_eq(peer.get(&70).unwrap(), &first));
     }
-
-    struct WireTeam {
-        id: Option<TeamID>,
-    }
-
-    impl ThingFactoryTeam for WireTeam {
-        fn as_any(&self) -> &dyn Any {
-            self
-        }
-
-        fn team_id(&self) -> Option<u32> {
-            self.id
-        }
-    }
-
-    #[derive(Default)]
-    struct LookupHost {
-        teams: HashMap<TeamID, usize>,
-        calls: RefCell<Vec<TeamID>>,
-    }
-
 }

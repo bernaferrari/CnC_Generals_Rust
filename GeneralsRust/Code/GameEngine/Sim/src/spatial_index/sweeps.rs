@@ -6,7 +6,6 @@ use glam::{Vec3, Vec3Swizzles};
 use super::grid::UnifiedSpatialIndex;
 use super::shapes::{
     CollisionShape, EPS, ObbBasis2d, SlabHit, capsule_xz_obb, clip_slab_1d, normalize_2d_f64,
-    sanitize_non_neg,
 };
 use super::{QueryFilter, SpatialBody, SweepHit};
 

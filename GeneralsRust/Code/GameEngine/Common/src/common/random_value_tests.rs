@@ -415,11 +415,12 @@ fn test_rng_multithreaded_access() {
 #[test]
 fn test_rng_seed_crc_computation() {
     let _guard = RngTestGuard::new();
-    // Verify CRC computation doesn't panic
     init_random_with_seed(99999);
-    let crc = get_game_logic_random_seed_crc();
-    // CRC should be a valid u32
-    assert!(crc >= 0); // All u32 values are >= 0
+    let before = get_game_logic_random_seed_crc();
+    get_game_logic_random_value(0, 100);
+    assert_ne!(get_game_logic_random_seed_crc(), before);
+    init_random_with_seed(99999);
+    assert_eq!(get_game_logic_random_seed_crc(), before);
 }
 
 #[test]

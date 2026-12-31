@@ -2,7 +2,7 @@
 
 use super::TriggerWorld;
 use game_engine::polygon_trigger::PolygonTrigger;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 fn lock_or_recover<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex

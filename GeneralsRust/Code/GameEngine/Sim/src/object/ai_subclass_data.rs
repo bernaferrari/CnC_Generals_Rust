@@ -9,9 +9,8 @@ use game_engine::common::thing::ai_update_data::{
     AI_UPDATE_FIELDS, AIUpdateModuleData, AUTO_ACQUIRE_ENEMIES_NAMES, LocomotorSetType,
     TurretAIData,
 };
-use game_engine::common::thing::module::{ModuleData, NameKeyType};
+use game_engine::common::thing::module::NameKeyType;
 use generals_game_domain::primitives::{Bool, Int, Real, UnsignedInt};
-use std::any::Any;
 
 use crate::object::ini_parse::{
     first_non_eq_token as required_value, parse_bool_non_eq, parse_duration_frames_non_eq,
@@ -1032,23 +1031,3 @@ impl WanderAIUpdateModuleData {
 }
 
 impl_module_data!(WanderAIUpdateModuleData, ai: base);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn parse_field<T>(
-        fields: &[FieldParse<T>],
-        data: &mut T,
-        token: &str,
-        values: &[&str],
-    ) {
-        let field = fields
-            .iter()
-            .find(|field| field.token == token)
-            .expect("field exists");
-        let mut ini = INI::new();
-        (field.parse)(&mut ini, data, values).expect("field parses");
-    }
-
-}

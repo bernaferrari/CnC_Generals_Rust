@@ -293,9 +293,3 @@ impl BuildListInfo {
         self.clone()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

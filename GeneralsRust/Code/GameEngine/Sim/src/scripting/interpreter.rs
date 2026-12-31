@@ -1,7 +1,7 @@
 //! State and execution scopes of one authored-script interpreter.
 
 use super::attack_priorities::AttackPriorityTable;
-use super::events::{ScriptEventHistory, ScriptEvents};
+use super::events::ScriptEvents;
 use super::frame::{ScriptFrame, ScriptFrameDriver};
 use super::map_reveals::{NamedReveal, NamedReveals};
 use super::presentation::{ScriptActionHandler, ScriptPresentation};

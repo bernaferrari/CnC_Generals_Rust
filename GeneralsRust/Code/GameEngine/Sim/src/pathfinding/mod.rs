@@ -72,7 +72,7 @@ use glam::Vec3 as Coord3D;
 #[cfg(test)]
 pub(crate) use open_set::{AStarNode, OpenSet};
 #[cfg(test)]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 #[cfg(test)]
 mod tests;

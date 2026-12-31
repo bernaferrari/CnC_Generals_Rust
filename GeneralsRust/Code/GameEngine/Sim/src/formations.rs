@@ -6,7 +6,7 @@
 //! Author: Converted from C++ original by Michael S. Booth
 
 use generals_game_domain::math::PortableMath as _;
-use glam::{Vec2 as Coord2D, Vec3 as Coord3D};
+use glam::Vec2 as Coord2D;
 
 type Real = f32;
 use std::f32::consts::PI;

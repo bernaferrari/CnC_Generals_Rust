@@ -2,8 +2,6 @@
 
 use std::any::Any;
 
-use crate::object::dynamic_shroud::DynamicShroudConfig;
-use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::thing::module::{
     DynamicShroudClearingRangeUpdateConfig, ModuleData, NameKeyType, RadiusDecalTemplateConfig,

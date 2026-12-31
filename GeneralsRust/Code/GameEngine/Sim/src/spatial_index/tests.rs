@@ -333,3 +333,27 @@ fn crossing_capsules_detect_interior_overlap() {
     assert_unit_finite(hit.normal);
 }
 
+#[test]
+fn swept_grid_matches_exhaustive_bounds_across_cell_edges() {
+    let mut rng = XorShift64(0x3141_5926);
+    let bodies = make_mixed_bodies(&mut rng, 320);
+    let mut index = UnifiedSpatialIndex::new(Vec2::ZERO, 40, 40, 10.0);
+    for body in bodies.iter().rev() {
+        index.insert(*body);
+    }
+    let mut found = Vec::new();
+    for _ in 0..128 {
+        let min = Vec2::new(rng.next_f32(-60., 440.), rng.next_f32(-60., 440.));
+        let max = min + Vec2::splat((rng.next_u32() % 22) as f32);
+        let delta = Vec2::new(rng.next_f32(-120., 120.), rng.next_f32(-120., 120.));
+        index.query_swept_aabb(min, max, delta, QueryFilter::ALL, &mut found);
+        let expected: Vec<_> = bodies
+            .iter()
+            .filter_map(|body| {
+                let (lo, hi) = body.aabb();
+                swept_aabb_hits_aabb_xz(min, max, delta, lo.xz(), hi.xz()).then_some(body.id)
+            })
+            .collect();
+        assert_eq!(found, expected);
+    }
+}

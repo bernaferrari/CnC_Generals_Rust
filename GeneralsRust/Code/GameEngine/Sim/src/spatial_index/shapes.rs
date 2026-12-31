@@ -3,7 +3,6 @@
 use generals_game_domain::math::PortableMath as _;
 use glam::{Vec2, Vec3};
 
-use super::SpatialBody;
 
 pub(super) const EPS: f64 = 1e-12;
 pub(super) const NORMAL_EPS: f64 = 1e-12;

@@ -4,7 +4,7 @@
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use rustc_hash::FxHashMap;
 
-use super::shapes::{EPS, clip_slab_1d, swept_aabb_hits_aabb_xz};
+use super::shapes::swept_aabb_hits_aabb_xz;
 use super::{QueryFilter, SpatialBody};
 
 /// Default maximum number of grid cells a single body may occupy before it is

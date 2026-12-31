@@ -36,7 +36,7 @@ mod sweeps;
 #[cfg(test)]
 mod tests;
 
-use glam::{Vec2, Vec3, Vec3Swizzles};
+use glam::Vec3;
 
 pub use grid::{CellSpan, DEFAULT_MAX_SPAN_CELLS, UnifiedSpatialIndex};
 pub use shapes::CollisionShape;

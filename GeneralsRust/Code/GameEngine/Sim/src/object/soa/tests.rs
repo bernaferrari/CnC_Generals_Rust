@@ -1,74 +1,4 @@
 use super::*;
-use crate::object::{ObjectIdentity, ObjectRoster, RosterEntry};
-use std::sync::Arc;
-
-struct TestEntry {
-    id: ObjectId,
-    token: Arc<()>,
-    tag: u32,
-}
-
-impl TestEntry {
-    fn new(id: ObjectId, tag: u32) -> Self {
-        Self {
-            id,
-            token: Arc::new(()),
-            tag,
-        }
-    }
-}
-
-impl RosterEntry for TestEntry {
-    fn roster_identity(&self) -> ObjectIdentity<'_> {
-        ObjectIdentity {
-            id: self.id,
-            generation: 1,
-            token: &self.token,
-        }
-    }
-}
-
-struct XorShift64(u64);
-
-impl XorShift64 {
-    fn next_u64(&mut self) -> u64 {
-        let mut x = self.0;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.0 = x;
-        x
-    }
-
-    fn next_f32(&mut self, min: f32, max: f32) -> f32 {
-        let unit = (self.next_u64() >> 40) as f32 / ((1u64 << 24) as f32);
-        min + unit * (max - min)
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn snap(
-    pos: Vec3,
-    vel: Vec3,
-    health: f32,
-    max_health: f32,
-    radius: f32,
-    team: u8,
-    layer: u8,
-    flags: ObjectHotFlags,
-) -> ObjectHotSnapshot {
-    ObjectHotSnapshot {
-        position: pos,
-        velocity: vel,
-        orientation: 0.25,
-        health,
-        max_health,
-        radius,
-        team,
-        layer,
-        flags,
-    }
-}
 
 fn brute_sphere_xz(
     entries: &[Option<(ObjectId, ObjectHotSnapshot)>],
@@ -96,28 +26,6 @@ fn brute_sphere_xz(
         let dz = s.position.z - center.z;
         let combined = radius + s.radius.max(0.0);
         if dx * dx + dz * dz <= combined * combined {
-            out.push(id);
-        }
-    }
-    out.sort_unstable();
-    out
-}
-
-fn brute_aabb_xz(
-    entries: &[Option<(ObjectId, ObjectHotSnapshot)>],
-    min: Vec2,
-    max: Vec2,
-) -> Vec<ObjectId> {
-    if !(min.x <= max.x && min.y <= max.y) {
-        return Vec::new();
-    }
-    let mut out = Vec::new();
-    for &(id, s) in entries.iter().flatten() {
-        if s.position.x >= min.x
-            && s.position.x <= max.x
-            && s.position.z >= min.y
-            && s.position.z <= max.y
-        {
             out.push(id);
         }
     }
@@ -160,20 +68,51 @@ fn brute_nearest_hostile(
     best.map(|(id, d_sq)| (id, d_sq.sqrt()))
 }
 
-fn brute_health_summary(
-    entries: &[Option<(ObjectId, ObjectHotSnapshot)>],
-    team: u8,
-) -> (usize, f32, f32) {
-    let mut count = 0usize;
-    let mut hp = 0.0f32;
-    let mut max_hp = 0.0f32;
-    for &(_, s) in entries.iter().flatten() {
-        if s.team == team {
-            count += 1;
-            hp += s.health;
-            max_hp += s.max_health;
+#[test]
+fn queries_match_full_scan_after_removing_and_reusing_slots() {
+    let mut table = ObjectHotTable::new();
+    let mut entries = vec![None; 97];
+    for slot in 0..entries.len() {
+        let id = ObjectId(200 - slot as u32);
+        let snap = ObjectHotSnapshot {
+            position: Vec3::new((slot % 11) as f32, slot as f32, (slot / 11) as f32),
+            radius: (slot % 4) as f32,
+            team: (slot % 3) as u8,
+            layer: (slot % 2) as u8,
+            flags: if slot % 7 == 0 {
+                ObjectHotFlags::ALIVE | ObjectHotFlags::HIDDEN
+            } else {
+                ObjectHotFlags::ALIVE
+            },
+            ..Default::default()
+        };
+        table.sync_slot(slot, id, snap);
+        entries[slot] = Some((id, snap));
+    }
+    for slot in (0..entries.len()).step_by(3) {
+        let (_, snap) = entries[slot].take().unwrap();
+        table.remove_slot(slot);
+        if slot % 2 == 0 {
+            let replacement = ObjectId(300 + slot as u32);
+            table.sync_slot(slot, replacement, snap);
+            entries[slot] = Some((replacement, snap));
         }
     }
-    (count, hp, max_hp)
+    let required = ObjectHotFlags::ALIVE.bits();
+    let excluded = ObjectHotFlags::HIDDEN.bits();
+    let mut found = Vec::new();
+    for layer in [None, Some(0), Some(1)] {
+        for radius in [20.0, 2.0, 0.0, -1.0, f32::NAN] {
+            let center = Vec3::new(5.0, 500.0, 3.0);
+            table.query_sphere_xz(center, radius, layer, required, excluded, &mut found);
+            assert_eq!(
+                found,
+                brute_sphere_xz(&entries, center, radius, layer, required, excluded)
+            );
+            assert_eq!(
+                table.nearest_hostile(center, 1, radius, required, excluded),
+                brute_nearest_hostile(&entries, center, 1, radius, required, excluded)
+            );
+        }
+    }
 }
-

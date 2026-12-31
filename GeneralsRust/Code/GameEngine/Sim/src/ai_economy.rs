@@ -1,6 +1,5 @@
 //! AI production pacing and retail defaults from C++ AIData.ini.
 
-use crate::time::LOGIC_HZ;
 
 /// Default delay between team production in seconds.
 /// Retail `Default/AIData.ini` TeamSeconds = 10 (C++ AIPlayer ctor uses AIData).

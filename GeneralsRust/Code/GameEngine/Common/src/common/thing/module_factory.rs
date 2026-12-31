@@ -1284,7 +1284,7 @@ mod tests {
             .expect("template should exist");
 
         assert!(
-            matches!(template.create_proc, Some(proc) if proc as usize == override_new_module as usize),
+            matches!(template.create_proc, Some(proc) if std::ptr::fn_addr_eq(proc, override_new_module as NewModuleProc)),
             "override should swap constructor"
         );
     }

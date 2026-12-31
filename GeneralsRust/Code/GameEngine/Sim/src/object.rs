@@ -83,7 +83,6 @@ pub mod overcharge_behavior;
 pub mod parking_place_behavior;
 pub mod particle_uplink_cannon_update;
 pub mod path_progression;
-pub mod path_progression_xy;
 pub mod pilot_find_vehicle_update;
 pub mod point_defense_laser_update;
 pub mod poisoned_behavior;

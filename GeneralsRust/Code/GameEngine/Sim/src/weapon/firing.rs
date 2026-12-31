@@ -9,9 +9,8 @@
 //! post-fire ammo/barrel/reload scheduling. Randomness is a lazy host fact so
 //! the exact C++ consumption point is preserved.
 
-use crate::damage::DamageType;
 
-use super::{WeaponFireStatus, WeaponPrefireType};
+use super::WeaponPrefireType;
 
 /// Facts read by C++ `Weapon::getPreAttackDelay` (Weapon.cpp:2820-2839).
 #[derive(Debug, Clone, Copy, PartialEq)]

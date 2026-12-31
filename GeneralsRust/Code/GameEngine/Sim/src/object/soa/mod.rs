@@ -7,7 +7,7 @@
 
 use bitflags::bitflags;
 use generals_game_domain::ObjectId;
-use glam::{Vec2, Vec3};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Sentinel stored in `slot_to_active` when a slot is not occupied.
