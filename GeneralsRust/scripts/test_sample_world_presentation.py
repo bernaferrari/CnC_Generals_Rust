@@ -378,6 +378,35 @@ class BattleWindowTest(unittest.TestCase):
         for change in (dict(skipped_surface_steps=1), dict(fresh_surface_steps=149), dict(occlusion_fps=1), dict(crowd="march")):
             self.assertTrue(list(surface_failures({"runs": [sample, {**sample, **change}]})))
 
+    def test_120_fps_requires_visible_delivery_and_independent_gpu_budget(self):
+        from benchmark_world import main
+
+        def measure(cases):
+            [(name, args)] = cases
+            self.assertTrue(args.gpu_timings)
+            self.assertEqual(args.limit, 144)
+            run = dict(ticks=[40, 242], render_size="3840x2160", fps=120,
+                       fresh_surface_steps=202, fresh_surface_hz=30, surface_timestamp_hz=30,
+                       occlusion_fps=0, skipped_surface_steps=0, worker_timed_steps=202,
+                       worker_step_p99_ms_upper=24, surface_gaps={"surface_gap_over_50ms": 0},
+                       gpu_pass_intervals={"span": {"samples": 40, "median_ms": 1000 / 120}})
+            yield name, args, {"runs": [run, {**run, **change}]}
+
+        with patch("sys.argv", ["benchmark", "--fps-120", "--scene", "stationary"]), \
+                patch("benchmark_world.measure_suite", measure), patch("sys.stdout"):
+            change = {}
+            main()
+            for change, reason in [
+                (dict(fps=119.999), "120 visible FPS"),
+                (dict(gpu_pass_intervals={}), "GPU span"),
+                (dict(gpu_pass_intervals={"span": {"samples": 40, "median_ms": 8.34}}), "GPU span"),
+                (dict(surface_timestamp_hz=29.999), "first-draw timestamps"),
+                (dict(skipped_surface_steps=1), "skipped ticks"),
+                (dict(worker_step_p99_ms_upper=26), "worker p99"),
+            ]:
+                with self.subTest(change=change), self.assertRaisesRegex(SystemExit, "run 2 .*" + reason):
+                    main()
+
     def test_realtime_gate_uses_worker_window_and_visible_stalls(self):
         import json
         from benchmark_world import realtime_failures

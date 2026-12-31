@@ -61,6 +61,8 @@ The normal simulation clock is capped at 30 Hz. Even a run showing every tick ca
 
 `--realtime` also enforces 60 visible FPS, worker p99 at most 25 ms, and no surface gap over 50 ms. Run the benchmark tests with `python3 -m unittest discover -s scripts -p test_sample_world_presentation.py`.
 
+Use `python3 scripts/benchmark_world.py --fps-120` for the separate 120 FPS target. The sampler requests a 144 FPS cap to leave room for timing jitter. Every visible 4K candidate run must average at least 120 surface presents per second and have a median GPU span of at most 1000/120 ms. This includes the 30 Hz fresh-world, worker and stall checks from `--realtime`. Review the reported p95 and p99 separately for spikes. A passing average does not guarantee every frame met the budget or that the display scanned out at 120 Hz.
+
 ## Locating a late tick
 
 The inspector shows time spent moving, acquiring targets and fighting, resolving impacts, updating the spatial index and updating sight. Its late-tick line keeps the costliest of the last 16 overruns within 150 simulation ticks. Use `sampled_worker_peaks` in the JSON lines to inspect the slowest sampled worker tick in each second. The work counters include target scans, visibility rows visited, contact pairs, the busiest contact source, heat transmission checks and merged emissions. Sampling can miss a brief spike. The worker histogram counts every step.

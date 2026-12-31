@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 from sample_world_presentation import (
-    CHECKPOINT_INTERVAL, WORKLOADS, measure_suite, parse_args, verify_digests,
+    BUDGET_120FPS_MS, CHECKPOINT_INTERVAL, WORKLOADS, measure_suite, parse_args, verify_digests,
 )
 
 
@@ -32,7 +32,9 @@ SCENES = [*CROWDS, "stationary", "camera"]
 
 
 def scene_args(name, options):
-    args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", "120",
+    # Leave room above the target so limiter jitter cannot mask available throughput.
+    limit = "144" if vars(options).get("fps_120") else "120"
+    args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", limit,
             "--seconds", "240", "--require-worker", "--no-vsync"]
     if name in CROWDS:
         args += CROWDS[name] + ["--settle-ticks", "6", "--end-tick", "180",
@@ -128,6 +130,8 @@ def fresh_failures(report, minimum, *, check_timestamps=False):
 def surface_failures(report, *, expected_ticks=None):
     """Check delivery independently of refresh rate and simulation throughput."""
     runs = candidate_runs(report)
+    if not runs:
+        yield "missing candidate surface runs"
     for index, run in enumerate(runs, 1):
         start, end = run["ticks"]
         steps = end - start
@@ -157,13 +161,18 @@ def surface_failures(report, *, expected_ticks=None):
                    f"skipped ticks recorded by the renderer = {skipped}")
 
 
+def gpu_failures(run, index, limit):
+    span = (run.get("gpu_pass_intervals") or {}).get("span") or {}
+    median = span.get("median_ms")
+    if span.get("samples", 0) < 2 or median is None or not 0 < median <= limit:
+        yield f"run {index} missing or over-budget GPU span of {limit:g} ms (measured {median} ms)"
+
+
 def budget_failures(report):
     """Worker and GPU overlap. Each must fit a tick on its own."""
     for index, run in enumerate(candidate_runs(report), 1):
         start, end = run["ticks"]
-        span = (run.get("gpu_pass_intervals") or {}).get("span") or {}
-        if span.get("samples", 0) < 2 or not 0 < span.get("median_ms", 0) <= 1000 / 30:
-            yield f"run {index} missing or over-budget GPU span: {span.get('median_ms')} ms"
+        yield from gpu_failures(run, index, 1000 / 30)
         yield from stall_failures(run, index, end - start, 1000 / 30)
 
 
@@ -175,14 +184,17 @@ def stall_failures(run, index, steps, limit):
         yield f"run {index} missing or failed worker p99 budget of {limit:g} ms"
 
 
-def realtime_failures(report, *, expected_ticks=None):
+def realtime_failures(report, *, expected_ticks=None, fps_120=False):
     """Check the stricter presentation and worker budgets as well."""
     yield from surface_failures(report, expected_ticks=expected_ticks)
     for index, run in enumerate(candidate_runs(report), 1):
         start, end = run["ticks"]
         steps = end - start
-        if run.get("fps", 0) < 60:
-            yield f"run {index} below 60 visible FPS"
+        minimum = 120 if fps_120 else 60
+        if not (run.get("fps") or 0) >= minimum:
+            yield f"run {index} below {minimum} visible FPS"
+        if fps_120:
+            yield from gpu_failures(run, index, BUDGET_120FPS_MS)
         yield from stall_failures(run, index, steps, 25)
 
 
@@ -218,7 +230,12 @@ def main():
                         help="Require 30 distinct visible snapshots/s, every step, 4K and all crowd checksums")
     parser.add_argument("--realtime", action="store_true",
                         help="Require 3840x2160, 30 fresh Hz, all steps, 60 FPS, p99 worker <=25 ms and no gap over 50 ms")
+    parser.add_argument("--fps-120", action="store_true",
+                        help="Apply --realtime at 120 visible FPS with GPU median <= 8.33 ms and a 144 FPS cap")
     options = parser.parse_args()
+    if options.fps_120:
+        options.realtime = True
+        options.check_budgets = True
     if options.gpu_phases and (options.check_budgets or options.realtime or options.fresh_30
                                or options.min_fresh_hz or options.max_loss is not None):
         parser.error("split GPU timings add tile stores and cannot measure production budgets")
@@ -264,15 +281,16 @@ def main():
         if options.verify_against and name in CROWDS:
             report["reference_matched_ticks"] = check_reference(name, report, references[name])
         print(json.dumps({"scene": name, "report": report}), flush=True)
-        if options.check_budgets:
+        if options.check_budgets and not options.fps_120:
             failures.extend(f"{name} {failure}" for failure in budget_failures(report))
         if options.min_fresh_hz is not None:
             failures.extend(f"{name} {failure}" for failure in fresh_failures(
                 report, options.min_fresh_hz, check_timestamps=options.realtime or options.fresh_30))
         if options.realtime or options.fresh_30 or options.require_all_ticks:
-            check = realtime_failures if options.realtime else surface_failures
             window = (args.warmup + (args.settle_ticks if name in CROWDS else 0), args.end_tick)
-            failures.extend(f"{name} {failure}" for failure in check(report, expected_ticks=window))
+            checks = (realtime_failures(report, expected_ticks=window, fps_120=options.fps_120)
+                      if options.realtime else surface_failures(report, expected_ticks=window))
+            failures.extend(f"{name} {failure}" for failure in checks)
         if args.baseline and options.max_loss is not None:
             failures.extend(f"{name} {loss}" for loss in losses(
                 report["summary"], args.offscreen_comparison, options.max_loss))
