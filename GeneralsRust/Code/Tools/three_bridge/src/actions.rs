@@ -354,12 +354,35 @@ pub fn resolve(
         | "SPECIAL_POWER_FROM_SHORTCUT"
         | "SPECIAL_POWER_CONSTRUCT"
         | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => {
+            use generals_sim::command::SpecialPowerType::{
+                BurtonRemoteCharges, DemoKellRemoteCharges,
+            };
+
             let power_type = special_power_type_from_template_name(&a.label)
                 .ok_or_else(|| anyhow::anyhow!("Unsupported power"))?;
             ensure!(
                 world.is_special_power_ready_for(object_id, &power_type),
                 "Power no longer ready"
             );
+            // SpecialAbilityUpdate.cpp:1520–1539 detonates existing charges
+            // without a target. Only the planting order takes an object.
+            if matches!(power_type, BurtonRemoteCharges | DemoKellRemoteCharges)
+                && !def.options.contextual_animates
+                && matches!(target, PowerTarget::None)
+            {
+                // A stale button can outlive the last charge even when the
+                // module's zero-length cooldown still reports ready.
+                let module = world
+                    .host_object(object_id)
+                    .and_then(|o| {
+                        o.get_template()
+                            .special_power_module_for_command(&power_type)
+                    })
+                    .ok_or_else(|| anyhow::anyhow!("Missing remote charge module"))?;
+                let (_, no_charges) = world.exact_special_power_module_in_use(object_id, module);
+                ensure!(!no_charges, "No remaining remote charges");
+                return Ok(CommandType::DetonateRemoteDemoCharges);
+            }
             CommandType::DoSpecialPowerWithMetadata {
                 power_type,
                 special_power_name: a.label,

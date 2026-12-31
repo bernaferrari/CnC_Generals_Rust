@@ -217,7 +217,7 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
 }
 
 #[test]
-fn burton_can_plant_but_not_detonate_his_first_remote_charge() {
+fn burton_plants_and_detonates_his_first_remote_charge() {
     const PLANT: &str = "Command_ColonelBurtonRemoteDemoCharge";
     const DETONATE: &str = "Command_ColonelBurtonDetonateCharges";
     std::thread::Builder::new()
@@ -237,7 +237,7 @@ fn burton_can_plant_but_not_detonate_his_first_remote_charge() {
                 .unwrap();
             let barracks = game
                 .logic_mut()
-                .create_object_for_player("GLABarracks", 1, position + Vec3::X * 130.)
+                .create_object_for_player("GLABarracks", 1, position + Vec3::X * 100.)
                 .unwrap();
             game.advance();
             let frame = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
@@ -252,7 +252,8 @@ fn burton_can_plant_but_not_detonate_his_first_remote_charge() {
                 let native = bar
                     .native_commands()
                     .find(|c| {
-                        matches!(c.slot, NativeCommandSlot::Grid(_)) && c.button.command_name == name
+                        matches!(c.slot, NativeCommandSlot::Grid(_))
+                            && c.button.command_name == name
                     })
                     .unwrap_or_else(|| panic!("missing native {name}"));
                 assert_eq!(native.availability, availability, "{name}");
@@ -263,7 +264,10 @@ fn burton_can_plant_but_not_detonate_his_first_remote_charge() {
                 assert_eq!(action.label, "SpecialAbilityColonelBurtonRemoteCharges");
                 assert_eq!(action.enabled, native.enabled, "{action:?}");
                 assert_eq!(action.target, target);
-                assert_eq!(action.status, if native.enabled { "" } else { "No charges" });
+                assert_eq!(
+                    action.status,
+                    if native.enabled { "" } else { "No charges" }
+                );
                 assert!(resolve(&frame, &game, burton.0, name, None, None).is_err());
             }
             let order = resolve(&frame, &game, burton.0, PLANT, None, Some(barracks.0)).unwrap();
@@ -276,10 +280,57 @@ fn burton_can_plant_but_not_detonate_his_first_remote_charge() {
                 } if *id == barracks
             ));
             game.issue(0, 1, vec![burton], order);
-            game.advance();
+            // Start in planting range and let the authored unpack timer run.
+            assert!(
+                (0..450).any(|_| {
+                    game.advance();
+                    game.logic().hero_abilities().remote_charges_planted > 0
+                }),
+                "Burton never planted the charge"
+            );
+            let charges = game.owned_ids(0, "RemoteC4Charge");
+            assert_eq!(charges.len(), 1);
             let retained = actions(&frame);
             assert!(retained.iter().any(|a| a.name == PLANT && a.enabled));
             assert!(retained.iter().any(|a| a.name == DETONATE && !a.enabled));
+
+            let armed = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
+            let native = native_bar(&game, &armed, false);
+            assert!(
+                native
+                    .native_commands()
+                    .any(|c| c.button.command_name == DETONATE && c.enabled)
+            );
+            assert!(
+                actions(&armed)
+                    .iter()
+                    .any(|a| a.name == DETONATE && a.enabled)
+            );
+            assert!(resolve(&armed, &game, burton.0, DETONATE, None, Some(barracks.0)).is_err());
+            let order = resolve(&armed, &game, burton.0, DETONATE, None, None).unwrap();
+            assert!(matches!(order, CommandType::DetonateRemoteDemoCharges));
+            game.issue(0, 2, vec![burton], order);
+            game.advance();
+            assert_eq!(game.logic().hero_abilities().remote_charges_detonated, 1);
+            assert!(
+                game.logic()
+                    .host_object(charges[0])
+                    .is_none_or(|o| !o.is_alive()),
+                "the detonation order left Burton's charge live"
+            );
+            let spent = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
+            assert!(
+                actions(&armed)
+                    .iter()
+                    .any(|a| a.name == DETONATE && a.enabled)
+            );
+            assert!(resolve(&armed, &game, burton.0, DETONATE, None, None).is_err());
+            assert!(
+                actions(&spent)
+                    .iter()
+                    .any(|a| a.name == DETONATE && !a.enabled)
+            );
+            assert!(resolve(&spent, &game, burton.0, DETONATE, None, None).is_err());
         })
         .unwrap()
         .join()
