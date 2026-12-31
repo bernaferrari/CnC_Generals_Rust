@@ -46,6 +46,22 @@ export interface InterpolatedPose {
   turretPitchDeg: number;
 }
 
+/** Live ticks wrap at u32::MAX. Same-tick HUD updates are valid even while paused.
+ * Replay seeks deliberately bypass this ordering rule. */
+export function isOlderLiveTick(incoming: number, current: number): boolean {
+  return ((incoming - current) | 0) < 0;
+}
+
+/** During a map fetch the stream may overtake the HTTP snapshot. Carry sparse
+ * shroud data only for the exact world and visibility revision that own it. */
+export function mergeLiveFrame(base: WireFrame, update: WireFrame): WireFrame {
+  if (base.worldRevision !== update.worldRevision || isOlderLiveTick(update.frame, base.frame)) return base;
+  if (!update.fowGrid && base.fowGrid && update.fowRevision === base.fowRevision) {
+    return { ...update, fowGrid: base.fowGrid };
+  }
+  return update;
+}
+
 export class FrameInterpolator {
   private prev = new Map<number, PoseSample>();
   private curr = new Map<number, PoseSample>();
@@ -59,6 +75,7 @@ export class FrameInterpolator {
     this.curr.clear();
     this.lastFrameNumber = -1;
     this.replayFrame = -1;
+    this.tickIntervalMs = 1000 / 30;
     this.lastTickTimeMs = performance.now();
   }
 
@@ -280,10 +297,12 @@ export class EngineClient {
     this.ws = ws;
 
     ws.onopen = () => {
+      if (ws !== this.ws) return;
       this.callbacks.onConnectionChange(true);
     };
 
     ws.onmessage = (ev) => {
+      if (ws !== this.ws) return;
       if (typeof ev.data !== 'string') return;
       try {
         const msg = JSON.parse(ev.data) as ServerMessage;
@@ -300,6 +319,7 @@ export class EngineClient {
     };
 
     ws.onclose = () => {
+      if (ws !== this.ws) return;
       this.ws = null;
       this.callbacks.onConnectionChange(false);
       if (!this.disposed) {

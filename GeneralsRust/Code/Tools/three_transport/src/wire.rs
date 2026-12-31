@@ -949,6 +949,7 @@ pub enum ServerMessage {
     Frame {
         data: PublishedFrame,
     },
+    #[serde(rename_all = "camelCase")]
     WorldChanged {
         world_revision: u64,
         map_path: String,

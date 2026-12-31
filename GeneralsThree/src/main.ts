@@ -10,7 +10,7 @@ import { Vector3 } from 'three';
 import { combatPreview, EFFECTS, type PreviewKind } from './protocol/CombatPreview.ts';
 import { openingFocus } from './camera/OpeningView.ts';
 import { InputManager } from './input/InputManager.ts';
-import { EngineClient, FrameInterpolator } from './protocol/EngineClient.ts';
+import { EngineClient, FrameInterpolator, isOlderLiveTick, mergeLiveFrame } from './protocol/EngineClient.ts';
 import { OfflineDemoProvider } from './protocol/OfflineDemoProvider.ts';
 import {
   loadScenePackFromFiles,
@@ -97,13 +97,26 @@ async function bootstrap(): Promise<void> {
   const demo = new OfflineDemoProvider();
   const interpolator = new FrameInterpolator();
   let demoTickAccum = 0;
+  let liveLoad = 0;
+  let pendingLive: { latest?: WireFrame } | null = null;
+  let reconnecting = false;
 
   const client = new EngineClient({
     onFrame: (frame) => {
       if (appMode !== 'live') return;
+      if (pendingLive) {
+        const previous = pendingLive.latest;
+        pendingLive.latest = previous?.worldRevision === frame.worldRevision ? mergeLiveFrame(previous, frame) : frame;
+        return;
+      }
+      // A map change can fall between the HTTP snapshot and WS subscription.
+      if (frame.worldRevision !== currentWorld?.worldRevision) {
+        void reloadLiveWorld();
+        return;
+      }
+      if (currentFrame && isOlderLiveTick(frame.frame, currentFrame.frame)) return;
       // rAF may coalesce several live ticks. Ingest sparse shroud updates here
       // before the following position-only frame replaces them.
-      if (frame.worldRevision !== currentWorld?.worldRevision) return;
       if (frame.fowGrid) renderer.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
       if (targeting && !hasCommandOffer(frame.hud, targeting)) {
         cancelPlacement();
@@ -122,8 +135,12 @@ async function bootstrap(): Promise<void> {
       if (connected) {
         appMode = 'live';
         hud.setModeLabel('live');
+        // A restarted bridge may reuse the same world revision and object IDs.
+        if (reconnecting) void reloadLiveWorld();
+        reconnecting = false;
         showToast('Connected to live GeneralsRust bridge');
       } else if (appMode === 'live') {
+        reconnecting = true;
         hud.setModeLabel('demo');
         showToast('Bridge disconnected — reconnecting…', 'warn');
       }
@@ -499,6 +516,9 @@ async function bootstrap(): Promise<void> {
 
   async function reloadLiveWorld(exiting: TimelineController | null = null): Promise<void> {
     cancelPlacement();
+    const request = ++liveLoad;
+    const pending: { latest?: WireFrame } = {};
+    pendingLive = pending;
     try {
       let world = await client.fetchWorld();
       let frame = await client.fetchFrame();
@@ -508,10 +528,11 @@ async function bootstrap(): Promise<void> {
       }
       // Demo and live sessions can have the same world revision. Keep the
       // replay active until both live snapshots are ready to swap together.
-      if (timeline !== exiting || (!exiting && appMode !== 'live')) return;
+      if (request !== liveLoad || timeline !== exiting || (!exiting && appMode !== 'live')) return;
       if (world.worldRevision !== frame.worldRevision) {
         throw new Error('Map changed while loading the live frame.');
       }
+      if (pending.latest) frame = mergeLiveFrame(frame, pending.latest);
       if (exiting) {
         clearReplay();
         appMode = 'live';
@@ -523,15 +544,18 @@ async function bootstrap(): Promise<void> {
       renderer.fow.update(frame.fowGrid, frame.fowRevision, frame.fowShellBypass);
       currentFrame = frame;
       interpolator.pushFrame(frame);
+      pendingLive = null;
       inspector.syncLighting();
       hud.minimap.setBounds(renderer.terrain.worldBounds);
       hud.setMapName(world.mapName || world.mapPath);
       if (availableMaps.length === 0) {
         availableMaps = await client.fetchMaps();
       }
-      hud.setMaps(availableMaps, world.mapPath);
+      if (request === liveLoad && currentWorld === world) hud.setMaps(availableMaps, world.mapPath);
     } catch (err) {
-      showToast(`Failed loading world: ${String(err)}`, 'warn');
+      if (request === liveLoad) showToast(`Failed loading world: ${String(err)}`, 'warn');
+    } finally {
+      if (request === liveLoad) pendingLive = null;
     }
   }
 

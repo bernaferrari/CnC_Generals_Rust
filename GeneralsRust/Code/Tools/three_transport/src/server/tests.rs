@@ -172,3 +172,15 @@ async fn hosts_with_matching_revisions_and_object_ids_do_not_share_state() {
 fn lagged_subscription_recovers_current_world_and_shroud_before_live_deltas() {
     check_lag_recovery(world("west"), snapshot("west"), next_frame("west"));
 }
+
+#[test]
+fn map_change_identifies_the_new_world_to_the_browser() {
+    let message = ServerMessage::WorldChanged {
+        world_revision: 42,
+        map_path: "east".to_owned(),
+    };
+    assert_eq!(
+        serde_json::to_value(message).unwrap(),
+        json!({"kind":"worldChanged","worldRevision":42,"mapPath":"east"})
+    );
+}

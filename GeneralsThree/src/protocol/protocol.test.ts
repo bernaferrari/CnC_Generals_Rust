@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   decodeFloat32,
   decodeInt16,
@@ -8,7 +8,7 @@ import {
   encodeInt16,
   encodeUint8,
 } from './types.ts';
-import { FrameInterpolator, lerpAngleShortest, wrapAnglePi } from './EngineClient.ts';
+import { EngineClient, FrameInterpolator, isOlderLiveTick, mergeLiveFrame, lerpAngleShortest, wrapAnglePi } from './EngineClient.ts';
 import { HOUSE_COLOR_SCALE, isHouseColorTextureName } from '../assets/TextureCache.ts';
 import { OfflineDemoProvider } from './OfflineDemoProvider.ts';
 import {
@@ -36,11 +36,75 @@ describe('protocol binary codecs', () => {
   });
 });
 
+describe('live frame delivery', () => {
+  it('accepts paused HUD changes and counter wrap without accepting old poses', () => {
+    expect(isOlderLiveTick(82, 83)).toBe(true);
+    expect(isOlderLiveTick(83, 83)).toBe(false);
+    expect(isOlderLiveTick(86, 83)).toBe(false);
+    expect(isOlderLiveTick(0, 0xffff_ffff)).toBe(false);
+    expect(isOlderLiveTick(0xffff_ffff, 0)).toBe(true);
+  });
+
+  it('keeps the newest pose and matching sparse shroud during a world fetch', () => {
+    const demo = new OfflineDemoProvider();
+    const base = { ...demo.nextFrame(), frame: 70, fowRevision: 3 };
+    expect(base.fowGrid).toBeDefined();
+    const update = { ...base, frame: 72, fowGrid: undefined };
+    expect(mergeLiveFrame(base, update)).toEqual({ ...update, fowGrid: base.fowGrid });
+    expect(mergeLiveFrame(base, { ...update, fowRevision: 4 }).fowGrid).toBeUndefined();
+    expect(mergeLiveFrame(base, { ...update, worldRevision: 2 })).toBe(base);
+    expect(mergeLiveFrame(base, { ...update, frame: 69 })).toBe(base);
+  });
+
+  it('ignores delayed packets and close events from a replaced socket', () => {
+    const sockets: WebSocket[] = [];
+    class Socket {
+      static OPEN = 1;
+      static CONNECTING = 0;
+      readyState = 2;
+      constructor() { sockets.push(this as unknown as WebSocket); }
+      close() {}
+    }
+    vi.stubGlobal('WebSocket', Socket);
+    vi.stubGlobal('window', { location: { protocol: 'http:', host: 'localhost' } });
+    const onFrame = vi.fn();
+    const onConnectionChange = vi.fn();
+    const client = new EngineClient({ onFrame, onConnectionChange, onWorldChanged: vi.fn() });
+    try {
+      client.connectWs();
+      client.connectWs();
+      const [old, live] = sockets;
+      const packet = (frame: number) => new MessageEvent('message', {
+        data: JSON.stringify({ kind: 'frame', data: { frame } }),
+      });
+      live.onmessage!(packet(41));
+      old.onmessage!(packet(39));
+      old.onclose!({} as CloseEvent);
+      live.onmessage!(packet(42));
+      expect(onFrame.mock.calls.map(([f]) => f.frame)).toEqual([41, 42]);
+      expect(onConnectionChange).not.toHaveBeenCalled();
+    } finally {
+      client.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('frame interpolation', () => {
   it('interpolates angles across the -PI/+PI seam via shortest path', () => {
     expect(wrapAnglePi(Math.PI + 0.25)).toBeCloseTo(-Math.PI + 0.25, 5);
     const mid = lerpAngleShortest(Math.PI - 0.1, -Math.PI + 0.1, 0.5);
     expect(Math.abs(wrapAnglePi(mid - Math.PI))).toBeLessThan(0.01);
+  });
+
+  it('starts a new map at 30 Hz even after a slow stream', () => {
+    const demo = new OfflineDemoProvider();
+    const interp = new FrameInterpolator();
+    interp.pushFrame(demo.nextFrame(), 0);
+    interp.pushFrame(demo.nextFrame(), 150);
+    interp.reset();
+    interp.pushFrame(demo.nextFrame(), 200);
+    expect(interp.alpha(200 + 1000 / 60)).toBeCloseTo(0.5);
   });
 
   it('snaps across teleports larger than threshold', () => {
