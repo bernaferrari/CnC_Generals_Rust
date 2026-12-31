@@ -1,10 +1,8 @@
-//! Production module system for buildings (slimmed stub surface).
+//! Production interfaces shared with the GameLogic module factory.
 //!
-//! `construction` remains intact (referenced by sealed `system::world_logic_managers`).
-//! `production_update_complete.rs` remains on disk unmounted solely for the
-//! `include_str!` assertion in `object/object_tests.rs`.
-//! `*ModuleData` types are re-exported verbatim from `generals_sim` so `TypeId`
-//! and `Main` INI parsing remain unchanged.
+//! The inline production_update_complete module adapts the Sim module data.
+//! Main owns the live production queues, cancellation, and refund behavior.
+//! Keep the Sim re-exports so module TypeId and INI bindings agree.
 
 pub mod construction;
 
