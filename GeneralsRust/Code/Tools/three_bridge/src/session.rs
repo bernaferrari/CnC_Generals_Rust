@@ -18,7 +18,7 @@ use anyhow::{Result, anyhow};
 use generals_main::command_system::{CommandType, GuardTarget};
 use generals_sim::command::GuardMode;
 use generals_main::game_logic::ObjectId;
-use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_main::match_host::{HeadlessSkirmish, PreviewDefense, SharedSkirmishAssets};
 use generals_main::presentation_frame::{
     SceneCapture, PresentationEvent, PresentationFrame, PresentationObjectType,
     PresentationVeterancy, UnitRenderInput,
@@ -56,10 +56,17 @@ pub struct SimSession {
     seed: u32,
 }
 
+#[derive(Clone, Copy)]
+enum CapturePurpose {
+    Playback,
+    InteractivePreview,
+}
+
 /// All match observations for one client tick. The projector can run after
 /// the match advances or is dropped.
 struct CapturedFrame {
     scene: SceneCapture,
+    defenses: Option<HashMap<ObjectId, PreviewDefense>>,
     unit_inputs: Vec<UnitRenderInput>,
     world_revision: u64,
     sim_paused: bool,
@@ -139,7 +146,8 @@ impl SimSession {
         config: &BridgeConfig,
         assets: &mut BridgeAssets,
     ) -> Result<(Self, Arc<WireWorld>, Arc<WireFrame>)> {
-        let (mut session, world, capture) = Self::start_capture(shared_assets, config, assets)?;
+        let (mut session, world, capture) =
+            Self::start_capture(shared_assets, config, assets, CapturePurpose::Playback)?;
         let frame = session.projector.project(capture);
         Ok((session, world, Arc::new(frame)))
     }
@@ -148,6 +156,7 @@ impl SimSession {
         shared_assets: SharedSkirmishAssets,
         config: &BridgeConfig,
         assets: &mut BridgeAssets,
+        purpose: CapturePurpose,
     ) -> Result<(Self, Arc<WireWorld>, CapturedFrame)> {
         let map_path = config
             .map_path
@@ -186,7 +195,7 @@ impl SimSession {
             seed: config.seed,
         };
 
-        let capture = session.capture_frame()?;
+        let capture = session.capture_frame(purpose)?;
         let pf = capture.scene.commands().frame();
         Self::register_template_models(&capture.unit_inputs, assets);
         let props = session.extract_world_props(pf, assets);
@@ -214,48 +223,23 @@ impl SimSession {
         frame_count: u32,
     ) -> Result<(Arc<WireWorld>, Vec<WireFrame>)> {
         let count = frame_count.clamp(1, 600);
-        let (mut session, world, mut capture) = Self::start_capture(shared_assets, config, assets)?;
-        let mut frames = Vec::with_capacity(count as usize);
-        for _ in 1..count {
-            frames.push(session.projector.project(capture));
-            capture = session.next_capture(true, assets)?;
-        }
-        frames.push(session.finish_preview(capture));
-        Ok((world, frames))
-    }
-
-    fn finish_preview(mut self, capture: CapturedFrame) -> WireFrame {
-        use crate::wire::WirePreviewDefense;
-        use generals_main::game_logic::{armor::adjust_damage, combat::DamageType};
-
-        // Use the actual draw roster, including resident direct drawables.
-        // Only a matching host object supplies ArmorTemplate and Thing facts.
-        let mut defenses = HashMap::with_capacity(capture.unit_inputs.len());
-        for unit in &capture.unit_inputs {
-            if unit.conditions.destroyed {
-                continue;
+        let purpose = |index| {
+            if index + 1 == count {
+                CapturePurpose::InteractivePreview
+            } else {
+                CapturePurpose::Playback
             }
-            let Some(object) = self.skirmish.logic().host_object(unit.id) else {
-                continue;
-            };
-            let shape = object.thing().geometry.shape.as_ref();
-            let defense = WirePreviewDefense {
-                explosion: adjust_damage(object, DamageType::Explosive, 1.0),
-                flame: adjust_damage(object, DamageType::Flame, 1.0),
-                radiation: adjust_damage(object, DamageType::Radiation, 1.0),
-                toxin: adjust_damage(object, DamageType::Toxin, 1.0),
-                airborne: object.is_significantly_above_terrain(),
-                center_height: shape.map(|g| g.center_height()),
-                sphere_radius: shape.map(|g| g.bounding_sphere_radius()),
-            };
-            defenses.insert(unit.id.0, defense);
+        };
+        let (mut session, world, mut capture) =
+            Self::start_capture(shared_assets, config, assets, purpose(0))?;
+        let mut frames = Vec::with_capacity(count as usize);
+        for index in 1..count {
+            frames.push(session.projector.project(capture));
+            capture = session.next_capture(true, assets, purpose(index))?;
         }
-        drop(self.skirmish);
-        let mut frame = self.projector.project(capture);
-        for actor in &mut frame.objects {
-            actor.preview_defense = defenses.get(&actor.id).cloned().map(Box::new);
-        }
-        frame
+        drop(session.skirmish);
+        frames.push(session.projector.project(capture));
+        Ok((world, frames))
     }
 
     pub fn status(&self, assets: &BridgeAssets) -> WireStatus {
@@ -303,9 +287,6 @@ impl SimSession {
         pf: &PresentationFrame,
         assets: &mut BridgeAssets,
     ) -> Vec<WireWorldProp> {
-        use game_engine::map_object::{FLAG_BRIDGE_FLAGS, FLAG_ROAD_FLAGS};
-        use generals_main::game_logic::KindOf;
-
         // Avoid duplicating objects that are already live in `pf.objects` (buildings, windmills, pubs, etc.).
         let mut live_by_template: HashMap<String, Vec<_>> = HashMap::new();
         for actor in pf.objects.iter() {
@@ -344,13 +325,6 @@ impl SimSession {
             hx0 + (hx1 - hx0) * tz
         };
 
-        let logic = self.skirmish.logic();
-        let templates_ci: HashMap<String, String> = logic
-            .definitions.templates
-            .keys()
-            .map(|k| (k.to_ascii_lowercase(), k.clone()))
-            .collect();
-
         let is_tree_like = |template: &str, model: &str| -> bool {
             let t = template.to_ascii_lowercase();
             let m = model.to_ascii_lowercase();
@@ -368,10 +342,7 @@ impl SimSession {
 
         let mut props = Vec::new();
         let mut skipped_no_model = 0usize;
-        for obj in logic.map_placements() {
-            if (obj.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS)) != 0 {
-                continue;
-            }
+        for obj in self.skirmish.scenery_placements() {
             let t_lower = obj.template.to_ascii_lowercase();
             if t_lower.is_empty()
                 || t_lower.starts_with('*')
@@ -380,8 +351,7 @@ impl SimSession {
             {
                 continue;
             }
-            let wx = obj.position.x;
-            let wz = obj.position.y;
+            let [wx, wz, elevation] = obj.position;
             let already_live = live_by_template.get(&t_lower).is_some_and(|actors| {
                 actors.iter().any(|actor| {
                     matches_map_placement(actor, wx, wz, obj.rotation, pf.world_env.world_min)
@@ -391,24 +361,18 @@ impl SimSession {
                 continue;
             }
 
-            let tmpl = logic
-                .definitions.templates
-                .get(&obj.template)
-                .or_else(|| templates_ci.get(&t_lower).and_then(|k| logic.definitions.templates.get(k)));
-
-            let is_shrubbery = tmpl.is_some_and(|t| t.is_kind_of(KindOf::Shrubbery));
-            let scale = tmpl.map_or(1.0, |t| if t.asset_scale > 0.05 { t.asset_scale } else { 1.0 });
+            let scale = if obj.asset_scale > 0.05 { obj.asset_scale } else { 1.0 };
 
             let model_key = assets
-                .lookup_template_model(&obj.template)
+                .lookup_template_model(obj.template)
                 .filter(|m| assets.has_model_stem(m))
                 .or_else(|| {
-                    tmpl.map(|t| t.get_model_name().trim().to_string())
+                    obj.model.map(|name| name.trim().to_string())
                         .filter(|m| !m.is_empty() && assets.has_model_stem(m))
                 })
                 .or_else(|| {
-                    if assets.has_model_stem(&obj.template) {
-                        Some(obj.template.clone())
+                    if assets.has_model_stem(obj.template) {
+                        Some(obj.template.to_owned())
                     } else {
                         None
                     }
@@ -419,7 +383,7 @@ impl SimSession {
                 continue;
             };
 
-            let is_tree = is_shrubbery || is_tree_like(&obj.template, &model_key);
+            let is_tree = obj.shrubbery || is_tree_like(obj.template, &model_key);
             // Keep trees, shrubbery, rocks, and unspawned static scenery props.
             // Skip unit/faction templates that happen not to be spawned on map start.
             if !is_tree
@@ -431,10 +395,10 @@ impl SimSession {
                 continue;
             }
 
-            let wy = sample_ground_y(wx, wz) + obj.position.z;
-            let texture_override = assets.lookup_template_texture(&obj.template);
+            let wy = sample_ground_y(wx, wz) + elevation;
+            let texture_override = assets.lookup_template_texture(obj.template);
             props.push(WireWorldProp {
-                template_name: obj.template.clone(),
+                template_name: obj.template.to_owned(),
                 model_key,
                 texture_override,
                 position: [wx, wy, wz],
@@ -686,27 +650,42 @@ impl SimSession {
     }
 
     pub fn tick_and_snapshot(&mut self, advance: bool, assets: &mut BridgeAssets) -> Result<Arc<WireFrame>> {
-        let capture = self.next_capture(advance, assets)?;
+        let capture = self.next_capture(advance, assets, CapturePurpose::Playback)?;
         Ok(Arc::new(self.projector.project(capture)))
     }
 
-    fn next_capture(&mut self, advance: bool, assets: &mut BridgeAssets) -> Result<CapturedFrame> {
+    fn next_capture(
+        &mut self,
+        advance: bool,
+        assets: &mut BridgeAssets,
+        purpose: CapturePurpose,
+    ) -> Result<CapturedFrame> {
         if advance {
             self.skirmish.advance();
         }
-        let capture = self.capture_frame()?;
+        let capture = self.capture_frame(purpose)?;
         Self::register_template_models(&capture.unit_inputs, assets);
         Ok(capture)
     }
 
-    fn capture_frame(&mut self) -> Result<CapturedFrame> {
-        let scene = self.skirmish.capture_scene(
-            self.local_player_id,
-            self.selected_ids.iter().copied().map(ObjectId).collect(),
-        ).map_err(|e| anyhow!("{e}"))?;
+    fn capture_frame(&mut self, purpose: CapturePurpose) -> Result<CapturedFrame> {
+        let selected = self.selected_ids.iter().copied().map(ObjectId).collect();
         // Asset registration and wire projection must see the same draw rows.
-        let unit_inputs = scene.commands().frame().unit_render_inputs();
+        let (scene, unit_inputs, defenses) = match purpose {
+            CapturePurpose::Playback => {
+                let scene = self.skirmish.capture_scene(self.local_player_id, selected)
+                    .map_err(|e| anyhow!("{e}"))?;
+                let units = scene.commands().frame().unit_render_inputs();
+                (scene, units, None)
+            }
+            CapturePurpose::InteractivePreview => {
+                let preview = self.skirmish.capture_preview_scene(self.local_player_id, selected)
+                    .map_err(|e| anyhow!("{e}"))?;
+                (preview.scene, preview.unit_inputs, Some(preview.defenses))
+            }
+        };
         Ok(CapturedFrame {
+            defenses,
             unit_inputs,
             scene,
             world_revision: self.world_revision,
@@ -722,7 +701,7 @@ impl FrameProjector {
     }
 
     fn project(&mut self, capture: CapturedFrame) -> WireFrame {
-        let CapturedFrame { scene, unit_inputs, world_revision, sim_paused, sim_speed } = capture;
+        let CapturedFrame { scene, defenses, unit_inputs, world_revision, sim_paused, sim_speed } = capture;
         let (commands, combat) = scene.into_parts();
         if self.world_revision != Some(world_revision) {
             self.last_fow_texels_hash = None;
@@ -1080,6 +1059,21 @@ impl FrameProjector {
             victory_label: pf.match_info.victory_label.clone(),
         };
 
+        if let Some(defenses) = defenses {
+            for actor in &mut objects {
+                if let Some(d) = defenses.get(&ObjectId(actor.id)) {
+                    actor.preview_defense = Some(Box::new(crate::wire::WirePreviewDefense {
+                        explosion: d.explosion,
+                        flame: d.flame,
+                        radiation: d.radiation,
+                        toxin: d.toxin,
+                        airborne: d.airborne,
+                        center_height: d.center_height,
+                        sphere_radius: d.sphere_radius,
+                    }));
+                }
+            }
+        }
         WireFrame {
             world_revision,
             frame: pf.frame.0,
@@ -1138,11 +1132,32 @@ fn one_frame_export_retains_initial_actor_defenses_after_match_drop() {
             let (reference, _, initial) =
                 SimSession::start(SharedSkirmishAssets::load_retail().unwrap(), &config, &mut assets).unwrap();
             let id = reference.skirmish.owned_ids(0, "AmericaCommandCenter")[0];
-            let object = reference.skirmish.logic().host_object(id).unwrap();
+            let logic = reference.skirmish.logic();
+            let object = logic.host_object(id).unwrap();
             let airborne = object.is_significantly_above_terrain();
             let shape = object.thing().geometry.shape.as_ref().unwrap();
             let geometry = (shape.bounding_sphere_radius(), shape.center_height());
-            drop(reference);
+            assert!(initial.objects.iter().all(|o| o.preview_defense.is_none()));
+            use game_engine::map_object::{FLAG_BRIDGE_FLAGS, FLAG_ROAD_FLAGS};
+            let mut placements = reference.skirmish.scenery_placements();
+            assert!(!logic.map_placements().is_empty());
+            for row in logic.map_placements() {
+                if row.flags & (FLAG_BRIDGE_FLAGS | FLAG_ROAD_FLAGS) != 0 {
+                    continue;
+                }
+                let observed = placements.next().unwrap();
+                assert_eq!(observed.template, row.template);
+                assert_eq!(observed.position, [row.position.x, row.position.y, row.position.z]);
+                assert_eq!(observed.rotation, row.rotation);
+                if let Some(template) = logic.definitions.templates.get(&row.template) {
+                    assert_eq!(observed.model, Some(template.get_model_name()));
+                    assert_eq!(observed.asset_scale, template.asset_scale);
+                }
+            }
+            assert!(placements.next().is_none());
+            drop(placements);
+            let SimSession { shared_assets, skirmish, .. } = reference;
+            drop(skirmish);
 
             // A zero-length request clamps to the initial pose without an advance.
             let (_, frames) = SimSession::record_scene(shared, &config, &mut assets, 0).unwrap();
@@ -1159,6 +1174,12 @@ fn one_frame_export_retains_initial_actor_defenses_after_match_drop() {
             assert_eq!(defense.airborne, airborne);
             assert_eq!(defense.sphere_radius, Some(geometry.0));
             assert_eq!(defense.center_height, Some(geometry.1));
+
+            let (_, recording) = SimSession::record_scene(shared_assets, &config, &mut assets, 2).unwrap();
+            assert_eq!(recording.len(), 2);
+            assert!(recording[0].objects.iter().all(|o| o.preview_defense.is_none()));
+            assert_eq!(recording[1].frame, first.frame + 1);
+            assert!(recording[1].objects.iter().any(|o| o.id == id.0 && o.preview_defense.is_some()));
         })
         .unwrap()
         .join()
@@ -1183,17 +1204,17 @@ fn projection_outlives_the_match_and_resends_shroud_on_map_change() {
             let (mut session, _, initial) = SimSession::start(shared, &config, &mut assets).unwrap();
             let hq = session.skirmish.owned_ids(0, "AmericaCommandCenter")[0].0;
             session.selected_ids.push(hq);
-            let selected = session.capture_frame().unwrap();
+            let selected = session.capture_frame(CapturePurpose::Playback).unwrap();
             // Simulate the receiving world admitting the first selection while
             // the client already displays the subsequent clear.
             session.skirmish.scenario_logic_mut().select_objects_no_sound(0, vec![ObjectId(hq)]);
             session.selected_ids.clear();
             session.sim_speed = 2.0;
-            let cleared = session.capture_frame().unwrap();
+            let cleared = session.capture_frame(CapturePurpose::Playback).unwrap();
             assert_eq!(session.skirmish.build_presentation_frame(0).unwrap().selected, [ObjectId(hq)]);
             // Same texels on a new world must still be sent to the receiver.
             session.world_revision += 1;
-            let replacement = session.capture_frame().unwrap();
+            let replacement = session.capture_frame(CapturePurpose::Playback).unwrap();
             session.skirmish.advance();
             drop(session);
 

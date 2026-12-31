@@ -103,7 +103,7 @@ fn startup_and_save_handoffs_keep_the_receiving_radar_cues() {
     let mut live = receiving_view();
     live.definitions = PresentationDefinitions::with_radar_cues("LocalRadarUp", "NoSound");
     let mut startup = SessionView::default();
-    CnCGameEngine::admit_startup_candidate_view(&mut live, &mut startup);
+    admit_startup_candidate_view(&mut live, &mut startup);
     let mut legacy = SessionView::default();
     admit_staged_session_view(&mut startup, &mut legacy, false);
     let mut restored = SessionView::default();
@@ -122,7 +122,7 @@ fn startup_view_keeps_the_client_random_draws_made_by_the_map() {
     candidate.client_random.next_int(0, 9);
     let expected = candidate.client_random.seed_words();
     assert_ne!(expected, live.client_random.seed_words());
-    CnCGameEngine::admit_startup_candidate_view(&mut live, &mut candidate);
+    admit_startup_candidate_view(&mut live, &mut candidate);
     assert_eq!(candidate.client_random.seed_words(), expected);
 }
 
@@ -165,7 +165,7 @@ fn unavailable_map_staging_preserves_actual_receiver_and_peer_viewports() {
             saves
                 .save_game("viewport_missing_map", &receiver, &info)
                 .unwrap();
-            let result = CnCGameEngine::stage_saved_world_for_restore(
+            let result = SaveFileManager::stage_saved_world_for_restore(
                 &mut saves,
                 "viewport_missing_map",
                 GameMode::Shell,

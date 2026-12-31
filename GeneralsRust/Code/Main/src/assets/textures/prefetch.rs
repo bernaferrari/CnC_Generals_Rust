@@ -162,6 +162,7 @@ impl TextureManager {
         let mut raw = decoded.raw.clone();
         if let Some((cache, id)) = self.shared.as_ref().zip(decoded.shared_key.as_ref()) {
             raw = cache.publish_retail_texture_raw(id, raw);
+            #[cfg(feature = "renderer")]
             self.shared_keys.insert(key.to_owned(), id.clone());
         }
         self.raw_cache.insert(key.to_owned(), raw);

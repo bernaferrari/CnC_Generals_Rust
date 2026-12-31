@@ -1,6 +1,10 @@
 #![allow(unused_imports, unused_variables, dead_code)]
+#[cfg(feature = "renderer")]
 use super::*;
+use super::NativeCameraContinuation;
 use super::runtime_world_stage::{HostRuntimeWorldStage, StagedHostRuntimeWorld};
+use crate::save_load::{SaveFileManager, SaveFileType, SaveGameInfo};
+use std::sync::Arc;
 
 /// Private staging error preserves the actual failed logical owner. Public
 /// SaveLoadError remains unchanged only AFTER the receiving owner retains it.
@@ -47,6 +51,7 @@ impl std::error::Error for RestoreStagingFailure {}
 /// The bundle stays opaque until the single combined commit boundary below.
 struct StagedRestoreWorld {
     campaign_state: Option<game_engine::System::CampaignManagerXferState>,
+    #[cfg(feature = "renderer")]
     native_map: super::map_native_admission::NativeMapCandidate,
     logic: crate::game_logic::GameLogic,
     info: SaveGameInfo,
@@ -113,6 +118,35 @@ fn inherit_window_view(
         view.fx = std::mem::take(&mut candidate.fx);
     }
     *candidate = view;
+}
+
+/// Startup's worker owns admitted rules and script/filter results; the app
+/// retains its actual view pose/HAG owner until subsequent map bootstrap.
+fn admit_startup_candidate_view(
+    previous: &mut crate::presentation_frame::SessionView,
+    candidate: &mut crate::presentation_frame::SessionView,
+) {
+    let (candidate_visibility, candidate_visibility_delivered) =
+        candidate.take_letterbox_visibility_output();
+    let candidate_focus_previous = candidate.pending_focus_previous_target;
+    let candidate_camera_settings = candidate.camera.settings;
+    let candidate_camera_clip = candidate.camera.clip_policy;
+    let candidate_camera_shake = candidate.camera.shake_policy;
+    let candidate_camera_movement = candidate.camera.movement_policy;
+    let candidate_camera_input = candidate.camera.input_policy;
+    let candidate_scripted = std::mem::take(&mut candidate.scripted);
+    let candidate_client_random = candidate.client_random.clone();
+    inherit_window_view(previous, candidate);
+    candidate.pending_letterbox_visibility = candidate_visibility;
+    candidate.letterbox_visibility_delivered_since_present = candidate_visibility_delivered;
+    candidate.pending_focus_previous_target = candidate_focus_previous;
+    candidate.camera.settings = candidate_camera_settings;
+    candidate.camera.clip_policy = candidate_camera_clip;
+    candidate.camera.shake_policy = candidate_camera_shake;
+    candidate.camera.movement_policy = candidate_camera_movement;
+    candidate.camera.input_policy = candidate_camera_input;
+    candidate.scripted = candidate_scripted;
+    candidate.client_random = candidate_client_random;
 }
 
 /// Transfer only after staged restore preflight. The receiving window's
@@ -217,6 +251,23 @@ impl<'a> RestoreBaseline<'a> {
     }
 }
 
+impl SaveFileManager {
+    fn reject_logical_restore_candidate(
+        &mut self,
+        mut world: crate::game_logic::GameLogic,
+        reason: String,
+    ) -> String {
+        match world.destroy_all_objects_immediate_with_effects_checked(&mut Default::default()) {
+            Ok(()) => reason,
+            Err(failure) => {
+                self.retain_rejected_logical_world(Box::new(world));
+                format!("{reason}; logical candidate cleanup: {failure}")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "renderer")]
 impl CnCGameEngine {
     /// Reserve the next receiving identity without touching the live world.
     #[inline]
@@ -281,19 +332,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    fn reject_logical_restore_candidate(
-        manager: &mut SaveFileManager,
-        mut world: crate::game_logic::GameLogic,
-        reason: String,
-    ) -> String {
-        match world.destroy_all_objects_immediate_with_effects_checked(&mut Default::default()) {
-            Ok(()) => reason,
-            Err(failure) => {
-                manager.retain_rejected_logical_world(Box::new(world));
-                format!("{reason}; logical candidate cleanup: {failure}")
-            }
-        }
-    }
     fn reject_receiving_world_candidate(
         &mut self,
         mut world: crate::game_logic::GameLogic,
@@ -351,27 +389,31 @@ impl CnCGameEngine {
     }
 }
 
+#[cfg(feature = "renderer")]
 mod residuals;
+#[cfg(feature = "renderer")]
+mod native_install;
 mod restore_stage;
+#[cfg(feature = "renderer")]
 mod save_load_ui;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 #[path = "host_authority/staged_restore_tests.rs"]
 mod staged_restore_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 #[path = "fixed_step_boundary_tests.rs"]
 mod fixed_step_boundary_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 #[path = "native_team_preflight_tests.rs"]
 mod native_team_preflight_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 #[path = "camera_rule_stage_tests.rs"]
 mod camera_rule_stage_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 #[path = "camera_startup_handoff_tests.rs"]
 mod camera_startup_handoff_tests;
 
@@ -392,7 +434,7 @@ mod initial_skirmish_owner_tests;
 #[path = "host_authority/saved_mode_owner_tests.rs"]
 mod saved_mode_owner_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 #[path = "host_authority/native_fade_owner_tests.rs"]
 mod native_fade_owner_tests;
 

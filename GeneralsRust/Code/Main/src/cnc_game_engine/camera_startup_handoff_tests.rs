@@ -84,7 +84,7 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
     let clip_before = candidate.view.session_view.camera.clip_policy;
     let shake_before = candidate.view.session_view.camera.shake_policy;
     let peer_before = peer.capture_camera_continuation().unwrap();
-    CnCGameEngine::admit_startup_candidate_view(
+    admit_startup_candidate_view(
         &mut previous.view.session_view,
         &mut candidate.view.session_view,
     );
@@ -156,7 +156,7 @@ fn startup_and_restore_keep_loaded_maps_effects_and_base_catalog() {
         loaded.admit_fx_companion_sources(&[sound("MapOverride")]).unwrap();
 
         match staged {
-            None => CnCGameEngine::admit_startup_candidate_view(
+            None => admit_startup_candidate_view(
                 &mut previous.view.session_view,
                 &mut loaded.view.session_view,
             ),

@@ -7,7 +7,7 @@
 use super::*;
 use crate::command_system::{GameCommand, ReplayPendingState};
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread::JoinHandle;
 
 const HZ: u32 = generals_sim::time::LOGIC_HZ;
@@ -16,8 +16,7 @@ const APART: u32 = 20 * HZ;
 const BACK: u32 = 28 * HZ;
 /// Three marks always reach back far enough.
 const MARKS: u8 = 3;
-/// Saves with this name belong to this file and stay out of every list.
-pub(crate) const SLOT: &str = "last_moments_";
+use crate::save_load::REWIND_SLOT_PREFIX as SLOT;
 
 struct Mark { frame: u32, slot: String, writer: Option<JoinHandle<bool>> }
 
@@ -264,9 +263,4 @@ impl CnCGameEngine {
         self.host_player_look_at(target);
         self.apply_camera_orbit_transform();
     }
-}
-
-/// Whether a save is one of these and nobody's business.
-pub(crate) fn is_ours(save: &Path) -> bool {
-    save.file_stem().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(SLOT))
 }

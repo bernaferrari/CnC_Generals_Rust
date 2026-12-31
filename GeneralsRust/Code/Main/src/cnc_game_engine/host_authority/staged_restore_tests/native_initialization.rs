@@ -178,7 +178,7 @@ End
                         None,
                     )
                     .unwrap();
-                let staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                let staged = SaveFileManager::stage_decoded_saved_world_for_restore(
                     RestoreArchive {
                         snapshot: &snapshot,
                         save_info: save_info("containment-audio-stage", map_name.clone()),

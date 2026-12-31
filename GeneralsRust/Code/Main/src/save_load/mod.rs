@@ -1,6 +1,14 @@
 pub mod campaign;
 pub(crate) mod load_profile;
 mod map_paths;
+
+/// Private rewind checkpoints share the save directory with user slots.
+pub(crate) const REWIND_SLOT_PREFIX: &str = "last_moments_";
+fn is_rewind_slot(save: &std::path::Path) -> bool {
+    save.file_stem()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with(REWIND_SLOT_PREFIX))
+}
 pub mod save_file;
 pub mod snapshot;
 

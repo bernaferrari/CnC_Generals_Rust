@@ -127,19 +127,19 @@ fn check_retail_placement() {
             origin + Vec3::new(angle.cos(), 0., angle.sin()) * (40. + ring as f32 * 15.)
         })
     }).find(|&pos| matches!(
-        armed.resolve(&game.logic, dozer, name, Some(pos), None),
+        game.resolve_command(&armed, dozer, name, Some(pos), None),
         Ok(CommandType::DozerConstruct { template_name, location, orientation })
             if template_name == PLANT && location == pos && orientation == game.placement_orientation(PLANT)
     )).expect("legal site near the command center");
     let peer_frame = peer.frame();
     assert_eq!(tick, peer_frame);
     let peer_armed = peer.build_command_frame(PLAYER, vec![dozer]).unwrap();
-    peer_armed
-        .resolve(&peer.logic, dozer, name, Some(site), None)
+    peer
+        .resolve_command(&peer_armed, dozer, name, Some(site), None)
         .expect("same site is valid for the peer’s own builder");
     assert!(
-        armed
-            .resolve(&peer.logic, dozer, name, Some(site), None)
+        peer
+            .resolve_command(&armed, dozer, name, Some(site), None)
             .is_err()
     );
 
@@ -151,8 +151,8 @@ fn check_retail_placement() {
         .resources
         .supplies = 0;
     assert!(
-        armed
-            .resolve(&game.logic, dozer, name, Some(site), None)
+        game
+            .resolve_command(&armed, dozer, name, Some(site), None)
             .is_err()
     );
     let spent = game.build_command_frame(PLAYER, vec![dozer]).unwrap();

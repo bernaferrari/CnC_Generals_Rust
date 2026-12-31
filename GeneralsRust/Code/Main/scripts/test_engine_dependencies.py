@@ -1,5 +1,6 @@
 """Exercise the dependency gate with real, offline Cargo resolution."""
 
+import os
 from pathlib import Path
 import subprocess
 import tempfile
@@ -123,16 +124,34 @@ class EngineDependencies(unittest.TestCase):
         self.assertEqual(1, len(errors))
         self.assertIn("ww3d-assets depends on wgpu", errors[0])
 
-    def test_bridge_uses_cpu_assets_even_when_main_links_the_renderer(self):
-        renderer = 'renderer = { package = "ww3d-renderer-3d", path = "../ww3d-renderer-3d" }'
-        main = "[dependencies]\n" + renderer
-        bridge = ('[dependencies]\ngenerals_main.path = "../generals_main"\n'
-                  'ww3d-assets.path = "../ww3d-assets"\n')
-        self.assertEqual([], self.check(main=main, bridge=bridge + "[dev-dependencies]\n" + renderer))
+    def test_renderer_is_allowed_only_in_client_and_dev_graphs(self):
+        main = ('[features]\ndefault = ["renderer"]\nrenderer = ["dep:ww3d-renderer-3d"]\n'
+                '[dependencies]\nww3d-renderer-3d = { path = "../ww3d-renderer-3d", optional = true }')
+        bridge = ('[dependencies]\ngenerals_main = { path = "../generals_main", default-features = false }\n'
+                  '[dev-dependencies]\nww3d-renderer-3d.path = "../ww3d-renderer-3d"')
+        self.assertEqual([], self.check(main=main, bridge=bridge))
+        self.assertEqual(
+            ["generals-three-bridge depends on ww3d-renderer-3d outside tests"],
+            self.check(main=main, bridge=bridge.replace(
+                "default-features = false", 'features = ["renderer"], default-features = false'
+            )),
+        )
         self.assertEqual(
             ["generals-three-bridge directly depends on ww3d-renderer-3d"],
-            self.check(main=main, bridge=bridge + renderer),
+            self.check(bridge='[dependencies]\nrenderer = { package = "ww3d-renderer-3d", path = "../ww3d-renderer-3d" }'),
         )
+
+    def test_headless_hosts_reject_transitive_renamed_gpu_on_any_target(self):
+        errors = self.check(
+            common="""[target.'cfg(windows)'.dependencies]
+device = { package = "wgpu", path = "../wgpu" }""",
+            main='[dependencies]\ngame_engine.path = "../game_engine"',
+            bridge='[dependencies]\ngenerals_main = { path = "../generals_main", default-features = false }',
+        )
+        self.assertCountEqual([
+            "generals_main --no-default-features depends on wgpu",
+            "generals-three-bridge depends on wgpu outside tests",
+        ], errors)
 
     def test_headless_roots_reject_transitive_and_target_specific_audio(self):
         errors = self.check(
@@ -159,3 +178,39 @@ class EngineDependencies(unittest.TestCase):
             bridge='[dependencies]\ngenerals_main = { path = "../generals_main", default-features = false }\n'
                    '[dev-dependencies]\ngenerals_main.path = "../generals_main"',
         ))
+
+
+@unittest.skipIf(os.name == "nt", "Windows build hosts require Cargo's icon compiler")
+class NativeLinkDirectives(unittest.TestCase):
+    """Cargo tree cannot see libraries requested directly by build.rs."""
+
+    def test_platform_links_follow_host_features(self):
+        script = Path(__file__).resolve().parents[1] / "build.rs"
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / "build-script"
+            for renderer, client in ((False, False), (True, False), (True, True)):
+                flags = []
+                if renderer:
+                    flags.extend(["--cfg", 'feature="renderer"'])
+                if client:
+                    flags.extend(["--cfg", 'feature="game_client"'])
+                subprocess.run(["rustc", "--edition=2024", script, "-o", binary, *flags], check=True)
+                for target, graphics, audio in (
+                    ("macos", ("framework=Metal", "framework=QuartzCore"),
+                     ("framework=AudioToolbox", "framework=CoreAudio")),
+                    ("linux", ("X11", "Xi", "Xrandr"), ("asound",)),
+                    ("windows", (), ()),
+                ):
+                    with self.subTest(target=target, renderer=renderer, client=client):
+                        env = dict(os.environ, CARGO_CFG_TARGET_OS=target, CARGO_CFG_TARGET_ARCH="x86_64")
+                        lines = subprocess.check_output([binary], env=env, text=True).splitlines()
+                        for library in graphics:
+                            self.assertEqual(f"cargo:rustc-link-lib={library}" in lines, renderer)
+                        for library in audio:
+                            self.assertEqual(f"cargo:rustc-link-lib={library}" in lines, client)
+                        if target == "windows":
+                            self.assertNotIn("cargo:rustc-link-arg=/SUBSYSTEM:WINDOWS", lines)
+                            self.assertEqual(
+                                "cargo:rustc-link-arg-bin=generals=/SUBSYSTEM:WINDOWS" in lines,
+                                renderer,
+                            )

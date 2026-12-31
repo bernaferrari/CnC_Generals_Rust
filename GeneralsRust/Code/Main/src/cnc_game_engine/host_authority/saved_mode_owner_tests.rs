@@ -23,7 +23,7 @@ fn info(slot: &str) -> SaveGameInfo {
 // Mutate only this original named chunk's version/mode. The remainder is the
 // actual production writer output, including GameLogic and complete counters.
 fn selected(decoded: &crate::save_load::DecodedGameSave, active: GameMode) -> GameMode {
-    CnCGameEngine::offline_restore_mode_for_save(
+    SaveFileManager::offline_restore_mode_for_save(
         active,
         &decoded.save_info,
         decoded.saved_game_mode,
@@ -94,27 +94,27 @@ fn original_mode_fallbacks_and_deferred_modes_are_explicit_and_do_not_consume_ow
     let info = info("fallback");
     for raw in [None, Some(-77)] {
         assert_eq!(
-            CnCGameEngine::offline_restore_mode_for_save(GameMode::SinglePlayer, &info, raw)
+            SaveFileManager::offline_restore_mode_for_save(GameMode::SinglePlayer, &info, raw)
                 .unwrap(),
             GameMode::SinglePlayer
         );
     }
     for raw in [4, 6] {
         assert_eq!(
-            CnCGameEngine::offline_restore_mode_for_save(GameMode::SinglePlayer, &info, Some(raw))
+            SaveFileManager::offline_restore_mode_for_save(GameMode::SinglePlayer, &info, Some(raw))
                 .unwrap(),
             GameMode::Skirmish
         );
     }
     for raw in [1, 3, 5] {
         assert!(
-            CnCGameEngine::offline_restore_mode_for_save(GameMode::SinglePlayer, &info, Some(raw))
+            SaveFileManager::offline_restore_mode_for_save(GameMode::SinglePlayer, &info, Some(raw))
                 .unwrap_err()
                 .contains("deferred")
         );
     }
     assert!(
-        CnCGameEngine::offline_restore_mode_for_save(GameMode::Replay, &info, Some(0))
+        SaveFileManager::offline_restore_mode_for_save(GameMode::Replay, &info, Some(0))
             .unwrap_err()
             .contains("deferred")
     );

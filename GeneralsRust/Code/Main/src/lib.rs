@@ -24,18 +24,25 @@
 //!
 //! Complete integration of wgpu graphics, rodio audio, and game systems.
 
+#[cfg(feature = "renderer")]
 extern crate ww3d_renderer_3d as ww3d_renderer_3d;
 
 pub mod assets;
+#[cfg(feature = "renderer")]
+pub mod cnc_game_engine;
+#[cfg(not(feature = "renderer"))]
+#[path = "cnc_game_engine/headless.rs"]
 pub mod cnc_game_engine;
 pub mod fow_rendering;
 pub mod game_logic;
 pub mod game_results_queue;
+#[cfg(feature = "renderer")]
 pub mod graphics;
 pub mod localization;
 pub mod resource;
 pub mod ui;
 pub mod util;
+#[cfg(feature = "renderer")]
 pub mod win_main;
 pub mod main_services;
 // pub mod ui_demo; // Temporarily disabled due to import issues
@@ -129,6 +136,7 @@ pub mod traffic_lab;
 pub(crate) mod fixture_content;
 pub mod presentation_frame;
 pub mod release_candidate;
+#[cfg(feature = "renderer")]
 pub mod windowed_acceptance;
 pub mod shell_smoke;
 pub mod skirmish_config;
@@ -150,6 +158,7 @@ pub use fow_rendering::*;
 pub use localization::*;
 pub use resource::*;
 pub use ui::*;
+#[cfg(feature = "renderer")]
 pub use win_main::*;
 // pub use ui_demo::*; // Temporarily disabled
 pub use ai::*;

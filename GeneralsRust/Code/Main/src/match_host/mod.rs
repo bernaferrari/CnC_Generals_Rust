@@ -3,6 +3,8 @@
 //! The scoped service adapters do not guarantee complete ambient isolation.
 
 mod ai_match;
+mod observations;
+pub use observations::{PreviewDefense, PreviewScene, SceneryPlacement};
 
 mod retail;
 
@@ -95,6 +97,19 @@ impl HeadlessSkirmish {
         selected: Vec<crate::game_logic::ObjectId>,
     ) -> Result<crate::presentation_frame::CommandFrame, String> {
         crate::presentation_frame::CommandFrame::preview(&mut self.logic, player, selected)
+    }
+
+    /// Recheck a displayed offer against this match at dispatch. A stale
+    /// quote cannot authorize spending or target another world's actor.
+    pub fn resolve_command(
+        &self,
+        frame: &crate::presentation_frame::CommandFrame,
+        source: crate::game_logic::ObjectId,
+        name: &str,
+        position: Option<glam::Vec3>,
+        target: Option<crate::game_logic::ObjectId>,
+    ) -> anyhow::Result<crate::command_system::CommandType> {
+        frame.resolve(&self.logic, source, name, position, target)
     }
 
     pub fn destroy_object(

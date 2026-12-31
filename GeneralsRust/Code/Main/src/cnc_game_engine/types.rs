@@ -658,28 +658,7 @@ impl PendingMapCommand {
     }
 }
 
-/// What the active left-button gesture must do once it is released.
-///
-/// C++ routes physical world clicks through `PlaceEventTranslator`,
-/// `GUICommandTranslator`, `SelectionTranslator`, and `CommandTranslator` in
-/// that order.  Main receives the OS edge directly, so it retains this tiny
-/// per-gesture decision rather than treating alternate mouse as a blind button
-/// swap.  In particular, an armed map/build command stays on LMB in both
-/// mouse layouts, while classic (non-alternate) LMB context commands wait long
-/// enough to yield to a selection-box drag.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-pub(crate) enum LeftMouseReleaseBehavior {
-    #[default]
-    Selection,
-    ContextCommand,
-    /// A target/action was already consumed on the press edge, so its release
-    /// must not clear the selection or issue a second command.
-    Suppress,
-    /// Mouse motion has started a selection marquee for this held gesture.
-    SelectionDragHint,
-    /// A marquee is active, with classic contextual click handling still deferred.
-    ContextCommandDragHint,
-}
+pub(crate) use super::camera_continuation::LeftMouseReleaseBehavior;
 
 /// ControlBar unit ability that needs a target click residual.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

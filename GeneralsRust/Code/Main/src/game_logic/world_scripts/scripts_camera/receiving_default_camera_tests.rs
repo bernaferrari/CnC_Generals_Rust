@@ -3,7 +3,7 @@
 //! these tests do not construct a windowed engine or certify a rendered frame.
 #![cfg(not(target_arch = "wasm32"))]
 use super::*;
-use crate::cnc_game_engine::live_view_height_clamp;
+use crate::presentation_frame::camera::height::live_view_height_clamp;
 use crate::presentation_frame::PresentationFrame;
 
 fn set_defaults(world: &mut GameLogic, pitch: f32, max_height: f32) {
@@ -39,7 +39,7 @@ fn authored_defaults_reach_hag_before_the_next_completed_presentation() {
             assert_eq!(owner.script_default_camera_pitch(), 0.375);
             assert_eq!(owner.view.session_view.scripted.script_default_camera_angle, 0.0);
             // CPP W3DView1896–1898: max=600*1.5=900, floored to min100.
-            // Both live native clamp consumers use this same production helper.
+            // Compare the receiving scale against the C++ height limits.
             let (min, max) =
                 live_view_height_clamp(100.0, 600.0, owner.script_default_camera_max_height());
             assert_eq!((min, max), (100.0, 900.0));

@@ -9,6 +9,7 @@ use std::collections::HashSet;
 use winit::keyboard::{Key, NamedKey};
 
 pub(super) mod continuation;
+use continuation::{movement_order_point, order_point};
 
 #[derive(Default)]
 pub(super) struct PlannedOrders {
@@ -173,32 +174,6 @@ impl FormationDrag {
             *point += shift;
         }
         slots
-    }
-}
-
-fn movement_order_point(order: &CommandType) -> Option<Vec3> {
-    use CommandType::*;
-    match order {
-        AddWaypoint { destination }
-        | MoveTo { destination, .. }
-        | AttackMoveTo { destination, .. }
-        | ForceMoveTo { destination } => Some(*destination),
-        _ => None,
-    }
-}
-
-fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
-    use CommandType::*;
-    match order {
-        DozerConstruct { location, .. } => Some(*location),
-        DozerConstructLineFacing { start, .. } => Some(*start),
-        Repair { .. }
-        | GetRepaired { .. }
-        | GetHealed { .. }
-        | ResumeConstruction { .. }
-        | AttackObject { .. }
-        | ForceAttackObject { .. } => Some(click),
-        _ => movement_order_point(order),
     }
 }
 

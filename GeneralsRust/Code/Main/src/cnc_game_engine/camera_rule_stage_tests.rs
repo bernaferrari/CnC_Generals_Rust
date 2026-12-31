@@ -113,7 +113,7 @@ fn version_zero_camera_restore_preserves_captured_map_bounds_and_receiving_input
             ] {
                 std::fs::write(temp.path().join("Map.ini"), map_text).unwrap();
                 std::fs::write(temp.path().join("Solo.ini"), solo_text).unwrap();
-                let staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                let staged = SaveFileManager::stage_decoded_saved_world_for_restore(
                     RestoreArchive {
                         snapshot: &snapshot,
                         save_info: info.clone(),

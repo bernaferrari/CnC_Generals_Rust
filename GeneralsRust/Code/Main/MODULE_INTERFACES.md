@@ -65,7 +65,41 @@ Mutable AI execution still has broader world access; native configuration and ot
 stores have separate ownership migrations tracked in beads. This seam is not evidence that
 all globals are gone, every subsystem is isolated, or an AI crate can yet be extracted cleanly.
 
+## Choosing a match host
+
+The default `generals` binary runs the Rust client with wgpu. The experimental Three.js
+server consumes Main through the same CPU match interface as the headless benchmark.
+
+| Main features | Available behavior |
+| --- | --- |
+| No default features | Retail match startup, simulation, command previews, scene capture, CPU asset decoding and logical save restore. The host still uses winit key types in saved input records. |
+| `renderer` only | Adds the window and wgpu renderer, texture uploads and native world installation. |
+| `game_client` (default) | Enables `renderer`, GameClient and audio playback. |
+
+Use `HeadlessSkirmish::preview_commands` for input validation. It leaves one-shot
+presentation events for the next scene capture. Pass the offered frame to
+`resolve_command` on the receiving match so it checks identity and current eligibility.
+Use `capture_scene` for ordinary playback. Only the final frame of an interactive export
+needs `capture_preview_scene`, which samples defenses for the captured roster before
+the match can advance or be dropped.
+
+`SaveFileManager` validates and stages a candidate world in
+`cnc_game_engine/host_authority/restore_stage.rs`. The native engine installs it in
+`native_install.rs`. Both builds use the same camera archive fields and validators.
+A populated repeat-production or blueprint record requires the corresponding client
+or planner feature. Keep new device handles out of archive records and CPU assets.
+
 ## Verification
+
+Check production hosts separately. Cargo can enable client dependencies for test fixtures.
+
+```sh
+cargo check --locked -p generals_main --no-default-features --bin headless_skirmish_bench
+cargo check --locked -p generals-three-bridge
+cargo check --locked -p generals_main --bin generals
+python3 Code/Main/scripts/check_engine_dependencies.py
+```
+
 
 Run the contract crates independently:
 

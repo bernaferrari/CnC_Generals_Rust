@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Instant as StartupInstant;
 #[cfg(target_arch = "wasm32")]
 use web_time::Instant as StartupInstant;
-use ww3d_engine::FrameTiming;
+use ww3d_core::FrameTiming;
 
 #[cfg(feature = "game_client")]
 pub(crate) struct ReceivingClientUpdateCursor {

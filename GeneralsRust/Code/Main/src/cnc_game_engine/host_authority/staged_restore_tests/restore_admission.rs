@@ -33,14 +33,14 @@ fn staged_load_error_branch_preserves_live_world_contract() {
 
 #[test]
 fn offline_restore_prefers_saved_skirmish_over_live_campaign() {
-    let mode = CnCGameEngine::offline_restore_mode_for_save(
+    let mode = SaveFileManager::offline_restore_mode_for_save(
         GameMode::SinglePlayer,
         &save_info("slot", "Maps\\Alpine.map".into()),
         Some(2),
     )
     .expect("saved skirmish must restore");
     assert_eq!(mode, GameMode::Skirmish);
-    let mode = CnCGameEngine::offline_restore_mode_for_save(
+    let mode = SaveFileManager::offline_restore_mode_for_save(
         GameMode::Skirmish,
         &save_info("slot", "Maps\\Alpine.map".into()),
         Some(0),
@@ -73,7 +73,7 @@ fn staged_restore_rejects_unavailable_map_before_snapshot_restore() {
                 )
                 .expect("write invalid-map save metadata");
 
-            let err = match CnCGameEngine::stage_saved_world_for_restore(
+            let err = match SaveFileManager::stage_saved_world_for_restore(
                 &mut saves,
                 "missing_map",
                 GameMode::Shell,
@@ -130,7 +130,7 @@ fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
                 briefing_history: Vec::new(),
                 named_timer_flash: None,
             };
-            let err = CnCGameEngine::stage_decoded_saved_world_for_restore(
+            let err = SaveFileManager::stage_decoded_saved_world_for_restore(
                 RestoreArchive {
                     snapshot: &crate::save_load::WorldSnapshot::default(),
                     save_info: save_info("corrupt_client", "Not A Retail Map".to_string()),
@@ -289,7 +289,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 Some(&mut restored_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
             #[cfg(not(feature = "game_client"))]
             let restored_receiver = None;
-            let mut restored = CnCGameEngine::stage_saved_world_for_restore(
+            let mut restored = SaveFileManager::stage_saved_world_for_restore(
                 &mut saves,
                 "valid_map",
                 GameMode::Shell,
@@ -599,7 +599,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
             let retained_moves = source.feedback.movement_events.snapshot_completed().to_vec();
             let retained_pending_moves = source.feedback.movement_events.snapshot_pending().to_vec();
             let retained_move_session = source.feedback.movement_events.session().clone();
-            let err = match CnCGameEngine::stage_decoded_saved_world_for_restore(
+            let err = match SaveFileManager::stage_decoded_saved_world_for_restore(
                 RestoreArchive {
                     snapshot: &snapshot,
                     save_info: info,

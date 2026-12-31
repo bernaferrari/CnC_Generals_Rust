@@ -1,46 +1,6 @@
-//! Frame timing, input events, subsystem container, and FPS tracking.
+//! Input events, subsystem container, and FPS tracking.
 
 use super::*;
-
-/// Frame timing information for game logic updates
-/// Matches C++ WW3D::Sync() timing system from ww3d.cpp:1097-1101
-#[derive(Debug, Clone, Copy)]
-pub struct FrameTiming {
-    /// Current frame number (matches WW3D::FrameCount)
-    pub frame_number: u64,
-    /// Time elapsed since last frame (delta time)
-    pub delta_time: Duration,
-    /// Total elapsed time since engine start
-    pub total_time: Duration,
-    /// Current frames per second
-    pub fps: f32,
-    /// Time when this frame started
-    pub frame_start: Instant,
-    /// Current sync time in milliseconds (matches WW3D::SyncTime)
-    /// Reference: ww3d.h:291
-    pub sync_time: u32,
-    /// Previous sync time in milliseconds (matches WW3D::PreviousSyncTime)
-    /// Reference: ww3d.h:297
-    pub previous_sync_time: u32,
-}
-
-impl FrameTiming {
-    /// Get delta time as seconds (f32)
-    pub fn delta_seconds(&self) -> f32 {
-        self.delta_time.as_secs_f32()
-    }
-
-    /// Get total time as seconds (f32)
-    pub fn total_seconds(&self) -> f32 {
-        self.total_time.as_secs_f32()
-    }
-
-    /// Get frame time in milliseconds (matches WW3D::Get_Frame_Time())
-    /// Reference: ww3d.h:136
-    pub fn frame_time_ms(&self) -> u32 {
-        self.sync_time.wrapping_sub(self.previous_sync_time)
-    }
-}
 
 /// Input event types for game logic
 #[derive(Debug, Clone)]

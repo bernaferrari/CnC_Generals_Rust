@@ -6,6 +6,7 @@
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct AnimationClock(u64);
 
+#[cfg(any(feature = "renderer", test))]
 impl AnimationClock {
     pub(super) fn advance(&mut self, ticks: u32) {
         self.0 = self.0.wrapping_add(u64::from(ticks) * 100);
@@ -16,6 +17,7 @@ impl AnimationClock {
     }
 }
 
+#[cfg(any(feature = "renderer", test))]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DisplayInputs {
     pub client_frame: u32,
@@ -50,6 +52,16 @@ pub(super) struct VisualClockContinuation {
     time_multiplier_counter: i32,
 }
 
+impl VisualClockContinuation {
+    pub(super) fn validate(&self) -> Result<(), String> {
+        if self.time_multiplier_counter < 1 {
+            return Err("invalid camera display multiplier counter".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(any(feature = "renderer", test))]
 pub(super) struct VisualClock {
     animation: AnimationClock,
     previous_sync_ms: u32,
@@ -57,6 +69,7 @@ pub(super) struct VisualClock {
     time_multiplier_counter: i32,
 }
 
+#[cfg(any(feature = "renderer", test))]
 impl VisualClock {
     pub(super) const fn new() -> Self {
         Self {
@@ -74,13 +87,6 @@ impl VisualClock {
             last_client_frame: self.last_client_frame,
             time_multiplier_counter: self.time_multiplier_counter,
         }
-    }
-
-    pub(super) fn validate_continuation(state: &VisualClockContinuation) -> Result<(), String> {
-        if state.time_multiplier_counter < 1 {
-            return Err("invalid camera display multiplier counter".into());
-        }
-        Ok(())
     }
 
     pub(super) fn admit_continuation(
@@ -191,7 +197,7 @@ mod tests {
         first.multiplier = 4;
         original.admit(first);
         let state = original.capture_continuation();
-        VisualClock::validate_continuation(&state).unwrap();
+        state.validate().unwrap();
         let mut restored = VisualClock::new();
         restored.admit_continuation(state, first.client_frame, 100);
         for (offset, fast, ready) in [
@@ -419,7 +425,7 @@ mod tests {
         // C++ W3DDisplay.cpp:1788-1800 skips the static throttle counter in
         // the <=1 branch, then resumes its previous counter when speed rises.
         let continuation = clock.capture_continuation();
-        VisualClock::validate_continuation(&continuation).unwrap();
+        continuation.validate().unwrap();
         let mut restored = VisualClock::new();
         restored.admit_continuation(continuation, 4, 100);
         for (frame, restored_frame, multiplier) in [(5, 101, 4), (6, 102, 4), (7, 103, 4)] {

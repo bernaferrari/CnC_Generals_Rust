@@ -326,6 +326,22 @@ pub(crate) fn height_around(
     Some(height)
 }
 
+/// C++ `W3DView::setDefaultView`: `m_maxHeightAboveGround = GlobalData.max * scale`,
+/// floored to `m_minHeightAboveGround`. Wheel / settle use that View max.
+#[cfg(test)]
+pub(crate) fn live_view_height_clamp(
+    min_h: f32,
+    max_h: f32,
+    script_max_height_scale: f32,
+) -> (f32, f32) {
+    let scale = if script_max_height_scale.is_finite() {
+        script_max_height_scale.max(0.0)
+    } else {
+        1.0
+    };
+    (min_h, (max_h * scale).max(min_h))
+}
+
 #[cfg(test)]
 #[path = "../../../cnc_game_engine/camera_height_tests.rs"]
 mod tests;

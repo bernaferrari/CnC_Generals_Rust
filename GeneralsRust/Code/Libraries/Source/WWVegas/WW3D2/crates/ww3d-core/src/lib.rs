@@ -6,6 +6,7 @@ pub mod class_registry;
 pub mod classid;
 pub mod dllist;
 pub mod errors;
+mod frame_timing;
 pub mod memory;
 pub mod w3d_format;
 pub mod w3d_obsolete;
@@ -33,6 +34,7 @@ pub use class_registry::{
 pub use classid::{ClassID, RenderObjClassId};
 pub use dllist::DLListNode;
 pub use errors::{W3DError, W3DResult};
+pub use frame_timing::FrameTiming;
 pub use glam;
 pub use w3d_format::*;
 pub use w3d_obsolete::*;

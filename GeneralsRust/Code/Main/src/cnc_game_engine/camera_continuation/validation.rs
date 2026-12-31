@@ -55,7 +55,7 @@ impl CameraState {
         }
         self.height.validate()?;
         self.look_at.validate()?;
-        NativeDisplayState::validate_continuation(&self.display)?;
+        self.display.validate()?;
         if self.control_group_click.is_some_and(|(group, _)| group > 9)
             || self
                 .cursor

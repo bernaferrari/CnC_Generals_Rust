@@ -2,8 +2,10 @@
 //! They do not construct a windowed engine or certify unowned Core camera FX.
 use super::*;
 use crate::cnc_game_engine::camera_height::{CameraHeight, HeightRules, HeightStep};
-use crate::cnc_game_engine::camera_motion::{AxisKind, AxisMotion, MotionAdmission, step_axis};
 use crate::presentation_frame::camera::continuation::CameraAxis;
+use crate::presentation_frame::camera::motion::{AxisKind, AxisMotion, MotionAdmission, step_axis};
+#[cfg(feature = "game_client")]
+use std::time::Duration;
 
 pub(super) fn fixture() -> CameraState {
     let mut height = CameraHeight::new(300.0, 37.5, 0.0);
@@ -18,8 +20,20 @@ pub(super) fn fixture() -> CameraState {
             up: Vec3::Y,
         },
         height: height.capture_continuation(),
+        #[cfg(feature = "renderer")]
         look_at: super::super::mouse::LookAtHostModes::default().capture_continuation(),
+        #[cfg(not(feature = "renderer"))]
+        look_at: LookAtContinuation::default(),
+        #[cfg(feature = "renderer")]
         display: NativeDisplayState::new().capture_continuation(0).unwrap(),
+        #[cfg(not(feature = "renderer"))]
+        display: NativeDisplayContinuation {
+            clock: super::super::display_clock::VisualClock::new().capture_continuation(),
+            saved_client_frame: 0,
+            completed: None,
+            guardband: [0.; 2],
+            camera_scroll_amount: 0.,
+        },
         slave: None,
         cursor: None,
         control_group_click: None,
@@ -107,10 +121,41 @@ fn native_v1_requires_explicit_order_and_blueprint_state() {
     let archive = generals_save::encode(&complete_record(fixture())).unwrap();
     let decoded: NativeCameraContinuation = generals_save::decode(&archive).unwrap();
     decoded.validate().unwrap();
-    let world = crate::game_logic::GameLogic::new();
-    assert!(!decoded.1.planned_orders.restore(&world).needs_tick());
+    #[cfg(feature = "renderer")]
+    {
+        let world = crate::game_logic::GameLogic::new();
+        assert!(!decoded.1.planned_orders.restore(&world).needs_tick());
+    }
     assert!(matches!(decoded.1.production_loops, ProductionContinuation::Empty));
     assert!(matches!(decoded.1.blueprints, BlueprintContinuation::Empty));
+}
+
+#[test]
+fn detached_input_and_display_validation_rejects_corrupt_archives() {
+    let original = serde_json::to_value(complete_record(fixture())).unwrap();
+    for (field, bad, reason) in [
+        (
+            "/0/look_at/prev_cursor",
+            serde_json::json!("Unknown"),
+            "LookAt",
+        ),
+        (
+            "/0/display/camera_scroll_amount",
+            serde_json::json!(-1),
+            "display",
+        ),
+        (
+            "/0/display/clock/time_multiplier_counter",
+            serde_json::json!(0),
+            "multiplier",
+        ),
+    ] {
+        let mut payload = original.clone();
+        *payload.pointer_mut(field).unwrap() = bad;
+        let record = serde_json::from_value(payload).unwrap();
+        let error = roundtrip_record(&record).expect_err("invalid record accepted");
+        assert!(error.contains(reason), "{field}: {error}");
+    }
 }
 
 #[cfg(feature = "game_client")]

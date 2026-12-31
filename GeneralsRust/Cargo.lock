@@ -13166,6 +13166,7 @@ dependencies = [
  "serde",
  "slotmap",
  "thiserror 2.0.20",
+ "web-time",
 ]
 
 [[package]]

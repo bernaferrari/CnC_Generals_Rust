@@ -10,11 +10,8 @@ use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use generals_main::assets::{
     ArchiveFileSystem, AuthoredDrawModel, BlendMode, TextureManager, W3DLoader, W3DMesh, W3DModel,
-    W3dAnimationBinding,
-    hlod_child_is_dazzle, hlod_child_is_emitter, should_skip_obbox_child,
-};
-use generals_main::graphics::render_item::{
-    mesh_uses_house_color_vertex_material, texture_uses_house_color_remap,
+    W3dAnimationBinding, hlod_child_is_dazzle, hlod_child_is_emitter,
+    mesh_uses_house_color_vertex_material, should_skip_obbox_child, texture_uses_house_color_remap,
 };
 use glam::{Mat4, Quat, Vec3};
 use image::{DynamicImage, ImageFormat, RgbaImage};

@@ -21,7 +21,13 @@ ALLOWED_WORKSPACE = {
         "generals_fx", "ww3d-animation", "ww3d-core",
     },
 }
-GRAPHICS = {"wgpu", "wgpu-core", "wgpu-hal", "winit", "gpui", "gpui-kit"}
+GPU = {
+    "wgpu", "wgpu-core", "wgpu-hal", "wgpu-types",
+    "ww3d-renderer-3d", "ww3d-gpu", "ww3d-engine", "ww3d-geometry",
+}
+GRAPHICS = GPU | {"winit", "gpui", "gpui-kit"}
+# Main still uses winit input types. Neither production host needs a GPU.
+HEADLESS_FORBIDDEN = GPU | {"game-client-rust", "gpui", "gpui-kit"}
 AUDIO = {"rodio", "cpal"}
 # The wasm client enables browser-audio through Common, even in reduced
 # builds. Resolve desktop triples together so CI catches OS-specific edges.
@@ -85,16 +91,16 @@ def dependency_errors(workspace: Path) -> list[str]:
         # Dev fixtures deliberately use client types. Real match executables
         # must parse every retail module without linking those constructors.
         reduced = dependencies("generals_main", "--no-default-features")
-        for name in sorted(reduced & {"game-client-rust", "gpui", "gpui-kit"}):
+        for name in sorted(reduced & HEADLESS_FORBIDDEN):
             errors.append(f"generals_main --no-default-features depends on {name}")
     # Resolve the bridge as its own root, including indirect feature grants.
     # Only fixtures may stage arbitrary worlds. The server submits commands.
     if "generals-three-bridge" in packages:
-        # Main still links native rendering. Keep the bridge's own asset
-        # readers on CPU decoders, even for renamed or target-specific edges.
+        # Reject even unselected direct graphics dependencies. winit is still
+        # allowed indirectly through Main's input types.
         bridge = next(p for p in metadata["packages"] if p["name"] == "generals-three-bridge")
         direct = {dep["name"] for dep in bridge["dependencies"] if dep["kind"] is None}
-        for name in sorted(direct & (GRAPHICS | {"ww3d-renderer-3d", "ww3d-gpu", "ww3d-engine"})):
+        for name in sorted(direct & GRAPHICS):
             errors.append(f"generals-three-bridge directly depends on {name}")
         tree = cargo(
             "tree", "-p", "generals-three-bridge", "--edges", "normal",
@@ -102,8 +108,8 @@ def dependency_errors(workspace: Path) -> list[str]:
             "--format", "{p}|{f}",
         )
         # Native ControlBar is a parity oracle for tests only.
-        for name in sorted({line.split()[0] for line in tree.splitlines() if line.strip()}
-                           & {"game-client-rust", "gpui", "gpui-kit"}):
+        resolved = {line.split()[0] for line in tree.splitlines() if line.strip()}
+        for name in sorted((resolved & HEADLESS_FORBIDDEN) - (direct & GRAPHICS)):
             errors.append(f"generals-three-bridge depends on {name} outside tests")
         for line in tree.splitlines():
             package, _, features = line.partition("|")

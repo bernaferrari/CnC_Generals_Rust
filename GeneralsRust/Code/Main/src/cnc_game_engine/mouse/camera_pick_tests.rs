@@ -1,5 +1,6 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+use crate::presentation_frame::camera::height::live_view_height_clamp;
 
 #[test]
 fn mouse_wheel_quantization_matches_cpp_per_event_spin_count() {

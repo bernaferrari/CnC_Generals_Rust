@@ -60,11 +60,12 @@ pub type FrameSubmitHandle = Arc<Mutex<frame_submit::FrameSubmitState>>;
 
 pub use frame_submit::{FrameCommandPhase, FrameSubmitState, OutOfFrameReason, SUBMIT_DEBUG_ENV, frame_is_active, last_frame_submit_count, on_begin_frame, submit_out_of_frame, submit_owned_frame, submit_recorded, total_owned_submits};
 pub use subsystems::{
-    EngineSubsystems, FixedClock, FrameTiming, InputEvent, InputHandler, Subsystem,
+    EngineSubsystems, FixedClock, InputEvent, InputHandler, Subsystem,
 };
 
 // Re-export core types
 pub use glam;
+pub use ww3d_core::FrameTiming;
 pub use ww3d_gpu::wgpu;
 
 /// Per-frame render context returned by `Begin_Render`.

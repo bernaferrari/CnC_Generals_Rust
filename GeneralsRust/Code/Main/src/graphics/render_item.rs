@@ -39,21 +39,9 @@ pub const HOUSE_COLOR_SCALE: [u16; 16] = [
     255, 239, 223, 211, 195, 174, 167, 151, 135, 123, 107, 91, 79, 63, 47, 35,
 ];
 
-/// C++ Recolor_Mesh name test: leaf after `.` starts with `HOUSECOLOR`.
-pub fn mesh_uses_house_color_vertex_material(mesh_name: &str) -> bool {
-    let leaf = mesh_name.rsplit('.').next().unwrap_or(mesh_name).trim();
-    leaf.len() >= 10 && leaf[..10].eq_ignore_ascii_case("HOUSECOLOR")
-}
-
-/// C++ Recolor_Mesh texture test: name starts with `ZHC`.
-pub fn texture_uses_house_color_remap(texture_name: &str) -> bool {
-    let file = texture_name
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(texture_name)
-        .trim();
-    file.len() >= 3 && file[..3].eq_ignore_ascii_case("ZHC")
-}
+pub use crate::assets::{
+    mesh_uses_house_color_vertex_material, texture_uses_house_color_remap,
+};
 
 /// C++ `reallycolor = (color & 0xFFFFFF) != 0` — black is not a house color.
 pub fn house_color_rgb(team_color: [f32; 4]) -> Option<Vec3> {

@@ -14,8 +14,16 @@ scenario-authoring = []
 default = ["game_client"]
 
 # Core features
+# CPU match hosts retain simulation, saves and frame capture without GPU backends.
+renderer = [
+    "dep:wgpu",
+    "dep:ww3d_renderer_3d",
+    "dep:ww3d-gpu",
+    "dep:ww3d_engine",
+    "dep:raw-window-handle",
+]
 # Only the desktop/client composition owns playback. Match hosts still dispatch audio events.
-game_client = ["dep:game_client", "dep:rodio", "game_engine/audio"]
+game_client = ["renderer", "dep:game_client", "dep:rodio", "game_engine/audio"]
 gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
 virtual-host = ["gpui-menu", "dep:gpui-virtual"]
 network = ["dep:game_network", "dep:tokio", "game_client?/network"]
@@ -56,8 +64,8 @@ game_network = { path = "../GameEngine/GameNetwork", optional = true }
 
 # Graphics and window management
 winit = { workspace = true, features = ["serde"] }
-wgpu = {workspace = true, features = ["webgpu", "webgl"]}
-raw-window-handle = {workspace = true}
+wgpu = { optional = true, workspace = true, features = ["webgpu", "webgl"] }
+raw-window-handle = { optional = true, workspace = true }
 
 # Audio
 
@@ -74,9 +82,9 @@ libc = {workspace = true}
 glam = {workspace = true, features = ["serde", "bytemuck"]}
 
 # Additional dependencies for complete integration
-ww3d_renderer_3d = { package = "ww3d-renderer-3d", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }
-ww3d-gpu = { path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-gpu" }
-ww3d_engine = { package = "ww3d-engine", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-engine" }
+ww3d_renderer_3d = { optional = true, package = "ww3d-renderer-3d", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }
+ww3d-gpu = { optional = true, path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-gpu" }
+ww3d_engine = { optional = true, package = "ww3d-engine", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-engine" }
 ww3d_assets = { package = "ww3d-assets", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-assets" }
 ww3d_core = { package = "ww3d-core", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-core" }
 ww3d_animation = { package = "ww3d-animation", path = "../Libraries/Source/WWVegas/WW3D2/crates/ww3d-animation" }
@@ -117,12 +125,23 @@ generals_compression = { path = "../Libraries/Source/Compression" }
 cosmic-text = {workspace = true}
 native-dialog = {workspace = true, optional = true}
 
+[[bin]]
+name = "pack_sprite_stack"
+path = "src/bin/pack_sprite_stack.rs"
+required-features = ["renderer"]
+
+[[bin]]
+name = "windowed_acceptance_gate"
+path = "src/bin/windowed_acceptance_gate.rs"
+required-features = ["renderer"]
+
 [lib]
 name = "generals_main"
 path = "src/lib.rs"
 
 [[bin]]
 name = "generals"
+required-features = ["renderer"]
 path = "src/main.rs"
 
 [[bin]]
@@ -216,6 +235,7 @@ path = "src/bin/golden_capture.rs"
 
 [[bin]]
 name = "generals_multi"
+required-features = ["renderer"]
 path = "src/bin/generals_multi.rs"
 
 [[bin]]
@@ -228,6 +248,7 @@ path = "src/bin/traffic_lab.rs"
 
 [[bin]]
 name = "lone_eagle_bench"
+required-features = ["renderer"]
 path = "src/bin/lone_eagle_bench.rs"
 
 [[bin]]

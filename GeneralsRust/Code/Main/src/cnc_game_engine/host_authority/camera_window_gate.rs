@@ -108,7 +108,7 @@ impl CnCGameEngine {
     fn camera_gate_stage_peer(&mut self, slot: &str) -> Result<StagedRestoreWorld, String> {
         let mode = self.game_logic.game_mode();
         let catalog = self.game_logic.definitions.templates.clone();
-        Self::stage_saved_world_for_restore(
+        SaveFileManager::stage_saved_world_for_restore(
             &mut self.saves.save_file_manager,
             slot,
             mode,

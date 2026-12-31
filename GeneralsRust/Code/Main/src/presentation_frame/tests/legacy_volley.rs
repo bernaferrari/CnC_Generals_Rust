@@ -120,6 +120,7 @@ fn legacy_missile_mesh_and_ribbon_freeze_the_same_flight() {
     assert!(frame.effects.projectile_streams.is_empty());
 }
 
+#[cfg(feature = "renderer")]
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn legacy_missile_ribbon_reaches_the_framebuffer() {

@@ -15,15 +15,8 @@ struct PendingShell {
     client_frame: u32,
 }
 
-/// Durable numeric admission history; transient Client tokens/epochs never cross worlds.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(super) struct NativeDisplayContinuation {
-    clock: super::display_clock::VisualClockContinuation,
-    saved_client_frame: u32,
-    completed: Option<DisplayAdmission>,
-    guardband: [f32; 2],
-    camera_scroll_amount: f32,
-}
+mod continuation;
+pub(super) use continuation::NativeDisplayContinuation;
 
 pub(super) struct NativeDisplayState {
     clock: VisualClock,
@@ -66,19 +59,8 @@ impl NativeDisplayState {
             guardband: self.guardband,
             camera_scroll_amount: self.camera_scroll_amount,
         };
-        Self::validate_continuation(&state)?;
+        state.validate()?;
         Ok(state)
-    }
-
-    pub(super) fn validate_continuation(state: &NativeDisplayContinuation) -> Result<(), String> {
-        VisualClock::validate_continuation(&state.clock)?;
-        if state.guardband.iter().any(|value| !value.is_finite())
-            || !state.camera_scroll_amount.is_finite()
-            || state.camera_scroll_amount < 0.0
-        {
-            return Err("invalid camera display continuation values".into());
-        }
-        Ok(())
     }
 
     /// Called only after validation and world replacement. Keep the receiving
@@ -530,6 +512,6 @@ mod continuation_tests {
         let owner = NativeDisplayState::new();
         let mut state = owner.capture_continuation(0).unwrap();
         state.guardband[0] = f32::NAN;
-        assert!(NativeDisplayState::validate_continuation(&state).is_err());
+        assert!(state.validate().is_err());
     }
 }

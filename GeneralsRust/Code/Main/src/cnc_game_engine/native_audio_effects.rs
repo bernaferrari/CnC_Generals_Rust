@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::lock_or_recover;
 
+#[cfg(feature = "renderer")]
 impl super::CnCGameEngine {
     pub(super) fn play_receiving_ui_cue(&mut self, name: &str, player: Option<u32>) {
         use crate::game_logic::NativeAudioEffects;

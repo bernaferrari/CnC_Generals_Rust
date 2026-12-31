@@ -62,16 +62,22 @@ impl AssetManager {
     /// Initialize archive/content data without creating graphics resources.
     /// Used by the headless campaign runner's exact source-bone queries.
     pub(crate) async fn init_cpu_content(&mut self) -> Result<()> {
-        self.init_content(None).await
+        self.init_content(
+            #[cfg(feature = "renderer")]
+            None,
+        )
+        .await
     }
 
     /// Initialize the asset manager and its receiving graphics resources.
+    #[cfg(feature = "renderer")]
     pub async fn init(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
         self.init_content(Some((device, queue))).await
     }
 
     async fn init_content(
         &mut self,
+        #[cfg(feature = "renderer")]
         graphics: Option<(&wgpu::Device, &wgpu::Queue)>,
     ) -> Result<()> {
         debug!("Initializing AssetManager");
@@ -145,6 +151,7 @@ impl AssetManager {
         // Pristine bone sampling uses the exact mounted source W3D model and
         // does not need a texture device. Normal application startup still
         // initializes textures at this exact point in its ordered setup.
+        #[cfg(feature = "renderer")]
         if let Some((device, queue)) = graphics
             && let Err(e) = self.texture_manager.init(device, queue)
         {
@@ -439,6 +446,7 @@ impl AssetManager {
 }
 
 /// Initialize the global asset manager
+#[cfg(feature = "renderer")]
 pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
     init_asset_manager_with_sources(device, queue, &[], None, |_| Ok(()))
         .await
@@ -447,6 +455,7 @@ pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> R
 
 /// Transfer immutable CPU inputs while initialization still exclusively owns
 /// the actual mounted manager, before render/audio borrowers can race it.
+#[cfg(feature = "renderer")]
 pub(crate) async fn init_asset_manager_with_sources<T>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

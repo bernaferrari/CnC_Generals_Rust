@@ -75,6 +75,11 @@ fn malformed_candidate_falls_through_and_duplicate_names_share_one_read() {
     assert_eq!(manager.missing_texture_total, 0);
     manager.prefetch_frame_textures(&mut archive, [name].into_iter());
     assert!(manager.prefetch.is_empty());
+    assert_eq!(manager.get_cache_stats(), (1, 0));
+    manager.clear_cache();
+    assert_eq!(manager.get_cache_stats(), (0, 0));
+    assert!(manager.get_raw_texture(name).is_none());
+    assert_eq!(frame.data, expected.data);
 }
 
 #[test]

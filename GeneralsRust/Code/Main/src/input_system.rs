@@ -14,7 +14,7 @@ use winit::{
     keyboard::{Key, KeyCode, NamedKey, PhysicalKey},
     window::Window,
 };
-use ww3d_engine::FrameTiming;
+use ww3d_core::FrameTiming;
 
 /// Key mappings for RTS controls
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

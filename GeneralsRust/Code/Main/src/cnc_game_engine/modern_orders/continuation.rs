@@ -1,7 +1,12 @@
 //! Unissued Shift orders belong to the native player. The simulation already
 //! saves active paths and tasks. Replaying either here would issue them twice.
-use super::{CommandType, GameCommand, GameLogic, PlannedOrder, PlannedOrders, Vec3, order_point};
-use crate::save_load::snapshot::command_data::{CommandBudget, MAX_COMMANDS, referenced_object};
+#[cfg(feature = "renderer")]
+use super::{GameLogic, PlannedOrder, PlannedOrders};
+use crate::command_system::{CommandType, GameCommand};
+#[cfg(feature = "renderer")]
+use crate::save_load::snapshot::command_data::referenced_object;
+use crate::save_load::snapshot::command_data::{CommandBudget, MAX_COMMANDS};
+use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
 /// Keep the frozen click for targets hidden by fog. Gesture state, animation
@@ -9,6 +14,33 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(in crate::cnc_game_engine) struct SavedPlans(Vec<(GameCommand, Vec3)>);
 
+pub(super) fn movement_order_point(order: &CommandType) -> Option<Vec3> {
+    use CommandType::*;
+    match order {
+        AddWaypoint { destination }
+        | MoveTo { destination, .. }
+        | AttackMoveTo { destination, .. }
+        | ForceMoveTo { destination } => Some(*destination),
+        _ => None,
+    }
+}
+
+pub(super) fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
+    use CommandType::*;
+    match order {
+        DozerConstruct { location, .. } => Some(*location),
+        DozerConstructLineFacing { start, .. } => Some(*start),
+        Repair { .. }
+        | GetRepaired { .. }
+        | GetHealed { .. }
+        | ResumeConstruction { .. }
+        | AttackObject { .. }
+        | ForceAttackObject { .. } => Some(click),
+        _ => movement_order_point(order),
+    }
+}
+
+#[cfg(feature = "renderer")]
 impl PlannedOrders {
     /// Borrow the waiting commands in order. Bulk queries need only one
     /// traversal, including while the simulation owns the live queue.
@@ -20,6 +52,7 @@ impl PlannedOrders {
 }
 
 impl SavedPlans {
+    #[cfg(feature = "renderer")]
     pub(in crate::cnc_game_engine) fn capture(orders: &PlannedOrders) -> Self {
         Self(
             orders
@@ -57,6 +90,7 @@ impl SavedPlans {
 
     /// Resolve saved identities against the admitted roster, never the world
     /// being replaced. A lost member should not cancel the rest of its group.
+    #[cfg(feature = "renderer")]
     pub(in crate::cnc_game_engine) fn restore(self, world: &GameLogic) -> PlannedOrders {
         let mut orders = PlannedOrders::default();
         for (mut command, point) in self.0 {
@@ -87,7 +121,7 @@ impl SavedPlans {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "renderer"))]
 mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Object, ObjectId, Player, Team, ThingTemplate};

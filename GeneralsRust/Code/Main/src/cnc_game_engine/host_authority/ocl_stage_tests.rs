@@ -1,5 +1,6 @@
 //! Actual map-loading candidate uses the receiving application OCL base.
 use super::*;
+use crate::game_logic::{GameLogic, GameMode};
 use crate::save_load::{GameDifficulty, SaveFileType};
 const MAPPED_ARMOR_SOURCE: &str = "Object MappedArmorActor\n KindOf = VEHICLE\n Geometry = CYLINDER\n GeometryMajorRadius = 4\n GeometryHeight = 6\n ArmorSet\n Conditions = NONE\n Armor = SharedArmor\n DamageFX = None\n End\n Body = ActiveBody MappedArmorBody\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\nObject Application\nEnd\nObject SavedMap\nEnd\nObject SavedSolo\nEnd\nObject ActiveApplication\nEnd\nObject ActiveMap\nEnd\nObject Peer\nEnd\n";
 
@@ -303,7 +304,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                 save_type: SaveFileType::Normal,
             };
             let failed = native.run(|native| {
-                CnCGameEngine::stage_decoded_saved_world_for_restore(
+                SaveFileManager::stage_decoded_saved_world_for_restore(
                     RestoreArchive {
                         snapshot: &snapshot,
                         save_info: info(),
@@ -363,7 +364,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             assert!(Arc::ptr_eq(&peer_base, &peer.ocl_application_definitions()));
             let mut staged = native
                 .run(|native| {
-                    CnCGameEngine::stage_decoded_saved_world_for_restore(
+                    SaveFileManager::stage_decoded_saved_world_for_restore(
                         RestoreArchive {
                             snapshot: &snapshot,
                             save_info: info(),
@@ -434,7 +435,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             saves.save_game("mapped_armor", &source, &info()).unwrap();
             let mut archived = native
                 .run(|native| {
-                    CnCGameEngine::stage_saved_world_for_restore(
+                    SaveFileManager::stage_saved_world_for_restore(
                         &mut saves,
                         "mapped_armor",
                         GameMode::Skirmish,

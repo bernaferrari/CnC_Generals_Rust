@@ -42,8 +42,11 @@ use std::process::{Command, Stdio};
 #[cfg(all(test, not(target_arch = "wasm32")))]
 use std::sync::Mutex;
 
+#[cfg(feature = "renderer")]
 pub(crate) use lifecycle::init_asset_manager_with_sources;
-pub use lifecycle::{get_asset_manager, init_asset_manager};
+pub use lifecycle::get_asset_manager;
+#[cfg(feature = "renderer")]
+pub use lifecycle::init_asset_manager;
 pub(crate) use presentation::{
     apply_live_draw_transition_playback_for_object,
     select_presentation_draw_models_for_conditions,

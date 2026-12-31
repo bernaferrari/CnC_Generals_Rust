@@ -10,7 +10,7 @@ use glam::Vec3;
 impl CommandFrame {
     /// ControlBarCommandProcessing.cpp resolves the authored command at
     /// dispatch, including the original caster and the current target.
-    pub fn resolve(
+    pub(crate) fn resolve(
         &self,
         world: &GameLogic,
         object_id: ObjectId,

@@ -4,7 +4,7 @@ use super::SubsystemManager;
 use anyhow::{Result, anyhow};
 use log::info;
 use std::collections::HashMap;
-use ww3d_engine::FrameTiming;
+use ww3d_core::FrameTiming;
 
 use crate::lock_or_recover;
 

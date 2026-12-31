@@ -75,8 +75,8 @@ pub fn resolve(
     location: Option<[f32; 3]>,
     target_id: Option<u32>,
 ) -> Result<CommandType> {
-    frame.resolve(
-        game.logic(),
+    game.resolve_command(
+        frame,
         ObjectId(source),
         name,
         location.map(Vec3::from_array),

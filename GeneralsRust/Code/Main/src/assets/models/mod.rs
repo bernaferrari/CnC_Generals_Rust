@@ -12,6 +12,7 @@ use prelude::*;
 mod hlod_bounding_box;
 mod hlod_dazzle_child;
 mod hlod_emitter_child;
+mod house_color;
 mod w3d_anim;
 mod w3d_camera_bone;
 pub(crate) use w3d_camera_bone::BonePoseUnavailable;
@@ -39,6 +40,7 @@ mod w3d_proto_registry;
 pub use hlod_bounding_box::should_skip_obbox_child;
 pub use hlod_dazzle_child::hlod_child_is_dazzle;
 pub use hlod_emitter_child::hlod_child_is_emitter;
+pub use house_color::{mesh_uses_house_color_vertex_material, texture_uses_house_color_remap};
 pub use w3d_collection_aggregate::{
     W3dAggregateProto, W3dAggregateSubobject, W3dCollectionProto, W3dDistLodEntry, W3dDistLodProto,
 };

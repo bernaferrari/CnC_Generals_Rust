@@ -69,11 +69,11 @@ pub struct SharedRetailContent {
     /// Immutable CPU payloads keyed by exact BIG file, entry and requested name.
     retail_textures: Arc<Mutex<HashMap<String, Arc<crate::assets::textures::RawTexture>>>>,
     /// Only live renderer caches own device resources. Browser uploads remain local.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "renderer", not(target_arch = "wasm32")))]
     pub(in crate::assets) texture_uploads: crate::assets::textures::SharedUploads,
     /// Uncompressed W3D TextureClasses built from a shared raw payload, keyed
     /// by lowercase name; valid only for that exact payload (pointer-equal).
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "renderer", not(target_arch = "wasm32")))]
     retail_texture_classes: Arc<
         Mutex<
             HashMap<
@@ -154,7 +154,7 @@ impl SharedRetailContent {
     }
 
     /// The TextureClass built from exactly `raw`, or build and publish one.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "renderer", not(target_arch = "wasm32")))]
     pub(crate) fn retail_texture_class_or_build<E>(
         &self,
         key: &str,
@@ -181,7 +181,7 @@ impl SharedRetailContent {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(feature = "renderer", target_arch = "wasm32"))]
     pub(crate) fn retail_texture_class_or_build<E>(
         &self,
         _key: &str,

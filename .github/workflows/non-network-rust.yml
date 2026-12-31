@@ -215,16 +215,20 @@ jobs:
       - name: Check the default host library
         run: cargo check --locked --lib -p generals_main
 
-      - name: Check match startup without GameClient or retail assets
+      - name: Check CPU-only hosts and match startup without retail assets
+        shell: bash
         run: |
           # Main test fixtures enable client playback. Test the actual backend-free
           # duration path in Common on its own so feature unification cannot mask it.
           cargo test --locked -p game_engine --no-default-features --features internal --lib \
             script_duration_counts_ima_frames_without_a_playback_device -- --color never --format pretty --test-threads=1 | tee "$RUNNER_TEMP/ima-duration.log"
           grep -Fq 'script_duration_counts_ima_frames_without_a_playback_device ... ok' "$RUNNER_TEMP/ima-duration.log"
+          cargo test --locked -p ww3d-core --lib frame_timing::tests::
           cargo check --locked -p generals-three-bridge
           cargo check --locked -p generals_main --no-default-features --bin headless_skirmish_bench
           cargo test --locked -p generals_main --no-default-features --lib -- \
+            detached_input_and_display_validation_rejects_corrupt_archives \
+            real_archives_keep_receiving_modes_across_peer_decode_failure_reset_and_drop \
             explicit_zero_budget_preserves_debt high_refresh_drive_keeps_thirty_logic_ticks_per_second \
             audio_variants_advance_only_the_receiving_stream_without_an_output_device \
             presentation_frame::combat::tests:: command_frame_tests:: terrain_frame_tests:: coarse_height_grid_tests:: camera_fade_is_frozen_from_the_receiving_interpreter \
@@ -233,7 +237,21 @@ jobs:
             client_update_data_survives_without_a_live_drawable \
             paired_source_loading_preserves_native_ini_error_and_filename \
             decoded_client_archives_survive hover_sets_over_water_from_water_table \
-            presentation_freezes_can_make_cameos wnd_stamps_single_use_subdued_and_unsellable
+            presentation_freezes_can_make_cameos wnd_stamps_single_use_subdued_and_unsellable \
+            --color never --format pretty | tee "$RUNNER_TEMP/headless-main.log"
+          grep -Fq 'detached_input_and_display_validation_rejects_corrupt_archives ... ok' "$RUNNER_TEMP/headless-main.log"
+          grep -Fq 'real_archives_keep_receiving_modes_across_peer_decode_failure_reset_and_drop ... ok' "$RUNNER_TEMP/headless-main.log"
+          grep -Fq 'high_refresh_drive_keeps_thirty_logic_ticks_per_second ... ok' "$RUNNER_TEMP/headless-main.log"
+          grep -Fq 'command_previews_leave_completed_money_and_audio_for_one_capture ... ok' "$RUNNER_TEMP/headless-main.log"
+
+      - name: Test renderer integration without GameClient or a GPU adapter
+        shell: bash
+        run: |
+          cargo test --locked -p generals_main --no-default-features --features renderer --lib -- \
+            graphics::laser_segment_upload::tests:: native_semantic_audio_limit_is_shared \
+            --color never --format pretty --test-threads=1 | tee "$RUNNER_TEMP/renderer.log"
+          grep -Fq 'packs_projectile_stream_trail_segments ... ok' "$RUNNER_TEMP/renderer.log"
+          grep -Fq 'native_semantic_audio_limit_is_shared_with_direct_cues_only_inside_one_receiver ... ok' "$RUNNER_TEMP/renderer.log"
 
       - name: Check the native client without optional network features
         run: >-

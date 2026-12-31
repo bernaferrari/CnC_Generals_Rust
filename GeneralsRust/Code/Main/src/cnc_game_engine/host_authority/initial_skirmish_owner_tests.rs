@@ -113,7 +113,7 @@ fn stage(
     slot: &str,
     w: &GameLogic,
 ) -> Result<StagedRestoreWorld, RestoreStagingFailure> {
-    CnCGameEngine::stage_saved_world_for_restore(
+    SaveFileManager::stage_saved_world_for_restore(
         m,
         slot,
         GameMode::Skirmish,
@@ -147,7 +147,7 @@ fn stage_native(
             None,
         )
         .unwrap();
-    let result = CnCGameEngine::stage_saved_world_for_restore(
+    let result = SaveFileManager::stage_saved_world_for_restore(
         m,
         slot,
         GameMode::Skirmish,

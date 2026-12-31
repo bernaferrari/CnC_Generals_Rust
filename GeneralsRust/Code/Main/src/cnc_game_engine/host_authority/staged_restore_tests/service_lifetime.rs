@@ -337,7 +337,7 @@ End
                                 },
                             ],
                         };
-                    let failure = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                    let failure = SaveFileManager::stage_decoded_saved_world_for_restore(
                         RestoreArchive {
                             snapshot: &snapshot,
                             save_info: save_info("terminal-owned-services", map_name.clone()),
@@ -458,7 +458,7 @@ End
                     Some(&mut failed_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
                 #[cfg(not(feature = "game_client"))]
                 let failed_receiver = None;
-                let failure = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                let failure = SaveFileManager::stage_decoded_saved_world_for_restore(
                     RestoreArchive {
                         snapshot: &snapshot,
                         save_info: info,
@@ -573,7 +573,7 @@ End
                     Some(&mut accepted_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
                 #[cfg(not(feature = "game_client"))]
                 let accepted_receiver = None;
-                let mut staged = CnCGameEngine::stage_saved_world_for_restore(
+                let mut staged = SaveFileManager::stage_saved_world_for_restore(
                     &mut saves,
                     "owned_services",
                     GameMode::Skirmish,

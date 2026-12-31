@@ -15,4 +15,7 @@ binrw = {workspace = true}
 log = {workspace = true}
 slotmap = {workspace = true}
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-time = "1.1"
+
 [dev-dependencies]

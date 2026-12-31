@@ -227,7 +227,7 @@ impl CnCGameEngine {
             )
             .map_err(HostLoadFailure::Staging)?
             .with_pristine_bones(self.application.application_assets.as_ref());
-        let result = Self::stage_saved_world_for_restore(
+        let result = SaveFileManager::stage_saved_world_for_restore(
             &mut self.saves.save_file_manager,
             slot,
             active_mode,

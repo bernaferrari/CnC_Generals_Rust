@@ -769,14 +769,8 @@ impl SaveFileManager {
             decoded.campaign_state.take();
             return Ok((decoded.save_info, None));
         }
-        match crate::cnc_game_engine::CnCGameEngine::restore_decoded_logical_save(
-            self, filename, decoded, game_logic,
-        )
-        .map_err(SaveLoadError::Serialization)
-        {
-            Ok(restored) => Ok(restored),
-            Err(error) => Err(error),
-        }
+        self.restore_decoded_logical_save(filename, decoded, game_logic)
+            .map_err(SaveLoadError::Serialization)
     }
 
     /// Decode a save without mutating a live `GameLogic` instance.
@@ -989,7 +983,7 @@ impl SaveFileManager {
 
         for path in entries {
             #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-            if crate::cnc_game_engine::rewind::is_ours(&path) {
+            if super::is_rewind_slot(&path) {
                 continue;
             }
             if path.extension().is_some_and(|extension| extension == SAVE_EXTENSION)

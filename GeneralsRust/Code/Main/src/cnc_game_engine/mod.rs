@@ -125,8 +125,6 @@ mod startup_ini_inputs;
 mod startup_worker_owner;
 #[cfg(feature = "game_client")]
 mod translation_audio_phase;
-#[cfg(test)]
-pub(crate) use mouse::live_view_height_clamp;
 mod native_display;
 mod native_view_effects;
 #[cfg(feature = "game_client")]

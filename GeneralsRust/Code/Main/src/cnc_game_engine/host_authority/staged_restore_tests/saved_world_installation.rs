@@ -190,7 +190,7 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         source.scenario.map_load.map_definition_source.as_deref(),
                         Some(resolved_source.as_str())
                     );
-                    let mut staged = CnCGameEngine::stage_decoded_saved_world_for_restore(
+                    let mut staged = SaveFileManager::stage_decoded_saved_world_for_restore(
                         RestoreArchive {
                             snapshot: &snapshot,
                             save_info: info,
@@ -543,7 +543,7 @@ End
 
             // Branch B: restore the detached candidate's selected seed and exact
             // continuation, then preserve it across presentation commit work.
-            let mut staged = CnCGameEngine::stage_saved_world_for_restore(
+            let mut staged = SaveFileManager::stage_saved_world_for_restore(
                 &mut saves,
                 "rng_continue",
                 GameMode::Shell,

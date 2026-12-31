@@ -48,24 +48,9 @@ const DRAG_TOLERANCE_PX: f32 = 5.0;
 /// C++ `PlaceEventTranslator.cpp:307` Euclidean screen px (not 1wu world).
 const PLACEMENT_DRAG_THRESHOLD_DIST: f32 = 5.0;
 
-/// C++ `View.h` `ViewLocation`: pos + angle + pitch + zoom.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-struct CameraViewLocation {
-    pos: Vec3,
-    yaw: f32,
-    pitch: f32,
-    zoom: f32,
-}
-
-/// C++ `LookAtXlat.h` `ScrollType`: one active pan source at a time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
-enum LookAtScrollType {
-    #[default]
-    None,
-    Rmb,
-    Key,
-    ScreenEdge,
-}
+mod continuation;
+use continuation::{CameraViewLocation, LookAtScrollType};
+pub(super) use continuation::{LookAtContinuation, ScriptedCameraPlayerCancel};
 
 impl LookAtScrollType {
     fn is_scrolling(self) -> bool {
@@ -75,16 +60,6 @@ impl LookAtScrollType {
     fn blocks_key_start(self) -> bool {
         matches!(self, Self::Rmb | Self::ScreenEdge)
     }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(super) enum ScriptedCameraPlayerCancel {
-    #[default]
-    None,
-    /// C++ setAngle/setPitch/setZoom/setHeightAboveGround.
-    Set,
-    /// C++ lookAt.
-    LookAt,
 }
 
 impl ScriptedCameraPlayerCancel {
@@ -127,22 +102,6 @@ pub(super) struct LookAtHostModes {
     letterbox_os_cursor_hidden: bool,
 }
 
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub(super) struct LookAtContinuation {
-    prev_cursor: Option<String>,
-    mouse_locked: bool,
-    mmb_original_anchor: Option<(f32, f32)>,
-    mmb_press_frame: u32,
-    views: [Option<CameraViewLocation>; 8],
-    scroll_type: LookAtScrollType,
-    last_mouse_move_frame: u32,
-    last_mouse_pixel: (f32, f32),
-    camera_follow_lock_broken: bool,
-    scripted_camera_player_cancel: ScriptedCameraPlayerCancel,
-    wheel_stopped_scroll: bool,
-    letterbox_os_cursor_hidden: bool,
-}
-
 impl LookAtHostModes {
     pub(super) fn capture_continuation(&self) -> LookAtContinuation {
         LookAtContinuation {
@@ -181,30 +140,6 @@ impl LookAtHostModes {
         self.letterbox_os_cursor_hidden = state.letterbox_os_cursor_hidden;
     }
 }
-impl LookAtContinuation {
-    pub(super) fn validate(&self) -> Result<(), String> {
-        if self
-            .prev_cursor
-            .as_deref()
-            .is_some_and(|name| super::camera_continuation::cursor_name(name).is_none())
-            || !self.last_mouse_pixel.0.is_finite()
-            || !self.last_mouse_pixel.1.is_finite()
-            || self
-                .mmb_original_anchor
-                .is_some_and(|(x, y)| !x.is_finite() || !y.is_finite())
-            || self.views.iter().flatten().any(|view| {
-                !view.pos.is_finite()
-                    || !view.yaw.is_finite()
-                    || !view.pitch.is_finite()
-                    || !view.zoom.is_finite()
-                    || view.zoom <= 0.0
-            })
-        {
-            return Err("invalid LookAt continuation".into());
-        }
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 pub fn height_after_zoom_steps(
@@ -220,18 +155,6 @@ pub fn height_after_zoom_steps(
     } else {
         next
     }
-}
-
-/// C++ `W3DView::setDefaultView`: `m_maxHeightAboveGround = GlobalData.max * scale`,
-/// floored to `m_minHeightAboveGround`. Wheel / settle use that View max.
-#[cfg(test)]
-pub fn live_view_height_clamp(min_h: f32, max_h: f32, script_max_height_scale: f32) -> (f32, f32) {
-    let scale = if script_max_height_scale.is_finite() {
-        script_max_height_scale.max(0.0)
-    } else {
-        1.0
-    };
-    (min_h, (max_h * scale).max(min_h))
 }
 
 impl LookAtHostModes {

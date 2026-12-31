@@ -18,7 +18,7 @@ use std::any::Any;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use ww3d_engine::FrameTiming;
+use ww3d_core::FrameTiming;
 
 mod audio;
 mod manager;

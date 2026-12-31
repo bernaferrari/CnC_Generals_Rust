@@ -23,7 +23,7 @@ fn stage_decoded(
         map_admission_intent: _,
     } = decoded;
     let catalog = source.definitions.templates.clone();
-    CnCGameEngine::stage_decoded_saved_world_for_restore(
+    SaveFileManager::stage_decoded_saved_world_for_restore(
         RestoreArchive {
             snapshot: &snapshot,
             save_info,
@@ -153,7 +153,7 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 ..
             } = b;
             drop(b_runtime);
-            let discarded = CnCGameEngine::reject_logical_restore_candidate(
+            let discarded = SaveFileManager::reject_logical_restore_candidate(
                 &mut saves,
                 b_logic,
                 "discard B while A remains held".into(),

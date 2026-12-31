@@ -39,21 +39,23 @@ fn main() {
 }
 
 fn configure_windows() {
-    println!("cargo:rerun-if-changed=assets/icons/generals.ico");
-    println!("cargo:rerun-if-changed=assets/icons/generals.rc");
-    #[cfg(windows)]
-    embed_resource::compile_for("assets/icons/generals.rc", &["generals"], embed_resource::NONE)
-        .manifest_required().expect("embed Generals application icon");
+    if cfg!(feature = "renderer") {
+        println!("cargo:rerun-if-changed=assets/icons/generals.ico");
+        println!("cargo:rerun-if-changed=assets/icons/generals.rc");
+        #[cfg(windows)]
+        embed_resource::compile_for("assets/icons/generals.rc", &["generals"], embed_resource::NONE)
+            .manifest_required()
+            .expect("embed Generals application icon");
+
+        // Keep the console entry point for command-line match hosts.
+        println!("cargo:rustc-link-arg-bin=generals=/SUBSYSTEM:WINDOWS");
+        println!("cargo:rustc-link-arg-bin=generals=/ENTRY:mainCRTStartup");
+    }
     println!("cargo:rustc-link-lib=user32");
     println!("cargo:rustc-link-lib=gdi32");
     println!("cargo:rustc-link-lib=shell32");
     println!("cargo:rustc-link-lib=ole32");
     println!("cargo:rustc-link-lib=winmm");
-    // Audio is rodio/cpal, not DirectSound. Do not link dsound.
-
-    // Enable Windows subsystem for GUI application
-    println!("cargo:rustc-link-arg=/SUBSYSTEM:WINDOWS");
-    println!("cargo:rustc-link-arg=/ENTRY:mainCRTStartup");
 
     // Windows-specific defines
     println!("cargo:rustc-cfg=platform=\"windows\"");
@@ -64,20 +66,28 @@ fn configure_macos() {
     println!("cargo:rustc-link-lib=framework=IOKit");
     println!("cargo:rustc-link-lib=framework=CoreFoundation");
     println!("cargo:rustc-link-lib=framework=CoreGraphics");
-    println!("cargo:rustc-link-lib=framework=Metal");
-    println!("cargo:rustc-link-lib=framework=QuartzCore");
-    println!("cargo:rustc-link-lib=framework=AudioToolbox");
-    println!("cargo:rustc-link-lib=framework=CoreAudio");
+    if cfg!(feature = "renderer") {
+        println!("cargo:rustc-link-lib=framework=Metal");
+        println!("cargo:rustc-link-lib=framework=QuartzCore");
+    }
+    if cfg!(feature = "game_client") {
+        println!("cargo:rustc-link-lib=framework=AudioToolbox");
+        println!("cargo:rustc-link-lib=framework=CoreAudio");
+    }
 
     // macOS-specific defines
     println!("cargo:rustc-cfg=platform=\"macos\"");
 }
 
 fn configure_linux() {
-    println!("cargo:rustc-link-lib=X11");
-    println!("cargo:rustc-link-lib=Xi");
-    println!("cargo:rustc-link-lib=Xrandr");
-    println!("cargo:rustc-link-lib=asound");
+    if cfg!(feature = "renderer") {
+        println!("cargo:rustc-link-lib=X11");
+        println!("cargo:rustc-link-lib=Xi");
+        println!("cargo:rustc-link-lib=Xrandr");
+    }
+    if cfg!(feature = "game_client") {
+        println!("cargo:rustc-link-lib=asound");
+    }
 
     // Linux-specific defines
     println!("cargo:rustc-cfg=platform=\"linux\"");
