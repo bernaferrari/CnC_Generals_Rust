@@ -290,7 +290,8 @@ class BenchmarkSuiteTest(unittest.TestCase):
 
     def test_reference_requires_all_checkpoints_in_every_repeat(self):
         from benchmark_world import check_reference
-        old = {"ticks": [30, 60], "crowd_digests": {"30": "spawn", "60": "impact"}}
+        old = {"ticks": [30, 60], "crowd_digests": {"30": "spawn", "60": "impact"},
+               "camera_targets": ["center"] * 2, "render_size": "3840x2160"}
         self.assertEqual(check_reference("chain", {"runs": [old, old]}, old), [30, 60])
         partial = dict(old, crowd_digests={"30": "spawn"})
         with self.assertRaisesRegex(RuntimeError, "missing reference checkpoints"):
@@ -1315,3 +1316,44 @@ class MatchedBuildTest(unittest.TestCase):
             with patch("sample_world_presentation.run_once", side_effect=missed_poll):
                 with self.assertRaisesRegex(RuntimeError, "diverged at tick 45"):
                     compare_builds(args)
+
+
+class CheckpointWindowTest(unittest.TestCase):
+    def setUp(self):
+        self.run_data = dict(ticks=[30, 90], crowd_digests={"30": "spawn", "60": "hit", "90": "end"},
+                             render_size="3840x2160", camera_targets=["center"] * 2,
+                             workload={"name": "march", "infantry": 2000})
+
+    def test_fixed_trial_requires_every_checkpoint_even_without_a_baseline(self):
+        from sample_world_presentation import parse_args, run_trials
+        for count in (1, 2):
+            args = parse_args(["--workload", "march", "--end-tick", "90", "--settle-ticks", "6",
+                               "--repeats", str(count), "--verify-digest"])
+            for change, reason in ((dict(crowd_digests={"30": "spawn"}), "60, 90"),
+                                   (dict(ticks=[30, 60]), "90")):
+                with self.subTest(count=count, change=change), self.assertRaisesRegex(RuntimeError, reason):
+                    run_trials(args, lambda _: dict(self.run_data, **change))
+
+    def test_reference_checks_optional_samples_even_if_one_poll_was_missed(self):
+        from benchmark_world import check_reference
+        def extra(digest):
+            return dict(self.run_data, crowd_digests={**self.run_data["crowd_digests"], "45": digest})
+        with self.assertRaisesRegex(RuntimeError, "diverged at tick 45"):
+            check_reference("march", {"runs": [self.run_data, extra("B")]}, extra("A"))
+
+    def test_reference_requires_both_sides_and_matching_workloads(self):
+        from benchmark_world import check_reference
+        for changed in ({"runs": []}, dict(self.run_data, workload={"name": "battle"}),
+                        dict(self.run_data, camera_targets=["elsewhere"] * 2),
+                        dict(self.run_data, render_size="800x600")):
+            with self.subTest(changed=changed), self.assertRaises(RuntimeError):
+                check_reference("march", self.run_data, changed)
+
+    def test_missing_evidence_cannot_match_itself(self):
+        from benchmark_world import check_reference
+        for change in (dict(camera_targets=None), dict(render_size=None), dict(ticks=[90, 30]),
+                       dict(ticks=[31, 45], crowd_digests={"30": "stale"}),
+                       dict(crowd_digests={"30": "start", "60": "", "90": "end"})):
+            report = dict(self.run_data, **change)
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                check_reference("march", report, report)

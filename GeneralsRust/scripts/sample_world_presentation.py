@@ -1205,9 +1205,37 @@ def verify_worker_ticks(report):
         raise RuntimeError(f"Expected {end - start} simulation worker ticks, observed {completed}")
 
 
-def verify_digests(runs, require_match=False):
+def missing_checkpoints(start, end, ticks):
+    first = start + (-start % CHECKPOINT_INTERVAL)
+    return sorted(set(range(first, end + 1, CHECKPOINT_INTERVAL)).difference(map(int, ticks)))
+
+
+def verify_checkpoint_window(runs, *, expected_ticks=None, label="Missing simulation checkpoints"):
+    """Fixed windows require complete evidence even for a single launch."""
+    intervals = {tuple(run["ticks"]) for run in runs}
+    if len(intervals) != 1:
+        raise RuntimeError(f"Cannot compare different simulation intervals: {sorted(intervals)}")
+    start, end = intervals.pop()
+    if end <= start:
+        raise RuntimeError(f"Invalid simulation interval {start}..{end}")
+    if expected_ticks and (start, end) != expected_ticks:
+        raise RuntimeError(f"Measured ticks {start}..{end}, expected {expected_ticks[0]}..{expected_ticks[1]}")
+    if not runs[0].get("render_size"):
+        raise RuntimeError("Missing render size for checkpoint comparison")
+    for key in ("render_size", "workload", "extreme_crowd", "town_strike", "shore_strike", "meadow"):
+        if any(run.get(key) != runs[0].get(key) for run in runs):
+            raise RuntimeError(f"Cannot compare different {key} values")
+    verification = verify_digests(runs, require_match=True, window=(start, end))
+    missing = missing_checkpoints(start, end, verification["matched_ticks"])
+    if missing:
+        raise RuntimeError(f"{label}: {missing}")
+    return verification
+
+
+def verify_digests(runs, require_match=False, *, window=None):
     per_run = [
-        {int(tick): digest for tick, digest in run.get("crowd_digests", {}).items()}
+        {int(tick): digest for tick, digest in run.get("crowd_digests", {}).items()
+         if window is None or window[0] <= int(tick) <= window[1]}
         for run in runs
     ]
     if not any(per_run):
@@ -1215,11 +1243,15 @@ def verify_digests(runs, require_match=False):
             raise RuntimeError("Digest verification failed: no crowd_digest entries recorded")
         return {"checked": False, "ok": True, "matched_ticks": [], "mismatches": []}
     common_ticks = sorted(set.intersection(*(set(d) for d in per_run))) if all(per_run) else []
-    mismatches = []
-    for tick in common_ticks:
-        observed = [d[tick] for d in per_run]
-        if len(set(observed)) > 1:
-            mismatches.append({"tick": tick, "digests": observed})
+    # A missed poll in one launch must not hide a disagreement between two others.
+    observed = {}
+    for digests in per_run:
+        for tick, digest in digests.items():
+            if require_match and not digest:
+                raise RuntimeError(f"Empty crowd_digest at tick {tick}")
+            observed.setdefault(tick, []).append(digest)
+    mismatches = [{"tick": tick, "digests": values}
+                  for tick, values in sorted(observed.items()) if len(set(values)) > 1]
     result = {
         "checked": require_match or len(runs) > 1,
         "ok": not mismatches and (bool(common_ticks) if require_match else True),
@@ -1234,7 +1266,7 @@ def verify_digests(runs, require_match=False):
             )
         if mismatches:
             raise RuntimeError(
-                f"Digest verification failed: crowd_digest diverged at ticks {mismatches}"
+                f"Digest verification failed: crowd_digest diverged at tick {mismatches[0]['tick']}: {mismatches}"
             )
     return result
 
@@ -1777,25 +1809,8 @@ def paired_report(args, runs, order):
                 raise RuntimeError(f"{key} camera moved during a stationary comparison "
                                    f"at tick {result.get('camera_change_tick')}")
     all_runs = runs["baseline"] + runs["candidate"]
-    if len({run["render_size"] for run in all_runs}) != 1:
-        raise RuntimeError("Cannot compare different render sizes")
-    intervals = {tuple(run["ticks"]) for run in all_runs}
-    if len(intervals) != 1:
-        raise RuntimeError(f"Cannot compare different simulation intervals: {sorted(intervals)}")
-    verification = verify_digests(all_runs, require_match=True)
-    # CrowdProbeState publishes at every 30th logic tick. A matching spawn
-    # alone cannot establish that a later battle (including impacts) matched.
-    start, end = intervals.pop()
-    expected = range(start + (-start % CHECKPOINT_INTERVAL), end + 1, CHECKPOINT_INTERVAL)
-    missing = sorted(set(expected).difference(verification["matched_ticks"]))
-    if missing:
-        raise RuntimeError(f"Missing simulation checkpoints in paired runs: {missing}")
-    # A missed poll in one launch must not hide a divergence in another pair.
-    seen = {}
-    for run in all_runs:
-        for tick, digest in run["crowd_digests"].items():
-            if seen.setdefault(tick, digest) != digest:
-                raise RuntimeError(f"crowd_digest diverged at tick {tick}")
+    expected = (args.warmup + args.settle_ticks, args.end_tick) if vars(args).get("verify_digest") else None
+    verification = verify_checkpoint_window(all_runs, expected_ticks=expected)
     summary = {key: summarize_runs(group) for key, group in runs.items()}
     budgets = {key: build_budget_table(data) for key, data in summary.items()}
     metric = "gpu_output_fps" if offscreen else "fps"
@@ -1898,7 +1913,7 @@ def parse_args(argv=None):
     parser.add_argument("--repeats", type=int, default=1,
                         help="number of benchmark matches to execute (default 1)")
     parser.add_argument("--verify-digest", action="store_true",
-                        help="fail loudly if repeated runs diverge in crowd_digest at any matched logic tick")
+                        help="check shared digests and require every scheduled checkpoint for fixed tick windows")
     args = parser.parse_args(argv)
     if args.particles is None:
         args.particles = 1 if args.quality == "light" else 2
@@ -1985,11 +2000,13 @@ def measure(args):
 
 def run_trials(args, trial):
     runs = [trial(args) for _ in range(args.repeats)]
+    if args.verify_digest and args.end_tick:
+        digest_verification = verify_checkpoint_window(
+            runs, expected_ticks=(args.warmup + args.settle_ticks, args.end_tick))
+    else:
+        digest_verification = verify_digests(runs, require_match=args.verify_digest)
     if args.repeats == 1:
-        if args.verify_digest:
-            verify_digests(runs, require_match=True)
         return runs[0]
-    digest_verification = verify_digests(runs, require_match=args.verify_digest)
     summary = summarize_runs(runs)
     budget_table = build_budget_table(summary)
     print(format_summary(args.repeats, summary, budget_table, digest_verification), file=sys.stderr)

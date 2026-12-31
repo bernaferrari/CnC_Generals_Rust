@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 from sample_world_presentation import (
-    BUDGET_120FPS_MS, CHECKPOINT_INTERVAL, WORKLOADS, measure_suite, parse_args, verify_digests,
+    BUDGET_120FPS_MS, WORKLOADS, measure_suite, missing_checkpoints, parse_args, verify_checkpoint_window,
 )
 
 
@@ -99,15 +99,16 @@ def candidate_runs(report):
 
 def check_reference(name, report, reference):
     """Compare all crowd checkpoints without starting a second copy of the game."""
-    runs = candidate_runs(reference) + candidate_runs(report)
-    verification = verify_digests(runs, require_match=True)
-    start, end = runs[0]["ticks"]
-    if any(run["ticks"] != [start, end] for run in runs):
-        raise RuntimeError(f"{name} reference uses a different tick interval")
-    expected = range(start + (-start % CHECKPOINT_INTERVAL), end + 1, CHECKPOINT_INTERVAL)
-    missing = sorted(set(expected) - set(verification["matched_ticks"]))
-    if missing:
-        raise RuntimeError(f"{name} missing reference checkpoints at {missing}")
+    before, after = candidate_runs(reference), candidate_runs(report)
+    if not before or not after:
+        raise RuntimeError(f"{name} requires both reference and candidate runs")
+    runs = before + after
+    targets = before[0].get("camera_targets")
+    if not targets or len(targets) != 2 or not all(targets):
+        raise RuntimeError(f"{name} missing reference camera targets")
+    if any(run.get("camera_targets") != targets for run in runs):
+        raise RuntimeError(f"{name} camera targets changed")
+    verification = verify_checkpoint_window(runs, label=f"{name} missing reference checkpoints")
     return verification["matched_ticks"]
 
 
@@ -152,10 +153,7 @@ def surface_failures(report, *, expected_ticks=None):
         if run.get("render_size") != "3840x2160":
             yield f"run {index} did not render at 3840x2160"
         if run.get("crowd"):
-            interval = CHECKPOINT_INTERVAL
-            expected = range(start + (-start % interval), end + 1, interval)
-            recorded = set(map(int, run.get("crowd_digests", {})))
-            missing = sorted(set(expected) - recorded)
+            missing = missing_checkpoints(start, end, run.get("crowd_digests", {}))
             if missing:
                 yield f"run {index} missing gameplay checksums at ticks {missing}"
         if run.get("surface_ticks") != [start, end]:
