@@ -193,7 +193,7 @@ fn false_evacuation_orders_passenger_without_detection_or_instant_unload() {
 #[test]
 #[ignore = "requires an installed retail Zero Hour game via GENERALS_RETAIL_CONTENT_ROOT"]
 fn retail_shell_chinook_unloads_all_four_riders_before_script_deletes_it() {
-    use crate::parallel_harness::RetailWorldDefinitions;
+    use crate::match_host::RetailWorldDefinitions;
     use std::collections::BTreeSet;
 
     let defs = RetailWorldDefinitions::load_for_verification().expect("retail definitions");

@@ -2,7 +2,7 @@ use super::*;
 use crate::assets::models::W3DLoader;
 use crate::game_logic::{GameLogic, ObjectId, Player, ScriptPresentationEffects, Team};
 use crate::graphics::render_pipeline::RenderPipeline;
-use crate::parallel_harness::RetailWorldDefinitions;
+use crate::match_host::RetailWorldDefinitions;
 use game_client::core::game_client::{GameClient, NativeParticleRetirementService};
 use game_client::terrain::height_map::HeightMap;
 use game_client::terrain::terrain_tracks::TerrainTracksConfig;

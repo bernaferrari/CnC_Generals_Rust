@@ -22,7 +22,7 @@ fn presentation_client_boundary() -> bool {
         return true;
     };
 
-    if let Err(error) = crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish) {
+    if let Err(error) = crate::match_host::start_standalone_game(&mut logic, GameMode::Skirmish) {
         eprintln!("Retail presentation startup failed: {error}");
         return false;
     }

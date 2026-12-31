@@ -209,22 +209,10 @@ impl CnCGameEngine {
         ]
     }
 
-    /// Disk roots that hold extracted `Data/INI/...` trees (INIZH).
-    pub(in super::super) fn startup_ini_disk_roots() -> [&'static str; 6] {
-        [
-            ".",
-            "windows_game/extracted_big_files/INIZH",
-            "windows_game/extracted_big_files_v2/INIZH",
-            "../windows_game/extracted_big_files/INIZH",
-            "../windows_game/extracted_big_files_v2/INIZH",
-            "../../windows_game/extracted_big_files/INIZH",
-        ]
-    }
-
     /// Read a virtual INI path from extracted disk. Fail-open (None) — never hang.
     pub(crate) fn read_startup_ini_from_disk(virtual_path: &str) -> Option<String> {
         let virtual_path = virtual_path.replace('\\', "/");
-        for root in Self::startup_ini_disk_roots() {
+        for root in crate::assets::object_ini_boot::startup_ini_disk_roots() {
             let candidate = if root == "." {
                 std::path::PathBuf::from(&virtual_path)
             } else {

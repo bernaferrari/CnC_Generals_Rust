@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use generals_main::game_logic::{
     GameLogic, HostStateChange, Object, ObjectId, host_strategy_center::HostAiAttitude,
 };
-use generals_main::parallel_harness::HeadlessSkirmish;
+use generals_main::match_host::HeadlessSkirmish;
 use generals_sim::object::VeterancyLevel;
 use glam::{Vec2, Vec3};
 use std::collections::BTreeMap;

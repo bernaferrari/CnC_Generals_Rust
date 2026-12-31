@@ -6,7 +6,7 @@ use crate::{
     wire::WireWorld,
 };
 use anyhow::{Context, Result, anyhow, ensure};
-use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use glam::{Vec2, Vec3};
 use serde_json::{Value, json};
 use switchback::{Battle, Phase};

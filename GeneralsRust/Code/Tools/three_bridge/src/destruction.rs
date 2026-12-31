@@ -115,7 +115,7 @@ impl DestructionHistory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+    use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 
     #[test]
     fn a_confirmed_loss_keeps_its_previous_pose_across_missing_frames() {

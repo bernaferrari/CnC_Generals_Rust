@@ -958,7 +958,7 @@ mod tests {
     #[test]
     #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
     fn retail_shell_uses_size_for_decorative_stone_contacts() {
-        use crate::parallel_harness::RetailWorldDefinitions;
+        use crate::match_host::RetailWorldDefinitions;
         let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
         let mut world = definitions.boot_skirmish_world().expect("retail world");
         world.with_own_services_mut(|world| {

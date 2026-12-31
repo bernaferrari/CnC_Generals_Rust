@@ -20,7 +20,7 @@ mod server;
 mod support;
 use anyhow::{Context, Result, anyhow, ensure};
 use assets::BridgeAssets;
-use generals_main::parallel_harness::SharedSkirmishAssets;
+use generals_main::match_host::SharedSkirmishAssets;
 use operation::Operation;
 
 fn main() -> Result<()> {

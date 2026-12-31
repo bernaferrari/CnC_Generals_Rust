@@ -62,6 +62,19 @@ def dependency_errors(workspace: Path) -> list[str]:
     if "generals_main" in packages:
         for name in sorted(dependencies("generals_main") & {"generals-three-bridge", "generals-three-transport"}):
             errors.append(f"generals_main depends on {name}")
+    # Resolve the bridge as its own root, including indirect feature grants.
+    # Only fixtures may stage arbitrary worlds. The server submits commands.
+    if "generals-three-bridge" in packages:
+        tree = cargo(
+            "tree", "-p", "generals-three-bridge", "--edges", "normal",
+            "--all-features", "--target", "all", "--prefix", "none",
+            "--format", "{p}|{f}",
+        )
+        for line in tree.splitlines():
+            package, _, features = line.partition("|")
+            if package.startswith("generals_main ") and "scenario-authoring" in features.split(","):
+                errors.append("generals-three-bridge enables scenario-authoring outside tests")
+                break
     return errors
 
 

@@ -8,6 +8,8 @@
 // Includes WW3D asset manager and INI parsing for object definitions
 
 pub mod archive;
+pub(crate) mod armor_content;
+pub(crate) mod object_ini_boot;
 pub mod audio;
 pub mod big_file;
 pub(crate) mod draw_playback;

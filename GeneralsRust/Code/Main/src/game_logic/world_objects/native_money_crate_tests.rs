@@ -337,7 +337,7 @@ fn mounted_stock_money_crate_deposits_authored_supply_lines_at_partition_contact
                 .or_else(crate::map_frame_scenario::find_lone_eagle_retail_install)
                 .expect("a real mounted retail install is required");
             let startup =
-                crate::parallel_harness::RetailWorldDefinitions::load_from_install(Some(&install))
+                crate::match_host::RetailWorldDefinitions::load_from_install(Some(&install))
                     .unwrap_or_else(|error| panic!("{}: {error}", install.display()));
             let mut world = GameLogic::new();
             startup.admit(&mut world).unwrap();
@@ -366,7 +366,7 @@ fn mounted_salvage_crate_checks_science_then_applies_authored_weapon_upgrade() {
                 .or_else(crate::map_frame_scenario::find_lone_eagle_retail_install)
                 .expect("a real mounted retail install is required");
             let startup =
-                crate::parallel_harness::RetailWorldDefinitions::load_from_install(Some(&install))
+                crate::match_host::RetailWorldDefinitions::load_from_install(Some(&install))
                     .unwrap_or_else(|error| panic!("{}: {error}", install.display()));
             let mut world = GameLogic::new();
             startup.admit(&mut world).unwrap();

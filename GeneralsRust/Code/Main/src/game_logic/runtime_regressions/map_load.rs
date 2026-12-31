@@ -18,7 +18,7 @@ fn retail_maps_advance_and_publish_objects() {
     ];
     for (name, path) in map_names.into_iter().zip(paths) {
         let mut logic = GameLogic::new();
-        crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish)
+        crate::match_host::start_standalone_game(&mut logic, GameMode::Skirmish)
             .expect("admit retail skirmish definitions");
         assert!(
             logic.load_map(&path.to_string_lossy()) || logic.load_map(name),

@@ -55,7 +55,7 @@ fn mounted_campaign_factory_lookup_uses_preplaced_rows_and_clears_only_visited_c
         "mounted_campaign_factory_lookup_uses_preplaced_rows_and_clears_only_visited_captures",
         || {
             const RANGER: &str = "AmericaInfantryRanger";
-            let startup = crate::parallel_harness::RetailWorldDefinitions::load().unwrap();
+            let startup = crate::match_host::RetailWorldDefinitions::load().unwrap();
             let directory = tempfile::tempdir().unwrap();
             let map = directory.path().join("FactoryOrderCampaign.map");
             let mut world = GameLogic::new();

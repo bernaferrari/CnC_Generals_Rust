@@ -17,7 +17,7 @@ use crate::fixture_content::retail_lone_eagle as retail_map_path_for_test;
 /// application boot's definitions (GameEngine.cpp:428-458). A fixture that
 /// overrides a boot rule (GameData energy, AIData) admits the boot first.
 fn admit_retail_boot(source: &mut GameLogic) {
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load()
+    let definitions = crate::match_host::RetailWorldDefinitions::load()
         .expect("retail boot definitions for staged restore");
     source
         .with_own_services_mut(|source| definitions.admit(source))
@@ -37,7 +37,7 @@ fn admit_skirmish_fixture(source: &mut GameLogic, map_name: &str, human: &str, c
     } else if source.definitions.player_setup.player_template_definitions.is_none() {
         // The fixture authored its own Object content; the slots still name
         // retail factions, so admit only the retail lobby catalogs.
-        crate::parallel_harness::RetailWorldDefinitions::load()
+        crate::match_host::RetailWorldDefinitions::load()
             .expect("retail lobby catalogs for staged restore")
             .admit_lobby_catalogs(source)
             .expect("admit retail lobby catalogs");

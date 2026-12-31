@@ -567,7 +567,7 @@ mod tests {
     #[ignore = "requires retail Zero Hour content"]
     fn retail_ground_surface_keeps_beach_and_paving_in_the_saved_world() {
         let content =
-            crate::parallel_harness::RetailWorldDefinitions::load_for_verification().unwrap();
+            crate::match_host::RetailWorldDefinitions::load_for_verification().unwrap();
         let mut world = content.boot_skirmish_world().unwrap();
         world.with_own_services_mut(|world| {
             world

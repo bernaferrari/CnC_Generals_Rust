@@ -18,7 +18,7 @@ use anyhow::{Result, anyhow};
 use generals_main::command_system::{CommandType, GuardTarget};
 use generals_sim::command::GuardMode;
 use generals_main::game_logic::ObjectId;
-use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_main::presentation_frame::{
     CommandFrame, PresentationEvent, PresentationFrame, PresentationObjectType,
     PresentationVeterancy, UnitRenderInput,

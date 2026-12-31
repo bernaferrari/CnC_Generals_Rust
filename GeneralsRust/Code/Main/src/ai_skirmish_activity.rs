@@ -1,7 +1,7 @@
 //! Host AI skirmish activity — Medium AI non-idle proof on the retail route.
 //!
 //! Every run starts the retail Lone Eagle skirmish the way the application
-//! does ([`crate::parallel_harness::HeadlessSkirmish`]): the retail
+//! does ([`crate::match_host::HeadlessSkirmish`]): the retail
 //! definitions are admitted before NewGame (GameEngine.cpp:428-458), the golden
 //! lobby is applied and the map places each side's starting base. Medium GLA
 //! AI must then take productive actions (structure start, unit queue, or unit
@@ -11,7 +11,7 @@
 
 use crate::ai::AIDifficulty;
 use crate::game_logic::{AIState, GameLogic, KindOf};
-use crate::parallel_harness::{
+use crate::match_host::{
     HARNESS_MAP, HarnessAssetError, HeadlessSkirmish, SharedSkirmishAssets,
 };
 use glam::Vec3;

@@ -9,7 +9,8 @@
 //! stops short of its order and stays there.
 
 use crate::game_logic::{GameLogic, KindOf};
-use crate::parallel_harness::{HARNESS_THREAD_STACK, RetailWorldDefinitions, panic_message};
+use crate::match_host::RetailWorldDefinitions;
+use crate::parallel_harness::{HARNESS_THREAD_STACK, panic_message};
 use crate::skirmish_config::{MatchExtras, SkirmishPlayerTemplateSelection, apply_skirmish_config};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;

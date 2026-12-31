@@ -505,7 +505,7 @@ fn headless_completion_loads_retail_audio_without_opening_a_device() {
         module_path!(),
         "headless_completion_loads_retail_audio_without_opening_a_device",
         || {
-            use crate::parallel_harness::RetailWorldDefinitions;
+            use crate::match_host::RetailWorldDefinitions;
             use game_engine::common::audio::game_audio::{
                 get_audio_manager_in, initialize_global_audio_manager,
                 sound_playback_hook_registered,

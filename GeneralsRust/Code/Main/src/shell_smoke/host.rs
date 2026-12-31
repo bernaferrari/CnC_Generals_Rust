@@ -38,7 +38,7 @@ pub(super) fn run_host_session(
         crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system, &common.application)
             .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
     }
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load()
+    let definitions = crate::match_host::RetailWorldDefinitions::load()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
     definitions
         .admit(logic)

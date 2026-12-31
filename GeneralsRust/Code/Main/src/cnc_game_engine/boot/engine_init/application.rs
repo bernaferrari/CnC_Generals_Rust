@@ -473,7 +473,7 @@ impl CnCGameEngine {
                 |manager| {
                     engine::object_ini_boot::capture_receiving_object_sources(
                         manager,
-                        &Self::startup_ini_disk_roots(),
+                        &crate::assets::object_ini_boot::startup_ini_disk_roots(),
                     )
                     .map_err(anyhow::Error::msg)
                 },

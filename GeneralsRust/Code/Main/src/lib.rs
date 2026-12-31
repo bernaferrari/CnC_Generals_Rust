@@ -120,6 +120,7 @@ pub mod gameplay_layout;
 pub mod golden_campaign;
 pub mod golden_skirmish;
 pub mod map_frame_scenario;
+pub mod match_host;
 pub mod parallel_harness;
 pub mod match_lab;
 pub mod drive_lab;

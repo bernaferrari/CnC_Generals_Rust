@@ -8,7 +8,7 @@
 //! host_object/host_objects authority dual-read seal.
 use crate::game_logic::script_loader::find_map_file;
 use crate::game_logic::{GameLogic, GameMode};
-use crate::parallel_harness::SharedSkirmishAssets;
+use crate::match_host::SharedSkirmishAssets;
 use std::path::{Path, PathBuf};
 
 /// Default number of logic frames to advance for the gate scenario.
@@ -120,7 +120,7 @@ pub fn run_map_frame_scenario(
     frames: u32,
 ) -> generals_sim::GameLogicResult<MapFrameScenarioResult> {
     let frames = frames.max(1);
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+    let definitions = crate::match_host::RetailWorldDefinitions::load_for_verification()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
     let mut logic = definitions
         .boot_skirmish_world()
@@ -227,7 +227,7 @@ pub(crate) fn find_lone_eagle_retail_install() -> Option<PathBuf> {
 }
 
 pub(crate) fn find_lone_eagle_install_and_map() -> Option<(PathBuf, PathBuf)> {
-    use crate::parallel_harness::{explicit_retail_install, explicit_retail_map};
+    use crate::match_host::{explicit_retail_install, explicit_retail_map};
     use game_engine::common::system::install_layout::zh_install_roots;
 
     let resolve = |root: PathBuf| {

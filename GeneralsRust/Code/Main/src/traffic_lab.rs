@@ -20,7 +20,7 @@
 
 use crate::command_executor::CommandExecutor;
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId};
-use crate::parallel_harness::RetailWorldDefinitions;
+use crate::match_host::RetailWorldDefinitions;
 use game_engine::common::fast_hash::FxHashMap;
 use glam::{Vec2, Vec3, Vec3Swizzles};
 use std::time::Instant;

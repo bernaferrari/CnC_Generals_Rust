@@ -11,7 +11,7 @@ fn isolated(name: &str, run: impl FnOnce()) {
 }
 
 fn configured(
-    definitions: &crate::parallel_harness::RetailWorldDefinitions,
+    definitions: &crate::match_host::RetailWorldDefinitions,
     map: &str,
     display: &str,
 ) -> GameLogic {
@@ -30,7 +30,7 @@ fn actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controller
     isolated(
         "actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controllers",
         || {
-            let definitions = crate::parallel_harness::RetailWorldDefinitions::load().unwrap();
+            let definitions = crate::match_host::RetailWorldDefinitions::load().unwrap();
             let map = crate::fixture_content::retail_lone_eagle();
             let map = map.as_str();
             let mut first = configured(&definitions, map, "First Display");

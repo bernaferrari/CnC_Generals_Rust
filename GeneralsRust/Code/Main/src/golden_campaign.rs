@@ -374,7 +374,7 @@ fn run_campaign_mission(
     follow_link: bool,
 ) -> generals_sim::GameLogicResult<(GoldenCampaignResult, Option<MissionLink>)> {
     let frames = frames.max(1);
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+    let definitions = crate::match_host::RetailWorldDefinitions::load_for_verification()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
     let mut logic = definitions
         .new_mounted_world()

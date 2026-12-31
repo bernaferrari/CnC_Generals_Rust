@@ -126,7 +126,7 @@ pub fn breadth_factions() -> BreadthCategoryResult {
 
 pub fn breadth_modules() -> BreadthCategoryResult {
     let mut logic = GameLogic::new();
-    if let Err(error) = crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish) {
+    if let Err(error) = crate::match_host::start_standalone_game(&mut logic, GameMode::Skirmish) {
         return BreadthCategoryResult { category: "modules_kindof".into(), ok: false, detail: format!("startup: {error}") };
     }
     let kinds = [
@@ -781,7 +781,7 @@ pub fn breadth_campaign_hooks() -> BreadthCategoryResult {
 
 pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
     let mut logic = GameLogic::new();
-    if let Err(error) = crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish) {
+    if let Err(error) = crate::match_host::start_standalone_game(&mut logic, GameMode::Skirmish) {
         return BreadthCategoryResult { category: "saveload_multipoint".into(), ok: false, detail: format!("startup: {error}") };
     }
     // The real skirmish menu flow establishes the initial SkirmishGameInfo
@@ -832,7 +832,7 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
     // the team prototypes (TeamFactory roster); saved roster restore
     // validates that coverage, so the target must boot the same game mode
     // and admit the same player (player admission authors teamRustPlayer0).
-    crate::cnc_game_engine::start_standalone_game(&mut r1, GameMode::Skirmish)
+    crate::match_host::start_standalone_game(&mut r1, GameMode::Skirmish)
         .expect("boot breadth restore target");
     r1.add_player(crate::game_logic::Player::new(0, Team::USA, "USA Commander", true));
     r1.definitions.templates = logic.definitions.templates.clone();
@@ -846,7 +846,7 @@ pub fn breadth_saveload_multipoint() -> BreadthCategoryResult {
     let restore1_ok = restore1.is_ok() && r1.host_object(unit_id).is_some();
 
     let mut r2 = GameLogic::new();
-    crate::cnc_game_engine::start_standalone_game(&mut r2, GameMode::Skirmish)
+    crate::match_host::start_standalone_game(&mut r2, GameMode::Skirmish)
         .expect("boot breadth restore target");
     r2.add_player(crate::game_logic::Player::new(0, Team::USA, "USA Commander", true));
     r2.definitions.templates = logic.definitions.templates.clone();

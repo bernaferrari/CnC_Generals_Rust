@@ -127,14 +127,14 @@ fn line(tag: &str, f: &Feel, straight: f32) -> String {
 fn free(world: &GameLogic, id: ObjectId) -> bool { world.host_object(id).is_some_and(|o| !o.busy(false)) }
 
 pub fn run(only: Option<&str>) -> Result<String, String> {
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
+    let definitions = crate::match_host::RetailWorldDefinitions::load().map_err(|e| format!("{e:?}"))?;
     let mut report = String::new();
     for scene in SCENES.iter().filter(|s| only.is_none_or(|n| n == s.name)) { play(&definitions, scene, &mut report)?; }
     if report.is_empty() { return Err(SCENES.iter().map(|s| s.name).collect::<Vec<_>>().join(" ")); }
     Ok(report)
 }
 
-fn play(definitions: &crate::parallel_harness::RetailWorldDefinitions, scene: &Scene, report: &mut String) -> Result<(), String> {
+fn play(definitions: &crate::match_host::RetailWorldDefinitions, scene: &Scene, report: &mut String) -> Result<(), String> {
     let mut world = definitions.boot_skirmish_world()?;
     let mut config = definitions.skirmish_config(MAP);
     config.random_seed = 7;

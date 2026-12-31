@@ -191,7 +191,7 @@ mod tests {
             module_path!(),
             "mounted_prepared_campaign_authored_structure_uses_bound_factory_and_runs_its_script",
             || {
-                let retail = crate::parallel_harness::RetailWorldDefinitions::load().unwrap();
+                let retail = crate::match_host::RetailWorldDefinitions::load().unwrap();
                 let directory = tempfile::tempdir().unwrap();
                 let map = directory.path().join("CampaignInitialStructure.map");
                 let mut world = GameLogic::new();

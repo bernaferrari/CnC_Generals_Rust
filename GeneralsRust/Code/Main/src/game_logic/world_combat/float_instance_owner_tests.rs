@@ -278,7 +278,7 @@ fn float_update_uses_receiving_water_when_foreign_core_services_are_published() 
 #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
 fn retail_shell_ship_motion_uses_the_authored_modules() {
     use crate::game_logic::GameMode;
-    use crate::parallel_harness::RetailWorldDefinitions;
+    use crate::match_host::RetailWorldDefinitions;
     use generals_sim::object::locomotor_definition::{LocomotorAppearance, LocomotorBehaviorZ};
 
     let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");

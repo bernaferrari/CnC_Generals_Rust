@@ -148,7 +148,7 @@ fn hover_draw_uses_the_integrated_lift_and_horizontal_step() {
 #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
 fn retail_shell_patrol_helicopters_keep_their_hulls_upright() {
     use crate::game_logic::{GameLogic, GameMode};
-    use crate::parallel_harness::RetailWorldDefinitions;
+    use crate::match_host::RetailWorldDefinitions;
     use game_client::physics_visual::{
         ScriptedClientRng, calc_physics_visual_xform, glam_yup_physics_visual_local,
     };
@@ -465,7 +465,7 @@ fn wheel_pitch_follows_sloped_host_terrain_normal() {
 #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
 fn retail_shell_battleship_keeps_hull_orientation_while_bombarding() {
     use crate::game_logic::{AIState, GameLogic, GameMode};
-    use crate::parallel_harness::RetailWorldDefinitions;
+    use crate::match_host::RetailWorldDefinitions;
 
     let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
     let mut world = definitions.boot_skirmish_world().expect("retail world");
@@ -512,7 +512,7 @@ fn retail_shell_battleship_keeps_hull_orientation_while_bombarding() {
 #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
 fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
     use crate::game_logic::{GameLogic, GameMode, KindOf};
-    use crate::parallel_harness::RetailWorldDefinitions;
+    use crate::match_host::RetailWorldDefinitions;
 
     let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
     let mut world = definitions.boot_skirmish_world().expect("retail world");
@@ -997,7 +997,7 @@ fn both_creation_paths_admit_fresh_visual_identity_and_live_reinsertion_retains_
 #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
 fn retail_shell_beach_motion() {
     use crate::game_logic::{GameLogic, GameMode};
-    use crate::parallel_harness::RetailWorldDefinitions;
+    use crate::match_host::RetailWorldDefinitions;
 
     let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
     let mut world = definitions.boot_skirmish_world().expect("retail world");

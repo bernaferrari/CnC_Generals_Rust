@@ -2,7 +2,7 @@ use super::*;
 use game_client::gui::control_bar::{CommandAvailability, ControlBar, NativeCommandSlot};
 use game_client::gui::game_window::WindowEventEffects;
 use game_client::gui::window_manager::{WindowManager, WindowManagerOwner};
-use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_sim::command::SpecialPowerType;
 use generals_sim::special_power_strikes::HostSuperweaponKind;
 

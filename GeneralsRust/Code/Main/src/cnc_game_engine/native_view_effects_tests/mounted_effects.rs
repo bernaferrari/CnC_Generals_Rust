@@ -190,7 +190,7 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
     let mounted = crate::fixture_content::retail_content_root();
     let install = mounted.join("Command & Conquer Generals Zero Hour");
     let stock =
-        crate::parallel_harness::RetailWorldDefinitions::load_from_install(Some(&install)).unwrap();
+        crate::match_host::RetailWorldDefinitions::load_from_install(Some(&install)).unwrap();
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
         width: 32,
         height: 32,

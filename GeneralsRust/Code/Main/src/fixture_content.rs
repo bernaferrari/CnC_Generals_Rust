@@ -91,14 +91,14 @@ fn push_install_and_data(dirs: &mut Vec<std::path::PathBuf>, install: std::path:
 
 fn zero_hour_install_dirs() -> Vec<std::path::PathBuf> {
     let mut dirs = Vec::new();
-    if let Ok(install) = crate::parallel_harness::explicit_retail_install(&retail_content_root()) {
+    if let Ok(install) = crate::match_host::explicit_retail_install(&retail_content_root()) {
         push_install_and_data(&mut dirs, install);
     }
     for install in game_engine::common::system::install_layout::zh_install_roots() {
         push_install_and_data(&mut dirs, install);
     }
     if let Some(root) = crate::map_frame_scenario::find_lone_eagle_retail_install() {
-        if let Ok(install) = crate::parallel_harness::explicit_retail_install(&root) {
+        if let Ok(install) = crate::match_host::explicit_retail_install(&root) {
             push_install_and_data(&mut dirs, install);
         }
     }
@@ -109,7 +109,7 @@ fn zero_hour_install_dirs() -> Vec<std::path::PathBuf> {
 /// use the portable game spelling so they round-trip through saved GameInfo.
 /// Loose files retain their native path and case.
 pub(crate) fn retail_lone_eagle() -> String {
-    use crate::parallel_harness::{explicit_retail_install, explicit_retail_map};
+    use crate::match_host::{explicit_retail_install, explicit_retail_map};
     let path = explicit_retail_install(&retail_content_root())
         .and_then(|install| explicit_retail_map(&install))
         .ok()

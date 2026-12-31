@@ -1,6 +1,6 @@
 //! Unpaced retail Lone Eagle throughput. Startup, warmup, and CRC are untimed.
 
-use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use std::sync::{RwLock, mpsc};
 use std::time::{Duration, Instant};
 

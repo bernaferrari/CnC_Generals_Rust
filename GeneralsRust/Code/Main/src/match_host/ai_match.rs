@@ -1,10 +1,10 @@
 //! Offline two-computer lobby for simulation tools. Retain the retail harness
 //! rules and slot positions. Only the player selections and controllers change.
 
-use super::{HeadlessSkirmish, SharedSkirmishAssets, apply_skirmish_config};
+use super::{HeadlessSkirmish, SharedSkirmishAssets};
 use crate::ai::AIDifficulty;
 use crate::game_logic::VictoryCondition;
-use crate::skirmish_config::SkirmishPlayerTemplateSelection;
+use crate::skirmish_config::{SkirmishPlayerTemplateSelection, apply_skirmish_config};
 
 impl SharedSkirmishAssets {
     /// Start a fresh world at frame zero with two exact PlayerTemplate names.
@@ -76,7 +76,8 @@ impl HeadlessSkirmish {
     /// Per-slot counters exclude any map-owned AI players.
     pub fn ai_actions(&self, player: u32) -> Option<u64> {
         self.logic
-            .behavior.ai_manager
+            .behavior
+            .ai_manager
             .ai_players
             .get(&player)
             .map(|ai| ai.activity_count)

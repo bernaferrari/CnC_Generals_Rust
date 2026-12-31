@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn captured_combat_keeps_only_visible_fields_after_the_match_changes() {
-        use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+        use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 
         std::thread::Builder::new()
             .stack_size(64 * 1024 * 1024)

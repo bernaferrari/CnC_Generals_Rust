@@ -42,7 +42,7 @@ fn retail_startup_publishes_the_receiving_world_after_its_first_step() {
         return;
     };
     let mut logic = GameLogic::new();
-    crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish).unwrap();
+    crate::match_host::start_standalone_game(&mut logic, GameMode::Skirmish).unwrap();
     apply_skirmish_config(&mut logic, &golden_skirmish_config("ReceivingRetailFrame")).unwrap();
     assert!(logic.load_map(&path.to_string_lossy()) || logic.load_map(name));
     let before = logic.get_frame();

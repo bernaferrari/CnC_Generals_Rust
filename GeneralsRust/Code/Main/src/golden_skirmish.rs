@@ -10,7 +10,7 @@
 use crate::authoritative_world::AuthorityProbe;
 use crate::command_system::{CommandResult, CommandSystem, CommandType, GameCommand, ModifierKeys};
 use crate::game_logic::{AIState, GameLogic, KindOf, ObjectId, Team, VictoryCondition};
-use crate::parallel_harness::RetailWorldDefinitions;
+use crate::match_host::RetailWorldDefinitions;
 use crate::skirmish_config::apply_skirmish_config;
 #[cfg(test)]
 use crate::skirmish_config::golden_skirmish_config;

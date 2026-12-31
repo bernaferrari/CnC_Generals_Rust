@@ -2,7 +2,8 @@
 use super::{
     BreadthCategoryResult, GameLogic, SkirmishPlayerTemplateSelection, apply_skirmish_config,
 };
-use crate::parallel_harness::{HARNESS_THREAD_STACK, RetailWorldDefinitions, panic_message};
+use crate::match_host::RetailWorldDefinitions;
+use crate::parallel_harness::{HARNESS_THREAD_STACK, panic_message};
 use game_engine::common::rts::player_template::MAX_MP_STARTING_UNITS;
 
 // The playable roster excludes civilian, observer and the locked Boss persona.

@@ -1234,7 +1234,7 @@ fn retail_artillery_releases_authored_shells_and_damages_the_target() {
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
         .spawn(|| {
-            let assets = crate::parallel_harness::SharedSkirmishAssets::load_retail().unwrap();
+            let assets = crate::match_host::SharedSkirmishAssets::load_retail().unwrap();
             let mut world = assets.prepare_skirmish(1234).unwrap();
             world.with_own_services_mut(|world| {
                 world.update();

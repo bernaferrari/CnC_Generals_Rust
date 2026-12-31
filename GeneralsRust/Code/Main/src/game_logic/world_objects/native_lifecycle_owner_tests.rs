@@ -329,7 +329,7 @@ fn mounted_crate_ini_objects_keep_their_authored_birth_and_lifetime() {
         module_path!(),
         "mounted_crate_ini_objects_keep_their_authored_birth_and_lifetime",
         || {
-            let startup = crate::parallel_harness::RetailWorldDefinitions::load().unwrap();
+            let startup = crate::match_host::RetailWorldDefinitions::load().unwrap();
             let mut world = GameLogic::new();
             startup.admit(&mut world).unwrap();
             world.timing.frame = 40;
@@ -513,9 +513,9 @@ fn mounted_stock_scorpion_collects_authored_salvage_at_partition_contact() {
                 .map(std::path::PathBuf::from)
                 .or_else(crate::map_frame_scenario::find_lone_eagle_retail_install)
                 .expect("a real mounted retail install is required");
-            let install = crate::parallel_harness::explicit_retail_install(&install).unwrap();
+            let install = crate::match_host::explicit_retail_install(&install).unwrap();
             let startup =
-                crate::parallel_harness::RetailWorldDefinitions::load_from_install(Some(&install))
+                crate::match_host::RetailWorldDefinitions::load_from_install(Some(&install))
                     .unwrap_or_else(|error| panic!("{}: {error}", install.display()));
             let mut world = GameLogic::new();
             startup.admit(&mut world).unwrap();
@@ -1363,7 +1363,7 @@ fn mounted_crusader_death_notifies_the_gla_salvager_of_its_authored_crate_once()
                 .or_else(crate::map_frame_scenario::find_lone_eagle_retail_install)
                 .expect("a real mounted retail install is required");
             let startup =
-                crate::parallel_harness::RetailWorldDefinitions::load_from_install(Some(&install))
+                crate::match_host::RetailWorldDefinitions::load_from_install(Some(&install))
                     .unwrap_or_else(|error| panic!("{}: {error}", install.display()));
             let mut world = GameLogic::new();
             startup.admit(&mut world).unwrap();

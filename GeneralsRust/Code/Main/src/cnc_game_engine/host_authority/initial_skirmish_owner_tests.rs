@@ -8,14 +8,14 @@ fn isolated(name: &str, run: impl FnOnce()) {
 }
 /// The definitions C++ GameEngine::init loads before any game
 /// (GameEngine.cpp:428-458): PlayerTemplate, Multiplayer palette, Object INI.
-fn retail_definitions() -> crate::parallel_harness::RetailWorldDefinitions {
-    crate::parallel_harness::RetailWorldDefinitions::load()
+fn retail_definitions() -> crate::match_host::RetailWorldDefinitions {
+    crate::match_host::RetailWorldDefinitions::load()
         .expect("licensed retail boot definitions required")
 }
 fn retail_world() -> GameLogic {
     retail_world_from(&retail_definitions())
 }
-fn retail_world_from(definitions: &crate::parallel_harness::RetailWorldDefinitions) -> GameLogic {
+fn retail_world_from(definitions: &crate::match_host::RetailWorldDefinitions) -> GameLogic {
     // GameEngine::init mounts TheFileSystem before GameLogic; the Skirmish
     // side preparation opens Data\\Scripts\\SkirmishScripts.scb through it
     // (SidesList.cpp:487), which adds the AI factions' script Teams.
@@ -328,7 +328,7 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
 
 #[cfg(feature = "game_client")]
 fn assert_client_setup_has_no_played_record(
-    boot: &crate::parallel_harness::RetailWorldDefinitions,
+    boot: &crate::match_host::RetailWorldDefinitions,
     config: &crate::skirmish_config::SkirmishMatchConfig,
     expected_map: &str,
 ) {

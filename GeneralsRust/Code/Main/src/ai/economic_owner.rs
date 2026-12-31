@@ -313,7 +313,7 @@ mod tests {
             module_path!(),
             "mounted_automatic_base_rows_train_for_ferrying_or_reserved_workers",
             || {
-                let definitions = crate::parallel_harness::RetailWorldDefinitions::load()
+                let definitions = crate::match_host::RetailWorldDefinitions::load()
                     .expect("mounted Zero Hour startup definitions");
                 let mut world = GameLogic::new();
                 world

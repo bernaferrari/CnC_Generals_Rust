@@ -5,7 +5,7 @@ pub use crate::wire::Action;
 use crate::wire::CommandAim as Aim;
 use anyhow::Result;
 use generals_main::game_logic::ObjectId;
-use generals_main::parallel_harness::HeadlessSkirmish;
+use generals_main::match_host::HeadlessSkirmish;
 use generals_main::presentation_frame::CommandFrame;
 use generals_presentation::command::{CasterCommands, CommandKind, CommandPanel};
 use generals_sim::command::CommandType;

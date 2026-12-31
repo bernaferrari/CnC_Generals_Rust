@@ -1081,7 +1081,7 @@ fn compute_center_and_radius_pads_geom_point_four() {
 #[test]
 fn stock_laser_skirmish_new_map_uses_bound_general_build_list() {
     use crate::game_logic::Player;
-    use crate::parallel_harness::{RetailWorldDefinitions, explicit_retail_install};
+    use crate::match_host::{RetailWorldDefinitions, explicit_retail_install};
 
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

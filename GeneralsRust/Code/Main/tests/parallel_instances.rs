@@ -10,9 +10,10 @@
 
 use generals_sim::dozer::DozerBuildSubTask;
 use generals_main::game_logic::AIState;
+use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_main::parallel_harness::{
-    HeadlessSkirmish, HumanOrders, SharedSkirmishAssets, SkirmishObservation, SkirmishSpec,
-    SkirmishTrace, run_headless_skirmish, run_parallel_skirmishes,
+    HumanOrders, SkirmishObservation, SkirmishSpec, SkirmishTrace, run_headless_skirmish,
+    run_parallel_skirmishes,
 };
 
 fn setting(name: &str, default: u32, minimum: u32) -> u32 {

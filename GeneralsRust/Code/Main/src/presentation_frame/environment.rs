@@ -645,7 +645,7 @@ mod tests {
     #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
     fn retail_shell_rotors_lift_spray_from_water_above_the_bed() {
         use crate::game_logic::{GameLogic, GameMode};
-        use crate::parallel_harness::RetailWorldDefinitions;
+        use crate::match_host::RetailWorldDefinitions;
         let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
         let mut world = definitions.boot_skirmish_world().unwrap();
         world.with_own_services_mut(|world| {

@@ -247,8 +247,8 @@ const STOCK_CRUSADER: &str = "AmericaTankCrusader";
 const STOCK_PRICE: u32 = 900;
 const STOCK_DISCOUNTED_PRICE: u32 = 810;
 
-fn stock_definitions() -> crate::parallel_harness::RetailWorldDefinitions {
-    use crate::parallel_harness::{RetailWorldDefinitions, explicit_retail_install};
+fn stock_definitions() -> crate::match_host::RetailWorldDefinitions {
+    use crate::match_host::{RetailWorldDefinitions, explicit_retail_install};
 
     let install = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT")
         .map(std::path::PathBuf::from)
@@ -259,7 +259,7 @@ fn stock_definitions() -> crate::parallel_harness::RetailWorldDefinitions {
         .unwrap_or_else(|error| panic!("{}: {error}", install.display()))
 }
 
-fn stock_world(definitions: &crate::parallel_harness::RetailWorldDefinitions) -> GameLogic {
+fn stock_world(definitions: &crate::match_host::RetailWorldDefinitions) -> GameLogic {
     let mut world = GameLogic::new();
     definitions.admit(&mut world).unwrap();
     let upgrade = world

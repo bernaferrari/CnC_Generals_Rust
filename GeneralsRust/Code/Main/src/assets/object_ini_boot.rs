@@ -8,12 +8,24 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// Disk roots that hold extracted `Data/INI/...` trees (INIZH).
+pub(crate) fn startup_ini_disk_roots() -> [&'static str; 6] {
+    [
+        ".",
+        "windows_game/extracted_big_files/INIZH",
+        "windows_game/extracted_big_files_v2/INIZH",
+        "../windows_game/extracted_big_files/INIZH",
+        "../windows_game/extracted_big_files_v2/INIZH",
+        "../../windows_game/extracted_big_files/INIZH",
+    ]
+}
+
 const DEFAULT_OBJECT_INI: &str = "Data/INI/Default/Object.ini";
 const OBJECT_INI_DIR: &str = "Data/INI/Object";
 const CRATE_INI_PATHS: [&str; 2] = ["Data/INI/Default/Crate.ini", "Data/INI/Crate.ini"];
 
 /// Immutable selected sources handed to the worker; no GPU/service handle.
-pub(super) struct ObjectSourceSnapshot {
+pub(crate) struct ObjectSourceSnapshot {
     sources: Vec<(String, String)>,
     /// GameEngine.cpp:483 reads these mixed files in the CrateSystem phase.
     /// Their Object declarations follow the initial ThingFactory directory.
@@ -21,11 +33,11 @@ pub(super) struct ObjectSourceSnapshot {
 }
 impl ObjectSourceSnapshot {
     /// Only the C++ ThingFactory-phase sources. CRC feeds Crate.ini later.
-    pub(super) fn sources(&self) -> &[(String, String)] {
+    pub(crate) fn sources(&self) -> &[(String, String)] {
         &self.sources
     }
 
-    pub(super) fn crate_sources(&self) -> &[(String, String)] {
+    pub(crate) fn crate_sources(&self) -> &[(String, String)] {
         &self.crate_sources
     }
 
@@ -34,13 +46,13 @@ impl ObjectSourceSnapshot {
         mut read: impl FnMut(&str) -> Result<Option<String>, String>,
     ) -> Result<(), String> {
         for path in CRATE_INI_PATHS {
-            let text =
-                read(path)?.ok_or_else(|| format!("Required receiving Crate source '{path}' is missing"))?;
+            let text = read(path)?
+                .ok_or_else(|| format!("Required receiving Crate source '{path}' is missing"))?;
             self.crate_sources.push((path.to_owned(), text));
         }
         Ok(())
     }
-    pub(super) fn admit_with_catalogs(
+    pub(crate) fn admit_with_catalogs(
         &self,
         sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
         actions: std::sync::Arc<
@@ -55,7 +67,7 @@ impl ObjectSourceSnapshot {
         .map_err(|error| error.to_string())
     }
     #[cfg(test)]
-    pub(super) fn admit(
+    pub(crate) fn admit(
         &self,
         sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
     ) -> Result<crate::assets::ReceivingObjectContent, String> {
@@ -69,7 +81,7 @@ impl ObjectSourceSnapshot {
 
 /// Called only from the uniquely owned initialized AssetManager, before it is
 /// published or background audio/render tasks start borrowing it.
-pub(super) fn capture_receiving_object_sources(
+pub(crate) fn capture_receiving_object_sources(
     manager: &mut crate::assets::manager::AssetManager,
     roots: &[&str],
 ) -> Result<ObjectSourceSnapshot, String> {
@@ -102,14 +114,24 @@ fn capture_receiving_object_sources_with_inventory(
 ) -> Result<ObjectSourceSnapshot, String> {
     // New loose mod definitions have no corresponding retail filesystem or
     // BIG inventory entry. Walk them alongside the original roots.
-    let layers = manager.selected_mod().map(crate::config::mod_selection::layers).unwrap_or_default();
+    let layers = manager
+        .selected_mod()
+        .map(crate::config::mod_selection::layers)
+        .unwrap_or_default();
     let mut roots = roots.to_vec();
-    for root in layers.iter().filter(|path| path.is_dir()).filter_map(|path| path.to_str()) {
+    for root in layers
+        .iter()
+        .filter(|path| path.is_dir())
+        .filter_map(|path| path.to_str())
+    {
         roots.insert(0, root);
     }
     let paths = ordered_object_source_paths(filesystem_paths, manager.list_all_files(), &roots);
     let mut read = |path: &str| {
-        if let Some(bytes) = manager.read_mod_definition(path).map_err(|e| e.to_string())? {
+        if let Some(bytes) = manager
+            .read_mod_definition(path)
+            .map_err(|e| e.to_string())?
+        {
             return decode_receiving_object_source(path, bytes).map(Some);
         }
         read_receiving_object_source(path, &roots, |path| {
@@ -119,8 +141,8 @@ fn capture_receiving_object_sources_with_inventory(
         })
     };
     let mut snapshot = capture_object_sources(&paths, |path| {
-        let text =
-            read(path)?.ok_or_else(|| format!("Required receiving Object source '{path}' is missing"))?;
+        let text = read(path)?
+            .ok_or_else(|| format!("Required receiving Object source '{path}' is missing"))?;
         Ok(Some(text))
     })?;
     snapshot.capture_crate_sources(read)?;
@@ -174,7 +196,9 @@ fn capture_object_sources(
 pub struct StandaloneStartupSources {
     objects: std::sync::Arc<[(String, String)]>,
     sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
-    actions: std::sync::Arc<game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions>,
+    actions: std::sync::Arc<
+        game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions,
+    >,
     weapons: generals_sim::weapon::WeaponCatalog,
     definitions: std::sync::Arc<[(&'static str, String)]>,
 }
@@ -222,7 +246,10 @@ impl StandaloneStartupSources {
         let mut archive = ArchiveFileSystem::new();
         archive.add_search_path(install);
         archive.init().map_err(|error| {
-            format!("Initializing retail archives at {}: {error}", install.display())
+            format!(
+                "Initializing retail archives at {}: {error}",
+                install.display()
+            )
         })?;
         capture_standalone_startup_sources(archive.virtual_paths(), &[root], |name| {
             if !archive.does_file_exist(name) {
@@ -244,12 +271,15 @@ impl StandaloneStartupSources {
             std::sync::Arc::clone(&self.sciences),
             std::sync::Arc::clone(&self.actions),
             self.weapons.clone(),
-        ).map_err(|error| error.to_string())
+        )
+        .map_err(|error| error.to_string())
     }
 
     pub(crate) fn crate_sources(&self) -> impl Iterator<Item = (&str, &str)> {
         self.objects.iter().filter_map(|(path, text)| {
-            CRATE_INI_PATHS.contains(&path.as_str()).then_some((path.as_str(), text.as_str()))
+            CRATE_INI_PATHS
+                .contains(&path.as_str())
+                .then_some((path.as_str(), text.as_str()))
         })
     }
 
@@ -260,11 +290,16 @@ impl StandaloneStartupSources {
 
     /// Ordered sources of one definition catalog whose path ends with `file`
     /// (e.g. `"PlayerTemplate.ini"`): Default first, then the override.
-    pub fn definition_texts<'a>(&'a self, file: &'a str) -> impl Iterator<Item = (&'static str, &'a str)> + 'a {
+    pub fn definition_texts<'a>(
+        &'a self,
+        file: &'a str,
+    ) -> impl Iterator<Item = (&'static str, &'a str)> + 'a {
         self.definitions
             .iter()
             .filter(move |(path, _)| {
-                path.rsplit('/').next().is_some_and(|name| name.eq_ignore_ascii_case(file))
+                path.rsplit('/')
+                    .next()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(file))
             })
             .map(|(path, text)| (*path, text.as_str()))
     }
@@ -273,10 +308,14 @@ impl StandaloneStartupSources {
 /// Read the startup definition sources once, without admitting them to a world.
 pub fn load_standalone_startup_sources() -> Result<StandaloneStartupSources, String> {
     let mut archive = crate::assets::archive::ArchiveFileSystem::new();
-    archive.init().map_err(|error| format!("Initializing startup archives: {error}"))?;
-    let roots = super::CnCGameEngine::startup_ini_disk_roots();
+    archive
+        .init()
+        .map_err(|error| format!("Initializing startup archives: {error}"))?;
+    let roots = startup_ini_disk_roots();
     capture_standalone_startup_sources(archive.list_all_files(), &roots, |name| {
-        archive.read_optional_definition_source(name).map_err(|error| error.to_string())
+        archive
+            .read_optional_definition_source(name)
+            .map_err(|error| error.to_string())
     })
 }
 
@@ -305,13 +344,16 @@ fn capture_standalone_startup_sources(
         return Err("Startup requires Science.ini sources".into());
     }
     let mut science_store = game_engine::common::rts::science::ScienceStore::new_owned();
-    let science_refs = science_sources.iter()
+    let science_refs = science_sources
+        .iter()
         .map(|(path, source, overwrite)| (*path, source.as_slice(), *overwrite))
         .collect::<Vec<_>>();
-    science_store.load_from_sources(&science_refs).map_err(|error| format!("Cannot admit Science.ini: {error}"))?;
+    science_store
+        .load_from_sources(&science_refs)
+        .map_err(|error| format!("Cannot admit Science.ini: {error}"))?;
     let sciences = Arc::new(ScienceNameFacts::from_store(&science_store));
-    let weapon_source = read("Data/INI/Weapon.ini")?
-        .ok_or("Startup requires Data/INI/Weapon.ini")?;
+    let weapon_source =
+        read("Data/INI/Weapon.ini")?.ok_or("Startup requires Data/INI/Weapon.ini")?;
     let weapons = generals_sim::weapon::WeaponCatalog::from_ini_sources([(
         weapon_source.as_str(),
         generals_sim::weapon::WeaponDefinitionLoadType::Normal,
@@ -319,14 +361,30 @@ fn capture_standalone_startup_sources(
     .map_err(|error| error.to_string())?;
     let mut actions = ReceivingActionDefinitions::default();
     for (label, paths) in [
-        ("SpecialPower", ["Data/INI/Default/SpecialPower.ini", "Data/INI/SpecialPower.ini"]),
-        ("CommandButton", ["Data/INI/Default/CommandButton.ini", "Data/INI/CommandButton.ini"]),
-        ("CommandSet", ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"]),
+        (
+            "SpecialPower",
+            [
+                "Data/INI/Default/SpecialPower.ini",
+                "Data/INI/SpecialPower.ini",
+            ],
+        ),
+        (
+            "CommandButton",
+            [
+                "Data/INI/Default/CommandButton.ini",
+                "Data/INI/CommandButton.ini",
+            ],
+        ),
+        (
+            "CommandSet",
+            ["Data/INI/Default/CommandSet.ini", "Data/INI/CommandSet.ini"],
+        ),
     ] {
         let mut found = false;
         for path in paths {
             if let Some(source) = read(path)? {
-                actions.apply_source_with_load_type(&source, &sciences, INILoadType::Overwrite)
+                actions
+                    .apply_source_with_load_type(&source, &sciences, INILoadType::Overwrite)
                     .map_err(|error| format!("Cannot admit {path}: {error}"))?;
                 found = true;
             }
@@ -336,7 +394,9 @@ fn capture_standalone_startup_sources(
         }
     }
     let mut sources = capture_object_sources(&paths, |path| {
-        read(path)?.map(Some).ok_or_else(|| format!("Required receiving Object source '{path}' is missing"))
+        read(path)?
+            .map(Some)
+            .ok_or_else(|| format!("Required receiving Object source '{path}' is missing"))
     })?;
     sources.capture_crate_sources(&mut read)?;
     let mut definitions = Vec::new();
@@ -417,7 +477,7 @@ fn collect_from_file_system(current: &mut BTreeSet<String>, nested: &mut BTreeSe
 }
 
 fn collect_from_disk_roots(current: &mut BTreeSet<String>, nested: &mut BTreeSet<String>) {
-    for root in super::CnCGameEngine::startup_ini_disk_roots() {
+    for root in startup_ini_disk_roots() {
         let dir = if root == "." {
             PathBuf::from(OBJECT_INI_DIR)
         } else {
@@ -531,7 +591,7 @@ fn classify_object_ini(path: &str, current: &mut BTreeSet<String>, nested: &mut 
 /// Missing optional files retain the old startup policy; malformed present content
 /// rejects admission instead of publishing a partial global template stream.
 #[cfg(test)]
-pub(super) fn load_receiving_object_content(
+pub(crate) fn load_receiving_object_content(
     paths: &[String],
     read: impl FnMut(&str) -> Result<Option<String>, String>,
 ) -> Result<crate::assets::ReceivingObjectContent, String> {
@@ -542,7 +602,7 @@ pub(super) fn load_receiving_object_content(
     )
 }
 #[cfg(test)]
-pub(super) fn load_receiving_object_content_with_sciences(
+pub(crate) fn load_receiving_object_content_with_sciences(
     paths: &[String],
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
     sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
@@ -550,7 +610,7 @@ pub(super) fn load_receiving_object_content_with_sciences(
     load_receiving_object_content_with_catalogs(paths,read,sciences,std::sync::Arc::new(game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions::default()))
 }
 #[cfg(test)]
-pub(super) fn load_receiving_object_content_with_catalogs(
+pub(crate) fn load_receiving_object_content_with_catalogs(
     paths: &[String],
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
     sciences: std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>,
@@ -570,7 +630,7 @@ pub(super) fn load_receiving_object_content_with_catalogs(
 
 /// Read one selected startup source without turning malformed/busy/unreadable
 /// content into absence. The archive closure borrows the actual receiving service.
-pub(super) fn read_receiving_object_source(
+pub(crate) fn read_receiving_object_source(
     virtual_path: &str,
     roots: &[&str],
     mut archive: impl FnMut(&str) -> Result<Option<Vec<u8>>, String>,
@@ -732,7 +792,10 @@ mod retail_receiving_content_tests {
                     .join("windows_game")
             });
         let archive_dir = retail.join("Command & Conquer Generals Zero Hour/Data");
-        assert!(archive_dir.join("INIZH.big").is_file(), "retail INIZH.big is required");
+        assert!(
+            archive_dir.join("INIZH.big").is_file(),
+            "retail INIZH.big is required"
+        );
         let mut files = crate::assets::ArchiveFileSystem::new();
         files.add_search_path(&archive_dir);
         files.init().expect("retail archive mounts");
@@ -740,12 +803,18 @@ mod retail_receiving_content_tests {
             retail.join("extracted_big_files/INIZH"),
             retail.join("extracted_big_files_v2/INIZH"),
         ];
-        let root_strings = roots.iter().map(|root| root.to_string_lossy().into_owned()).collect::<Vec<_>>();
+        let root_strings = roots
+            .iter()
+            .map(|root| root.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
         let root_refs = root_strings.iter().map(String::as_str).collect::<Vec<_>>();
         let mut read = |path: &str| {
             read_receiving_object_source(path, &root_refs, |path| {
-                files.read_optional_definition_source(path).map_err(|error| error.to_string())
-            }).expect("retail source read")
+                files
+                    .read_optional_definition_source(path)
+                    .map_err(|error| error.to_string())
+            })
+            .expect("retail source read")
         };
         let mut sources = Vec::new();
         for (path, overwrite) in [
@@ -756,30 +825,53 @@ mod retail_receiving_content_tests {
                 sources.push((path, source.into_bytes(), overwrite));
             }
         }
-        assert!(sources.iter().any(|(path, _, _)| *path == "Data/INI/Science.ini"));
-        let source_refs = sources.iter()
+        assert!(
+            sources
+                .iter()
+                .any(|(path, _, _)| *path == "Data/INI/Science.ini")
+        );
+        let source_refs = sources
+            .iter()
             .map(|(path, source, overwrite)| (*path, source.as_slice(), *overwrite))
             .collect::<Vec<_>>();
         let mut store = ScienceStore::new_owned();
-        store.load_from_sources(&source_refs).expect("ordered retail Science admission");
+        store
+            .load_from_sources(&source_refs)
+            .expect("ordered retail Science admission");
         let sciences = ScienceNameFacts::from_store(&store);
         let mut actions = ReceivingActionDefinitions::default();
         let mut found_retail = false;
-        for path in ["Data/INI/Default/CommandButton.ini", "Data/INI/CommandButton.ini"] {
+        for path in [
+            "Data/INI/Default/CommandButton.ini",
+            "Data/INI/CommandButton.ini",
+        ] {
             if let Some(source) = read(path) {
-                actions.apply_source_with_load_type(&source, &sciences, INILoadType::Overwrite)
+                actions
+                    .apply_source_with_load_type(&source, &sciences, INILoadType::Overwrite)
                     .unwrap_or_else(|error| panic!("retail {path}: {error}"));
                 found_retail |= path == "Data/INI/CommandButton.ini";
             }
         }
         assert!(found_retail, "retail CommandButton.ini is required");
-        let button = actions.buttons.find_command_button_resolved("Chem_Command_Ambush")
+        let button = actions
+            .buttons
+            .find_command_button_resolved("Chem_Command_Ambush")
             .expect("retail toxin general ambush button");
         assert_eq!(button.command, "SPECIAL_POWER");
-        assert_eq!(button.special_power_template.as_deref(), Some("SuperweaponRebelAmbush"));
-        let expected = ["SCIENCE_RebelAmbush1", "SCIENCE_RebelAmbush2", "SCIENCE_RebelAmbush3"]
-            .map(|name| sciences.science(name).expect("retail ambush science"));
-        assert_eq!(button.parsed_science_required.as_slice(), expected.as_slice());
+        assert_eq!(
+            button.special_power_template.as_deref(),
+            Some("SuperweaponRebelAmbush")
+        );
+        let expected = [
+            "SCIENCE_RebelAmbush1",
+            "SCIENCE_RebelAmbush2",
+            "SCIENCE_RebelAmbush3",
+        ]
+        .map(|name| sciences.science(name).expect("retail ambush science"));
+        assert_eq!(
+            button.parsed_science_required.as_slice(),
+            expected.as_slice()
+        );
     }
 
     /// Explicit acceptance only: a missing licensed fixture is a failure when run.
@@ -966,15 +1058,28 @@ mod detached_source_tests {
             std::fs::write(file, MOD).unwrap();
         }
         let mut manager = crate::assets::manager::AssetManager::new().unwrap();
-        manager.load_user_mods(pack.path().to_str().unwrap(), "").unwrap();
+        manager
+            .load_user_mods(pack.path().to_str().unwrap(), "")
+            .unwrap();
         let snapshot = capture_receiving_object_sources_with_inventory(
-            &mut manager, &[base.path().to_str().unwrap()], Vec::new(),
-        ).unwrap();
-        assert_eq!(snapshot.sources(), &[
-            (DEFAULT_OBJECT_INI.to_owned(), MOD.to_owned()),
-            (added.to_owned(), MOD.to_owned()),
-        ]);
-        assert!(snapshot.crate_sources().iter().all(|(_, text)| text == BASE));
+            &mut manager,
+            &[base.path().to_str().unwrap()],
+            Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(
+            snapshot.sources(),
+            &[
+                (DEFAULT_OBJECT_INI.to_owned(), MOD.to_owned()),
+                (added.to_owned(), MOD.to_owned()),
+            ]
+        );
+        assert!(
+            snapshot
+                .crate_sources()
+                .iter()
+                .all(|(_, text)| text == BASE)
+        );
     }
 
     #[test]

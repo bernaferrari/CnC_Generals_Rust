@@ -73,7 +73,7 @@ impl CnCGameEngine {
         manager.reload_weapons()?;
         let objects = super::object_ini_boot::capture_receiving_object_sources(
             manager,
-            &Self::startup_ini_disk_roots(),
+            &crate::assets::object_ini_boot::startup_ini_disk_roots(),
         )?
         .admit_with_catalogs(sciences, actions)?;
         Ok(crate::assets::ReceivingStartupContent::from_admitted(objects, manager.weapon_definitions_snapshot()))

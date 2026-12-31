@@ -71,7 +71,7 @@ fn write_trace(args: &Args, output: impl Write) -> Result<()> {
 // A thousand retail frames can contain millions of object records. Keep only
 // the current capture live and emit the same envelope as the smoke producer.
 fn write_lone_eagle(output: &mut impl Write, final_frame: u32) -> Result<()> {
-    use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+    use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 
     let assets = SharedSkirmishAssets::load_retail().map_err(anyhow::Error::msg)?;
     let mut game = HeadlessSkirmish::start(&assets, 0).map_err(anyhow::Error::msg)?;

@@ -1132,7 +1132,7 @@ mod tests {
     }
 
     fn check_retail_companion() {
-        let retail = generals_main::parallel_harness::SharedSkirmishAssets::load_retail().unwrap();
+        let retail = generals_main::match_host::SharedSkirmishAssets::load_retail().unwrap();
         let mut assets = BridgeAssets::mount(retail.install_root()).unwrap();
         let worker = assets.load_model("UIWRKR_SKN").unwrap();
         let clip = assets.load_model("UIWRKR_SKN~uiwrkr_skl.uiwrkr_rna").unwrap();

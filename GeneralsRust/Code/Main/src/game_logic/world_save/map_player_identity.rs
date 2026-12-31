@@ -177,7 +177,7 @@ mod tests {
             "mounted_md_usa01_installs_ordinary_ai_and_runs_its_first_player_phase",
             || {
                 let definitions =
-                    crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+                    crate::match_host::RetailWorldDefinitions::load_for_verification()
                         .expect("mounted Zero Hour startup definitions");
                 // The map comes out of the mounted game archives.
                 let mut world = definitions.new_mounted_world().unwrap();

@@ -88,7 +88,7 @@ fn menu_config_propagates_slot_difficulties_and_cash() {
 
 #[test]
 fn exact_skirmish_general_identities_bind_human_ai_and_slot_overrides() {
-    let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+    let definitions = crate::match_host::RetailWorldDefinitions::load_for_verification()
         .expect("retail skirmish definitions");
     let mut logic = definitions.boot_skirmish_world().expect("mounted skirmish world");
     let templates = logic.definitions.player_setup.player_template_definitions.as_ref().unwrap();
@@ -883,7 +883,7 @@ fn lone_eagle_skirmish_load_map_returns_without_blocking() {
         // C++ loads GameData (PartitionCellSize) and Object INI before
         // any map; an Object-less, GameData-less world cannot load one.
         let mut logic = GameLogic::new();
-        crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish).unwrap();
+        crate::match_host::start_standalone_game(&mut logic, GameMode::Skirmish).unwrap();
         let load_started = std::time::Instant::now();
         let ok = logic.load_map(&path_str);
         println!(

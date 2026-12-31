@@ -140,7 +140,7 @@ mod tests {
     #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
     fn retail_shell_transport_wake() {
         use crate::game_logic::GameMode;
-        use crate::parallel_harness::RetailWorldDefinitions;
+        use crate::match_host::RetailWorldDefinitions;
 
         let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
         let mut world = definitions.boot_skirmish_world().unwrap();

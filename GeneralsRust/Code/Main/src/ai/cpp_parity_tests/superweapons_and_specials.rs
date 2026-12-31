@@ -358,7 +358,7 @@ fn air_force_side_uses_a10_skillset_not_paladin() {
     assert_eq!(residual[0][0], "AirF_SCIENCE_A10ThunderboltMissileStrike1");
     assert_ne!(residual[0][0], "SCIENCE_PaladinTank");
 
-    let Ok(catalogs) = crate::parallel_harness::RetailWorldDefinitions::load() else {
+    let Ok(catalogs) = crate::match_host::RetailWorldDefinitions::load() else {
         eprintln!("air_force_side_uses_a10_skillset_not_paladin: retail catalogs absent");
         return;
     };
@@ -643,7 +643,7 @@ fn air_force_side_info_skillset_is_a10_not_paladin() {
     assert_eq!(residual[0][0], "AirF_SCIENCE_A10ThunderboltMissileStrike1");
     assert_eq!(residual[1][0], "SCIENCE_SpectreGunship1");
 
-    let Ok(catalogs) = crate::parallel_harness::RetailWorldDefinitions::load() else {
+    let Ok(catalogs) = crate::match_host::RetailWorldDefinitions::load() else {
         eprintln!("air_force_side_info_skillset_is_a10_not_paladin: retail catalogs absent");
         return;
     };

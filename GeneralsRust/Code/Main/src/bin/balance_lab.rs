@@ -2,7 +2,7 @@
 //! thread, sharing only the harness definition cache across matches.
 use generals_main::ai::AIDifficulty;
 use generals_main::game_logic::VictoryCondition;
-use generals_main::parallel_harness::{HeadlessSkirmish, SharedSkirmishAssets};
+use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};

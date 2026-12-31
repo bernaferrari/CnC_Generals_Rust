@@ -1,4 +1,5 @@
-use super::{HeadlessSkirmish, HumanOrders, SharedSkirmishAssets};
+use super::{HeadlessSkirmish, SharedSkirmishAssets};
+use crate::parallel_harness::HumanOrders;
 use crate::save_load::SaveFileManager;
 use generals_sim::dozer::{ActionState, DozerBuildSubTask, DozerTask};
 
@@ -44,7 +45,11 @@ fn check_power_plant_save() {
     assert_eq!(action.control.goal_object, site.0);
     let scaffold = game.logic.host_object(site).unwrap();
     let health = scaffold.active_body_ledger.health.current;
-    let plant_output = scaffold.get_template().power_plant.energy_production.unwrap();
+    let plant_output = scaffold
+        .get_template()
+        .power_plant
+        .energy_production
+        .unwrap();
     assert!(plant_output > 0);
     let production =
         |world: &HeadlessSkirmish| world.logic.get_player(human).unwrap().power_produced;
@@ -106,11 +111,15 @@ fn check_power_plant_save() {
         receiving.logic.snapshot_pathfinding_passability() == saved_passability,
         "map reclassification must restore the saved structures' pathfinding footprints"
     );
-    assert_eq!(receiving.logic.objects.ordered_ids(), game.logic.objects.ordered_ids());
+    assert_eq!(
+        receiving.logic.objects.ordered_ids(),
+        game.logic.objects.ordered_ids()
+    );
     assert_eq!(continuation(&receiving), saved_observation);
 
     let restored_builder = receiving.logic.host_object(dozer).unwrap();
-    let restored_action = &restored_builder.work.dozer_tasks.primary.actions[DozerTask::Build as usize];
+    let restored_action =
+        &restored_builder.work.dozer_tasks.primary.actions[DozerTask::Build as usize];
     assert_eq!(restored_action.control.goal_object, site.0);
     assert!(matches!(
         restored_action.state,
@@ -130,13 +139,25 @@ fn check_power_plant_save() {
         receiving.construction(human, plant),
         game.construction(human, plant)
     );
-    let next_health = game.logic.host_object(site).unwrap().active_body_ledger.health.current;
+    let next_health = game
+        .logic
+        .host_object(site)
+        .unwrap()
+        .active_body_ledger
+        .health
+        .current;
     assert!(
         next_health > health,
         "the uninterrupted builder contributes on this tick"
     );
     assert_eq!(
-        receiving.logic.host_object(site).unwrap().active_body_ledger.health.current,
+        receiving
+            .logic
+            .host_object(site)
+            .unwrap()
+            .active_body_ledger
+            .health
+            .current,
         next_health
     );
     assert_eq!(

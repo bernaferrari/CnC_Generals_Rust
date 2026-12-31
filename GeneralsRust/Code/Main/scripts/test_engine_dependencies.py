@@ -9,7 +9,7 @@ from check_engine_dependencies import dependency_errors
 
 
 class EngineDependencies(unittest.TestCase):
-    def check(self, sim="", presentation="", common="", domain="", transport="", main=""):
+    def check(self, sim="", presentation="", common="", domain="", transport="", main="", bridge=""):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "Cargo.toml").write_text(
@@ -21,6 +21,7 @@ class EngineDependencies(unittest.TestCase):
                 "generals_presentation": presentation,
                 "generals-sim": sim,
                 "generals_main": main,
+                "generals-three-bridge": bridge,
                 "generals-three-transport": transport,
                 "game_engine": common,
                 "game-client-rust": "",
@@ -78,3 +79,12 @@ class EngineDependencies(unittest.TestCase):
     def test_native_client_never_needs_the_experimental_web_transport(self):
         errors = self.check(main='[dependencies]\ngenerals-three-transport.path = "../generals-three-transport"')
         self.assertEqual(["generals_main depends on generals-three-transport"], errors)
+
+    def test_only_bridge_fixtures_can_mutate_the_world_directly(self):
+        main = "[features]\nscenario-authoring = []"
+        grant = 'generals_main = { path = "../generals_main", features = ["scenario-authoring"] }'
+        self.assertEqual([], self.check(main=main, bridge="[dev-dependencies]\n" + grant))
+        self.assertEqual(
+            ["generals-three-bridge enables scenario-authoring outside tests"],
+            self.check(main=main, bridge="[dependencies]\n" + grant),
+        )
