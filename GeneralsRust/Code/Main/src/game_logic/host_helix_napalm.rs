@@ -20,7 +20,7 @@ pub fn helix_napalm_in_start_range(helix_pos: Vec3, helix_radius: f32, target_po
 }
 
 impl GameLogic {
-    pub(in crate::game_logic) fn update_helix_firestorm_visuals(
+    pub(crate) fn update_helix_firestorm_visuals(
         &mut self,
         effects: &mut ScriptPresentationEffects<'_>,
     ) {
@@ -29,6 +29,7 @@ impl GameLogic {
             zone.advance_geometry(self.timing.frame);
             let mut ids = zone.leftover_particle_system_ids;
             let mut fired = zone.leftover_effects_fired;
+            let zone_id = zone.id;
             let position = zone.position;
             let radius = zone.radius;
             let black_napalm = zone.black_napalm;
@@ -44,7 +45,7 @@ impl GameLogic {
                 radius,
                 &mut ids,
                 &mut fired,
-                &mut ReceivingFirestormVisuals { world: self, effects },
+                &mut ReceivingFirestormVisuals { zone_id, world: self, effects },
             );
             let zone = &mut self.weapons.bombs.helix_napalm.active_zones_mut()[index];
             zone.leftover_particle_system_ids = ids;
@@ -114,6 +115,7 @@ fn firestorm_module_visuals(
 }
 
 struct ReceivingFirestormVisuals<'borrow, 'session> {
+    zone_id: u32,
     world: &'borrow mut GameLogic,
     effects: &'borrow mut ScriptPresentationEffects<'session>,
 }
@@ -125,10 +127,9 @@ impl FirestormVisualEffects for ReceivingFirestormVisuals<'_, '_> {
 
     fn spawn_particle(&mut self, _name: &str, _position: Vec3) -> Option<u32> {
         #[cfg(feature = "game_client")]
-        {
-            let native_pos = Vec3::new(_position.x, _position.z, _position.y);
-            self.effects.particle_systems_mut()?.create_particle_system_at(_name, native_pos).ok()
-        }
+        return self.world.weapons.bombs.firestorm_particles.spawn(
+            self.zone_id, self.effects, _name, _position,
+        );
         #[cfg(not(feature = "game_client"))]
         None
     }
@@ -140,20 +141,47 @@ impl FirestormVisualEffects for ReceivingFirestormVisuals<'_, '_> {
 
     fn follow_radius(&mut self, _id: u32, _radius: f32) -> bool {
         #[cfg(feature = "game_client")]
-        {
-            use game_client::effects::particle_manager::EmissionVolumeType;
-
-            if let Some(manager) = self.effects.particle_systems_mut() {
-                let Some(system) = manager.find_particle_system_mut(_id) else {
-                    return false;
-                };
-                match system.get_emission_volume_type() {
-                    EmissionVolumeType::Cylinder => system.set_emission_volume_cylinder_radius(_radius),
-                    _ => system.set_emission_volume_sphere_radius(_radius),
-                }
-            }
-        }
+        return self.world.weapons.bombs.firestorm_particles.follow_radius(
+            self.zone_id, self.effects, _id, _radius,
+        );
+        #[cfg(not(feature = "game_client"))]
         true
+    }
+}
+
+#[cfg(feature = "game_client")]
+impl GameLogic {
+    pub(crate) fn filter_saved_firestorm_particles(
+        &self,
+        manager: &game_client::effects::ParticleSystemManager,
+        saved: &mut HelixNapalmRecordSnapshot,
+    ) {
+        self.weapons.bombs.firestorm_particles.filter_saved(manager, saved);
+    }
+
+    pub(crate) fn adopt_loaded_firestorm_particle_systems(
+        &mut self,
+        manager: &game_client::effects::ParticleSystemManager,
+        receipt: &game_client::effects::particle_manager::ParticleSystemRestoreReceipt,
+    ) -> Result<(), String> {
+        use game_client::effects::particle_manager::FirestormParticleBindings;
+
+        // Resolve each authored definition at most once, before mutably
+        // borrowing the receiving zones. Never fire their FXList on load.
+        let visuals = [false, true].map(|black| {
+            if self.weapons.bombs.helix_napalm.active_zones().iter().any(|zone| {
+                zone.black_napalm == black && zone.leftover_particle_system_ids.iter().any(|&id| id != 0)
+            }) {
+                self.helix_firestorm_visual_definition(black)
+            } else {
+                FirestormVisualDefinition::default()
+            }
+        });
+        self.weapons.bombs.firestorm_particles = FirestormParticleBindings::restore(
+            manager, receipt, self.weapons.bombs.helix_napalm.active_zones_mut(),
+            |black| &visuals[usize::from(black)],
+        )?;
+        Ok(())
     }
 }
 

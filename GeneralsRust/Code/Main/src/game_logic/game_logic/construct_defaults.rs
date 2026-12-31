@@ -111,6 +111,8 @@ impl Default for WeaponSystems {
             booby_trap: generals_sim::combat::booby_trap::BoobyTrapRegistry::new(),
             sticky_bomb_detonations_in_progress: Default::default(),
             helix_napalm: crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry::new(),
+            #[cfg(feature = "game_client")]
+            firestorm_particles: Default::default(),
             fire_walls: crate::game_logic::host_firewall::HostFireWallRegistry::new(),
             inferno_fire_zones:
                 crate::game_logic::host_inferno_cannon::HostInfernoFireZoneRegistry::new(),

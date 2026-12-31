@@ -667,7 +667,11 @@ impl SaveFileManager {
                         &game_logic.owned_jet_lockon_receipts(),
                     )?;
                 let particles = if save_info.save_type != SaveFileType::Mission {
-                    Some(client.particle_systems_mut().capture_archive())
+                    let manager = client.particle_systems_mut();
+                    if let Some(saved) = world_snapshot.lifecycle_records.helix_napalm.as_mut() {
+                        game_logic.filter_saved_firestorm_particles(manager, saved);
+                    }
+                    Some(manager.capture_archive())
                 } else {
                     None
                 };

@@ -623,15 +623,8 @@ impl GameLogic {
                 continue;
             };
             #[cfg(feature = "game_client")]
-            if let Some(client_id) = self
-                .weapons.combat_particles
-                .get(pid)
-                .and_then(|e| e.client_system_id)
-                && let Some(manager) = particle_owner.particle_systems_mut()
-                && let Some(system) = manager.find_particle_system_mut(client_id)
-            {
-                system.set_initial_delay(initial_delay);
-            }
+            self.weapons.combat_particles
+                .set_emp_spark_delay(pid, initial_delay, particle_owner);
             #[cfg(not(feature = "game_client"))]
             let _ = initial_delay;
             self.special_ops.unit_abilities.hero_abilities
@@ -1021,8 +1014,8 @@ mod emp_spark_rng_tests {
         let mut headless_owner = ();
         headless_logic.spawn_emp_sparks_on_victim(headless_id, 150, &mut headless_owner);
 
-        // Reference: manually run the exact same RNG draws expected per spark
-        // (footprint + z + initial_delay for 15 sparks on default geometry).
+        // C++ EMPUpdate.cpp:312 samples GameLogicRandomValue(1,100) after
+        // the footprint and height draws. Both worlds must consume that draw.
         let (mut client_logic, client_id) = make_world();
         #[cfg(feature = "game_client")]
         {
@@ -1032,11 +1025,23 @@ mod emp_spark_rng_tests {
                     crate::game_logic::host_emp_pulse::EMP_SPHEROID_DISABLE_FX.to_string(),
                 ),
             ));
+            let reference = game_engine::common::random_value::SessionRandom::from_state(
+                client_logic.timing.logic_random.snapshot(),
+            );
+            let geom = *client_logic.objects.get(&client_id).unwrap().geometry_info();
             client_logic.spawn_emp_sparks_on_victim(client_id, 150, &mut manager);
             assert!(
                 manager.active_system_count() >= 15,
                 "client particle manager should have spawned the EMP spark systems"
             );
+            for system in manager.all_particle_systems() {
+                let _ = crate::game_logic::host_hero_abilities::disable_fx_footprint_offset(
+                    &geom, &reference,
+                );
+                let _ = reference.next_int(3, geom.max_height_above_position() as i32);
+                assert_eq!(system.initial_delay_left(), reference.next_int(1, 100) as u32);
+            }
+            assert_eq!(client_logic.timing.logic_random.seed_words(), reference.seed_words());
         }
         #[cfg(not(feature = "game_client"))]
         {

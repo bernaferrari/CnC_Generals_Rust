@@ -164,6 +164,15 @@ where
 
 #[cfg(feature = "game_client")]
 impl CombatParticleHost {
+    pub(crate) fn set_emp_spark_delay(
+        &self,
+        host_id: u32,
+        delay: u32,
+        owner: &mut dyn ParticleBindingAccess,
+    ) {
+        self.receipts.set_initial_delay(host_id, delay, owner);
+    }
+
     pub(crate) fn can_clear_with_client_manager(&self, manager: &ParticleSystemManager) -> bool {
         self.receipts.accepts(manager)
     }

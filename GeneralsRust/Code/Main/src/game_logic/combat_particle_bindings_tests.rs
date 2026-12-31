@@ -80,6 +80,64 @@ fn sweep_without_a_manager_respects_existing_receipts_but_not_saved_ids() {
 }
 
 #[test]
+fn emp_spark_delay_cannot_follow_a_reused_id_into_a_peer_manager() {
+    // EMPUpdate.cpp:288–312 sets lifetime and delay on the very system just
+    // created. Simulate a receiver switching managers between those operations.
+    struct Alternating {
+        creation: ParticleSystemManager,
+        peer: ParticleSystemManager,
+        next_is_peer: bool,
+    }
+    impl ParticleBindingAccess for Alternating {
+        fn particle_systems_mut(&mut self) -> Option<&mut ParticleSystemManager> {
+            let peer = self.next_is_peer;
+            self.next_is_peer = !peer;
+            Some(if peer { &mut self.peer } else { &mut self.creation })
+        }
+    }
+
+    let mut world = crate::game_logic::GameLogic::new();
+    let mut template = crate::game_logic::ThingTemplate::new("EmpSparkVictim");
+    template.set_health(200.);
+    world.definitions.templates.insert("EmpSparkVictim".into(), template);
+    let victim = world.create_object("EmpSparkVictim", Team::China, Vec3::ZERO).unwrap();
+    let name = crate::game_logic::host_emp_pulse::EMP_SPHEROID_DISABLE_FX;
+    let mut owner = Alternating {
+        creation: manager(name),
+        peer: manager(name),
+        next_is_peer: false,
+    };
+    let collision = owner.peer.create_preset_system_at(name, Vec3::ZERO).unwrap();
+    owner.peer.find_particle_system_mut(collision).unwrap().set_initial_delay(123);
+    world.spawn_emp_sparks_on_victim(victim, 150, &mut owner);
+    assert!(owner.creation.active_system_count() >= 15);
+    assert!(owner.creation.find_particle_system(collision).is_some());
+    assert_eq!(owner.peer.active_system_count(), 1);
+    assert_eq!(owner.peer.find_particle_system(collision).unwrap().initial_delay_left(), 123);
+}
+
+#[test]
+fn emp_delay_requires_the_original_receipt_even_after_clone_and_reset() {
+    let name = "EmpReceipt";
+    let mut particles = manager(name);
+    let mut host = CombatParticleHost::new();
+    let id = source(&mut host, name, &mut particles);
+    let client = client_id(&host, id);
+    host.set_emp_spark_delay(id, 63, &mut particles);
+    let delay = |manager: &ParticleSystemManager| {
+        manager.find_particle_system(client).unwrap().initial_delay_left()
+    };
+    assert_eq!(delay(&particles), 63);
+    host.clone().set_emp_spark_delay(id, 12, &mut particles);
+    assert_eq!(delay(&particles), 63, "a saved numeric ID is not a receipt");
+    particles.reset().unwrap();
+    assert_eq!(particles.create_preset_system_at(name, Vec3::ZERO).unwrap(), client);
+    particles.find_particle_system_mut(client).unwrap().set_initial_delay(44);
+    host.set_emp_spark_delay(id, 99, &mut particles);
+    assert_eq!(delay(&particles), 44, "reset issued a new manager namespace");
+}
+
+#[test]
 fn projectile_position_updates_only_the_receiving_generation() {
     let name = "ExhaustPosition";
     let mut first = manager(name);

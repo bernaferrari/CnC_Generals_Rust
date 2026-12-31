@@ -116,6 +116,8 @@ pub(crate) struct BombAndFireEffects {
     /// Host China Helix NapalmBomb special ability (blast + FirestormSmall).
     /// Fail-closed: not full SpecialObject NapalmBomb fall / expand animation.
     pub(crate) helix_napalm: crate::game_logic::host_helix_napalm::HostHelixNapalmRegistry,
+    #[cfg(feature = "game_client")]
+    pub(crate) firestorm_particles: game_client::effects::particle_manager::FirestormParticleBindings,
     /// Host China FireWall / Firestorm (Dragon Tank line of fire zones).
     /// FireWallSegment OCL spawn + InchForwardLocomotor crawl residual closed.
     pub(crate) fire_walls: crate::game_logic::host_firewall::HostFireWallRegistry,
@@ -134,6 +136,8 @@ impl BombAndFireEffects {
         self.booby_trap.clear();
         self.sticky_bomb_detonations_in_progress.clear();
         self.helix_napalm.clear();
+        #[cfg(feature = "game_client")]
+        { self.firestorm_particles = Default::default(); }
         self.fire_walls.clear();
         self.inferno_fire_zones.clear();
         self.aurora_bombs.clear();

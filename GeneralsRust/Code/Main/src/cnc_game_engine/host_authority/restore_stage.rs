@@ -1493,6 +1493,7 @@ impl CnCGameEngine {
                     .combat_particles_mut()
                     .adopt_loaded_client_systems(manager, &receipt)?;
                 staged.adopt_loaded_bone_particle_systems(manager, &receipt)?;
+                staged.adopt_loaded_firestorm_particle_systems(manager, &receipt)?;
             }
             if let Some(prepared) = &terrain_visual {
                 crate::save_load::snapshot::admit_receiving_terrain_visual(&mut staged, prepared)

@@ -334,13 +334,17 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let frame = self.timing.frame;
         self.update_helix_firestorm_visuals(effects);
-        let object_positions: Vec<(ObjectId, Vec3, Team, bool)> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
-            .collect();
-
-        let plans = self.weapons.bombs.helix_napalm.plan_due_ticks(frame, &object_positions);
+        // Geometry and emitter radii advance every frame. The ordered object
+        // snapshot is needed only on a damage scan (FirestormDynamicGeometryInfoUpdate.cpp:221).
+        let zones = &self.weapons.bombs.helix_napalm;
+        let plans = if zones.active_zones().iter().any(|zone| zone.is_due_tick(frame)) {
+            let positions: Vec<_> = self.objects.registered()
+                .map(|(id, obj)| (*id, obj.get_position(), obj.team, obj.is_alive()))
+                .collect();
+            zones.plan_due_ticks(frame, &positions)
+        } else {
+            Vec::new()
+        };
 
         for plan in plans {
             let mut total_damage = 0.0_f32;
@@ -409,6 +413,12 @@ impl GameLogic {
             );
         }
 
+        #[cfg(feature = "game_client")]
+        for zone in self.weapons.bombs.helix_napalm.active_zones() {
+            if zone.is_expired(frame) {
+                self.weapons.bombs.firestorm_particles.forget(zone.id);
+            }
+        }
         self.weapons.bombs.helix_napalm.prune_expired(frame);
         Ok(())
     }

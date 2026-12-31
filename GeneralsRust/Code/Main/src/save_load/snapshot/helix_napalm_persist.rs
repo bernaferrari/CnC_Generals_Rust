@@ -25,12 +25,14 @@ pub(super) fn apply(
     saved: Option<&HelixNapalmRecordSnapshot>,
     game_logic: &mut GameLogic,
 ) -> SaveLoadResult<()> {
-    let Some(payload) = saved else {
-        game_logic.weapons.bombs.helix_napalm.clear();
-        return Ok(());
+    game_logic.weapons.bombs.helix_napalm = if let Some(payload) = saved {
+        validate_typed_payload(payload)?;
+        HostHelixNapalmRegistry::from_snapshot(payload)
+    } else {
+        HostHelixNapalmRegistry::new()
     };
-    validate_typed_payload(payload)?;
-    game_logic.weapons.bombs.helix_napalm = HostHelixNapalmRegistry::from_snapshot(payload);
+    #[cfg(feature = "game_client")]
+    { game_logic.weapons.bombs.firestorm_particles = Default::default(); }
     Ok(())
 }
 
@@ -186,5 +188,167 @@ mod tests {
         payload.active.push(duplicate);
         let error = validate_typed_payload(&payload).unwrap_err();
         assert!(error.to_string().contains("duplicate"), "{error}");
+    }
+
+    #[cfg(feature = "game_client")]
+    mod particle_companion {
+        use super::*;
+        use crate::game_logic::ScriptPresentationEffects;
+        use game_client::effects::{ParticleSystemManager, ParticleSystemTemplate};
+
+        fn manager() -> ParticleSystemManager {
+            let mut manager = ParticleSystemManager::new();
+            manager.register_template(ParticleSystemTemplate::new("SavedFire".into()).into());
+            manager
+        }
+
+        fn world() -> GameLogic {
+            let mut world = GameLogic::new();
+            world
+                .admit_object_ini_sources([(
+                    "SavedFire.ini".into(),
+                    "Object FirestormSmall
+  KindOf = IMMOBILE
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 1
+  End
+  Behavior = FirestormDynamicGeometryInfoUpdate ModuleTag_Firestorm
+    ParticleSystem1 = SavedFire
+    ParticleSystem16 = SavedFire
+  End
+End"
+                    .into(),
+                )])
+                .unwrap();
+            world
+        }
+
+        fn draw(world: &mut GameLogic, manager: &mut ParticleSystemManager) {
+            world.update_helix_firestorm_visuals(&mut ScriptPresentationEffects {
+                headless_particles: Some(manager),
+                ..Default::default()
+            });
+        }
+
+        fn firestorm() -> (GameLogic, ParticleSystemManager, HelixNapalmRecordSnapshot) {
+            let mut source = world();
+            let mut particles = manager();
+            source
+                .weapons
+                .bombs
+                .helix_napalm
+                .record_drop_and_spawn_firestorm(
+                    ObjectId(7),
+                    Team::China,
+                    Vec3::new(120., 0., 40.),
+                    0,
+                    false,
+                    0,
+                    0.,
+                );
+            draw(&mut source, &mut particles);
+            let saved = capture_record(&source).unwrap().unwrap();
+            let ids = saved.active[0].leftover_particle_system_ids;
+            assert_ne!(ids[0], 0);
+            assert_ne!(ids[15], 0);
+            assert_ne!(ids[0], ids[15]);
+            (source, particles, saved)
+        }
+
+        fn paired_ids(
+            world: &GameLogic,
+            particles: &ParticleSystemManager,
+        ) -> [u32; FIRESTORM_SYSTEMS] {
+            let mut saved = capture_record(world).unwrap().unwrap();
+            world.filter_saved_firestorm_particles(particles, &mut saved);
+            saved.active[0].leftover_particle_system_ids
+        }
+
+        #[test]
+        fn firestorm_rebinds_only_to_the_receiving_particle_companion() {
+            let (source, particles, saved) = firestorm();
+            let ids = saved.active[0].leftover_particle_system_ids;
+            let archive = particles.capture_archive();
+            let mut receiving = manager();
+            let receipt = receiving.restore_archive(&archive).unwrap();
+            let mut peer = manager();
+            let peer_receipt = peer.restore_archive(&archive).unwrap();
+            assert_eq!(paired_ids(&source, &particles), ids);
+            assert_eq!(paired_ids(&source, &peer), [0; FIRESTORM_SYSTEMS]);
+
+            let mut restored = world();
+            apply(Some(&saved), &mut restored).unwrap();
+            assert!(
+                restored
+                    .adopt_loaded_firestorm_particle_systems(&receiving, &peer_receipt)
+                    .is_err()
+            );
+            assert_eq!(paired_ids(&restored, &receiving), [0; FIRESTORM_SYSTEMS]);
+            restored
+                .adopt_loaded_firestorm_particle_systems(&receiving, &receipt)
+                .unwrap();
+            draw(&mut restored, &mut peer);
+            draw(&mut restored, &mut receiving);
+            assert_eq!(paired_ids(&restored, &receiving), ids);
+            assert_eq!(paired_ids(&restored, &peer), [0; FIRESTORM_SYSTEMS]);
+            assert_eq!(receiving.active_system_count(), 2, "must not fire again");
+        }
+
+        #[test]
+        fn unpaired_firestorm_load_drops_authority_even_when_ids_match() {
+            let (mut source, mut particles, saved) = firestorm();
+            apply(Some(&saved), &mut source).unwrap();
+            draw(&mut source, &mut particles);
+            assert_eq!(paired_ids(&source, &particles), [0; FIRESTORM_SYSTEMS]);
+            let mut fresh = manager();
+            let id = fresh
+                .create_particle_system_at("SavedFire", Vec3::new(120., 40., 0.))
+                .unwrap();
+            assert_eq!(id, saved.active[0].leftover_particle_system_ids[0]);
+            draw(&mut source, &mut fresh);
+            assert_eq!(paired_ids(&source, &fresh), [0; FIRESTORM_SYSTEMS]);
+            let unpaired = capture_record(&source).unwrap().unwrap();
+            assert_eq!(
+                unpaired.active[0].leftover_particle_system_ids,
+                saved.active[0].leftover_particle_system_ids
+            );
+            assert_eq!(fresh.active_system_count(), 1);
+        }
+
+        #[test]
+        fn firestorm_receipt_excludes_omitted_system_recreated_after_load() {
+            let (source, mut particles, saved) = firestorm();
+            let mut expected = saved.active[0].leftover_particle_system_ids;
+            let omitted = std::mem::take(&mut expected[15]);
+            particles
+                .find_particle_system_mut(omitted)
+                .unwrap()
+                .set_saveable(false);
+            assert_eq!(paired_ids(&source, &particles), expected);
+            let mut receiving = manager();
+            let receipt = receiving
+                .restore_archive(&particles.capture_archive())
+                .unwrap();
+            assert!(!receipt.contains_system(omitted));
+            let template = receiving.find_template("SavedFire").unwrap();
+            receiving
+                .create_particle_system_with_id(&template, omitted, false)
+                .unwrap();
+            receiving
+                .find_particle_system_mut(omitted)
+                .unwrap()
+                .set_position(Vec3::new(120., 40., 0.));
+
+            // Older world records can still name systems omitted from ParticleSys.cpp:3261–65.
+            let mut restored = world();
+            apply(Some(&saved), &mut restored).unwrap();
+            restored
+                .adopt_loaded_firestorm_particle_systems(&receiving, &receipt)
+                .unwrap();
+            draw(&mut restored, &mut receiving);
+            let record = capture_record(&restored).unwrap().unwrap();
+            assert_eq!(record.active[0].leftover_particle_system_ids, expected);
+            assert_eq!(paired_ids(&restored, &receiving), expected);
+        }
     }
 }

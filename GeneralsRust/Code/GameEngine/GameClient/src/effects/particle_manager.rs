@@ -1503,6 +1503,10 @@ pub fn initialize_particle_system_manager(slot: &mut Option<ParticleSystemManage
     *slot = Some(manager);
 }
 
+#[path = "particle_manager/firestorm_bindings.rs"]
+mod firestorm_bindings;
+pub use firestorm_bindings::FirestormParticleBindings;
+
 #[path = "particle_manager/bone_bindings.rs"]
 mod bone_bindings;
 pub use bone_bindings::{BoneParticleBindings, BoneParticleRestore};

@@ -56,6 +56,32 @@ impl CombatParticleBindings {
         })
     }
 
+    /// Resolve the live receipt in the exact namespace that created it.
+    /// A save, another manager or a reset may carry the same numeric ID.
+    fn bound_system_mut<'a, P: ParticleBindingAccess + ?Sized>(
+        &self,
+        host_id: u32,
+        owner: &'a mut P,
+    ) -> Option<&'a mut super::ParticleSystem> {
+        let binding = self.entries.get(&host_id)?;
+        let manager = owner.particle_systems_mut()?;
+        if binding.owner != manager.runtime_owner() {
+            return None;
+        }
+        manager.find_particle_system_mut(binding.id)
+    }
+
+    pub fn set_initial_delay(
+        &self,
+        host_id: u32,
+        delay: u32,
+        owner: &mut dyn ParticleBindingAccess,
+    ) {
+        if let Some(system) = self.bound_system_mut(host_id, owner) {
+            system.set_initial_delay(delay);
+        }
+    }
+
     fn accepts_owner(&self, owner: &ParticleSystemOwner) -> bool {
         self.receiving
             .as_ref()
@@ -276,13 +302,7 @@ impl<P: ParticleBindingAccess + ?Sized> CombatParticleReceiptSink for ReceiptSin
     }
 
     fn update_receipt_position(&mut self, id: u32, position: Vec3) {
-        let Some(manager) = self.particle_owner.particle_systems_mut() else {
-            return;
-        };
-        if let Some(binding) = self.bindings.entries.get(&id)
-            && binding.owner == manager.runtime_owner()
-            && let Some(system) = manager.find_particle_system_mut(binding.id)
-        {
+        if let Some(system) = self.bindings.bound_system_mut(id, self.particle_owner) {
             system.set_position(host_local_to_cpp(position));
         }
     }
