@@ -361,6 +361,35 @@ class PresentationClockTest(unittest.TestCase):
 
 
 class GpuTimingTest(unittest.TestCase):
+    def test_gpu_callbacks_follow_renderer_frame_ids_across_match_reuse(self):
+        from sample_world_presentation import gpu_pass_window, render_frame_number
+        frames = [render_frame_number({"render_frame_stats": f"submit_frame=7 frame={n}"})
+                  for n in (340, 390)]
+        result = gpu_pass_window([
+            "GPU_TIMINGS frame=255 scene_ms=42 dropped_passes=2 span_ms=42",
+            "GPU_TIMINGS frame=340 scene_ms=35 span_ms=35",
+            "GPU_TIMINGS frame=374 scene_ms=6 span_ms=8",
+            "GPU_TIMINGS frame=357 scene_ms=4 span_ms=6",
+            "GPU_TIMINGS frame=391 scene_ms=29 span_ms=29",
+        ], frames)
+        self.assertEqual(result["gpu_pass_intervals"]["scene"]["median_ms"], 5)
+        self.assertEqual(result["gpu_timestamp_window"], {
+            "excluded_before": 2, "excluded_after": 1, "last_report_frame": 374,
+            "frames_since_report": 16,
+        })
+
+    def test_late_previous_match_cannot_supply_gpu_budget(self):
+        from sample_world_presentation import gpu_pass_window
+        lines = ["GPU_TIMINGS frame=255 scene_ms=7 span_ms=8"]
+        for frames in ([300, 387], [None, 387]):
+            result = gpu_pass_window(lines, frames)
+            self.assertEqual(result["gpu_pass_intervals"], {})
+            self.assertIn("gpu_warning", result)
+        self.assertEqual(gpu_pass_window(lines, [300, 387])["gpu_timestamp_window"]["frames_since_report"], 132)
+        self.assertEqual(gpu_pass_window(lines, [238, 255])["gpu_pass_intervals"]["span"]["samples"], 1)
+        with self.assertRaisesRegex(RuntimeError, "backwards"):
+            gpu_pass_window(lines, [300, 1])
+
     def test_partial_timestamp_budget_fails_instead_of_omitting_the_resolve(self):
         with self.assertRaisesRegex(RuntimeError, "incomplete"):
             gpu_pass_summary(["GPU_TIMINGS frame=17 p0_scene_ms=2@0 dropped_passes=2 span_ms=2"])
@@ -710,7 +739,7 @@ class BattleWindowTest(unittest.TestCase):
         summary = summarize_runs([result])
         budgets = build_budget_table(summary)
         self.assertFalse(any(row["unit"] == "fps" for row in budgets))
-        self.assertIn("GPU output including offscreen frames", format_summary(1, summary, budgets, {}))
+        self.assertIn("GPU submissions including offscreen frames", format_summary(1, summary, budgets, {}))
 
 
 class MatchedBuildTest(unittest.TestCase):

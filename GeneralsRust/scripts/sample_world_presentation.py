@@ -188,6 +188,11 @@ def capture(process, directory, destination):
         stream.write(frame.read_bytes())
 
 
+def render_frame_number(status):
+    match = re.search(r"\bframe=(\d+)", status.get("render_frame_stats", ""))
+    return int(match[1]) if match else None
+
+
 def verify_frozen_capture(process, directory, destination, tick):
     """Check three independent readbacks after timing, across multiple jitter cycles."""
     def current_frame():
@@ -196,8 +201,7 @@ def verify_frozen_capture(process, directory, destination, tick):
             return None
         if status["logic_frame"] != str(tick):
             raise RuntimeError(f"Expected frozen tick {tick}, got {status['logic_frame']}")
-        match = re.search(r"\bframe=(\d+)", status.get("render_frame_stats", ""))
-        return int(match[1]) if match else None
+        return render_frame_number(status)
 
     def after(frame):
         def ready():
@@ -600,7 +604,9 @@ def sample(process, directory, seconds, warmup, states=MENU, memory=False, pan=F
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_surface_presents"),
+        # The host counts submissions. A timestamp arrives later, on GPU completion.
         "gpu_output_fps": rate("windowed_presented_frames"),
+        "render_frames": [render_frame_number(row) for row in (first, last)],
         **worker_times(first, last),
         "worker_ticks": (int(last["worker_ticks"]) - int(first["worker_ticks"])
                          if "worker_ticks" in first and "worker_ticks" in last else None),
@@ -781,6 +787,44 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False):
                 follow_motion=motion,
                 frozen_poses=frozen, camera_reversals=reversals,
                 dock_keys=sorted(dock_keys), group_actions=sorted(actions), shortcuts=sorted(shortcuts))
+
+
+def gpu_pass_window(lines, frames):
+    """Match asynchronous GPU callbacks to the same (start, end] interval as FPS."""
+    start, end = frames
+    if start is None or end is None:
+        return {"gpu_pass_intervals": {}, "gpu_warning": "Missing renderer frame IDs for GPU timestamps"}
+    if end < start:
+        raise RuntimeError("Renderer frame counter moved backwards during sampling")
+    selected = []
+    before = after = 0
+    latest = None
+    for line in lines:
+        match = re.match(r"GPU_TIMINGS frame=(\d+) ", line)
+        if not match or " span_ms=" not in line:
+            continue
+        frame = int(match[1])
+        if frame > end:
+            after += 1
+            continue
+        latest = max(latest, frame) if latest is not None else frame
+        if frame <= start:
+            before += 1
+        else:
+            selected.append(line)
+    result = {
+        "gpu_pass_intervals": gpu_pass_summary(selected),
+        # Timestamps are sparse. This distance includes the sampling interval
+        # and callback delivery delay, so it is not an in-flight frame count.
+        "gpu_timestamp_window": {
+            "excluded_before": before, "excluded_after": after,
+            "last_report_frame": latest,
+            "frames_since_report": end - latest if latest is not None else None,
+        },
+    }
+    if not selected:
+        result["gpu_warning"] = "No GPU timestamps received for frames in the measured interval"
+    return result
 
 
 def gpu_pass_summary(lines):
@@ -1048,7 +1092,7 @@ def format_summary(repeats, summary, budget_table, digest_verification):
     if has_occlusion(summary):
         lines.append("Visible FPS budget unavailable during occlusion.")
         if output := summary.get("gpu_output_fps"):
-            lines.append(f"GPU output including offscreen frames   median {output['median']:.2f} FPS")
+            lines.append(f"GPU submissions including offscreen frames   median {output['median']:.2f} FPS")
     elif summary.get("fps"):
         fps_stats = summary["fps"]
         delta = fps_stats["median"] - 120.0
@@ -1300,9 +1344,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
             report["presentation"]["follow_hud_checked"] = require_hud
         if args.gpu_timings:
             report["split_gpu_phases"] = args.gpu_phases
-            report["gpu_pass_intervals"] = gpu_pass_summary(lines)
-        if args.gpu_timings and not report["gpu_pass_intervals"]:
-            report["gpu_warning"] = "No GPU timestamps received during sample"
+            report.update(gpu_pass_window(lines, report["render_frames"]))
     if args.baseline or (args.verify_digest and args.end_tick):
         collect_final_checkpoint(process, directory, report)
     if args.crowd and not report.get("crowd_digests"):
@@ -1422,7 +1464,7 @@ def paired_report(args, runs, order):
     budgets = {key: build_budget_table(data) for key, data in summary.items()}
     metric = "gpu_output_fps" if offscreen else "fps"
     deltas = [b[metric] - a[metric] for a, b in zip(runs["baseline"], runs["candidate"])]
-    label = "offscreen GPU output" if offscreen else "visible"
+    label = "offscreen GPU submission" if offscreen else "visible"
     print(f"Paired {label} FPS change {statistics.median(deltas):+.2f} "
           f"(range {min(deltas):+.2f} to {max(deltas):+.2f})", file=sys.stderr)
     for build, metrics in summary.items():
@@ -1447,7 +1489,7 @@ def parse_args(argv=None):
     mode.add_argument("--require-visible", action="store_true",
                       help="Reject measurements with any occlusion fallback after warmup.")
     mode.add_argument("--offscreen-comparison", action="store_true",
-                      help="With --baseline, require a fully occluded window and compare GPU output only.")
+                      help="With --baseline, require a fully occluded window and compare GPU submission rates only.")
     parser.add_argument("--headroom", action="store_true",
                         help="Offer 32 fixed simulation ticks/s in the private worker probe")
     parser.add_argument("--gpu-phases", action="store_true",
