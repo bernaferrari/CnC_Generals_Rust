@@ -86,7 +86,25 @@ mod game_logic {
 """,
         extract(obj, "pub const MIN_RECOMPUTE_TIME_RESIDUAL", ";") + ";",
         extract(obj, "pub fn is_same_position_residual("),
-        "}\n#[derive(Debug)]",
+        """
+}
+struct Blocking { is_blocked_and_stuck: bool }
+struct Navigation { waiting_for_path: bool }
+struct Motion { blocking: Blocking, navigation: Navigation }
+struct Movement { path: Vec<()> }
+struct Object {
+    motion: Motion,
+    movement: Movement,
+    stamp: u32,
+    previous: glam::Vec3,
+}
+impl Object {
+    fn approach_timestamp(&self) -> u32 { self.stamp }
+    fn prev_victim_pos(&self) -> Option<glam::Vec3> { Some(self.previous) }
+    fn get_position(&self) -> glam::Vec3 { glam::Vec3 { x: 0., z: 0. } }
+}
+#[derive(Debug)]
+""",
         extract(attack, "enum PursuitPathCheck"),
         extract(attack, "fn pursuit_path_check("),
         """
@@ -94,8 +112,16 @@ fn main() {
     for line in io::stdin().lock().lines() {
         let v: Vec<u32> = line.unwrap().split_whitespace().map(|n| n.parse().unwrap()).collect();
         let pos = |i: usize| glam::Vec3 { x: v[i] as f32, z: v[i+1] as f32 };
-        println!("{:?}", pursuit_path_check(v[0]!=0, v[1]!=0, v[2]!=0, v[3], v[4],
-            glam::Vec3{x:0., z:0.}, Some(pos(5)), pos(7)));
+        let unit = Object {
+            motion: Motion {
+                blocking: Blocking { is_blocked_and_stuck: v[0] != 0 },
+                navigation: Navigation { waiting_for_path: v[1] != 0 },
+            },
+            movement: Movement { path: if v[2] != 0 { vec![] } else { vec![()] } },
+            stamp: v[4],
+            previous: pos(5),
+        };
+        println!("{:?}", pursuit_path_check(&unit, v[3], pos(7)));
     }
 }
 """])
