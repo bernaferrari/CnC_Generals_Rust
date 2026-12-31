@@ -425,6 +425,118 @@ fn budget_receipt(
 }
 
 #[test]
+fn standalone_and_native_admit_the_same_fixed_frames_across_pause_and_freeze() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "standalone_and_native_admit_the_same_fixed_frames_across_pause_and_freeze",
+        || {
+            let (_headless_dir, mut headless) = fixture();
+            let (_native_dir, mut native) = fixture();
+            let clock_bits = |world: &GameLogic| {
+                let clock = world.snapshot_session_clock();
+                (clock.elapsed_seconds.to_bits(), clock.carried_seconds.to_bits())
+            };
+            headless.set_logic_random_seed(71);
+            native.set_logic_random_seed(71);
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for (paused, frozen, expected) in [
+                (false, false, 38),
+                (true, false, 38),
+                (false, true, 38),
+                (false, false, 39),
+            ] {
+                for world in [&mut headless, &mut native] {
+                    world.timing.is_paused = paused;
+                    world.set_script_time_frozen_for_test(frozen);
+                }
+                let previous = clock_bits(&native);
+                headless.with_own_services_mut(GameLogic::update);
+                assert_eq!(clock_bits(&native), previous);
+                let progress = native.begin_native_logic_tick(
+                    LOGIC_FRAME_TIMESTEP,
+                    None,
+                    None,
+                    Default::default(),
+                    |frame| {
+                        before.push(frame);
+                        Some(frame)
+                    },
+                    |world| after.push(world.timing.frame),
+                );
+                let NativeTickProgress::Complete(snapshot) = progress else {
+                    panic!("command-free frame did not complete");
+                };
+                assert_eq!(snapshot.frame, expected);
+                assert_eq!(snapshot, headless.sim_timing_snapshot());
+                assert_eq!(clock_bits(&headless), clock_bits(&native));
+                assert_eq!(headless.timing.logic_random.seed_words(), native.timing.logic_random.seed_words());
+                assert_eq!(headless.logic_crc(), native.logic_crc());
+            }
+            assert_eq!(before, [37, 38, 38], "frozen scripts still receive a frame");
+            assert_eq!(after, [38, 39], "only completed frames advance the observer");
+        },
+    );
+}
+
+#[test]
+fn resumed_batch_lends_each_client_hint_once_and_only_to_the_current_receiver() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "resumed_batch_lends_each_client_hint_once_and_only_to_the_current_receiver",
+        || {
+            #[derive(Default)]
+            struct Hints(Vec<Option<u32>>);
+            impl crate::game_logic::ScriptUiEffects for Hints {
+                fn admit_command_hint_client_frame(&mut self, frame: Option<u32>) {
+                    self.0.push(frame);
+                }
+                fn weather_visible(&mut self, _: bool) {}
+                fn letterbox(
+                    &mut self,
+                    _: &mut crate::presentation_frame::camera::SessionCamera,
+                    _: bool,
+                    _: bool,
+                    _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
+                    _: bool,
+                ) {}
+            }
+            let (_directory, mut world) = fixture();
+            let mut first = Hints::default();
+            let mut resumed = Hints::default();
+            world.timing.replay_pending.receive_client_messages(vec![
+                GameMessage::new(GameMessageType::ClearGameData),
+            ]);
+            let mut cursor = boundary(world.begin_native_logic_tick(
+                3.25 * LOGIC_FRAME_TIMESTEP,
+                None,
+                Some(3),
+                crate::game_logic::ScriptPresentationEffects { ui: Some(&mut first), ..Default::default() },
+                |frame| Some(frame + 100),
+                |_| panic!("incomplete frame was published"),
+            ));
+            assert!(matches!(cursor.take_action().unwrap(), NativeCommandAction::ClearGameData));
+            let mut after = Vec::new();
+            let result = world.resume_native_logic_tick(
+                cursor,
+                NativeCommandCompletion::Cleared { reset_performed: false },
+                crate::game_logic::ScriptPresentationEffects { ui: Some(&mut resumed), ..Default::default() },
+                |frame| Some(frame + 200),
+                |logic| after.push(logic.timing.frame),
+            );
+            assert!(matches!(result, NativeTickProgress::Complete(_)));
+            assert_eq!(first.0, [Some(137)]);
+            assert_eq!(resumed.0, [Some(238), Some(239)]);
+            assert_eq!(after, [38, 39, 40]);
+            world.tick_logic_frame_with_script_ui(
+                LOGIC_FRAME_TIMESTEP, None, None, Some(&mut resumed), |_| {}, |_| {},
+            );
+            assert_eq!(resumed.0, [Some(238), Some(239)], "standalone grants no hint");
+        },
+    );
+}
+
+#[test]
 fn ignored_source_lifecycle_preserves_entire_original_fixed_step_budget() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

@@ -232,24 +232,18 @@ impl GameLogic {
         dt: f32,
         timing: Option<&FrameTiming>,
         budget: Option<usize>,
-        mut ui: crate::game_logic::ScriptPresentationEffects<'_>,
-        mut before_step: impl FnMut(u32),
+        ui: crate::game_logic::ScriptPresentationEffects<'_>,
+        before_step: impl FnMut(u32),
         after_step: impl FnMut(&mut Self),
     ) -> SimTimingSnapshot {
         let delta_time = timing.map_or(dt, FrameTiming::delta_seconds);
-        let pending = self.step_simulation_with_callbacks(
+        self.drive_standalone_batch(
             FixedStepBatch::new(delta_time, budget.map(|budget| budget.max(1))),
-            |logic, fixed_dt| {
-                before_step(logic.timing.frame);
-                logic.update_simulation_with_script_effects(fixed_dt, ui.reborrow())
-            },
+            ui,
+            before_step,
             after_step,
-        );
-        let pending = pending.unwrap_or_else(|error| panic!("simulation step failed: {error}"));
-        assert!(
-            pending.is_none(),
-            "completed adapter cannot swallow a native command boundary"
-        );
+        )
+        .unwrap_or_else(|error| panic!("simulation step failed: {error}"));
         self.sim_timing_snapshot()
     }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
@@ -303,20 +297,15 @@ impl GameLogic {
     /// Advance the standalone world using its receiving CPU effects.
     pub(crate) fn update_with_script_effects(
         &mut self,
-        mut effects: crate::game_logic::ScriptPresentationEffects<'_>,
+        effects: crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.refresh_owned_bridge_pathfinder_states();
-        let pending = self.step_simulation_with_callbacks(
+        self.drive_standalone_batch(
             FixedStepBatch::new(LOGIC_FRAME_TIMESTEP, None),
-            |logic, dt| logic.update_simulation_with_script_effects(dt, effects.reborrow()),
+            effects,
             |_| {},
-        )?;
-        if pending.is_some() {
-            return Err(generals_sim::GameLogicError::Configuration(
-                "standalone update reached a native command boundary".into(),
-            ));
-        }
-        Ok(())
+            |_| {},
+        )
     }
 
     /// Admit a seed at this match/replay setup boundary, without broadcasting.
@@ -353,16 +342,63 @@ impl GameLogic {
         delta_time: f32,
         max_fixed_steps: Option<usize>,
     ) {
-        let pending = self.step_simulation_with_callbacks(
+        self.drive_standalone_batch(
             FixedStepBatch::new(delta_time, max_fixed_steps),
-            |logic, fixed_dt| logic.update_simulation(fixed_dt),
+            Default::default(),
             |_| {},
-        );
-        let pending = pending.unwrap_or_else(|error| panic!("simulation step failed: {error}"));
-        assert!(
-            pending.is_none(),
-            "completed adapter cannot swallow a native command boundary"
-        );
+            |_| {},
+        )
+        .unwrap_or_else(|error| panic!("simulation step failed: {error}"));
+    }
+
+    fn drive_standalone_batch(
+        &mut self,
+        batch: FixedStepBatch,
+        effects: crate::game_logic::ScriptPresentationEffects<'_>,
+        mut before: impl FnMut(u32),
+        after: impl FnMut(&mut Self),
+    ) -> generals_sim::GameLogicResult<()> {
+        let pending = self.drive_logic_batch(
+            batch,
+            CommandPhase::Standalone,
+            effects,
+            |frame| {
+                before(frame);
+                None
+            },
+            after,
+        )?;
+        if pending.is_some() {
+            return Err(generals_sim::GameLogicError::Configuration(
+                "standalone update reached a native command boundary".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// Only fresh frames admit commands. Sim accounts for a resumed tail
+    /// before requesting another frame (GameLogic.cpp:3669–3799).
+    fn drive_logic_batch(
+        &mut self,
+        batch: FixedStepBatch,
+        phase: CommandPhase,
+        mut effects: crate::game_logic::ScriptPresentationEffects<'_>,
+        mut before: impl FnMut(u32) -> Option<u32>,
+        after: impl FnMut(&mut Self),
+    ) -> generals_sim::GameLogicResult<Option<NativeTickContinuation>> {
+        self.step_simulation_with_callbacks(
+            batch,
+            |logic, fixed| {
+                let client_frame = before(logic.timing.frame);
+                if matches!(phase, CommandPhase::Native)
+                    && let Some(ui) = effects.ui.as_deref_mut()
+                {
+                    ui.admit_command_hint_client_frame(client_frame);
+                }
+                logic.update_simulation_with_command_phase(fixed, effects.reborrow(), phase)
+            },
+            after,
+        )
     }
 
     fn step_simulation_with_callbacks(
@@ -401,17 +437,9 @@ impl GameLogic {
         }
     }
 
-    /// Run one simulation step using the receiving world's default effects.
+    #[cfg(test)]
     pub(in super::super) fn update_simulation(&mut self, dt: f32) -> SimulationStepOutcome {
-        self.update_simulation_with_script_effects(dt, Default::default())
-    }
-
-    fn update_simulation_with_script_effects(
-        &mut self,
-        dt: f32,
-        ui: crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> SimulationStepOutcome {
-        self.update_simulation_with_command_phase(dt, ui, CommandPhase::Standalone)
+        self.update_simulation_with_command_phase(dt, Default::default(), CommandPhase::Standalone)
     }
 
     fn update_simulation_with_command_phase(

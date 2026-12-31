@@ -151,7 +151,7 @@ impl GameLogic {
         timing: Option<&FrameTiming>,
         budget: Option<usize>,
         mut ui: crate::game_logic::ScriptPresentationEffects<'_>,
-        mut before: impl FnMut(u32) -> Option<u32>,
+        before: impl FnMut(u32) -> Option<u32>,
         after: impl FnMut(&mut Self),
     ) -> NativeTickProgress {
         if let Err(error) =
@@ -160,17 +160,22 @@ impl GameLogic {
             return NativeTickProgress::Failed(error);
         }
         let delta = timing.map_or(dt, FrameTiming::delta_seconds);
-        let pending = self.step_simulation_with_callbacks(
+        self.drive_native_batch(
             FixedStepBatch::new(delta, budget.map(|n| n.max(1))),
-            |world, fixed| {
-                let client_frame = before(world.timing.frame);
-                if let Some(ui) = ui.ui.as_deref_mut() {
-                    ui.admit_command_hint_client_frame(client_frame);
-                }
-                world.update_simulation_with_command_phase(fixed, ui.reborrow(), CommandPhase::Native)
-            },
+            ui,
+            before,
             after,
-        );
+        )
+    }
+
+    fn drive_native_batch(
+        &mut self,
+        batch: FixedStepBatch,
+        effects: crate::game_logic::ScriptPresentationEffects<'_>,
+        before: impl FnMut(u32) -> Option<u32>,
+        after: impl FnMut(&mut Self),
+    ) -> NativeTickProgress {
+        let pending = self.drive_logic_batch(batch, CommandPhase::Native, effects, before, after);
         match pending {
             Ok(Some(pending)) => NativeTickProgress::CommandBoundary(pending),
             Ok(None) => NativeTickProgress::Complete(self.sim_timing_snapshot()),
@@ -183,7 +188,7 @@ impl GameLogic {
         mut pending: NativeTickContinuation,
         completion: NativeCommandCompletion,
         mut ui: crate::game_logic::ScriptPresentationEffects<'_>,
-        mut before: impl FnMut(u32) -> Option<u32>,
+        before: impl FnMut(u32) -> Option<u32>,
         mut after: impl FnMut(&mut Self),
     ) -> NativeTickProgress {
         if let Err(error) =
@@ -266,28 +271,7 @@ impl GameLogic {
             {
                 CommandStepOutcome::Complete(diagnostics) => diagnostics,
                 CommandStepOutcome::Resume(batch) => {
-                    // Finish the already-executed tail in the original batch.
-                    // It consumes time once and does not trigger a second ingress.
-                    let mut completed = Some(SimulationStepOutcome::Advanced);
-                    let next = self.step_simulation_with_callbacks(
-                        batch,
-                        |world, fixed| {
-                            if let Some(outcome) = completed.take() {
-                                return outcome;
-                            }
-                            let client_frame = before(world.timing.frame);
-                            if let Some(ui) = ui.ui.as_deref_mut() {
-                                ui.admit_command_hint_client_frame(client_frame);
-                            }
-                            world.update_simulation_with_command_phase(fixed, ui.reborrow(), CommandPhase::Native)
-                        },
-                        &mut after,
-                    );
-                    return match next {
-                        Ok(Some(next)) => NativeTickProgress::CommandBoundary(next),
-                        Ok(None) => NativeTickProgress::Complete(self.sim_timing_snapshot()),
-                        Err(error) => NativeTickProgress::Failed(error),
-                    };
+                    return self.drive_native_batch(batch, ui, before, after);
                 }
             };
         self.work.last_fixed_step_diagnostics = diagnostics;

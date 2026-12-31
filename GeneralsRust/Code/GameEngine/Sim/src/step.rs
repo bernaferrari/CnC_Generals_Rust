@@ -97,7 +97,14 @@ impl FixedStepBatch {
             if let Some(error) = world.pending_step_error() {
                 return Err(error);
             }
-            let outcome = step(world, LOGIC_FRAME_TIMESTEP);
+            // The host already completed the command tail before returning
+            // this batch. Charge its time and publish exactly once, without
+            // running fresh input, scripts or RNG a second time.
+            let outcome = if std::mem::take(&mut self.resuming) {
+                FixedStepOutcome::Advanced
+            } else {
+                step(world, LOGIC_FRAME_TIMESTEP)
+            };
             if let Some(error) = world.pending_step_error() {
                 return Err(error);
             }
@@ -182,6 +189,8 @@ pub enum CommandStepOutcome {
 }
 
 impl SuspendedFixedStep {
+    /// Call after the host finishes the suspended update. A resumed batch
+    /// owns that step's remaining accounting, including its after-step callback.
     pub fn complete_command<W: FixedStepWorld>(
         self,
         world: &mut W,
@@ -220,4 +229,82 @@ fn advance_frame(world: &mut impl FixedStepWorld, step_seconds: f32) {
     let advanced = *frame;
     world.frame_advanced(advanced);
     world.simulation_time().0.record_frame_advance(step_seconds);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Default)]
+    struct World {
+        clock: SimulationClock,
+        frame: u32,
+        published: Vec<u32>,
+    }
+
+    impl FixedStepWorld for World {
+        type Error = ();
+
+        fn simulation_time(&mut self) -> (&mut SimulationClock, &mut u32) {
+            (&mut self.clock, &mut self.frame)
+        }
+
+        fn frame_advanced(&mut self, frame: u32) {
+            assert_eq!(frame, self.frame);
+        }
+
+        fn pending_step_error(&self) -> Option<Self::Error> {
+            None
+        }
+    }
+
+    #[test]
+    fn consecutive_command_boundaries_never_reenter_a_finished_step() {
+        let mut world = World {
+            frame: u32::MAX,
+            ..Default::default()
+        };
+        let mut batch = FixedStepBatch::new(3.25 * LOGIC_FRAME_TIMESTEP, Some(3));
+        let mut ingress = Vec::new();
+        for expected in [u32::MAX, 0, 1] {
+            let result = batch
+                .run(
+                    &mut world,
+                    |w, _| {
+                        ingress.push(w.frame);
+                        FixedStepOutcome::CommandBoundary(w.frame)
+                    },
+                    |w| w.published.push(w.frame),
+                )
+                .unwrap();
+            let FixedStepBatchOutcome::Suspended(command, pending) = result else {
+                panic!("lost a command boundary");
+            };
+            assert_eq!(command, expected);
+            assert_eq!(world.published.len() + 1, ingress.len());
+            let CommandStepOutcome::Resume(next) = pending.complete_command(
+                &mut world,
+                LOGIC_FRAME_TIMESTEP,
+                CommandLifecycle::Unchanged,
+            ) else {
+                panic!("ordinary commands preserve the remaining budget")
+            };
+            batch = next;
+        }
+        let result = batch
+            .run(
+                &mut world,
+                |_, _| -> FixedStepOutcome<(), ()> { panic!("replayed input after final command") },
+                |w| w.published.push(w.frame),
+            )
+            .unwrap();
+        let FixedStepBatchOutcome::Complete(diag) = result else {
+            panic!("batch did not complete")
+        };
+        assert_eq!(ingress, [u32::MAX, 0, 1]);
+        assert_eq!(world.published, [0, 1, 2]);
+        assert_eq!(diag.steps_run, 3);
+        assert_eq!(diag.frozen_steps, 0);
+        assert!((diag.accumulated_time_seconds - LOGIC_FRAME_TIMESTEP * 0.25).abs() < 1e-6);
+    }
 }
