@@ -1349,7 +1349,7 @@ impl Object {
         // Object.cpp:3090-3120 changes conditions only. Authored slots
         // receive rank bonuses through WeaponBonus at fire time even when
         // the active WeaponSet does not change.
-        if self.thing.template.has_receiving_weapon_sets() {
+        if self.selected_authored_weapon_row().is_some() {
             return;
         }
         let (_, old_damage_bonus, old_rof_bonus) = Self::veterancy_bonuses(previous_level);

@@ -472,11 +472,15 @@ fn swept_segment_candidates_cover_capsule_cells_with_linear_cost() {
     // 500+ deterministic segments across angles, lengths, and coordinates.
     let mut checked = 0usize;
     let mut long_diag_savings = Vec::new();
-    for case in 0..540usize {
+    // Retain the original centiradian grid and also cover a full turn.
+    for (case, period) in [628.0_f32 / 100.0, std::f32::consts::TAU]
+        .into_iter()
+        .flat_map(|period| (0..540usize).map(move |case| (case, period)))
+    {
         let t = case as f32;
         let fx = (t * 37.0) % 700.0 + 40.0;
         let fz = (t * 53.0) % 700.0 + 40.0;
-        let angle = (t * 0.71) % 6.28;
+        let angle = (t * 0.71) % period;
         let length = 30.0 + (t * 17.0) % 350.0;
         let mut tx = fx + angle.p_cos() * length;
         let mut tz = fz + angle.p_sin() * length;
@@ -541,7 +545,7 @@ fn swept_segment_candidates_cover_capsule_cells_with_linear_cost() {
             long_diag_savings.push((box_area, visited_cells.len() as i64));
         }
     }
-    assert!(checked >= 500);
+    assert_eq!(checked, 1080);
     assert!(!long_diag_savings.is_empty());
     for (box_area, capsule_cells) in long_diag_savings {
         assert!(

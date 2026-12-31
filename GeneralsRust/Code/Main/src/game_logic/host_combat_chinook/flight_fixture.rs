@@ -171,7 +171,8 @@ pub(super) fn authored_match() -> (GameLogic, ObjectId, ObjectId) {
             .abs()
             < 0.0001
     );
-    assert!((transport_object.motion.locomotor.speed_limit_z - 30.0 / 30.0).abs() < 0.0001);
+    // SpeedLimitZ = 30 units per second at 30 logic frames per second.
+    assert!((transport_object.motion.locomotor.speed_limit_z - 1.0).abs() < 0.0001);
     assert!(transport_object.allows_airborne_motive_force());
     assert_ne!(
         transport_object.motion.locomotor.locomotor_surfaces & generals_sim::pathfinding::SURFACE_AIR,
