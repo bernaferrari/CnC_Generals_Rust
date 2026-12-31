@@ -1,12 +1,15 @@
 //! Sparse, asynchronous measurements of actual pass boundaries. Splitting a
 //! scene just to time its draws would add a tile store/load on Metal.
+#[cfg(target_vendor = "apple")]
 use std::collections::VecDeque;
+#[cfg(target_vendor = "apple")]
 use std::sync::{Arc, OnceLock};
 
 /// Per-renderer handoff from the GPU completion callback to a later frame.
 /// A frame may be submitted on a different thread from the one recording it.
 #[derive(Debug, Default)]
 pub struct PendingTimings {
+    #[cfg(target_vendor = "apple")]
     submitted: VecDeque<Arc<OnceLock<Timing>>>,
 }
 
@@ -21,6 +24,7 @@ impl PendingTimings {
         // Metal can resolve the last fragment timestamp as zero even after
         // a color copy. Wait for actual GPU completion without blocking the
         // host, splitting passes or submitting another command buffer.
+        #[cfg(target_vendor = "apple")]
         while let Some(front) = self.submitted.front_mut() {
             let Some(slot) = Arc::get_mut(front) else { break };
             // An abandoned encoder drops its callback without publishing.
@@ -30,15 +34,17 @@ impl PendingTimings {
             self.submitted.pop_front();
         }
         let Some(timing) = sample else { return };
-        if cfg!(target_vendor = "apple") {
+        // WebGPU query sets cannot cross the callback thread boundary.
+        #[cfg(target_vendor = "apple")]
+        {
             let slot = Arc::new(OnceLock::new());
             self.submitted.push_back(slot.clone());
             encoder.on_submitted_work_done(move || {
                 let _ = slot.set(timing);
             });
-        } else {
-            timing.resolve(encoder, device, queue);
         }
+        #[cfg(not(target_vendor = "apple"))]
+        timing.resolve(encoder, device, queue);
     }
 }
 
