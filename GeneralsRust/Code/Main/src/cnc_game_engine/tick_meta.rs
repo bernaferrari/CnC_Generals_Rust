@@ -2,11 +2,12 @@
 //! queue used to decouple `GameClient` / `RenderPipeline` from live `GameLogic`.
 use super::CnCGameEngine;
 use crate::game_logic::{GameLogic, ObjectId};
+use crate::platform::MonotonicInstant as Instant;
+use crate::presentation_frame::{PresentationFrame, ScenePublication};
 use game_engine::common::audio::AudioSubmissionLocality;
 use game_engine::common::fast_hash::FxHashMap;
 use game_engine::common::ini::TimeOfDay;
 use std::sync::Arc;
-use crate::platform::MonotonicInstant as Instant;
 
 /// Ordered side-effect / acknowledgment message sent from the main/render
 /// thread back to the simulation owner.
@@ -17,7 +18,10 @@ use crate::platform::MonotonicInstant as Instant;
 #[derive(Debug, Clone)]
 pub(in crate::cnc_game_engine) enum SimFeedback {
     #[cfg(feature = "game_client")]
-    AckSecondMaterialPass { object_id: ObjectId, expected: f32 },
+    AckSecondMaterialPass {
+        object_id: ObjectId,
+        expected: f32,
+    },
     SetTimeOfDay(TimeOfDay),
     CancelLookAt,
     AdmitHostGhostDraws(
@@ -47,7 +51,10 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     pub letterbox_visibility: Vec<bool>,
     pub letterbox_delivered_synchronously: bool,
     pub radar_terrain_average_z: f32,
-    pub radar_owner_identity: Arc<()>,
+    publication: Arc<ScenePublication>,
+    viewer: u32,
+    #[cfg(feature = "game_client")]
+    pub(super) materials: Option<super::presentation_materials::MaterialBatch>,
     #[cfg(feature = "game_client")]
     pub visual_time: Result<game_client::core::game_client::NativeVisualTime, String>,
     #[cfg(feature = "game_client")]
@@ -58,8 +65,36 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     pub waypoint_paths: crate::presentation_frame::waypoint_overlay::WaypointSnapshot,
 }
 
+impl PublishedTickMeta {
+    /// Multiple match instances and even two captures of the same world can
+    /// share a frame number. The publication survives Arc::make_mut on the
+    /// client frame without retaining a roster or a live simulation.
+    pub(super) fn matches(&self, frame: &PresentationFrame, epoch: u64) -> bool {
+        self.epoch == epoch
+            && self.frame == frame.frame.0
+            && self.viewer == frame.local.player_id
+            && Arc::ptr_eq(&self.publication, &frame.publication)
+    }
+}
+
 #[cfg(feature = "game_client")]
 impl PublishedTickMeta {
+    pub(super) fn radar_owner(&self) -> &Arc<()> {
+        &self.publication.radar_owner
+    }
+
+    pub(super) fn take_materials(
+        meta: &mut Arc<Self>,
+        frame: &PresentationFrame,
+        epoch: u64,
+    ) -> Option<super::presentation_materials::MaterialBatch> {
+        if !meta.matches(frame, epoch) {
+            return None;
+        }
+        meta.materials.as_ref()?;
+        Arc::make_mut(meta).materials.take()
+    }
+
     pub(super) fn audio_locality(&self, player: i32) -> Option<AudioSubmissionLocality> {
         if player == -1 {
             Some(self.default_audio_locality)
@@ -120,7 +155,17 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     current_player_id: u32,
     game_paused: bool,
     include_decoupled_render_snapshots: bool,
-) -> PublishedTickMeta {
+) -> Result<PublishedTickMeta, String> {
+    // Validate before draining one-shot UI output.
+    if pres.frame.0 != logic.timing.frame
+        || pres.local.player_id != current_player_id
+        || !Arc::ptr_eq(
+            &pres.publication.radar_owner,
+            &logic.radar().owner_identity(),
+        )
+    {
+        return Err("Cannot publish native metadata for a different scene, viewer or tick".into());
+    }
     let mut audio_locality_by_player = FxHashMap::default();
     for player in &pres.players {
         let id = player.id as i32;
@@ -154,12 +199,10 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     #[cfg(feature = "game_client")]
     let drawable_policy = super::native_view_effects::receiving_native_drawable_policy_for(logic);
 
-    let (letterbox_visibility, letterbox_delivered_synchronously) = logic
-        .view.session_view
-        .take_letterbox_visibility_output();
+    let (letterbox_visibility, letterbox_delivered_synchronously) =
+        logic.view.session_view.take_letterbox_visibility_output();
 
     let radar_terrain_average_z = logic.radar().terrain_average_z();
-    let radar_owner_identity = logic.radar().owner_identity();
 
     #[cfg(feature = "game_client")]
     let waypoint_paths = if include_decoupled_render_snapshots {
@@ -173,7 +216,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     #[cfg(not(feature = "game_client"))]
     let _ = include_decoupled_render_snapshots;
 
-    PublishedTickMeta {
+    Ok(PublishedTickMeta {
         epoch,
         frame: logic.timing.frame,
         completed_at: Instant::now(),
@@ -191,18 +234,23 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         letterbox_visibility,
         letterbox_delivered_synchronously,
         radar_terrain_average_z,
-        radar_owner_identity,
+        publication: Arc::clone(&pres.publication),
+        viewer: current_player_id,
+        #[cfg(feature = "game_client")]
+        materials: None,
         #[cfg(feature = "game_client")]
         visual_time,
         #[cfg(feature = "game_client")]
         drawable_policy,
         #[cfg(feature = "game_client")]
         terrain: include_decoupled_render_snapshots.then(|| {
-            Arc::new(super::native_frame_receiver::PublishedTerrain::capture(logic))
+            Arc::new(super::native_frame_receiver::PublishedTerrain::capture(
+                logic,
+            ))
         }),
         #[cfg(feature = "game_client")]
         waypoint_paths,
-    }
+    })
 }
 
 /// Apply an ordered batch of `SimFeedback` directly to a `GameLogic` instance.
@@ -240,8 +288,7 @@ impl CnCGameEngine {
     pub(super) fn published_render_meta(&self) -> Option<&Arc<PublishedTickMeta>> {
         let frame = self.last_presentation_frame.as_ref()?;
         self.simulation.last_tick_meta.as_ref().filter(|meta| {
-            meta.epoch == self.render.host_direct_visual_world_epoch
-                && meta.frame == frame.frame.0
+            meta.matches(frame, self.render.host_direct_visual_world_epoch)
                 && meta.has_render_snapshot()
         })
     }
@@ -249,7 +296,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn capture_published_tick_meta(
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
-    ) -> PublishedTickMeta {
+    ) -> Result<PublishedTickMeta, String> {
         // The very first host publication must be usable while the next
         // step owns GameLogic. Waiting for a worker publication here would
         // make the full worker depend on a second publish-only worker tick.
@@ -276,7 +323,12 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn drain_sim_feedback(&mut self) {
-        if self.simulation.sim_worker.as_ref().is_some_and(|w| w.is_in_flight()) {
+        if self
+            .simulation
+            .sim_worker
+            .as_ref()
+            .is_some_and(|w| w.is_in_flight())
+        {
             return;
         }
         while let Some(item) = self.simulation.sim_feedback.pop_front() {
@@ -328,7 +380,8 @@ fn published_waypoint_overlay_keeps_the_receiving_worlds_enemy_goal() {
         let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let expected = waypoint_overlay::capture(&world, false, Some(enemy));
         assert_eq!(expected.len(), 1);
-        let meta = capture_published_tick_meta_from_logic(&mut world, &frame, 1, 0, false, true);
+        let meta =
+            capture_published_tick_meta_from_logic(&mut world, &frame, 1, 0, false, true).unwrap();
         assert_eq!(meta.waypoint_paths.paths(false, Some(enemy)), expected);
         (enemy, meta)
     }
@@ -343,4 +396,28 @@ fn published_waypoint_overlay_keeps_the_receiving_worlds_enemy_goal() {
             [goal]
         );
     }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+#[test]
+fn worker_materials_only_drain_for_their_own_publication() {
+    let mut world = GameLogic::new();
+    let mut peer = GameLogic::new();
+    let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    let next = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    let capture = |logic: &mut GameLogic, viewer| {
+        capture_published_tick_meta_from_logic(logic, &frame, 1, viewer, false, true)
+    };
+    assert!(capture(&mut peer, 0).is_err());
+    assert!(capture(&mut world, 1).is_err());
+    let mut meta = capture(&mut world, 0).unwrap();
+    meta.materials = Some(Ok(Vec::new()));
+    let mut meta = Arc::new(meta);
+    assert!(PublishedTickMeta::take_materials(&mut meta, &next, 1).is_none());
+    assert!(PublishedTickMeta::take_materials(&mut meta, &frame, 2).is_none());
+    assert!(matches!(
+        PublishedTickMeta::take_materials(&mut meta, &frame, 1),
+        Some(Ok(_))
+    ));
+    assert!(PublishedTickMeta::take_materials(&mut meta, &frame, 1).is_none());
 }

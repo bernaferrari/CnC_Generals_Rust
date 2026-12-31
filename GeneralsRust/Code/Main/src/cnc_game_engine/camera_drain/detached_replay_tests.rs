@@ -2,6 +2,7 @@
 //! native client, with no simulation left to supply missing observations.
 use super::{DirectDrawableFrame, GameClient, PresentationFrame, RenderHost};
 use crate::cnc_game_engine::{
+    CnCGameEngine,
     mouse::LookAtHostModes,
     native_frame_receiver::{DrawView, NativeFrameReceiver},
     tick_meta::capture_published_tick_meta_from_logic,
@@ -49,7 +50,8 @@ fn replay() {
             PresentationFrame::try_build_from_logic(logic, PLAYER).unwrap()
         }));
         let meta =
-            capture_published_tick_meta_from_logic(world, &frame, EPOCH, PLAYER, false, true);
+            capture_published_tick_meta_from_logic(world, &frame, EPOCH, PLAYER, false, true)
+                .unwrap();
         (frame, meta)
     };
     let (visible, meta) = capture(&mut world);
@@ -91,15 +93,38 @@ fn replay() {
     for path in [
         crate::fixture_content::retail_base_w3d_archive(),
         crate::fixture_content::retail_base_big_archive("Textures.big"),
+        crate::fixture_content::retail_base_big_archive("Terrain.big"),
         crate::fixture_content::retail_zero_hour_big_archive("W3DZH.big"),
         crate::fixture_content::retail_zero_hour_big_archive("TexturesZH.big"),
+        crate::fixture_content::retail_zero_hour_big_archive("TerrainZH.big"),
     ] {
         archives.load_big_file(path).unwrap();
     }
     let assets = Arc::new(Mutex::new(assets));
-    let graphics_system = GraphicsSystem::new(device, queue, color, depth).unwrap();
+    let mut graphics_system = GraphicsSystem::new(device, queue, color, depth).unwrap();
     let mut render_pipeline = RenderPipeline::initialize(ww3d.clone(), &graphics_system).unwrap();
     render_pipeline.bind_application_assets(assets.clone());
+    // Build the actual Lone Eagle surface from published heights. A map
+    // file or a preview image must not substitute for the captured terrain.
+    render_pipeline.set_presentation_frame(Some(visible.clone()));
+    CnCGameEngine::apply_skybox_hint(&mut render_pipeline);
+    CnCGameEngine::hydrate_published_terrain(
+        &mut render_pipeline,
+        &graphics_system,
+        &assets,
+        crate::match_host::HARNESS_MAP,
+        visible.world_env.world_bounds_vec3(),
+    );
+    render_pipeline.sync_runtime_map_roads().unwrap();
+    CnCGameEngine::apply_map_lighting(&mut graphics_system, &mut render_pipeline);
+    let surface = render_pipeline
+        .native_terrain()
+        .expect("Lone Eagle terrain");
+    assert!(
+        surface.has_real_source_tiles(),
+        "missing retail terrain tiles"
+    );
+
     let mut render = RenderHost {
         ww3d,
         graphics_system,
@@ -153,7 +178,7 @@ fn replay() {
             feedback: Default::default(),
             drawables: (!reuse).then(|| client.borrow_native_drawable_owner()),
             look_at_modes: &mut modes,
-            world_bounds: (Vec3::ZERO, Vec3::splat(8192.)),
+            world_bounds: frame.world_env.world_bounds_vec3(),
             slave_source: None,
             slave_binding_key: None,
             host_epoch: EPOCH,
@@ -180,6 +205,9 @@ fn replay() {
             .unwrap();
         pipeline.finish_published_units(frame);
         assert_eq!(pipeline.last_presentation_live_fallback_reads(), 0);
+        let terrain = pipeline.native_terrain().unwrap();
+        assert!(terrain.debug_visible_chunk_count() > 0);
+        assert!(terrain.chunk_draw_count() > 0);
         let has_actor = pipeline.submitted_actor(id);
         let mut engine = render.ww3d.lock();
         engine
@@ -210,4 +238,31 @@ fn replay() {
         changed(&first) > 32 && changed(&again) > 32,
         "missing dozer pixels on fresh or retained draw"
     );
+}
+
+#[test]
+fn drawable_metadata_rejects_a_different_publication_at_the_same_tick() {
+    use crate::game_logic::GameLogic;
+
+    let mut world = GameLogic::new();
+    let mut peer = GameLogic::new();
+    let freeze = |world: &mut GameLogic| {
+        Arc::new(PresentationFrame::try_build_from_logic(world, 0).unwrap())
+    };
+    let first = freeze(&mut world);
+    let meta =
+        capture_published_tick_meta_from_logic(&mut world, &first, 1, 0, false, true).unwrap();
+    let same_tick = freeze(&mut world);
+    let foreign = freeze(&mut peer);
+    assert_eq!(first.frame, same_tick.frame);
+    assert_eq!(first.frame, foreign.frame);
+    drop(world);
+    drop(peer);
+
+    // Client-side attachment may detach the outer Arc without changing the publication.
+    let mut attached = first.clone();
+    Arc::make_mut(&mut attached).selected.clear();
+    assert!(DirectDrawableFrame::published(&attached, &meta).is_ok());
+    assert!(DirectDrawableFrame::published(&foreign, &meta).is_err());
+    assert!(DirectDrawableFrame::published(&same_tick, &meta).is_err());
 }

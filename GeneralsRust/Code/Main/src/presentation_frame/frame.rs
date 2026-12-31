@@ -325,7 +325,7 @@ pub struct PresentationFrame {
     /// World/environment identity for lighting/shell/bounds/heightmap.
     /// Prefer this over live `GameLogic` during GPU collect/execute.
     pub world_env: PresentationWorldEnv,
-    pub(crate) publication: ScenePublication,
+    pub(crate) publication: std::sync::Arc<ScenePublication>,
 }
 
 include!("frame_archive.rs");

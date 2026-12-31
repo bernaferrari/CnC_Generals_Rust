@@ -159,11 +159,6 @@ pub(crate) struct SimulationDriver {
     pub(in crate::cnc_game_engine) pending_viewport_size: Option<(u32, u32)>,
     /// Simulation owner during real-time gameplay.
     pub(in crate::cnc_game_engine) sim_worker: Option<super::sim_worker::SimWorker>,
-    /// Cached pre-resolved material observations delivered by `SimWorker` for
-    /// the current frame so `host_prepare_presentation_materials` skips `GameLogic`.
-    #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) pending_material_observations:
-        Option<Result<Vec<super::presentation_materials::PreResolvedMaterialObservation>, String>>,
     /// Completed `SimWorker` tick recovered without fencing Metal, waiting to
     /// be attached after the next `GameLogic` step finishes overlapping submit.
     pub(in crate::cnc_game_engine) pending_published_tick:

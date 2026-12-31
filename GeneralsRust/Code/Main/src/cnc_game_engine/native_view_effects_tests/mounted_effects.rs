@@ -699,7 +699,7 @@ fn retained_scene_keeps_drawing_the_ground_between_ticks() {
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let meta = super::super::tick_meta::capture_published_tick_meta_from_logic(
         &mut world, &frame, EPOCH, 0, false, true,
-    );
+    ).unwrap();
     let captured = super::super::native_frame_receiver::DrawView::from_session_view(&world.view.session_view);
     let map = Arc::downgrade(world.services.world_services.terrain());
     drop(world);

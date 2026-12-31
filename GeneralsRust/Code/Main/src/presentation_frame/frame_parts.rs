@@ -401,6 +401,9 @@ pub struct FrameVisibility {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ScenePublication {
+    /// Runtime identity for the map which produced these observations. This
+    /// token survives client-side edits but never keeps the map alive.
+    pub(crate) radar_owner: std::sync::Arc<()>,
     // Reserved positions and field names in the serialized frame.
     pub(crate) overlay_stamped: usize,
     pub(crate) appended: usize,

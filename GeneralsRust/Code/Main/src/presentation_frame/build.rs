@@ -1378,12 +1378,13 @@ impl PresentationFrame {
                 projected_shroud,
             },
             world_env,
-            publication: super::ScenePublication {
+            publication: std::sync::Arc::new(super::ScenePublication {
+                radar_owner: logic.radar().owner_identity(),
                 overlay_stamped: 0,
                 appended: 0,
                 rebuilt: 0,
                 primary_objects: false,
-            },
+            }),
         };
         #[cfg(feature = "game_client")]
         if let Some(content) = &logic.definitions.object_content.receiving_module_content {

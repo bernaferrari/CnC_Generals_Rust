@@ -21,11 +21,13 @@ pub(super) struct PreResolvedMaterialObservation {
     pub pending_opacity: Option<f32>,
 }
 
+pub(super) type MaterialBatch = Result<Vec<PreResolvedMaterialObservation>, String>;
+
 /// Capture material observations from `GameLogic` on the simulation side.
 pub(super) fn capture_from_logic(
     logic: &GameLogic,
     frame: &PresentationFrame,
-) -> Result<Vec<PreResolvedMaterialObservation>, String> {
+) -> MaterialBatch {
     // C++ destroys an Object's Drawable the moment the Object is destroyed
     // (GameLogic::sendObjectDestroyed -> GameClient::destroyDrawable,
     // GameLogic.cpp:4134-4151 / GameClient.cpp:799-805 remove it from

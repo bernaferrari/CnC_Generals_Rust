@@ -440,11 +440,13 @@ generals_sim::flat_snapshot! {
             projected_shroud: saved.projected_shroud,
         },
         world_env: saved.world_env,
-        publication: ScenePublication {
+        // An archive has no live owner or pending native callbacks.
+        publication: std::sync::Arc::new(ScenePublication {
+            radar_owner: std::sync::Arc::new(()),
             overlay_stamped: saved.gameworld_overlay_stamped,
             appended: saved.gameworld_appended,
             rebuilt: saved.gameworld_rebuilt,
             primary_objects: saved.gameworld_primary_objects,
-        },
+        }),
     }
 }

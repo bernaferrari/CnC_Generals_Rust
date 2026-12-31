@@ -14,7 +14,7 @@ fn published_walls_track_height_and_same_count_replacement() {
     let mut world = GameLogic::new();
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let publish = |world: &mut GameLogic| {
-        capture_published_tick_meta_from_logic(world, &frame, 1, 0, false, true).terrain.unwrap()
+        capture_published_tick_meta_from_logic(world, &frame, 1, 0, false, true).unwrap().terrain.unwrap()
     };
     let install = |world: &mut GameLogic, x| {
         let mut grid = PathfindingGrid::new(300., 200., 10.);
@@ -63,7 +63,7 @@ fn published_contacts_keep_one_map_revision_after_damage_and_world_drop() {
         }
     }
     let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    let before = capture_published_tick_meta_from_logic(&mut world, &frame, 1, 0, false, true);
+    let before = capture_published_tick_meta_from_logic(&mut world, &frame, 1, 0, false, true).unwrap();
     {
         let mut terrain = world.services.world_services.terrain().try_write().unwrap();
         terrain.regions_mut().clear_triggers();
@@ -72,7 +72,7 @@ fn published_contacts_keep_one_map_revision_after_damage_and_world_drop() {
     }
     let after = capture_published_tick_meta_from_logic(
         &mut world, &frame, 1, 0, false, true,
-    );
+    ).unwrap();
     drop(frame);
     drop(world);
     assert!(map.upgrade().is_none(), "a published contact must not retain the live map");

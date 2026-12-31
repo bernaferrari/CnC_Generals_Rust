@@ -146,9 +146,6 @@ pub(in crate::cnc_game_engine) struct PublishedTick {
     predecessor: Option<Arc<PresentationFrame>>,
     pub presentation: Arc<PresentationFrame>,
     pub meta: Arc<PublishedTickMeta>,
-    #[cfg(feature = "game_client")]
-    pub material_observations:
-        Result<Vec<super::presentation_materials::PreResolvedMaterialObservation>, String>,
 }
 
 /// Travels with the completed tick, including through autonomous catch-up.
@@ -646,20 +643,18 @@ fn execute_tick_and_publish_job(
                         );
                         let audio = frame
                             .resolve_audio_events_from_logic(&payload.game_logic, audio_observer);
-                        let meta =
-                            Arc::new(super::tick_meta::capture_published_tick_meta_from_logic(
-                                &mut payload.game_logic,
-                                &frame,
-                                host_epoch,
-                                local_player_id,
-                                game_paused,
-                                true,
-                            ));
-                        let material_observations =
-                            super::presentation_materials::capture_from_logic(
-                                &payload.game_logic,
-                                &frame,
-                            );
+                        let mut meta = super::tick_meta::capture_published_tick_meta_from_logic(
+                            &mut payload.game_logic,
+                            &frame,
+                            host_epoch,
+                            local_player_id,
+                            game_paused,
+                            true,
+                        )?;
+                        meta.materials = Some(super::presentation_materials::capture_from_logic(
+                            &payload.game_logic,
+                            &frame,
+                        ));
                         if let Err(error) = payload.game_logic.update_orphaned_host_fog_ghosts() {
                             log::warn!("SimWorker update_orphaned_host_fog_ghosts failed: {error}");
                         }
@@ -677,8 +672,7 @@ fn execute_tick_and_publish_job(
                                 previous_frame
                             },
                             presentation,
-                            meta,
-                            material_observations,
+                            meta: Arc::new(meta),
                         }))
                     })();
                     match publish_res {
@@ -1451,16 +1445,13 @@ impl super::CnCGameEngine {
             predecessor,
             mut presentation,
             meta,
-            #[cfg(feature = "game_client")]
-            material_observations,
         } = *tick;
         if events.epoch != self.render.host_direct_visual_world_epoch {
             return Ok(false);
         }
-        debug_assert_eq!(
-            (events.epoch, events.frame_number),
-            (meta.epoch, meta.frame)
-        );
+        if events.frame_number != meta.frame || !meta.matches(&presentation, events.epoch) {
+            return Err("Simulation worker completed a mismatched scene publication".into());
+        }
         // No reader can observe the frame until the client has attached its
         // presentation state. Retain the same allocation on the render side.
         let pres = Arc::make_mut(&mut presentation);
@@ -1487,10 +1478,6 @@ impl super::CnCGameEngine {
             self.dispatch_presentation_audio(events.audio)?;
         }
 
-        #[cfg(feature = "game_client")]
-        {
-            self.simulation.pending_material_observations = Some(material_observations);
-        }
         if let Some(previous) = predecessor {
             self.render.render_pipeline
                 .install_interpolation_predecessor(&previous, pres);

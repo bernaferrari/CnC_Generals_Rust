@@ -186,7 +186,9 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_deref() else {
             return Ok(Vec::new());
         };
-        let pre_resolved = match self.simulation.pending_material_observations.take() {
+        let published = self.simulation.last_tick_meta.as_mut()
+            .and_then(|meta| PublishedTickMeta::take_materials(meta, frame, self.render.host_direct_visual_world_epoch));
+        let pre_resolved = match published {
             Some(Ok(cached)) => cached,
             Some(Err(error)) => return Err(error),
             None => super::presentation_materials::capture_from_logic(&self.game_logic, frame)?,
@@ -497,7 +499,7 @@ impl CnCGameEngine {
         }
         // Earlier sounds have already been dispatched in tick order.
         receipts.attach(&mut pres);
-        let tick_meta = std::sync::Arc::new(self.capture_published_tick_meta(&pres));
+        let tick_meta = std::sync::Arc::new(self.capture_published_tick_meta(&pres)?);
         // Snapshot extraction is CPU-only. Let it run while the previous
         // Metal frame is submitted. Fence before touching shared GPU resources
         // or attaching client/render-owned presentation artifacts.
@@ -563,7 +565,7 @@ impl CnCGameEngine {
             .simulation
             .last_tick_meta
             .as_deref()
-            .filter(|m| m.epoch == epoch);
+            .filter(|m| self.last_presentation_frame.as_ref().is_some_and(|frame| m.matches(frame, epoch)));
         if let Some(frame) = self.last_presentation_frame.as_deref() {
             let (template, paused) = match meta {
                 Some(m) => (m.promotion_template.as_deref(), m.paused),
@@ -630,7 +632,7 @@ impl CnCGameEngine {
             .simulation
             .last_tick_meta
             .as_deref()
-            .filter(|m| m.epoch == epoch);
+            .filter(|m| self.last_presentation_frame.as_ref().is_some_and(|frame| m.matches(frame, epoch)));
         let (icons, lighting, snow) = match meta {
             Some(m) => (m.draw_icon_ui, &m.lighting, m.weather_is_snowy),
             None => (
@@ -682,7 +684,7 @@ impl CnCGameEngine {
             .simulation
             .last_tick_meta
             .as_mut()
-            .filter(|m| m.epoch == epoch)
+            .filter(|m| self.last_presentation_frame.as_ref().is_some_and(|frame| m.matches(frame, epoch)))
         {
             Some(meta) => PublishedTickMeta::take_letterbox_output(meta),
             None => self

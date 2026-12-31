@@ -608,7 +608,7 @@ impl CnCGameEngine {
             let radar_frame = if let Some(meta) = decoupled_meta {
                 crate::graphics::ui_radar::NativeRadarFrame::capture_with_owner(
                     camera,
-                    &meta.radar_owner_identity,
+                    meta.radar_owner(),
                     ui,
                 )
             } else {

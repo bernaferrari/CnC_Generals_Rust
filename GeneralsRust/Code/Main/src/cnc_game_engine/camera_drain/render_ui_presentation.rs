@@ -368,7 +368,7 @@ impl CnCGameEngine {
         };
         let epoch = self.render.host_direct_visual_world_epoch;
         let frame = match self.simulation.last_tick_meta.as_deref() {
-            Some(meta) if meta.epoch == epoch && meta.frame == pres.frame.0 => {
+            Some(meta) if meta.matches(pres, epoch) => {
                 DirectDrawableFrame::published(pres, meta)?
             }
             // Map admission and the first load-game seed precede tick metadata.
@@ -433,8 +433,8 @@ impl<'a> DirectDrawableFrame<'a> {
         pres: &'a Arc<PresentationFrame>,
         meta: &super::tick_meta::PublishedTickMeta,
     ) -> Result<Self, String> {
-        if meta.frame != pres.frame.0 {
-            return Err("Drawable metadata does not match the presentation tick".into());
+        if !meta.matches(pres, meta.epoch) {
+            return Err("Drawable metadata belongs to a different publication".into());
         }
         Self::validated(pres, meta.epoch, meta.drawable_policy, |player| {
             meta.audio_locality(player)

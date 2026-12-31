@@ -362,6 +362,40 @@ impl CnCGameEngine {
             return;
         };
 
+        Self::hydrate_published_terrain(
+            render_pipeline,
+            graphics_system,
+            application_assets,
+            map_name,
+            bounds,
+        );
+
+        // C++ W3DRadar::refreshTerrain (W3DRadar.cpp:1421-1432): re-run
+        // buildTerrainTexture once WorldHeightMap tiles are resident.
+        game_logic.admit_radar_terrain_colors(
+            render_pipeline.frozen_radar_terrain_colors(game_logic.radar()),
+            game_logic.radar_water_color(),
+        );
+
+        // Presentation already seeded by caller; road bake cannot dual-read live GameLogic.
+        if let Err(err) = render_pipeline.sync_runtime_map_roads() {
+            warn!(
+                "Failed to sync runtime map roads for '{}': {}",
+                map_name, err
+            );
+        }
+    }
+
+    /// Install the receiving map's terrain, water and source tiles without
+    /// borrowing a simulation. The live host commits radar colors afterward,
+    /// before the road bake. A detached replay has no radar to update.
+    pub(in crate::cnc_game_engine) fn hydrate_published_terrain(
+        render_pipeline: &mut RenderPipeline,
+        graphics_system: &GraphicsSystem,
+        application_assets: &Arc<Mutex<AssetManager>>,
+        map_name: &str,
+        bounds: (Vec3, Vec3),
+    ) {
         // Capture one owner-scoped read view after the map archive mounts so
         // terrain tile lanes can read independent class chains in parallel
         // without serializing extraction behind the asset manager mutex.
@@ -403,21 +437,6 @@ impl CnCGameEngine {
             info!(
                 "Installed authored map water: areas={} gpu_meshes={}",
                 areas, gpu_meshes
-            );
-        }
-
-        // C++ W3DRadar::refreshTerrain (W3DRadar.cpp:1421-1432): re-run
-        // buildTerrainTexture once WorldHeightMap tiles are resident.
-        game_logic.admit_radar_terrain_colors(
-            render_pipeline.frozen_radar_terrain_colors(game_logic.radar()),
-            game_logic.radar_water_color(),
-        );
-
-        // Presentation already seeded by caller; road bake cannot dual-read live GameLogic.
-        if let Err(err) = render_pipeline.sync_runtime_map_roads() {
-            warn!(
-                "Failed to sync runtime map roads for '{}': {}",
-                map_name, err
             );
         }
     }
