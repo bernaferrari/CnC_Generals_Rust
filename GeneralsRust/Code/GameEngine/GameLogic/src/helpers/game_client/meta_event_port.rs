@@ -44,8 +44,7 @@ impl<'a> ClientMetaEventPort<'a> {
     }
 
     pub fn number_sleepy_updates(&self) -> usize {
-        self.with_logic(|logic| logic.get_number_sleepy_updates())
-            .unwrap_or(0)
+        crate::lock_or_recover(&self.stores.schedule).len()
     }
 
     pub fn object_id_counter(&self) -> ObjectID {
@@ -92,11 +91,8 @@ impl<'a> ClientMetaEventPort<'a> {
     }
 
     pub fn set_local_player_index(&self, index: i32) -> bool {
-        self.stores
-            .players()
-            .write()
-            .map(|mut players| players.set_local_player_index(index))
-            .is_ok()
+        self.stores.select_local_player(index);
+        true
     }
 
     pub fn player_count(&self) -> usize {

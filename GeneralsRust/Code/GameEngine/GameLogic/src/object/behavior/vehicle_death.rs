@@ -118,14 +118,6 @@ pub mod lifetime_update {
     stub_factory!(LifetimeUpdateFactory, LifetimeUpdate);
     stub_module_wrapper!(LifetimeUpdateModule, LifetimeUpdate);
 
-    impl LifetimeUpdateModule {
-        pub(in crate::object) fn run_installed(
-            _entry: &crate::object::ModuleEntry,
-        ) -> Option<UpdateSleepTime> {
-            None
-        }
-    }
-
     stub_parsed_data_factory!(lifetime_update_data_factory, LifetimeUpdateModuleData);
     stub_module_factory!(
         lifetime_update_module_factory,

@@ -109,7 +109,7 @@ impl Object {
     }
 
     /// Timers and containment transitions share the receiving session's frame.
-    pub(super) fn observation_frame(&self) -> UnsignedInt {
+    pub(crate) fn observation_frame(&self) -> UnsignedInt {
         self.observation_services()
             .map_or(0, |world| world.logic_frame())
     }

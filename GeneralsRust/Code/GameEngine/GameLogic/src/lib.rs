@@ -107,7 +107,10 @@ pub use weapon::{
     initialize_weapon_store, with_weapon_store, with_weapon_store_mut,
 };
 
-pub use system::game_logic::{BuildableStatus, CrcMode, GameLogic, GameMode, MAX_SLOTS, SubsystemInterface, get_game_logic, init_game_logic, reset_game_logic, update_game_logic, update_game_logic_with_load_screen_hooks};
+pub use system::game_logic::{
+    BuildableStatus, GameLogic, GameMode, MAX_SLOTS, SubsystemInterface, get_game_logic,
+    init_game_logic, reset_game_logic, update_game_logic, update_game_logic_with_load_screen_hooks,
+};
 
 pub use common::INVALID_ID;
 pub use player::{GameDifficulty, player_list};
@@ -181,12 +184,8 @@ pub fn initialize() -> GameLogicResult<()> {
         let logic_pos = crate::common::Coord3D::new(pos.x, pos.y, pos.z);
         let mut logic_mtx = crate::common::Matrix3D::IDENTITY;
         let _ = guard.align_on_terrain(angle, &logic_pos, stick_to_ground, &mut logic_mtx);
-        let cols = logic_mtx.to_cols_array_2d();
-        for r in 0..4 {
-            for c in 0..4 {
-                mtx.m[r][c] = cols[c][r];
-            }
-        }
+        // The engine matrix stores rows, while glam exports columns.
+        mtx.m = logic_mtx.transpose().to_cols_array_2d();
     });
 
     log::info!("Game Logic systems initialized successfully");

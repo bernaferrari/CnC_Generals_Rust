@@ -569,10 +569,17 @@ impl SpecialPowerModule {
                 }
             };
             if let Some((update, frame)) = reschedule
-                && let Ok(mut logic) = crate::system::game_logic::get_game_logic().lock()
+                && let Some(world) = view_object
+                    .read()
+                    .ok()
+                    .and_then(|view| view.owning_world_services())
             {
-                // Scheduling writes the same installed module's clock.
-                logic.friend_awaken_update_module(&update, frame);
+                crate::system::game_logic::Schedule::awaken(
+                    &world.schedule,
+                    &update,
+                    frame,
+                    world.logic_frame(),
+                );
             }
         }
     }

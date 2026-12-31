@@ -165,6 +165,8 @@ pub struct WorldServices {
     // Shared with this world's driver. An object can fire while that driver
     // is already mutably borrowed, so reading time must not re-lock it.
     pub(super) logic_clock: Arc<AtomicU32>,
+    /// Callbacks can change their deadlines while the driver holds GameLogic.
+    pub(crate) schedule: Arc<Mutex<crate::system::game_logic::Schedule>>,
     /// This world's client-visual random stream (C++ GameClientRandomValue for
     /// logic-side draws); isolated per world, not Common's shared stream.
     client_random: parking_lot::Mutex<game_engine::common::random_value::RandomState>,
@@ -297,6 +299,7 @@ impl WorldServices {
             weapon_bonuses: crate::weapon::WeaponBonusSet::new(),
             object_ids: Arc::default(),
             logic_clock: Arc::default(),
+            schedule: Arc::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
             core_ai: std::sync::Weak::new(),
@@ -501,6 +504,11 @@ impl WorldServices {
     pub fn players(&self) -> &Arc<RwLock<crate::player::PlayerList>> {
         &self.players
     }
+    pub fn select_local_player(&self, index: crate::player::PlayerIndex) {
+        crate::write_or_recover(&self.players)
+            .select_local_player_in(index, &self.common.application);
+    }
+
     pub fn objects(&self) -> &Arc<RwLock<crate::object_manager::ObjectManager>> {
         &self.objects
     }

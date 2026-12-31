@@ -75,6 +75,19 @@ impl PlayerList {
         game_engine::common::message_stream::set_message_local_player_index(index);
     }
 
+    /// MessageStream.cpp:38 stamps outgoing messages on the application
+    /// channel that owns this roster, even while a different game is active.
+    pub(crate) fn select_local_player_in(
+        &mut self,
+        index: PlayerIndex,
+        application: &game_engine::common::common_services::ApplicationChannels,
+    ) {
+        self.local_player_index = index;
+        application
+            .message_local_player_index
+            .store(index, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn get_local_player_index(&self) -> PlayerIndex {
         self.local_player_index
     }

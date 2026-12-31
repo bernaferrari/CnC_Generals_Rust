@@ -4,39 +4,21 @@
 
 use crate::ai::Pathfinder;
 use crate::common::{
-    AsciiString, Bool, Coord3D, Int, ObjectID, ObjectShroudStatus, ObjectStatusMaskType,
-    PlayerMaskType, Real, ThingTemplate, UnsignedInt,
+    AsciiString, Bool, Coord3D, Int, ObjectID, ObjectShroudStatus, PlayerMaskType, Real,
+    UnsignedInt,
 };
 use crate::control_bar::ControlBarOverrides;
-use crate::damage::{DamageType, DeathType};
 use crate::helpers::{CameraTimeObservation, LoadScreenHooks};
-use crate::messages::GameMessage;
-use crate::modules::{SleepyUpdatePhase, UpdateModuleInterface, UpdateModulePtr, UpdateSleepTime};
-use crate::object::body::active_body::BodyDefinitionCatalog;
-use crate::object::collide::collision_system::CollisionSystem;
-use crate::object::object_factory::ObjectFactory;
-use crate::object::w3d_ghost_object::{W3DGhostSceneId, W3DGhostSnapshotCapture};
-use crate::object::{BehaviorModuleHandle, Object, ObjectWorld, W3DGhostObjectManager};
-use crate::player::{Player, PlayerIndex, PlayerList, RadarEdgeServices};
-use crate::scripting::engine::{ScriptEngine, ScriptEngineHandle, ScriptExecutionDriver};
+use crate::object::w3d_ghost_object::W3DGhostSceneId;
+use crate::object::{Object, ObjectWorld, W3DGhostObjectManager};
+use crate::player::{Player, PlayerIndex, PlayerList};
+use crate::scripting::engine::ScriptEngineHandle;
 use crate::system::cave_system::CaveSystem;
 use crate::system::engine_stores::{EngineStores, WorldServices};
-use crate::team::Team;
-use crate::terrain::TerrainLogic;
-use crate::upgrade::UpgradeCenter;
 use game_engine::System::CampaignManagerXferState;
-use game_engine::common::audio::AudioEventRts;
-use game_engine::common::common_services::LogicRandom;
-use game_engine::common::crc::WordCrc;
-use game_engine::common::recorder::Recorder;
-use game_engine::common::thing::module_factory::ModuleFactory;
-use game_engine::common::thing::thing_factory::ThingFactory;
-use game_engine::common::thing::update_module::{
-    MinefieldFootprint, MinefieldServiceError, UpgradeProductionObservation,
-};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard, Weak};
 
 pub use crate::object::collide::partition_manager::PartitionManager;
 pub use generals_game_domain::primitives::{
@@ -52,13 +34,6 @@ pub struct Snapshot;
 pub enum BuildableStatus {
     Available,
     Locked,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CrcMode {
-    Disabled,
-    Cached,
-    Recalc,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,14 +88,6 @@ pub enum GameEvent {
     BeaconRemoved { player_id: Int, position: Coord3D },
     BeaconTextUpdated { player_id: Int, position: Coord3D, text: AsciiString },
     VictoryConditionMet { player_id: Int, condition_name: String },
-}
-
-#[derive(Debug, Clone)]
-pub enum GameCommand {
-    MoveUnit { player_id: Int, unit_ids: Vec<ObjectID>, target_position: (f32, f32, f32) },
-    AttackTarget { player_id: Int, attacker_ids: Vec<ObjectID>, target_id: ObjectID },
-    BuildStructure { player_id: Int, builder_id: ObjectID, structure_type: String, position: (f32, f32) },
-    UseSpecialPower { player_id: Int, power_name: String, target_position: Option<(f32, f32, f32)> },
 }
 
 #[derive(Debug, Clone)]
@@ -179,7 +146,9 @@ impl PartitionManager {
 }
 
 mod destruction;
+mod scheduling;
 pub(crate) use destruction::Destruction;
+pub(crate) use scheduling::Schedule;
 
 pub struct GameLogic {
     width: Real,
@@ -202,7 +171,8 @@ pub struct GameLogic {
     show_behind_building_markers: Bool,
     draw_icon_ui: Bool,
     show_dynamic_lod: Bool,
-    standalone_rank_level_limit: Int,
+    players: Arc<RwLock<PlayerList>>,
+    schedule: Arc<Mutex<Schedule>>,
     buildable_status_overrides: HashMap<String, Int>,
     pub(crate) control_bar_overrides: ControlBarOverrides,
     pub last_update_was_empty_noop: bool,
@@ -238,7 +208,8 @@ impl GameLogic {
             show_behind_building_markers: true,
             draw_icon_ui: true,
             show_dynamic_lod: true,
-            standalone_rank_level_limit: crate::player::DEFAULT_RANK_LEVEL_LIMIT,
+            players: Arc::default(),
+            schedule: Arc::default(),
             buildable_status_overrides: HashMap::new(),
             control_bar_overrides: Default::default(),
             last_update_was_empty_noop: false,
@@ -249,11 +220,7 @@ impl GameLogic {
     pub fn new() -> Self { Self::default() }
 
     pub fn new_with_engine_stores(engine_stores: Arc<EngineStores>) -> Self {
-        let mut logic = Self::with_partition(Arc::clone(&engine_stores.services().logic_managers().partition));
-        logic.control_bar_overrides = Arc::clone(engine_stores.services().control_bar_overrides());
-        logic.objects = Arc::clone(engine_stores.services().object_registry());
-        logic.object_ids = Arc::clone(&engine_stores.services().object_ids);
-        logic.frame = Arc::clone(&engine_stores.services().logic_clock);
+        let mut logic = Self::new_with_world_services(Arc::clone(engine_stores.services()));
         logic.pathfinding_owner = Some(engine_stores);
         logic
     }
@@ -262,6 +229,8 @@ impl GameLogic {
         let mut logic = Self::with_partition(Arc::clone(&services.logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(services.control_bar_overrides());
         logic.objects = Arc::clone(services.object_registry());
+        logic.players = Arc::clone(services.players());
+        logic.schedule = Arc::clone(&services.schedule);
         logic.object_ids = Arc::clone(&services.object_ids);
         logic.frame = Arc::clone(&services.logic_clock);
         logic.world_services = Some(Arc::downgrade(&services));
@@ -294,16 +263,27 @@ impl GameLogic {
     pub fn set_show_dynamic_lod(&mut self, enabled: Bool) { self.show_dynamic_lod = enabled; }
     pub fn is_scoring_enabled(&self) -> Bool { self.is_scoring_enabled }
     pub fn set_scoring_enabled(&mut self, enabled: Bool) { self.is_scoring_enabled = enabled; }
-    pub fn set_rank_level_limit(&mut self, level: Int) { self.standalone_rank_level_limit = level.max(1); }
+    pub fn set_rank_level_limit(&mut self, level: Int) {
+        crate::write_or_recover(&self.players).set_rank_level_limit(level);
+    }
     pub fn set_buildable_status_override(&mut self, template_name: &str, status: Int) {
         if !template_name.is_empty() { self.buildable_status_overrides.insert(template_name.to_string(), status); }
     }
     pub fn find_buildable_status_override(&self, template_name: &str) -> Option<Int> { self.buildable_status_overrides.get(template_name).copied() }
     pub fn init(&mut self) {}
-    pub fn reset(&mut self) { self.set_current_frame(0); self.game_time = 0.0; self.game_mode = GAME_NONE; self.last_update_was_empty_noop = false; self.empty_world_tick = 0; }
+    pub fn reset(&mut self) {
+        self.clear_all_objects();
+        self.set_current_frame(0);
+        self.game_time = 0.0;
+        self.game_mode = GAME_NONE;
+        self.game_paused = false;
+        self.last_update_was_empty_noop = false;
+        self.empty_world_tick = 0;
+    }
 
     pub fn update(&mut self, frame: u32, _observe_camera: impl FnOnce() -> Option<CameraTimeObservation>) -> Result<(), GameLogicError> {
         if !self.game_paused {
+            self.run_due_updates()?;
             self.process_destroy_list()?;
             self.set_current_frame(u64::from(frame));
         }
@@ -314,14 +294,6 @@ impl GameLogic {
     pub fn partition_manager(&self) -> RwLockReadGuard<'_, PartitionManager> { crate::read_or_recover(&self.partition) }
     pub fn partition_manager_mut(&mut self) -> RwLockWriteGuard<'_, PartitionManager> { crate::write_or_recover(&self.partition) }
     pub fn update_orphaned_w3d_ghosts(&mut self) {}
-    pub fn get_crc(&self, _mode: CrcMode) -> UnsignedInt { 0 }
-
-    pub(crate) fn set_ocl_lifetime_range(&mut self, _owner: &Arc<RwLock<Object>>, _min: u32, _max: u32, _random: &mut dyn LogicRandom) -> Result<(), String> { Ok(()) }
-    pub fn friend_awaken_update_module(&mut self, _module: &UpdateModulePtr, _when_to_wake_up: UnsignedInt) {}
-    pub fn get_number_sleepy_updates(&self) -> usize { 0 }
-    pub fn register_sleepy_update_module(&mut self, _object_id: ObjectID, _module: UpdateModulePtr, _wake_frame: UnsignedInt) {}
-    pub fn unregister_update_module(&mut self, _object_id: ObjectID, _module: UpdateModulePtr) {}
-
     pub fn allocate_object_id(&mut self) -> ObjectID { self.object_ids.allocate() }
     pub fn get_object_id_counter(&self) -> ObjectID { self.object_ids.next() }
     pub fn get_all_object_ids(&self) -> &[ObjectID] { &self.all_objects }
@@ -338,13 +310,22 @@ impl GameLogic {
     pub fn is_in_skirmish_game(&self) -> Bool { self.game_mode == GAME_SKIRMISH }
     pub fn set_loading_map(&mut self, loading: Bool) { self.loading_map = loading; }
     pub fn is_loading_map(&self) -> Bool { self.loading_map }
-    pub fn queue_command(&mut self, _command: GameCommand) {}
     pub fn queue_objects_changed_trigger_areas(&mut self, _object_id: ObjectID) {}
     pub fn update_objects_changed_trigger_areas(&mut self) {}
     pub fn get_object(&self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.find_object_by_id(object_id) }
     pub fn get_object_mut(&mut self, object_id: ObjectID) -> Option<Arc<RwLock<Object>>> { self.find_object_by_id(object_id) }
-    pub fn get_player(&self, _player_id: u32) -> Option<Arc<RwLock<Player>>> { None }
-    pub fn get_player_mut(&mut self, _player_id: u32) -> Option<Arc<RwLock<Player>>> { None }
+    /// PlayerList.cpp:66-75 resolves the slot without borrowing Player state.
+    pub fn get_player(&self, player_id: u32) -> Option<Arc<RwLock<Player>>> {
+        let slot = PlayerIndex::try_from(player_id).ok()?;
+        crate::read_or_recover(&self.players)
+            .get_player(slot)
+            .cloned()
+    }
+
+    pub fn get_player_mut(&mut self, player_id: u32) -> Option<Arc<RwLock<Player>>> {
+        self.get_player(player_id)
+    }
+
     pub fn get_current_frame(&self) -> u64 { u64::from(self.get_frame()) }
     pub fn set_current_frame(&mut self, frame: u64) { self.frame.store(frame as u32, Ordering::Relaxed); }
     pub fn get_random_seed(&self) -> u64 { self.random_seed }
@@ -433,3 +414,8 @@ pub fn update_game_logic(
 
 #[cfg(test)]
 mod destruction_tests;
+
+#[cfg(test)]
+mod player_tests;
+#[cfg(test)]
+mod scheduling_tests;

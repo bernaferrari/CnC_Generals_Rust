@@ -273,7 +273,7 @@ impl InstalledModules {
         Ok(())
     }
 
-    fn register_updates(&mut self, object_id: ObjectID, publish: bool) {
+    fn prepare_updates(&mut self, object_id: ObjectID) {
         self.updates.clear();
         for (module_index, entry) in self.entries.iter().enumerate() {
             if !needs_update_registration(entry.mask()) {
@@ -296,21 +296,10 @@ impl InstalledModules {
                 }
                 initial_update_wake_frame(module)
             });
-            if publish
-                && let Err(err) = crate::helpers::TheGameLogic::register_update_module(
-                    object_id,
-                    proxy.clone(),
-                    wake_frame,
-                )
-            {
-                warn!(
-                    "Failed to register update module '{}' for object {}: {}",
-                    entry.name(),
-                    object_id,
-                    err
-                );
-            }
+            // Registration belongs to admission into a world, after all
+            // constructor callbacks have released their module guards.
             self.updates.push(InstalledUpdateRegistration {
+                initial_wake_frame: wake_frame,
                 module_index: Some(module_index),
                 module_name: entry.name().clone(),
                 module: proxy,
@@ -921,8 +910,7 @@ impl Object {
                 guard.on_veterancy_level_changed(old_level, new_level, true);
             }
 
-            let publish = guard.ambient_lifecycle_admitted;
-            guard.installed.register_updates(id, publish);
+            guard.installed.prepare_updates(id);
 
             // Helpers first on m_behaviors, then template modules (Object.cpp:299-437).
             guard.install_ctor_helpers(repulsors_enabled);

@@ -300,7 +300,7 @@ impl StealthController {
                         let vision = enemy_guard.get_vision_range();
                         let delta = *enemy_guard.get_position() - self_pos;
                         if delta.length() <= vision {
-                            TheGameLogic::set_wake_frame(enemy_guard.get_id(), UPDATE_SLEEP_NONE);
+                            enemy_guard.wake_update_modules_after(enemy_guard.observation_frame(), UPDATE_SLEEP_NONE);
                         }
                     }
                 Ok(())

@@ -197,7 +197,7 @@ impl Object {
 
     /// Reschedule all registered update-module proxies relative to the current frame.
     pub fn wake_update_modules_after(
-        &mut self,
+        &self,
         current_frame: UnsignedInt,
         sleep: UpdateSleepTime,
     ) {
@@ -211,11 +211,15 @@ impl Object {
             UpdateSleepTime::Frames(frames) => current_frame.saturating_add(frames).min(FOREVER),
         };
 
+        let Some(world) = self.owning_world_services() else {
+            return;
+        };
         for registration in &self.installed.updates {
-            let _ = crate::helpers::TheGameLogic::register_update_module(
-                self.id,
-                registration.module.clone(),
+            crate::system::game_logic::Schedule::awaken(
+                &world.schedule,
+                &registration.module,
                 wake_frame,
+                current_frame,
             );
         }
     }
@@ -234,10 +238,25 @@ impl Object {
         data: &ModuleDataHandle,
         wake_frame: UnsignedInt,
     ) {
-        if let Some(module) = self.find_update_registration_by_data(data) {
-            let _ =
-                crate::helpers::TheGameLogic::register_update_module(self.id, module, wake_frame);
+        if let Some(world) = self.owning_world_services()
+            && let Some(module) = self.find_update_registration_by_data(data)
+        {
+            crate::system::game_logic::Schedule::awaken(
+                &world.schedule,
+                &module,
+                wake_frame,
+                world.logic_frame(),
+            );
         }
+    }
+
+    pub(crate) fn initial_update_schedule(
+        &self,
+    ) -> impl Iterator<Item = (UpdateModulePtr, UnsignedInt)> + '_ {
+        self.installed
+            .updates
+            .iter()
+            .map(|entry| (Arc::clone(&entry.module), entry.initial_wake_frame))
     }
 
     /// Live update-module proxies registered at object create (C++ behavior modules).

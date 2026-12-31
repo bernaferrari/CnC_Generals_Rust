@@ -89,10 +89,25 @@ impl GameLogic {
                 "object {id} belongs to another world"
             )));
         }
+        let updates: Vec<_> = object.initial_update_schedule().collect();
         object.record_admission(&actor);
         drop(object);
         self.object_ids.observe(id);
         self.objects.register_admitted(id, &actor);
+        for (module, wake) in updates {
+            if let Err(error) = super::Schedule::register(
+                &self.schedule,
+                id,
+                module,
+                wake,
+                self.get_frame(),
+                &self.objects,
+            ) {
+                self.remove_scheduled_owner(id, &actor);
+                self.objects.unregister_if_same(id, &actor);
+                return Err(error);
+            }
+        }
         self.all_objects.insert(0, id);
         Ok(id)
     }
@@ -141,6 +156,7 @@ impl GameLogic {
                 }
                 continue;
             }
+            self.remove_scheduled_owner(id, &actor);
             self.all_objects.retain(|other| *other != id);
             if !self.objects.unregister_if_same(id, &actor) && self.objects.contains(id) {
                 object.retire_replaced_instance();
@@ -191,6 +207,7 @@ impl GameLogic {
     }
 
     pub fn clear_all_objects(&mut self) {
+        self.clear_schedule();
         for id in std::mem::take(&mut self.all_objects) {
             if let Some(actor) = self.objects.get_object(id)
                 && let Err(error) = self.unregister_spatial_object(id, &actor)

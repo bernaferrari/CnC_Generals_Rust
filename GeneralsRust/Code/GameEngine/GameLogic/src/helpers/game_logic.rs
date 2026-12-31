@@ -102,11 +102,8 @@ impl TheGameLogic {
 
     /// Get number of sleepy update modules queued in GameLogic.
     pub fn get_number_sleepy_updates() -> usize {
-        crate::system::game_logic::try_get_game_logic()
-            .as_ref()
-            .and_then(|m| m.lock().ok())
-            .map(|logic| logic.get_number_sleepy_updates())
-            .unwrap_or(0)
+        crate::system::engine_stores::try_active_services()
+            .map_or(0, |world| crate::lock_or_recover(&world.schedule).len())
     }
 
     /// Get the next object-id counter value from GameLogic.
@@ -715,36 +712,30 @@ impl TheGameLogic {
         session().session_flags().hulk_max_lifetime_override.store(lifetime, Ordering::Relaxed);
     }
 
-    /// Register an update module with the global scheduler.
+    /// Compatibility entry point for callers without an Object borrow.
     pub fn register_update_module(
         object_id: ObjectID,
         module: UpdateModulePtr,
         wake_frame: UnsignedInt,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mutex = crate::system::game_logic::get_game_logic();
-        let mut logic = mutex
-            .lock()
-            .map_err(|err| format!("Failed to lock GameLogic: {}", err))?;
-
-        // Retail C++ has no nonsleepy registration path (NO_ALLOW_NONSLEEPY_UPDATES):
-        // wake zero is an unarmed sleepy module and becomes the current frame in
-        // register_sleepy_update_module (GameLogic.cpp:3872-3904).
-        logic.register_sleepy_update_module(object_id, module, wake_frame);
-
+        let world = crate::system::engine_stores::try_active_services().ok_or("no live world")?;
+        crate::system::game_logic::Schedule::register(
+            &world.schedule,
+            object_id,
+            module,
+            wake_frame,
+            world.logic_frame(),
+            world.object_registry(),
+        )?;
         Ok(())
     }
 
-    /// Remove an update module from the global scheduler.
     pub fn unregister_update_module(
         object_id: ObjectID,
         module: UpdateModulePtr,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mutex = crate::system::game_logic::get_game_logic();
-        let mut logic = mutex
-            .lock()
-            .map_err(|err| format!("Failed to lock GameLogic: {}", err))?;
-
-        logic.unregister_update_module(object_id, module);
+        let world = crate::system::engine_stores::try_active_services().ok_or("no live world")?;
+        crate::system::game_logic::Schedule::unregister(&world.schedule, object_id, module);
         Ok(())
     }
 
