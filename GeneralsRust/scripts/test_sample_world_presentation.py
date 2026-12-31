@@ -385,6 +385,15 @@ class PresentationClockTest(unittest.TestCase):
                 check_presentation(trace(path), 40, check_motion=True)
         with self.assertRaisesRegex(RuntimeError, "reversed"):
             check_presentation(trace([*range(20), 16, *range(21, 40)]), 40, check_motion=True)
+        # A worker can repeat an endpoint before an older camera resurfaces.
+        # The repeated draw must not erase the previous direction of travel.
+        with self.assertRaisesRegex(RuntimeError, "reversed"):
+            check_presentation(trace([0, 1, 2, 2, 1]), 40, check_motion=True)
+        # The first pair of positions in a different world is independent.
+        reset = trace([0, 1, 2]) + [
+            row.replace("epoch=3", "epoch=4") for row in trace([2, 1, 0])
+        ]
+        self.assertEqual(check_presentation(reset, 40, check_motion=True)["camera_reversals"], 0)
         # A fixed view or a dozer that has already reached its destination is valid.
         check_presentation(trace([0] * 60), 40)
         check_presentation(trace([0] * 60, 600), 600, check_motion=True)

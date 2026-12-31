@@ -841,7 +841,9 @@ def check_presentation(lines, start_tick, follow=False, *, check_motion=False):
                 travel_draws += 1
                 if eye:
                     travel.append((travel_draws, eye))
-            move = None
+            # A held pose is not a new direction. Keep the last real step
+            # through repeated draws, but never bridge a missing eye or epoch.
+            move = last_move if eye and last_eye else None
             if eye and last_eye and math.dist(eye, last_eye) > 0.001:
                 move = tuple(b - a for a, b in zip(last_eye, eye))
                 if last_move and sum(a * b for a, b in zip(move, last_move)) < 0:
