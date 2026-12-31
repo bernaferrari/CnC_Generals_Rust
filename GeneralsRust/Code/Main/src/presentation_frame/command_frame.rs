@@ -4,6 +4,7 @@
 
 use super::{GameLogic, ObjectId, PresentationFrame};
 use crate::command_executor::CommandExecutor;
+use crate::command_system::{ButtonPower, CommandType, PowerTarget};
 use generals_sim::command::{SpecialPowerType, special_power_type_from_template_name};
 
 use game_engine::common::ini::ini_command_button::CommandButton;
@@ -30,8 +31,84 @@ pub fn bind_control_bar_definitions(
 pub struct CommandOffer {
     pub button: UnitCommandButton,
     pub definition: CommandButton,
+    pub power: Option<ButtonPower>,
     pub power_ready: bool,
     pub upgrade_cost: Option<u32>,
+}
+
+/// Authored target choices shared by command display and submission.
+#[derive(Clone, Copy, Debug, serde::Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum CommandAim {
+    None,
+    Ground,
+    Object,
+    Either,
+}
+
+impl CommandOffer {
+    pub fn aim(&self) -> CommandAim {
+        use CommandAim::*;
+        use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
+        use generals_sim::command::{
+            special_power_is_location_target_only, special_power_is_no_target,
+        };
+        let options = Options::from_bits_retain(self.definition.options_bits);
+        let object = Options::NEED_TARGET_ENEMY_OBJECT
+            | Options::NEED_TARGET_NEUTRAL_OBJECT
+            | Options::NEED_TARGET_ALLY_OBJECT
+            | Options::NEED_TARGET_PRISONER;
+        let authored = match (
+            options.intersects(object),
+            options.contains(Options::NEED_TARGET_POS),
+        ) {
+            (true, true) => Either,
+            (true, false) => Object,
+            (false, true) => Ground,
+            _ => None,
+        };
+        match &self.power {
+            Some(ButtonPower::PlantBoobyTrap) => Object,
+            Some(ButtonPower::BattlePlan(_)) => None,
+            Some(ButtonPower::Named(p))
+                if is_superweapon(p) || special_power_is_location_target_only(p) =>
+            {
+                Ground
+            }
+            Some(ButtonPower::Named(p)) if authored == None && !special_power_is_no_target(p) => {
+                Object
+            }
+            _ => authored,
+        }
+    }
+}
+
+/// ActionManager.cpp uses the caster’s current relationship, including
+/// script and team overrides. A faction name cannot determine allegiance.
+pub fn accepts_command_object(
+    logic: &GameLogic,
+    source: ObjectId,
+    target: ObjectId,
+    bits: u32,
+) -> bool {
+    use game_engine::common::game_common::Relationship;
+    use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
+    let (Some(actor), Some(object)) = (logic.host_object(source), logic.host_object(target)) else {
+        return false;
+    };
+    if !object.is_alive() || object.status.destroyed || object.status.sold {
+        return false;
+    }
+    let allowed = Options::from_bits_retain(bits)
+        & (Options::NEED_TARGET_ENEMY_OBJECT
+            | Options::NEED_TARGET_NEUTRAL_OBJECT
+            | Options::NEED_TARGET_ALLY_OBJECT);
+    allowed.is_empty()
+        || allowed.contains(match logic.object_relationship(actor, object) {
+            Relationship::Enemies => Options::NEED_TARGET_ENEMY_OBJECT,
+            Relationship::Neutral => Options::NEED_TARGET_NEUTRAL_OBJECT,
+            Relationship::Allies => Options::NEED_TARGET_ALLY_OBJECT,
+        })
 }
 
 /// A local player's promotion slot. The panel state and the authoritative
@@ -94,18 +171,22 @@ impl CommandFrame {
                         let power = definition
                             .special_power_template
                             .as_deref()
-                            .and_then(special_power_type_from_template_name);
-                        if shortcut && !power.as_ref().is_some_and(is_superweapon) {
+                            .and_then(|name| {
+                                ButtonPower::from_template(name, definition.options_bits)
+                            });
+                        if shortcut
+                            && !matches!(&power, Some(ButtonPower::Named(p)) if is_superweapon(p))
+                        {
                             return None;
                         }
-                        let power_ready =
-                            power.is_some_and(|p| logic.is_special_power_ready_for(id, &p));
+                        let power_ready = power.as_ref().is_some_and(|p| p.ready_for(logic, id));
                         let upgrade_cost = (!definition.upgrade.is_empty()).then(|| {
                             CommandExecutor::upgrade_cost_supplies(logic, &definition.upgrade)
                         });
                         Some(CommandOffer {
                             button,
                             definition,
+                            power,
                             power_ready,
                             upgrade_cost,
                         })
@@ -149,6 +230,52 @@ impl CommandFrame {
                 shortcuts,
             })
         })
+    }
+
+    /// Resolve the exact offered command, including the choice on buttons
+    /// which share a power template. Never infer a command from the UI label.
+    pub fn power_order(
+        &self,
+        logic: &GameLogic,
+        id: ObjectId,
+        name: &str,
+        target: PowerTarget,
+    ) -> Option<CommandType> {
+        let offer = self
+            .selection
+            .iter()
+            .chain(&self.shortcuts)
+            .filter(|row| row.id == id)
+            .flat_map(|row| &row.offers)
+            .find(|offer| offer.button.command_name == name)?;
+        if !offer.button.enabled
+            || !offer.power_ready
+            || logic.host_object(id)?.owner_player_id != Some(self.frame.local.player_id)
+        {
+            return None;
+        }
+        let valid = match &target {
+            PowerTarget::None => offer.aim() == CommandAim::None,
+            PowerTarget::Object(other) => {
+                matches!(offer.aim(), CommandAim::Object | CommandAim::Either)
+                    && accepts_command_object(logic, id, *other, offer.definition.options_bits)
+            }
+            PowerTarget::Location(pos) => {
+                matches!(offer.aim(), CommandAim::Ground | CommandAim::Either) && pos.is_finite()
+            }
+            PowerTarget::LocationFacing { pos, angle } => {
+                matches!(offer.aim(), CommandAim::Ground | CommandAim::Either)
+                    && pos.is_finite()
+                    && angle.is_finite()
+            }
+        };
+        if !valid {
+            return None;
+        }
+        offer
+            .power
+            .as_ref()?
+            .order(logic, id, &offer.definition, target)
     }
 
     /// The immutable frame sampled alongside these decisions.

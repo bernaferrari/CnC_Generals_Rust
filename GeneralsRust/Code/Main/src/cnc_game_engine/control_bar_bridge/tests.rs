@@ -230,22 +230,23 @@ fn retail_disarm_mines_option_is_typed_without_a_button_name_authority() {
 
 #[test]
 fn battle_plan_options_require_one_retail_choice() {
+    use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
     use crate::command_system::SpecialPowerType;
 
     assert_eq!(
-        battle_plan_from_options(COMMAND_OPTION_ONE),
+        battle_plan_from_options(Options::OPTION_ONE.bits()),
         Some(SpecialPowerType::BattlePlanBombardment)
     );
     assert_eq!(
-        battle_plan_from_options(COMMAND_OPTION_TWO),
+        battle_plan_from_options(Options::OPTION_TWO.bits()),
         Some(SpecialPowerType::BattlePlanHoldTheLine)
     );
     assert_eq!(
-        battle_plan_from_options(COMMAND_OPTION_THREE),
+        battle_plan_from_options(Options::OPTION_THREE.bits()),
         Some(SpecialPowerType::BattlePlanSearchAndDestroy)
     );
     assert_eq!(
-        battle_plan_from_options(COMMAND_OPTION_ONE | COMMAND_OPTION_TWO),
+        battle_plan_from_options(Options::OPTION_ONE.bits() | Options::OPTION_TWO.bits()),
         None
     );
 }

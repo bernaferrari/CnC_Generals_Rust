@@ -270,6 +270,7 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
                 );
                 assert!(resolve(&frame, &game, burton.0, name, None, None).is_err());
             }
+            assert!(frame.power_order(game.logic(), burton, PLANT, PowerTarget::None).is_none());
             let order = resolve(&frame, &game, burton.0, PLANT, None, Some(barracks.0)).unwrap();
             assert!(matches!(
                 &order,
@@ -641,6 +642,106 @@ fn placement_keeps_the_offered_dozer_and_rechecks_the_current_selection() {
                     .builder_id,
                 Some(builder)
             );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn strategy_center_and_rebel_commands_match_the_native_grid() {
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let assets = SharedSkirmishAssets::load_retail().unwrap();
+            let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
+            let base = game.owned_ids(0, "AmericaCommandCenter")[0];
+            let at = game.logic().host_object(base).unwrap().get_position();
+            let center = game.logic_mut()
+                .create_object_for_player("AmericaStrategyCenter", 0, at + Vec3::X * 150.)
+                .unwrap();
+            let rebel = game.logic_mut()
+                .create_object_for_player("GLAInfantryRebel", 0, at + Vec3::Z * 60.)
+                .unwrap();
+            game.advance();
+            let plans = CommandFrame::capture(game.logic_mut(), 0, vec![center]).unwrap();
+            let bar = native_bar(&game, &plans, false);
+            let panel = actions(&plans);
+            let mut orders = Vec::new();
+            for (name, expected) in [
+                ("Command_InitiateBattlePlanBombardment", SpecialPowerType::BattlePlanBombardment),
+                ("Command_InitiateBattlePlanHoldTheLine", SpecialPowerType::BattlePlanHoldTheLine),
+                ("Command_InitiateBattlePlanSearchAndDestroy", SpecialPowerType::BattlePlanSearchAndDestroy),
+            ] {
+                let native = bar.native_commands().find(|c| c.button.command_name == name)
+                    .unwrap_or_else(|| panic!("missing native {name}: {:?}", bar.native_commands().map(|c| c.button.command_name).collect::<Vec<_>>()));
+                let shown = panel.iter().find(|a| a.name == name)
+                    .unwrap_or_else(|| panic!("missing {name} in {panel:?}"));
+                assert_eq!(shown.enabled, native.enabled, "{shown:?}, {:?}", native.availability);
+                assert_eq!(shown.label, name);
+                assert_eq!(shown.target, Aim::None);
+                assert!(resolve(&plans, &game, center.0, name, None, Some(base.0)).is_err());
+                let order = resolve(&plans, &game, center.0, name, None, None).unwrap();
+                assert!(matches!(&order, CommandType::DoSpecialPower { power_type, target: PowerTarget::None } if *power_type == expected));
+                orders.push(order);
+            }
+            game.issue(0, 1, vec![center], orders.remove(0));
+            game.advance();
+            assert_eq!(game.logic().battle_plans().selection_count(), 1);
+            assert_eq!(game.logic().battle_plans().selections()[0].strategy_center_id, Some(center));
+            let active = CommandFrame::capture(game.logic_mut(), 0, vec![center]).unwrap();
+            let name = "Command_InitiateBattlePlanBombardment";
+            let native = native_bar(&game, &active, false);
+            let current = native.native_commands().find(|c| c.button.command_name == name).unwrap();
+            let observed = actions(&active).into_iter().find(|a| a.name == name).unwrap();
+            assert_eq!(observed.enabled, current.enabled);
+            assert_eq!(observed.status == "Active", current.availability == CommandAvailability::Active);
+            assert!(actions(&plans).iter().any(|a| a.name == name && a.enabled));
+
+            let trap = "Command_GLAInfantryRebelBoobyTrapAttack";
+            let locked = CommandFrame::capture(game.logic_mut(), 0, vec![rebel]).unwrap();
+            assert!(resolve(&locked, &game, rebel.0, trap, None, Some(base.0)).is_err());
+            // Use the retail producer and let its completion callback unpause
+            // the Rebel module. Editing the player's upgrade list skips it.
+            let barracks = game.logic_mut()
+                .create_object_for_player("GLABarracks", 0, at - Vec3::X * 150.)
+                .unwrap();
+            game.advance();
+            let producer = CommandFrame::capture(game.logic_mut(), 0, vec![barracks]).unwrap();
+            let upgrade = "Command_UpgradeGLAInfantryRebelBoobyTrapAttack";
+            let research = resolve(&producer, &game, barracks.0, upgrade, None, None).unwrap();
+            game.issue(0, 2, vec![barracks], research);
+            for _ in 0..1200 {
+                game.advance();
+            }
+            assert!(game.logic().get_player(0).unwrap()
+                .has_unlocked_upgrade("Upgrade_GLAInfantryRebelBoobyTrapAttack"));
+            let other = game
+                .logic_mut()
+                .create_object_for_player("GLABarracks", 1, at + Vec3::X * 80.)
+                .unwrap();
+            game.advance();
+            let armed = CommandFrame::capture(game.logic_mut(), 0, vec![rebel]).unwrap();
+            let native = native_bar(&game, &armed, false);
+            let button = native.native_commands().find(|c| c.button.command_name == trap).unwrap();
+            let action = actions(&armed).into_iter().find(|a| a.name == trap).unwrap();
+            assert_eq!(action.enabled, button.enabled, "{action:?}, {:?}", button.availability);
+            assert_eq!(action.target, Aim::Object);
+            assert!(resolve(&armed, &game, rebel.0, trap, None, None).is_err());
+            assert!(resolve(&armed, &game, rebel.0, trap, None, Some(rebel.0)).is_err());
+            assert!(matches!(resolve(&armed, &game, rebel.0, trap, None, Some(base.0)).unwrap(),
+                CommandType::PlantBoobyTrap { target_id } if target_id == base));
+            let target = Some(other.0);
+            assert!(resolve(&armed, &game, rebel.0, trap, None, target).is_err());
+            game.logic_mut()
+                .get_player_mut(0)
+                .unwrap()
+                .set_map_relationship(1, game_engine::common::game_common::Relationship::Neutral);
+            assert!(matches!(resolve(&armed, &game, rebel.0, trap, None, target).unwrap(),
+                CommandType::PlantBoobyTrap { target_id } if target_id == other));
+            game.logic_mut().destroy_object(other).unwrap();
+            assert!(resolve(&armed, &game, rebel.0, trap, None, target).is_err());
+            assert!(!actions(&locked).iter().any(|a| a.name == trap && a.enabled));
         })
         .unwrap()
         .join()

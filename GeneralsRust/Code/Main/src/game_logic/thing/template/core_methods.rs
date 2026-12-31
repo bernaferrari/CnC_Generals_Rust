@@ -334,9 +334,22 @@ impl ThingTemplate {
         &self,
         power: &crate::command_system::SpecialPowerType,
     ) -> Option<&SpecialPowerModuleMetadata> {
-        self.powers.special_power_modules
-            .iter()
-            .find(|module| module.command_power.as_ref() == Some(power))
+        use crate::command_system::SpecialPowerType::{
+            BattlePlanBombardment, BattlePlanHoldTheLine, BattlePlanSearchAndDestroy,
+        };
+        // The option selects the plan, but all three share the same source
+        // module, pause count and recharge timer (ControlBarCommand.cpp:1417).
+        let plan = matches!(
+            power,
+            BattlePlanBombardment | BattlePlanHoldTheLine | BattlePlanSearchAndDestroy
+        );
+        self.powers.special_power_modules.iter().find(|module| {
+            module.command_power.as_ref() == Some(power)
+                || (plan
+                    && module
+                        .special_power_template
+                        .eq_ignore_ascii_case("SpecialAbilityChangeBattlePlans"))
+        })
     }
 
     /// Whether this exact Object INI template participates in the C++

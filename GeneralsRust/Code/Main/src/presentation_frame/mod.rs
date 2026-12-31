@@ -21,7 +21,8 @@ mod command_hints;
 mod command_frame;
 #[cfg(feature = "game_client")]
 pub use command_frame::{
-    CasterCommands, CommandFrame, CommandOffer, PromotionOffer, bind_control_bar_definitions,
+    CasterCommands, CommandAim, CommandFrame, CommandOffer, PromotionOffer, accepts_command_object,
+    bind_control_bar_definitions,
     is_superweapon,
 };
 pub(crate) mod building_life;

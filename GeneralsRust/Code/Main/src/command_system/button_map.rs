@@ -1,4 +1,126 @@
 use super::*;
+use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
+
+/// BattlePlanUpdate.cpp:252–263. Three buttons share one authored power.
+/// Reject malformed selections instead of silently choosing a different plan.
+pub(crate) fn battle_plan_from_options(bits: u32) -> Option<SpecialPowerType> {
+    let choices = Options::from_bits_retain(bits)
+        & (Options::OPTION_ONE | Options::OPTION_TWO | Options::OPTION_THREE);
+    match choices {
+        Options::OPTION_ONE => Some(SpecialPowerType::BattlePlanBombardment),
+        Options::OPTION_TWO => Some(SpecialPowerType::BattlePlanHoldTheLine),
+        Options::OPTION_THREE => Some(SpecialPowerType::BattlePlanSearchAndDestroy),
+        _ => None,
+    }
+}
+
+/// The retail power name alone does not specify all command targets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ButtonPower {
+    Named(SpecialPowerType),
+    BattlePlan(SpecialPowerType),
+    PlantBoobyTrap,
+}
+
+impl ButtonPower {
+    pub fn from_template(name: &str, options: u32) -> Option<Self> {
+        if name.eq_ignore_ascii_case("SpecialAbilityChangeBattlePlans") {
+            battle_plan_from_options(options).map(Self::BattlePlan)
+        } else if name.eq_ignore_ascii_case("SpecialAbilityBoobyTrap") {
+            Some(Self::PlantBoobyTrap)
+        } else {
+            special_power_type_from_template_name(name).map(Self::Named)
+        }
+    }
+
+    pub fn ready_for(&self, logic: &GameLogic, source: ObjectId) -> bool {
+        match self {
+            Self::Named(power) | Self::BattlePlan(power) => {
+                logic.is_special_power_ready_for(source, power)
+            }
+            Self::PlantBoobyTrap => {
+                let Some(actor) = logic.host_object(source) else {
+                    return false;
+                };
+                let Some(module) = actor
+                    .get_template()
+                    .powers
+                    .special_power_modules
+                    .iter()
+                    .find(|m| {
+                        m.special_power_template
+                            .eq_ignore_ascii_case("SpecialAbilityBoobyTrap")
+                    })
+                else {
+                    return false;
+                };
+                actor.is_alive()
+                    && !actor.is_disabled()
+                    && !actor.status.sold
+                    && logic.object_may_plant_booby_trap(source)
+                    && logic
+                        .exact_special_power_module_readiness(source, module)
+                        .is_some_and(|(ready, _)| ready)
+                    && !logic.exact_special_power_module_in_use(source, module).0
+            }
+        }
+    }
+
+    /// Recheck the live owner at issue time. A retained button can outlive
+    /// its caster, its last planted charge, or the targeted structure.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn order(
+        &self,
+        logic: &GameLogic,
+        source: ObjectId,
+        button: &game_engine::common::ini::ini_command_button::CommandButton,
+        target: PowerTarget,
+    ) -> Option<CommandType> {
+        use SpecialPowerType::{BurtonRemoteCharges, DemoKellRemoteCharges};
+        if !self.ready_for(logic, source) {
+            return None;
+        }
+        match self {
+            Self::BattlePlan(plan) => {
+                matches!(target, PowerTarget::None).then(|| CommandType::DoSpecialPower {
+                    power_type: plan.clone(),
+                    target,
+                })
+            }
+            Self::PlantBoobyTrap => {
+                let PowerTarget::Object(target_id) = target else {
+                    return None;
+                };
+                let ability =
+                    crate::game_logic::PendingSpecialAbility::PlantBoobyTrap { target_id };
+                logic
+                    .can_approach_for_ability(source, ability)
+                    .then_some(CommandType::PlantBoobyTrap { target_id })
+            }
+            // SpecialAbilityUpdate.cpp:1520–1539. Detonation and planting
+            // share a module. A zero cooldown alone cannot authorize detonation.
+            Self::Named(power @ (BurtonRemoteCharges | DemoKellRemoteCharges))
+                if !button.options.contextual_animates =>
+            {
+                let module = logic
+                    .host_object(source)?
+                    .get_template()
+                    .special_power_module_for_command(power)?;
+                let (_, empty) = logic.exact_special_power_module_in_use(source, module);
+                (!empty && matches!(target, PowerTarget::None))
+                    .then_some(CommandType::DetonateRemoteDemoCharges)
+            }
+            Self::Named(power) => Some(CommandType::DoSpecialPowerWithMetadata {
+                power_type: power.clone(),
+                special_power_name: button.special_power_template.clone()?,
+                command_button_name: button.name.clone(),
+                options_bits: button.options_bits,
+                source_object_id: source.0,
+                target,
+            }),
+        }
+    }
+}
 
 /// CommandSet INI matrix / context-sensitive ControlBar.cpp.
 pub fn command_type_from_button_name(name: &str) -> Option<CommandType> {

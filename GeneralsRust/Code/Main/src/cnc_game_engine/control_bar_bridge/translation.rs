@@ -1,8 +1,6 @@
 //! Convert parsed legacy command identities to typed host actions.
 use super::*;
-pub(super) const COMMAND_OPTION_ONE: u32 = 0x0000_2000;
-pub(super) const COMMAND_OPTION_TWO: u32 = 0x0000_4000;
-pub(super) const COMMAND_OPTION_THREE: u32 = 0x0000_8000;
+pub(super) use crate::command_system::battle_plan_from_options;
 
 pub(super) fn allows_empty_selection(command_type: LegacyCommandType) -> bool {
     matches!(
@@ -247,18 +245,6 @@ pub(super) fn parse_weapon_slot(slot: Option<u32>) -> Option<crate::command_syst
 
 fn weapon_slot_index(slot: Option<u32>) -> Option<u8> {
     slot.filter(|slot| *slot <= 2).map(|slot| slot as u8)
-}
-
-pub(super) fn battle_plan_from_options(
-    options: u32,
-) -> Option<crate::command_system::SpecialPowerType> {
-    use crate::command_system::SpecialPowerType;
-    match options & (COMMAND_OPTION_ONE | COMMAND_OPTION_TWO | COMMAND_OPTION_THREE) {
-        COMMAND_OPTION_ONE => Some(SpecialPowerType::BattlePlanBombardment),
-        COMMAND_OPTION_TWO => Some(SpecialPowerType::BattlePlanHoldTheLine),
-        COMMAND_OPTION_THREE => Some(SpecialPowerType::BattlePlanSearchAndDestroy),
-        _ => None,
-    }
 }
 
 pub(super) fn power_key(value: &str) -> String {

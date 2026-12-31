@@ -2,25 +2,15 @@
 //! issuing the order. Never accept weapon slots, upgrade IDs or cooldowns
 //! supplied by a client.
 use anyhow::{Result, bail, ensure};
+use generals_main::command_system::ButtonPower;
 use generals_main::game_logic::ObjectId;
 use generals_main::parallel_harness::HeadlessSkirmish;
 use generals_main::presentation_frame::{CasterCommands, CommandFrame, is_superweapon};
 use generals_main::ui::UnitCommandAvailability;
-use generals_sim::command::{
-    CommandType, PowerTarget, WeaponSlot, WeaponTarget, special_power_is_location_target_only,
-    special_power_is_no_target, special_power_type_from_template_name,
-};
+use generals_main::presentation_frame::{CommandAim as Aim, accepts_command_object};
+use generals_sim::command::{CommandType, PowerTarget, WeaponSlot, WeaponTarget};
 use glam::Vec3;
 use serde::Serialize;
-
-#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub enum Aim {
-    None,
-    Ground,
-    Object,
-    Either,
-}
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,15 +24,6 @@ pub struct Action {
     pub status: &'static str,
     pub progress: Option<f32>,
     pub cost: Option<u32>,
-}
-
-fn aim(bits: u32) -> Aim {
-    match (bits & 15 != 0, bits & 32 != 0) {
-        (true, true) => Aim::Either,
-        (true, false) => Aim::Object,
-        (false, true) => Aim::Ground,
-        _ => Aim::None,
-    }
 }
 
 fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, global_only: bool) {
@@ -76,7 +57,7 @@ fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, glo
             name: button.command_name.clone(),
             label: def.name.clone(),
             kind: "order",
-            target: aim(def.options_bits),
+            target: offer.aim(),
             enabled: button.enabled,
             progress: None,
             status,
@@ -90,18 +71,12 @@ fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, glo
                 let Some(template) = def.special_power_template.as_deref() else {
                     continue;
                 };
-                let Some(power) = special_power_type_from_template_name(template) else {
+                let Some(power) = &offer.power else {
                     continue;
                 };
-                a.kind = if is_superweapon(&power) {
-                    "superweapon"
-                } else {
-                    "power"
-                };
-                if special_power_is_location_target_only(&power) || a.kind == "superweapon" {
-                    a.target = Aim::Ground;
-                } else if a.target == Aim::None && !special_power_is_no_target(&power) {
-                    a.target = Aim::Object;
+                a.kind = "power";
+                if matches!(power, ButtonPower::Named(p) if is_superweapon(p)) {
+                    a.kind = "superweapon";
                 }
                 if let Some(state) = o
                     .special_power
@@ -130,7 +105,10 @@ fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, glo
                     a.enabled = false;
                     a.status = "Restricted";
                 }
-                a.label = template.to_owned();
+                // Each plan has a distinct authored button but shares a module.
+                if !matches!(power, ButtonPower::BattlePlan(_)) {
+                    a.label = template.to_owned();
+                }
             }
             "UNIT_BUILD" | "DOZER_CONSTRUCT" if !def.object.is_empty() => {
                 a.kind = if def.command.eq_ignore_ascii_case("UNIT_BUILD") {
@@ -330,17 +308,9 @@ pub fn resolve(
                     == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE,
             "Target obscured"
         );
-        let mask = def.options_bits & 7;
-        let relation = if pf.is_allied_with_local(o) {
-            4
-        } else if o.team == generals_main::game_logic::Team::Neutral {
-            2
-        } else {
-            1
-        };
         ensure!(
-            mask == 0 || mask & relation != 0,
-            "Invalid target allegiance"
+            accepts_command_object(world, ObjectId(source), o.id, def.options_bits),
+            "Target no longer available"
         );
         PowerTarget::Object(o.id)
     } else if let Some(p) = pos {
@@ -354,43 +324,8 @@ pub fn resolve(
         | "SPECIAL_POWER_FROM_SHORTCUT"
         | "SPECIAL_POWER_CONSTRUCT"
         | "SPECIAL_POWER_CONSTRUCT_FROM_SHORTCUT" => {
-            use generals_sim::command::SpecialPowerType::{
-                BurtonRemoteCharges, DemoKellRemoteCharges,
-            };
-
-            let power_type = special_power_type_from_template_name(&a.label)
-                .ok_or_else(|| anyhow::anyhow!("Unsupported power"))?;
-            ensure!(
-                world.is_special_power_ready_for(object_id, &power_type),
-                "Power no longer ready"
-            );
-            // SpecialAbilityUpdate.cpp:1520–1539 detonates existing charges
-            // without a target. Only the planting order takes an object.
-            if matches!(power_type, BurtonRemoteCharges | DemoKellRemoteCharges)
-                && !def.options.contextual_animates
-                && matches!(target, PowerTarget::None)
-            {
-                // A stale button can outlive the last charge even when the
-                // module's zero-length cooldown still reports ready.
-                let module = world
-                    .host_object(object_id)
-                    .and_then(|o| {
-                        o.get_template()
-                            .special_power_module_for_command(&power_type)
-                    })
-                    .ok_or_else(|| anyhow::anyhow!("Missing remote charge module"))?;
-                let (_, no_charges) = world.exact_special_power_module_in_use(object_id, module);
-                ensure!(!no_charges, "No remaining remote charges");
-                return Ok(CommandType::DetonateRemoteDemoCharges);
-            }
-            CommandType::DoSpecialPowerWithMetadata {
-                power_type,
-                special_power_name: a.label,
-                command_button_name: a.name,
-                options_bits: def.options_bits,
-                source_object_id: source,
-                target,
-            }
+            frame.power_order(world, object_id, name, target)
+                .ok_or_else(|| anyhow::anyhow!("Power or target no longer available"))?
         }
         "FIRE_WEAPON" => CommandType::DoWeapon {
             weapon_slot: match def.weapon_slot as u8 {
