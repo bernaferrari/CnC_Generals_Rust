@@ -329,16 +329,19 @@ impl FormationRoutes {
             .filter(|_| price > 0.)
             .map(|t| (t, price));
         let mut path = self.ranks.search(grid, actor, goal, retry, load)?;
-        if let Some(traffic) = traffic {
-            if strength > 0. {
-                traffic.spread(&mut self.ranks, grid, actor, &mut path, strength, retry);
-            }
-            if path
+        if let Some(traffic) = traffic.as_deref().filter(|_| strength > 0.) {
+            traffic.spread(&mut self.ranks, grid, actor, &mut path, strength, retry);
+        }
+        // A mass order outlives its traffic survey as members arrive.
+        // Check the final route before accepting it or recording its demand.
+        if grid.has_hazards()
+            && path
                 .windows(2)
                 .any(|w| grid.segment_risk(w[0], w[1], actor.is_kind_of(KindOf::Infantry)) > 0)
-            {
-                return None;
-            }
+        {
+            return None;
+        }
+        if let Some(traffic) = traffic {
             traffic.record(
                 grid,
                 actor.get_position(),
@@ -516,6 +519,39 @@ mod tests {
                 "{path:?}"
             );
         }
+    }
+
+    #[test]
+    fn last_marching_member_still_defers_hazardous_routes_to_normal_search() {
+        use crate::game_logic::{AIState, ObjectAudio, ObjectId};
+        use generals_sim::environment::landscape::{Deposit, Ground};
+
+        let mut world = GameLogic::new();
+        world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+        let from = Vec3::new(35., 0., 75.);
+        let to = Vec3::new(155., 0., 75.);
+        let mut tank = mover(KindOf::Vehicle, from);
+        tank.owner_player_id = Some(1);
+        tank.set_ai_state(AIState::Moving, 0, &mut ObjectAudio::record(&mut Vec::new()));
+        tank.motion.navigation.requested_destination = Some(to);
+        let id = tank.id;
+        world.objects.insert(id, tank);
+        // Only this tank remains from an order large enough for rank routes.
+        world.logistics.field_operations.fieldcraft.room.assign(
+            (0..MASS_ORDER).map(|i| (ObjectId(id.0 + i as u32), to.xz())),
+        );
+        assert!(FormationRoutes::survey(&world).is_empty());
+        let driver = &world.objects[&id];
+        assert_eq!(
+            FormationRoutes::default().route(&world, driver, to).unwrap(),
+            [from, to]
+        );
+
+        let mut field = Ground::default();
+        field.deposit(Vec2::splat(72.), Deposit::Heat, 4.);
+        world.pathfinding_system.grid.observe_landscape(&field);
+        assert!(world.pathfinding_system.grid.segment_risk(from, to, false) > 0);
+        assert!(FormationRoutes::default().route(&world, driver, to).is_none());
     }
 
     #[test]
