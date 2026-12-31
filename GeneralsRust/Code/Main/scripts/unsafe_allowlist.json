@@ -87,10 +87,6 @@
     "Code/Main/src/platform/windows.rs": {
       "constructs": 2,
       "undocumented": 0
-    },
-    "Code/Main/tests/smoke_process_isolation.rs": {
-      "constructs": 1,
-      "undocumented": 0
     }
   },
   "policy": "Per-file ceilings must decrease or disappear; new unsafe requires explicit review and SAFETY documentation.",
