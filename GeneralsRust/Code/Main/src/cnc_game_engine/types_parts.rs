@@ -59,12 +59,6 @@ pub(crate) struct RenderHost {
     /// Kind-name lists keyed by the KindOf bitset. The set does not change
     /// per object after spawn, so presents share one `Arc`.
     pub(crate) kind_name_cache: std::cell::RefCell<HashMap<u128, std::sync::Arc<Vec<String>>>>,
-    /// Map-lifetime immutable terrain payload shared by presentation frames.
-    ///
-    /// C++ keeps its `WorldHeightMap` alive in `W3DTerrainVisual` for the map
-    /// lifetime. This host cache mirrors that ownership boundary so handing a
-    /// frame to the render pipeline does not clone the full height/blend data.
-    pub(crate) presentation_terrain_cache: PresentationTerrainCache,
     /// True right after a `SimWorker` tick lands, ensuring Main refreshes `render_items`
     /// and `last_prepared_particles` once before launching the next tick.
     pub(in crate::cnc_game_engine) needs_scene_recollect: bool,

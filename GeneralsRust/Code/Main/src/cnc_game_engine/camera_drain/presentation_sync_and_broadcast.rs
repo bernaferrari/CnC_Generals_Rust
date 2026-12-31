@@ -228,12 +228,11 @@ impl CnCGameEngine {
         if self.render.render_pipeline.presentation_frame().is_some() {
             return Ok(());
         }
-        let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let mut env_frame =
             crate::presentation_frame::PresentationFrame::try_publish(
                 &mut self.game_logic,
                 self.current_player_id,
-                runtime_heightmap,
+                None,
                 false,
             )?;
         #[cfg(feature = "game_client")]

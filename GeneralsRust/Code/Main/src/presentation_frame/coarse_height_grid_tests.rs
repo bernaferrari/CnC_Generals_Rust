@@ -157,3 +157,22 @@ fn receiving_publication_shares_unchanged_grid_and_observes_bridge_order_resize_
     assert_eq!(fallback.sample_height(0.0, 0.0), Some(7.0));
     assert_scalar_and_wire(&world, &fallback);
 }
+
+#[test]
+fn detached_restore_uses_its_own_triangle_grid_and_can_be_replaced() {
+    let mut world = GameLogic::new();
+    world.override_world_size(128.0, 96.0);
+    let (min, max) = world.world_bounds();
+    let point = min + (max - min) * Coord3D::new(0.25, 0.0, 0.75);
+    assert!(world.restore_terrain_heights_from_grid(2, 2, &[0., 0., 8., 0.]));
+    // Upper triangle has weight (z - x) on its elevated corner.
+    assert_eq!(world.terrain_height_at(point), Some(4.0));
+    let first = publish(&mut world).world_env;
+    assert_scalar_and_wire(&world, &first);
+    let before = first.sample_height(point.x, point.z).unwrap();
+    assert!(world.restore_terrain_heights_from_grid(2, 2, &[12.; 4]));
+    let second = publish(&mut world).world_env;
+    assert_eq!(second.sample_height(point.x, point.z), Some(12.0));
+    assert_ne!(before, 12.0);
+    assert_eq!(first.sample_height(point.x, point.z), Some(before));
+}

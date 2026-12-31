@@ -67,6 +67,7 @@ pub(crate) struct SnapshotCache {
     pub(crate) worker_pose_changes: Option<WorkerPoseChanges>,
     pub(crate) snapshot_lists: crate::presentation_frame::SnapshotLists,
     pub(crate) projected_shroud_cache: crate::fow_rendering::ProjectedShroudCache,
+    pub(crate) terrain_heightmap: crate::presentation_frame::PresentationTerrainCache,
     pub(crate) cached_coarse_height_grid: Option<crate::presentation_frame::CachedCoarseHeightGrid>,
 }
 

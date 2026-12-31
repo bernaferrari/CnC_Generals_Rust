@@ -117,13 +117,12 @@ impl CnCGameEngine {
         )?;
         self.game_logic.advance_world_animations_for_presentation();
         let timed = self.host.update_timings.is_some();
-        let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let local_id = self.current_player_id;
         let started = timed.then(Instant::now);
         let mut frame = crate::presentation_frame::PresentationFrame::try_publish_into(
             &mut self.game_logic,
             local_id,
-            runtime_heightmap,
+            None,
             with_victory,
             self.render.render_pipeline.vacant_snapshot_storage(),
             self.last_presentation_frame.as_deref(),
@@ -264,12 +263,11 @@ impl CnCGameEngine {
         // Match-start presentation seed.
         self.game_logic.feedback.health_events.reset_cumulative();
 
-        let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let mut pres =
             crate::presentation_frame::PresentationFrame::try_publish(
                 &mut self.game_logic,
                 self.current_player_id,
-                runtime_heightmap,
+                None,
                 false,
             )?;
         #[cfg(feature = "game_client")]

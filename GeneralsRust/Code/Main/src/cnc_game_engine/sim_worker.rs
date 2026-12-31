@@ -200,7 +200,6 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     pub modern_contrast: bool,
     pub modern_motion: bool,
     pub audio_observer: Option<i32>,
-    pub runtime_heightmap: Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>>,
     // Alongside the displayed snapshot, at most two writable buffers rotate:
     // the renderer's retired frame and a previous interpolation source.
     storage: [SnapshotStorage; 2],
@@ -420,7 +419,6 @@ fn execute_tick_and_publish_job(
         modern_contrast,
         modern_motion,
         audio_observer,
-        runtime_heightmap,
         storage: [storage, spare],
         previous_frame,
         pending_feedback,
@@ -628,7 +626,7 @@ fn execute_tick_and_publish_job(
                         let mut frame = PresentationFrame::try_publish_into(
                             &mut payload.game_logic,
                             local_player_id,
-                            runtime_heightmap.clone(),
+                            None,
                             with_victory,
                             storage,
                             previous_frame.as_deref(),
@@ -730,7 +728,6 @@ fn execute_tick_and_publish_job(
             modern_contrast,
             modern_motion,
             audio_observer,
-            runtime_heightmap,
             storage: [spare, SnapshotStorage::default()],
             previous_frame: None,
             pending_feedback: Vec::new(),
@@ -1583,7 +1580,6 @@ impl super::CnCGameEngine {
     ) -> Result<(), String> {
         #[cfg(gpui_menu_native)]
         self.freeze_build_plan_display();
-        let runtime_heightmap = self.presentation_runtime_heightmap_for_frame();
         let storage = self.render.render_pipeline.vacant_snapshot_storage();
         let previous_frame = self.last_presentation_frame.clone();
         let audio_observer = self.receiving_audio_observer_target();
@@ -1694,7 +1690,6 @@ impl super::CnCGameEngine {
             modern_contrast,
             modern_motion,
             audio_observer,
-            runtime_heightmap,
             storage,
             previous_frame,
             pending_feedback,

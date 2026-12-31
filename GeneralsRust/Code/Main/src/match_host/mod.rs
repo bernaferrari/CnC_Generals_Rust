@@ -305,6 +305,8 @@ impl HeadlessSkirmish {
 mod command_frame_tests;
 #[cfg(test)]
 mod powered_save_tests;
+#[cfg(test)]
+mod terrain_frame_tests;
 
 /// Initialize a standalone world with real application-selected definitions.
 /// Like the application boot (C++ GameEngine::init loads GameData.ini before

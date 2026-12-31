@@ -220,7 +220,7 @@ jobs:
           cargo check --locked -p generals-three-bridge
           cargo check --locked -p generals_main --no-default-features --bin headless_skirmish_bench
           cargo test --locked -p generals_main --no-default-features --lib -- \
-            command_frame_tests:: camera_fade_is_frozen_from_the_receiving_interpreter \
+            command_frame_tests:: terrain_frame_tests:: coarse_height_grid_tests:: camera_fade_is_frozen_from_the_receiving_interpreter \
             a_low_map_is_looked_up_at_the_height_it_is_drawn \
             extra_blend_tile_ndxes_are_stored_on_parse_and_assign \
             client_update_data_survives_without_a_live_drawable \

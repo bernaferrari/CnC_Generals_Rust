@@ -68,6 +68,9 @@ impl DetachedHeights {
 /// Host terrain metadata and a sample grid for detached terrain.
 #[derive(Debug, Clone)]
 pub struct TerrainData {
+    // Immutable material and detached sample inputs share this identity on
+    // clone. A new admission can replace them without changing Core bytes.
+    pub(super) projection_source: Arc<()>,
     detached_heights: Option<DetachedHeights>,
     authored_blend_tiles: Option<Arc<super::script_loader::BlendTileData>>,
     width: u32,
@@ -170,6 +173,7 @@ impl TerrainData {
         let playable_w = width.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
         let playable_h = height.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
         Self {
+            projection_source: Arc::new(()),
             detached_heights: None,
             authored_blend_tiles: None,
             width,

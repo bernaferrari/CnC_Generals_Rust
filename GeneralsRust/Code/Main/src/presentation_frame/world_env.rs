@@ -722,14 +722,56 @@ impl CachedCoarseHeightGrid {
     }
 }
 
+/// W3DTerrainVisual keeps one WorldHeightMap for the admitted map. A match
+/// freezes its projection after simulation updates and shares the immutable
+/// payload with every viewer until heights, materials or cliff rules change.
+#[derive(Debug, Default)]
+pub(crate) struct PresentationTerrainCache {
+    owner: std::sync::Weak<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
+    source: Option<std::sync::Weak<()>>,
+    height_revision: u64,
+    snapshot: Option<Arc<PresentationRuntimeHeightmap>>,
+}
+
+impl PresentationTerrainCache {
+    pub(crate) fn invalidate(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn resolve(
+        &mut self,
+        logic: &GameLogic,
+        height_map: &generals_sim::terrain::TerrainHeightMap,
+    ) -> Option<Arc<PresentationRuntimeHeightmap>> {
+        let owner = logic.services.world_services.terrain();
+        let source = logic.terrain_projection_source();
+        let adjust = logic.lighting_rules().adjust_cliff_textures;
+        if self.owner.as_ptr() != Arc::as_ptr(owner)
+            || self.height_revision != height_map.revision()
+            || self.source.as_ref().map(std::sync::Weak::as_ptr) != source.map(Arc::as_ptr)
+            || self.snapshot.as_ref().is_some_and(|map| map.adjust_cliff_textures != adjust)
+        {
+            self.snapshot = logic
+                .terrain_heightmap_snapshot_with_height_map(height_map)
+                .map(|mut snapshot| {
+                    snapshot.adjust_cliff_textures = adjust;
+                    Arc::new(snapshot)
+                });
+            self.owner = Arc::downgrade(owner);
+            self.source = source.map(Arc::downgrade);
+            self.height_revision = height_map.revision();
+        }
+        self.snapshot.clone()
+    }
+}
+
 impl PresentationWorldEnv {
     pub fn from_logic(logic: &GameLogic) -> Self {
         Self::from_logic_with_runtime_heightmap(logic, None)
     }
 
-    /// Build a frame environment using an engine-owned full terrain freeze when
-    /// one is available. Direct builders retain the old one-shot fallback for
-    /// tests and tools which do not have an engine cache.
+    /// Read-only queries can supply a prior freeze. Without one they sample
+    /// the current terrain once, leaving the match cache untouched.
     pub(crate) fn from_logic_with_runtime_heightmap(
         logic: &GameLogic,
         runtime_heightmap: Option<Arc<PresentationRuntimeHeightmap>>,
@@ -742,7 +784,7 @@ impl PresentationWorldEnv {
         runtime_heightmap: Option<Arc<PresentationRuntimeHeightmap>>,
     ) -> Self {
         let bounds = logic.world_bounds();
-        let height_grid = {
+        let (height_grid, runtime_heightmap) = {
             let owner = logic.services.world_services.terrain();
             let terrain = read_or_recover(owner);
             let geometry = terrain.geometry();
@@ -752,7 +794,7 @@ impl PresentationWorldEnv {
                 .as_ref()
                 .filter(|_| has_core_grid)
                 .and_then(|cached| cached.reuse(owner, geometry, bounds));
-            if let Some(grid) = reused {
+            let height_grid = if let Some(grid) = reused {
                 grid
             } else {
                 let grid = CoarseHeightGrid::sample(bounds, |world| {
@@ -763,7 +805,18 @@ impl PresentationWorldEnv {
                 logic.work.snapshot_cache.cached_coarse_height_grid = has_core_grid
                     .then(|| CachedCoarseHeightGrid::new(owner, geometry, bounds, grid.clone()));
                 grid
-            }
+            };
+            // Reuse this read loan. A second lock could observe a different
+            // terrain revision or deadlock behind a pending writer.
+            let runtime_heightmap = if runtime_heightmap.is_some() {
+                runtime_heightmap
+            } else {
+                let mut cache = std::mem::take(&mut logic.work.snapshot_cache.terrain_heightmap);
+                let frozen = cache.resolve(logic, &geometry.height_map);
+                logic.work.snapshot_cache.terrain_heightmap = cache;
+                frozen
+            };
+            (height_grid, runtime_heightmap)
         };
         Self::from_logic_with_height_grid(logic, runtime_heightmap, Some(height_grid))
     }
@@ -785,6 +838,15 @@ impl PresentationWorldEnv {
             });
         let (height_grid, water_areas, runtime_heightmap, bridge_damage) = {
             let terrain = read_or_recover(logic.services.world_services.terrain());
+            // Receiving frames already resolved both grids together, including
+            // absence. Only an uncached read-only query needs a local freeze.
+            let runtime_heightmap = if height_grid.is_some() {
+                runtime_heightmap
+            } else {
+                runtime_heightmap.or_else(|| {
+                    PresentationTerrainCache::default().resolve(logic, terrain.height_map())
+                })
+            };
             let height_grid = height_grid.unwrap_or_else(|| {
                 CoarseHeightGrid::sample((wmin, wmax), |world| {
                     logic.terrain_height_with_geometry(world, terrain.geometry())
@@ -798,15 +860,6 @@ impl PresentationWorldEnv {
                 .iter()
                 .filter_map(PresentationWaterArea::from_trigger)
                 .collect();
-            let runtime_heightmap = runtime_heightmap.or_else(|| {
-                let height_map = terrain.height_map();
-                logic
-                    .terrain_heightmap_snapshot_with_height_map(height_map)
-                    .map(|mut snapshot| {
-                        snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
-                        Arc::new(snapshot)
-                    })
-            });
             let mut bridge_damage = vec![
                 generals_sim::object::BodyDamageType::Pristine;
                 terrain.map_state().authored_bridges().len()

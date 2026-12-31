@@ -15,7 +15,8 @@ fn main() -> std::process::ExitCode {
 }
 
 fn run() -> Result<(), String> {
-    let mut args = std::env::args().skip(1);
+    let mut args = std::env::args().skip(1).peekable();
+    let commands = args.next_if(|value| value == "--commands").is_some();
     let mut number = |default: u32| -> Result<u32, String> {
         args.next()
             .map_or(Ok(default), |value| value.parse().map_err(|_| usage()))
@@ -29,6 +30,9 @@ fn run() -> Result<(), String> {
 
     let assets = SharedSkirmishAssets::load_retail().map_err(|error| error.to_string())?;
     println!("Map: {}", assets.map_path().display());
+    if commands {
+        println!("Including one command preview and one published frame per tick");
+    }
     let start = RwLock::new(None::<Instant>);
     let mut start_gate = start.write().expect("new timing gate");
     let (ready_tx, ready_rx) = mpsc::channel();
@@ -46,7 +50,7 @@ fn run() -> Result<(), String> {
                             HeadlessSkirmish::start(assets, 1234u32.wrapping_add(index))?;
                         skirmish.issue_human_orders()?;
                         for _ in 0..warmup {
-                            skirmish.advance();
+                            advance(&mut skirmish, commands)?;
                         }
                         let before = skirmish.frame();
                         let objects_before = skirmish.object_count();
@@ -56,7 +60,7 @@ fn run() -> Result<(), String> {
                         let started = start.read().expect("timing gate").expect("start time");
                         let cpu_started = thread_cpu_time();
                         for _ in 0..ticks {
-                            skirmish.advance();
+                            advance(&mut skirmish, commands)?;
                         }
                         let elapsed = started.elapsed();
                         let cpu_elapsed = cpu_started
@@ -146,6 +150,15 @@ fn thread_cpu_time() -> Option<Duration> {
     None
 }
 
+fn advance(game: &mut HeadlessSkirmish, commands: bool) -> Result<(), String> {
+    game.advance();
+    if commands {
+        std::hint::black_box(game.preview_commands(0, vec![])?);
+        std::hint::black_box(game.build_command_frame(0, vec![])?);
+    }
+    Ok(())
+}
+
 fn usage() -> String {
-    "Usage: headless_skirmish_bench [ticks > 0] [warmup_ticks] [worlds > 0]".into()
+    "Usage: headless_skirmish_bench [--commands] [ticks > 0] [warmup_ticks] [worlds > 0]".into()
 }

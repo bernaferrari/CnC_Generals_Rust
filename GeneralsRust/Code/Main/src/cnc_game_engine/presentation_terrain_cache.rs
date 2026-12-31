@@ -1,95 +1,26 @@
-//! Map-lifetime terrain payload cache for immutable presentation frames.
-//!
-//! C++ `W3DTerrainVisual` owns one `WorldHeightMap` while a map is loaded.
-//! Keep the Rust presentation copy at the same engine-owned lifetime: a frame
-//! may be cloned into the render pipeline without duplicating the full
-//! height/blend payload or reading live GameLogic during rendering.
+//! Invalidate the receiving match’s terrain projection at map boundaries.
 
 use super::*;
-use std::sync::{Arc, RwLock, Weak};
-
-#[cfg(feature = "game_client")]
-use crate::read_or_recover;
-
-#[derive(Debug, Default)]
-pub(super) struct PresentationTerrainCache {
-    revision: u64,
-    cached_revision: Option<(u64, u64, bool)>,
-    terrain_owner: Option<Weak<RwLock<gamelogic::terrain::TerrainLogic>>>,
-    runtime_heightmap: Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>>,
-}
-
-impl PresentationTerrainCache {
-    /// Mark the map terrain source as replaced, reset, or restored.
-    pub(super) fn invalidate(&mut self) {
-        self.revision = self.revision.wrapping_add(1);
-        self.cached_revision = None;
-        self.terrain_owner = None;
-        self.runtime_heightmap = None;
-    }
-
-    /// Freeze the actual receiving bytes once per owner and height revision.
-    /// Published frames retain their immutable prior payload after mutation.
-    pub(super) fn runtime_heightmap_for_logic(
-        &mut self,
-        logic: &crate::game_logic::GameLogic,
-    ) -> Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>> {
-        #[cfg(not(feature = "game_client"))]
-        {
-            // No presentation payload exists on this backend; do not acquire
-            // a terrain loan merely to cache another None.
-            let _ = logic;
-            None
-        }
-        #[cfg(feature = "game_client")]
-        {
-            let owner = logic.services.world_services.terrain();
-            // A Weak identifies the existing owner without keeping a destroyed
-            // world alive or allowing a recycled allocation to match its ID.
-            let identity = Arc::downgrade(owner);
-            let same_owner = self
-                .terrain_owner
-                .as_ref()
-                .is_some_and(|previous| Weak::ptr_eq(previous, &identity));
-            let terrain = read_or_recover(owner);
-            let height_map = terrain.height_map();
-            let revision = (
-                self.revision,
-                height_map.revision(),
-                logic.lighting_rules().adjust_cliff_textures,
-            );
-            if !same_owner || self.cached_revision != Some(revision) {
-                self.runtime_heightmap = logic
-                    .terrain_heightmap_snapshot_with_height_map(height_map)
-                    .map(|mut snapshot| {
-                        snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
-                        Arc::new(snapshot)
-                    });
-                self.cached_revision = Some(revision);
-                self.terrain_owner = Some(identity);
-            }
-            self.runtime_heightmap.clone()
-        }
-    }
-
-    #[cfg(test)]
-    fn revision(&self) -> u64 {
-        self.revision
-    }
-}
 
 impl CnCGameEngine {
-    /// Return the revision-frozen terrain payload for the next presentation frame.
-    pub(super) fn presentation_runtime_heightmap_for_frame(
-        &mut self,
-    ) -> Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>> {
-        let (cache, logic) = (&mut self.render.presentation_terrain_cache, &self.game_logic);
-        cache.runtime_heightmap_for_logic(logic)
-    }
-
-    /// Invalidate only at an engine boundary which can replace terrain data.
     pub(super) fn invalidate_presentation_terrain_cache(&mut self) {
-        self.render.presentation_terrain_cache.invalidate();
+        self.game_logic.work.snapshot_cache.terrain_heightmap.invalidate();
+    }
+}
+
+#[cfg(all(test, feature = "game_client"))]
+use crate::presentation_frame::PresentationTerrainCache;
+#[cfg(all(test, feature = "game_client"))]
+use std::sync::Arc;
+
+#[cfg(all(test, feature = "game_client"))]
+impl PresentationTerrainCache {
+    fn runtime_heightmap_for_logic(
+        &mut self,
+        logic: &GameLogic,
+    ) -> Option<Arc<crate::presentation_frame::PresentationRuntimeHeightmap>> {
+        let terrain = crate::read_or_recover(logic.services.world_services.terrain());
+        self.resolve(logic, terrain.height_map())
     }
 }
 
@@ -117,7 +48,6 @@ mod tests {
             .expect("same terrain payload");
 
         assert!(Arc::ptr_eq(&first, &second));
-        assert_eq!(cache.revision(), 0);
     }
 
     #[test]
@@ -186,13 +116,17 @@ mod tests {
             .expect("initial frozen sample");
 
         assert!(logic.restore_terrain_heights_from_grid(2, 2, &[20.0, 20.0, 20.0, 20.0]));
-        let previous_revision = cache.revision();
+        // Detached heights can change without a Core revision or an explicit
+        // engine reset. Invalidation still forces a fresh map at a boundary.
+        let restored = cache.runtime_heightmap_for_logic(&logic).unwrap();
+        assert!(!Arc::ptr_eq(&first, &restored));
         cache.invalidate();
-        assert_ne!(cache.revision(), previous_revision);
 
         let replacement = cache
             .runtime_heightmap_for_logic(&logic)
             .expect("replacement terrain payload");
+        assert!(!Arc::ptr_eq(&restored, &replacement));
+        assert_eq!(restored.heights, replacement.heights);
         let replacement_env =
             crate::presentation_frame::PresentationWorldEnv::from_logic_with_runtime_heightmap(
                 &logic,
