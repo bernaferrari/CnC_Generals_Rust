@@ -517,7 +517,7 @@ fn fire_callback_transfer_attack_updates_machine_goal_same_frame() {
     }
     assert!(logic.unit_command_attack(atk, bldg).unwrap());
     for _ in 0..120 {
-        logic.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        logic.update_with_dt_budget(1.0 / 30.0, 1);
         if logic.objects.get(&bldg).is_none_or(|v| !v.is_alive()) {
             break;
         }

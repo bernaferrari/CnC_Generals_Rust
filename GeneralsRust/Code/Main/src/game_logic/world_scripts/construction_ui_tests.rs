@@ -154,14 +154,13 @@ fn admitted_native_step_keeps_ui_loan_through_ordinary_construction_phase() {
     let (peer, peer_id) = fixture();
     assert_eq!(id, peer_id);
     let mut ui = Ui::default();
-    world.tick_logic_frame_with_script_ui(0., None, Some(1), Some(&mut ui), |_| {}, |_| {});
+    world.tick_logic_frame_with_script_ui(0., Some(1), Some(&mut ui), |_| {}, |_| {});
     assert!(ui.events.is_empty());
     // Pick -> Move -> DoAction (DozerAIUpdate.cpp:318-348) before the build
     // frame; the authored locomotor accelerates from rest to the dock.
     for _ in 0..600 {
         world.tick_logic_frame_with_script_ui(
             1. / 30.,
-            None,
             Some(1),
             Some(&mut ui),
             |_| {},

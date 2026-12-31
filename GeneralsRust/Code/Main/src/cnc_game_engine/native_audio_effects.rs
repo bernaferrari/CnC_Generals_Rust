@@ -1205,12 +1205,12 @@ mod music_completion_tests {
     fn mounted_shellmap_startup_starts_only_the_last_script_music_track() {
         use game_engine::common::ini::INI;
 
-        let install = crate::fixture_content::retail_content_root()
-            .join("Command & Conquer Generals Zero Hour/Data");
         let mut files = crate::assets::ArchiveFileSystem::new();
         files.set_local_search_roots(Vec::new());
         for archive in ["INIZH.big", "MapsZH.big"] {
-            files.load_big_file(install.join(archive)).unwrap();
+            files
+                .load_big_file(crate::fixture_content::retail_zero_hour_big_archive(archive))
+                .unwrap();
         }
 
         let (mut manager, playback) = recording_manager();
@@ -1250,7 +1250,6 @@ mod music_completion_tests {
         };
         world.tick_logic_frame_with_script_effects(
             1.0 / 30.0,
-            None,
             Some(1),
             crate::game_logic::ScriptPresentationEffects {
                 audio: Some(&mut audio),

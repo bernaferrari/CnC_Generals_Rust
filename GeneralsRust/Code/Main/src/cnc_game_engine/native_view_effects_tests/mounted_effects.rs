@@ -5,8 +5,7 @@ use super::*;
 fn mounted_emp_pulse_installs_stock_sparks_with_original_geometry_and_lifetime() {
     use crate::game_logic::{CombatParticleKind, Player, ScriptPresentationEffects};
 
-    let retail = crate::fixture_content::retail_content_root()
-        .join("Command & Conquer Generals Zero Hour/Data/INIZH.big");
+    let retail = crate::fixture_content::retail_zero_hour_big_archive("INIZH.big");
     let mut files = crate::assets::ArchiveFileSystem::new();
     files.set_local_search_roots(Vec::new());
     files.load_big_file(retail).unwrap();
@@ -137,7 +136,6 @@ End
         world.tick_logic_frame_with_script_effects(
             1.0 / 30.0,
             None,
-            None,
             ScriptPresentationEffects {
                 view: Some(&mut view),
                 ..Default::default()
@@ -187,8 +185,10 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
 
     let _ = env_logger::builder().is_test(true).try_init();
 
-    let mounted = crate::fixture_content::retail_content_root();
-    let install = mounted.join("Command & Conquer Generals Zero Hour");
+    let install = crate::match_host::explicit_retail_install(
+        &crate::fixture_content::retail_content_root(),
+    )
+    .unwrap();
     let stock =
         crate::match_host::RetailWorldDefinitions::load_from_install(Some(&install)).unwrap();
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
@@ -212,8 +212,8 @@ fn mounted_supply_draw_latches_stock_pristine_children_only_at_real_status() {
         .archive_file_system_mut()
         .set_local_search_roots(Vec::new());
     for archive in [
-        mounted.join("Command & Conquer Generals/Data/W3D.big"),
-        install.join("Data/W3DZH.big"),
+        crate::fixture_content::retail_base_w3d_archive(),
+        crate::fixture_content::retail_zero_hour_big_archive("W3DZH.big"),
     ] {
         assets.archive_file_system_mut().load_big_file(archive).unwrap();
     }

@@ -428,7 +428,6 @@ fn failed_owned_retirement_is_not_live_or_retried_and_cannot_advance_save_create
                 assert!(matches!(
                     owner.begin_native_logic_tick(
                         10.,
-                        None,
                         Some(4),
                         Default::default(),
                         |_| {

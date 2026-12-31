@@ -133,28 +133,6 @@ impl CnCGameEngine {
         before_step: impl FnMut(u32),
         after_step: impl FnMut(&mut crate::game_logic::GameLogic),
     ) -> crate::game_logic::SimTimingSnapshot {
-        Self::host_update_logic_frame_with_script_effects(
-            logic,
-            game_paused,
-            dt,
-            timing,
-            budget,
-            Default::default(),
-            before_step,
-            after_step,
-        )
-    }
-
-    pub(in crate::cnc_game_engine) fn host_update_logic_frame_with_script_effects(
-        logic: &mut crate::game_logic::GameLogic,
-        game_paused: bool,
-        dt: f32,
-        timing: Option<&FrameTiming>,
-        budget: Option<usize>,
-        ui: crate::game_logic::ScriptPresentationEffects<'_>,
-        before_step: impl FnMut(u32),
-        after_step: impl FnMut(&mut crate::game_logic::GameLogic),
-    ) -> crate::game_logic::SimTimingSnapshot {
         if game_paused {
             return crate::game_logic::SimTimingSnapshot::default();
         }
@@ -162,7 +140,14 @@ impl CnCGameEngine {
         if logic.is_paused() {
             logic.set_paused(false);
         }
-        logic.tick_logic_frame_with_script_effects(dt, timing, budget, ui, before_step, after_step)
+        let elapsed = Self::native_logic_elapsed(dt, timing, false, false);
+        logic.tick_logic_frame_with_script_effects(
+            elapsed,
+            budget,
+            Default::default(),
+            before_step,
+            after_step,
+        )
     }
 
     /// Stamp sim timing residuals from a post-tick snapshot payload.

@@ -55,7 +55,6 @@ pub(super) use std::time::{Duration, SystemTime};
 pub(super) use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
 pub(super) use web_time::Instant;
-pub(super) use ww3d_engine::FrameTiming;
 
 pub(super) const SCRIPT_BROADCAST_DURATION: f32 = 6.0;
 pub(super) use generals_sim::time::{LOGIC_FRAME_TIMESTEP, LOGIC_FRAMES_PER_SECOND};

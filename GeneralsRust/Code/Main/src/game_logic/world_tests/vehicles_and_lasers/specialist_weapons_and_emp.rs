@@ -85,7 +85,6 @@ fn supw_patriot_emp_dual_slot_and_disable() {
             world.tick_logic_frame_with_script_effects(
                 LOGIC_FRAME_TIMESTEP,
                 None,
-                None,
                 crate::game_logic::ScriptPresentationEffects {
                     pristine_bones: Some(assets.as_ref()),
                     ..Default::default()

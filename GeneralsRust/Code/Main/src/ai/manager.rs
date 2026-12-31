@@ -1354,7 +1354,7 @@ mod aidata_owner_tests {
         assert_eq!(first_id, second_id, "both matches use the same ObjectId");
         foreign.activate();
         let dt = 1.0 / LOGIC_FRAMES_PER_SECOND;
-        first.tick_logic_frame(dt, None, Some(1));
+        first.update_with_dt_budget(dt, 1);
         assert_eq!(first.timing.frame, 1);
         assert_eq!(second.timing.frame, 0);
         assert_eq!(
@@ -1362,14 +1362,14 @@ mod aidata_owner_tests {
             0,
             "outside this match's five-unit radius"
         );
-        second.tick_logic_frame(dt, None, Some(1));
+        second.update_with_dt_budget(dt, 1);
         assert_eq!(second.timing.frame, 1);
         assert_eq!(
             completed(&second),
             1,
             "within this match's fifty-unit radius"
         );
-        first.tick_logic_frame(dt, None, Some(1));
+        first.update_with_dt_budget(dt, 1);
         assert_eq!(first.timing.frame, 2);
         assert_eq!(
             completed(&first),

@@ -31,7 +31,7 @@ fn fixture(world: &mut GameLogic, suffix: &str, cap: i32, second_points: u32) ->
     ];
     let content = crate::assets::ReceivingObjectContent::from_sources_with_sciences(Vec::<(String, String)>::new(), facts).map_err(anyhow::Error::msg)?;
     world.admit_receiving_module_content(content).map_err(anyhow::Error::msg)?;
-    let mut gameplay = world.world_services.common().ini.gameplay_defs.write();
+    let mut gameplay = world.services.world_services.common().ini.gameplay_defs.write();
     let ranks = &mut gameplay.rank;
     ranks.init();
     for (points, skill, science) in [(2, 0, ids[0]), (second_points, 137, ids[1]), (11, 419, ids[2])] {
@@ -114,21 +114,21 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
         dict.set_ascii_string(key_team_production_condition(), "AdmissionRankDown");
         dict
     });
-    let owner = engine.game_client.window_manager_owner();
-    owner.with_manager(|manager| engine.control_bar.reset(manager))
+    let owner = engine.control.game_client.window_manager_owner();
+    owner.with_manager(|manager| engine.control.control_bar.reset(manager))
         .map_err(|error| anyhow::anyhow!("control bar reset: {error}"))?;
     let mut candidate = super::super::map_native_admission::NativeMapCandidate::with_epoch(417);
     let policy = super::super::native_view_effects::receiving_native_drawable_policy_for(&engine.game_logic);
-    let text = engine.game_client.ensure_game_text_store();
-    let client = std::cell::RefCell::new(&mut engine.game_client);
-    let bar = &mut engine.control_bar;
+    let text = engine.control.game_client.ensure_game_text_store();
+    let client = std::cell::RefCell::new(&mut engine.control.game_client);
+    let bar = &mut engine.control.control_bar;
     let mut rank_ui = |event| {
         super::super::map_native_admission::deliver_map_rank_ui(&client, bar, event)
     };
     let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
     let mut attempt = candidate.attempt(
-        engine.render_pipeline.borrow_native_draw_services(),
-        &mut engine.graphics_system,
+        engine.render.render_pipeline.borrow_native_draw_services(),
+        &mut engine.render.graphics_system,
         engine.current_player_id,
         policy,
         &mut retirement,
@@ -145,7 +145,7 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
     assert_eq!(acquired(&engine.game_logic), vec![base_science, base_science]);
     drop(attempt);
     drop(rank_ui);
-    assert!(engine.control_bar.is_ui_dirty());
+    assert!(engine.control.control_bar.is_ui_dirty());
     Ok(())
 }
 
@@ -170,16 +170,16 @@ pub(super) fn run() -> anyhow::Result<()> {
     })?;
     for engine in [&mut a, &mut b] {
         game_client::message_stream::meta_event::apply_command_map_source(
-            engine.game_client.meta_map_mut(), COMMANDS,
+            engine.control.game_client.meta_map_mut(), COMMANDS,
         ).map_err(|error| anyhow::anyhow!("fixture CommandMap: {error:?}"))?;
-        if engine.game_client.in_game_ui_subsystem_mut().is_none() {
-            engine.game_client.set_in_game_ui_subsystem(
+        if engine.control.game_client.in_game_ui_subsystem_mut().is_none() {
+            engine.control.game_client.set_in_game_ui_subsystem(
                 game_client::core::subsystems::InGameUISubsystem::default(),
             );
         }
     }
-    a.current_state = GameState::InGame;
-    b.current_state = GameState::InGame;
+    a.transition.current_state = GameState::InGame;
+    b.transition.current_state = GameState::InGame;
     let ids_a = fixture(&mut a.game_logic, "Alpha", 2, 7)?;
     let ids_b = fixture(&mut b.game_logic, "Beta", 3, 13)?;
     let mut foreign = GameLogic::new();
@@ -191,7 +191,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         let path = root.join(file);
         std::fs::write(&path, format!("SCIENCE:GeneralName\n\"{label}\"\nEND\n"))?;
         let mut text = engine
-            .game_client
+            .control.game_client
             .game_text_store()
             .write()
             .map_err(|error| anyhow::anyhow!("game text store lock: {error}"))?;
@@ -207,20 +207,20 @@ pub(super) fn run() -> anyhow::Result<()> {
     player_0_mut(&mut foreign)?.general_name = "Foreign General".into();
     assert_eq!(player_0(&a.game_logic)?.general_name, "Old Alpha");
     assert_eq!(player_0(&b.game_logic)?.general_name, "Old Beta");
-    let foreign_services = Arc::clone(&foreign.world_services);
+    let foreign_services = Arc::clone(&foreign.services.world_services);
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || -> anyhow::Result<()> {
         for engine in [&mut a, &mut b] {
-            let owner = engine.game_client.window_manager_owner();
-            owner.with_manager(|manager| engine.control_bar.reset(manager))
+            let owner = engine.control.game_client.window_manager_owner();
+            owner.with_manager(|manager| engine.control.control_bar.reset(manager))
                 .map_err(|error| anyhow::anyhow!("control bar reset: {error}"))?;
-            assert!(!engine.control_bar.is_ui_dirty());
+            assert!(!engine.control.control_bar.is_ui_dirty());
         }
         press(&mut a, 'u', KeyCode::KeyU)?;
         assert_eq!(state(&a.game_logic), (2, 137, 7));
         assert_eq!(acquired(&a.game_logic), vec![ids_a[1]]);
         assert_eq!(state(&b.game_logic), (1, 0, 0));
-        assert!(!b.control_bar.is_ui_dirty());
-        assert!(a.control_bar.is_ui_dirty());
+        assert!(!b.control.control_bar.is_ui_dirty());
+        assert!(a.control.control_bar.is_ui_dirty());
         assert_eq!(a.game_logic.take_eva_requests(), vec![generals_sim::eva::EvaEvent::GeneralLevelUp]);
         press(&mut b, 'u', KeyCode::KeyU)?;
         press(&mut a, 'u', KeyCode::KeyU)?;
@@ -270,7 +270,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         assert!(acquired(&foreign).is_empty());
         assert!(!player_0(&foreign)?.unlocked_sciences.contains("SCIENCE_Foreign_Extra"));
         assert_ne!(ids_f[0], -1);
-        let messages = a.game_client.in_game_ui_subsystem_mut().expect("in-game UI").drain_hud_messages();
+        let messages = a.control.game_client.in_game_ui_subsystem_mut().expect("in-game UI").drain_hud_messages();
         for expected in ["Adding a RankLevel", "Adding a SciencePurchasePoint", "Granting all sciences!", "Subtracting a RankLevel"] {
             assert!(messages.iter().any(|m| m == expected), "missing HUD message {expected}: {messages:?}");
         }

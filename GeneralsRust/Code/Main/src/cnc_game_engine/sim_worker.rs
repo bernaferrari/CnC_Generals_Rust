@@ -508,7 +508,6 @@ fn execute_tick_and_publish_job(
                 };
                 let result = logic.begin_native_logic_tick(
                     dt,
-                    None,
                     budget,
                     effects,
                     |frame| {
@@ -1366,8 +1365,7 @@ impl super::CnCGameEngine {
         if let Some(batch) = self.simulation.pending_recorded_effects.take() {
             self.replay_recorded_effects(batch);
         }
-        let dt = generals_sim::time::LOGIC_FRAME_TIMESTEP;
-        let (snapshot, interrupted) = self.resume_native_command_phase_from_worker(dt, cursor)?;
+        let (snapshot, interrupted) = self.resume_native_command_phase_from_worker(cursor)?;
         if !interrupted && epoch == self.render.host_direct_visual_world_epoch {
             self.dispatch_game_logic_audio_events();
         }

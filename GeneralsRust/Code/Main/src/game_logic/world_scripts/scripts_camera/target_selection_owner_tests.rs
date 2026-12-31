@@ -114,7 +114,7 @@ fn source_frame_observers_import_priority_and_choose_from_receiving_policy() {
     assert_eq!(unit, peer_unit);
     assert_eq!(far, peer_far);
     let mut seen = 0;
-    first.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, None, Some(1), |receiving| {
+    first.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |receiving| {
         seen += 1;
         assert_eq!(
             receiving
@@ -125,7 +125,7 @@ fn source_frame_observers_import_priority_and_choose_from_receiving_policy() {
             Some("PolicyPriority")
         );
         assert_choices(receiving, unit, near);
-        peer.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, None, Some(1), |other| {
+        peer.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |other| {
             assert_eq!(
                 other
                     .host_object(unit)
@@ -254,7 +254,7 @@ fn saved_policy_continues_and_peer_reset_does_not_select_another_interpreter() {
     use crate::save_load::snapshot::SnapshotBuilder;
     let (mut world, unit, far, near) = fixture(true);
     let (mut peer, _, _, _) = fixture(false);
-    world.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, None, Some(1), |_| {});
+    world.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |_| {});
     let builder = SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&world).unwrap();
     assert!(

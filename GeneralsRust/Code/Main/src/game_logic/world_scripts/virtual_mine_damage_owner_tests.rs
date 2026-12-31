@@ -431,7 +431,7 @@ fn normal_fixed_step_advances_only_the_authored_mine_healer_once() {
         data.auto_heal_wake_frame = 500;
     }
     world.timing.frame = 500;
-    world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    world.update_with_dt_budget(1.0 / 30.0, 1);
     assert_eq!(world.timing.frame, 501, "actual fixed-step owner advanced once");
     let mine = &world.objects[&id];
     assert_eq!(

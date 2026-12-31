@@ -254,7 +254,7 @@ fn base_defense_patriot_auto_fires_without_attack_object() {
             ..Default::default()
         };
         game_logic.tick_logic_frame_with_script_effects(
-            LOGIC_FRAME_TIMESTEP, None, None, effects, |_| {}, |_| {},
+            LOGIC_FRAME_TIMESTEP, None, effects, |_| {}, |_| {},
         );
         observed_owned_flight |= game_logic.weapons.combat_system.projectiles_snapshot()
             .iter().any(|projectile| projectile.missile_motion.is_some());

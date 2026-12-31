@@ -144,6 +144,61 @@ fn same_id_world_boundaries_keep_their_own_presented_health() {
 }
 
 #[test]
+fn display_delta_drives_only_the_unpaced_match_and_preserves_budgeted_carry() {
+    let step = generals_sim::time::LOGIC_FRAME_TIMESTEP;
+    let timing = FrameTiming {
+        frame_number: 300,
+        delta_time: Duration::from_millis(75),
+        total_time: Duration::from_secs(10),
+        fps: 30.0,
+        frame_start: Instant::now(),
+        sync_time: 10_000,
+        previous_sync_time: 9967,
+    };
+    let fallback = step * 0.5;
+    assert_eq!(CnCGameEngine::native_logic_elapsed(fallback, Some(&timing), true, true), fallback);
+    assert_eq!(CnCGameEngine::native_logic_elapsed(fallback, Some(&timing), false, true), step);
+    assert_eq!(CnCGameEngine::native_logic_elapsed(fallback, None, false, false), fallback);
+
+    // The renderer may have been running for a long time before this match began.
+    // Neither its absolute clock nor the caller's zero fallback belongs to the world.
+    for total_time in [timing.total_time, Duration::from_secs(86_400)] {
+        let timing = FrameTiming { total_time, ..timing };
+        let mut world = GameLogic::new();
+        let mut completed = Vec::new();
+        let snap = CnCGameEngine::host_update_logic_frame(
+            &mut world,
+            false,
+            0.0,
+            Some(&timing),
+            Some(1),
+            |frame| assert_eq!(frame, 0),
+            |world| completed.push(world.get_frame()),
+        );
+        assert_eq!(completed, [1]);
+        assert_eq!(snap.frame, 1);
+        assert!(snap.budget_hit);
+        assert_eq!(snap.accumulated_time_seconds, timing.delta_seconds() - step);
+        assert_eq!(world.get_total_play_time(), step);
+    }
+
+    let mut frozen = GameLogic::new();
+    frozen.set_script_time_frozen_for_test(true);
+    let snap = CnCGameEngine::host_update_logic_frame(
+        &mut frozen,
+        false,
+        0.0,
+        Some(&timing),
+        Some(1),
+        |frame| assert_eq!(frame, 0),
+        |_| panic!("a frozen step cannot deliver"),
+    );
+    assert_eq!(snap.steps_run, 0);
+    assert_eq!(frozen.fixed_step_diagnostics().frozen_steps, 1);
+    assert_eq!(frozen.get_total_play_time(), 0.0);
+}
+
+#[test]
 fn zero_frozen_paused_and_budgeted_offers_preserve_their_timing() {
     let dt = 1.0 / 30.0;
     let mut zero = GameLogic::new();

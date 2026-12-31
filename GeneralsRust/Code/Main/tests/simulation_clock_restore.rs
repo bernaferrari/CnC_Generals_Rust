@@ -3,6 +3,41 @@ use generals_main::save_load::{SnapshotBuilder, WorldSnapshot, snapshot::Terrain
 use generals_sim::{terrain::TerrainHeightMapSnapshot, time::SimulationClockSnapshot};
 
 #[test]
+fn restored_budgeted_time_is_consumed_once_without_a_render_clock() {
+    let step = generals_sim::time::LOGIC_FRAME_TIMESTEP;
+    let mut original = GameLogic::new();
+    let offered = original.update_with_dt_budget(3.25 * step, 0);
+    assert_eq!(offered.steps_run, 1);
+    assert!(offered.budget_hit);
+    assert!(offered.accumulated_time_seconds > 2.0 * step);
+
+    let builder = SnapshotBuilder::new();
+    let bytes = builder
+        .create_world_snapshot(&original)
+        .unwrap()
+        .to_bytes()
+        .unwrap();
+    let mut restored = GameLogic::new();
+    builder
+        .restore_from_snapshot(&WorldSnapshot::from_bytes(&bytes).unwrap(), &mut restored)
+        .unwrap();
+    for (frame, steps, exhausted) in [(2, 1, true), (3, 1, false), (3, 0, false)] {
+        let actual = restored.update_with_dt_budget(0.0, 1);
+        assert_eq!(actual, original.update_with_dt_budget(0.0, 1));
+        assert_eq!(
+            (actual.frame, actual.steps_run, actual.budget_hit),
+            (frame, steps, exhausted)
+        );
+        assert_eq!(
+            restored.get_total_play_time(),
+            original.get_total_play_time()
+        );
+    }
+    let carry = restored.sim_timing_snapshot().accumulated_time_seconds;
+    assert!((carry - 0.25 * step).abs() < f32::EPSILON);
+}
+
+#[test]
 fn snapshot_restores_session_clock_and_partial_fixed_step() {
     let mut original = GameLogic::new();
     let initial = original.update_with_dt(0.05);
@@ -90,7 +125,8 @@ fn malformed_terrain_is_rejected_before_replacing_a_live_session() {
         let mut receiving = GameLogic::new();
         receiving.add_player(Player::new(7, Team::USA, "Receiving player", true));
         receiving
-            .definitions.templates
+            .definitions
+            .templates
             .insert("RestoreProbe".into(), ThingTemplate::new("RestoreProbe"));
         let object = receiving
             .create_object_for_player("RestoreProbe", 7, Vec3::ZERO)
@@ -159,20 +195,11 @@ fn version_zero_preserves_clock_independently_of_the_logic_frame() {
 }
 
 #[test]
-fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
+fn ai_clock_follows_logic_steps_across_uneven_updates_and_restore() {
     use generals_main::game_logic::{Player, Team};
-    use std::time::{Duration, Instant};
-    use ww3d_engine::FrameTiming;
-
-    let timing = |total_seconds: u64| FrameTiming {
-        frame_number: 123,
-        delta_time: Duration::from_secs_f32(1.0 / 120.0),
-        total_time: Duration::from_secs(total_seconds),
-        fps: 120.0,
-        frame_start: Instant::now(),
-        sync_time: 0,
-        previous_sync_time: 0,
-    };
+    let quarter_step = generals_sim::time::LOGIC_FRAME_TIMESTEP / 4.0;
+    // Both schedules reach a full step on the same call with different partial carries.
+    let uneven = [0.0, 2.0 * quarter_step, 0.0, 2.0 * quarter_step];
     let mut first = GameLogic::new();
     let mut second = GameLogic::new();
     for world in [&mut first, &mut second] {
@@ -182,9 +209,9 @@ fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
         assert_eq!(world.host_ai_player_count(), 1);
     }
     let mut saw_ai_update = false;
-    for _ in 0..12 {
-        let a = first.update_with_timing(&timing(10));
-        let b = second.update_with_timing(&timing(100));
+    for delta in uneven.into_iter().cycle().take(12) {
+        let a = first.update_with_dt(quarter_step);
+        let b = second.update_with_dt(delta);
         assert_eq!((a.frame, a.steps_run), (b.frame, b.steps_run));
         assert_eq!(first.get_total_play_time(), second.get_total_play_time());
         assert!((first.get_total_play_time() - a.frame as f32 / 30.0).abs() < 0.00001);
@@ -211,9 +238,9 @@ fn simulation_clock_follows_logic_steps_not_presentation_timestamps() {
     builder
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
-    for _ in 0..12 {
-        let a = first.update_with_timing(&timing(10));
-        let b = restored.update_with_timing(&timing(1000));
+    for delta in uneven.into_iter().cycle().take(12) {
+        let a = first.update_with_dt(quarter_step);
+        let b = restored.update_with_dt(delta);
         assert_eq!((a.frame, a.steps_run), (b.frame, b.steps_run));
         let a_ai = first.capture_ai_player_queue_persist();
         let b_ai = restored.capture_ai_player_queue_persist();

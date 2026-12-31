@@ -34,7 +34,7 @@ fn patriot_aa_secondary_auto_fires() {
             ..Default::default()
         };
         game_logic.tick_logic_frame_with_script_effects(
-            LOGIC_FRAME_TIMESTEP, None, None, effects, |_| {}, |_| {},
+            LOGIC_FRAME_TIMESTEP, None, effects, |_| {}, |_| {},
         );
         observed_aa_flight |= game_logic.weapons.combat_system.projectiles_snapshot().iter().any(|projectile| {
             projectile.target_id == Some(air_id)
@@ -109,7 +109,7 @@ fn patriot_assisted_targeting_request_assist_range() {
             ..Default::default()
         };
         game_logic.tick_logic_frame_with_script_effects(
-            LOGIC_FRAME_TIMESTEP, None, None, effects, |_| {}, |_| {},
+            LOGIC_FRAME_TIMESTEP, None, effects, |_| {}, |_| {},
         );
         observed_assist_flight |= game_logic.weapons.combat_system.projectiles_snapshot().iter().any(|p| {
             p.shooter_id == assistant_id && p.target_id == Some(enemy_id)
@@ -144,7 +144,7 @@ fn patriot_assisted_targeting_request_assist_range() {
             ..Default::default()
         };
         game_logic.tick_logic_frame_with_script_effects(
-            LOGIC_FRAME_TIMESTEP, None, None, effects, |_| {}, |_| {},
+            LOGIC_FRAME_TIMESTEP, None, effects, |_| {}, |_| {},
         );
         observed_assist_flight |= game_logic.weapons.combat_system.projectiles_snapshot().iter().any(|p| {
             p.shooter_id == assistant_id && p.target_id == Some(enemy_id)
@@ -212,7 +212,7 @@ fn patriot_requests_assist_before_fire_even_when_shot_kills() {
             ..Default::default()
         };
         game_logic.tick_logic_frame_with_script_effects(
-            LOGIC_FRAME_TIMESTEP, None, None, effects, |_| {}, |_| {},
+            LOGIC_FRAME_TIMESTEP, None, effects, |_| {}, |_| {},
         );
         if !saw_launch && game_logic.weapons.combat_system.projectiles_snapshot().iter().any(|shot| {
             shot.shooter_id == requester && shot.target_id == Some(enemy)

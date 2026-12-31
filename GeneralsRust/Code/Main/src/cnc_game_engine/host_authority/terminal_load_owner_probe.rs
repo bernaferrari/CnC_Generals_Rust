@@ -85,19 +85,19 @@ pub(crate) fn run() -> anyhow::Result<()> {
     // Startup progression is outside this handler regression. Invalidate its
     // existing worker before manually driving the real receiving Engine.
     engine.abandon_startup_load_worker();
-    assert!(engine.runtime_host_headless);
+    assert!(engine.host.headless);
     // Calibrate the ACTUAL UI staging path: a nonexistent save must preserve
     // each still-playable prior state and the actual receiving world clock.
     let missing = "terminal_owner_probe_intentionally_missing_slot";
     // Hold the actual match outside the host, as on a lost worker channel.
     // Status must still use the displayed camera and radar. Lifecycle calls
     // must reject the missing owner before touching the match or its files.
-    let epoch = engine.host_direct_visual_world_epoch;
+    let epoch = engine.render.host_direct_visual_world_epoch;
     let before = engine.runtime_host_status_snapshot();
     let status = engine.capture_runtime_world_status();
     let mut away = engine.game_logic.start_tick(epoch, None, Some(status));
-    let eye = away.session_view.camera.camera_position;
-    away.session_view.camera.camera_position.x += 100.0;
+    let eye = away.view.session_view.camera.camera_position;
+    away.view.session_view.camera.camera_position.x += 100.0;
     let during = engine.runtime_host_status_snapshot();
     assert_eq!(during.camera, before.camera);
     assert_eq!(during.world.local_base, before.world.local_base);
@@ -107,27 +107,27 @@ pub(crate) fn run() -> anyhow::Result<()> {
     assert!(engine.host_save_game_from_ui(missing, "unavailable").is_err());
     assert!(engine.host_load_game_from_ui(missing).is_err());
     assert!(engine.host_reset_game_logic().is_err());
-    assert_eq!(engine.host_direct_visual_world_epoch, epoch);
+    assert_eq!(engine.render.host_direct_visual_world_epoch, epoch);
     assert!(engine.game_logic.is_simulating());
-    away.session_view.camera.camera_position = eye;
+    away.view.session_view.camera.camera_position = eye;
     engine.game_logic.finish_tick(epoch, away).unwrap();
     for prior in [GameState::InGame, GameState::Paused] {
-        engine.game_logic.frame = 31;
-        engine.current_state = prior;
-        engine.startup_loading_phase = "Live match presentation".into();
-        engine.startup_last_reported_progress = 0.42;
+        engine.game_logic.timing.frame = 31;
+        engine.transition.current_state = prior;
+        engine.startup.loading_phase = "Live match presentation".into();
+        engine.startup.last_reported_progress = 0.42;
         assert!(engine.game_logic.object_retirement_error().is_none());
         assert!(engine.host_load_game_from_ui(missing).is_err());
-        assert_eq!(engine.current_state, prior);
+        assert_eq!(engine.transition.current_state, prior);
         assert_eq!(engine.game_logic.get_frame(), 31);
-        assert_eq!(engine.startup_loading_phase, "Live match presentation");
-        assert_eq!(engine.startup_last_reported_progress, 0.42);
+        assert_eq!(engine.startup.loading_phase, "Live match presentation");
+        assert_eq!(engine.startup.last_reported_progress, 0.42);
     }
     // A healthy postcommit failure must still execute the actual normal reset
     // branch. This invokes the real handler with its typed committed outcome;
     // it does not fabricate a restore or inject an arbitrary world registry.
-    engine.game_logic.frame = 47;
-    engine.current_state = GameState::Loading;
+    engine.game_logic.timing.frame = 47;
+    engine.transition.current_state = GameState::Loading;
     assert!(
         engine
             .host_handle_load_failure(
@@ -137,7 +137,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
             )
             .is_err()
     );
-    assert_eq!(engine.current_state, GameState::Menu);
+    assert_eq!(engine.transition.current_state, GameState::Menu);
     assert_eq!(engine.game_logic.get_frame(), 0);
     assert!(engine.game_logic.object_retirement_error().is_none());
 
@@ -153,7 +153,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .expect("actual start request should be accepted")
     );
     let deferred_before_failure = engine
-        .pending_match_start
+        .transition.pending_match_start
         .take()
         .expect("actual healthy park produced deferred start");
     let mut world = GameLogic::new();
@@ -169,7 +169,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .create_object("TerminalLoadOwner", Team::USA, glam::Vec3::ONE)
         .expect("actual receiving content admits second actor");
     assert_ne!(a, b);
-    world.frame = 73;
+    world.timing.frame = 73;
     let mut receiver = RejectSecond { calls: Vec::new() };
     let first_error = world
         .destroy_all_objects_immediate_with_effects_checked(&mut ScriptPresentationEffects {
@@ -189,15 +189,15 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .failed_retirement_object()
         .expect("typed failure retains owner");
     let failed_id = failed.id;
-    let generation = failed.visual_object_generation;
-    let token = Arc::downgrade(&failed.visual_draw_identity_token);
+    let generation = failed.display.visual_object_generation;
+    let token = Arc::downgrade(&failed.display.visual_draw_identity_token);
     let retained_address = std::ptr::from_ref(failed);
     assert_ne!(generation, 0);
     assert!(!world.get_objects().lookup(&failed_id).is_some());
     assert!(world.object_retirement_error().is_some());
     drop(engine.game_logic.replace(world));
-    let epoch = engine.host_direct_visual_world_epoch;
-    engine.current_state = GameState::Loading;
+    let epoch = engine.render.host_direct_visual_world_epoch;
+    engine.transition.current_state = GameState::Loading;
     // Before the guard this invokes the ACTUAL Engine/client reset then panics
     // at GameLogic's terminal guard. No catch_unwind or error suppression.
     let result = engine.host_handle_load_failure(
@@ -209,11 +209,11 @@ pub(crate) fn run() -> anyhow::Result<()> {
         result.expect_err("expected committed terminal-load failure"),
         first_error
     );
-    assert_eq!(engine.current_state, GameState::Exiting);
+    assert_eq!(engine.transition.current_state, GameState::Exiting);
     assert!(engine.is_quitting());
     assert_eq!(engine.game_logic.get_frame(), 73, "no logical reset");
     assert_eq!(
-        engine.host_direct_visual_world_epoch, epoch,
+        engine.render.host_direct_visual_world_epoch, epoch,
         "no reset epoch admission"
     );
     let retained = engine
@@ -223,16 +223,16 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .ok_or_else(|| anyhow::anyhow!("missing retained failed retirement object"))?;
     assert_eq!(std::ptr::from_ref(retained), retained_address);
     assert_eq!(retained.id, failed_id);
-    assert_eq!(retained.visual_object_generation, generation);
+    assert_eq!(retained.display.visual_object_generation, generation);
     assert!(Arc::ptr_eq(
         &token
             .upgrade()
             .ok_or_else(|| anyhow::anyhow!("retained failed retirement token was dropped"))?,
-        &retained.visual_draw_identity_token
+        &retained.display.visual_draw_identity_token
     ));
     // The typed failed-owner state, not an English error prefix, selects the
     // terminal route. A staging-labelled error cannot resume that same owner.
-    engine.current_state = GameState::Loading;
+    engine.transition.current_state = GameState::Loading;
     let again = engine.host_handle_load_failure(
         missing,
         GameState::Paused,
@@ -242,7 +242,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         again.expect_err("expected staging rejection while failed owner is retained"),
         "unrelated staged error wording"
     );
-    assert_eq!(engine.current_state, GameState::Exiting);
+    assert_eq!(engine.transition.current_state, GameState::Exiting);
     assert_eq!(engine.game_logic.get_frame(), 73);
     let retry = engine
         .game_logic
@@ -273,21 +273,21 @@ pub(crate) fn run() -> anyhow::Result<()> {
     // this calibrates the real collection barrier, not BasicDrawable binding.
     let failed_world = engine.game_logic.replace(GameLogic::new());
     let detached_epoch = engine.next_native_world_epoch();
-    engine.rejected_native_worlds.retain(
+    engine.transition.rejected_native_worlds.retain(
         Some(Box::new(failed_world)),
         crate::cnc_game_engine::map_native_admission::NativeMapCandidate::with_epoch(
             detached_epoch,
         ),
         first_error.clone(),
     );
-    assert!(engine.rejected_native_worlds.validate_admission().is_err());
+    assert!(engine.transition.rejected_native_worlds.validate_admission().is_err());
     assert!(
         token.upgrade().is_some(),
         "collection owns exact callback-failed actor"
     );
-    engine.game_logic.frame = 89;
+    engine.game_logic.timing.frame = 89;
     assert!(engine.game_logic.object_retirement_error().is_none());
-    engine.current_state = GameState::Loading;
+    engine.transition.current_state = GameState::Loading;
     let staged = engine.host_handle_load_failure(
         missing,
         GameState::InGame,
@@ -298,15 +298,15 @@ pub(crate) fn run() -> anyhow::Result<()> {
         "detached candidate staging rejection"
     );
     assert_eq!(
-        engine.current_state,
+        engine.transition.current_state,
         GameState::InGame,
         "healthy old world can continue despite future-admission barrier"
     );
     assert_eq!(engine.game_logic.get_frame(), 89);
-    assert_eq!(engine.host_direct_visual_world_epoch, epoch);
+    assert_eq!(engine.render.host_direct_visual_world_epoch, epoch);
     assert!(token.upgrade().is_some());
     assert_eq!(receiver.calls.len(), 2);
-    engine.current_state = GameState::Loading;
+    engine.transition.current_state = GameState::Loading;
     let committed = engine.host_handle_load_failure(
         missing,
         GameState::InGame,
@@ -317,15 +317,15 @@ pub(crate) fn run() -> anyhow::Result<()> {
         "detached candidate postcommit rejection"
     );
     assert_eq!(
-        engine.current_state,
+        engine.transition.current_state,
         GameState::Exiting,
         "collection barrier forbids reset after committed failure"
     );
     assert!(engine.is_quitting());
     assert_eq!(engine.game_logic.get_frame(), 89);
-    assert_eq!(engine.host_direct_visual_world_epoch, epoch);
+    assert_eq!(engine.render.host_direct_visual_world_epoch, epoch);
     assert!(engine.game_logic.object_retirement_error().is_none());
-    assert!(engine.rejected_native_worlds.validate_admission().is_err());
+    assert!(engine.transition.rejected_native_worlds.validate_admission().is_err());
     assert!(
         token.upgrade().is_some(),
         "failed candidate is not cleared by error handling"
@@ -354,36 +354,36 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .create_object("BoundaryLiveOwner", Team::USA, glam::Vec3::ZERO)
         .expect("healthy receiving old world remains independently usable");
     let live_token =
-        Arc::downgrade(&engine.game_logic.objects[&live_id].visual_draw_identity_token);
-    engine.selected_objects = vec![live_id];
-    engine.runtime_host_ui_screen_override = Some("RetainedOwnerSentinel".into());
-    let seed = engine.game_logic.logic_random.seed_words();
+        Arc::downgrade(&engine.game_logic.objects[&live_id].display.visual_draw_identity_token);
+    engine.selection.selected_objects = vec![live_id];
+    engine.host.ui_screen_override = Some("RetainedOwnerSentinel".into());
+    let seed = engine.game_logic.timing.logic_random.seed_words();
     let pending = generals_save::codec::encode(&engine.game_logic.pending_object_removal_snapshot())
         .map_err(anyhow::Error::msg)?;
     let windows = engine
-        .game_client
+        .control.game_client
         .window_manager_owner()
         .with_manager_ref(|manager| manager.window_count());
     let verify = |engine: &CnCGameEngine| {
-        assert_eq!(engine.current_state, GameState::Exiting);
+        assert_eq!(engine.transition.current_state, GameState::Exiting);
         assert_eq!(engine.game_logic.get_frame(), 89);
-        assert_eq!(engine.host_direct_visual_world_epoch, epoch);
-        assert_eq!(engine.game_logic.logic_random.seed_words(), seed);
+        assert_eq!(engine.render.host_direct_visual_world_epoch, epoch);
+        assert_eq!(engine.game_logic.timing.logic_random.seed_words(), seed);
         assert_eq!(engine.game_logic.get_objects().registered_len(), 1);
-        assert_eq!(engine.selected_objects, vec![live_id]);
+        assert_eq!(engine.selection.selected_objects, vec![live_id]);
         let Some(live_upgraded) = live_token.upgrade() else {
             panic!("live object visual draw identity token was dropped");
         };
         assert!(Arc::ptr_eq(
             &live_upgraded,
-            &engine.game_logic.objects[&live_id].visual_draw_identity_token
+            &engine.game_logic.objects[&live_id].display.visual_draw_identity_token
         ));
         drop(live_upgraded);
         assert!(
             token.upgrade().is_some(),
             "retained failed pair remains owned"
         );
-        assert!(engine.rejected_native_worlds.validate_admission().is_err());
+        assert!(engine.transition.rejected_native_worlds.validate_admission().is_err());
         assert!(engine.game_logic.object_retirement_error().is_none());
         let encoded_pending = match generals_save::codec::encode(
             &engine.game_logic.pending_object_removal_snapshot(),
@@ -393,16 +393,16 @@ pub(crate) fn run() -> anyhow::Result<()> {
         };
         assert_eq!(encoded_pending, pending);
         assert_eq!(
-            engine.runtime_host_ui_screen_override.as_deref(),
+            engine.host.ui_screen_override.as_deref(),
             Some("RetainedOwnerSentinel")
         );
         assert!(
-            engine.pending_match_start.is_none(),
+            engine.transition.pending_match_start.is_none(),
             "no fresh start candidate"
         );
         assert_eq!(
             engine
-                .game_client
+                .control.game_client
                 .window_manager_owner()
                 .with_manager_ref(|manager| manager.window_count()),
             windows,
@@ -410,27 +410,27 @@ pub(crate) fn run() -> anyhow::Result<()> {
         );
     };
     let rejection = engine
-        .rejected_native_worlds
+        .transition.rejected_native_worlds
         .validate_admission()
         .expect_err("expected retained candidate admission rejection");
     // Exercise the actual UI Quit-to-menu request, including its outer event
     // drain. A queued later event must not run after terminal handling.
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     engine
-        .ui_manager
+        .control.ui_manager
         .queue_event(crate::ui::UIEvent::ExitToMenu);
     engine
-        .ui_manager
+        .control.ui_manager
         .queue_event(crate::ui::UIEvent::TogglePause);
     assert_eq!(engine.process_ui_events(), Err(rejection.clone()));
     verify(&engine);
     assert!(matches!(
-        engine.ui_manager.pop_event(),
+        engine.control.ui_manager.pop_event(),
         Some(crate::ui::UIEvent::TogglePause)
     ));
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     engine
-        .ui_manager
+        .control.ui_manager
         .queue_event(crate::ui::UIEvent::StartGame {
             mode: GameMode::Skirmish,
             faction: "USA".into(),
@@ -440,7 +440,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     assert_eq!(engine.process_ui_events(), Err(rejection.clone()));
     verify(&engine);
     // New-match park must reject before load-screen/seed/GUI side effects.
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert_eq!(
         engine.host_start_game_from_command_phase(HostStartRequest::without_player_template(
             GameMode::Skirmish,
@@ -452,45 +452,45 @@ pub(crate) fn run() -> anyhow::Result<()> {
     );
     verify(&engine);
     // A healthy previously parked start must recheck ownership on completion.
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert_eq!(
         engine.complete_parked_match_start(deferred_before_failure),
         Err(rejection.clone())
     );
     verify(&engine);
     for score in [false, true] {
-        engine.current_state = GameState::InGame;
+        engine.transition.current_state = GameState::InGame;
         assert!(engine.clear_receiving_game_data(score).is_err());
         verify(&engine);
     }
     // Direct reset wrappers must return typed rejection before any callbacks.
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert!(matches!(
         engine.host_game_engine_reset(),
         Err(NativeBoundaryFailure::RetainedCandidate(_))
     ));
     verify(&engine);
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert!(engine.host_reset_for_admitted_replay_start().is_err());
     verify(&engine);
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert!(engine.host_reset_for_clear_game_data().is_err());
     verify(&engine);
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert!(engine.reset_match_state_after_engine_reset().is_err());
     verify(&engine);
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert!(engine.host_reset_game_logic().is_err());
     verify(&engine);
     // Actual Recorder ingress must not prepare/open a new file or mutate the
     // existing reader before rejecting the clear/admission boundary.
     let replay_file = engine
         .game_logic
-        .replay_pending
+        .timing.replay_pending
         .recorder_owned()
         .get_current_replay_filename()
         .to_owned();
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     use game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver;
     assert_eq!(
         ReplayMenuReceiver::playback_file(
@@ -503,12 +503,12 @@ pub(crate) fn run() -> anyhow::Result<()> {
     assert_eq!(
         engine
             .game_logic
-            .replay_pending
+            .timing.replay_pending
             .recorder_owned()
             .get_current_replay_filename(),
         replay_file
     );
-    engine.current_state = GameState::InGame;
+    engine.transition.current_state = GameState::InGame;
     assert_eq!(ReplayMenuReceiver::restart(&mut engine), Err(rejection));
     verify(&engine);
     assert_eq!(

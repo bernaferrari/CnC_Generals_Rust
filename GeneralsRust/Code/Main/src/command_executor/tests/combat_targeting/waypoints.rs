@@ -92,7 +92,7 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     assert_eq!(id, peer_id);
     for receiver in [&mut world, &mut peer] {
         issue(receiver, id, 1, first);
-        receiver.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        receiver.update_with_dt_budget(1.0 / 30.0, 1);
         let actor = receiver.host_object(id).unwrap();
         assert!(actor.has_ai_update_interface() && actor.is_effectively_moving());
         assert_eq!(actor.motion.navigation.path_extra_distance, 0.0);
@@ -138,8 +138,8 @@ fn selected_add_waypoint_keeps_braking_on_the_active_authored_leg() {
     let delta = authored[2] - authored[1];
     let second_leg_lookahead = delta.x.hypot(delta.z);
     for _ in 0..300 {
-        world.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        world.update_with_dt_budget(1.0 / 30.0, 1);
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
         let source = world.host_object(id).unwrap();
         let loaded = restored.host_object(id).unwrap();
         let index = source.unit_ai_runtime.follow_path_index();

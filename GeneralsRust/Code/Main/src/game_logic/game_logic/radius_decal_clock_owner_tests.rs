@@ -266,7 +266,7 @@ fn opacity(world: &GameLogic, id: ObjectId) -> f32 {
 }
 fn ordinary(world: &mut GameLogic, before: u32) {
     assert_eq!(world.timing.frame, before);
-    world.tick_logic_frame(LOGIC_FRAME_TIMESTEP, None, Some(1));
+    world.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
     assert_eq!(
         world.timing.frame,
         before + 1,

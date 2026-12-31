@@ -39,7 +39,7 @@ fn command(world: &mut GameLogic, units: &[ObjectId], kind: CommandType) {
 }
 
 fn frame(world: &mut GameLogic) {
-    world.tick_logic_frame(LOGIC_FRAME_TIMESTEP, None, None);
+    world.update_with_dt(LOGIC_FRAME_TIMESTEP);
 }
 
 fn authored_world(cash: u32) -> (GameLogic, ObjectId) {

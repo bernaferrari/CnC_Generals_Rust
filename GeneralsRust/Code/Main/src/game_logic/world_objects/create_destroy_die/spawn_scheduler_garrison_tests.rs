@@ -150,7 +150,6 @@ fn advance_spawn_updates_with_assets(
         world.tick_logic_frame_with_script_effects(
             1.0 / 30.0,
             None,
-            None,
             generals_main::game_logic::ScriptPresentationEffects {
                 pristine_bones: Some(assets),
                 ..Default::default()

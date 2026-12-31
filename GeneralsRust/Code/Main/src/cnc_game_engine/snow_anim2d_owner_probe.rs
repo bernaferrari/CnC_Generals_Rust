@@ -21,7 +21,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         Arc::clone(&args),
         &mut application_services,
     ))?;
-    first.current_state = GameState::Menu;
+    first.transition.current_state = GameState::Menu;
     // A future fixed observation also remains after any incidental constructor
     // clock observation. All later assertions use this exact injected Instant.
     let start = Instant::now() + Duration::from_secs(60);
@@ -32,7 +32,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     // No second Engine/GameClient/Object surrogate is installed in a registry.
     let mut second =
         pollster::block_on(CnCGameEngine::new(window, args, &mut application_services))?;
-    second.current_state = GameState::Menu;
+    second.transition.current_state = GameState::Menu;
     assert_eq!(first.game_logic.get_frame(), 0);
     assert_eq!(second.game_logic.get_frame(), 0);
     assert_eq!(
@@ -87,9 +87,9 @@ pub(super) fn run() -> anyhow::Result<()> {
     );
     println!("PASS snow clock: interleaving / cap / rejected and backward observations");
 
-    first.current_state = GameState::InGame;
-    first.host_match_logic_frame = Some(100);
-    first.host_snow_logic_frame_applied = None;
+    first.transition.current_state = GameState::InGame;
+    first.match_view.logic_frame = Some(100);
+    first.effects.host_snow_logic_frame_applied = None;
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| panic!("InGame must not observe wall time")),
         step
@@ -100,31 +100,31 @@ pub(super) fn run() -> anyhow::Result<()> {
         )),
         0.0
     );
-    first.host_match_logic_frame = Some(103);
+    first.match_view.logic_frame = Some(103);
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| panic!(
             "logic catch-up must not observe wall time"
         )),
         3.0 * step
     );
-    first.host_match_logic_frame = Some(50);
+    first.match_view.logic_frame = Some(50);
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| panic!(
             "logic rewind must not observe wall time"
         )),
         0.0
     );
-    assert_eq!(first.host_snow_logic_frame_applied, Some(50));
-    first.host_match_logic_frame = None;
+    assert_eq!(first.effects.host_snow_logic_frame_applied, Some(50));
+    first.match_view.logic_frame = None;
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| panic!(
             "missing match frame must not observe wall time"
         )),
         0.0
     );
-    assert_eq!(first.host_snow_logic_frame_applied, Some(50));
-    first.current_state = GameState::Paused;
-    first.host_match_logic_frame = Some(51);
+    assert_eq!(first.effects.host_snow_logic_frame_applied, Some(50));
+    first.transition.current_state = GameState::Paused;
+    first.match_view.logic_frame = Some(51);
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| panic!(
             "Paused must retain the logic-frame branch"
@@ -138,8 +138,8 @@ pub(super) fn run() -> anyhow::Result<()> {
     first
         .host_reset_game_logic()
         .expect("healthy receiving reset");
-    assert_eq!(first.host_snow_logic_frame_applied, None);
-    first.current_state = GameState::Menu;
+    assert_eq!(first.effects.host_snow_logic_frame_applied, None);
+    first.transition.current_state = GameState::Menu;
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| start + Duration::from_millis(103)),
         0.0
@@ -156,8 +156,8 @@ pub(super) fn run() -> anyhow::Result<()> {
         second.snow_anim2d_dt_for_present_with_now(|| start + Duration::from_millis(2034)),
         step
     );
-    first.current_state = GameState::InGame;
-    first.host_match_logic_frame = Some(7);
+    first.transition.current_state = GameState::InGame;
+    first.match_view.logic_frame = Some(7);
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| panic!(
             "post-reset logic frame must not use wall time"
@@ -169,7 +169,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     println!("PASS snow clock: actual match reset / first logic tick / no simulation advancement");
 
     drop(second);
-    first.current_state = GameState::Menu;
+    first.transition.current_state = GameState::Menu;
     assert_eq!(
         first.snow_anim2d_dt_for_present_with_now(|| start + Duration::from_millis(170)),
         step

@@ -505,7 +505,7 @@ fn install_public_registry(
         .set_status_booby_trapped(true);
     // Newly created receiving objects are attached and mark coverage dirty;
     // the production partition has its contents after the ordinary update.
-    game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    game.update_with_dt_budget(1.0 / 30.0, 1);
 }
 
 #[test]
@@ -625,7 +625,7 @@ fn detonation_kills_the_receiving_charge_through_its_authored_die_callback() {
         game.host_object_mut(target)
             .unwrap()
             .set_status_booby_trapped(true);
-        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        game.update_with_dt_budget(1.0 / 30.0, 1);
         (game, target, charge)
     }
 
@@ -709,7 +709,7 @@ fn public_booby_blast_damages_player_allied_splash_victim_across_factions() {
     let allied_other_faction = game
         .create_object_for_player("TrapVictim", 2, Vec3::new(18.0, 0.0, 0.0))
         .expect("same player-alliance, different faction victim");
-    game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    game.update_with_dt_budget(1.0 / 30.0, 1);
     let allied_health = game
         .host_object(allied_other_faction)
         .unwrap()
@@ -749,7 +749,7 @@ fn sticky_blast_geometry_center_offset_uses_host_height_axis() {
     let victim = game
         .create_object_for_player("TrapTallVictim", 1, Vec3::new(18.0, 15.0, 0.0))
         .expect("elevated asymmetric box victim");
-    game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    game.update_with_dt_budget(1.0 / 30.0, 1);
     let before = game.host_object(victim).unwrap().active_body_ledger.health.current;
 
     let _ = game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();
@@ -843,7 +843,7 @@ fn public_booby_trigger_relationship_uses_exact_same_named_team_identity() {
     let trigger = game
         .create_object_for_player("TrapVictim", 1, Vec3::new(9.0, 0.0, 0.0))
         .expect("trigger with same owner and Team identity");
-    game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    game.update_with_dt_budget(1.0 / 30.0, 1);
     let health_before = game.host_object(target).unwrap().active_body_ledger.health.current;
     assert_eq!(
         game.detonate_booby_trap_at(
@@ -1045,7 +1045,7 @@ fn sticky_charge_retains_exact_team_and_experience_sink_after_save() {
             .spawn_booby_trap_special_object(planter, Team::GLA, target)
             .unwrap();
         install_public_registry(game, planter, target, Some(charge));
-        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        game.update_with_dt_budget(1.0 / 30.0, 1);
         (planter, victim, charge, team)
     }
 
@@ -1198,7 +1198,7 @@ fn lethal_sticky_blast_on_target_still_damages_remaining_victims_and_kills_charg
     .map(|p| game.create_object_for_player("TrapVictim", 1, p).expect("victim"))
     .collect();
     // PartitionManager admits new objects on the next update pass.
-    game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    game.update_with_dt_budget(1.0 / 30.0, 1);
     game.host_object_mut(target).unwrap().active_body_ledger.health.current = 1.0;
 
     let _ = game.detonate_booby_trap_at(target, Vec3::new(8.0, 0.0, 0.0), None, false, true).unwrap();

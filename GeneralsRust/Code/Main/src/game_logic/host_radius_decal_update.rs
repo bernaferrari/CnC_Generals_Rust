@@ -1139,7 +1139,6 @@ mod player_owner_tests {
             restored.tick_logic_frame_with_script_effects(
                 1.0 / 30.0,
                 None,
-                None,
                 effects.reborrow(),
                 |_| {},
                 |_| {},
@@ -1168,7 +1167,6 @@ mod player_owner_tests {
         restored_client.with_effects(|effects| {
             restored.tick_logic_frame_with_script_effects(
                 1.0 / 30.0,
-                None,
                 None,
                 effects.reborrow(),
                 |_| {},

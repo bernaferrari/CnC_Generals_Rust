@@ -299,7 +299,7 @@ fn advance_passenger_exit(world: &mut GameLogic, passenger: ObjectId) {
         if rider.transit.contained_by.is_none() {
             break;
         }
-        world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        world.update_with_dt_budget(1.0 / 30.0, 1);
     }
 }
 
@@ -331,8 +331,8 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         assert_eq!(game.host_object(attacker).unwrap().targeting.target, None);
     }
     for _ in 0..80 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
         if boosted
             .host_object(attacker)
             .unwrap()
@@ -387,10 +387,10 @@ fn ground_attack_uses_firing_sessions_weapon_rof() {
         restored.push(world);
     }
     for _ in 0..18 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
         for world in &mut restored {
-            world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+            world.update_with_dt_budget(1.0 / 30.0, 1);
             assert_eq!(
                 boosted
                     .host_object(attacker)
@@ -450,8 +450,8 @@ fn autonomous_shots_use_owning_session_rof() {
     }
     assert_eq!(targets[0], targets[1]);
     for _ in 0..80 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
         if boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < 100.0
             && plain.host_object(targets[1]).unwrap().active_body_ledger.health.current < 100.0
         {
@@ -462,8 +462,8 @@ fn autonomous_shots_use_owning_session_rof() {
     let first_plain = plain.host_object(targets[1]).unwrap().active_body_ledger.health.current;
     assert!(first_boosted < 100.0 && first_plain < 100.0);
     for _ in 0..18 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
     }
     assert!(boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < first_boosted);
     assert_eq!(
@@ -483,7 +483,7 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
         .unwrap();
     assert!(source.unit_command_attack(attacker, enemy).unwrap());
     for _ in 0..80 {
-        source.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        source.update_with_dt_budget(1.0 / 30.0, 1);
         if source.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0
             && source
                 .host_object(attacker)
@@ -519,8 +519,8 @@ fn autonomous_aiming_status_survives_save_and_continuation() {
             .weapon.aiming
     );
     for _ in 0..18 {
-        source.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        source.update_with_dt_budget(1.0 / 30.0, 1);
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
         assert_eq!(
             source.host_object(enemy).unwrap().active_body_ledger.health.current,
             restored.host_object(enemy).unwrap().active_body_ledger.health.current
@@ -697,8 +697,8 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
     }
     assert_eq!(enemies[0], enemies[1]);
     for _ in 0..45 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
         if boosted.host_object(enemies[0]).unwrap().active_body_ledger.health.current < 100.0
             && plain.host_object(enemies[1]).unwrap().active_body_ledger.health.current < 100.0
         {
@@ -709,8 +709,8 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
     let first_plain = plain.host_object(enemies[1]).unwrap().active_body_ledger.health.current;
     assert!(first_boosted < 100.0 && first_plain < 100.0);
     for _ in 0..18 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
     }
     assert!(boosted.host_object(enemies[0]).unwrap().active_body_ledger.health.current < first_boosted);
     assert_eq!(
@@ -721,7 +721,7 @@ fn boarded_passenger_shots_use_owning_carrier_rof() {
 
 fn tick_until_authored_clip_reload(world: &mut GameLogic, attacker: ObjectId) -> (u32, u32) {
     for _ in 0..45 {
-        world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        world.update_with_dt_budget(1.0 / 30.0, 1);
         let weapon = world
             .host_object(attacker)
             .unwrap()
@@ -792,9 +792,9 @@ fn boarded_passenger_reload_uses_owning_carrier_rof() {
     assert_eq!(state(&restored), (Some(3), ready, true));
     assert_eq!(health(&restored), boosted_health_at_save);
     for _ in 0..16 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
         assert_eq!(state(&boosted), state(&restored));
         assert_eq!(health(&boosted), health(&restored));
         assert_eq!(health(&plain), peer_health_at_save);
@@ -897,7 +897,7 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         .status
         .disabled.subdued = true;
     for _ in 0..3 {
-        enabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        enabled.update_with_dt_budget(1.0 / 30.0, 1);
     }
     assert_eq!(
         enabled.host_object(enemy_ids[0]).unwrap().active_body_ledger.health.current,
@@ -910,8 +910,8 @@ fn authored_passenger_fire_permission_controls_actual_firing() {
         .status
         .disabled.subdued = false;
     for _ in 0..30 {
-        enabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        disabled.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        enabled.update_with_dt_budget(1.0 / 30.0, 1);
+        disabled.update_with_dt_budget(1.0 / 30.0, 1);
     }
     assert!(enabled.host_object(enemy_ids[0]).unwrap().active_body_ledger.health.current < 100.0);
     assert_eq!(
@@ -1012,8 +1012,8 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
     }
     assert_eq!(enemies[0], enemies[1]);
     for _ in 0..45 {
-        delayed.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        normal.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        delayed.update_with_dt_budget(1.0 / 30.0, 1);
+        normal.update_with_dt_budget(1.0 / 30.0, 1);
         if normal.host_object(enemies[1]).unwrap().active_body_ledger.health.current < 100.0 {
             break;
         }
@@ -1032,8 +1032,8 @@ fn passenger_pre_attack_uses_receiving_carrier_bonus() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     for _ in 0..40 {
-        delayed.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        delayed.update_with_dt_budget(1.0 / 30.0, 1);
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
         assert_eq!(
             delayed.host_object(enemies[0]).unwrap().active_body_ledger.health.current,
             restored.host_object(enemies[0]).unwrap().active_body_ledger.health.current
@@ -1070,8 +1070,8 @@ fn passenger_acquisition_uses_carriers_receiving_range_bonus() {
     }
     assert_eq!(targets[0], targets[1]);
     for _ in 0..100 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        plain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        plain.update_with_dt_budget(1.0 / 30.0, 1);
         if boosted.host_object(targets[0]).unwrap().active_body_ledger.health.current < 100.0 {
             break;
         }
@@ -1116,8 +1116,8 @@ fn passenger_firing_inherits_the_receiving_carriers_damage_bonus() {
     assert_eq!(enemy_ids[0], enemy_ids[1]);
     let enemy = enemy_ids[0];
     for _ in 0..100 {
-        owner.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        peer.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        owner.update_with_dt_budget(1.0 / 30.0, 1);
+        peer.update_with_dt_budget(1.0 / 30.0, 1);
         if owner.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0
             && peer.host_object(enemy).unwrap().active_body_ledger.health.current < 100.0
         {
@@ -1302,7 +1302,7 @@ fn passenger_fire_runtime_override_survives_save_formats_and_peer_interleaving()
                 !authored
             );
             for _ in 0..30 {
-                restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+                restored.update_with_dt_budget(1.0 / 30.0, 1);
             }
             let health = restored.host_object(enemy).unwrap().active_body_ledger.health.current;
             if changed {

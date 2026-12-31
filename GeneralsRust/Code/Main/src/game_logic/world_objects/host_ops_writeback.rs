@@ -462,7 +462,7 @@ impl GameLogic {
                 HostSupportResult::Unit
             }
             HostSupportOp::UpdateShellWithBudget { dt, budget } => {
-                HostSupportResult::Snapshot(self.update_shell_with_budget(dt, budget))
+                HostSupportResult::Snapshot(self.update_with_dt_budget(dt, budget))
             }
             HostSupportOp::InsertThingTemplate { name, template } => {
                 self.definitions.templates.insert(name, template);

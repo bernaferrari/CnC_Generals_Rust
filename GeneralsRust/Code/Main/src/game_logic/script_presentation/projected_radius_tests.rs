@@ -63,7 +63,6 @@ fn native_entry_rejects_missing_radius_owner_before_time_or_callbacks() {
     let result = world.begin_native_logic_tick(
         1.0 / 30.0,
         None,
-        None,
         ScriptPresentationEffects::default(),
         |_| {
             callback_count += 1;

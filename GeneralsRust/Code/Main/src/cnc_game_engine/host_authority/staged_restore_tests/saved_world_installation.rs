@@ -494,7 +494,7 @@ End
             // Admit the source seed explicitly, then advance its owned continuation.
             source.set_logic_random_seed(0x1BAD_B002);
             for _ in 0..8 {
-                source.tick_logic_frame(FRAME_TIMESTEP, None, None);
+                source.update_with_dt(FRAME_TIMESTEP);
             }
             // Deterministic draws through the driving instance — exactly what a
             // tick's published-owner scope does — so the save-point words
@@ -658,7 +658,7 @@ fn restored_object_allocator_rewinds_and_reuses_a_dead_object_id() {
             // Drain the destruction list so the dead object is gone from the
             // saved world (C++ processes destruction during the logic update).
             for _ in 0..16 {
-                source.tick_logic_frame(1.0 / 30.0, None, None);
+                source.update_with_dt(1.0 / 30.0);
                 if source.host_object(dead_id).is_none() {
                     break;
                 }

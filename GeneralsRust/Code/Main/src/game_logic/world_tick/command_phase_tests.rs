@@ -35,7 +35,6 @@ fn begin(world: &mut GameLogic, messages: Vec<GameMessage>) -> NativeTickContinu
         .receive_client_messages(messages);
     boundary(world.begin_native_logic_tick(
         LOGIC_FRAME_TIMESTEP,
-        None,
         Some(1),
         Default::default(),
         |_| None,
@@ -344,7 +343,6 @@ fn budget_receipt(
     freeze_after_first: bool,
     budget: Option<usize>,
     delta: f32,
-    absolute: Option<f32>,
 ) -> BudgetReceipt {
     let (_directory, mut world) = fixture();
     if !late {
@@ -354,15 +352,6 @@ fn budget_receipt(
                 .receive_client_messages(vec![message]);
         }
     }
-    let timing = absolute.map(|total| FrameTiming {
-        frame_number: 300,
-        delta_time: std::time::Duration::from_secs_f32(delta),
-        total_time: std::time::Duration::from_secs_f32(total),
-        fps: 30.,
-        frame_start: std::time::Instant::now(),
-        sync_time: 10_000,
-        previous_sync_time: 9_800,
-    });
     let mut before_frames = Vec::new();
     let mut after_frames = Vec::new();
     {
@@ -383,7 +372,6 @@ fn budget_receipt(
         };
         let mut progress = world.begin_native_logic_tick(
             delta,
-            timing.as_ref(),
             budget,
             Default::default(),
             &mut before,
@@ -456,7 +444,6 @@ fn standalone_and_native_admit_the_same_fixed_frames_across_pause_and_freeze() {
                 let progress = native.begin_native_logic_tick(
                     LOGIC_FRAME_TIMESTEP,
                     None,
-                    None,
                     Default::default(),
                     |frame| {
                         before.push(frame);
@@ -475,6 +462,45 @@ fn standalone_and_native_admit_the_same_fixed_frames_across_pause_and_freeze() {
             }
             assert_eq!(before, [37, 38, 38], "frozen scripts still receive a frame");
             assert_eq!(after, [38, 39], "only completed frames advance the observer");
+        },
+    );
+}
+
+#[test]
+fn explicit_zero_budget_preserves_debt_across_host_and_standalone_steps() {
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "explicit_zero_budget_preserves_debt_across_host_and_standalone_steps",
+        || {
+            let (_a, mut standalone) = fixture();
+            let (_b, mut native) = fixture();
+            standalone.set_logic_random_seed(71);
+            native.set_logic_random_seed(71);
+            let mut delivered = Vec::new();
+            for (seconds, frame, hit) in [
+                (2.5 * LOGIC_FRAME_TIMESTEP, 38, true),
+                (0.0, 39, false),
+                (0.0, 39, false),
+            ] {
+                let expected = standalone.update_with_dt_budget(seconds, 0);
+                let result = native.begin_native_logic_tick(
+                    seconds,
+                    Some(0),
+                    Default::default(),
+                    |_| None,
+                    |world| delivered.push(world.timing.frame),
+                );
+                let NativeTickProgress::Complete(actual) = result else {
+                    panic!("uninterrupted host step must finish");
+                };
+                assert_eq!(actual.frame, frame);
+                assert_eq!(actual.budget_hit, hit);
+                assert_eq!(actual, expected);
+                assert_eq!(native.logic_crc(), standalone.logic_crc());
+                assert_eq!(native.timing.logic_random.seed_words(), standalone.timing.logic_random.seed_words());
+            }
+            assert_eq!(delivered, [38, 39]);
+            assert!((native.snapshot_session_clock().carried_seconds - 0.5 * LOGIC_FRAME_TIMESTEP).abs() < f32::EPSILON);
         },
     );
 }
@@ -509,7 +535,6 @@ fn resumed_batch_lends_each_client_hint_once_and_only_to_the_current_receiver() 
             ]);
             let mut cursor = boundary(world.begin_native_logic_tick(
                 3.25 * LOGIC_FRAME_TIMESTEP,
-                None,
                 Some(3),
                 crate::game_logic::ScriptPresentationEffects { ui: Some(&mut first), ..Default::default() },
                 |frame| Some(frame + 100),
@@ -529,7 +554,7 @@ fn resumed_batch_lends_each_client_hint_once_and_only_to_the_current_receiver() 
             assert_eq!(resumed.0, [Some(238), Some(239)]);
             assert_eq!(after, [38, 39, 40]);
             world.tick_logic_frame_with_script_ui(
-                LOGIC_FRAME_TIMESTEP, None, None, Some(&mut resumed), |_| {}, |_| {},
+                LOGIC_FRAME_TIMESTEP, None, Some(&mut resumed), |_| {}, |_| {},
             );
             assert_eq!(resumed.0, [Some(238), Some(239)], "standalone grants no hint");
         },
@@ -542,14 +567,14 @@ fn ignored_source_lifecycle_preserves_entire_original_fixed_step_budget() {
         module_path!(),
         "ignored_source_lifecycle_preserves_entire_original_fixed_step_budget",
         || {
-            for (budget, delta, absolute, late, freeze) in [
-                (Some(4), 4. * LOGIC_FRAME_TIMESTEP, None, false, false),
-                (Some(4), 6. * LOGIC_FRAME_TIMESTEP, Some(10.), false, false),
-                (None, 6. * LOGIC_FRAME_TIMESTEP, Some(10.), false, false),
-                (Some(4), 6. * LOGIC_FRAME_TIMESTEP, Some(10.), true, false),
-                (Some(4), 6. * LOGIC_FRAME_TIMESTEP, Some(10.), false, true),
+            for (budget, delta, late, freeze) in [
+                (Some(4), 4. * LOGIC_FRAME_TIMESTEP, false, false),
+                (Some(4), 6. * LOGIC_FRAME_TIMESTEP, false, false),
+                (None, 6. * LOGIC_FRAME_TIMESTEP, false, false),
+                (Some(4), 6. * LOGIC_FRAME_TIMESTEP, true, false),
+                (Some(4), 6. * LOGIC_FRAME_TIMESTEP, false, true),
             ] {
-                let neutral = budget_receipt(None, late, freeze, budget, delta, absolute);
+                let neutral = budget_receipt(None, late, freeze, budget, delta);
                 for kind in [GameMessageType::ClearGameData, GameMessageType::NewGame] {
                     let receiving = budget_receipt(
                         Some(GameMessage::new(kind)),
@@ -557,7 +582,6 @@ fn ignored_source_lifecycle_preserves_entire_original_fixed_step_budget() {
                         freeze,
                         budget,
                         delta,
-                        absolute,
                     );
                     assert_eq!(
                         receiving, neutral,

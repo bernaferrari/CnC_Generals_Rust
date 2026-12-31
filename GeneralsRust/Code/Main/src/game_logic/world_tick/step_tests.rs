@@ -289,7 +289,6 @@ fn foreign_setup_reset_and_process_reseed_do_not_change_driving_rng() {
                 let mut expected = Vec::new();
                 reference.tick_logic_frame_with_boundary(
                     LOGIC_FRAME_TIMESTEP,
-                    None,
                     Some(1),
                     |_| {
                         expected.push(get_game_logic_random_value(0, 999));
@@ -300,7 +299,7 @@ fn foreign_setup_reset_and_process_reseed_do_not_change_driving_rng() {
                 foreign.set_logic_random_seed(0xB000_0000 + index);
                 foreign.admit_object_ini_sources(std::iter::empty()).unwrap();
                 foreign.start_new_game(GameMode::Skirmish).unwrap();
-                foreign.tick_logic_frame(LOGIC_FRAME_TIMESTEP, None, Some(1));
+                foreign.update_with_dt_budget(LOGIC_FRAME_TIMESTEP, 1);
                 foreign.reset();
                 assert_eq!(foreign.timing.logic_base_seed, 0xB000_0000 + index);
                 drop(foreign);
@@ -308,7 +307,7 @@ fn foreign_setup_reset_and_process_reseed_do_not_change_driving_rng() {
                 // is outside A's scoped operation; it must not be adopted.
                 init_game_logic_random(0xF000_0000 + index);
                 let mut got = Vec::new();
-                actual.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, None, Some(1), |_| {
+                actual.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |_| {
                     got.push(get_game_logic_random_value(0, 999));
                     let mut nested = GameLogic::new();
                     nested.set_logic_random_seed(0xC000_0000 + index);
@@ -447,7 +446,7 @@ fn vision_feed_runs_on_canonical_owner_frames() {
 fn live_catchup_runs_one_step_and_drops_excess_backlog() {
     let mut logic = GameLogic::new();
     // 20 steps' worth of stall backlog on the live path (budget = None).
-    logic.step_simulation_with_budget(20.0 * LOGIC_FRAME_TIMESTEP, None);
+    logic.update_with_dt(20.0 * LOGIC_FRAME_TIMESTEP);
 
     assert_eq!(logic.timing.frame, 1, "C++ live update advances one logic frame");
     let diag = logic.fixed_step_diagnostics();
@@ -464,7 +463,7 @@ fn live_catchup_runs_one_step_and_drops_excess_backlog() {
 
     // Headless path unchanged: an explicit budget keeps the carry-over.
     let mut headless = GameLogic::new();
-    headless.step_simulation_with_budget(20.0 * LOGIC_FRAME_TIMESTEP, Some(3));
+    headless.update_with_dt_budget(20.0 * LOGIC_FRAME_TIMESTEP, 3);
     assert_eq!(headless.timing.frame, 3);
     assert!(
         headless.timing.simulation_clock.carried_seconds() >= LOGIC_FRAME_TIMESTEP,
@@ -510,7 +509,7 @@ fn step_boundary_callback_draws_from_the_driving_instance_in_sequence() {
     seed_boundary_test_owner(&mut reference, SEED);
     let global_words = game_engine::common::random_value::get_game_logic_random_seed_state();
     let mut draws = Vec::new();
-    let snapshot = actual.tick_logic_frame_with_boundary(2.0 * DT, None, Some(2), |_| {
+    let snapshot = actual.tick_logic_frame_with_boundary(2.0 * DT, Some(2), |_| {
         draws.push(get_game_logic_random_value(0, 999))
     });
 
@@ -556,9 +555,9 @@ fn nested_foreign_fixed_step_restores_the_outer_instance_stream() {
 
     let mut got_a = Vec::new();
     let mut got_b = Vec::new();
-    let _ = a.tick_logic_frame_with_boundary(DT, None, Some(1), |_| {
+    let _ = a.tick_logic_frame_with_boundary(DT, Some(1), |_| {
         got_a.push(get_game_logic_random_value(0, 999));
-        let _ = b.tick_logic_frame_with_boundary(DT, None, Some(1), |_| {
+        let _ = b.tick_logic_frame_with_boundary(DT, Some(1), |_| {
             got_b.push(get_game_logic_random_value(0, 999));
         });
         got_a.push(get_game_logic_random_value(0, 999));
@@ -599,7 +598,7 @@ fn callback_unwind_restores_an_enclosing_logic_rng_owner() {
         let first = get_game_logic_random_value(0, 999);
         let unwind = catch_unwind(AssertUnwindSafe(|| {
             let _ =
-                driver.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, None, Some(1), |_| {
+                driver.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |_| {
                     let _ = get_game_logic_random_value(0, 999);
                     panic!("exercise callback unwind after an actual fixed update");
                 });
@@ -614,27 +613,17 @@ fn callback_unwind_restores_an_enclosing_logic_rng_owner() {
     assert_eq!(after, expected_after);
 }
 #[test]
-fn immutable_frame_timing_advances_only_the_logic_clock() {
-    let timing = FrameTiming {
-        frame_number: 300,
-        delta_time: Duration::from_secs_f32(1.0 / 30.0),
-        total_time: Duration::from_secs(10),
-        fps: 30.0,
-        frame_start: Instant::now(),
-        sync_time: 10_000,
-        previous_sync_time: 9967,
-    };
+fn elapsed_step_delivers_only_advanced_logic_frames() {
     let mut logic = GameLogic::new();
     let mut callbacks = 0;
-    // timing.delta_seconds takes precedence over the dt argument as before.
     let snap =
-        logic.tick_logic_frame_with_boundary(0.0, Some(&timing), Some(1), |_| callbacks += 1);
+        logic.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |_| callbacks += 1);
     assert_eq!(callbacks, 1);
     assert_eq!(snap.frame, 1);
     assert_eq!(logic.get_total_play_time(), LOGIC_FRAME_TIMESTEP);
     let mut frozen = GameLogic::new();
     frozen.set_script_time_frozen_for_test(true);
-    let snap = frozen.tick_logic_frame_with_boundary(0.0, Some(&timing), Some(1), |_| {
+    let snap = frozen.tick_logic_frame_with_boundary(LOGIC_FRAME_TIMESTEP, Some(1), |_| {
         panic!("frozen step cannot deliver")
     });
     assert_eq!(snap.steps_run, 0);
@@ -695,10 +684,10 @@ fn empty_scheduler_clock_boundary_admits_maximum_then_wraps_logic_once() {
     logic.timing.frame = u32::MAX;
     let mut admitted = Vec::new();
     let mut completed = Vec::new();
-    let snapshot = logic.tick_logic_frame_with_client_frame(
+    let snapshot = logic.tick_logic_frame_with_script_effects(
         LOGIC_FRAME_TIMESTEP,
-        None,
         Some(1),
+        Default::default(),
         |frame| admitted.push(frame),
         |owner| completed.push(owner.timing.frame),
     );

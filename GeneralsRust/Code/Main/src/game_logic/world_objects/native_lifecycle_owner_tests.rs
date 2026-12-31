@@ -312,7 +312,7 @@ fn authored_crate_births_use_one_object_clock_or_none() {
         (ranged_due, false, false),
     ] {
         loaded.set_current_frame(u64::from(frame));
-        loaded.tick_logic_frame(1. / 30., None, Some(1));
+        loaded.update_with_dt_budget(1. / 30., 1);
         assert_eq!(loaded.timing.frame, frame + 1);
         assert_eq!(loaded.host_object(fixed).is_some(), fixed_live);
         assert_eq!(loaded.host_object(ranged).is_some(), ranged_live);

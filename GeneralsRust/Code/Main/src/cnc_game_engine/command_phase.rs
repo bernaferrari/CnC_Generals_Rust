@@ -40,7 +40,7 @@ fn create_source_background_layout(
 }
 
 enum NativeLogicOperation {
-    Begin,
+    Begin { elapsed: f32, budget: Option<usize> },
     Resume(
         crate::game_logic::NativeTickContinuation,
         crate::game_logic::NativeCommandCompletion,
@@ -115,34 +115,41 @@ impl CnCGameEngine {
         Some(request)
     }
 
+    /// Shell scripts use the offered interval. A paced match advances one fixed
+    /// step per admission even when the renderer presents faster than 30 Hz.
+    /// Only an unpaced inline match takes elapsed time from the display clock.
+    pub(super) fn native_logic_elapsed(
+        dt: f32,
+        timing: Option<&FrameTiming>,
+        shell: bool,
+        paced: bool,
+    ) -> f32 {
+        if shell {
+            dt
+        } else if paced {
+            generals_sim::time::LOGIC_FRAME_TIMESTEP
+        } else {
+            timing.map_or(dt, FrameTiming::delta_seconds)
+        }
+    }
+
     /// All UI/renderer/clock loans end before this method returns an owned action.
     fn borrow_native_command_phase(
         &mut self,
-        dt: f32,
-        budget: Option<usize>,
         shell: bool,
         operation: NativeLogicOperation,
     ) -> crate::game_logic::NativeTickProgress {
         if self.pause.game_paused {
-            assert!(matches!(operation, NativeLogicOperation::Begin));
+            assert!(matches!(operation, NativeLogicOperation::Begin { .. }));
             return crate::game_logic::NativeTickProgress::Complete(Default::default());
         }
         if self.game_logic.is_paused() {
             self.game_logic.set_paused(false);
         }
-        let paced_match = !shell && self.clock.render_limit.paced();
-        // The command phase normally prefers the host timestamp over dt.
-        // For a paced match that would discard updates above 30 Hz.
-        let dt = if paced_match { generals_sim::time::LOGIC_FRAME_TIMESTEP } else { dt };
-        let timing = if shell || paced_match {
-            None
-        } else {
-            self.clock.last_frame_timing
-        };
         self.with_command_receivers(!shell, |logic, effects, before, after| {
             match operation {
-                NativeLogicOperation::Begin => logic.begin_native_logic_tick(
-                    dt, timing.as_ref(), budget, effects, before, after,
+                NativeLogicOperation::Begin { elapsed, budget } => logic.begin_native_logic_tick(
+                    elapsed, budget, effects, before, after,
                 ),
                 NativeLogicOperation::Resume(cursor, completion) => logic.resume_native_logic_tick(
                     cursor, completion, effects, before, after,
@@ -541,12 +548,9 @@ impl CnCGameEngine {
     /// by the private cursor, outside the subsystem reset list.
     pub(in crate::cnc_game_engine) fn resume_native_command_phase_from_worker(
         &mut self,
-        dt: f32,
         cursor: crate::game_logic::NativeTickContinuation,
     ) -> std::result::Result<(crate::game_logic::SimTimingSnapshot, bool), String> {
         self.finish_native_command_phase(
-            dt,
-            None,
             false,
             crate::game_logic::NativeTickProgress::CommandBoundary(cursor),
         )
@@ -561,19 +565,22 @@ impl CnCGameEngine {
         if let Some(error) = self.game_logic.team_creation_error() {
             return Err(error.to_string());
         }
-        let progress = self.borrow_native_command_phase(
+        let elapsed = Self::native_logic_elapsed(
             dt,
-            budget,
+            self.clock.last_frame_timing.as_ref(),
             shell,
-            NativeLogicOperation::Begin,
+            self.clock.render_limit.paced(),
         );
-        self.finish_native_command_phase(dt, budget, shell, progress)
+        let progress = self.borrow_native_command_phase(
+            shell,
+            NativeLogicOperation::Begin { elapsed, budget },
+        );
+        self.finish_native_command_phase(shell, progress)
     }
 
+    // The continuation already owns the admitted interval and remaining budget.
     fn finish_native_command_phase(
         &mut self,
-        dt: f32,
-        budget: Option<usize>,
         shell: bool,
         mut progress: crate::game_logic::NativeTickProgress,
     ) -> std::result::Result<(crate::game_logic::SimTimingSnapshot, bool), String> {
@@ -628,8 +635,6 @@ impl CnCGameEngine {
                         }
                     };
                     progress = self.borrow_native_command_phase(
-                        dt,
-                        budget,
                         shell,
                         NativeLogicOperation::Resume(cursor, completion),
                     );

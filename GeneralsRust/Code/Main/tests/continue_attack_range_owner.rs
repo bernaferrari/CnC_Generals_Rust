@@ -159,8 +159,8 @@ fn actual_damage_uses_each_sessions_authored_upgrade_bonus() {
     assert!(weak.unit_command_attack(attacker, target).unwrap());
     assert!(full.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
-        weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        full.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        weak.update_with_dt_budget(1.0 / 30.0, 1);
+        full.update_with_dt_budget(1.0 / 30.0, 1);
         if weak
             .host_object(target)
             .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
@@ -198,8 +198,8 @@ fn actual_splash_uses_the_firing_sessions_weapon_radius_bonus() {
     assert!(wide.unit_command_attack(attacker, target).unwrap());
     assert!(narrow.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
-        wide.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        narrow.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        wide.update_with_dt_budget(1.0 / 30.0, 1);
+        narrow.update_with_dt_budget(1.0 / 30.0, 1);
         if wide
             .host_object(target)
             .is_none_or(|object| !object.is_alive())
@@ -239,8 +239,8 @@ fn actual_weapon_damage_uses_the_firing_sessions_extra_bonus() {
     assert!(weak.unit_command_attack(attacker, target).unwrap());
     assert!(full.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
-        weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        full.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        weak.update_with_dt_budget(1.0 / 30.0, 1);
+        full.update_with_dt_budget(1.0 / 30.0, 1);
         if weak
             .host_object(target)
             .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
@@ -273,8 +273,8 @@ fn secondary_splash_damage_uses_the_firing_sessions_bonus() {
     assert!(weak.unit_command_attack(attacker, target).unwrap());
     assert!(full.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
-        weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        full.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        weak.update_with_dt_budget(1.0 / 30.0, 1);
+        full.update_with_dt_budget(1.0 / 30.0, 1);
         if weak
             .host_object(target)
             .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
@@ -309,8 +309,8 @@ fn scattered_secondary_splash_uses_the_firing_sessions_bonus() {
     assert!(weak.unit_command_attack(attacker, target).unwrap());
     assert!(full.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
-        weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        full.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        weak.update_with_dt_budget(1.0 / 30.0, 1);
+        full.update_with_dt_budget(1.0 / 30.0, 1);
         if weak.host_object(nearby).unwrap().active_body_ledger.health.current < 10.0
             && full.host_object(peer_nearby).unwrap().active_body_ledger.health.current < 10.0
         {
@@ -352,8 +352,8 @@ fn ground_attack_uses_the_firing_sessions_damage_bonus() {
         assert_eq!(source.targeting.target_location, Some(Vec3::new(40.0, 0.0, 20.0)));
     }
     for _ in 0..100 {
-        weak.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        full.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        weak.update_with_dt_budget(1.0 / 30.0, 1);
+        full.update_with_dt_budget(1.0 / 30.0, 1);
         if weak
             .host_object(target)
             .is_none_or(|object| object.active_body_ledger.health.current < 10.0)
@@ -389,7 +389,7 @@ fn zero_radius_ground_shot_consumes_its_shot_without_a_direct_victim() {
         })
         .unwrap();
     for _ in 0..100 {
-        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        game.update_with_dt_budget(1.0 / 30.0, 1);
         if game.host_object(attacker).unwrap().armament.firing.max_shots_to_fire == 0 {
             break;
         }
@@ -419,8 +419,8 @@ fn instant_laser_scatter_uses_the_receiving_weapon_definition() {
     assert!(scattered.unit_command_attack(attacker, target).unwrap());
     assert!(accurate.unit_command_attack(attacker, target).unwrap());
     for _ in 0..100 {
-        scattered.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        accurate.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        scattered.update_with_dt_budget(1.0 / 30.0, 1);
+        accurate.update_with_dt_budget(1.0 / 30.0, 1);
         if accurate
             .host_object(target)
             .is_none_or(|victim| !victim.is_alive())
@@ -447,8 +447,8 @@ fn killed_target_continuation_uses_receiving_weapon_range() {
     assert!(chaining.unit_command_attack(attacker, first).unwrap());
     assert!(no_chain.unit_command_attack(attacker, first).unwrap());
     for _ in 0..100 {
-        chaining.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        no_chain.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        chaining.update_with_dt_budget(1.0 / 30.0, 1);
+        no_chain.update_with_dt_budget(1.0 / 30.0, 1);
         if chaining
             .host_object(first)
             .is_none_or(|victim| !victim.is_alive())
@@ -477,7 +477,7 @@ fn lethal_shot_continuation_excludes_exact_range_boundary() {
         assert!(game.set_registered_object_position(next, Vec3::new(candidate_x, 0.0, 20.0)));
         assert!(game.unit_command_attack(attacker, first).unwrap());
         for _ in 0..100 {
-            game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+            game.update_with_dt_budget(1.0 / 30.0, 1);
             if game.host_object(first).is_none_or(|victim| !victim.is_alive()) {
                 break;
             }
@@ -505,7 +505,7 @@ fn continuation_compares_pending_moves_with_published_targets() {
         let incoming = game
             .create_object_for_player("ChainVictim", 2, Vec3::new(500.0, 0.0, 20.0))
             .unwrap();
-        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        game.update_with_dt_budget(1.0 / 30.0, 1);
         let cells = game.object_ids_near(Vec3::new(40.0, 0.0, 20.0), 30.0);
         assert!(cells.contains(&published));
         assert!(!cells.contains(&incoming));
@@ -513,7 +513,7 @@ fn continuation_compares_pending_moves_with_published_targets() {
         assert!(game.set_registered_object_position(incoming, Vec3::new(incoming_x, 0.0, 20.0)));
         assert!(game.set_registered_object_position(published, Vec3::new(published_x, 0.0, 20.0)));
         assert!(game.unit_command_attack(attacker, first).unwrap());
-        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        game.update_with_dt_budget(1.0 / 30.0, 1);
         assert!(
             game.host_object(first)
                 .is_none_or(|victim| !victim.is_alive())
@@ -539,7 +539,7 @@ fn authored_zero_overrides_seeded_continue_range() {
     for session in [&mut game, &mut restored] {
         assert!(session.unit_command_attack(attacker, first).unwrap());
         for _ in 0..100 {
-            session.tick_logic_frame(1.0 / 30.0, None, Some(1));
+            session.update_with_dt_budget(1.0 / 30.0, 1);
             if session
                 .host_object(first)
                 .is_none_or(|victim| !victim.is_alive())
@@ -575,8 +575,8 @@ fn attack_position_selects_nearest_target_or_limits_ground_shots() {
     }
     let (mut owned, attacker, first, next) = world(100.0, "SharedChainWeapon");
     let (mut peer, peer_attacker, peer_first, peer_next) = world(0.0, "SharedChainWeapon");
-    owned.tick_logic_frame(1.0 / 30.0, None, Some(1));
-    peer.tick_logic_frame(1.0 / 30.0, None, Some(1));
+    owned.update_with_dt_budget(1.0 / 30.0, 1);
+    peer.update_with_dt_budget(1.0 / 30.0, 1);
     assert_eq!(
         (attacker, first, next),
         (peer_attacker, peer_first, peer_next)
@@ -642,9 +642,9 @@ fn continuation_preserves_attack_entry_position_through_save_load() {
         .restore_from_snapshot(&shifted_save, &mut shifted)
         .unwrap();
     for _ in 0..100 {
-        source.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        shifted.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        source.update_with_dt_budget(1.0 / 30.0, 1);
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
+        shifted.update_with_dt_budget(1.0 / 30.0, 1);
         if source.host_object(victim).is_none_or(|o| !o.is_alive())
             && restored.host_object(victim).is_none_or(|o| !o.is_alive())
             && shifted.host_object(victim).is_none_or(|o| !o.is_alive())
@@ -670,7 +670,7 @@ fn continuation_selects_the_victims_player_not_a_same_faction_peer() {
         .unwrap();
     assert!(world.unit_command_attack(attacker, victim).unwrap());
     for _ in 0..100 {
-        world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        world.update_with_dt_budget(1.0 / 30.0, 1);
         if world
             .host_object(victim)
             .is_none_or(|object| !object.is_alive())
@@ -807,7 +807,7 @@ fn continuation_uses_each_worlds_off_map_status_after_boundary_change_and_restor
             &mut restored,
             &mut restored_transient,
         ] {
-            session.tick_logic_frame(1.0 / 30.0, None, Some(1));
+            session.update_with_dt_budget(1.0 / 30.0, 1);
         }
         if [&small, &large, &restored, &restored_transient]
             .into_iter()
@@ -978,7 +978,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     );
     assert!(restored.unit_command_attack(attacker, victim).unwrap());
     for _ in 0..100 {
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
         if restored
             .host_object(victim)
             .is_none_or(|object| !object.is_alive())
@@ -1005,7 +1005,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
         .unwrap();
     assert!(restored.unit_command_attack(attacker, victim).unwrap());
     for _ in 0..100 {
-        restored.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        restored.update_with_dt_budget(1.0 / 30.0, 1);
         if restored
             .host_object(victim)
             .is_none_or(|object| !object.is_alive())
@@ -1121,7 +1121,7 @@ fn attack_continues_after_authored_boundary_switch() {
         Some("MapBoundaryWeapon")
     );
     for _ in 0..100 {
-        session.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        session.update_with_dt_budget(1.0 / 30.0, 1);
         if session
             .host_object(victim)
             .is_none_or(|object| !object.is_alive())

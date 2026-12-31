@@ -73,7 +73,6 @@ fn native_ai_queued_callback_delivers_ui_at_each_action_in_full_fixed_step() {
     let mut ui = NativeAiUiRecorder::default();
     let timing = owner.tick_logic_frame_with_script_ui(
         1. / 30.,
-        None,
         Some(1),
         Some(&mut ui),
         |_| {},

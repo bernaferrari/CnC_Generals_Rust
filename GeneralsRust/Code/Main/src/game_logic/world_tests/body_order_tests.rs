@@ -38,7 +38,7 @@ fn fixed_frame_auto_heal_commits_before_publication() {
         });
     let before = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let frame = world.get_frame();
-    world.tick_logic_frame_with_boundary(1.0 / 30.0, None, None, |_| {});
+    world.tick_logic_frame_with_boundary(1.0 / 30.0, None, |_| {});
     assert_eq!(world.get_frame(), frame + 1);
     let object = world.host_object(id).unwrap();
     assert_eq!(
@@ -370,7 +370,7 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
 
     // The advanced update runs script damage before the queued Move computes
     // the formation's speed.
-    logic.tick_logic_frame_with_boundary(1.0 / 30.0, None, None, |_| {});
+    logic.tick_logic_frame_with_boundary(1.0 / 30.0, None, |_| {});
 
     let fast_object = logic.host_objects().lookup(&fast).expect("fast after move");
     let slow_object = logic

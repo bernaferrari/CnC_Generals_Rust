@@ -58,7 +58,7 @@ fn test_object_snapshot_serialization() {
     logic.add_player(Player::new(7, Team::USA, "Same faction owner", false));
     let mut template = ThingTemplate::new("TestUnit");
     template.set_health(100.0).add_kind_of(KindOf::Infantry);
-    logic.templates.insert("TestUnit".to_string(), template);
+    logic.definitions.templates.insert("TestUnit".to_string(), template);
     let id = logic
         .create_object_for_player("TestUnit", 1, glam::Vec3::ZERO)
         .unwrap();
@@ -301,7 +301,7 @@ mod integration_tests {
         // KindOf token; retain it on the admitted target definition for both
         // the saved and receiving worlds.
         game_logic
-            .templates
+            .definitions.templates
             .get_mut("SaveTestCommandCenter")
             .expect("admitted command center template")
             .add_kind_of(KindOf::Attackable);
@@ -389,9 +389,9 @@ mod integration_tests {
 
         let (mut loaded, loaded_info) = save_and_load("full_cycle", &game_logic);
         assert_eq!(loaded_info.map_name, "SaveFixtureMap");
-        assert!(loaded.get_object(command_center).is_some());
-        assert!(loaded.get_object(ranger).is_some());
-        assert!(loaded.get_object(enemy_command_center).is_some());
+        assert!(loaded.host_object(command_center).is_some());
+        assert!(loaded.host_object(ranger).is_some());
+        assert!(loaded.host_object(enemy_command_center).is_some());
 
         loaded.queue_command(command(
             1,
@@ -401,11 +401,11 @@ mod integration_tests {
             vec![ranger],
         ));
         for _ in 0..80 {
-            loaded.tick_logic_frame(1.0 / 30.0, None, Some(0));
+            loaded.update_with_dt_budget(1.0 / 30.0, 0);
             if loaded
-                .get_object(enemy_command_center)
+                .host_object(enemy_command_center)
                 .expect("enemy command center should survive one shot")
-                .health
+                .active_body_ledger.health
                 .current
                 < 2000.0
             {
@@ -414,9 +414,9 @@ mod integration_tests {
         }
         assert!(
             loaded
-                .get_object(enemy_command_center)
+                .host_object(enemy_command_center)
                 .expect("enemy command center should survive one shot")
-                .health
+                .active_body_ledger.health
                 .current
                 < 2000.0
         );
@@ -440,13 +440,13 @@ mod integration_tests {
         game_logic.process_commands();
 
         let movement_goal = game_logic
-            .get_object(dozer)
+            .host_object(dozer)
             .expect("moving dozer should exist")
             .movement
             .target_position
             .expect("the move command should set a goal");
         let (loaded, _) = save_and_load("active_units", &game_logic);
-        let loaded_dozer = loaded.get_object(dozer).expect("moving dozer should load");
+        let loaded_dozer = loaded.host_object(dozer).expect("moving dozer should load");
         assert_eq!(loaded_dozer.ai_state(), AIState::Moving);
         assert!(loaded_dozer.status.moving);
         assert_eq!(loaded_dozer.movement.target_position, Some(movement_goal));
@@ -472,7 +472,7 @@ mod integration_tests {
         let mut audio = generals_main::game_logic::SessionAudio::default();
         {
             let attacker = game_logic
-                .get_object_mut(attacker)
+                .host_object_mut(attacker)
                 .expect("attacker should exist");
             attacker.attack_target(
                 target,
@@ -482,10 +482,10 @@ mod integration_tests {
             );
         }
         let target_health = |world: &GameLogic| {
-            world.get_object(target).expect("target should exist").health.current
+            world.host_object(target).expect("target should exist").active_body_ledger.health.current
         };
         for _ in 0..80 {
-            game_logic.tick_logic_frame(1.0 / 30.0, None, Some(0));
+            game_logic.update_with_dt_budget(1.0 / 30.0, 0);
             if target_health(&game_logic) < 2000.0 {
                 break;
             }
@@ -494,15 +494,15 @@ mod integration_tests {
         assert!(saved_health < 2000.0);
 
         let (mut loaded, _) = save_and_load("active_combat", &game_logic);
-        let loaded_attacker = loaded.get_object(attacker).expect("attacker should load");
+        let loaded_attacker = loaded.host_object(attacker).expect("attacker should load");
         assert_eq!(loaded_attacker.ai_state(), AIState::Attacking);
-        assert_eq!(loaded_attacker.target, Some(target));
-        assert!(loaded_attacker.weapon.is_some());
+        assert_eq!(loaded_attacker.targeting.target, Some(target));
+        assert!(loaded_attacker.armament.weapon.is_some());
         assert_eq!(target_health(&loaded), saved_health);
 
         for _ in 0..80 {
-            game_logic.tick_logic_frame(1.0 / 30.0, None, Some(0));
-            loaded.tick_logic_frame(1.0 / 30.0, None, Some(0));
+            game_logic.update_with_dt_budget(1.0 / 30.0, 0);
+            loaded.update_with_dt_budget(1.0 / 30.0, 0);
             assert_eq!(target_health(&game_logic), target_health(&loaded));
             if target_health(&loaded) < saved_health {
                 break;
@@ -520,8 +520,8 @@ mod integration_tests {
         assert!(game_logic.enqueue_production(barracks, "SaveTestRanger".to_string()));
         {
             let building = game_logic
-                .get_object_mut(barracks)
-                .and_then(|object| object.building_data.as_mut())
+                .host_object_mut(barracks)
+                .and_then(|object| object.work.building_data.as_mut())
                 .expect("barracks should have building data");
             building.production_queue[0].progress = 0.02;
             building.rally_point = Some(Vec3::new(30.0, 0.0, 10.0));
@@ -529,8 +529,8 @@ mod integration_tests {
 
         let (loaded, _) = save_and_load("production_queue", &game_logic);
         let building = loaded
-            .get_object(barracks)
-            .and_then(|object| object.building_data.as_ref())
+            .host_object(barracks)
+            .and_then(|object| object.work.building_data.as_ref())
             .expect("loaded barracks should keep building data");
         assert_eq!(building.production_queue.len(), 1);
         assert_eq!(building.production_queue[0].template_name, "SaveTestRanger");
@@ -562,6 +562,6 @@ mod integration_tests {
             .load_game(&saves[0].filename, &mut loaded)
             .expect("autosave should load");
         assert_eq!(loaded_info.save_type, SaveFileType::AutoSave);
-        assert!(loaded.get_object(command_center).is_some());
+        assert!(loaded.host_object(command_center).is_some());
     }
 }

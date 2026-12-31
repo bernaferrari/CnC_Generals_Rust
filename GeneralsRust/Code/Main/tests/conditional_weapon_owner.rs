@@ -38,7 +38,7 @@ fn admitted_world(veteran_damage: f32) -> GameLogic {
 fn world(veteran_damage: f32) -> (GameLogic, ObjectId) {
     let mut game = admitted_world(veteran_damage);
     for _ in 0..37 {
-        game.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        game.update_with_dt_budget(1.0 / 30.0, 1);
     }
     game.add_player(Player::new(1, Team::USA, "Owner", true));
     let id = game

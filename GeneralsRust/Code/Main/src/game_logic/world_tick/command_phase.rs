@@ -148,7 +148,6 @@ impl GameLogic {
     pub(crate) fn begin_native_logic_tick(
         &mut self,
         dt: f32,
-        timing: Option<&FrameTiming>,
         budget: Option<usize>,
         mut ui: crate::game_logic::ScriptPresentationEffects<'_>,
         before: impl FnMut(u32) -> Option<u32>,
@@ -159,9 +158,8 @@ impl GameLogic {
         {
             return NativeTickProgress::Failed(error);
         }
-        let delta = timing.map_or(dt, FrameTiming::delta_seconds);
         self.drive_native_batch(
-            FixedStepBatch::new(delta, budget.map(|n| n.max(1))),
+            host_batch(dt, budget),
             ui,
             before,
             after,

@@ -81,7 +81,7 @@ fn verify_command_tail_survives_reset(private_root: &std::path::Path) -> anyhow:
 
     let mut world = GameLogic::new();
     world
-        .replay_pending
+        .timing.replay_pending
         .reset_recorder_owned(RecorderOwnerInputs {
             map: "Maps/SourceCommandPhase".into(),
             seed: 37,
@@ -96,14 +96,13 @@ fn verify_command_tail_survives_reset(private_root: &std::path::Path) -> anyhow:
         next_game.append_integer_argument(value);
     }
     world
-        .replay_pending
+        .timing.replay_pending
         .receive_client_messages(vec![
             GameMessage::new(GameMessageType::ClearGameData),
             next_game,
         ]);
     let NativeTickProgress::CommandBoundary(mut pending) = world.begin_native_logic_tick(
         1.0 / 30.0,
-        None,
         Some(1),
         Default::default(),
         |_| None,
@@ -267,7 +266,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     pipeline
         .retire_native_drawables_after_client_reset(&client_drawables)
         .map_err(anyhow::Error::msg)?;
-    gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&world.world_services))
+    gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&world.services.world_services))
         .clear_visual_state_for_reset();
     with_receiving_view(&mut client, &mut pipeline, &mut graphics, |view| {
         world.reset_with_effects_checked(&mut ScriptPresentationEffects {
@@ -330,7 +329,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         "the two worlds intentionally reuse the same ObjectID"
     );
     let config = crate::skirmish_config::golden_skirmish_config("Lone Eagle");
-    let before_seed = world.logic_random.seed_words();
+    let before_seed = world.timing.logic_random.seed_words();
     let rejected = crate::skirmish_config::apply_skirmish_config_for_mode_with_effects(
         &mut world,
         &config,
@@ -341,7 +340,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
         rejected.is_err(),
         "missing drawable owner must reject admission"
     );
-    assert_eq!(world.logic_random.seed_words(), before_seed);
+    assert_eq!(world.timing.logic_random.seed_words(), before_seed);
     assert!(world.host_object(outgoing).is_some());
     // The actual engine reset retires the Client and renderer receipts before
     // NewGame reaches the GameLogic reset in skirmish admission.
@@ -350,7 +349,7 @@ pub(crate) fn run() -> anyhow::Result<()> {
     pipeline
         .retire_native_drawables_after_client_reset(&client_drawables)
         .map_err(anyhow::Error::msg)?;
-    gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&world.world_services))
+    gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(&world.services.world_services))
         .clear_visual_state_for_reset();
     with_receiving_view(&mut client, &mut pipeline, &mut graphics, |view| {
         crate::skirmish_config::apply_skirmish_config_for_mode_with_effects(

@@ -137,6 +137,12 @@ impl FixedStepWorld for GameLogic {
     }
 }
 
+/// An explicit catch-up budget always admits at least one step. Absence uses
+/// the original single-step policy, which drops excess time instead of banking it.
+fn host_batch(seconds: f32, budget: Option<usize>) -> FixedStepBatch {
+    FixedStepBatch::new(seconds, budget.map(|steps| steps.max(1)))
+}
+
 impl GameLogic {
     pub(crate) fn snapshot_session_clock(&self) -> SimulationClockSnapshot {
         self.timing.simulation_clock.snapshot()
@@ -150,47 +156,16 @@ impl GameLogic {
         self.work.recurring_updates = generals_sim::recurring::RecurringUpdates::new();
     }
 
-    /// Main update loop with delta time
+    /// Offer elapsed seconds for one logic step. Discard excess whole steps.
     pub fn update_with_dt(&mut self, dt: f32) -> SimTimingSnapshot {
         self.step_simulation(dt);
         self.sim_timing_snapshot()
     }
 
-    pub fn update_with_timing(&mut self, timing: &FrameTiming) -> SimTimingSnapshot {
-        self.step_simulation(timing.delta_seconds());
-        self.sim_timing_snapshot()
-    }
-
-    /// Headless/host residual: bound fixed-step catch-up so a stalled GPU present
-    /// cannot dump dozens of logic frames into one drive_frame (UI freeze residual).
+    /// Allow bounded catch-up, carrying remaining time into the next update.
     pub fn update_with_dt_budget(&mut self, dt: f32, max_fixed_steps: usize) -> SimTimingSnapshot {
-        self.step_simulation_with_budget(dt, Some(max_fixed_steps.max(1)));
+        self.step_simulation_with_budget(dt, Some(max_fixed_steps));
         self.sim_timing_snapshot()
-    }
-
-    pub fn update_with_timing_budget(
-        &mut self,
-        timing: &FrameTiming,
-        max_fixed_steps: usize,
-    ) -> SimTimingSnapshot {
-        self.step_simulation_with_budget(timing.delta_seconds(), Some(max_fixed_steps.max(1)));
-        self.sim_timing_snapshot()
-    }
-
-    /// Drive the same logic tick from host timing or an explicit elapsed time.
-    #[inline]
-    pub fn tick_logic_frame(
-        &mut self,
-        dt: f32,
-        timing: Option<&FrameTiming>,
-        budget: Option<usize>,
-    ) -> SimTimingSnapshot {
-        match (budget, timing) {
-            (Some(b), Some(t)) => self.update_with_timing_budget(t, b),
-            (Some(b), None) => self.update_with_dt_budget(dt, b),
-            (None, Some(t)) => self.update_with_timing(t),
-            (None, None) => self.update_with_dt(dt),
-        }
     }
 
     #[cfg(test)]
@@ -198,47 +173,24 @@ impl GameLogic {
     pub(crate) fn tick_logic_frame_with_boundary(
         &mut self,
         dt: f32,
-        timing: Option<&FrameTiming>,
         budget: Option<usize>,
         after_step: impl FnMut(&mut Self),
     ) -> SimTimingSnapshot {
         // Standalone/headless callers have no client owner to advance.
-        self.tick_logic_frame_with_client_frame(dt, timing, budget, |_| {}, after_step)
+        self.tick_logic_frame_with_script_effects(dt, budget, Default::default(), |_| {}, after_step)
     }
 
     #[cfg(test)]
-    pub(crate) fn tick_logic_frame_with_client_frame(
-        &mut self,
-        dt: f32,
-        timing: Option<&FrameTiming>,
-        budget: Option<usize>,
-        mut before_step: impl FnMut(u32),
-        after_step: impl FnMut(&mut Self),
-    ) -> SimTimingSnapshot {
-        self.tick_logic_frame_with_script_effects(
-            dt,
-            timing,
-            budget,
-            Default::default(),
-            before_step,
-            after_step,
-        )
-    }
-
-    // Called by cnc_game_engine/host_authority/residuals.rs (outside game_logic) and tests.
-    #[allow(dead_code)]
     pub(crate) fn tick_logic_frame_with_script_effects(
         &mut self,
         dt: f32,
-        timing: Option<&FrameTiming>,
         budget: Option<usize>,
         ui: crate::game_logic::ScriptPresentationEffects<'_>,
         before_step: impl FnMut(u32),
         after_step: impl FnMut(&mut Self),
     ) -> SimTimingSnapshot {
-        let delta_time = timing.map_or(dt, FrameTiming::delta_seconds);
         self.drive_standalone_batch(
-            FixedStepBatch::new(delta_time, budget.map(|budget| budget.max(1))),
+            host_batch(dt, budget),
             ui,
             before_step,
             after_step,
@@ -251,43 +203,13 @@ impl GameLogic {
     pub(crate) fn tick_logic_frame_with_script_ui(
         &mut self,
         dt: f32,
-        timing: Option<&FrameTiming>,
         budget: Option<usize>,
-        mut ui: Option<&mut dyn crate::game_logic::ScriptUiEffects>,
-        mut before_step: impl FnMut(u32),
+        ui: Option<&mut dyn crate::game_logic::ScriptUiEffects>,
+        before_step: impl FnMut(u32),
         after_step: impl FnMut(&mut Self),
     ) -> SimTimingSnapshot {
-        let effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: None,
-            script_events: None,
-            partition: None,
-            pose_triggers: None,
-            audio: None,
-            terrain: None,
-            ui: ui,
-            #[cfg(feature = "game_client")]
-            headless_particles: None,
-            view: None,
-        };
-        self.tick_logic_frame_with_script_effects(
-            dt,
-            timing,
-            budget,
-            effects,
-            before_step,
-            after_step,
-        )
-    }
-
-    /// Menu/shell update path that bounds fixed-step catch-up work per frame.
-    /// This prevents multi-second UI stalls after startup while still advancing shell scripts.
-    pub fn update_shell_with_budget(
-        &mut self,
-        dt: f32,
-        max_fixed_steps: usize,
-    ) -> SimTimingSnapshot {
-        self.step_simulation_with_budget(dt, Some(max_fixed_steps.max(1)));
-        self.sim_timing_snapshot()
+        let effects = crate::game_logic::ScriptPresentationEffects { ui, ..Default::default() };
+        self.tick_logic_frame_with_script_effects(dt, budget, effects, before_step, after_step)
     }
 
     pub(in super::super) fn step_simulation(&mut self, delta_time: f32) {
@@ -301,7 +223,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         self.refresh_owned_bridge_pathfinder_states();
         self.drive_standalone_batch(
-            FixedStepBatch::new(LOGIC_FRAME_TIMESTEP, None),
+            host_batch(LOGIC_FRAME_TIMESTEP, None),
             effects,
             |_| {},
             |_| {},
@@ -343,7 +265,7 @@ impl GameLogic {
         max_fixed_steps: Option<usize>,
     ) {
         self.drive_standalone_batch(
-            FixedStepBatch::new(delta_time, max_fixed_steps),
+            host_batch(delta_time, max_fixed_steps),
             Default::default(),
             |_| {},
             |_| {},

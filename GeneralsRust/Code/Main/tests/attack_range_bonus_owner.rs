@@ -142,8 +142,8 @@ fn assert_only_boosted_fires(
         assert_eq!(game.host_object(target).unwrap().active_body_ledger.health.current, 100.0);
     }
     for _ in 0..10 {
-        boosted.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        reduced.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        boosted.update_with_dt_budget(1.0 / 30.0, 1);
+        reduced.update_with_dt_budget(1.0 / 30.0, 1);
     }
     assert!(boosted.host_object(target).unwrap().active_body_ledger.health.current < 100.0);
     assert_eq!(reduced.host_object(target).unwrap().active_body_ledger.health.current, 100.0);

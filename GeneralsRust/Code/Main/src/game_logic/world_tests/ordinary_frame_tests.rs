@@ -5,7 +5,7 @@ use super::*;
 mod terrain_decal_cadence;
 
 fn owned_frame(logic: &mut GameLogic) {
-    logic.tick_logic_frame(LOGIC_FRAME_TIMESTEP, None, None);
+    logic.update_with_dt(LOGIC_FRAME_TIMESTEP);
     logic.complete_presentation_observations();
 }
 

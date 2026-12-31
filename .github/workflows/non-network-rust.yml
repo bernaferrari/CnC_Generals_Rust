@@ -225,6 +225,7 @@ jobs:
           cargo check --locked -p generals-three-bridge
           cargo check --locked -p generals_main --no-default-features --bin headless_skirmish_bench
           cargo test --locked -p generals_main --no-default-features --lib -- \
+            explicit_zero_budget_preserves_debt high_refresh_drive_keeps_thirty_logic_ticks_per_second \
             audio_variants_advance_only_the_receiving_stream_without_an_output_device \
             command_frame_tests:: terrain_frame_tests:: coarse_height_grid_tests:: camera_fade_is_frozen_from_the_receiving_interpreter \
             a_low_map_is_looked_up_at_the_height_it_is_drawn \
@@ -347,6 +348,7 @@ jobs:
           cargo test --locked -p ww3d-gpu --lib -- scene_pass::timing::tests::
           cargo test --locked -p generals-sim --lib -- object::roster:: shroud::
           cargo test --locked -p generals-sim --test weapon_rows -- --ignored
+          cargo test --locked -p generals_main --features internal --test simulation_clock_restore --test save_load_tests -- --test-threads=1
           cargo test --locked -p gamelogic --lib -- publication_tests:: weapon::store::catalog_tests::
           cargo test --locked -p game-client-rust --lib --features internal,test-ambient-services -- \
             logic_clock_tests:: restoring_visible_visuals_unhides_existing_modules
@@ -354,6 +356,8 @@ jobs:
             one_scout_only_refreshes_targets_in_changed_cells sleeping_sentries_still_find \
             every_tick_restore_replays_a_river_barrage retaliation_includes_incoming \
             tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker:: \
+            display_delta_drives_only_the_unpaced_match explicit_zero_budget_preserves_debt \
+            standalone_and_native_admit_the_same_fixed_frames ignored_source_lifecycle_preserves_entire_original_fixed_step_budget \
             surface_counts_follow_the_first_draw render_interpolation:: render_limit:: \
             script_owner_tests:: drawable_fade_clock_distinguishes_new_archives \
             unpause_visits_every_matching_module_once unpause_at_birth_respects unpause_combines_grants \

@@ -89,8 +89,8 @@ fn firing_publishes_a_team_target_without_overwriting_an_existing_one() {
         "ordering an attack must not publish before the firing state"
     );
     for _ in 0..120 {
-        owner.tick_logic_frame(1.0 / 30.0, None, Some(1));
-        peer.tick_logic_frame(1.0 / 30.0, None, Some(1));
+        owner.update_with_dt_budget(1.0 / 30.0, 1);
+        peer.update_with_dt_budget(1.0 / 30.0, 1);
         if target(&owner) == Some(victim.0) && has_fired(&peer, peer_first) {
             break;
         }
@@ -151,7 +151,7 @@ fn team_common_target_respects_controller_difficulty_and_peer_reset() {
     let mut fired = [false; 3];
     for _ in 0..120 {
         for (i, session) in [&mut hard, &mut easy, &mut human].into_iter().enumerate() {
-            session.tick_logic_frame(1.0 / 30.0, None, Some(1));
+            session.update_with_dt_budget(1.0 / 30.0, 1);
             fired[i] = has_fired(session, actor);
         }
         if fired.iter().all(|value| *value) {
@@ -231,7 +231,7 @@ fn changed_sleep_mood_is_rechecked_on_firing_except_for_humans_and_mobs() {
     let mut fired = [false; 3];
     for _ in 0..120 {
         for (i, world) in [&mut ai, &mut human, &mut mob].into_iter().enumerate() {
-            world.tick_logic_frame(1.0 / 30.0, None, Some(1));
+            world.update_with_dt_budget(1.0 / 30.0, 1);
             fired[i] = has_fired(world, actor);
         }
         if fired[1] && fired[2] {
