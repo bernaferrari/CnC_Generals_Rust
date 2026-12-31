@@ -402,8 +402,6 @@ impl CnCGameEngine {
             kind_name_cache: Default::default(),
             presentation_terrain_cache: PresentationTerrainCache::default(),
             needs_scene_recollect: false,
-            #[cfg(feature = "game_client")]
-            last_prepared_particles: None,
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
             #[cfg(feature = "game_client")]

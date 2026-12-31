@@ -68,11 +68,6 @@ pub(crate) struct RenderHost {
     /// True right after a `SimWorker` tick lands, ensuring Main refreshes `render_items`
     /// and `last_prepared_particles` once before launching the next tick.
     pub(in crate::cnc_game_engine) needs_scene_recollect: bool,
-    /// Cached particle snapshot reused across interpolated frames while `SimWorker`
-    /// owns `ParticleSystemManager`.
-    #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) last_prepared_particles:
-        Option<crate::graphics::render_pipeline::NativeParticleFrame>,
     /// Headless multi-instance runner only: skip the post-logic presentation
     /// build for frames that will not be rendered (see [`PresentationDefer`]).
     pub(crate) presentation_defer: PresentationDefer,
@@ -199,6 +194,11 @@ pub(crate) struct ScreenEffects {
     pub(crate) crash_breakup: super::crash_breakup::CrashBreakupTracker,
     #[cfg(feature = "game_client")]
     pub(crate) gunfire: super::gunfire::GunfireTracker,
+    /// Cached particle snapshot reused across interpolated frames while `SimWorker`
+    /// owns `ParticleSystemManager`.
+    #[cfg(feature = "game_client")]
+    pub(super) last_prepared_particles:
+        Option<crate::graphics::render_pipeline::NativeParticleFrame>,
     /// Draw-time gas evolves while the worker owns the next logic tick.
     /// It stays with the display through every worker handoff.
     #[cfg(feature = "game_client")]
@@ -221,6 +221,7 @@ impl ScreenEffects {
             self.crash_breakup = Default::default();
             self.gunfire = Default::default();
             self.gas_banks = Default::default();
+            self.last_prepared_particles = None;
         }
     }
 }

@@ -622,3 +622,31 @@ fn same_id_hull_cannot_survive_world_replacement_or_revive_from_spare() {
     assert!(left.gunfire.hulls.is_empty());
     assert_eq!(right.gunfire.hulls, [SmokingHull::new(8., 0., 17)]);
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn cached_particle_draw_survives_publication_only_in_its_own_world() {
+    use crate::graphics::render_pipeline::NativeParticleFrame;
+    use glam::{Mat4, Vec3};
+
+    let mut display = crate::cnc_game_engine::ScreenEffects::default();
+    let mut peer = crate::cnc_game_engine::ScreenEffects::default();
+    let mut worker = TickVisuals::default();
+    worker.seed_from(&display);
+    display.last_prepared_particles = NativeParticleFrame::for_environment(
+        Mat4::look_at_rh(Vec3::new(0., -90., 60.), Vec3::ZERO, Vec3::Z),
+        Mat4::perspective_rh(0.8, 1.6, 10., 12_000.),
+        Vec3::ZERO,
+        1.,
+        0.,
+    );
+    peer.last_prepared_particles = display.last_prepared_particles.clone();
+    worker.publish_to(&mut display);
+    assert!(display.last_prepared_particles.is_some());
+
+    display.reset_world();
+    worker.seed_from(&display);
+    worker.publish_to(&mut display);
+    assert!(display.last_prepared_particles.is_none());
+    assert!(peer.last_prepared_particles.is_some());
+}

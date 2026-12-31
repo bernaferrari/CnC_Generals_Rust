@@ -755,7 +755,7 @@ impl CnCGameEngine {
     ) -> Option<crate::graphics::render_pipeline::NativeParticleFrame> {
         let DrawCamera { camera_position, view_matrix, projection_matrix, .. } = camera;
         if self.game_logic.is_simulating() {
-            let mut cached = self.render.last_prepared_particles.clone();
+            let mut cached = self.effects.last_prepared_particles.clone();
             if let Some(frame) = cached.as_mut() {
                 frame.refresh_camera(
                     view_matrix,
@@ -774,7 +774,7 @@ impl CnCGameEngine {
                 camera_position,
                 render_time_delta,
             );
-            self.render.last_prepared_particles = if self.async_full_tick_eligible() {
+            self.effects.last_prepared_particles = if self.async_full_tick_eligible() {
                 captured.clone()
             } else {
                 None
