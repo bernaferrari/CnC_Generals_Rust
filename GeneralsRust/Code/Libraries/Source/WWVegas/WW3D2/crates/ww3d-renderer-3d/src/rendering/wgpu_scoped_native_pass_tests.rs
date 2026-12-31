@@ -105,6 +105,10 @@ fn failed_or_skipped_scene_discards_only_its_frame_sorting() {
 
     for skip_scene in [false, true] {
         renderer.begin_frame().unwrap();
+        // Check lifetime before begin_frame can hide a stale queue by resetting it.
+        let submitted = frame_sort_mesh("abandoned-direct", false);
+        let weak = Arc::downgrade(&submitted);
+        renderer.renderer.lock().unwrap().queue_mesh(submitted).unwrap();
         renderer.ww3d.add_to_static_sort_list(Arc::clone(&mesh), 1).unwrap();
         peer.ww3d.add_to_static_sort_list(Arc::clone(&peer_mesh), 1).unwrap();
         renderer.enqueue_frame_work(FramePhase::Terrain, |_| {
@@ -121,6 +125,7 @@ fn failed_or_skipped_scene_discards_only_its_frame_sorting() {
         assert!(!ww3d_engine::frame_is_active(&state.lock()));
         assert!(mesh_system::StaticSortManager::snapshot_static_sort_list(&renderer.renderer_3d).is_none());
         assert!(mesh_system::StaticSortManager::snapshot_static_sort_list(&peer.renderer_3d).is_some());
+        assert!(weak.upgrade().is_none(), "retained abandoned mesh, skip={skip_scene}");
 
         renderer.begin_frame().unwrap();
         renderer.end_frame().unwrap();

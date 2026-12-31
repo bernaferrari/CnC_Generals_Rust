@@ -160,17 +160,17 @@ impl WgpuMainRenderer {
     /// must release the same ownership even when neither phase was reached.
     /// Do not call this for an end without an acquired frame: queued work then
     /// belongs to a future frame. The next-frame callback schedule is separate.
-    fn discard_frame_sorting(&self) -> RendererResult<()> {
+    fn discard_frame_work(&self) -> RendererResult<()> {
         mesh_system::StaticSortManager::flush_static_sort_list(&self.renderer_3d);
         match self.renderer.lock() {
             Ok(mut renderer) => {
-                renderer.mesh_render_manager.discard_sorted();
+                renderer.discard_frame_work();
                 Ok(())
             }
             Err(poisoned) => {
                 // Teardown must release retained GPU batches even on poison,
                 // but callers must still observe the original poisoned state.
-                poisoned.into_inner().mesh_render_manager.discard_sorted();
+                poisoned.into_inner().discard_frame_work();
                 Err(RendererError::InvalidOperation("renderer mutex poisoned".into()))
             }
         }
@@ -327,7 +327,7 @@ impl WgpuMainRenderer {
                             "Failed to unwind render frame after renderer init error: {end_err:?}"
                         );
                     }
-                    if let Err(cleanup_err) = self.discard_frame_sorting() {
+                    if let Err(cleanup_err) = self.discard_frame_work() {
                         log::error!("Failed to clean abandoned render frame: {cleanup_err:?}");
                     }
                     Err(err)
@@ -511,7 +511,7 @@ impl WgpuMainRenderer {
             }
             let end_result = self.engine.lock().end_render(frame)
                 .map_err(|err| RendererError::RenderError(err.to_string()));
-            let end_result = match (end_result, self.discard_frame_sorting()) {
+            let end_result = match (end_result, self.discard_frame_work()) {
                 (Ok(()), cleanup) => cleanup,
                 (Err(end_err), Ok(())) => Err(end_err),
                 (Err(end_err), Err(cleanup_err)) => Err(RendererError::RenderError(format!(
@@ -690,7 +690,7 @@ impl Drop for WgpuMainRenderer {
             if let Err(err) = self.engine.lock().end_render(frame) {
                 log::error!("Failed to end render frame during renderer teardown: {err:?}");
             }
-            if let Err(err) = self.discard_frame_sorting() {
+            if let Err(err) = self.discard_frame_work() {
                 log::error!("Failed to clean frame sorting during renderer teardown: {err:?}");
             }
         }

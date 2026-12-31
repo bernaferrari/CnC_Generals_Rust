@@ -71,7 +71,7 @@ pub mod texture_system;
 use crate::animation_synchronization::AnimationFrameInput;
 use crate::render_object_system::RenderInfoClass as RendererRenderInfoClass;
 use crate::rendering::frame_graph::{
-    FrameGraph, FrameGraphPass, FrameGraphPassContext, FrameGraphQueue,
+    FrameGraph, FrameGraphPass, FrameGraphPassContext, FrameGraphQueue, MainFlush,
 };
 use crate::rendering::frame_uniform_arena::FrameUniformArena;
 use crate::rendering::lighting_system::LightEnvironmentClass;
@@ -170,13 +170,6 @@ pub struct Renderer {
     buffer_manager: ww3d_gpu::buffer::BufferManager,
     frame_uniform_arenas: Vec<FrameUniformArena>,
     frame_uniform_index: usize,
-    /// Prepared frame-graph queues + non-mesh static entries stashed by
-    /// `prepare_indirect_frame` so the mesh flush reuses the exact ordering
-    /// the indirect plan was built from.
-    early_flush: Option<(
-        rendering::frame_graph::FrameGraphPreparedQueues,
-        Vec<std::sync::Arc<dyn crate::render_object_system::RenderObjClass>>,
-    )>,
     swapchain_state: Option<RendererSwapchainState>,
 
     mesh_render_manager: rendering::mesh_system::MeshRenderManager,
@@ -241,7 +234,6 @@ impl Renderer {
             buffer_manager,
             frame_uniform_arenas,
             frame_uniform_index: 0,
-            early_flush: None,
             swapchain_state: None,
             mesh_render_manager,
             registered_mesh_models: HashMap::new(),
@@ -441,28 +433,11 @@ impl Renderer {
             &info_owned
         };
 
-        let camera_pos = info.camera.get_position();
-        let node = self.frame_graph.node_mut(FrameGraphPass::Main);
-        let context = FrameGraphPassContext::from_render_info(FrameGraphPass::Main, info);
-        node.set_context(context);
         let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
-        let (prepared, mut non_mesh_static) = match self.early_flush.take() {
-            Some(stashed) => stashed,
-            None => {
-                let non_mesh_static = node.ingest_static_sort_entries();
-                let prepared = node.prepare(camera_pos);
-                // A flush consumes its submissions; subsequent flushes draw
-                // only newly admitted work, including meshes whose authored
-                // level remains nonzero.
-                node.reset();
-                (prepared, non_mesh_static)
-            }
-        };
+        let MainFlush { queues: mut prepared, mut non_mesh_static } = self.frame_graph.take_main(info);
         self.pending_shadow_caster_submissions =
             Self::build_shadow_caster_submissions(&prepared.shadow_casters);
-        let mut blended_and_decals = prepared.combined_translucent();
-        blended_and_decals.extend(prepared.decals.iter().cloned());
-        blended_and_decals.extend(prepared.static_sorted.iter().cloned());
+        let blended_and_decals = prepared.take_blended();
 
         if self.frame_uniform_arenas.is_empty() {
             return Err(
@@ -647,29 +622,27 @@ impl Renderer {
         self.frame_uniform_arenas[index].flush(gpu.as_ref());
     }
 
+    /// Also runs on skip, terrain failure and teardown, where Opaque or
+    /// Sorted may never consume their frame's inputs.
+    fn discard_frame_work(&mut self) {
+        self.frame_graph.discard_submissions();
+        self.mesh_render_manager.clear_indirect_plan();
+        self.mesh_render_manager.discard_sorted();
+    }
+
     /// Plan the exact opaque ordering before opening the shared scene pass.
     pub fn prepare_indirect_frame(
         &mut self,
         frame: &mut ww3d_engine::RenderFrame,
         has_ground: bool,
     ) -> RendererResult<()> {
-        // A mesh flush abandoned on an error frame must never leak stale
-        // queues into this frame's ordering or the next frame's flush.
-        self.early_flush = None;
         self.mesh_render_manager.clear_indirect_plan();
         let mut info = self.build_render_info()?;
         info.time = frame.timing.total_seconds();
-        let camera_pos = info.camera.get_position();
         let view_proj = info.camera.get_cached_view_projection_matrix();
-        let (prepared, non_mesh_static) = {
-            let node = self.frame_graph.node_mut(FrameGraphPass::Main);
-            let context = FrameGraphPassContext::from_render_info(FrameGraphPass::Main, &info);
-            node.set_context(context);
+        let opaque = {
             let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
-            let non_mesh_static = node.ingest_static_sort_entries();
-            let prepared = node.prepare(camera_pos);
-            node.reset();
-            (prepared, non_mesh_static)
+            self.frame_graph.plan_main(&info)
         };
         let (w, h) = frame.size();
         let vp = info.camera.get_viewport();
@@ -679,14 +652,13 @@ impl Renderer {
         let rect = [origin.x, origin.y, extent.x, extent.y];
         {
             self.mesh_render_manager.prepare_indirect_frame(
-                &prepared.opaque,
+                opaque,
                 &view_proj,
                 rect,
                 frame.encoder(),
                 has_ground,
             );
         }
-        self.early_flush = Some((prepared, non_mesh_static));
         Ok(())
     }
 

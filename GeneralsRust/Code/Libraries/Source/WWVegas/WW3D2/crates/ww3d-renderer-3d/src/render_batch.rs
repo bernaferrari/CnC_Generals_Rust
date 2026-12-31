@@ -77,9 +77,8 @@ impl Renderer {
             &info,
         ));
         batch.submit_scene_batch(meshes, |model| self.register_mesh(Arc::clone(model)))?;
-        let prepared = batch.prepare(info.camera.get_position());
-        let mut translucent = prepared.combined_translucent();
-        translucent.extend(prepared.decals.iter().cloned());
+        let mut prepared = batch.prepare(info.camera.get_position());
+        let translucent = prepared.take_blended();
         let arena = self
             .frame_uniform_arenas
             .get_mut(self.frame_uniform_index)

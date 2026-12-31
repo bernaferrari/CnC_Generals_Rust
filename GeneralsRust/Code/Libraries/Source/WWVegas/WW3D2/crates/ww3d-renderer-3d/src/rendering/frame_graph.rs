@@ -101,6 +101,17 @@ pub struct FrameGraphPreparedQueues {
 }
 
 impl FrameGraphPreparedQueues {
+    /// Transfer the live blended draw list without cloning each mesh handle.
+    /// Only the main node ingests authored static bins. They remain last.
+    pub(crate) fn take_blended(&mut self) -> Vec<Arc<MeshClass>> {
+        let mut draws = std::mem::take(&mut self.alpha);
+        draws.reserve(self.additive.len() + self.decals.len() + self.static_sorted.len());
+        draws.append(&mut self.additive);
+        draws.append(&mut self.decals);
+        draws.append(&mut self.static_sorted);
+        draws
+    }
+
     pub fn combined_translucent(&self) -> Vec<Arc<MeshClass>> {
         let mut combined = Vec::with_capacity(self.alpha.len() + self.additive.len());
         combined.extend(self.alpha.iter().cloned());
@@ -589,10 +600,18 @@ fn compare_transparent(
         .then_with(|| left.tie_breaker.cmp(&right.tie_breaker))
 }
 
-/// Simple frame graph container for now – holds one node per pass.
+/// One drain of the main node. The indirect plan indexes this exact opaque
+/// order, including the authored static entries admitted during the drain.
+pub(crate) struct MainFlush {
+    pub queues: FrameGraphPreparedQueues,
+    pub non_mesh_static: Vec<Arc<dyn RenderObjClass>>,
+}
+
+/// Per-renderer submissions and the optional pre-terrain snapshot for Opaque.
 #[derive(Default)]
 pub struct FrameGraph {
     nodes: HashMap<FrameGraphPass, FrameGraphNode>,
+    pending_main: Option<MainFlush>,
     pub renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
 
@@ -600,13 +619,40 @@ impl FrameGraph {
     pub fn new() -> Self {
         let mut graph = FrameGraph {
             nodes: HashMap::new(),
+            pending_main: None,
             renderer_3d: None,
         };
         graph.ensure_node(FrameGraphPass::Main);
         graph
     }
 
+    fn drain_main(&mut self, info: &RenderInfoClass) -> MainFlush {
+        let node = self.node_mut(FrameGraphPass::Main);
+        node.set_context(FrameGraphPassContext::from_render_info(FrameGraphPass::Main, info));
+        let non_mesh_static = node.ingest_static_sort_entries();
+        let queues = node.prepare(info.camera.get_position());
+        node.reset();
+        MainFlush { queues, non_mesh_static }
+    }
+
+    /// Plan before terrain. Only the opaque slice is needed for GPU culling.
+    pub(crate) fn plan_main(&mut self, info: &RenderInfoClass) -> &[Arc<MeshClass>] {
+        let flush = self.drain_main(info);
+        &self.pending_main.insert(flush).queues.opaque
+    }
+
+    /// Direct flushes can run without a planning phase. Later flushes admit
+    /// only submissions made since the previous drain.
+    pub(crate) fn take_main(&mut self, info: &RenderInfoClass) -> MainFlush {
+        self.pending_main.take().unwrap_or_else(|| self.drain_main(info))
+    }
+
     pub fn begin_frame(&mut self) {
+        self.discard_submissions();
+    }
+
+    pub(crate) fn discard_submissions(&mut self) {
+        self.pending_main = None;
         for node in self.nodes.values_mut() {
             node.reset();
         }
@@ -662,6 +708,61 @@ mod static_order_tests {
         let order: Vec<_> = node.prepare(Vec3::ZERO).opaque.iter()
             .map(|m| m.transform.w_axis.x as usize).collect();
         assert_eq!(order, [0, 2, 1, 3, 4, 6, 5]);
+    }
+
+    #[test]
+    fn opaque_consumes_the_planned_order_once_even_with_late_submissions() {
+        use crate::rendering::camera_system::CameraClass;
+        let info = RenderInfoClass::new(Arc::new(CameraClass::new()));
+        let mut graph = FrameGraph::new();
+        let submit = |graph: &mut FrameGraph, mesh| {
+            graph.node_mut(FrameGraphPass::Main).submit_mesh(
+                mesh,
+                Some(FrameGraphQueue::Opaque),
+                None,
+            );
+        };
+        for _ in 0..3 {
+            submit(&mut graph, Arc::new(MeshClass::new()));
+        }
+        let planned = graph.plan_main(&info).to_vec();
+        assert_eq!(planned.len(), 3);
+        let late = Arc::new(MeshClass::new());
+        submit(&mut graph, late.clone());
+        let first = graph.take_main(&info).queues.opaque;
+        assert_eq!(first.len(), planned.len());
+        assert!(first.iter().zip(&planned).all(|(a, b)| Arc::ptr_eq(a, b)));
+        let second = graph.take_main(&info).queues.opaque;
+        assert_eq!(second.len(), 1);
+        assert!(Arc::ptr_eq(&second[0], &late));
+        assert!(graph.take_main(&info).queues.opaque.is_empty());
+
+        submit(&mut graph, late);
+        assert_eq!(graph.plan_main(&info).len(), 1);
+        graph.begin_frame();
+        assert!(graph.take_main(&info).queues.opaque.is_empty());
+    }
+
+    #[test]
+    fn blended_draws_transfer_handles_in_classic_order() {
+        let meshes = std::array::from_fn::<_, 6, _>(|_| Arc::new(MeshClass::new()));
+        let mut queues = FrameGraphPreparedQueues {
+            opaque: vec![meshes[0].clone()],
+            alpha: vec![meshes[1].clone()],
+            additive: vec![meshes[2].clone()],
+            decals: vec![meshes[3].clone()],
+            static_sorted: vec![meshes[4].clone()],
+            shadow_casters: vec![meshes[5].clone()],
+        };
+        let draws = queues.take_blended();
+        assert_eq!(draws.len(), 4);
+        for (draw, expected) in draws.iter().zip(&meshes[1..5]) {
+            assert!(Arc::ptr_eq(draw, expected));
+            assert_eq!(Arc::strong_count(draw), 2);
+        }
+        assert!(queues.take_blended().is_empty());
+        assert!(Arc::ptr_eq(&queues.opaque[0], &meshes[0]));
+        assert!(Arc::ptr_eq(&queues.shadow_casters[0], &meshes[5]));
     }
 
     #[test]
