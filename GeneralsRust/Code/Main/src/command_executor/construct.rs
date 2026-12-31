@@ -4,22 +4,6 @@ use super::*;
 use crate::game_logic::game_logic::world_objects::BuildSite;
 #[path = "construct/admission.rs"]
 mod admission;
-use crate::command_system::{
-    CommandResult, CommandType, DropTarget, GameCommand, GuardTarget, PowerTarget,
-    SpecialPowerType, WeaponSlot, WeaponTarget,
-};
-use crate::game_logic::game_logic::AudioEventRequest;
-use crate::game_logic::{
-    AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources, Team,
-    radar_notifications::RadarKind,
-};
-use crate::localization;
-use crate::ui::audio::translate_audio_event;
-use game_engine::common::ascii_string::AsciiString;
-use glam::Vec3 as LogicCoord3D;
-use glam::Vec3;
-use log::{debug, warn};
-use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BuildPlacement<'p> {
@@ -207,7 +191,7 @@ impl<'a> CommandExecutor<'a> {
                 );
                 // C++ GameLogicDispatch.cpp:1400-1403 PlaceBuilding on the constructor.
                 self.game_logic.queue_audio_event(
-                    AudioEventRequest::new(translate_audio_event("PlaceBuilding"))
+                    AudioEventRequest::new("PlaceBuilding")
                         .with_object(unit_id),
                 );
             }

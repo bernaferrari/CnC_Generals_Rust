@@ -392,8 +392,6 @@ pub struct W3DModel {
     pub meshes: Vec<W3DMesh>,
     pub materials: HashMap<String, W3DMaterial>,
     pub texture_names: Vec<String>,
-    #[serde(skip)]
-    pub ww3d_mesh_models: HashMap<String, Arc<MeshModelClass>>,
     pub bounding_box_min: Vec3,
     pub bounding_box_max: Vec3,
     pub hierarchy: Option<W3dHierarchy>,

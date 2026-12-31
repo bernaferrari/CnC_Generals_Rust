@@ -188,7 +188,7 @@ impl DrawIndex {
             (actors, repeated)
         };
         Self {
-            volume: crate::graphics::selection_renderer::volume_shadow_caster_ids(rows),
+            volume: super::shadow::volume_shadow_caster_ids(rows),
             projectiles,
             #[cfg(feature = "game_client")]
             actors,

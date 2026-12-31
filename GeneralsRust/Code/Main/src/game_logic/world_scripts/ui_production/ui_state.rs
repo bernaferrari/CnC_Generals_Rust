@@ -1,187 +1,39 @@
-//! Host UI state snapshot, script/radar messages, and minimap beacon accessors.
-#![allow(unused_imports, non_snake_case)]
-use generals_game_domain::math::PortableMath as _;
+//! Match-owned observations and queues for script, radar, and minimap consumers.
 use super::*;
 
-use crate::ui::{BuildQueueEntry, GameUIState, MinimapDot, RadarPing, UnitDisplayInfo};
-
-fn unit_display_info(object_id: ObjectId, obj: &Object) -> UnitDisplayInfo {
-    UnitDisplayInfo {
-        object_id,
-        name: obj.identity.name.clone(),
-        health_current: obj.active_body_ledger.health.current,
-        health_maximum: obj.active_body_ledger.health.maximum,
-        unit_type: format!("{:?}", obj.identity.object_type),
-        current_order: if obj.targeting.target.is_some() {
-            "Attacking".to_string()
-        } else if obj.movement.target_position.is_some() {
-            "Moving".to_string()
-        } else {
-            "Idle".to_string()
-        },
-        veterancy_overlay: None,
-        production_progress: None,
-        production_template: None,
-        command_set_override: obj.orders.command_set_override.clone().unwrap_or_default(),
-        can_produce: obj.work.building_data.is_some()
-            && !obj.status.under_construction
-            && obj.work.construction.percent >= 1.0,
-        production_is_upgrade: false,
-        production_paused: false,
-    }
-}
-
 impl GameLogic {
-    /// Update UI state from game logic
-    /// This method extracts all data needed for UI rendering each frame
-    /// Matches pattern from C++ InGameUI::preDraw() (InGameUI.h line 466)
-    pub fn update_ui_state(&mut self, player_id: u32) -> GameUIState {
-        self.update_ui_state_with_effects(player_id, &mut Default::default())
+    /// Preserve selection order and the stored identities even while reset hides
+    /// ordinary ObjectID lookups.
+    pub(crate) fn selected_objects_for_display<'a>(
+        &'a self,
+        ids: &'a [ObjectId],
+    ) -> impl Iterator<Item = (ObjectId, &'a Object)> + 'a {
+        ids.iter()
+            .filter_map(|&id| self.objects.get(&id).map(|object| (id, object)))
     }
 
-    pub(crate) fn update_ui_state_with_effects(
-        &mut self,
+    /// Sample shroud once for the receiving player's entire roster walk.
+    pub(crate) fn minimap_visibility_for_player(
+        &self,
         player_id: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> GameUIState {
-        // C++ InGameUI::destroyPlacementIcons (InGameUI.cpp:2933-2948) clears
-        // ALL terrain bibs when a placement ends. The live host learns about
-        // cancel/end-of-preview here: with no pending placement, any Object
-        // highlight bibs left by the last blocked preview frame are stale and
-        // must go (the audit's persistent yellow grid).
-        if !effects
-            .ui
-            .as_deref()
-            .is_some_and(|ui| ui.placement_preview_pending())
-        {
-            self.clear_placement_highlight_bibs_with_effects(effects);
+    ) -> impl Fn(ObjectId, &Object) -> bool + '_ {
+        let shroud = self.shroud_visibility_snapshot_for_player(player_id);
+        move |id, object| {
+            self.is_object_visible_on_minimap_for_player(id, object, player_id, shroud.as_ref())
         }
-
-        let mut ui = self.player_ui_state(player_id);
-        self.collect_ui_objects(&mut ui);
-        ui.new_beacons = std::mem::take(&mut self.mission.beacons.recent_beacons)
-            .into_iter()
-            .filter(|p| !crate::command_executor::host_beacon_position_is_hidden(self, *p))
-            .collect();
-        self.drain_ui_radar(&mut ui);
-        ui
     }
 
-    fn player_ui_state(&self, player_id: u32) -> GameUIState {
-        let player = self.roster.players.get(&player_id);
-        let local_has_radar = self
-            .local_player_id()
-            .and_then(|id| self.get_player(id))
-            .is_some_and(|p| p.has_radar());
-        let mut ui = GameUIState {
-            player_id,
-            player_name: player
-                .map(|p| p.name.clone())
-                .unwrap_or_else(|| format!("Commander {}", player_id + 1)),
-            credits_per_second: 0.0,
-            is_game_paused: self.timing.is_paused,
-            current_game_time: self.get_total_play_time(),
-            fps: LOGIC_FRAMES_PER_SECOND,
-            script_messages: self.script_broadcast_texts(),
-            cinematic_letterbox: self.cinematic_letterbox(),
-            cinematic_text: self.cinematic_text().map(str::to_owned),
-            military_caption: self.military_caption_text().map(str::to_owned),
-            radar_enabled: self.radar_forced() || (self.radar_script_enabled() && local_has_radar),
-            radar_forced: self.radar_forced(),
-            objectives: self.scenario.objectives.mission_objectives.clone(),
-            ..GameUIState::default()
-        };
-        if let Some(player) = player {
-            ui.credits = player.resources.supplies as i32;
-            (ui.power_generated, ui.power_used) =
-                super::super::super::buildings::BuildingBehavior::calculate_power_for_team(
-                    player.team,
-                    self.objects.read(),
-                );
-            ui.max_power = ui.power_generated;
-            ui.selected_units.clone_from(&player.selected_objects);
-            ui.selected_unit_infos = ui
-                .selected_units
-                .iter()
-                .filter_map(|&id| self.objects.get(&id).map(|obj| unit_display_info(id, obj)))
-                .collect();
-        }
-        ui.selection_panel = crate::ui::ControlBarSelectionPanelState::from_unit_infos(
-            ui.selected_unit_infos.clone(),
-        );
-        ui
+    pub(crate) fn take_recent_beacons(&mut self) -> Vec<glam::Vec3> {
+        std::mem::take(&mut self.mission.beacons.recent_beacons)
     }
 
-    fn collect_ui_objects(&self, ui: &mut GameUIState) {
-        let map = generals_presentation::minimap::MinimapCoordinates::normalized(self.world_bounds());
-        let shroud = self.shroud_visibility_snapshot_for_player(ui.player_id);
-        for (&id, obj) in self.objects.registered() {
-            if obj.status.under_construction {
-                let percent_complete = obj.work.construction.percent;
-                ui.build_queue.push(BuildQueueEntry {
-                    template_name: obj.identity.name.clone(),
-                    percent_complete,
-                    time_remaining: 30.0 * (1.0 - percent_complete),
-                });
-            }
-            if !obj.is_alive() {
-                continue;
-            }
-            let structure = obj.is_kind_of(KindOf::Structure);
-            if (structure || obj.is_kind_of(KindOf::Selectable))
-                && self.is_object_visible_on_minimap_for_player(
-                    id,
-                    obj,
-                    ui.player_id,
-                    shroud.as_ref(),
-                )
-            {
-                let color = MinimapDot::team_index(obj.team);
-                let size = if structure { 4.0 } else { 2.0 };
-                ui.minimap_unit_dots
-                    .push(MinimapDot::from_world(&map, obj.get_position(), color_for_player(color), size));
-            }
-            if let Some(owner) = obj.owner_player_id
-                && !obj.display.appearance.drawable_hidden
-                && crate::command_executor::host_object_is_beacon(self, id)
-                && !crate::command_executor::host_beacon_is_hidden(self, id)
-            {
-                ui.minimap_beacons.push(MinimapDot::from_world(
-                    &map,
-                    obj.get_position(),
-                    color_for_player(owner as u8),
-                    4.0,
-                ));
-            }
-        }
-        // Registrations are newest first. Only beacons use placement order.
-        ui.minimap_beacons.reverse();
-        ui.minimap_coordinates = Some(map);
-    }
-
-    fn drain_ui_radar(&mut self, ui: &mut GameUIState) {
-        const RADAR_PING_LIFETIME: f32 = 6.0;
-        // max_by takes the last equal timestamp. Preserve Ally > Attack > Generic.
+    /// Deliver in insertion order while retaining the last event for camera focus.
+    /// The standalone consumer breaks timestamp ties by Ally > Attack > Generic.
+    pub(crate) fn drain_standalone_radar(&mut self, mut deliver: impl FnMut(&RadarEntry)) {
         let mut latest_by_kind: [Option<RadarEntry>; 3] = [None, None, None];
-        let entries = self.take_radar_notifications();
-        let alerts = &mut self.mission.alerts;
-        for entry in entries {
-            let kind = entry.kind;
-            ui.push_radar_message(&entry.text, entry.position, kind);
-            let age = (ui.current_game_time - entry.timestamp).max(0.0);
-            if age <= RADAR_PING_LIFETIME {
-                // Fade out linearly and add a soft pulse to mimic C++ radar blips.
-                let normalized = (1.0 - age / RADAR_PING_LIFETIME).clamp(0.0, 1.0);
-                let pulse = 0.5 * (1.0 + (age * std::f32::consts::TAU).p_cos());
-                let intensity = (normalized * 0.6 + pulse * 0.4).clamp(0.0, 1.0);
-                ui.radar_pings.push(RadarPing {
-                    position: entry.position,
-                    intensity,
-                    age_seconds: age,
-                    kind,
-                });
-            }
-            let slot = &mut latest_by_kind[kind as usize];
+        for entry in self.take_radar_notifications() {
+            deliver(&entry);
+            let slot = &mut latest_by_kind[entry.kind as usize];
             if slot.as_ref().is_none_or(|e| entry.timestamp >= e.timestamp) {
                 *slot = Some(entry);
             }
@@ -191,14 +43,15 @@ impl GameLogic {
                 .partial_cmp(&b.timestamp)
                 .unwrap_or(std::cmp::Ordering::Equal)
         }) {
-            alerts.last_radar_event = Some(entry);
+            self.mission.alerts.last_radar_event = Some(entry);
         }
-        ui.last_radar_ping = alerts.last_radar_event.as_ref().map(|e| e.position);
     }
 
     /// Active script broadcast texts (presentation freeze).
     pub fn script_broadcast_texts(&self) -> Vec<String> {
-        self.scenario.scripting.script_broadcasts
+        self.scenario
+            .scripting
+            .script_broadcasts
             .iter()
             .map(|msg| msg.text.clone())
             .collect()
@@ -232,7 +85,11 @@ impl GameLogic {
     }
 
     pub fn cinematic_text(&self) -> Option<&str> {
-        self.mission.cinematics.cinematic_text.as_ref().map(|(t, _)| t.as_str())
+        self.mission
+            .cinematics
+            .cinematic_text
+            .as_ref()
+            .map(|(t, _)| t.as_str())
     }
 
     /// C++ FONT_NAME leftover for `doDisplayCinematicText`.
@@ -241,23 +98,35 @@ impl GameLogic {
     }
 
     pub fn military_caption_text(&self) -> Option<&str> {
-        self.mission.cinematics.military_caption.as_ref().map(|(t, _)| t.as_str())
+        self.mission
+            .cinematics
+            .military_caption
+            .as_ref()
+            .map(|(t, _)| t.as_str())
     }
 
     /// Remaining military caption lifetime in milliseconds (0 if expired/absent).
     pub fn military_caption_remaining_ms(&self) -> Option<i32> {
-        self.mission.cinematics.military_caption.as_ref().map(|(_, expiry)| {
-            let rem = (*expiry - self.get_total_play_time()).max(0.0);
-            (rem * 1000.0).round() as i32
-        })
+        self.mission
+            .cinematics
+            .military_caption
+            .as_ref()
+            .map(|(_, expiry)| {
+                let rem = (*expiry - self.get_total_play_time()).max(0.0);
+                (rem * 1000.0).round() as i32
+            })
     }
 
     /// Remaining cinematic text lifetime in milliseconds.
     pub fn cinematic_text_remaining_ms(&self) -> Option<i32> {
-        self.mission.cinematics.cinematic_text.as_ref().map(|(_, expiry)| {
-            let rem = (*expiry - self.get_total_play_time()).max(0.0);
-            (rem * 1000.0).round() as i32
-        })
+        self.mission
+            .cinematics
+            .cinematic_text
+            .as_ref()
+            .map(|(_, expiry)| {
+                let rem = (*expiry - self.get_total_play_time()).max(0.0);
+                (rem * 1000.0).round() as i32
+            })
     }
 
     pub fn radar_script_enabled(&self) -> bool {
@@ -274,10 +143,13 @@ impl GameLogic {
         if msg.is_empty() {
             return;
         }
-        self.scenario.scripting.script_broadcasts.push(ScriptBroadcast {
-            text: msg.clone(),
-            expires_at: self.get_total_play_time() + 10.0,
-        });
+        self.scenario
+            .scripting
+            .script_broadcasts
+            .push(ScriptBroadcast {
+                text: msg.clone(),
+                expires_at: self.get_total_play_time() + 10.0,
+            });
         self.scenario.scripting.new_script_messages.push(msg);
     }
 
@@ -286,12 +158,14 @@ impl GameLogic {
         if text.is_none() {
             self.mission.cinematics.cinematic_font = None;
         }
-        self.mission.cinematics.cinematic_text = text.map(|t| (t, self.get_total_play_time() + 10.0));
+        self.mission.cinematics.cinematic_text =
+            text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
     #[cfg(test)]
     pub fn set_military_caption(&mut self, text: Option<String>) {
-        self.mission.cinematics.military_caption = text.map(|t| (t, self.get_total_play_time() + 10.0));
+        self.mission.cinematics.military_caption =
+            text.map(|t| (t, self.get_total_play_time() + 10.0));
     }
 
     pub fn set_radar_forced(&mut self, forced: bool) {

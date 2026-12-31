@@ -5,6 +5,7 @@
 
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
+pub mod combat;
 pub mod command;
 pub mod draw;
 pub mod drawable_archive;

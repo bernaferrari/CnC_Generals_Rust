@@ -1,24 +1,9 @@
 //! Attack, guard, stop, attitude, and weapon-set/lock commands.
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
-use crate::command_system::{
-    CommandResult, CommandType, DropTarget, GameCommand, GuardTarget, PowerTarget,
-    SpecialPowerType, WeaponSlot, WeaponTarget,
-};
-use crate::game_logic::game_logic::AudioEventRequest;
+use crate::game_logic::{AbleToAttackType, CanAttackResult};
 use crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_PLAYER;
-use crate::game_logic::{
-    AIState, AbleToAttackType, CanAttackResult, GameLogic, KindOf, ObjectId, ObjectType,
-    PendingSpecialAbility, Resources, Team, radar_notifications::RadarKind,
-};
-use crate::localization;
-use crate::ui::audio::translate_audio_event;
-use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::game_common::Relationship;
-use glam::Vec3 as LogicCoord3D;
-use glam::Vec3;
-use log::{debug, warn};
-use std::collections::{HashMap, HashSet};
 
 /// A rider may fire through a carrier without accepting a direct player
 /// order. Only the latter can replace the rider's own planned route.

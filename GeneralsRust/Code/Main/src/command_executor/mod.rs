@@ -17,7 +17,6 @@ use crate::game_logic::{
     radar_notifications::RadarKind,
 };
 use crate::localization;
-use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
 use glam::Vec3;

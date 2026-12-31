@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 mod alive;
 pub(crate) use alive::FriendlyRoster;
 mod command_hints;
+mod combat;
+pub use combat::{CombatObservations, SceneCapture};
 mod command_frame;
 #[cfg(feature = "game_client")]
 pub use command_frame::bind_control_bar_definitions;
@@ -28,6 +30,7 @@ pub(crate) mod building_life;
 mod shadow;
 pub(crate) use shadow::{ShadowSource, UnitShadow};
 mod apply;
+mod standalone_hud;
 pub use apply::{PreResolvedAudioEvent, PreResolvedPresentationAudio};
 #[cfg(feature = "game_client")]
 mod beacon_limit;

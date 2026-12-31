@@ -232,7 +232,7 @@ pub struct MissionMessages {
     /// New script messages this frame.
     pub new_script_messages: Vec<String>,
     /// Mission objectives (ObjectiveDisplay clone).
-    pub objectives: Vec<crate::ui::objectives::ObjectiveDisplay>,
+    pub objectives: Vec<generals_presentation::ObjectiveDisplay>,
     /// Pending script movie name.
     pub pending_movie: Option<String>,
     /// Pending radar movie name.

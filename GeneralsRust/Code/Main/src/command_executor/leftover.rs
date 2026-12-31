@@ -1,20 +1,7 @@
 //! Shared path helper plus remaining utility commands.
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
-use crate::command_system::{
-    CommandResult, CommandType, DropTarget, GameCommand, GuardTarget, PowerTarget,
-    SpecialPowerType, WeaponSlot, WeaponTarget,
-};
-use crate::game_logic::game_logic::AudioEventRequest;
 use crate::game_logic::combat_particles::CombatParticleRegistryMainExt;
-use crate::game_logic::{
-    AIState, GameLogic, KindOf, ObjectId, ObjectType, PendingSpecialAbility, Resources, Team,
-    radar_notifications::RadarKind,
-};
-use crate::ui::audio::translate_audio_event;
-use glam::Vec3;
-use log::{debug, warn};
-use std::collections::{HashMap, HashSet};
 
 mod dozer_tasks;
 mod service_orders;
@@ -576,10 +563,7 @@ impl<'a> CommandExecutor<'a> {
             if local_id == Some(player_id) {
                 self.game_logic
                     .queue_radar_message_at("GUI:TooManyBeacons", location, RadarKind::Generic);
-                self.game_logic
-                    .queue_audio_event(AudioEventRequest::new(translate_audio_event(
-                        "BeaconPlacementFailed",
-                    )));
+                self.game_logic.play_ui_sound("BeaconPlacementFailed");
             }
             return CommandResult::InvalidCommand;
         }
@@ -638,10 +622,7 @@ impl<'a> CommandExecutor<'a> {
                 pos,
                 RadarKind::Generic,
             );
-            self.game_logic
-                .queue_audio_event(AudioEventRequest::new(translate_audio_event(
-                    "BeaconPlaced",
-                )));
+            self.game_logic.play_ui_sound("BeaconPlaced");
             self.game_logic.host_create_radar_event(
                 pos,
                 game_engine::common::system::radar::RadarEventType::Information,
@@ -765,10 +746,7 @@ impl<'a> CommandExecutor<'a> {
             location,
             RadarKind::Generic,
         );
-        self.game_logic
-            .queue_audio_event(AudioEventRequest::new(translate_audio_event(
-                "BeaconPlacementFailed",
-            )));
+        self.game_logic.play_ui_sound("BeaconPlacementFailed");
     }
 }
 fn clamp_beacon_to_world(logic: &GameLogic, location: Vec3) -> Vec3 {

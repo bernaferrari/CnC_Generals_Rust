@@ -501,7 +501,6 @@ impl GraphicsSystem {
             meshes: vec![mesh],
             materials: HashMap::new(),
             texture_names: Vec::new(),
-            ww3d_mesh_models: HashMap::new(),
             bounding_box_min: min,
             bounding_box_max: max,
             hierarchy: None,

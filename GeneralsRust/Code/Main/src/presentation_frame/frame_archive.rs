@@ -133,7 +133,7 @@ generals_sim::flat_snapshot! {
         military_caption_remaining_ms: Option<i32> => captions.military_caption_remaining_ms,
         radar_ui_enabled: bool => indicators.radar_ui_enabled,
         radar_forced: bool => indicators.radar_forced,
-        objectives: Vec<crate::ui::objectives::ObjectiveDisplay> => messages.objectives,
+        objectives: Vec<generals_presentation::ObjectiveDisplay> => messages.objectives,
         pending_movie: Option<String> => messages.pending_movie,
         pending_radar_movie: Option<String> => messages.pending_radar_movie,
         pending_music_stop: bool => messages.pending_music_stop,

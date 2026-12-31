@@ -1073,7 +1073,6 @@ pub fn create_placeholder_mesh_model() -> W3DModel {
         meshes: vec![mesh],
         materials: HashMap::new(),
         texture_names: Vec::new(),
-        ww3d_mesh_models: HashMap::new(),
         bounding_box_min: Vec3::new(-5.0, -5.0, -5.0),
         bounding_box_max: Vec3::new(5.0, 5.0, 5.0),
         hierarchy: None,

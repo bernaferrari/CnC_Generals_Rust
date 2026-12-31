@@ -38,7 +38,6 @@ impl W3DModel {
             meshes: Vec::new(),
             materials: HashMap::new(),
             texture_names: Vec::new(),
-            ww3d_mesh_models: HashMap::new(),
             bounding_box_min: Vec3::splat(f32::MAX),
             bounding_box_max: Vec3::splat(f32::MIN),
             hierarchy: None,

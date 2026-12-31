@@ -99,7 +99,7 @@ impl CommandExecutor<'_> {
         // GameLogicDispatch emits this once after the whole line attempt,
         // including a valid constructor whose placement attempts all failed.
         self.game_logic.queue_audio_event(
-            AudioEventRequest::new(translate_audio_event("PlaceBuilding")).with_object(builder),
+            AudioEventRequest::new("PlaceBuilding").with_object(builder),
         );
         if !placed {
             return Ok(CommandResult::InvalidCommand);

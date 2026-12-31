@@ -69,6 +69,16 @@ impl HeadlessSkirmish {
         &mut self.logic
     }
 
+    /// Capture a local command panel and its visible combat observations together.
+    /// Clients that only need input validation can still use `preview_commands`.
+    pub fn capture_scene(
+        &mut self,
+        player: u32,
+        selected: Vec<crate::game_logic::ObjectId>,
+    ) -> Result<crate::presentation_frame::SceneCapture, String> {
+        crate::presentation_frame::SceneCapture::capture(&mut self.logic, player, selected)
+    }
+
     /// Capture offers against the same world that will receive the commands.
     pub fn build_command_frame(
         &mut self,

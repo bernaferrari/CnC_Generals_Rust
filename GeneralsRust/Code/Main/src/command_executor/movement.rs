@@ -1,23 +1,7 @@
 //! Movement, waypoints, formation travel, patrol, and scatter.
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
-use crate::command_system::{
-    CommandResult, CommandType, DropTarget, GameCommand, GuardTarget, PowerTarget,
-    SpecialPowerType, WeaponSlot, WeaponTarget,
-};
-use crate::game_logic::game_logic::AudioEventRequest;
-use crate::game_logic::{
-    radar_notifications::RadarKind, AIState, GameLogic, KindOf, ObjectId, ObjectType,
-    PendingSpecialAbility, Resources, Team,
-};
-use crate::localization;
-use crate::ui::audio::translate_audio_event;
-use game_engine::common::ascii_string::AsciiString;
 use generals_sim::object::group_movement::{self, GroupMovementFacts};
-use glam::Vec3 as LogicCoord3D;
-use glam::Vec3;
-use log::{debug, warn};
-use std::collections::{HashMap, HashSet};
 
 impl<'a> CommandExecutor<'a> {
     // === Movement Commands ===

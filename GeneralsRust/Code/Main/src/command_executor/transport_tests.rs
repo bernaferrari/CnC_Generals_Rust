@@ -15,7 +15,6 @@ use crate::game_logic::{
     ThingTemplate,
 };
 use crate::localization;
-use crate::ui::audio::translate_audio_event;
 use game_engine::common::ascii_string::AsciiString;
 use glam::Vec3 as LogicCoord3D;
 use log::{debug, warn};

@@ -145,22 +145,21 @@ pub(super) fn visible_air(
 pub(super) fn visible_bursts(
     logic: &crate::game_logic::GameLogic, fow_grid: &crate::fow_rendering::PresentationFowGrid,
 ) -> Vec<game_client::effects::particle_renderer::NuclearBurst> {
-    logic.special_ops.special_power_strikes.neutron_slow_death_fields().iter()
-        .zip(logic.special_ops.special_power_strikes.neutron_slow_death_meta())
-        .filter_map(|(state, meta)| {
-            let p = meta.position;
-            let age = logic.get_frame().checked_sub(state.activation_frame)?;
-            if !state.is_active() { return None; }
-            if fow_grid.state_at_world_xy(p.x, p.z) != crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE {
-                return None;
+    super::combat::active_bursts(logic.special_power_strikes(), logic.get_frame())
+        .filter(|burst| {
+            fow_grid.state_at_world_xy(burst.center[0], burst.center[2])
+                == crate::fow_rendering::PresentationFowGrid::CELL_VISIBLE
+        })
+        .map(|burst| {
+            let [x, y, z] = burst.center;
+            game_client::effects::particle_renderer::NuclearBurst {
+                center: glam::Vec3::new(x, z, y),
+                id: burst.id,
+                elapsed_ticks: burst.elapsed_ticks,
+                lifetime_ticks: burst.lifetime_ticks,
             }
-            Some(game_client::effects::particle_renderer::NuclearBurst {
-                center: glam::Vec3::new(p.x, p.z, p.y),
-                id: meta.id,
-                elapsed_ticks: age,
-                lifetime_ticks: state.destruction_frame().saturating_sub(state.activation_frame),
-            })
-        }).collect()
+        })
+        .collect()
 }
 
 /// Absolute visual state for a completed worker step. No event is consumed

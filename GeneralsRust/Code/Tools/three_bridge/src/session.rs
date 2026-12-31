@@ -20,7 +20,7 @@ use generals_sim::command::GuardMode;
 use generals_main::game_logic::ObjectId;
 use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_main::presentation_frame::{
-    CommandFrame, PresentationEvent, PresentationFrame, PresentationObjectType,
+    SceneCapture, PresentationEvent, PresentationFrame, PresentationObjectType,
     PresentationVeterancy, UnitRenderInput,
 };
 use glam::Vec3;
@@ -59,8 +59,7 @@ pub struct SimSession {
 /// All match observations for one client tick. The projector can run after
 /// the match advances or is dropped.
 struct CapturedFrame {
-    commands: CommandFrame,
-    combat: crate::combat::CombatFrame,
+    scene: SceneCapture,
     unit_inputs: Vec<UnitRenderInput>,
     world_revision: u64,
     sim_paused: bool,
@@ -188,7 +187,7 @@ impl SimSession {
         };
 
         let capture = session.capture_frame()?;
-        let pf = capture.commands.frame();
+        let pf = capture.scene.commands().frame();
         Self::register_template_models(&capture.unit_inputs, assets);
         let props = session.extract_world_props(pf, assets);
         let wire_world = Arc::new(build_wire_world(
@@ -284,15 +283,6 @@ impl SimSession {
             .trim_end_matches(".map")
             .trim_end_matches(".MAP")
             .to_string()
-    }
-
-    fn build_command_frame(&mut self) -> Result<CommandFrame> {
-        self.skirmish
-            .build_command_frame(
-                self.local_player_id,
-                self.selected_ids.iter().copied().map(ObjectId).collect(),
-            )
-            .map_err(|e| anyhow!("{e}"))
     }
 
     fn register_template_models(inputs: &[UnitRenderInput], assets: &mut BridgeAssets) {
@@ -657,7 +647,8 @@ impl SimSession {
                     .start_map(&map_path, new_seed)
                     .map_err(|e| anyhow!("{e}"))?;
                 // A failed initial capture must leave the published map playable.
-                let commands = skirmish.build_command_frame(self.local_player_id, Vec::new())
+                // Preparing map assets must leave tick delivery to the first scene capture.
+                let commands = skirmish.preview_commands(self.local_player_id, Vec::new())
                     .map_err(|e| anyhow!("{e}"))?;
                 self.skirmish = skirmish;
                 self.map_path = map_path;
@@ -709,14 +700,15 @@ impl SimSession {
     }
 
     fn capture_frame(&mut self) -> Result<CapturedFrame> {
-        let commands = self.build_command_frame()?;
-        let combat = crate::combat::CombatFrame::capture(commands.frame(), self.skirmish.logic());
+        let scene = self.skirmish.capture_scene(
+            self.local_player_id,
+            self.selected_ids.iter().copied().map(ObjectId).collect(),
+        ).map_err(|e| anyhow!("{e}"))?;
         // Asset registration and wire projection must see the same draw rows.
-        let unit_inputs = commands.frame().unit_render_inputs();
+        let unit_inputs = scene.commands().frame().unit_render_inputs();
         Ok(CapturedFrame {
             unit_inputs,
-            commands,
-            combat,
+            scene,
             world_revision: self.world_revision,
             sim_paused: self.sim_paused,
             sim_speed: self.sim_speed,
@@ -730,7 +722,8 @@ impl FrameProjector {
     }
 
     fn project(&mut self, capture: CapturedFrame) -> WireFrame {
-        let CapturedFrame { commands, combat, unit_inputs, world_revision, sim_paused, sim_speed } = capture;
+        let CapturedFrame { scene, unit_inputs, world_revision, sim_paused, sim_speed } = capture;
+        let (commands, combat) = scene.into_parts();
         if self.world_revision != Some(world_revision) {
             self.last_fow_texels_hash = None;
             self.world_revision = Some(world_revision);
@@ -855,7 +848,7 @@ impl FrameProjector {
             });
         }
 
-        let seen = |p| crate::combat::visible(pf, p);
+        let seen = |p| pf.effect_is_visible(p);
         let projectiles = pf
             .effects.projectiles
             .iter()

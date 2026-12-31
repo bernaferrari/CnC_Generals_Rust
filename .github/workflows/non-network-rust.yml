@@ -227,7 +227,7 @@ jobs:
           cargo test --locked -p generals_main --no-default-features --lib -- \
             explicit_zero_budget_preserves_debt high_refresh_drive_keeps_thirty_logic_ticks_per_second \
             audio_variants_advance_only_the_receiving_stream_without_an_output_device \
-            command_frame_tests:: terrain_frame_tests:: coarse_height_grid_tests:: camera_fade_is_frozen_from_the_receiving_interpreter \
+            presentation_frame::combat::tests:: command_frame_tests:: terrain_frame_tests:: coarse_height_grid_tests:: camera_fade_is_frozen_from_the_receiving_interpreter \
             a_low_map_is_looked_up_at_the_height_it_is_drawn \
             extra_blend_tile_ndxes_are_stored_on_parse_and_assign \
             client_update_data_survives_without_a_live_drawable \
@@ -356,6 +356,7 @@ jobs:
             one_scout_only_refreshes_targets_in_changed_cells sleeping_sentries_still_find \
             every_tick_restore_replays_a_river_barrage retaliation_includes_incoming \
             tank_at_sight_edge retained_visibility_restores pathfinding:: sim_worker:: \
+            disabling_volume_shadows_does_not_replace_them_with_discs shipped_blob_shadows_use_the_frozen_presentation_pose \
             radar_publication_transfers_each_alert beacon_publication_keeps_all_visible_placements \
             minimap_uses_fixed_map_bounds native_fade_rejects_actual_interpreter_loan \
             display_delta_drives_only_the_unpaced_match explicit_zero_budget_preserves_debt \

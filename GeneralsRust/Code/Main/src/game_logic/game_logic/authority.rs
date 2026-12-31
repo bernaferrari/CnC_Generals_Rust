@@ -197,7 +197,7 @@ impl GameLogic {
     }
 
     /// Upsert a mission objective residual for presentation/UI freeze.
-    pub fn upsert_mission_objective(&mut self, objective: crate::ui::objectives::ObjectiveDisplay) {
+    pub fn upsert_mission_objective(&mut self, objective: generals_presentation::ObjectiveDisplay) {
         if let Some(id) = objective.id.as_ref() {
             let key = id.to_ascii_lowercase();
             if let Some(&idx) = self.scenario.objectives.objective_lookup.get(&key)

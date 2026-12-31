@@ -35,7 +35,8 @@ fn shipped_blob_shadows_use_the_frozen_presentation_pose() {
     // Flight must keep the same caster and receiver as the grounded pose.
     logic.set_fixture_object_position(id, Vec3::new(12.0, 4.0, -7.0));
     let airborne = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(!volume_shadow_caster_ids(&airborne.unit_render_inputs()).contains_key(&id));
+    let index = airborne.take_draw_index(&airborne.unit_render_inputs());
+    assert!(!index.volume.contains_key(&id));
     let flying = collect_blob_shadows_from_presentation(&airborne);
     assert_eq!(flying.len(), 1);
     assert!(matches!(flying[0].effect, GroundEffect::Cast { .. }));
@@ -365,6 +366,7 @@ fn disabling_volume_shadows_does_not_replace_them_with_discs() {
         &[
             crate::fixture_content::FixtureObject::new("VolBlobTank")
                 .field("Shadow = SHADOW_VOLUME")
+                .field("ShadowSizeX = 45")
                 .kind_of("VEHICLE")
                 .health(100.0)
                 .walker(),
@@ -411,7 +413,10 @@ fn disabling_volume_shadows_does_not_replace_them_with_discs() {
         (collect(true), collect(false))
     });
 
-    assert!(volume_shadow_caster_ids(&snap.unit_render_inputs()).contains_key(&tank));
+    let index = snap.take_draw_index(&snap.unit_render_inputs());
+    assert_eq!(index.volume.len(), 1);
+    // W3DVolumetricShadowManager::addShadow uses tan(ShadowSizeX in degrees).
+    assert!((index.volume[&tank] - 1.0).abs() < 1e-6);
     // SHADOW_DECAL still draws with either stencil setting.
     for decals in [with_volumes, without_volumes] {
         assert_eq!(decals.len(), 1);

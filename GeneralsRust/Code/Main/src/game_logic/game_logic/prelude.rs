@@ -24,9 +24,8 @@ pub(super) use crate::ai::*;
 pub(super) use crate::assets::{ObjectDefinition, get_asset_manager};
 pub(super) use crate::localization;
 pub(super) use crate::save_load::campaign::MissionObjective;
-pub(super) use crate::ui::audio::translate_audio_event;
-pub(super) use crate::ui::color_for_player;
-pub(super) use crate::ui::objectives::{ObjectiveCategory, ObjectiveDisplay, ObjectiveStatus};
+pub(super) use generals_presentation::events::translate_audio_event;
+pub(super) use generals_presentation::{ObjectiveCategory, ObjectiveDisplay, ObjectiveStatus};
 pub(super) use game_engine::common::dict::Dict;
 pub(super) use game_engine::common::name_key_generator::NameKeyGenerator;
 pub(super) use game_engine::common::rts::player_template::{

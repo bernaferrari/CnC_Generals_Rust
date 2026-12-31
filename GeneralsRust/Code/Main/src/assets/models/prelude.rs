@@ -17,4 +17,3 @@ pub(super) use ww3d_core::w3d_format::{
     W3dMeshHeader3Struct, W3dRGBAStruct, W3dShaderStruct, W3dVertInfStruct,
     W3dVertexMaterialStruct, w3d_string_from_bytes,
 };
-pub(super) use ww3d_renderer_3d::rendering::mesh_system::MeshModelClass;

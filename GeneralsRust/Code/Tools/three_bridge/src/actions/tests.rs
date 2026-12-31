@@ -196,20 +196,23 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
                     break;
                 }
             }
-            let mut impact = game.build_presentation_frame(0).unwrap();
-            let grid = &mut impact.visibility.fow_grid;
-            assert!(grid.active && !grid.cells.is_empty());
-            std::sync::Arc::make_mut(&mut grid.cells).fill(
-                generals_main::fow_rendering::PresentationFowGrid::CELL_HIDDEN,
-            );
-            impact.fow_shell_bypass = true;
-            let cells = crate::combat::CombatFrame::capture(&impact, game.logic()).contamination;
+            // Use the replay observer for the complete footprint, then check
+            // the player's view against its own captured grid at the same tick.
+            let observer = game.scenario_logic_mut().ensure_replay_observer_player();
+            game.scenario_logic_mut().reveal_replay_observer_map();
+            let (_, impact) = game.capture_scene(observer, vec![]).unwrap().into_parts();
             assert!(
-                cells.iter().any(|cell| cell[2] > 0.001
+                impact.contamination.iter().any(|cell| cell[2] > 0.001
                     && (cell[0] - target.x).hypot(cell[1] - target.z) <= 220.0)
             );
-            impact.fow_shell_bypass = false;
-            assert!(crate::combat::CombatFrame::capture(&impact, game.logic()).contamination.is_empty());
+            let (local, filtered) = game.capture_scene(0, vec![]).unwrap().into_parts();
+            let grid = &local.frame().visibility.fow_grid;
+            assert!(grid.active && !grid.cells.is_empty());
+            let visible: Vec<_> = impact.contamination.into_iter().filter(|cell| {
+                grid.state_at_world_xy(cell[0], cell[1])
+                    == generals_main::fow_rendering::PresentationFowGrid::CELL_VISIBLE
+            }).collect();
+            assert_eq!(filtered.contamination, visible);
         })
         .unwrap()
         .join()

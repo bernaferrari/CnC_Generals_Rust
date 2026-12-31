@@ -493,11 +493,6 @@ impl ForwardPass {
                 return Ok(Some(model));
             }
         }
-        if item.dye.is_none() && let Some(mesh_model) = w3d_model.ww3d_mesh_models.get(&mesh.name) {
-            let mesh_model = Arc::clone(mesh_model);
-            return Ok(Some(self.cache_mesh(cache_key, mesh_model)));
-        }
-
         let mesh_model = Arc::new(self.build_mesh_model(&cache_key, &in_colours(mesh, item), material)?);
         Ok(Some(self.cache_mesh(cache_key, mesh_model)))
     }

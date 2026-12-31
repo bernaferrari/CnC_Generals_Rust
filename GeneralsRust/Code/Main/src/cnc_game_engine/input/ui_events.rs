@@ -266,8 +266,8 @@ impl CnCGameEngine {
         pres: &crate::presentation_frame::PresentationFrame,
         selection: crate::ui::hud_state::SelectionRows,
     ) {
-        // The HUD refreshes selection on every render. Radar uses the logic
-        // frame, while script messages may arrive in multiple batches per tick.
+        // Selection refreshes every render. Each HUD tracks its own position
+        // in the receiving world's radar and script message streams.
         let world_epoch = self.render.host_direct_visual_world_epoch;
         self.game_hud_mut().prepare_presentation_world(world_epoch);
         pres.apply_to_game_hud_with_selection(self.game_hud_mut(), selection);

@@ -825,32 +825,6 @@ fn cast_footprint(heading: f32, radius: f32, height: f32, lift: f32, slope: Vec2
     }
 }
 
-/// C++ `W3DVolumetricShadowManager::addShadow` (`W3DVolumetricShadow.cpp:3868`):
-/// `ShadowSizeX` on a `SHADOW_VOLUME` object is the minimum sun elevation angle
-/// in degrees (`m_shadowLengthScale = tan(deg * PI / 180)`).
-pub(crate) fn shadow_length_scale_for_degrees(degrees: f32) -> f32 {
-    if degrees.is_finite() && degrees > 0.0 && degrees < 89.9 {
-        degrees.to_radians().tan()
-    } else if degrees.is_finite() && degrees >= 89.9 {
-        89.9_f32.to_radians().tan()
-    } else {
-        0.0
-    }
-}
-
-/// Objects whose meshes cast stencil shadow volumes this frame (live,
-/// shadows enabled, not fogged or shrouded, template `SHADOW_VOLUME`),
-/// mapped to their C++ `m_shadowLengthScale` (`tan(ShadowSizeX_deg)`).
-pub(crate) fn volume_shadow_caster_ids(
-    inputs: &[crate::presentation_frame::UnitRenderInput],
-) -> std::collections::HashMap<crate::game_logic::ObjectId, f32> {
-    inputs
-        .iter()
-        .filter(|u| matches!(u.shadow.source, ShadowSource::Volume))
-        .map(|u| (u.id, shadow_length_scale_for_degrees(u.shadow_size_x)))
-        .collect()
-}
-
 /// Collect blob discs from a `PresentationFrame` snapshot.
 ///
 /// Identity fields come only from the immutable snapshot — not a live re-read

@@ -4,7 +4,7 @@ use crate::game_logic::{
 };
 use generals_presentation::minimap::MinimapCoordinates;
 use crate::localization;
-use crate::ui::objectives::ObjectiveDisplay;
+use generals_presentation::ObjectiveDisplay;
 use glam::Vec3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
