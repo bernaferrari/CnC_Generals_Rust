@@ -1325,7 +1325,6 @@ impl super::CnCGameEngine {
             self.control.game_client.set_client_frame_number(job.client_frame);
             self.orders.physical_gather_carrier_ids = job.tracked_carriers;
             self.host.interactive_playability = job.playability;
-            self.render.needs_scene_recollect = true;
             self.apply_deferred_camera_resize();
             self.game_logic.work.snapshot_cache.worker_pose_changes = None;
         } else if action == TickReturn::Rejected {
@@ -1577,7 +1576,10 @@ impl super::CnCGameEngine {
         self.sync_radar_quiet_state()?;
         self.host_update_the_radar();
         self.host_update_the_audio();
-        if self.prepare_game_tick(dt)?.is_none() || !self.async_full_tick_eligible() {
+        if self.prepare_game_tick(dt)?.is_none()
+            || !self.async_full_tick_eligible()
+            || !self.can_retain_scene()
+        {
             self.simulation.next_sim_tick_at = None;
             return self.complete_native_display_step();
         }

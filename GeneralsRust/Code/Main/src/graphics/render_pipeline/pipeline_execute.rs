@@ -96,9 +96,22 @@ impl RenderPipeline {
                 "render pipeline already owns an active frame"
             ));
         }
+        if self.reuse_collected_items {
+            anyhow::ensure!(
+                self.presentation_frame.as_deref().is_some_and(|scene| self.has_collected_scene(scene)),
+                "Retained draw requires meshes collected for the installed scene"
+            );
+        } else {
+            // A failed or UI-only draw can clear or partially replace the old
+            // items. Only a successful full world pass makes them reusable.
+            self.collected_scene = None;
+        }
+        let collecting = !self.reuse_collected_items && !frame.skip_world_scene;
         let result = self.execute_inner(graphics_system, frame, ui_overlay);
         if result.is_err() {
             self.forward_pass.discard_unsubmitted_frame_work();
+        } else if collecting {
+            self.collected_scene = self.presentation_frame.as_ref().map(|scene| scene.publication.clone());
         }
         result
     }

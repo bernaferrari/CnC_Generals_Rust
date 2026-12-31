@@ -402,7 +402,6 @@ impl CnCGameEngine {
             render_interpolation: command_line.has_option("interpolate"),
             draw_module_name_cache: Default::default(),
             kind_name_cache: Default::default(),
-            needs_scene_recollect: false,
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
             #[cfg(feature = "game_client")]

@@ -103,6 +103,7 @@ impl RenderPipeline {
             missing_ini_objects: HashSet::new(),
             template_fallback_texture_cache: HashMap::new(),
             failed_model_resolutions: Default::default(),
+            collected_scene: None,
             reuse_collected_items: false,
             sinking_hulls: Default::default(),
             sites: Default::default(),
@@ -198,6 +199,13 @@ impl RenderPipeline {
             knocks, now);
     }
 
+    /// Simulation can borrow the scene only after this exact publication has
+    /// been drawn. Client-side copies preserve its identity across redraws.
+    pub(crate) fn has_collected_scene(&self, frame: &crate::presentation_frame::PresentationFrame) -> bool {
+        self.collected_scene.as_ref()
+            .is_some_and(|scene| Arc::ptr_eq(scene, &frame.publication))
+    }
+
     /// Provide full presentation snapshot for the next collect_render_items pass.
     pub fn set_presentation_frame(
         &mut self,
@@ -231,6 +239,9 @@ impl RenderPipeline {
             frame.as_ref().map_or_else(Default::default, |frame| {
                 frame.world_env.object_global_lights
             });
+        if !frame.as_deref().is_some_and(|scene| self.has_collected_scene(scene)) {
+            self.collected_scene = None;
+        }
         let previous = std::mem::replace(&mut self.presentation_frame, frame);
         if let Some(frame) = &self.presentation_frame {
             self.unit_preparation.schedule(frame);
@@ -416,6 +427,9 @@ impl RenderPipeline {
     /// lighting, and frame-counter caches have their own lifetimes and remain
     /// intact here.
     pub fn invalidate_world_visual_state(&mut self) {
+        self.collected_scene = None;
+        self.reuse_collected_items = false;
+        self.interpolation = Default::default();
         #[cfg(feature = "game_client")]
         self.native_draw_world.pending_native_props.clear();
         #[cfg(feature = "game_client")]

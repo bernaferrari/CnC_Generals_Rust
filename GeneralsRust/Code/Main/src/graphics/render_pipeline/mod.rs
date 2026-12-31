@@ -771,6 +771,9 @@ pub struct RenderPipeline {
     /// Failed asset resolutions are local to this renderer; no global lock or
     /// cross-pipeline suppression of retries. Fresh instances start empty.
     failed_model_resolutions: pipeline_collect::FailedModelResolutions,
+    /// Publication whose world meshes were successfully collected and drawn.
+    /// A new snapshot may be installed several host wakes before its first draw.
+    collected_scene: Option<Arc<crate::presentation_frame::ScenePublication>>,
     /// When `true`, `execute` reuses the last
     /// collected `render_items` without touching `native_draw_world` or `graphics_system`
     /// (used while `SimWorker` owns the scene for a 30 Hz tick).

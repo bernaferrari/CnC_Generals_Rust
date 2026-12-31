@@ -126,6 +126,14 @@ impl CnCGameEngine {
         render_result(self.render(), || recover(self))
     }
 
+    /// A published tick may still be waiting for a draw deadline. Keep
+    /// ownership on the host until the renderer has built its matching scene.
+    #[cfg(feature = "game_client")]
+    pub(super) fn can_retain_scene(&self) -> bool {
+        self.last_presentation_frame.as_deref()
+            .is_some_and(|frame| self.render.render_pipeline.has_collected_scene(frame))
+    }
+
     pub(super) fn async_full_tick_eligible(&self) -> bool {
         #[cfg(feature = "game_client")]
         {
@@ -199,7 +207,7 @@ impl CnCGameEngine {
         // `GameLogic` tick on Main while full decoupled mode is eligible.
         #[cfg(feature = "game_client")]
         if self.async_full_tick_eligible() {
-            if self.render.needs_scene_recollect
+            if !self.can_retain_scene()
                 || (self.clock.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
             {
                 return Ok(HostFrameUpdate {

@@ -178,8 +178,8 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if self.game_logic.is_simulating() {
             anyhow::ensure!(
-                decoupled_meta.is_some(),
-                "Retained draw requires a published frame and matching terrain"
+                decoupled_meta.is_some() && self.can_retain_scene(),
+                "Retained draw requires matching terrain and a collected scene"
             );
         }
         #[cfg(feature = "game_client")]
@@ -381,9 +381,6 @@ impl CnCGameEngine {
             if !self.game_logic.is_simulating() {
                 self.drain_sim_feedback();
             }
-        }
-        if !self.game_logic.is_simulating() {
-            self.render.needs_scene_recollect = false;
         }
     }
 

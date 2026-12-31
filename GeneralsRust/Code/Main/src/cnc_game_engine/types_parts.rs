@@ -59,9 +59,6 @@ pub(crate) struct RenderHost {
     /// Kind-name lists keyed by the KindOf bitset. The set does not change
     /// per object after spawn, so presents share one `Arc`.
     pub(crate) kind_name_cache: std::cell::RefCell<HashMap<u128, std::sync::Arc<Vec<String>>>>,
-    /// True right after a `SimWorker` tick lands, ensuring Main refreshes `render_items`
-    /// and `last_prepared_particles` once before launching the next tick.
-    pub(in crate::cnc_game_engine) needs_scene_recollect: bool,
     /// Headless multi-instance runner only: skip the post-logic presentation
     /// build for frames that will not be rendered (see [`PresentationDefer`]).
     pub(crate) presentation_defer: PresentationDefer,

@@ -581,7 +581,7 @@ impl GeneralsGpuiHostView {
         }
         let ready = self.input.is_empty()
             && engine.async_full_tick_eligible()
-            && !engine.render.needs_scene_recollect
+            && engine.can_retain_scene()
             && !engine
                 .simulation
                 .sim_worker
