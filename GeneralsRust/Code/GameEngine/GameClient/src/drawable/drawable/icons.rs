@@ -80,7 +80,7 @@ impl IconInfo {
         self.clear_icon(icon_type);
         self.icons.insert(icon_type, icon);
         self.keep_till_frame
-            .insert(icon_type, current_frame + duration_frames);
+            .insert(icon_type, current_frame.wrapping_add(duration_frames));
     }
 
     pub fn clear_icon(&mut self, icon_type: IconType) {
@@ -89,19 +89,21 @@ impl IconInfo {
         self.keep_till_frame.remove(&icon_type);
     }
 
-    pub fn update(&mut self, current_frame: u32) {
-        let expired_icons: Vec<IconType> = self
-            .keep_till_frame
-            .iter()
-            .filter(|(kind, frame)| {
-                **frame <= current_frame && !(**frame == 0 && RETAINED_ICONS.contains(*kind))
-            })
-            .map(|(icon_type, _)| *icon_type)
-            .collect();
-
-        for icon_type in expired_icons {
-            self.clear_icon(icon_type);
-        }
+    pub fn update(&mut self, logic_frame: u32) {
+        self.keep_till_frame.retain(|kind, deadline| {
+            // Drawable.cpp:2826-2857 includes the emoticon's last frame,
+            // whereas the bomb icons expire on it (3600-3604).
+            let keep = match *kind {
+                IconType::Emoticon => *deadline >= logic_frame,
+                _ if *deadline == 0 && RETAINED_ICONS.contains(kind) => true,
+                _ => *deadline > logic_frame,
+            };
+            if !keep {
+                self.icons.remove(kind);
+                self.pending.retain(|(pending, ..)| pending != kind);
+            }
+            keep
+        });
     }
 
     /// Drawable.cpp:5185-5234 enumerates occupied slots, including retained

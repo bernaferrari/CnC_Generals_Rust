@@ -187,6 +187,7 @@ impl BasicDrawable {
             &game_engine::common::audio::AudioInstance,
         )>,
     ) -> Result<(), String> {
+        self.logic_frame = logic_frame;
         self.update_fade();
 
         if self.decal.kind != TerrainDecalType::None {
@@ -241,7 +242,7 @@ impl BasicDrawable {
         }
 
         if let Some(icon_info) = self.icon_info.as_mut() {
-            icon_info.update(self.current_frame);
+            icon_info.update(logic_frame);
         }
 
         self.publish_wheel_info_to_logic();

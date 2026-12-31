@@ -52,6 +52,7 @@ fn encode_versioned_archive(archive: &SaveArchive) -> Vec<u8> {
 
 fn encode_snapshot_archive(snapshot: &WorldSnapshot, save_info: &SaveGameInfo) -> Vec<u8> {
     encode_versioned_save_archive(&SaveArchiveRef {
+        drawable_fade_clock: Some(DrawableFadeClock::ElapsedLogicFrames),
         save_info,
         snapshot,
         campaign_state: Some(&game_engine::System::CampaignManagerXferState::default()),

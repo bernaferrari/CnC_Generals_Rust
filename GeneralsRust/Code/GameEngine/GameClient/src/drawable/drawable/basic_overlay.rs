@@ -336,7 +336,7 @@ impl BasicDrawable {
     pub fn draw_emoticon(&mut self, health_region: Option<&IRegion2D>) {
         // C++ parity: Drawable.cpp drawEmoticon (lines 2826-2857)
         if let Some(icon_info) = &self.icon_info {
-            let now = self.current_frame;
+            let now = self.logic_frame;
             if icon_info.icons.contains_key(&IconType::Emoticon) {
                 let active = health_region.is_some()
                     && icon_info
@@ -675,10 +675,10 @@ impl BasicDrawable {
                 let max_health = body_guard.get_max_health();
                 if health != max_health {
                     let last_heal = body_guard.get_last_healing_timestamp();
-                    let now = self.current_frame;
+                    let now = self.logic_frame;
                     // C++ guards against early-game false positives
                     if now > HEALING_ICON_DISPLAY_TIME
-                        && now.saturating_sub(last_heal) <= HEALING_ICON_DISPLAY_TIME
+                        && now.wrapping_sub(last_heal) <= HEALING_ICON_DISPLAY_TIME
                     {
                         show_healing = true;
                     }
@@ -822,7 +822,7 @@ impl BasicDrawable {
             self.overlay_data.show_bombed = true;
             if timed {
                 self.overlay_data.bomb_type = 1;
-                let now = TheGameLogic::get_frame();
+                let now = self.logic_frame;
                 let remaining = die_frame.saturating_sub(now);
                 self.overlay_data.bomb_timer_seconds = ((remaining as f32) / 30.0).ceil() as u32;
             } else {
@@ -834,7 +834,7 @@ impl BasicDrawable {
             self.overlay_data.bomb_type = 0;
             self.overlay_data.bomb_timer_seconds = 0;
             if let Some(icon_info) = &mut self.icon_info {
-                let now = self.current_frame;
+                let now = self.logic_frame;
                 let expired_timed = icon_info
                     .keep_till_frame
                     .get(&IconType::BombTimed)

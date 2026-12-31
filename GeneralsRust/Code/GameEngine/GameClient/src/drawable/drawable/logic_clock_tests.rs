@@ -50,3 +50,58 @@ fn receiving_expiry_preserves_raw_unsigned_deadline_semantics() {
     assert!(!Drawable::is_expired(&drawable, 0));
     assert!(Drawable::is_expired(&drawable, u32::MAX));
 }
+
+#[test]
+fn restored_icons_use_logic_deadlines_even_when_client_frames_run_ahead() {
+    crate::test_support::ensure_ambient_host();
+    let mut drawable = BasicDrawable::new(DrawableId(90_103));
+    let mut visuals = drawable.capture_xfer_visuals();
+    visuals.overlay_icons = vec![
+        ("DefaultHeal".into(), 0, "Heal".into(), 1),
+        ("BombTimed".into(), 25, "Countdown".into(), 2),
+        ("Emoticon".into(), 25, "Signal".into(), 3),
+    ];
+    drawable.apply_xfer_visuals(&visuals);
+    drawable.set_current_frame(70);
+    drawable.update(0.0, 24);
+    assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
+    drawable.update(0.0, 25);
+    visuals.overlay_icons.remove(1);
+    assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
+    drawable.update(0.0, 26);
+    visuals.overlay_icons.pop();
+    assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
+}
+
+#[test]
+fn repeated_overlay_keeps_restored_emoticon_and_uses_the_observed_game_clock() {
+    use crate::core::game_client::presentation_fixture::overlay_subject;
+    use game_engine::common::ascii_string::AsciiString;
+    use game_engine::common::ini::Anim2DTemplate;
+    use std::sync::Arc;
+
+    crate::test_support::ensure_ambient_host();
+    let mut drawable = BasicDrawable::new(DrawableId(90_104));
+    drawable.set_current_frame(500);
+    let mut template = Anim2DTemplate::new(AsciiString::from("Signal"));
+    template.allocate_images(4);
+    let icon: Arc<dyn Icon> = Arc::new(Anim2DIcon::new(
+        Arc::new(parking_lot::RwLock::new(template)),
+        None,
+        &mut Default::default(),
+    ));
+    drawable.get_icon_info_mut().set_icon(IconType::Emoticon, Arc::clone(&icon), 5, 10);
+    let mut overlay = crate::core::PresentationDrawableSync {
+        draw_logic_frame: 33,
+        emoticon_name: "Signal".into(),
+        emoticon_frames_left: 7,
+        ..overlay_subject()
+    };
+    drawable.apply_presentation_overlay(&overlay, None);
+    overlay.draw_logic_frame += 1;
+    overlay.emoticon_frames_left -= 1;
+    drawable.apply_presentation_overlay(&overlay, None);
+    let info = drawable.get_icon_info_mut();
+    assert_eq!(info.keep_till_frame[&IconType::Emoticon], 40);
+    assert!(Arc::ptr_eq(&info.icons[&IconType::Emoticon], &icon));
+}

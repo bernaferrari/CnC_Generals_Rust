@@ -54,7 +54,68 @@ pub(super) fn validate_entity_records(snapshot: &WorldSnapshot) -> SaveLoadResul
     Ok(())
 }
 
+/// The compact world tail is keyed by object, independently of the optional
+/// full client archive. Validate both typed and file loads before world reset.
+fn validate_drawable_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    use crate::game_logic::{DRAWABLE_FADE_IN, DRAWABLE_FADE_OUT, ObjectId};
+    use generals_presentation::drawable_archive::IconType;
+    use std::collections::HashSet;
+
+    let mut owners = HashSet::with_capacity(snapshot.world_runtime.drawable_xfer.len());
+    for row in &snapshot.world_runtime.drawable_xfer {
+        let id = ObjectId(row.object_id);
+        let invalid = |reason: &str| {
+            SaveLoadError::Corrupted(format!("saved drawable for object {}: {reason}", id.0))
+        };
+        if !snapshot.objects.contains_key(&id) || !owners.insert(id) {
+            return Err(invalid("unknown or duplicate owner"));
+        }
+        match row.fade_mode {
+            0 => {}
+            DRAWABLE_FADE_IN | DRAWABLE_FADE_OUT
+                if row.time_to_fade > 0
+                    && row.time_elapsed_fade <= row.time_to_fade
+                    && u64::from(row.time_elapsed_fade) <= snapshot.frame_number => {}
+            _ => return Err(invalid("invalid fade mode or elapsed frames")),
+        }
+        let tint = &row.tint_envelope;
+        let values = [
+            row.explicit_opacity, row.stealth_opacity, row.effective_stealth_opacity,
+            row.heat_vision_opacity, row.instance_scale, row.decal_opacity,
+            row.decal_opacity_fade_target, row.decal_opacity_fade_rate, row.loco_pitch,
+            row.loco_pitch_rate, row.loco_roll, row.loco_roll_rate, row.loco_yaw,
+            row.loco_accel_pitch, row.loco_accel_pitch_rate, row.loco_accel_roll,
+            row.loco_accel_roll_rate,
+        ];
+        if !values.into_iter()
+            .chain(row.selection_flash_color.into_iter().flatten())
+            .chain(tint.current)
+            .chain(tint.peak)
+            .chain(tint.attack_rate)
+            .chain(tint.decay_rate)
+            .all(f32::is_finite)
+        {
+            return Err(invalid("non-finite presentation state"));
+        }
+
+        // Drawable.cpp:5185-5268 transfers at most one animation per slot.
+        let mut occupied = [false; IconType::XFER_ORDER.len()];
+        for icon in &row.overlay_icons {
+            let kind = IconType::from_name(&icon.name).ok_or_else(|| invalid("unknown icon"))?;
+            if occupied[kind as usize]
+                || icon.template_name.is_empty()
+                || u16::try_from(icon.anim_frame).is_err()
+            {
+                return Err(invalid("invalid or duplicate icon"));
+            }
+            occupied[kind as usize] = true;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn validate_session_records(snapshot: &WorldSnapshot) -> SaveLoadResult<()> {
+    validate_drawable_records(snapshot)?;
     snapshot.world_runtime.validate_dynamics(snapshot.frame_number as u32)?;
     snapshot.world_runtime.crews.validate(
         snapshot.frame_number as u32,

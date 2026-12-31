@@ -488,3 +488,23 @@ fn autosave_rotation_protects_manual_overwrites_and_unreadable_files() {
     assert_eq!(manager.load_game_snapshot("autosave_02").unwrap().save_info.save_type, SaveFileType::Normal);
     assert_eq!(manager.load_game_snapshot("autosave_03").unwrap().save_info.save_type, SaveFileType::AutoSave);
 }
+
+#[test]
+fn drawable_fade_clock_distinguishes_new_archives_without_relabeling_old_saves() {
+    let mut world = GameLogic::new();
+    let id = spawn_saved_crate(&mut world, "FadingCrate");
+    world.set_current_frame(1010);
+    world.host_object_mut(id).unwrap().start_drawable_fade_in(30, 1000);
+    let snapshot = crate::save_load::snapshot::SnapshotBuilder::default()
+        .create_world_snapshot(&world)
+        .unwrap();
+    let bytes = encode_snapshot_archive(&snapshot, &fixture_save_info());
+    let mut archive = decode_versioned_archive(&bytes);
+    assert_eq!(archive.drawable_fade_clock, Some(DrawableFadeClock::ElapsedLogicFrames));
+    assert_eq!(archive.snapshot.world_runtime.drawable_xfer[0].time_elapsed_fade, 10);
+
+    archive.drawable_fade_clock = None;
+    let unmarked = decode_versioned_archive(&encode_versioned_archive(&archive));
+    assert_eq!(unmarked.drawable_fade_clock, None);
+    assert_eq!(unmarked.snapshot.world_runtime.drawable_xfer, archive.snapshot.world_runtime.drawable_xfer);
+}

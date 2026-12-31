@@ -611,6 +611,8 @@ fn capture_world_runtime_impl(
         let pending_material = object.pending_second_material_pass();
         let heat_vision_opacity = pending_material.unwrap_or(heat_vision_opacity);
 
+        // Drawable::xfer preserves the exact float. Only actual defaults
+        // can be elided without changing the next frame after load.
         let has_visuals = object.display.appearance.selection_flash.remaining != 0
             || object.display.appearance.terrain_decal.fade_rate != 0.0
             || object.display.appearance.terrain_decal.opacity != 0.0
@@ -620,15 +622,15 @@ fn capture_world_runtime_impl(
             || hidden
             || hidden_by_stealth
             || object.display.appearance.drawable_fade_mode != 0
-            || (explicit_opacity - 1.0).abs() > f32::EPSILON
-            || (instance_scale - 1.0).abs() > f32::EPSILON
+            || explicit_opacity != 1.0
+            || instance_scale != 1.0
             || tint_status != 0
             || prev_tint_status != 0
             || expiration_date != 0
             || pending_material.is_some()
-            || heat_vision_opacity > 0.0
-            || (stealth_opacity - 1.0).abs() > f32::EPSILON
-            || (effective_stealth_opacity - 1.0).abs() > f32::EPSILON
+            || heat_vision_opacity != 0.0
+            || stealth_opacity != 1.0
+            || effective_stealth_opacity != 1.0
             || has_loco_info
             || !overlay_icons.is_empty()
             || tint_envelope.seen;

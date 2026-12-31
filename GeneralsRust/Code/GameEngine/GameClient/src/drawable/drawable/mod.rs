@@ -408,6 +408,8 @@ pub struct BasicDrawable {
     // Presentation copy of the receiving session policy, never a simulation owner.
     receiving_time_of_day: Option<crate::system::TimeOfDay>,
     current_frame: u32,
+    // Icon deadlines use the receiving game clock even when client time differs.
+    logic_frame: u32,
     model: DrawableModel,
     presentation: ObjectPresentation,
     health: HealthPresentation,
@@ -488,6 +490,7 @@ impl BasicDrawable {
             pending_time_of_day: AtomicU8::new(0),
             receiving_time_of_day: None,
             current_frame: 0,
+            logic_frame: 0,
             model: DrawableModel::default(),
             presentation: ObjectPresentation::default(),
             health: HealthPresentation::default(),

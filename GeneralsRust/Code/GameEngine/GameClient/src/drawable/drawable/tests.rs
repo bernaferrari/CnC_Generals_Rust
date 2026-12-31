@@ -1528,3 +1528,34 @@ fn source_base_and_instance_archive_independently() {
     );
     assert_eq!(loaded.get_transform(), source.get_transform());
 }
+
+#[test]
+fn restoring_visible_visuals_unhides_existing_modules() {
+    crate::test_support::ensure_ambient_host();
+    let observed = Arc::new(Mutex::new(ConditionAndHiddenObservation::default()));
+    let mut drawable = BasicDrawable::new(DrawableId(1));
+    let mut source = BasicDrawable::new(DrawableId(1));
+    source.set_second_material_pass_opacity(0.25);
+    source.set_opacity(0.5);
+    drawable.add_draw_module(Box::new(ConditionAndHiddenTestModule {
+        observed: Arc::clone(&observed),
+    }));
+    drawable.apply_stealth_look(StealthLook::Invisible);
+    assert_eq!(observed.lock().hidden, Some(true));
+    drawable.apply_xfer_visuals(&source.capture_xfer_visuals());
+    assert_eq!(observed.lock().hidden, Some(false));
+
+    drawable.set_drawable_hidden(true);
+    drawable.set_opacity(0.75);
+    drawable.set_second_material_pass_opacity(0.8);
+    assert_eq!(observed.lock().hidden, Some(true));
+    drawable.apply_archive(
+        &source.capture_archive().unwrap(),
+        None,
+        false,
+        DrawableIconContent::Compatibility,
+    ).unwrap();
+    assert_eq!(observed.lock().hidden, Some(false));
+    assert_eq!(drawable.overlay_data.second_material_pass_opacity, 0.25);
+    assert_eq!(drawable.opacity.base, 0.5);
+}

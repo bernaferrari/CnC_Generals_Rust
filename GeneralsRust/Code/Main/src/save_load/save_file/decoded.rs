@@ -38,6 +38,16 @@ pub struct SaveMapArchive {
     pub source_game_info: Option<game_engine::common::system::skirmish_game_info::SkirmishGameInfo>,
 }
 
+/// Drawable.cpp:5068-5074 stores elapsed logic frames. Early unmarked Rust
+/// writers clipped absolute start frames to the duration, then later writers
+/// stored elapsed frames under the same key. Both can produce identical bytes.
+/// Preserve the existing elapsed interpretation for unmarked saves. A label
+/// change must leave an unmarked save unmarked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) enum DrawableFadeClock {
+    ElapsedLogicFrames,
+}
+
 /// Owned versioned save archive. Framing and format version are owned by
 /// `generals_save`; ownership and field layout here are explicit.
 #[derive(Debug, Deserialize)]
@@ -52,6 +62,8 @@ pub struct SaveArchive {
     pub terrain_visual_archive: Option<crate::save_load::snapshot::TerrainVisualArchive>,
     pub particle_system_archive: Option<generals_particles::archive::ParticleSystemManagerArchive>,
     pub map: Option<SaveMapArchive>,
+    #[serde(default)]
+    pub(super) drawable_fade_clock: Option<DrawableFadeClock>,
 }
 
 /// Borrowed serialization form avoids cloning a large world merely to wrap it
@@ -67,4 +79,6 @@ pub struct SaveArchiveRef<'a> {
     pub terrain_visual_archive: Option<&'a crate::save_load::snapshot::TerrainVisualArchive>,
     pub particle_system_archive: Option<&'a generals_particles::archive::ParticleSystemManagerArchive>,
     pub map: Option<&'a SaveMapArchive>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) drawable_fade_clock: Option<DrawableFadeClock>,
 }

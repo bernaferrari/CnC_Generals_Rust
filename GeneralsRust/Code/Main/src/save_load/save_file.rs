@@ -16,7 +16,7 @@ mod decoded;
 mod map_admission;
 pub use decoded::{DecodedGameSave, MapAdmissionIntent};
 pub(crate) use decoded::SaveArchive;
-use decoded::{SaveArchiveRef, SaveMapArchive};
+use decoded::{DrawableFadeClock, SaveArchiveRef, SaveMapArchive};
 
 /// Production saves are a single versioned serde archive compressed with zstd.
 /// The wire envelope (magic, `FORMAT_VERSION`, size field, zstd and named MessagePack codec)
@@ -110,6 +110,7 @@ pub(crate) fn rewrite_versioned_save_archive(
 // would extract scratch maps and modify the running game's state.
 fn encode_existing_save(archive: &SaveArchive) -> SaveLoadResult<Vec<u8>> {
     encode_versioned_save_archive(&SaveArchiveRef {
+        drawable_fade_clock: archive.drawable_fade_clock,
         save_info: &archive.save_info,
         snapshot: &archive.snapshot,
         campaign_state: archive.campaign_state.as_ref(),
@@ -709,6 +710,7 @@ impl SaveFileManager {
         Ok(CapturedSave {
             path: save_path,
             archive: Box::new(SaveArchive {
+                drawable_fade_clock: Some(DrawableFadeClock::ElapsedLogicFrames),
                 save_info: effective_info,
                 snapshot: if mission { Box::default() } else { Box::new(world_snapshot) },
                 campaign_state: Some(campaign_state),
@@ -1077,6 +1079,7 @@ impl SaveFileManager {
             world_snapshot
         };
         let archive = SaveArchiveRef {
+            drawable_fade_clock: Some(DrawableFadeClock::ElapsedLogicFrames),
             save_info,
             snapshot,
             campaign_state: Some(campaign_state),
@@ -1169,6 +1172,7 @@ impl SaveFileManager {
     ) -> SaveLoadResult<Vec<u8>> {
         let empty_world = WorldSnapshot::default();
         let archive = SaveArchiveRef {
+            drawable_fade_clock: Some(DrawableFadeClock::ElapsedLogicFrames),
             save_info,
             snapshot: &empty_world,
             campaign_state: Some(campaign_state),

@@ -49,6 +49,7 @@ fn archive(companion: Option<ParticleSystemManagerArchive>) -> Vec<u8> {
     let snapshot = WorldSnapshot::default();
     let save_info = fixture_save_info();
     encode_versioned_save_archive(&SaveArchiveRef {
+        drawable_fade_clock: Some(DrawableFadeClock::ElapsedLogicFrames),
         save_info: &save_info,
         snapshot: &snapshot,
         campaign_state: Some(&game_engine::System::CampaignManagerXferState::default()),

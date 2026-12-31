@@ -486,6 +486,7 @@ impl BasicDrawable {
         overlay: &crate::core::PresentationDrawableSync,
         indicator_color: Option<(u8, u8, u8)>,
     ) {
+        self.logic_frame = overlay.draw_logic_frame;
         let health_pct = if overlay.health_max > 0.0 {
             overlay.health_current / overlay.health_max
         } else {
@@ -513,11 +514,7 @@ impl BasicDrawable {
         self.health.show_healing = overlay.show_healing;
         self.health.healing_icon_type = overlay.healing_icon_type;
         self.pips.garrisoned_ids.clone_from(&overlay.garrisoned_ids);
-        if !overlay.emoticon_name.is_empty() && overlay.emoticon_frames_left > 0 {
-            let _ = self.set_emoticon(&overlay.emoticon_name, overlay.emoticon_frames_left as u32);
-        } else {
-            self.clear_emoticon();
-        }
+        self.sync_emoticon(&overlay.emoticon_name, overlay.emoticon_frames_left);
         self.presentation.formation_id = overlay.formation_id;
         self.set_caption_text(&overlay.caption);
 
@@ -702,6 +699,28 @@ impl BasicDrawable {
         }
     }
 
+    // A host observation repeats the current command. Reconstructing its
+    // animation every time would discard the restored Anim2D frame and clock.
+    fn sync_emoticon(&mut self, template_name: &str, frames_left: i32) {
+        if template_name.is_empty() || frames_left <= 0 {
+            self.clear_emoticon();
+            return;
+        }
+        let deadline = if frames_left == i32::MAX {
+            game_engine::common::system::game_common::FOREVER as u32
+        } else {
+            self.logic_frame.wrapping_add(frames_left as u32)
+        };
+        if let Some(info) = self.icon_info.as_mut()
+            && info.icons.get(&IconType::Emoticon)
+                .and_then(|icon| icon.anim2d_template_name()) == Some(template_name)
+        {
+            info.keep_till_frame.insert(IconType::Emoticon, deadline);
+            return;
+        }
+        let _ = self.set_emoticon(template_name, deadline.wrapping_sub(self.logic_frame));
+    }
+
     pub fn set_emoticon(
         &mut self,
         template_name: &str,
@@ -711,7 +730,7 @@ impl BasicDrawable {
             template_name,
             &mut game_engine::common::random_value::RandomState::default(),
         )?;
-        let current_frame = self.current_frame;
+        let current_frame = self.logic_frame;
         self.get_icon_info_mut().set_icon(
             IconType::Emoticon,
             Arc::new(icon),
@@ -998,6 +1017,11 @@ impl BasicDrawable {
 
     /// Restore C++ `Drawable::xfer` visual subset after live load.
     pub fn apply_xfer_visuals(&mut self, visuals: &DrawableXferVisualSnapshot) {
+        // A standalone compact transfer replaces the previous object's state.
+        // Layering a tail over a full client archive retains its wheel data.
+        if !visuals.has_loco {
+            self.loco_info = None;
+        }
         self.apply_xfer_fields(visuals);
         self.icon_info = IconInfo::from_visuals(&visuals.overlay_icons).map(Box::new);
     }
@@ -1017,11 +1041,9 @@ impl BasicDrawable {
         self.opacity.stealth_opacity = visuals.stealth_opacity;
         self.opacity.effective_stealth_opacity = visuals.effective_stealth_opacity;
         self.pose.instance_scale = visuals.instance_scale;
-        self.opacity.second_material_pass_opacity = visuals.heat_vision_opacity;
+        self.restore_second_material_pass_opacity(visuals.heat_vision_opacity);
         self.tint.status.bits = visuals.tint_status;
         self.tint.previous_status.bits = visuals.prev_tint_status;
-        self.visibility.hidden = visuals.hidden;
-        self.visibility.hidden_by_stealth = visuals.hidden_by_stealth;
         self.expiration_frame = if visuals.expiration_date > 0 {
             Some(visuals.expiration_date)
         } else {
@@ -1039,7 +1061,14 @@ impl BasicDrawable {
             loco.acceleration_roll = visuals.loco_accel_roll;
             loco.acceleration_roll_rate = visuals.loco_accel_roll_rate;
         }
-        if self.visibility.hidden || self.visibility.hidden_by_stealth {
+        self.restore_hidden_status(visuals.hidden, visuals.hidden_by_stealth);
+    }
+
+    pub(super) fn restore_hidden_status(&mut self, hidden: bool, by_stealth: bool) {
+        let was_hidden = self.is_scene_effectively_hidden();
+        self.visibility.hidden = hidden;
+        self.visibility.hidden_by_stealth = by_stealth;
+        if was_hidden || self.is_scene_effectively_hidden() {
             self.update_hidden_status();
         }
     }
@@ -1061,8 +1090,12 @@ impl BasicDrawable {
     }
 
     pub fn set_second_material_pass_opacity(&mut self, opacity: f32) {
-        self.opacity.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
-        self.overlay_data.second_material_pass_opacity = self.opacity.second_material_pass_opacity;
+        self.restore_second_material_pass_opacity(opacity.clamp(0.0, 1.0));
+    }
+
+    pub(super) fn restore_second_material_pass_opacity(&mut self, opacity: f32) {
+        self.opacity.second_material_pass_opacity = opacity;
+        self.overlay_data.second_material_pass_opacity = opacity;
     }
 
     pub fn set_effective_opacity(&mut self, pulse_factor: f32, explicit_opacity: Option<f32>) {

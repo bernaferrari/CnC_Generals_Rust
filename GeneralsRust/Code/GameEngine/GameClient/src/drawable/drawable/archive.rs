@@ -233,6 +233,7 @@ impl BasicDrawable {
         self.tint.envelope = archive.tint_envelope.clone();
 
         self.set_terrain_decal(archive.terrain_decal_type);
+        self.opacity.base = archive.explicit_opacity;
         self.opacity.explicit_opacity = archive.explicit_opacity;
         self.opacity.stealth_opacity = archive.stealth_opacity;
         self.opacity.effective_stealth_opacity = archive.effective_stealth_opacity;
@@ -270,9 +271,7 @@ impl BasicDrawable {
         self.opacity.stealth_look = StealthLook::None;
         self.tint.flash_count = archive.flash_count;
         self.tint.flash_color = color_bits_to_vector3(archive.flash_color_argb);
-        self.visibility.hidden = archive.hidden;
-        self.visibility.hidden_by_stealth = archive.hidden_by_stealth;
-        self.opacity.second_material_pass_opacity = archive.second_material_pass_opacity;
+        self.restore_second_material_pass_opacity(archive.second_material_pass_opacity);
         self.pose.instance_transform = matrix_from_archive(archive.instance_transform);
         self.pose.instance_scale = archive.instance_scale;
         self.drawable_info.shroud_status_object_id = archive.shroud_status_object_id;
@@ -280,9 +279,7 @@ impl BasicDrawable {
 
         self.icon_info = IconInfo::from_archive(&archive.icons, icon_content)?.map(Box::new);
 
-        if self.visibility.hidden || self.visibility.hidden_by_stealth {
-            self.update_hidden_status();
-        }
+        self.restore_hidden_status(archive.hidden, archive.hidden_by_stealth);
         if let Some(device) = receiving_audio_device {
             let mut audio = device
                 .lock()

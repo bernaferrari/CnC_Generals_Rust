@@ -264,5 +264,79 @@ fn live_icons_keep_animation_identity_with_and_without_a_deadline() {
     drawable.get_icon_info_mut().update(24);
     assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
     drawable.get_icon_info_mut().update(25);
+    assert_eq!(drawable.capture_xfer_visuals().overlay_icons, visuals.overlay_icons);
+    drawable.get_icon_info_mut().update(26);
     assert!(drawable.capture_xfer_visuals().overlay_icons.is_empty());
+}
+
+#[test]
+fn malformed_drawable_records_fail_before_replacing_the_live_world() {
+    let mut source = world();
+    source.set_current_frame(250);
+    source.host_object_mut(ID).unwrap().start_drawable_fade_in(20, 234);
+    let builder = SnapshotBuilder::default();
+    let mut saved = builder.create_world_snapshot(&source).unwrap();
+    let original = saved.world_runtime.drawable_xfer[0].clone();
+    let mut receiving = world();
+    receiving.set_current_frame(97);
+    for failure in [
+        "duplicate", "foreign", "mode", "duration", "elapsed", "opacity", "icon", "duplicate icon",
+    ] {
+        let mut row = original.clone();
+        match failure {
+            "foreign" => row.object_id += 1,
+            "mode" => row.fade_mode = 7,
+            "duration" => row.time_to_fade = 0,
+            "elapsed" => row.time_elapsed_fade = 21,
+            "opacity" => row.explicit_opacity = f32::NAN,
+            "icon" | "duplicate icon" => {
+                let icon = crate::game_logic::DrawableOverlayIcon {
+                    name: "Emoticon".into(),
+                    template_name: "Signal".into(),
+                    ..Default::default()
+                };
+                row.overlay_icons = vec![icon.clone(), icon];
+                if failure == "icon" {
+                    row.overlay_icons.truncate(1);
+                    row.overlay_icons[0].anim_frame = u32::MAX;
+                }
+            }
+            _ => {}
+        }
+        saved.world_runtime.drawable_xfer = vec![row];
+        if failure == "duplicate" {
+            saved.world_runtime.drawable_xfer.push(original.clone());
+        }
+        let malformed = generals_save::codec::encode(&saved).unwrap();
+        assert!(WorldSnapshot::from_bytes(&malformed).is_err(), "decoded {failure}");
+        assert!(builder.restore_from_snapshot(&saved, &mut receiving).is_err(), "admitted {failure}");
+        assert_eq!(receiving.get_frame(), 97);
+        assert_eq!(receiving.host_object(ID).unwrap().drawable_fade_opacity(97), 1.);
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn compact_visual_restore_resets_stale_motion_and_material_overlay() {
+    use game_client::drawable::{BasicDrawable, DrawableId};
+
+    let mut receiving = BasicDrawable::new(DrawableId(1));
+    let mut old = receiving.capture_xfer_visuals();
+    old.has_loco = true;
+    old.loco_pitch = 0.25;
+    receiving.apply_xfer_visuals(&old);
+    receiving.set_second_material_pass_opacity(0.75);
+    let fresh = BasicDrawable::new(DrawableId(2)).capture_xfer_visuals();
+    receiving.apply_xfer_visuals(&fresh);
+    assert_eq!(receiving.overlay_data.second_material_pass_opacity, 0.);
+    assert!(!receiving.capture_xfer_visuals().has_loco);
+}
+
+#[test]
+fn drawable_transfer_preserves_one_ulp_below_default_opacity() {
+    let mut world = world();
+    let opacity = f32::from_bits(1f32.to_bits() - 1);
+    world.host_object_mut(ID).unwrap().display.appearance.drawable_explicit_opacity = opacity;
+    round_trip(&mut world);
+    assert_eq!(world.host_object(ID).unwrap().display.appearance.drawable_explicit_opacity, opacity);
 }
