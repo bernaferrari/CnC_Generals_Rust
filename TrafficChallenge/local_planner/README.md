@@ -1,39 +1,44 @@
 # Local steering comparison
 
-Use these two consumers to evaluate an unpublished Rust planner. Supply trusted local checkouts. The game, the benchmark and the planner keep separate manifests and histories. Nothing here downloads a planner or changes the movement rules in normal builds.
+The two runners compare an unpublished local Rust library with the existing controllers. They build in temporary directories. Ordinary game builds have no dependency on the kit. The game and referee still own physics and scoring. Neither supplies steering to the kit candidate.
 
-## Compare against the independent referee
+## Independent referee
 
-Run from the game repository root with the sibling checkouts shown below. The script builds an out-of-tree native executable and prints CSV. Specify course names to limit the run. The default seed is zero.
+Run from the game repository root with trusted sibling checkouts. The native runner writes CSV and accepts course names and a seed.
 
 ```sh
 python3 TrafficChallenge/local_planner/run.py compare --kit ../rts-motion-kit --challenge ../TrafficChallenge
-python3 TrafficChallenge/local_planner/run.py compare --check gate
-SEED=7 python3 TrafficChallenge/local_planner/run.py compare open gate intersection
-INCLUDE_LEGACY=1 python3 TrafficChallenge/local_planner/run.py compare gate
+python3 TrafficChallenge/local_planner/run.py compare --check gate thousand legion
+SEED=13 python3 TrafficChallenge/local_planner/run.py compare thousand legion
+KIT_ONLY=1 SEED=42 python3 TrafficChallenge/local_planner/run.py compare thousand legion
 ```
 
-The referee owns motion, collisions and scoring. The CSV includes Starter and Flow controls and a coordinated candidate. This is an experiment with one ground layer, regular orders and static objectives. The candidate uses the kit's `rts_traffic::passage` interface.
+The default CSV has three rows per course. Starter and Flow are controls. The `kit` row never calls either solver. The older Flow blends remain optional via `INCLUDE_LEGACY=1`.
 
-On a straight divider with one opening and clear banks, the candidate derives the gap from the occupancy grid and runs the kit's queue. A direction field can lead a tank's center along a wall while a corner hits the entrance. The queue aligns the full formation before the entrance, stages the opposing bank away from the exit and coordinates the direction change. A map revision or a new destination invalidates the crossing. No scene names or seeds enter the steering policy.
+For a single opening between clear banks, `passage::Crossing` aligns the convoy, stages the opposing bank and switches direction once the exit clears. For a perforated divider, `corridor::Router` assigns contiguous lanes to separated groups and keeps followers in the same file. The kit estimates departure delays for perpendicular groups. A convoy can reach the exit after slower pedestrians cross it. Same-bank walkers follow the waypoint directly on these clear banks. `fleet::Fleet` supplies local traffic avoidance for the other movers. The consumer applies braking limits, stops at the assigned post and permits reversing for nearby vehicle posts. A changed order invalidates the delay schedule. A new grid revision invalidates the router.
 
-On other maps, Starter retains vehicle routing and infantry detours. Walkers with a clear rectangle to the goal follow a braking curve and blend in a quarter of the kit's local advice. The candidate refreshes those orders within a walker's acceleration time, capped at ten ticks. Changed orders and map revisions trigger an immediate refresh. A course without a matching divider or an eligible walker measures the Starter fallback. The older Flow blends remain available with `INCLUDE_LEGACY=1`.
+These policies cover regular point-to-point movement on open ground and isolated straight dividers. They assume a single ground layer and clear approaches. They have no general maze routing or special mission logic. No course names or seeds enter the steering policy.
 
-`--check` exercises the real referee with 1,024 gate seeds. All ordered units must stop within tolerance without wall hits or recorded overlaps. The centered case must beat Starter on score, waiting and turning. The tests also exercise invalidation and reject open terrain and multiple gaps.
+`--check` runs the real local referee. All 24 orders must settle without wall contact or recorded overlaps across 1,024 gate variants. On the centered gate, score, jam time and turning must beat Starter. Both large crossings must beat Starter on arrivals and score with no final overlap or wall tick on seeds 0, 13 and 42. Other checks exercise roster changes and route invalidation. Timing remains a separate measurement because host load varies. Native timings do not measure Wasm judge cost.
 
-These are native development checks. They do not provide guest memory, fuel or official Wasm judge scores. Compare outcomes first. Timing varies with host load.
-
-## Run the game
+## Game
 
 ```sh
-python3 TrafficChallenge/local_planner/run.py game --check --kit ../rts-motion-kit men army gate thousand-return-clear thousand
+python3 TrafficChallenge/local_planner/run.py game --check --kit ../rts-motion-kit men army gate thousand-return-clear thousand horde legion
+python3 TrafficChallenge/local_planner/run.py game thousand-return thousand-return-clear thousand-outbound thousand-staggered thousand
 ```
 
-The game needs the usual local retail data, Cargo build tools and space for a fresh optimized build. The script exports the committed GeneralsRust tree into a temporary directory. Uncommitted changes are excluded. The first run builds the unmodified control. The second adds the external dependency and steering adapter only inside that temporary tree. The script expects one specific hook in the committed source and fails if it moves. Two focused tests exercise both motion rules, the speed cap, opposite proposals and route authority. With `--check`, the runner compares misses, remaining overlaps and active moves for each course. It also compares settling time and turning when the control fully arrives and stops. A regression exits with a diagnostic after both runs. Tick cost is reported separately because load varies.
+The runner needs local retail data and space for an optimized build. It exports the committed GeneralsRust tree and prints the revision. It builds and runs the unmodified control before adding the kit to that temporary copy. Hook checks stop the build if the expected source changes.
 
-The game experiment refines existing batched Enhanced infantry predictions. Nearby movers keep their measured velocity in the prediction even when the host owns their orders. Otherwise a moving tank appears parked and walkers repeatedly change passing sides. The candidate accepts a nonzero suggestion only when it follows the route within about 2.6 degrees. The first sidestep offered by the planner is about 15 degrees. Those turns retain the native hull-aware decision. Accepted speeds never exceed the unit's march speed.
+The candidate replaces both Enhanced planning paths. It bypasses the batch search, serial search, doorway steering, infantry flow and post-step yield controller. It keeps the game's issued orders, formation assignments, pathfinder, acceleration, collision sweeps and arrival tests. Classic has no kit step. In Enhanced, one snapshot includes movers, parked vehicles and infantry. A reversed, redirected or waiting unit can be visible without receiving an obsolete course. If a waypoint changes after planning, the unit follows its new route until the next snapshot. The kit never calls the native steering search.
 
-Serial decisions, explicit yield requests, reserved paths and doorway queues retain host control. Consequently the game's small gate scene exercises the existing doorway policy. Only the separate referee uses the kit's single-lane queue. The experiment pays for both planners when a batch is eligible. The game owns acceleration, collision resolution, order completion and persistence. Classic has no external planning step.
+Crowded orders can begin inside terrain. Rejecting every proposed velocity whose endpoint still touched that tile stranded vehicles there. The candidate relies on the actual swept hull for terrain contact and uses the occupancy grid to identify isolated openings. The kit supplies heading and speed. A fixed lead of one and a half cells reduces weaving as vehicles approach an exact fit. Infantry use the ordinary fleet planner so a waiting foot soldier cannot hold the entire vehicle queue. The host already brakes on approach, so the adapter preserves the final heading within a hull length of the post.
+
+Focused tests check lateral advice, speed caps, stopping, final approaches, Classic rules and stale routes. The optional game regression check compares misses, remaining motion and final overlap counts in every scenario. When the control finishes all orders it also compares last settling time and turning. Any regression fails the check after reporting both runs. Inspect the individual reports for transient overlaps, route waits and tick costs. On POSIX the runner prints the child process CPU time, including startup, map loading and reporting. Tick timings cover simulation only.
+
+The comparison is experimental. On game revision `0db156e882` with kit `d949ad6`, the kit reduced misses, final overlaps and process CPU on all three large mixed crossings. The strict game check still fails. More units were moving at the end of two crossings, and the gate and clear return took longer. The isolated return also missed more posts. Three steering tests in the wider game suite expect behavior that the adapter omits during a direct steering call or a prepared yield request. They cover a neutral walker deadlock, stopping at a final post and committing a request to move aside. Run the wider suite before considering a change to normal gameplay.
+
+The translated return control keeps the group size and relative order but starts on clearer terrain. Outbound and return controls separate the two streams. The staggered version delays the return order. These are diagnostic runs. The full mixed cases retain simultaneous orders and their original deadlines.
 
 ## Provenance
 

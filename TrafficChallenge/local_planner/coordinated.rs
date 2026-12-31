@@ -1,19 +1,22 @@
-//! Use the kit for a one-lane crossing. On complex maps the benchmark's
-//! Starter still routes vehicles and handles detours around terrain.
+//! Independent point-to-point controller. Only the referee integrates motion.
 use super::passage::Queue;
-use rts_traffic::{Agent, Planner};
-use traffic_challenge::{Agent as Actor, Command, DT, Grid, Kind, solver};
+use glam::Vec2;
+use rts_motion_kit::corridor::{Router, Trip, departure_delays};
+use rts_traffic::fleet::{Fleet, Settings, Unit};
+use traffic_challenge::{Agent as Actor, Command, DT, Grid, Kind};
 
 #[derive(Default)]
 pub struct Coordinated {
     queue: Option<Queue>,
-    route: solver::Solver,
-    planner: Planner,
-    agents: Vec<Agent>,
-    commands: Vec<Option<Command>>,
-    orders: Vec<(u16, Kind, Option<[f32; 2]>)>,
+    router: Option<Router>,
+    fleet: Fleet,
+    trips: Vec<Trip>,
+    units: Vec<Unit>,
+    stalled: Vec<u32>,
     revision: u32,
-    refresh: u32,
+    delays: Vec<f32>,
+    issued: u32,
+    orders: Vec<(u16, Kind, Option<[f32; 2]>)>,
 }
 
 fn blocked(grid: &Grid, [x, y]: [f32; 2], radius: f32) -> bool {
@@ -22,20 +25,14 @@ fn blocked(grid: &Grid, [x, y]: [f32; 2], radius: f32) -> bool {
         .any(|j| (tile(x - radius)..=tile(x + radius)).any(|i| grid.solid(i, j)))
 }
 
-// A clear bounding rectangle is conservative on diagonal trips. An
-// obstructed rectangle keeps the route follower's original waypoints.
-fn clear_trip(grid: &Grid, a: &Actor) -> bool {
-    let Some(goal) = a.goal else { return false };
-    let half = grid.half(a.kind);
-    let (x0, y0) = grid.tile(a.pos.min(goal) - half);
-    let (x1, y1) = grid.tile(a.pos.max(goal) + half);
-    (y0..=y1).all(|y| (x0..=x1).all(|x| !grid.solid(x, y)))
-}
-
 impl Coordinated {
     pub fn plan(&mut self, tick: u32, grid: &Grid, actors: &[Actor], out: &mut [Command]) {
-        if tick == 0 {
+        if tick == 0 || self.revision != grid.revision {
+            self.orders.clear();
             self.queue = Queue::new(grid, actors);
+            self.router = None;
+            self.revision = grid.revision;
+            self.stalled.clear();
         }
         if let Some(q) = &mut self.queue {
             if q.plan(grid, actors, out) {
@@ -43,78 +40,109 @@ impl Coordinated {
             }
             self.queue = None;
         }
-        self.route.plan(tick, grid, actors, out);
-        if grid.objective != Default::default()
-            || !actors
-                .iter()
-                .any(|a| a.active() && a.kind == Kind::Infantry && a.goal.is_some())
-        {
-            self.refresh = 0;
-            return;
-        }
-        // The host integrates acceleration every tick. Reconsider the local
-        // heading after a walker can change its speed by a full cruise speed.
-        // Route changes invalidate all old advice, including a neighbor's.
+        let router = self
+            .router
+            .get_or_insert_with(|| Router::new(grid.width, grid.height, grid.cell, &grid.blocked));
+        self.trips.clear();
+        self.trips.extend(actors.iter().map(|a| {
+            let half = grid.half(a.kind);
+            Trip {
+                position: a.pos.to_array(),
+                goal: a.goal.unwrap_or(a.pos).to_array(),
+                half_length: half.x,
+                half_width: half.y,
+                speed: grid.speed(a.kind),
+                group: a.group.into(),
+            }
+        }));
+        let lanes = router.multiple_openings();
         let orders = || {
             actors
                 .iter()
-                .map(|a| (a.group, a.kind, a.goal.map(|v| v.to_array())))
+                .map(|a| (a.group, a.kind, a.goal.map(|p| p.to_array())))
         };
-        if tick > 0
-            && tick < self.refresh
-            && grid.revision == self.revision
-            && self.orders.iter().copied().eq(orders())
-        {
-            for (o, cmd) in out.iter_mut().zip(&self.commands) {
-                if let Some(c) = cmd {
-                    *o = *c;
-                }
-            }
-            return;
-        }
-        self.orders.clear();
-        self.orders.extend(orders());
-        self.revision = grid.revision;
-        let response = grid.speed(Kind::Infantry) / grid.accel(Kind::Infantry);
-        self.refresh = tick.saturating_add((response / DT).clamp(1., 10.) as u32);
-        self.commands.clear();
-        self.commands.resize(actors.len(), None);
-        self.agents.clear();
-        for (id, a) in actors.iter().enumerate().filter(|(_, a)| a.active()) {
-            let mobile = a.kind == Kind::Infantry && clear_trip(grid, a);
-            let half = grid.half(a.kind);
-            let mut agent = Agent {
-                id: id as u32,
-                position: a.pos.to_array(),
-                velocity: a.velocity.to_array(),
-                radius: if a.kind == Kind::Infantry {
-                    half.x
-                } else {
-                    half.length()
-                },
-                mobile,
-                ..Agent::default()
+        if !self.orders.iter().copied().eq(orders()) {
+            self.orders.clear();
+            self.orders.extend(orders());
+            self.issued = tick;
+            self.stalled.clear();
+            self.delays = if lanes {
+                departure_delays(&self.trips)
+            } else {
+                vec![0.; actors.len()]
             };
-            if let Some(goal) = a.goal.filter(|_| mobile) {
-                let d = goal - a.pos;
-                let limits = grid.limits(a.kind, a.pos);
-                let left = (d.length() - 0.2 * a.tolerance()).max(0.);
-                let speed = (1.75 * limits.acceleration * left).sqrt().min(limits.speed);
-                agent.preferred = (d.normalize_or_zero() * speed).to_array();
-            }
-            self.agents.push(agent);
+            // On approach, let the column follow its lane. Stronger
+            // local turns are useful on open ground with crossing traffic.
+            self.fleet = Fleet::with_settings(Settings {
+                steering: if lanes { 0.15 } else { 1. },
+                ..Settings::default()
+            });
         }
-        let advice = self
-            .planner
-            .plan(&self.agents, DT, |pos, r| blocked(grid, pos, r));
-        for (a, proposal) in self.agents.iter().zip(advice) {
-            if a.mobile {
-                let cmd = &mut out[a.id as usize];
-                cmd.reverse = false;
-                cmd.velocity = a.preferred.into();
-                cmd.velocity = cmd.velocity.lerp(proposal.velocity.into(), 0.25);
-                self.commands[a.id as usize] = Some(*cmd);
+        let targets = router.guide(&self.trips);
+        self.units.clear();
+        self.stalled.resize(actors.len(), 0);
+        for (id, a) in actors.iter().enumerate().filter(|(_, a)| a.active()) {
+            let trip = self.trips[id];
+            let to = Vec2::from_array(targets[id]) - a.pos;
+            let left = if targets[id] == trip.goal {
+                to.length()
+            } else {
+                f32::INFINITY
+            };
+            let limits = grid.limits(a.kind, a.pos);
+            let speed = (1.75 * limits.acceleration * (left - 0.2 * a.tolerance()).max(0.))
+                .sqrt()
+                .min(limits.speed);
+            let (s, c) = a.heading.sin_cos();
+            let mobile = (tick - self.issued) as f32 * DT >= self.delays[id]
+                && a.goal.is_some()
+                && left > 0.55 * a.tolerance();
+            self.stalled[id] = if mobile && a.velocity.length() < 0.15 * limits.speed {
+                self.stalled[id].saturating_add(1)
+            } else {
+                0
+            };
+            // Same-bank ranks need no per-neighbor search on a clear bank.
+            // Their velocity follows the kit waypoint and the same braking curve.
+            if lanes && a.kind == Kind::Infantry && left.is_finite() {
+                out[id] = Command {
+                    velocity: if mobile {
+                        to.normalize_or_zero() * speed
+                    } else {
+                        Default::default()
+                    },
+                    reverse: false,
+                };
+                continue;
             }
+            self.units.push(Unit {
+                id: id as u32,
+                position: trip.position,
+                velocity: a.velocity.to_array(),
+                direction: if mobile {
+                    to.normalize_or_zero().to_array()
+                } else {
+                    [0.; 2]
+                },
+                distance: left,
+                speed,
+                forward: [c, s],
+                half_length: trip.half_length,
+                half_width: trip.half_width,
+                walker: a.kind == Kind::Infantry,
+                layer: 0,
+                stalled: self.stalled[id],
+            });
+        }
+        let advice = self.fleet.plan(&self.units, DT, |p, r| blocked(grid, p, r));
+        for (u, cmd) in self.units.iter().zip(advice) {
+            out[u.id as usize] = Command {
+                velocity: cmd.velocity.into(),
+                reverse: lanes
+                    && !u.walker
+                    && u.distance < 100.
+                    && (u.direction[0] * u.forward[0] + u.direction[1] * u.forward[1]) < -0.5,
+            };
         }
     }
 }

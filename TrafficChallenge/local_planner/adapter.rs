@@ -1,130 +1,145 @@
-//! Game-side experiment only. The host owns routing, reservations, vehicle
-//! policy, acceleration, arrival, sweeps, and all changes to simulation state.
+//! Experimental Enhanced steering. The game owns orders, path nodes,
+//! acceleration, swept collision response and arrival checks.
 use super::*;
 use generals_sim::pathfinding::SURFACE_GROUND;
-use rts_traffic::{Agent, Planner};
+use rts_traffic::fleet::{Fleet, Settings, Unit};
+use rts_traffic::throat;
 
 impl GameLogic {
-    pub(super) fn plan_walkers(&self, crowd: &mut Crowd) {
+    pub(super) fn plan_fleet(&self, crowd: &mut Crowd) {
+        crowd.plans.clear();
         if !self.rules.motion_rules.enhanced() {
             return;
         }
-        self.builtin_look_ahead(crowd);
-        if !crowd.plans.is_empty() && crowd.bodies.iter().any(|b| b.moving && b.is_walker) {
-            self.refine_walker_plans(crowd);
-        }
-    }
-
-    fn refine_walker_plans(&self, crowd: &mut Crowd) {
         let grid = &self.pathfinding_system.grid;
         let room = &self.logistics.field_operations.fieldcraft.room;
-        let mut requests = Vec::new();
-        let agents: Vec<_> = crowd
-            .bodies
-            .iter()
-            .enumerate()
-            .map(|(index, b)| {
-                let mut agent = Agent {
-                    id: b.id.0,
-                    position: b.at.to_array(),
-                    velocity: b.velocity.to_array(),
-                    // An actor that keeps its host controller can still be
-                    // moving. Model its current course, never command it.
-                    mobile: b.moving,
-                    preferred: b.velocity.to_array(),
-                    radius: b.radius + b.disc_offset,
-                    layer: b.layer,
-                    ..Agent::default()
-                };
-                // Keep native policies near the destination, on decks and when
-                // recovering from a stall. Idle actors remain visible as obstacles.
-                if !b.moving
-                    || !b.is_walker
-                    || b.layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-                    || crowd.guided(b.id)
-                    || crowd.channels.contains_key(&b.id)
-                {
-                    return agent;
-                }
-                let Some(o) = self.objects.get(&b.id) else {
-                    return agent;
-                };
-                if o.ai_state() != AIState::Moving
-                    || o.motion.locomotor.moving_backwards
-                    || o.motion.blocking.standstill.1 > 0
-                    || reserved_leg(o)
-                    || room.awaiting_route(o)
-                    || room.stalled(b.id, self.timing.frame)
-                    || GroundRole::active(o).is_none()
-                {
-                    return agent;
-                }
-                let Some(to) = o.movement.target_position.map(|p| p.xz() - b.at) else {
-                    return agent;
-                };
-                let distance = to.length();
-                if distance < 4. * b.radius.max(4.) {
-                    return agent;
-                }
-                if let Some(Some(p)) = crowd.plans.get(index) {
-                    if p.plan.stop_at_post || !p.plan.asked.is_empty() {
-                        return agent;
-                    }
-                }
-                let want = to / distance;
-                requests.push((index, Vec3::new(want.x, 0., want.y)));
-                agent.preferred = (want * o.march_speed(self.rules.motion_rules)).to_array();
-                agent
-            })
-            .collect();
-        if requests.is_empty() {
-            return;
-        }
-        let mut planner = Planner::default();
-        let advice = planner.plan(
-            &agents,
-            1. / generals_sim::time::LOGIC_HZ as f32,
-            |[x, z], r| {
-                let origin = grid.origin();
-                if x - r < origin.x || z - r < origin.z {
-                    return true;
-                }
-                let lo = grid.world_to_grid(Vec3::new(x - r, 0., z - r));
-                let hi = grid.world_to_grid(Vec3::new(x + r, 0., z + r));
-                (lo.y..=hi.y).any(|row| {
-                    (lo.x..=hi.x).any(|col| {
-                        let cell = crate::game_logic::pathfinding::GridPos::new(col, row);
-                        !grid.in_logical_extent(cell)
-                            || grid.is_static_blocked(cell)
-                            || !grid.cell_passable_for(cell, SURFACE_GROUND, false)
-                    })
-                })
-            },
-        );
-        for (index, want) in requests {
-            // A missing prediction defers to the serial pass. In particular,
-            // never suppress its clearance requests by manufacturing a plan.
-            let Some(prepared) = &mut crowd.plans[index] else {
-                continue;
+        let mut agents = Vec::with_capacity(crowd.bodies.len());
+        let mut goals = Vec::with_capacity(crowd.bodies.len());
+        for b in &crowd.bodies {
+            let mut goal = b.at;
+            let mut agent = Unit {
+                id: b.id.0,
+                position: b.at.to_array(),
+                velocity: b.velocity.to_array(),
+                forward: b.axis.to_array(),
+                half_length: b.radius + b.disc_offset,
+                half_width: b.radius,
+                walker: b.is_walker,
+                layer: b.layer,
+                ..Unit::default()
             };
-            let pace = Vec2::from_array(agents[index].preferred).length();
-            if let Some(course) = route_course(want, pace, advice[index].velocity) {
-                prepared.plan.course = Some(course);
+            if b.moving
+                && let Some(o) = self.objects.get(&b.id)
+                && !o.motion.locomotor.moving_backwards
+                && !room.awaiting_route(o)
+                && GroundRole::active(o).is_some()
+                && let Some(target) = o.movement.target_position
+            {
+                goal = o
+                    .motion
+                    .navigation
+                    .requested_destination
+                    .unwrap_or(target)
+                    .xz();
+                let to = target.xz() - b.at;
+                agent.direction = to.normalize_or_zero().to_array();
+                agent.distance = if o.movement.has_next_path_node() {
+                    f32::INFINITY
+                } else {
+                    to.length()
+                };
+                agent.stalled = o.motion.blocking.standstill.1 as u32;
+                agent.speed = o.march_speed(self.rules.motion_rules);
             }
+            agents.push(agent);
+            goals.push(goal.to_array());
         }
+        // The single-file controller is for a local vehicle queue.
+        // Walkers still use the full fleet snapshot and the swept pass.
+        let passage = if agents.len() <= 128 && agents.iter().any(|u| !u.walker && u.speed > 0.) {
+            let mut vehicles = agents.clone();
+            for u in &mut vehicles {
+                if u.walker {
+                    u.direction = [0.; 2];
+                }
+            }
+            throat::guide_with_lead(
+                &vehicles,
+                &goals,
+                grid.origin().xz().to_array(),
+                grid.grid_size(),
+                1.5,
+                |x, y| {
+                    let cell = crate::game_logic::pathfinding::GridPos::new(x, y);
+                    !grid.in_logical_extent(cell)
+                        || grid.is_static_blocked(cell)
+                        || !grid.cell_passable_for(cell, SURFACE_GROUND, false)
+                },
+            )
+        } else {
+            Vec::new()
+        };
+        let mut planner = Fleet::with_settings(Settings {
+            steering: 0.8,
+            walker_steering: 0.2,
+            ..Settings::default()
+        });
+        // A route can begin inside an impassable tile. A second disc
+        // veto would freeze the mover there. The game's swept hull check
+        // still validates the actual turn and displacement every tick.
+        let advice = planner.plan(&agents, 1. / generals_sim::time::LOGIC_HZ as f32, |_, _| {
+            false
+        });
+        crowd.plans.extend(
+            agents
+                .iter()
+                .zip(advice)
+                .enumerate()
+                .map(|(i, (a, result))| {
+                    if a.direction == [0., 0.] || a.speed <= 0. {
+                        return None;
+                    }
+                    let want = Vec3::new(a.direction[0], 0., a.direction[1]);
+                    let velocity = passage
+                        .get(i)
+                        .copied()
+                        .flatten()
+                        .map(|v| limited_velocity(v, 0.))
+                        .unwrap_or_else(|| follow(a, result.velocity));
+                    Some(PreparedPlan {
+                        want,
+                        left: a.distance,
+                        plan: Plan {
+                            course: Some(route_course(want, a.speed, velocity)),
+                            ..Plan::default()
+                        },
+                    })
+                }),
+        );
     }
 }
 
-// Adopt longitudinal advice only. The planner's first sidestep is about
-// 15 degrees. A narrow tolerance accepts rounding but rejects every such
-// turn, leaving lateral decisions to the host's rectangular hull checks.
-fn route_course(want: Vec3, pace: f32, [x, z]: [f32; 2]) -> Option<Course> {
+// The host already brakes and stops at the final post. Preserve that
+// approach within one hull length. A moving column needs a minimum
+// request to overcome the host's own additional braking behind a leader.
+fn follow(unit: &Unit, velocity: [f32; 2]) -> [f32; 2] {
+    if unit.distance < 2. * unit.half_length {
+        return (Vec2::from_array(unit.direction) * unit.speed).to_array();
+    }
+    limited_velocity(velocity, 0.15 * unit.speed)
+}
+
+fn limited_velocity(velocity: [f32; 2], minimum: f32) -> [f32; 2] {
+    let v = Vec2::from_array(velocity);
+    (v.normalize_or_zero() * v.length().max(minimum)).to_array()
+}
+
+fn route_course(want: Vec3, pace: f32, [x, z]: [f32; 2]) -> Course {
     let v = Vec3::new(x, 0., z);
-    let heading = v.try_normalize()?;
-    (heading.dot(want) >= 0.999).then(|| Course {
-        heading,
+    Course {
+        heading: v.try_normalize().unwrap_or(want),
         speed_limit: v.length().min(pace),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -133,15 +148,28 @@ mod tests {
     use generals_sim::world_rules::MotionRules;
 
     #[test]
-    fn local_planner_rejects_sidesteps_and_caps_speed() {
-        for proposal in [[0., 0.], [7., 2.], [7., -2.], [-8., 0.]] {
-            assert!(route_course(Vec3::X, 8., proposal).is_none());
-        }
-        assert_eq!(route_course(Vec3::X, 8., [3., 0.]).unwrap().speed_limit, 3.);
-        assert_eq!(
-            route_course(Vec3::X, 8., [10., 0.]).unwrap().speed_limit,
-            8.
-        );
+    fn local_planner_accepts_lateral_advice_and_stops() {
+        let turn = route_course(Vec3::X, 8., [8., 6.]);
+        assert_eq!(turn.speed_limit, 8.);
+        assert!(turn.heading.z > 0.5);
+        let stop = route_course(Vec3::X, 8., [0., 0.]);
+        assert_eq!(stop.heading, Vec3::X);
+        assert_eq!(stop.speed_limit, 0.);
+    }
+
+    #[test]
+    fn local_planner_keeps_final_approach_and_queue_stops() {
+        let mut u = Unit {
+            direction: [1., 0.],
+            distance: f32::INFINITY,
+            speed: 10.,
+            half_length: 5.,
+            ..Unit::default()
+        };
+        assert_eq!(follow(&u, [0., 0.]), [0., 0.]);
+        assert_eq!(follow(&u, [0., 1.]), [0., 1.5]);
+        u.distance = 9.;
+        assert_eq!(follow(&u, [0., 1.]), [10., 0.]);
     }
 
     #[test]
@@ -171,18 +199,6 @@ mod tests {
         world.rules.motion_rules = MotionRules::Enhanced;
         world.look_ahead(&mut crowd);
         assert!(
-            crowd.plans.is_empty(),
-            "a serial decision must remain deferred"
-        );
-        // Supply the same prepared slot a batch would own, keeping this
-        // fixture independent of the engine's parallelization threshold.
-        crowd.plans.push(Some(PreparedPlan {
-            want: Vec3::X,
-            left: 160.,
-            plan: Plan::default(),
-        }));
-        world.refine_walker_plans(&mut crowd);
-        assert!(
             crowd.plans[0]
                 .as_ref()
                 .is_some_and(|p| p.fits(Vec3::X, 160.) && !p.fits(Vec3::Z, 160.))
@@ -191,6 +207,17 @@ mod tests {
             .find_way(&mut crowd, &world.objects[&id], Vec3::X, 160.)
             .unwrap();
         assert!(course.heading.x > 0.99 && course.speed_limit > 0.);
+        assert!(
+            world
+                .find_way(&mut crowd, &world.objects[&id], Vec3::X, 160.)
+                .is_none()
+        );
+        world.look_ahead(&mut crowd);
+        assert!(
+            world
+                .find_way(&mut crowd, &world.objects[&id], Vec3::Z, 160.)
+                .is_none()
+        );
         assert_eq!(world.objects[&id].movement.target_position, Some(target));
     }
 }

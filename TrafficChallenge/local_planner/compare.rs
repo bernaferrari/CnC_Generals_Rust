@@ -12,7 +12,11 @@ fn main() {
     let seed = std::env::var("SEED").map_or(0, |s| s.parse().expect("integer SEED"));
     for name in std::env::args().skip(1) {
         let scene = scenarios::build(&name, seed).expect("unknown Traffic Challenge course");
-        let mut modes = vec!["starter", "flow", "coordinated"];
+        let mut modes = if std::env::var_os("KIT_ONLY").is_some() {
+            vec!["kit"]
+        } else {
+            vec!["starter", "flow", "kit"]
+        };
         if std::env::var_os("INCLUDE_LEGACY").is_some() {
             modes.extend(["flow+kit", "flow+walkers"]);
         }
@@ -26,7 +30,7 @@ fn main() {
                 &scene,
                 seed,
                 |tick, grid, actors, out| {
-                    if mode == "coordinated" {
+                    if mode == "kit" {
                         coordinated.plan(tick, grid, actors, out);
                         return;
                     }
@@ -159,6 +163,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn large_crossings_beat_the_reference_without_host_steering() {
+        for name in ["thousand", "legion"] {
+            for seed in [0, 13, 42] {
+                let scene = scenarios::build(name, seed).unwrap();
+                let mut kit = coordinated::Coordinated::default();
+                let mut starter = solver::Solver::default();
+                let current = evaluation::run(
+                    &scene,
+                    seed,
+                    |tick, grid, actors, out| kit.plan(tick, grid, actors, out),
+                    None,
+                )
+                .unwrap()
+                .outcome;
+                let control = evaluation::run(
+                    &scene,
+                    seed,
+                    |tick, grid, actors, out| starter.plan(tick, grid, actors, out),
+                    None,
+                )
+                .unwrap()
+                .outcome;
+                assert_eq!(current.ordered, control.ordered);
+                assert_eq!(current.wall_ticks, 0, "{name} {seed}");
+                assert_eq!(current.final_overlaps, 0, "{name} {seed}");
+                assert!(
+                    current.settled > control.settled && current.score > control.score,
+                    "{name} {seed} settled {} vs {}, score {} vs {}",
+                    current.settled,
+                    control.settled,
+                    current.score,
+                    control.score
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn changed_roster_invalidates_delayed_orders() {
+        let mut scene = scenarios::build("thousand", 0).unwrap();
+        let mut kit = coordinated::Coordinated::default();
+        let mut commands = vec![Default::default(); scene.agents.len()];
+        kit.plan(0, &scene.grid, &scene.agents, &mut commands);
+        let mut mover = scene
+            .agents
+            .iter()
+            .copied()
+            .find(|a| a.kind == traffic_challenge::Kind::Car)
+            .unwrap();
+        mover.goal = Some(mover.pos + glam::Vec2::X * 40.);
+        scene.agents = vec![mover];
+        kit.plan(1, &scene.grid, &scene.agents, &mut commands[..1]);
+        assert!(commands[0].velocity.x > 0.);
+        scene.agents[0].goal = None;
+        kit.plan(2, &scene.grid, &scene.agents, &mut commands[..1]);
+        assert_eq!(commands[0].velocity, glam::Vec2::ZERO);
     }
 
     #[test]

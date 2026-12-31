@@ -27,14 +27,17 @@ def dependency(path):
 def compare(args, build):
     challenge = dependency(args.challenge)
     traffic = dependency(args.kit / "crates/traffic")
+    kit = dependency(args.kit / "crates/kit")
     (build / "Cargo.toml").write_text(f"""[package]
 name = "compare-motion"
 publish = false
 version = "0.1.0"
 edition = "2024"
 [dependencies]
+glam = "0.33"
 traffic-challenge = {{path={challenge}, features=["flow"]}}
 rts-traffic = {{path={traffic}}}
+rts-motion-kit = {{path={kit}}}
 """)
     shutil.copy(args.challenge / "Cargo.lock", build / "Cargo.lock")
     (build / "src").mkdir()
@@ -80,8 +83,67 @@ def regressions(course, old, new):
     ]
 
 
+def install_adapter(main, kit):
+    traffic = dependency(kit / "crates/traffic")
+    tick = main / "src/game_logic/world_tick"
+    source = tick / "crowd/steering.rs"
+    original = source.read_text()
+    start = "    pub(in super::super) fn look_ahead(&self, crowd: &mut Crowd) {"
+    serial = "    pub(in super::super) fn find_way("
+    end = "    ) -> Option<Course> {"
+    if any(
+        original.count(h) != 1 for h in [start, serial]
+    ) or not original.rstrip().endswith("plan.course\n    }\n}"):
+        raise SystemExit("Review changed steering hooks before running")
+    signature = original[original.index(serial) :]
+    signature = signature[: signature.index(end) + len(end)]
+    # Replace both dispatches. An obsolete prediction follows the new route
+    # directly until the next snapshot. Never consult the native search.
+    source.write_text(
+        original[: original.index(start)]
+        + start
+        + """
+        self.plan_fleet(crowd);
+    }
+"""
+        + signature
+        + """
+        if !self.rules.motion_rules.enhanced() || o.motion.locomotor.moving_backwards
+            || GroundRole::active(o).is_none() {
+            return None;
+        }
+        let index = *crowd.places.get(&o.id)? as usize;
+        crowd.plans.get_mut(index)?.take()
+            .filter(|p| p.fits(want, left))?.plan.course
+    }
+}
+mod adapter;
+"""
+    )
+    for name, hooks in {
+        "movement_support.rs": [
+            "            self.mind_doorways(&mut travel_pass.crowd);",
+            "        self.step_aside(&mut travel_pass.crowd);",
+        ],
+        "crowd.rs": [
+            "        let mut has_walkers = false;",
+            "            has_walkers |= body.is_walker;",
+            "        if has_walkers {\n            crowd.infantry = ranks::InfantryFlow::survey(&crowd.bodies);\n        }",
+        ],
+    }.items():
+        path = tick / name
+        text = path.read_text()
+        for hook in hooks:
+            if text.count(hook) != 1:
+                raise SystemExit(f"Review changed hook in {name}: {hook}")
+            text = text.replace(hook + "\n", "")
+        path.write_text(text)
+    with (main / "Cargo.toml").open("a") as manifest:
+        manifest.write(f"\n[dependencies.rts-traffic]\npath = {traffic}\n")
+    shutil.copy(HERE / "adapter.rs", source.with_suffix("") / "adapter.rs")
+
+
 def game(args, build):
-    traffic = dependency(args.kit / "crates/traffic")
     revision = subprocess.check_output(
         ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
     ).strip()
@@ -94,19 +156,14 @@ def game(args, build):
             raise SystemExit("Could not export game sources")
     rust = build / "GeneralsRust"
     main = rust / "Code/Main"
-    source = main / "src/game_logic/world_tick/crowd/steering.rs"
-    hook = "    pub(in super::super) fn look_ahead(&self, crowd: &mut Crowd) {"
-    original = source.read_text()
-    if original.count(hook) != 1:
-        raise SystemExit(
-            "Check the planning hook against the current game before running"
-        )
     courses = args.courses or [
         "men",
         "army",
         "gate",
         "thousand-return-clear",
         "thousand",
+        "horde",
+        "legion",
     ]
     target = rust / "target"
     environment = dict(os.environ, CARGO_TARGET_DIR=str(target))
@@ -118,17 +175,7 @@ def game(args, build):
     failures = []
     for trial in ["control", "candidate"]:
         if trial == "candidate":
-            with (main / "Cargo.toml").open("a") as manifest:
-                manifest.write(f"\n[dependencies.rts-traffic]\npath = {traffic}\n")
-            shutil.copy(HERE / "adapter.rs", source.with_suffix("") / "adapter.rs")
-            source.write_text(
-                original.replace(
-                    hook,
-                    hook
-                    + "\n        self.plan_walkers(crowd);\n    }\n    fn builtin_look_ahead(&self, crowd: &mut Crowd) {",
-                )
-                + "\nmod adapter;\n"
-            )
+            install_adapter(main, args.kit)
         run(
             "cargo",
             "build",
@@ -161,10 +208,11 @@ def game(args, build):
             )
             print(checked.stdout, flush=True)
             checked.check_returncode()
-            if "2 passed;" not in checked.stdout:
-                raise SystemExit("Expected both adapter regression tests")
+            if "3 passed;" not in checked.stdout:
+                raise SystemExit("Expected three adapter regression tests")
         for course in courses:
             print(f"{trial} {course}", flush=True)
+            before = os.times()
             output = run(
                 executable,
                 course,
@@ -172,7 +220,15 @@ def game(args, build):
                 stdout=subprocess.PIPE,
                 text=True,
             ).stdout
+            after = os.times()
             print(output, end="", flush=True)
+            if os.name == "posix":
+                user = after.children_user - before.children_user
+                system = after.children_system - before.children_system
+                print(
+                    f"Process CPU {user + system:.2f}s (user {user:.2f}s, system {system:.2f}s)",
+                    flush=True,
+                )
             if args.check:
                 stats = game_metrics(output)
                 if trial == "control":
@@ -193,7 +249,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Run passage tests or fail on game movement regressions",
+        help="Run referee regression tests or fail on game movement regressions",
     )
     parser.add_argument("courses", nargs="*")
     options = parser.parse_intermixed_args()
