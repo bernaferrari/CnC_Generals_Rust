@@ -423,6 +423,14 @@ class WorkloadsTest(unittest.TestCase):
                     self.assertEqual(result["host_command_ack_ms"], timings)
             follow.assert_called_once_with(None, Path("."), measure_ack=True)
 
+    def test_only_checked_pan_isolates_explosion_shake(self):
+        from sample_world_presentation import parse_args, scene_profile
+        base = ["--workload", "chain", "--end-tick", "210"]
+        for flags in ([], ["--pan-latency"], ["--check-scene-clock"]):
+            self.assertNotIn("ModernShake", scene_profile(parse_args(base + flags)))
+        checked = parse_args(base + ["--pan-latency", "--check-scene-clock"])
+        self.assertIn("ModernShake = 0\n", scene_profile(checked))
+
     def test_profile_controls_scale_without_forcing_a_4k_fixture(self):
         from sample_world_presentation import parse_args, scene_profile
         light = parse_args(["--workload", "march", "--quality", "light", "--world-scale", "75"])

@@ -25,7 +25,9 @@ input acceptance, excluding control file polling, and ends when the host returns
 from rendering the delivered camera change. Queue time is included. The separate
 first_response result uses an earlier preview draw when recorded, grouped by
 that draw's output. preview_error measures the distance from the delivered
-camera in world units, including any shake between frames. preview_target_error
+camera in world units, including any shake between frames. Checked pan runs
+disable shake in the temporary profile so impact motion cannot be mistaken
+for a reversed drag. preview_target_error
 compares horizontal map targets. GPU completion and physical display latency
 are unmeasured.
 Use stationary runs for throughput comparisons because panning changes culling.
@@ -1483,10 +1485,13 @@ def wait_for_match(process, directory, sequence, scene):
 
 
 def scene_profile(args):
-    """Control renderer work without changing the camera or logical window."""
+    """Render settings for the isolated measurement profile."""
     quality = {"light": 0, "balanced": 1, "high": 2}[args.quality]
     grass = 0 if args.no_blades else -1
-    return (f"ParticleEffects = {args.particles}\nSceneGrass = {grass}\n"
+    # check_pan_draws compares world-space eyes. An impact can move
+    # the eye against the drag while the map target remains stationary.
+    shake = "ModernShake = 0\n" if vars(args).get("pan_latency") and args.check_presentation else ""
+    return (f"{shake}ParticleEffects = {args.particles}\nSceneGrass = {grass}\n"
             f"SceneQuality = {quality}\nSceneScale = {args.world_scale}\n")
 
 
