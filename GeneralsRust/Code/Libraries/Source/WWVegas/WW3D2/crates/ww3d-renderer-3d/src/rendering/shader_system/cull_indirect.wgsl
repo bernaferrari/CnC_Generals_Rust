@@ -1,10 +1,6 @@
-// GPU frustum visibility culling + indirect-draw compaction.
-//
-// One invocation per submitted instance. Visible instances append their two
-// header matrices (world, normal/anim) to the batch's dense output span in
-// `visible_instances` and atomically bump the batch's indirect instance
-// count. Culled instances leave no trace, so the render pass draws exactly
-// the visible set with one draw_indexed_indirect per detail level.
+// Each group classifies 64 instances. A second dispatch uses the number of
+// preceding survivors in the same run and LOD as the output index. This
+// preserves submission order even when compute groups finish out of order.
 
 struct GpuInstanceInput {
     world: mat4x4<f32>,
@@ -40,7 +36,15 @@ var<storage, read> inputs: array<GpuInstanceInput>;
 @group(0) @binding(2)
 var<storage, read_write> visible_instances: array<mat4x4<f32>>;
 
-@group(0) @binding(3)
+// Every 32 input rows share three bit masks. A batch can start in the
+// middle of a word or on an invisible instance.
+struct Visibility {
+    heads: u32,
+    near: u32,
+    far: u32,
+}
+@group(0) @binding(3) var<storage, read_write> masks: array<Visibility>;
+@group(0) @binding(4)
 var<storage, read_write> indirect_args: array<DrawIndexedIndirectArgs>;
 
 @group(1) @binding(0) var foundation: texture_depth_2d;
@@ -132,10 +136,96 @@ fn use_distant(clip: mat4x4f) -> bool {
     return all(pixels <= vec2f(6.5));
 }
 
-fn compact(inst: GpuInstanceInput, distant: bool) {
+struct LocalMask {
+    heads: atomic<u32>,
+    near: atomic<u32>,
+    far: atomic<u32>,
+}
+var<workgroup> local_masks: array<LocalMask, 2>;
+
+fn mark(idx: u32, inst: GpuInstanceInput, clip: mat4x4f) {
+    let word = (idx / 32u) % 2u;
+    let bit = 1u << (idx % 32u);
+    if inst.batch_meta.w != 0u && use_distant(clip) {
+        atomicOr(&local_masks[word].far, bit);
+    } else {
+        atomicOr(&local_masks[word].near, bit);
+    }
+}
+
+// All lanes participate, including the padding in the last workgroup.
+fn publish_masks(idx: u32) {
+    let word = (idx / 32u) % 2u;
+    let bit = 1u << (idx % 32u);
+    if idx < cull.instance_count &&
+        (idx == 0u || inputs[idx - 1u].batch_meta.x != inputs[idx].batch_meta.x) {
+        atomicOr(&local_masks[word].heads, bit);
+    }
+    workgroupBarrier();
+    if idx < cull.instance_count && bit == 1u {
+        masks[idx / 32u] = Visibility(
+            atomicLoad(&local_masks[word].heads),
+            atomicLoad(&local_masks[word].near),
+            atomicLoad(&local_masks[word].far));
+    }
+}
+
+@compute @workgroup_size(64)
+fn cs_cull(@builtin(global_invocation_id) gid: vec3u) {
+    if gid.x < cull.instance_count {
+        let inst = interpolated(gid.x);
+        if in_frustum(inst) {
+            mark(gid.x, inst, cull.view_projection * inst.world);
+        }
+    }
+    publish_masks(gid.x);
+}
+
+@compute @workgroup_size(64)
+fn cs_depth(@builtin(global_invocation_id) gid: vec3u) {
+    if gid.x < cull.instance_count {
+        let inst = interpolated(gid.x);
+        if in_frustum(inst) {
+            let clip = cull.view_projection * inst.world;
+            if !hidden(inst, clip) {
+                mark(gid.x, inst, clip);
+            }
+        }
+    }
+    publish_masks(gid.x);
+}
+
+@compute @workgroup_size(64)
+fn cs_compact(@builtin(global_invocation_id) gid: vec3u) {
+    if gid.x >= cull.instance_count { return; }
+    var word = gid.x / 32u;
+    let bit = 1u << (gid.x % 32u);
+    var mask = masks[word];
+    if ((mask.near | mask.far) & bit) == 0u { return; }
+    let distant = (mask.far & bit) != 0u;
+
+    // Include this row when finding the run head but exclude it from
+    // the count. Runs contain at most 1024 rows (33 unaligned words).
+    var preceding = bit - 1u;
+    var heads = mask.heads & (preceding | bit);
+    var slot = 0u;
+    loop {
+        let survivors = select(mask.near, mask.far, distant) & preceding;
+        if heads != 0u {
+            slot += countOneBits(survivors & (0xffffffffu << firstLeadingBit(heads)));
+            break;
+        }
+        slot += countOneBits(survivors);
+        if word == 0u { break; }
+        word -= 1u;
+        mask = masks[word];
+        heads = mask.heads;
+        preceding = 0xffffffffu;
+    }
+    let inst = interpolated(gid.x);
     let batch_idx = inst.batch_meta.x + u32(distant);
     let out_base = inst.batch_meta.y + select(0u, 2u * inst.batch_meta.w, distant);
-    let slot = atomicAdd(&indirect_args[batch_idx].instance_count, 1u);
+    atomicAdd(&indirect_args[batch_idx].instance_count, 1u);
     let dst = out_base + slot * 2u;
     visible_instances[dst] = inst.world;
     var header = inst.normal_and_anim;
@@ -144,23 +234,4 @@ fn compact(inst: GpuInstanceInput, distant: bool) {
         header[3].w += f32(cull.palette_base - inst.batch_meta.y);
     }
     visible_instances[dst + 1u] = header;
-}
-
-@compute @workgroup_size(64)
-fn cs_cull(@builtin(global_invocation_id) gid: vec3u) {
-    if gid.x >= cull.instance_count { return; }
-    let inst = interpolated(gid.x);
-    if !in_frustum(inst) { return; }
-    compact(inst, inst.batch_meta.w != 0u && use_distant(cull.view_projection * inst.world));
-}
-
-@compute @workgroup_size(64)
-fn cs_depth(@builtin(global_invocation_id) gid: vec3u) {
-    if gid.x >= cull.instance_count { return; }
-    let inst = interpolated(gid.x);
-    if !in_frustum(inst) { return; }
-    let clip = cull.view_projection * inst.world;
-    if !hidden(inst, clip) {
-        compact(inst, inst.batch_meta.w != 0u && use_distant(clip));
-    }
 }
