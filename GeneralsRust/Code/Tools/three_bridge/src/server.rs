@@ -28,7 +28,7 @@ type BoxBody = Full<Bytes>;
 
 pub async fn run_http_server(addr: SocketAddr, state: Arc<SharedBridgeState>) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
-    info!("Generals Three Bridge listening on http://{addr}");
+    info!("Generals Three Bridge listening on http://{}", listener.local_addr()?);
     loop {
         let (stream, peer) = listener.accept().await?;
         let io = TokioIo::new(stream);

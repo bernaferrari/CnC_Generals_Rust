@@ -38,7 +38,8 @@ struct Args {
     seed: u32,
     #[arg(long, default_value_t = false)]
     paused: bool,
-    #[arg(long, default_value_t = true)]
+    /// Queue the opening demo orders. Use --demo-orders=false for a clean match.
+    #[arg(long, action = clap::ArgAction::Set, num_args = 0..=1, default_value_t = true, default_missing_value = "true")]
     demo_orders: bool,
     #[arg(long, default_value_t = 0)]
     local_player: u32,
@@ -140,6 +141,16 @@ mod tests {
     use std::sync::Arc;
     use crate::assets::BridgeAssets;
     use crate::session::{BridgeConfig, SimSession, load_shared_retail_assets};
+
+    #[test]
+    fn clean_paused_match_is_opt_in() {
+        use clap::Parser;
+        for args in [vec!["bridge"], vec!["bridge", "--demo-orders"]] {
+            assert!(super::Args::try_parse_from(args).unwrap().demo_orders);
+        }
+        let args = super::Args::try_parse_from(["bridge", "--paused", "--demo-orders=false"]).unwrap();
+        assert!(args.paused && !args.demo_orders);
+    }
 
     #[test]
     fn retail_bridge_smoke_test() {

@@ -23,6 +23,22 @@ npm run dev
 ```
 Open http://localhost:5173. The top-left badge shows **`LIVE RUST BRIDGE`** when connected.
 
+Use `./dev.sh --paused --demo-orders=false` to start without opening orders.
+
+#### Check live construction in Chrome
+
+Use Node 22.12+ and installed Chrome (or set `CHROME_BIN`). If retail assets are outside the usual search paths, set `GENERALS_RETAIL_CONTENT_ROOT` to Zero Hour and `GENERALS_BASE_DIR` to the separate base game installation. From the repository root run
+
+```bash
+cd GeneralsRust
+cargo build --locked -p generals-three-bridge
+cd ../GeneralsThree
+npm ci
+npm run test:live
+```
+
+The check starts its own bridge and Vite server. It steps a paused seed 42 match, changes selection during placement, builds a power plant, observes a W3D mesh draw with the game camera, then queues and cancels an upgrade and checks the refund. It defaults to WebGL 2. To choose a binary and backend, run `npm run test:live -- /path/to/generals-three-bridge webgpu-native`. The check accepts `webgl2`, `webgpu` (hybrid) or `webgpu-native` and fails on fallback.
+
 ### 2. Offline Shader Prototype Mode (No Rust build needed)
 Visit http://localhost:5173/?demo=1 for the procedural river skirmish. With no bridge, the default URL first looks for a local `.local/packs/lone-eagle` recording and falls back to this demo.
 

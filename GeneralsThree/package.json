@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "bridge": "cargo run --manifest-path ../GeneralsRust/Cargo.toml -p generals-three-bridge -- --port 4177",
-    "compress": "node scripts/compress-pack.mjs"
+    "compress": "node scripts/compress-pack.mjs",
+    "test:live": "node scripts/check-live-placement.mjs"
   },
   "dependencies": {
     "three": "^0.175.0"
@@ -20,6 +21,7 @@
     "@types/node": "^22.10.0",
     "@types/three": "^0.175.0",
     "jsdom": "^26.0.0",
+    "playwright-core": "1.66.1",
     "typescript": "^5.8.0",
     "vite": "^6.2.0",
     "vitest": "^3.0.0"
