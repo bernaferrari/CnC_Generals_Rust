@@ -217,6 +217,76 @@ fn owned_neutron_missile_shortcut_issues_one_ground_strike_and_rechecks_charge()
 }
 
 #[test]
+fn burton_can_plant_but_not_detonate_his_first_remote_charge() {
+    const PLANT: &str = "Command_ColonelBurtonRemoteDemoCharge";
+    const DETONATE: &str = "Command_ColonelBurtonDetonateCharges";
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(|| {
+            let assets = SharedSkirmishAssets::load_retail().unwrap();
+            let mut game = HeadlessSkirmish::start(&assets, 42).unwrap();
+            let base = game.owned_ids(0, "AmericaCommandCenter")[0];
+            let position = game.logic().host_object(base).unwrap().get_position();
+            let burton = game
+                .logic_mut()
+                .create_object_for_player(
+                    "AmericaInfantryColonelBurton",
+                    0,
+                    position + Vec3::X * 80.,
+                )
+                .unwrap();
+            let barracks = game
+                .logic_mut()
+                .create_object_for_player("GLABarracks", 1, position + Vec3::X * 130.)
+                .unwrap();
+            game.advance();
+            let frame = CommandFrame::capture(game.logic_mut(), 0, vec![burton]).unwrap();
+            let bar = native_bar(&game, &frame, false);
+            let panel = actions(&frame);
+            // SpecialAbilityUpdate.cpp:546–557 checks the command's context
+            // option because both buttons share a single remote-charge module.
+            for (name, target, availability) in [
+                (PLANT, Aim::Object, CommandAvailability::Available),
+                (DETONATE, Aim::None, CommandAvailability::Restricted),
+            ] {
+                let native = bar
+                    .native_commands()
+                    .find(|c| {
+                        matches!(c.slot, NativeCommandSlot::Grid(_)) && c.button.command_name == name
+                    })
+                    .unwrap_or_else(|| panic!("missing native {name}"));
+                assert_eq!(native.availability, availability, "{name}");
+                let action = panel
+                    .iter()
+                    .find(|a| a.source_id == burton.0 && a.name == name)
+                    .unwrap_or_else(|| panic!("missing {name} in {panel:?}"));
+                assert_eq!(action.label, "SpecialAbilityColonelBurtonRemoteCharges");
+                assert_eq!(action.enabled, native.enabled, "{action:?}");
+                assert_eq!(action.target, target);
+                assert_eq!(action.status, if native.enabled { "" } else { "No charges" });
+                assert!(resolve(&frame, &game, burton.0, name, None, None).is_err());
+            }
+            let order = resolve(&frame, &game, burton.0, PLANT, None, Some(barracks.0)).unwrap();
+            assert!(matches!(
+                &order,
+                CommandType::DoSpecialPowerWithMetadata {
+                    power_type: SpecialPowerType::BurtonRemoteCharges,
+                    target: PowerTarget::Object(id),
+                    ..
+                } if *id == barracks
+            ));
+            game.issue(0, 1, vec![burton], order);
+            game.advance();
+            let retained = actions(&frame);
+            assert!(retained.iter().any(|a| a.name == PLANT && a.enabled));
+            assert!(retained.iter().any(|a| a.name == DETONATE && !a.enabled));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn promotions_use_the_local_players_authored_choices_and_points() {
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)

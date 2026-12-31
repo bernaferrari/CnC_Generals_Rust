@@ -110,11 +110,14 @@ fn strip(frame: &CommandFrame, rows: &CasterCommands, out: &mut Vec<Action>, glo
                     .find(|s| s.template_name.eq_ignore_ascii_case(template))
                 {
                     a.progress = Some(state.percent_ready.clamp(0., 1.));
-                    if !state.ready || state.in_use || state.detonate_without_charges {
+                    // SpecialAbilityUpdate.cpp:546–557 checks the charge count
+                    // only for detonation. CONTEXTMODE_COMMAND plants a charge.
+                    let no_charges = state.detonate_without_charges && !def.options.contextual_animates;
+                    if !state.ready || state.in_use || no_charges {
                         a.enabled = false;
                         a.status = if state.in_use {
                             "In use"
-                        } else if state.detonate_without_charges {
+                        } else if no_charges {
                             "No charges"
                         } else {
                             "Charging"
