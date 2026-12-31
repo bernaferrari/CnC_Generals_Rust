@@ -525,7 +525,7 @@ mod model_retirement_tests {
             for mesh in &meshes {
                 renderer.queue_mesh_with_shadow(Arc::clone(mesh), true).unwrap();
             }
-            let flush = renderer.frame_graph.take_main(&info);
+            let flush = renderer.frame_graph.drain_main(info.clone());
             let elapsed = start.elapsed();
             if trial >= WARMUP {
                 samples.push(elapsed);
@@ -655,7 +655,7 @@ mod model_retirement_tests {
             renderer.queue_mesh_with_shadow(faded.clone(), true).unwrap();
             renderer.queue_mesh_with_shadow(solid.clone(), true).unwrap();
             assert_eq!(renderer.registered_mesh_models.len(), 1);
-            let queues = renderer.frame_graph.take_main(&info).queues;
+            let queues = renderer.frame_graph.drain_main(info.clone()).queues;
             assert_eq!(queues.opaque.len(), 1);
             assert!(Arc::ptr_eq(&queues.opaque[0], &solid));
             assert_eq!(queues.alpha.len(), 1);
@@ -671,7 +671,7 @@ mod model_retirement_tests {
         pass.shader = ShaderClass::get_alpha_shader();
         pass.vertex_material = None;
         renderer.queue_mesh_with_shadow(solid.clone(), true).unwrap();
-        let queues = renderer.frame_graph.take_main(&info).queues;
+        let queues = renderer.frame_graph.drain_main(info.clone()).queues;
         assert!(queues.opaque.is_empty() && queues.shadow_casters.is_empty());
         assert_eq!(queues.alpha.len(), 1);
         assert!(Arc::ptr_eq(&queues.alpha[0], &solid));

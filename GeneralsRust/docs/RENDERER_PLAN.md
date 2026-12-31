@@ -569,6 +569,22 @@ read `OBJECT_REGISTRY`, `get_global_data()`, the published GameClient, or the as
 during `record`. Asset resolution happens in `prepare` through an injected
 `&dyn AssetSource`.
 
+#### Which view a pass uses
+
+The main frame graph captures the camera, tactical viewport, lighting and
+ordered mesh queues together before terrain work. Indirect visibility and
+rasterization use the same fractional viewport. The opaque flush advances
+animation once and consumes the queues. The graph keeps the view through
+selection, occlusion and sorted translucency, then releases it on completion
+or abandonment. Changing the configured camera during a callback affects the
+next plan.
+
+Waypoint meshes use the pending view. A sea mirror derives a private reflected
+camera from it. Selection strokes offset a private projection. The camera-locked
+batch runs after the filter and uses the newly installed camera. A direct
+`render_frame` caller supplying its own render info overrides the planned view
+and forfeits culling results computed for the previous projection.
+
 #### Scene completion and reuse
 
 Reusing collected meshes still draws a scene. The renderer keeps the validated
@@ -615,6 +631,23 @@ shadow contribution reaches the frame. Keep the stencil path for Classic,
 unsupported devices and incomplete ray resources. Device feature negotiation
 belongs in `ww3d-gpu/src/device_authority.rs`. The current path requests no
 ray features and allocates no acceleration structures.
+
+For a first GPU implementation, use the Enhanced split in
+[`Renderer::render_frame`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/lib.rs).
+Prepare acceleration structures before opening the opaque pass. After
+`render_opaque_meshes`, close that pass before sampling depth. Reconstruct
+receivers using the inverse of the planned view-projection and the fractional
+`attachment_rect` at pixel centers. The integer scissor only bounds work.
+Skip clear depth. Write shadow coverage and apply the authored tint before
+`render_blended_meshes`. The current soft mask takes its bounds from stencil
+volumes. A ray pass needs its own bounds (start with the tactical viewport)
+and must skip both stencil generation and the stencil-based resolve.
+
+Compare the two techniques with a fixed camera and a moving rigid caster.
+Check the same blocker as the CPU ray test, a caster outside the color view,
+a hidden enemy, and a fractional viewport. On a forced capability miss or
+an incomplete build, compare against the original stencil frame pixel for
+pixel. Repeat after dropping the model and after recreating the device.
 
 The queue includes off-camera rigid casters selected by presentation. It
 does not describe every object a reflection might hit. Terrain, foliage and

@@ -653,15 +653,26 @@ fn compare_transparent(
 /// One drain of the main node. The indirect plan indexes this exact opaque
 /// order, including the authored static entries admitted during the drain.
 pub(crate) struct MainFlush {
+    pub info: RenderInfoClass,
     pub queues: FrameGraphPreparedQueues,
     pub non_mesh_static: Vec<Arc<dyn RenderObjClass>>,
 }
 
-/// Per-renderer submissions and the optional pre-terrain snapshot for Opaque.
+/// Culling and drawing share one view. After opaque consumes the queues,
+/// stencil replays and sorted draws still need the same camera and lights.
+#[derive(Default)]
+enum MainScene {
+    #[default]
+    Collecting,
+    Planned(MainFlush),
+    Recorded(RenderInfoClass),
+}
+
+/// Per-renderer submissions and the main scene for this frame.
 #[derive(Default)]
 pub struct FrameGraph {
     nodes: HashMap<FrameGraphPass, FrameGraphNode>,
-    pending_main: Option<MainFlush>,
+    main: MainScene,
     pub renderer_3d: Option<std::sync::Arc<crate::process_state::Renderer3dState>>,
 }
 
@@ -669,32 +680,51 @@ impl FrameGraph {
     pub fn new() -> Self {
         let mut graph = FrameGraph {
             nodes: HashMap::new(),
-            pending_main: None,
+            main: MainScene::Collecting,
             renderer_3d: None,
         };
         graph.ensure_node(FrameGraphPass::Main);
         graph
     }
 
-    fn drain_main(&mut self, info: &RenderInfoClass) -> MainFlush {
+    pub(crate) fn drain_main(&mut self, info: RenderInfoClass) -> MainFlush {
         let node = self.node_mut(FrameGraphPass::Main);
-        node.set_context(FrameGraphPassContext::from_render_info(FrameGraphPass::Main, info));
+        node.set_context(FrameGraphPassContext::from_render_info(FrameGraphPass::Main, &info));
         let non_mesh_static = node.ingest_static_sort_entries();
         let queues = node.prepare(info.camera.get_position());
         node.reset();
-        MainFlush { queues, non_mesh_static }
+        MainFlush { info, queues, non_mesh_static }
     }
 
-    /// Plan before terrain. Only the opaque slice is needed for GPU culling.
-    pub(crate) fn plan_main(&mut self, info: &RenderInfoClass) -> &[Arc<MeshClass>] {
-        let flush = self.drain_main(info);
-        &self.pending_main.insert(flush).queues.opaque
+    pub(crate) fn stage_main(&mut self, plan: MainFlush) {
+        self.main = MainScene::Planned(plan);
     }
 
-    /// Direct flushes can run without a planning phase. Later flushes admit
-    /// only submissions made since the previous drain.
-    pub(crate) fn take_main(&mut self, info: &RenderInfoClass) -> MainFlush {
-        self.pending_main.take().unwrap_or_else(|| self.drain_main(info))
+    /// Before opaque, waypoint draws and the sea reflection derive their
+    /// cameras from the plan. Post-filter batches use the host's new camera.
+    pub(crate) fn planned_view(&self) -> Option<&RenderInfoClass> {
+        match &self.main {
+            MainScene::Planned(plan) => Some(&plan.info),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn take_planned(&mut self) -> Option<MainFlush> {
+        match std::mem::take(&mut self.main) {
+            MainScene::Planned(plan) => Some(plan),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn finish_main(&mut self, info: RenderInfoClass) {
+        self.main = MainScene::Recorded(info);
+    }
+
+    pub(crate) fn recorded_view(&self) -> Option<&RenderInfoClass> {
+        match &self.main {
+            MainScene::Recorded(info) => Some(info),
+            _ => None,
+        }
     }
 
     pub fn begin_frame(&mut self) {
@@ -702,7 +732,7 @@ impl FrameGraph {
     }
 
     pub(crate) fn discard_submissions(&mut self) {
-        self.pending_main = None;
+        self.main = MainScene::Collecting;
         for node in self.nodes.values_mut() {
             node.reset();
         }
@@ -775,22 +805,27 @@ mod static_order_tests {
         for _ in 0..3 {
             submit(&mut graph, Arc::new(MeshClass::new()));
         }
-        let planned = graph.plan_main(&info).to_vec();
+        let plan = graph.drain_main(info.clone());
+        let planned = plan.queues.opaque.clone();
+        graph.stage_main(plan);
         assert_eq!(planned.len(), 3);
         let late = Arc::new(MeshClass::new());
         submit(&mut graph, late.clone());
-        let first = graph.take_main(&info).queues.opaque;
+        let first = graph.take_planned().unwrap().queues.opaque;
         assert_eq!(first.len(), planned.len());
         assert!(first.iter().zip(&planned).all(|(a, b)| Arc::ptr_eq(a, b)));
-        let second = graph.take_main(&info).queues.opaque;
+        let second = graph.drain_main(info.clone()).queues.opaque;
         assert_eq!(second.len(), 1);
         assert!(Arc::ptr_eq(&second[0], &late));
-        assert!(graph.take_main(&info).queues.opaque.is_empty());
+        assert!(graph.drain_main(info.clone()).queues.opaque.is_empty());
 
         submit(&mut graph, late);
-        assert_eq!(graph.plan_main(&info).len(), 1);
+        let plan = graph.drain_main(info.clone());
+        assert_eq!(plan.queues.opaque.len(), 1);
+        graph.stage_main(plan);
         graph.begin_frame();
-        assert!(graph.take_main(&info).queues.opaque.is_empty());
+        assert!(graph.take_planned().is_none());
+        assert!(graph.drain_main(info.clone()).queues.opaque.is_empty());
     }
 
     #[test]

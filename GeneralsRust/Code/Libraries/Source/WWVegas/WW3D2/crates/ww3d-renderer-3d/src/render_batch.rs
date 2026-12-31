@@ -51,7 +51,10 @@ impl Renderer {
         meshes: &[Arc<MeshClass>],
         mirror: Option<(f32, &wgpu::TextureView, &wgpu::TextureView)>,
     ) -> RendererResult<()> {
-        let mut info = self.build_render_info()?;
+        let mut info = match self.frame_graph.planned_view() {
+            Some(view) => view.clone(),
+            None => self.build_render_info()?,
+        };
         info.time = self.animation_coordinator.clock().elapsed_seconds();
         info.frame_count = self.animation_coordinator.frame_number() as u64;
         if let Some((level, _, _)) = mirror {
@@ -123,7 +126,7 @@ impl Renderer {
                     timestamp_writes: None,
                     multiview_mask: None,
                 });
-            set_batch_viewport(&mut pass, &info.camera, size);
+            Self::apply_camera_viewport(Some(&info.camera), &mut pass, size);
             self.mesh_render_manager.render_pass(
                 &mut pass,
                 &prepared.opaque,
@@ -162,42 +165,9 @@ impl Renderer {
                     timestamp_writes: None,
                     multiview_mask: None,
                 });
-            set_batch_viewport(&mut pass, &info.camera, size);
+            Self::apply_camera_viewport(Some(&info.camera), &mut pass, size);
             self.mesh_render_manager.flush_sorted(&mut pass);
         }
         Ok(())
     }
-}
-
-fn set_batch_viewport(
-    pass: &mut wgpu::RenderPass<'_>,
-    camera: &rendering::camera_system::CameraClass,
-    (width, height): (u32, u32),
-) {
-    if width == 0 || height == 0 {
-        return;
-    }
-    let viewport = camera.get_viewport();
-    let x = viewport.min.x * width as f32;
-    let y = viewport.min.y * height as f32;
-    let w = ((viewport.max.x - viewport.min.x) * width as f32).max(1.0);
-    let h = ((viewport.max.y - viewport.min.y) * height as f32).max(1.0);
-    pass.set_viewport(x, y, w, h, 0.0, 1.0);
-    let sx = (x as u32).min(width - 1);
-    let sy = (y as u32).min(height - 1);
-    pass.set_scissor_rect(
-        sx,
-        sy,
-        (w as u32).clamp(1, width - sx),
-        (h as u32).clamp(1, height - sy),
-    );
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::rendering::camera_system::CameraClass;
-    use crate::rendering::mesh_system::MeshModelClass;
-    use ww3d_core::w3d_format::{W3dTriangleStruct, W3dVectorStruct};
-
 }

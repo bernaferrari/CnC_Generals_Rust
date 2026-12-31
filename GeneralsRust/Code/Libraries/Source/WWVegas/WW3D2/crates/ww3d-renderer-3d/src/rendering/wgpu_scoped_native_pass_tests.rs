@@ -711,3 +711,125 @@ fn host_repaints_without_capturing_failed_or_reused_scenes() {
     }
     assert_eq!(outcomes, [SceneOutcome::Failed, SceneOutcome::Rendered, SceneOutcome::Retained]);
 }
+
+#[test]
+#[ignore = "requires a native GPU"]
+fn planned_view_survives_camera_changes_before_opaque_and_sorted() {
+    use crate::rendering::mesh_system::MeshGeometryClass;
+    use crate::rendering::shader_system::shader::ShaderClass;
+    use glam::{Vec2, Vec3};
+
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        ..Default::default()
+    }).unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let mut clipped = CameraClass::new();
+    clipped.set_viewport(Vec2::ZERO, Vec2::new(0.25, 1.));
+    let mut observed = Vec::new();
+    let mut expected = Vec::new();
+    for (sorted, change_at) in [(false, FramePhase::Terrain), (true, FramePhase::Translucent)] {
+        let mut mesh = authored_static_mesh("planned-view", 0, Vec3::X);
+        let model = Arc::get_mut(Arc::get_mut(&mut mesh).unwrap().model.as_mut().unwrap()).unwrap();
+        if sorted {
+            model.set_flag(MeshGeometryClass::SORT, true);
+        } else {
+            let pass = &mut model.material_passes[0];
+            pass.shader = ShaderClass::get_opaque_shader();
+            Arc::get_mut(pass.vertex_material.as_mut().unwrap()).unwrap().opacity = 1.;
+        }
+        let mut draw = |camera: Option<CameraClass>, change: bool| {
+            renderer.begin_frame().unwrap();
+            let handle = renderer.renderer_handle();
+            if let Some(camera) = camera {
+                handle.lock().unwrap().set_camera(camera);
+            }
+            handle.lock().unwrap().queue_mesh(mesh.clone()).unwrap();
+            renderer.enqueue_frame_work(FramePhase::Terrain, |frame| {
+                frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                    color: wgpu::Color::BLACK,
+                    depth: 1.,
+                });
+                Ok(())
+            });
+            if change {
+                let next = clipped.clone();
+                renderer.enqueue_frame_work(change_at, move |_| {
+                    handle.lock().unwrap().set_camera(next);
+                    Ok(())
+                });
+            }
+            let pixel = static_sort_pixel_readback(&mut renderer);
+            renderer.end_frame().unwrap();
+            mapped_static_sort_pixel(&renderer, &pixel)
+        };
+        let full = draw(Some(CameraClass::new()), false);
+        let narrow = draw(Some(clipped.clone()), false);
+        assert_ne!(full, narrow, "control must cover the center only in the full view");
+        observed.push(draw(Some(CameraClass::new()), true));
+        expected.push(full);
+        assert_eq!(draw(None, false), narrow, "next frame must see the new camera");
+    }
+    assert_eq!(observed, expected, "late viewport replaced a planned draw");
+}
+
+#[test]
+#[ignore = "requires a native GPU"]
+fn planned_sun_and_depth_view_end_with_the_receiving_frame() {
+    use crate::rendering::frame_graph::FrameGraphPreparedQueues;
+    use crate::rendering::lighting_system::{LightClass, LightEnvironmentClass};
+    use glam::{Mat4, Vec3};
+
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        ..Default::default()
+    }).unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let lighting = |direction| {
+        let mut lights = LightEnvironmentClass::new();
+        lights.lights.push(LightClass::directional(direction, Vec3::ONE, 1.));
+        lights
+    };
+    let handle = renderer.renderer_handle();
+    handle.lock().unwrap().set_light_environment(Some(lighting(-Vec3::Y)));
+    for first in [true, false] {
+        renderer.begin_frame().unwrap();
+        let owner = handle.clone();
+        renderer.enqueue_frame_work(FramePhase::Terrain, move |frame| {
+            let mut scene = owner.lock().unwrap();
+            let view = scene.frame_graph.planned_view().unwrap();
+            let original = Arc::downgrade(&view.camera);
+            if first {
+                scene.set_light_environment(Some(lighting(Vec3::X)));
+                scene.set_camera(CameraClass::new());
+            }
+            assert!(original.upgrade().is_some());
+            frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
+                color: wgpu::Color::BLACK,
+                depth: 1.,
+            });
+            Ok(())
+        });
+        let owner = handle.clone();
+        renderer.enqueue_frame_work(FramePhase::OccludedStencil, move |_| {
+            let scene = owner.lock().unwrap();
+            assert!(scene.frame_graph.planned_view().is_none());
+            let view = scene.frame_graph.recorded_view().unwrap();
+            let sun = FrameGraphPreparedQueues::default().sun_shadows(view).direction;
+            assert_eq!(sun, if first { -Vec3::Y } else { Vec3::X });
+            let mut replay = scene.occlusion_render_info(7.).unwrap();
+            assert!(Arc::ptr_eq(&replay.camera, &view.camera));
+            let projection = view.camera.get_cached_projection_matrix();
+            Arc::make_mut(&mut replay.camera).set_projection_matrix(Mat4::ZERO);
+            assert_eq!(view.camera.get_cached_projection_matrix(), projection);
+            assert_ne!(projection, Mat4::ZERO);
+            Ok(())
+        });
+        renderer.end_frame().unwrap();
+        let scene = handle.lock().unwrap();
+        assert!(scene.frame_graph.planned_view().is_none());
+        assert!(scene.frame_graph.recorded_view().is_none());
+    }
+}

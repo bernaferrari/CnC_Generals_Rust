@@ -43,6 +43,15 @@ impl ViewportClass {
         Vec2::new(self.width(), self.height())
     }
 
+    /// Pixel-space origin and extent shared by GPU culling and rasterization.
+    /// Preserve the fractional viewport. Only the scissor uses integer pixels.
+    pub(crate) fn attachment_rect(self, (width, height): (u32, u32)) -> [f32; 4] {
+        let size = Vec2::new(width as f32, height as f32);
+        let origin = self.min * size;
+        let extent = (self.size() * size).max(Vec2::ONE);
+        [origin.x, origin.y, extent.x, extent.y]
+    }
+
     /// Get viewport center
     pub fn center(&self) -> Vec2 {
         (self.min + self.max) * 0.5

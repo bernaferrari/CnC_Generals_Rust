@@ -390,11 +390,7 @@ impl Renderer {
         let Some(camera) = camera.filter(|_| aw > 0 && ah > 0) else {
             return [0, 0, aw, ah];
         };
-        let vp = camera.get_viewport();
-        let x0 = vp.min.x * aw as f32;
-        let y0 = vp.min.y * ah as f32;
-        let vw = ((vp.max.x - vp.min.x) * aw as f32).max(1.0);
-        let vh = ((vp.max.y - vp.min.y) * ah as f32).max(1.0);
+        let [x0, y0, vw, vh] = camera.get_viewport().attachment_rect((aw, ah));
         pass.set_viewport(x0, y0, vw, vh, 0.0, 1.0);
         let sx = (x0 as u32).min(aw - 1);
         let sy = (y0 as u32).min(ah - 1);
@@ -404,38 +400,53 @@ impl Renderer {
         [sx, sy, sw, sh]
     }
 
-    /// Record the queued meshes into `frame`'s shared scene pass; with
-    /// `clear_color` the frame starts a cleared scene pass here.
-    fn record_mesh_flush(
+    /// An explicit view overrides even a pre-terrain plan. Keep its queued
+    /// submissions but discard visibility computed for the old projection.
+    fn take_main_flush(
+        &mut self,
+        external: Option<&RendererRenderInfoClass>,
+    ) -> RendererResult<MainFlush> {
+        if let Some(mut plan) = self.frame_graph.take_planned() {
+            if let Some(info) = external {
+                self.mesh_render_manager.clear_indirect_plan();
+                plan.info = info.clone();
+            }
+            return Ok(plan);
+        }
+        let info = match external {
+            Some(info) => info.clone(),
+            None => self.build_render_info()?,
+        };
+        Ok(self.frame_graph.drain_main(info))
+    }
+
+    /// Record the queued meshes into the shared scene pass. Only this flush
+    /// advances animation. An explicit caller supplies its own shader time.
+    pub fn render_frame(
         &mut self,
         frame: &mut ww3d_engine::RenderFrame,
         clear_color: Option<wgpu::Color>,
         render_info: Option<&RendererRenderInfoClass>,
-        frame_time: Option<AnimationFrameInput>,
     ) -> RendererResult<()> {
         self.mesh_render_manager.reset_stats();
-
-        // Update animation frame and synchronize animation time
-        let animation_input =
-            frame_time.unwrap_or_else(|| AnimationFrameInput::from_delta(1.0 / 60.0));
-        let animation_context = self.animation_coordinator.process_frame(animation_input);
-
-        let mut info_owned;
-        let info = if let Some(info) = render_info {
-            // If render_info is provided externally, we use it as-is
-            // (caller is responsible for animation time if needed)
-            info
-        } else {
-            // Build render info and inject animation time
-            info_owned = self.build_render_info()?;
-            // Directly set animation time fields (they're public)
-            info_owned.time = animation_context.elapsed_time;
-            info_owned.frame_count = animation_context.frame_number as u64;
-            &info_owned
-        };
-
-        let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
-        let MainFlush { queues: mut prepared, mut non_mesh_static } = self.frame_graph.take_main(info);
+        let timing = frame.timing;
+        let animation = self.animation_coordinator.process_frame(AnimationFrameInput::new(
+            timing.delta_seconds(),
+            Some(timing.total_seconds()),
+            Some(timing.frame_number),
+        ));
+        let _static_flush_guard = self.renderer_3d.as_ref()
+            .map(|r| rendering::mesh_system::StaticSortManager::begin_flush(Arc::clone(r)));
+        let MainFlush {
+            info: mut scene_info,
+            queues: mut prepared,
+            mut non_mesh_static,
+        } = self.take_main_flush(render_info)?;
+        if render_info.is_none() {
+            scene_info.time = animation.elapsed_time;
+            scene_info.frame_count = animation.frame_number as u64;
+        }
+        let info = &scene_info;
         let blended_and_decals = prepared.take_blended();
 
         if self.frame_uniform_arenas.is_empty() {
@@ -492,12 +503,12 @@ impl Renderer {
         // terrain depth (units vanish behind terrain). The scene pass cleared
         // the stencil when the frame opened it, so the shadow-volume counts
         // start at zero.
-        let viewport = Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
+        let viewport = Self::apply_camera_viewport(Some(&info.camera), render_pass, size);
         if let Some(depth) = soft_depth {
             mesh_manager.render_opaque_meshes(render_pass, &prepared.opaque, info, arena)?;
             frame.profile_scene_phase("shadow_stencil");
             let pass = frame.scene_pass();
-            Self::apply_camera_viewport(self.camera.as_ref(), pass, size);
+            Self::apply_camera_viewport(Some(&info.camera), pass, size);
             let drawn = mesh_manager.stencil_available()
                 && mesh_manager.record_shadow_volume_stencil(
                     pass, shadows, info, true,
@@ -508,7 +519,7 @@ impl Renderer {
                 frame.set_scene_phase("shadow_composite_blended");
             }
             let render_pass = frame.scene_pass();
-            Self::apply_camera_viewport(self.camera.as_ref(), render_pass, size);
+            Self::apply_camera_viewport(Some(&info.camera), render_pass, size);
             if drawn {
                 mesh_manager.composite_soft_shadow(render_pass);
             }
@@ -529,7 +540,19 @@ impl Renderer {
         }
         if let Some(r3d) = self.renderer_3d.as_ref() { rendering::mesh_system::StaticSortManager::flush_static_sort_list(r3d); }
         self.mesh_render_manager.clear_indirect_plan();
+        self.frame_graph.finish_main(scene_info);
         Ok(())
+    }
+
+    /// Replays must match the depth attachment. Selection may offset its
+    /// own projection without changing the view used by later draws.
+    fn occlusion_render_info(&self, time: f32) -> RendererResult<RendererRenderInfoClass> {
+        let mut info = match self.frame_graph.recorded_view() {
+            Some(view) => view.clone(),
+            None => self.build_render_info()?,
+        };
+        info.time = time;
+        Ok(info)
     }
 
     /// Replay the installed meshes' authored coverage into the occlusion
@@ -544,8 +567,7 @@ impl Renderer {
         if !self.mesh_render_manager.stencil_available() {
             return Ok(());
         }
-        let mut info = self.build_render_info()?;
-        info.time = frame.timing.total_seconds();
+        let info = self.occlusion_render_info(frame.timing.total_seconds())?;
         // scene_pass() resets viewport and scissor on every call. Keep
         // this borrow through the draw so the mask matches scene depth.
         let size = frame.size();
@@ -579,8 +601,7 @@ impl Renderer {
         if meshes.is_empty() || !self.mesh_render_manager.stencil_available() {
             return Ok(());
         }
-        let mut info = self.build_render_info()?;
-        info.time = frame.timing.total_seconds();
+        let mut info = self.occlusion_render_info(frame.timing.total_seconds())?;
         let (width, height) = frame.size();
         let viewport = info.viewport.max - info.viewport.min;
         let radius = (height as f32 / 780.0).clamp(1.0, 2.5);
@@ -639,43 +660,21 @@ impl Renderer {
         self.mesh_render_manager.clear_indirect_plan();
         let mut info = self.build_render_info()?;
         info.time = frame.timing.total_seconds();
-        let view_proj = info.camera.get_cached_view_projection_matrix();
-        let opaque = {
-            let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
-            self.frame_graph.plan_main(&info)
+        let plan = {
+            let _static_flush_guard = self.renderer_3d.as_ref()
+                .map(|r| rendering::mesh_system::StaticSortManager::begin_flush(Arc::clone(r)));
+            self.frame_graph.drain_main(info)
         };
-        let (w, h) = frame.size();
-        let vp = info.camera.get_viewport();
-        let size = glam::Vec2::new(w as f32, h as f32);
-        let origin = vp.min * size;
-        let extent = ((vp.max - vp.min) * size).max(glam::Vec2::ONE);
-        let rect = [origin.x, origin.y, extent.x, extent.y];
-        {
-            self.mesh_render_manager.prepare_indirect_frame(
-                opaque,
-                &view_proj,
-                rect,
-                frame.encoder(),
-                has_ground,
-            );
-        }
-        Ok(())
-    }
-
-    /// Render the queued meshes using the engine frame lifecycle.
-    pub fn render_frame(
-        &mut self,
-        frame: &mut ww3d_engine::RenderFrame,
-        clear_color: Option<wgpu::Color>,
-        render_info: Option<&RendererRenderInfoClass>,
-    ) -> RendererResult<()> {
-        let timing = frame.timing;
-        let animation_input = AnimationFrameInput::new(
-            timing.delta_seconds(),
-            Some(timing.total_seconds()),
-            Some(timing.frame_number),
+        let camera = &plan.info.camera;
+        self.mesh_render_manager.prepare_indirect_frame(
+            &plan.queues.opaque,
+            &camera.get_cached_view_projection_matrix(),
+            camera.get_viewport().attachment_rect(frame.size()),
+            frame.encoder(),
+            has_ground,
         );
-        self.record_mesh_flush(frame, clear_color, render_info, Some(animation_input))
+        self.frame_graph.stage_main(plan);
+        Ok(())
     }
 
     /// Record this renderer's sorted translucent batches (C++
@@ -689,7 +688,10 @@ impl Renderer {
         let sort_pass = frame.scene_pass();
         // The sorting flush draws through the same tactical viewport as
         // the mesh flush (it used to cover the full attachment).
-        Self::apply_camera_viewport(self.camera.as_ref(), sort_pass, size);
+        let camera = self.frame_graph.recorded_view()
+            .map(|view| view.camera.as_ref())
+            .or(self.camera.as_ref());
+        Self::apply_camera_viewport(camera, sort_pass, size);
         self.mesh_render_manager.flush_sorted(sort_pass);
         Ok(())
     }
