@@ -605,10 +605,7 @@ impl CnCGameEngine {
         // Recreate map defaults only for older pose-only saves. Full native
         // continuation already admitted its fixed basis, HAG goal, pending
         // movements and impulses; rebuilding them here would discard callback FX.
-        self.last_presentation_frame = None;
-        self.simulation.last_tick_meta = None;
-        self.simulation.sim_feedback.clear();
-        self.render.render_pipeline.set_presentation_frame(None);
+        self.retire_match_presentation();
         self.ensure_presentation_env_seeded().map_err(HostLoadFailure::Committed)?;
         if !has_camera_continuation {
             self.game_logic.view.session_view.camera.invalidate_constraints();

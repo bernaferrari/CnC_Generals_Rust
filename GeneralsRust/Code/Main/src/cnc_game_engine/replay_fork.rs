@@ -42,10 +42,7 @@ impl CnCGameEngine {
         self.control.control_bar.clear_observer_target_owned();
         self.control.control_bar.discard_pending_command_clicks();
         self.control.control_bar.set_observer_mode(false);
-        self.render.render_pipeline.set_presentation_frame(None);
-        self.last_presentation_frame = None;
-        self.simulation.last_tick_meta = None;
-        self.simulation.sim_feedback.clear();
+        self.retire_match_presentation();
         self.control.last_ui_state = None;
         self.host_refresh_match_sim_from_logic();
         let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);

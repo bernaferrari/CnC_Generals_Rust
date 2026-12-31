@@ -511,10 +511,7 @@ impl CnCGameEngine {
 
         // Selected mode and residuals become authoritative only after load succeeds.
         self.match_view.game_mode = Some(mode);
-        self.render.render_pipeline.set_presentation_frame(None);
-        self.last_presentation_frame = None;
-        self.simulation.last_tick_meta = None;
-        self.simulation.sim_feedback.clear();
+        self.retire_match_presentation();
         self.match_view.map_name = Some(loaded_map_name.clone());
         self.match_view.local_player_id = Some(self.current_player_id);
         self.host_refresh_match_sim_from_logic();

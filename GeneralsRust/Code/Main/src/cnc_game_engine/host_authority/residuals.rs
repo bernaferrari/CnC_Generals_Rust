@@ -201,6 +201,15 @@ impl CnCGameEngine {
         );
     }
 
+    /// A publication, its drawable observations and pending feedback all
+    /// belong to the same map. A new roster can reuse every object ID.
+    pub(in crate::cnc_game_engine) fn retire_match_presentation(&mut self) {
+        self.render.render_pipeline.set_presentation_frame(None);
+        self.last_presentation_frame = None;
+        self.simulation.last_tick_meta = None;
+        self.simulation.sim_feedback.clear();
+    }
+
     /// Discard every fact published by the previous match.
     #[inline]
     pub(in crate::cnc_game_engine) fn host_clear_match(&mut self) {
@@ -210,6 +219,11 @@ impl CnCGameEngine {
         // commands captured for another authority boundary.
         #[cfg(feature = "game_client")]
         self.host_invalidate_active_popup_for_world_boundary();
+
+        // GameLogic::startNewGame can yield to a loading screen. Retire
+        // before roster replacement so a display update in that gap cannot
+        // resolve the shell publication against the new radar owner.
+        self.retire_match_presentation();
 
         // Carrier provenance cannot cross reset/load/new-match boundaries: an
         // object ID or deferred command fingerprint from an earlier world must
@@ -330,9 +344,6 @@ impl CnCGameEngine {
         self.invalidate_presentation_terrain_cache();
         self.host_clear_match();
         self.selection.selected_objects.clear();
-        self.last_presentation_frame = None;
-        self.simulation.last_tick_meta = None;
-        self.simulation.sim_feedback.clear();
         self.control.last_ui_state = None;
         Ok(())
     }

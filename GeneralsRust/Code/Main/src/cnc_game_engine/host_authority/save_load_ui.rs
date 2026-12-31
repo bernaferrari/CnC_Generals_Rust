@@ -700,11 +700,7 @@ impl CnCGameEngine {
                 if !loaded_map_name.trim().is_empty() {
                     self.transition.application_map_fallback = Some(loaded_map_name.clone());
                 }
-                self.last_presentation_frame = None;
-                self.simulation.last_tick_meta = None;
-                self.simulation.sim_feedback.clear();
                 self.control.last_ui_state = None;
-                self.render.render_pipeline.set_presentation_frame(None);
 
                 self.host_set_paused(false);
                 self.outcome.match_over = false;

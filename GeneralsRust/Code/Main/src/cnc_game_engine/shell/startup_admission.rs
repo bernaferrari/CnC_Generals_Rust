@@ -379,10 +379,7 @@ impl CnCGameEngine {
         // The boot presentation frame describes the pre-load, terrain-less
         // GameLogic instance.  Rebuild it after the worker handoff so WGPU sees
         // the retail map's decoded HeightMapData, lighting, roads, and bounds.
-        self.render.render_pipeline.set_presentation_frame(None);
-        self.last_presentation_frame = None;
-        self.simulation.last_tick_meta = None;
-        self.simulation.sim_feedback.clear();
+        self.retire_match_presentation();
 
         if let Some(active_map_name) = result.loaded_map_name.as_ref() {
             if result.replay_requested {
