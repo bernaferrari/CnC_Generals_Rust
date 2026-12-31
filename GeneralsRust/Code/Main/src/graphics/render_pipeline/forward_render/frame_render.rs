@@ -5,6 +5,7 @@ use crate::graphics::{
 };
 use game_engine::common::fast_hash::FxHashMap;
 use ww3d_engine::RenderFrame;
+use ww3d_renderer_3d::rendering::wgpu_main_renderer::SceneOutcome;
 use ww3d_renderer_3d::{Renderer, rendering::projected_shroud::FrozenProjectedShroudTexture};
 
 pub(in super::super) struct ForwardScene<'a> {
@@ -170,19 +171,23 @@ impl ForwardPass {
                 }
             };
             self.configure_renderer(&mut renderer, &scene, shroud);
-            let mut queue = MeshQueue {
-                pass: self,
-                renderer: &mut renderer,
-                graphics: graphics_system,
-                scene: &scene,
-                output: &mut queued,
-                view_proj,
-                planes: extract_frustum_planes(&view_proj),
-                mirror_height,
-                models: FxHashMap::default(),
-                cache: MeshCache::new(scene.lighting),
-            };
-            queue.submit(&sprites);
+            // A retained filter image has no draw list. Missing sprite data
+            // alone means the mesh fallback is active, not that collection stopped.
+            if !scene.skip_scene {
+                let mut queue = MeshQueue {
+                    pass: self,
+                    renderer: &mut renderer,
+                    graphics: graphics_system,
+                    scene: &scene,
+                    output: &mut queued,
+                    view_proj,
+                    planes: extract_frustum_planes(&view_proj),
+                    mirror_height,
+                    models: FxHashMap::default(),
+                    cache: MeshCache::new(scene.lighting),
+                };
+                queue.submit(&sprites);
+            }
         }
         if !scene.skip_scene {
             self.finish_frame_sprites(view_proj, scene.lighting);
@@ -308,10 +313,10 @@ impl ForwardPass {
         }
         // C++ winRepaint still draws the UI after a scene fault.
         let radar = self.native_radar_frame.as_ref();
-        let mut overlay = |frame: &mut RenderFrame| overlays.paint_ui(frame, radar);
+        let mut overlay = |frame: &mut RenderFrame, _| overlays.paint_ui(frame, radar);
         let cause = if poisoned { "poison" } else { "contention" };
         self.renderer
-            .end_frame_with_post_render(Some(&mut overlay))
+            .end_frame_with_scoped_native_passes(false, Some(&mut overlay), None)
             .map_err(|error| {
                 anyhow::anyhow!("WW3D frame completion after queue {cause}: {error}")
             })?;
@@ -425,7 +430,10 @@ impl ForwardPass {
         let radar = self.native_radar_frame.as_ref();
         let renderer_handle = self.renderer.renderer_handle();
         let camera = &mut self.camera;
-        let mut finish_scene = |frame: &mut RenderFrame| {
+        let mut finish_scene = |frame: &mut RenderFrame, outcome| {
+            if outcome == SceneOutcome::Failed {
+                return overlays.paint_ui(frame, radar);
+            }
             overlays.finish(frame, graphics_system, radar, |frame, updated_camera| {
                 if queued.locked.is_empty() {
                     return Ok(());
@@ -505,7 +513,7 @@ impl ForwardPass {
         }
         #[cfg(not(feature = "game_client"))]
         self.renderer
-            .end_frame_with_scene_policy(skip_scene, Some(&mut finish_scene))
+            .end_frame_with_scoped_native_passes(skip_scene, Some(&mut finish_scene), None)
             .map_err(|e| anyhow::anyhow!("WW3D renderer end_frame failed: {e:?}"))?;
 
         self.finish_frame_ms = finish.elapsed().as_secs_f32() * 1000.;
@@ -881,8 +889,7 @@ impl<'items> MeshQueue<'_, 'items> {
                 slot.insert(model)
             }
         };
-        let locked = !self.scene.skip_scene
-            && filter_scene::is_locked_filter_item(item, self.scene.locked_binding);
+        let locked = filter_scene::is_locked_filter_item(item, self.scene.locked_binding);
         let (visibility, world) = if locked || entry.is_empty || entry.is_skinned {
             (SceneVisibility::Main, None)
         } else {
@@ -933,10 +940,11 @@ impl<'items> MeshQueue<'_, 'items> {
         route: MeshRoute,
         bounds: Option<(Vec3, Vec3)>,
     ) -> Result<()> {
+        if !mesh.permits_scene_draw() {
+            return Ok(());
+        }
         #[cfg(feature = "game_client")]
-        let reflect = self.mirror_height.is_some()
-            && mesh.is_not_hidden_at_all()
-            && !mesh.is_disabled_by_debugger;
+        let reflect = self.mirror_height.is_some();
         match route {
             MeshRoute::Skip => {}
             MeshRoute::Locked => self.output.locked.push(mesh),

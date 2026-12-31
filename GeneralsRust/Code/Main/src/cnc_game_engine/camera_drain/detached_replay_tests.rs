@@ -243,6 +243,8 @@ fn replay() {
         UiOnly,
     }
     use Draw::*;
+    let mut locked = visible.clone();
+    Arc::make_mut(&mut locked).camera_follow_object_id = Some(id);
     let mut draw = |frame: &Arc<PresentationFrame>,
                     meta: &crate::cnc_game_engine::tick_meta::PublishedTickMeta,
                     mode: Draw,
@@ -296,6 +298,16 @@ fn replay() {
             logic_frame: tick,
             use_shadow_decals: false,
         };
+        if Arc::ptr_eq(frame, &locked) {
+            use game_client::display::view::{FilterMode, FilterType};
+            // The post-filter draw reads the receiving camera. Match it to
+            // the orthographic fixture used by the ordinary scene.
+            receiver.view.camera.view_matrix = camera;
+            receiver.view.camera.projection_matrix = projection;
+            receiver.view.camera.camera_position = eye;
+            receiver.view.filter.set_filter(FilterType::BlackAndWhite);
+            receiver.view.filter.set_mode(FilterMode::BWBlackAndWhite);
+        }
         let result = pipeline.execute(
             &mut render.graphics_system,
             RenderFrame {
@@ -351,7 +363,22 @@ fn replay() {
     let _recovered = draw(&visible, &meta, Collect, 0., 1.).unwrap().unwrap();
     assert!(draw(&visible, &meta, UiOnly, 0., 1.).unwrap().is_none());
     assert!(draw(&visible, &meta, Repeat, 0., 1.).is_err());
+    // A steady filter still redraws the world. The locked actor must remain
+    // outside the monochrome capture while the simulation owns its Drawables.
+    let filtered =
+        [Collect, Repeat, Collect].map(|mode| draw(&locked, &meta, mode, 0., 1.).unwrap().unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let colored = filtered.each_ref().map(|image| {
+        let pixels = image.slice(..).get_mapped_range().unwrap();
+        pixels
+            .chunks_exact(4)
+            .filter(|p| p[..3].iter().max().unwrap() - p[..3].iter().min().unwrap() > 4)
+            .count()
+    });
+    assert!(
+        colored[0] > 8 && colored[0] == colored[1] && colored[0] == colored[2],
+        "locked dozer color pixels on fresh, retained and fresh draws: {colored:?}"
+    );
     // The orthographic view spans 64 world units. Subtract camera motion
     // before converting the prescribed actor displacement to pixels.
     let origin = dozer_center_x(&frames[0].0, &controls[0]);

@@ -203,7 +203,7 @@ impl RenderPipeline {
     /// been drawn. Client-side copies preserve its identity across redraws.
     pub(crate) fn has_collected_scene(&self, frame: &crate::presentation_frame::PresentationFrame) -> bool {
         self.collected_scene.as_ref()
-            .is_some_and(|scene| Arc::ptr_eq(scene, &frame.publication))
+            .is_some_and(|scene| Arc::ptr_eq(&scene.publication, &frame.publication))
     }
 
     /// Provide full presentation snapshot for the next collect_render_items pass.

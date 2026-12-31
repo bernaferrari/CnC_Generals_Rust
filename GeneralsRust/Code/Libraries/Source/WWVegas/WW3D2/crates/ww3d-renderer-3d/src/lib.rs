@@ -75,7 +75,6 @@ use crate::rendering::frame_graph::{
 };
 use crate::rendering::frame_uniform_arena::FrameUniformArena;
 use crate::rendering::lighting_system::LightEnvironmentClass;
-use crate::rendering::shadow_system::shadow_map::ShadowCasterSubmission;
 use crate::rendering::swapchain_state::{RendererSwapchainState, SwapchainFormatSet};
 use bytemuck::{Pod, Zeroable};
 use std::collections::HashMap;
@@ -185,7 +184,6 @@ pub struct Renderer {
     enable_lighting: bool,
     light_environment: Option<LightEnvironmentClass>,
     pending_attachments: Vec<AttachmentRecord>,
-    pending_shadow_caster_submissions: Vec<ShadowCasterSubmission>,
 
     /// Animation frame coordinator - synchronizes all animation systems
     animation_coordinator: animation_synchronization::AnimationFrameCoordinator,
@@ -247,7 +245,6 @@ impl Renderer {
             enable_lighting: true,
             light_environment: None,
             pending_attachments: Vec::new(),
-            pending_shadow_caster_submissions: Vec::new(),
             animation_coordinator: animation_synchronization::AnimationFrameCoordinator::new(),
             ww3d: None,
             renderer_3d: None,
@@ -292,7 +289,6 @@ impl Renderer {
     pub fn begin_frame(&mut self) -> RendererResult<()> {
         self.mesh_render_manager.reset_stats();
         self.frame_graph.begin_frame();
-        self.pending_shadow_caster_submissions.clear();
         self.registered_mesh_models
             .retain(|_, model| model.owner.strong_count() != 0);
         if !self.frame_uniform_arenas.is_empty() {
@@ -440,8 +436,6 @@ impl Renderer {
 
         let _static_flush_guard = self.renderer_3d.as_ref().map(|r| rendering::mesh_system::StaticSortManager::begin_flush(std::sync::Arc::clone(r)));
         let MainFlush { queues: mut prepared, mut non_mesh_static } = self.frame_graph.take_main(info);
-        self.pending_shadow_caster_submissions =
-            Self::build_shadow_caster_submissions(&prepared.shadow_casters);
         let blended_and_decals = prepared.take_blended();
 
         if self.frame_uniform_arenas.is_empty() {
@@ -760,7 +754,7 @@ impl Renderer {
         mesh: std::sync::Arc<rendering::mesh_system::MeshClass>,
         casts_volume_shadow: bool,
     ) -> RendererResult<()> {
-        if !mesh.is_not_hidden_at_all() || mesh.is_disabled_by_debugger {
+        if !mesh.permits_scene_draw() {
             return Ok(());
         }
         let submission = match &mesh.model {
@@ -790,7 +784,7 @@ impl Renderer {
     /// Alternate color passes can share the stencil silhouette without
     /// submitting the original textured model to the opaque pass.
     pub fn queue_shadow_caster(&mut self, mesh: std::sync::Arc<rendering::mesh_system::MeshClass>) {
-        if mesh.is_not_hidden_at_all() && !mesh.is_disabled_by_debugger && mesh.has_opaque_shadow_geometry() {
+        if mesh.permits_scene_draw() && mesh.has_opaque_shadow_geometry() {
             self.frame_graph.node_mut(FrameGraphPass::Main).submit_mesh(
                 mesh,
                 Some(FrameGraphQueue::ShadowCaster),
@@ -851,54 +845,6 @@ impl Renderer {
         std::mem::take(&mut self.pending_attachments)
     }
 
-    /// Snapshot the most recently prepared shadow-caster submissions.
-    pub fn shadow_caster_submissions(&self) -> &[ShadowCasterSubmission] {
-        &self.pending_shadow_caster_submissions
-    }
-
-    /// Drain the most recently prepared shadow-caster submissions.
-    pub fn take_pending_shadow_caster_submissions(&mut self) -> Vec<ShadowCasterSubmission> {
-        std::mem::take(&mut self.pending_shadow_caster_submissions)
-    }
-
-    fn build_shadow_caster_submissions(
-        meshes: &[std::sync::Arc<rendering::mesh_system::MeshClass>],
-    ) -> Vec<ShadowCasterSubmission> {
-        meshes
-            .iter()
-            .filter_map(|mesh| Self::shadow_submission_for_mesh(mesh.as_ref()))
-            .collect()
-    }
-
-    fn shadow_submission_for_mesh(
-        mesh: &rendering::mesh_system::MeshClass,
-    ) -> Option<ShadowCasterSubmission> {
-        if mesh.is_hidden || mesh.is_animation_hidden || mesh.is_decal_instance {
-            return None;
-        }
-
-        if let Some(model) = &mesh.model {
-            if model.index_count > 0 {
-                return Some(ShadowCasterSubmission::indexed_triangles(model.index_count));
-            }
-            if model.vertex_count > 0 {
-                return Some(ShadowCasterSubmission::triangles(model.vertex_count));
-            }
-            if !model.triangles.is_empty() {
-                return Some(ShadowCasterSubmission::triangles(
-                    (model.triangles.len() as u32).saturating_mul(3),
-                ));
-            }
-        }
-
-        let fallback_vertices = mesh.get_num_polys().saturating_mul(3);
-        if fallback_vertices > 0 {
-            Some(ShadowCasterSubmission::triangles(fallback_vertices))
-        } else {
-            None
-        }
-    }
-
     fn build_render_info(&self) -> RendererResult<RendererRenderInfoClass> {
         let camera = self.camera.as_ref().ok_or_else(|| {
             ww3d_core::errors::W3DError::NotInitialized("Renderer camera not set".to_string())
@@ -929,58 +875,5 @@ mod tests {
         // For now, just test the struct exists
         // let renderer = Renderer::new(gpu_device);
         // assert!(renderer.gpu_device().is_some());
-    }
-
-    #[test]
-    fn shadow_submission_prefers_indexed_geometry() {
-        let mut mesh = rendering::mesh_system::MeshClass::new();
-        let mut model = rendering::mesh_system::MeshModelClass::new("indexed");
-        model.index_count = 36;
-        model.vertex_count = 24;
-        mesh.model = Some(Arc::new(model));
-
-        let submission = Renderer::shadow_submission_for_mesh(&mesh).expect("submission");
-        assert!(matches!(
-            submission.primitive,
-            crate::rendering::shadow_system::shadow_map::ShadowCasterPrimitive::Indexed {
-                index_count: 36,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn shadow_submission_falls_back_to_vertex_geometry() {
-        let mut mesh = rendering::mesh_system::MeshClass::new();
-        let mut model = rendering::mesh_system::MeshModelClass::new("vertex");
-        model.index_count = 0;
-        model.vertex_count = 18;
-        mesh.model = Some(Arc::new(model));
-
-        let submission = Renderer::shadow_submission_for_mesh(&mesh).expect("submission");
-        assert!(matches!(
-            submission.primitive,
-            crate::rendering::shadow_system::shadow_map::ShadowCasterPrimitive::NonIndexed {
-                vertex_count: 18,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn shadow_submission_skips_hidden_or_decal_meshes() {
-        let mut hidden = rendering::mesh_system::MeshClass::new();
-        hidden.is_hidden = true;
-        hidden.model = Some(Arc::new(rendering::mesh_system::MeshModelClass::new(
-            "hidden",
-        )));
-        assert!(Renderer::shadow_submission_for_mesh(&hidden).is_none());
-
-        let mut decal = rendering::mesh_system::MeshClass::new();
-        let mut model = rendering::mesh_system::MeshModelClass::new("decal");
-        model.index_count = 6;
-        decal.model = Some(Arc::new(model));
-        decal.is_decal_instance = true;
-        assert!(Renderer::shadow_submission_for_mesh(&decal).is_none());
     }
 }

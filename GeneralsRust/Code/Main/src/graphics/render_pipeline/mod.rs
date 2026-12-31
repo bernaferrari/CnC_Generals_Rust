@@ -695,6 +695,13 @@ mod native_terrain_pass;
 #[cfg(feature = "game_client")]
 mod native_waypoint_overlay;
 
+/// Scene decisions retained with the exact mesh collection. A worker redraw
+/// cannot consult the live Drawable owner or the next draw's transient sidecar.
+struct CollectedScene {
+    publication: Arc<crate::presentation_frame::ScenePublication>,
+    camera_lock: Option<FrozenDirectDrawableSceneCandidate>,
+}
+
 /// Main render pipeline - equivalent to C++ SAGE RenderPipeline
 pub struct RenderPipeline {
     /// Map-native mutable presentation state belongs to this receiving pipeline.
@@ -773,7 +780,7 @@ pub struct RenderPipeline {
     failed_model_resolutions: pipeline_collect::FailedModelResolutions,
     /// Publication whose world meshes were successfully collected and drawn.
     /// A new snapshot may be installed several host wakes before its first draw.
-    collected_scene: Option<Arc<crate::presentation_frame::ScenePublication>>,
+    collected_scene: Option<CollectedScene>,
     /// When `true`, `execute` reuses the last
     /// collected `render_items` without touching `native_draw_world` or `graphics_system`
     /// (used while `SimWorker` owns the scene for a 30 Hz tick).

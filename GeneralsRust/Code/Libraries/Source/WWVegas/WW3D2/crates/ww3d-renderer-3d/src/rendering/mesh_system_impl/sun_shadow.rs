@@ -40,8 +40,7 @@ impl<'a> SunShadowScene<'a> {
     pub fn casters(self) -> impl Iterator<Item = RigidCaster<'a>> {
         self.queue.iter().filter_map(move |mesh| {
             if self.direction == Vec3::ZERO
-                || !mesh.is_not_hidden_at_all()
-                || mesh.is_disabled_by_debugger
+                || !mesh.permits_scene_draw()
                 || !mesh.permits_volume_shadow()
             {
                 return None;

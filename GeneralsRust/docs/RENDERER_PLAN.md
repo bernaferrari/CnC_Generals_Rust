@@ -569,6 +569,27 @@ read `OBJECT_REGISTRY`, `get_global_data()`, the published GameClient, or the as
 during `record`. Asset resolution happens in `prepare` through an injected
 `&dyn AssetSource`.
 
+#### Scene completion and reuse
+
+Reusing collected meshes still draws a scene. The renderer keeps the validated
+camera-lock binding with that exact publication, so a steady filter can exclude
+the actor from the capture and redraw it in color while the simulation owns
+the live Drawables. Reusing a filter image instead skips mesh submission
+entirely (W3DView.cpp:1522–1574).
+
+The scoped WGPU completion callback receives a `SceneOutcome` before submission.
+`Rendered` allows a new capture. `Retained` composites an existing capture.
+`Failed` allows UI repaint only. The engine still submits owned GPU commands
+and releases its frame, but withholds presentation and pending picture requests.
+A missing native receiver is a frame error. A bound client-effects callback
+can fail independently, as can optional overlay work.
+
+Mesh admission uses `MeshClass::permits_scene_draw` for ordinary draws, mirrors,
+locked redraws, decals and sun shadows. It checks visibility flags, leaving
+frustum, shroud and material decisions to the relevant pass. For primitive
+diagnostics, call `ShadowCasterSubmission::from_mesh` on a prepared shadow queue
+entry. The renderer no longer builds or retains a second list of counts.
+
 #### Sun shadows and optional ray queries
 
 The live WGPU renderer calls `FrameGraphPreparedQueues::sun_shadows(info)` once

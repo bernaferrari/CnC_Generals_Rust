@@ -303,6 +303,12 @@ impl MeshClass {
         !self.is_hidden && !self.is_animation_hidden
     }
 
+    /// MeshClass::Render (mesh.cpp:575) precedes static sorting. This gate
+    /// also applies to auxiliary draws, independent of camera and material.
+    pub fn permits_scene_draw(&self) -> bool {
+        self.is_not_hidden_at_all() && !self.is_disabled_by_debugger
+    }
+
     pub fn get_bounding_box(&self) -> &AABoxClass {
         &self.bounding_box
     }

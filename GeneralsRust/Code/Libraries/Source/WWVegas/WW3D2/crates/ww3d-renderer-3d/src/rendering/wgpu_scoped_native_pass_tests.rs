@@ -326,7 +326,9 @@ fn failed_scene_and_completion_submit_without_publishing() {
             });
         }
         renderer.begin_frame().unwrap();
+        let mut completed = false;
         let mut complete = |frame: &mut ww3d_engine::RenderFrame| {
+            completed = true;
             frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
                 color: wgpu::Color::BLUE,
                 depth: 1.,
@@ -338,6 +340,7 @@ fn failed_scene_and_completion_submit_without_publishing() {
             }
         };
         assert!(renderer.end_frame_with_post_render(Some(&mut complete)).is_err());
+        assert_eq!(completed, !fail_scene, "failed terrain advanced scene history");
         assert!(renderer.last_window_frame_output().is_none());
         assert!(!ww3d_engine::frame_is_active(&state.lock()));
         assert_eq!(ww3d_engine::total_owned_submits(&state.lock()), before + 1);
@@ -643,4 +646,68 @@ fn sorted_draw_reaches_overlay_with_identical_pixels_across_timing_samples() {
         assert_eq!(draw(true), expected);
     }
     assert_eq!(draw(false), clear);
+}
+
+#[test]
+#[ignore = "requires native GPU"]
+fn missing_layer_receiver_cannot_publish_a_partial_scene() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        ..Default::default()
+    }).unwrap();
+    let state = engine.lock().frame_submit_state();
+    let mut renderer = WgpuMainRenderer::from_engine(engine.clone(), Default::default()).unwrap();
+    for pass in [ScopedNativePass::TerrainTrees, ScopedNativePass::TerrainWater, ScopedNativePass::ClientEffects] {
+        let before = ww3d_engine::total_owned_submits(&state.lock());
+        let picture = request_picture(&engine);
+        renderer.enqueue_native_pass(pass);
+        renderer.begin_frame().unwrap();
+        let mut completed = false;
+        let result = renderer.end_frame_with_post_render(Some(&mut |_| {
+            completed = true;
+            Ok(())
+        }));
+        assert!(result.is_err(), "missing owner for {pass:?}");
+        assert!(!completed);
+        assert!(renderer.last_window_frame_output().is_none());
+        assert!(!ww3d_engine::frame_is_active(&state.lock()));
+        assert_eq!(ww3d_engine::total_owned_submits(&state.lock()), before + 1);
+        paint_recovery_frame(&mut renderer);
+        assert_recovery_frame_captured(&engine, picture);
+    }
+}
+
+#[test]
+#[ignore = "requires native GPU"]
+fn host_repaints_without_capturing_failed_or_reused_scenes() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        ..Default::default()
+    }).unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine.clone(), Default::default()).unwrap();
+    let mut outcomes = Vec::new();
+    for (skip, fail) in [(false, true), (false, false), (true, false)] {
+        renderer.enqueue_native_pass(ScopedNativePass::TerrainWater);
+        renderer.begin_frame().unwrap();
+        let result = renderer.end_frame_with_scoped_native_passes(
+            skip,
+            Some(&mut |_, outcome| {
+                outcomes.push(outcome);
+                Ok(())
+            }),
+            Some(&mut |_, _| {
+                assert!(!skip);
+                if fail {
+                    Err(RendererError::InvalidOperation("failed water".into()))
+                } else {
+                    Ok(())
+                }
+            }),
+        );
+        assert_eq!(result.is_err(), fail);
+        assert_eq!(renderer.last_window_frame_output().is_none(), fail);
+    }
+    assert_eq!(outcomes, [SceneOutcome::Failed, SceneOutcome::Rendered, SceneOutcome::Retained]);
 }

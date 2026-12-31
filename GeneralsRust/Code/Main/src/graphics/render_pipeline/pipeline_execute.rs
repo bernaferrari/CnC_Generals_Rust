@@ -106,12 +106,9 @@ impl RenderPipeline {
             // items. Only a successful full world pass makes them reusable.
             self.collected_scene = None;
         }
-        let collecting = !self.reuse_collected_items && !frame.skip_world_scene;
         let result = self.execute_inner(graphics_system, frame, ui_overlay);
         if result.is_err() {
             self.forward_pass.discard_unsubmitted_frame_work();
-        } else if collecting {
-            self.collected_scene = self.presentation_frame.as_ref().map(|scene| scene.publication.clone());
         }
         result
     }
@@ -127,7 +124,7 @@ impl RenderPipeline {
         let started = Instant::now();
         let mut timings = FrameTimings::default();
         self.begin_scene(graphics_system, &mut frame)?;
-        let candidates = self.collect_scene(graphics_system, &mut frame, &mut timings)?;
+        let camera_lock = self.collect_scene(graphics_system, &mut frame, &mut timings)?;
         let shell_scene = self
             .presentation_frame
             .as_ref()
@@ -153,7 +150,7 @@ impl RenderPipeline {
             graphics_system,
             &mut frame,
             ui_overlay,
-            &candidates,
+            camera_lock,
             #[cfg(feature = "game_client")]
             clear_color,
             #[cfg(feature = "game_client")]
@@ -165,6 +162,12 @@ impl RenderPipeline {
             self.maybe_load_heightmap_hint_after_first_present(graphics_system);
         }
         self.record_frame_timings(started.elapsed(), timings, !frame.skip_world_scene);
+        if !self.reuse_collected_items && !frame.skip_world_scene {
+            self.collected_scene = self.presentation_frame.as_ref().map(|scene| CollectedScene {
+                publication: scene.publication.clone(),
+                camera_lock,
+            });
+        }
         Ok(())
     }
 
@@ -305,11 +308,16 @@ impl RenderPipeline {
         graphics_system: &mut GraphicsSystem,
         frame: &mut RenderFrame<'_>,
         timings: &mut FrameTimings,
-    ) -> Result<Vec<FrozenDirectDrawableSceneCandidate>> {
-        let mut candidates = Vec::new();
+    ) -> Result<Option<FrozenDirectDrawableSceneCandidate>> {
+        let follow = self.presentation_frame.as_ref().and_then(|frame| frame.camera_follow_object_id);
         if self.reuse_collected_items {
-            return Ok(candidates);
+            // execute checked the publication before any draw work. Retain
+            // the exact binding, never resolve a replacement by object ID.
+            return Ok(self.collected_scene.as_ref()
+                .and_then(|scene| scene.camera_lock)
+                .filter(|binding| Some(binding.object_id) == follow));
         }
+        let mut candidates = Vec::new();
         if frame.skip_world_scene {
             frame.resolve_direct_scene(&candidates);
             self.debug_last_deferred_model_load_budget = 0;
@@ -317,7 +325,7 @@ impl RenderPipeline {
             self.debug_last_alive_objects = 0;
             self.debug_last_fow_filtered = 0;
             self.debug_last_model_missing = 0;
-            return Ok(candidates);
+            return Ok(None);
         }
         let mut loading = frame.model_loading;
         self.prewarm_frame_models(graphics_system, &mut loading);
@@ -373,7 +381,12 @@ impl RenderPipeline {
         let sort_started = Instant::now();
         self.sort_render_items(&volume_shadow_casters);
         timings.sort = sort_started.elapsed();
-        Ok(candidates)
+        Ok(filter_scene::camera_lock_binding(
+            follow,
+            &self.presentation_direct_shroud_states,
+            self.presentation_direct_shroud_host_epoch,
+            &candidates,
+        ))
     }
 
     #[cfg(feature = "game_client")]
@@ -500,7 +513,7 @@ impl RenderPipeline {
         graphics_system: &mut GraphicsSystem,
         frame: &mut RenderFrame<'_>,
         ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
-        direct_scene_candidates: &[FrozenDirectDrawableSceneCandidate],
+        camera_lock: Option<FrozenDirectDrawableSceneCandidate>,
         #[cfg(feature = "game_client")] native_terrain_clear_color: wgpu::Color,
         #[cfg(feature = "game_client")] skip_filter_scene: bool,
     ) -> Result<()> {
@@ -531,14 +544,7 @@ impl RenderPipeline {
             && frame.client.receiver.view_filter().mode()
                 != game_client::display::view::FilterMode::Null
         {
-            filter_scene::camera_lock_binding(
-                self.presentation_frame
-                    .as_ref()
-                    .and_then(|f| f.camera_follow_object_id),
-                &self.presentation_direct_shroud_states,
-                self.presentation_direct_shroud_host_epoch,
-                direct_scene_candidates,
-            )
+            camera_lock
         } else {
             None
         };

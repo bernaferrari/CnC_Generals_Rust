@@ -152,6 +152,7 @@ fn locked_drawable_is_excluded_from_capture_redrawn_with_post_filter_camera_befo
     let mut resources = ShaderFilterResources::default();
     let mut overlay_calls = 0;
     for skip_scene in [false, true] {
+        forward.mesh_cache_key.clear();
         let scene = readback_buffer(&device, "pre-filter-scene");
         let filtered = readback_buffer(&device, "post-filter-before-locked");
         let overlay = readback_buffer(&device, "overlay-observes-specific-draw");
@@ -243,6 +244,7 @@ fn locked_drawable_is_excluded_from_capture_redrawn_with_post_filter_camera_befo
                 "red locked geometry must remain unfiltered after the actual specific draw"
             );
         } else {
+            assert!(forward.mesh_cache_key.is_empty(), "a retained image resolved mesh models");
             assert_eq!(
                 forward.renderer.stats().meshes_rendered,
                 0,

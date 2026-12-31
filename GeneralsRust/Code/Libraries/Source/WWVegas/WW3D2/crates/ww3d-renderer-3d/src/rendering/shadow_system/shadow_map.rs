@@ -221,6 +221,24 @@ pub struct ShadowCasterSubmission {
 }
 
 impl ShadowCasterSubmission {
+    /// Inspect a raw shadow queue entry on demand. This describes primitive
+    /// counts, including skins, not the rigid sun occluders selected for stencil.
+    pub fn from_mesh(mesh: &crate::rendering::mesh_system::MeshClass) -> Option<Self> {
+        if !mesh.permits_scene_draw() || mesh.is_decal_instance {
+            return None;
+        }
+        let model = mesh.model.as_ref()?;
+        if model.index_count > 0 {
+            return Some(Self::indexed_triangles(model.index_count));
+        }
+        let vertices = if model.vertex_count > 0 {
+            model.vertex_count
+        } else {
+            (model.triangles.len() as u32).saturating_mul(3)
+        };
+        (vertices != 0).then(|| Self::triangles(vertices))
+    }
+
     pub fn triangles(vertex_count: u32) -> Self {
         Self {
             primitive: ShadowCasterPrimitive::NonIndexed {
@@ -293,4 +311,64 @@ mod tests {
         assert!(!invalid.is_renderable());
     }
 
+    #[test]
+    fn zero_instances_or_indices_do_not_draw() {
+        assert!(!ShadowCasterSubmission::indexed_triangles(0).is_renderable());
+        let mut submission = ShadowCasterSubmission::triangles(12);
+        submission.instance_count = 0;
+        assert!(!submission.is_renderable());
+    }
+
+    #[test]
+    fn shadow_submission_prefers_indexed_geometry() {
+        let mut mesh = crate::rendering::mesh_system::MeshClass::new();
+        let mut model = crate::rendering::mesh_system::MeshModelClass::new("indexed");
+        model.index_count = 36;
+        model.vertex_count = 24;
+        mesh.model = Some(Arc::new(model));
+
+        let submission = ShadowCasterSubmission::from_mesh(&mesh).expect("submission");
+        assert!(matches!(
+            submission.primitive,
+            ShadowCasterPrimitive::Indexed {
+                index_count: 36,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn shadow_submission_falls_back_to_vertex_geometry() {
+        let mut mesh = crate::rendering::mesh_system::MeshClass::new();
+        let mut model = crate::rendering::mesh_system::MeshModelClass::new("vertex");
+        model.index_count = 0;
+        model.vertex_count = 18;
+        mesh.model = Some(Arc::new(model));
+
+        let submission = ShadowCasterSubmission::from_mesh(&mesh).expect("submission");
+        assert!(matches!(
+            submission.primitive,
+            ShadowCasterPrimitive::NonIndexed {
+                vertex_count: 18,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn shadow_submission_skips_hidden_or_decal_meshes() {
+        let mut hidden = crate::rendering::mesh_system::MeshClass::new();
+        hidden.is_hidden = true;
+        hidden.model = Some(Arc::new(crate::rendering::mesh_system::MeshModelClass::new(
+            "hidden",
+        )));
+        assert!(ShadowCasterSubmission::from_mesh(&hidden).is_none());
+
+        let mut decal = crate::rendering::mesh_system::MeshClass::new();
+        let mut model = crate::rendering::mesh_system::MeshModelClass::new("decal");
+        model.index_count = 6;
+        decal.model = Some(Arc::new(model));
+        decal.is_decal_instance = true;
+        assert!(ShadowCasterSubmission::from_mesh(&decal).is_none());
+    }
 }

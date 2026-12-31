@@ -46,7 +46,7 @@ impl crate::render_object_system::RenderObjClass for MeshClass {
         &self,
         rinfo: &crate::render_object_system::RenderInfoClass,
     ) -> crate::core::error::Result<()> {
-        if !self.is_not_hidden_at_all() || self.is_disabled_by_debugger {
+        if !self.permits_scene_draw() {
             return Ok(());
         }
 

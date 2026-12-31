@@ -419,6 +419,9 @@ impl FrameGraphNode {
         self.submissions.reserve(meshes.len());
         let mut materials: HashMap<_, ModelSubmission> = HashMap::new();
         for mesh in meshes {
+            if !mesh.permits_scene_draw() {
+                continue;
+            }
             let submission = match &mesh.model {
                 Some(model) => match materials.entry(Arc::as_ptr(model)) {
                     Entry::Occupied(entry) => *entry.get(),
@@ -463,6 +466,10 @@ impl FrameGraphNode {
         sort_level_override: Option<u32>,
         static_sorted: bool,
     ) {
+        // Direct submissions, static entries and recursive decals all join here.
+        if !mesh.permits_scene_draw() {
+            return;
+        }
         let is_decal = mesh.is_decal_instance;
         let resolved_queue = match queue_hint {
             Some(hint) => resolve_queue(hint, traits.dominant_blend),
@@ -864,5 +871,53 @@ mod static_order_tests {
         for (actual, expected) in prepared.static_sorted.iter().zip([&high_first, &high_second, &low]) {
             assert!(Arc::ptr_eq(actual, expected));
         }
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+
+    fn mesh(name: &str) -> MeshClass {
+        let mut mesh = MeshClass::new();
+        mesh.model = Some(Arc::new(MeshModelClass::new(name)));
+        mesh
+    }
+
+    #[test]
+    fn auxiliary_batches_reject_hidden_models_before_registration() {
+        let mut hidden = mesh("hidden");
+        hidden.is_hidden = true;
+        let mut animated = mesh("animated");
+        animated.is_animation_hidden = true;
+        let mut disabled = mesh("disabled");
+        disabled.is_disabled_by_debugger = true;
+        let rejected = [Arc::new(hidden), Arc::new(animated), Arc::new(disabled)];
+        for pass in [FrameGraphPass::Custom(0), FrameGraphPass::Reflection] {
+            let mut node = FrameGraphNode::new(pass);
+            node.submit_scene_batch(&rejected, |_| -> Result<_, ()> {
+                panic!("hidden mesh reached GPU registration")
+            }).unwrap();
+            let queues = node.prepare(Vec3::ZERO);
+            assert!(queues.opaque.is_empty() && queues.combined_translucent().is_empty());
+        }
+    }
+
+    #[test]
+    fn hidden_decal_and_direct_submissions_never_reach_a_draw_queue() {
+        let mut node = FrameGraphNode::new(FrameGraphPass::Main);
+        let mut hidden = mesh("hidden");
+        hidden.is_animation_hidden = true;
+        node.submit_mesh(Arc::new(hidden), Some(FrameGraphQueue::ShadowCaster), None);
+        let mut decal = mesh("decal");
+        decal.is_decal_instance = true;
+        decal.is_hidden = true;
+        let mut parent = mesh("parent");
+        parent.decal_meshes.push(Arc::new(decal));
+        node.submit_mesh(Arc::new(parent), None, None);
+        let queues = node.prepare(Vec3::ZERO);
+        assert_eq!(queues.opaque.len(), 1);
+        assert!(queues.decals.is_empty());
+        assert!(queues.shadow_casters.is_empty());
     }
 }

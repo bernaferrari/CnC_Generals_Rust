@@ -3,7 +3,6 @@ use crate::core::error::{Error as RendererError, RendererResult};
 use crate::render_object_system::StaticSortRenderObject;
 use crate::rendering::camera_system::CameraClass;
 use crate::rendering::mesh_system::{self, MeshClass};
-use crate::rendering::shadow_system::shadow_map::ShadowCasterSubmission;
 use glam::Vec4;
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -124,31 +123,25 @@ pub struct WgpuMainRenderer {
     scene_finish: Option<crate::rendering::post_process::SceneFinish>,
     finish_requested: Option<super::post_process::SceneRequest>,
     scene_air: super::post_process::SceneAir,
-    shadow_caster_submissions: Vec<ShadowCasterSubmission>,
-    shadow_caster_count_hint: u32,
 }
 
 pub use crate::rendering::frame_schedule::{FRAME_SCHEDULE, FramePhase, ScopedNativePass};
 use crate::rendering::frame_graph::scene::{SceneStep, native_phase, scene_steps};
 use crate::rendering::frame_schedule::{FrameSchedule, FrameWork};
 
+/// The host may repaint UI on failure, but must not capture incomplete
+/// color, advance filter state or issue camera-locked draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneOutcome {
+    Rendered,
+    Retained,
+    Failed,
+}
+
 type ScopedNativePassHandler<'a> =
     dyn FnMut(ScopedNativePass, &mut ww3d_engine::RenderFrame) -> RendererResult<()> + 'a;
 
 impl WgpuMainRenderer {
-    fn renderable_submission_count(submissions: &[ShadowCasterSubmission]) -> u32 {
-        submissions
-            .iter()
-            .filter(|submission| submission.is_renderable())
-            .count() as u32
-    }
-
-    fn sync_shadow_submissions(&mut self, submissions: Vec<ShadowCasterSubmission>) {
-        let renderable_count = Self::renderable_submission_count(&submissions);
-        self.shadow_caster_count_hint = renderable_count;
-        self.shadow_caster_submissions = submissions;
-    }
-
     /// Prepare the underlying renderer for a new frame.
     fn prepare_renderer_frame(renderer: &SharedRendererHandle) -> RendererResult<()> {
         let mut renderer_guard = renderer
@@ -241,8 +234,6 @@ impl WgpuMainRenderer {
             scene_finish: None,
             scene_air: Default::default(),
             finish_requested: None,
-            shadow_caster_submissions: Vec::new(),
-            shadow_caster_count_hint: 0,
         })
     }
 
@@ -310,8 +301,6 @@ impl WgpuMainRenderer {
         self.finish_requested = None;
         self.reset_surface_presented();
         self.frame_start = Instant::now();
-        self.shadow_caster_submissions.clear();
-        self.shadow_caster_count_hint = 0;
 
         let engine = self.engine.clone();
         // Release the engine lock before preparation: the error path must
@@ -377,7 +366,7 @@ impl WgpuMainRenderer {
         self.end_frame_with_post_render(None)
     }
 
-    /// Runs a caller-borrowed scene completion before submitting this frame.
+    /// Run the borrowed completion only after successful scene recording.
     /// The callback cannot escape into the next frame or require shared ownership.
     pub fn end_frame_with_post_render(
         &mut self,
@@ -395,7 +384,14 @@ impl WgpuMainRenderer {
             &mut dyn FnMut(&mut ww3d_engine::RenderFrame) -> RendererResult<()>,
         >,
     ) -> RendererResult<()> {
-        self.end_frame_with_scoped_native_passes(skip_scene, post_render, None)
+        self.end_frame_with_scoped_native_passes(skip_scene, Some(&mut |frame, outcome| {
+            if outcome != SceneOutcome::Failed {
+                if let Some(callback) = post_render.as_mut() {
+                    return callback(frame);
+                }
+            }
+            Ok(())
+        }), None)
     }
 
     /// Execute native pass markers through one caller-borrowed receiver.
@@ -404,7 +400,7 @@ impl WgpuMainRenderer {
         &mut self,
         skip_scene: bool,
         mut post_render: Option<
-            &mut dyn FnMut(&mut ww3d_engine::RenderFrame) -> RendererResult<()>,
+            &mut dyn FnMut(&mut ww3d_engine::RenderFrame, SceneOutcome) -> RendererResult<()>,
         >,
         mut scoped_native: Option<&mut ScopedNativePassHandler<'_>>,
     ) -> RendererResult<()> {
@@ -473,14 +469,30 @@ impl WgpuMainRenderer {
                         }
                     };
                     for item in work {
+                        // Owned layers and client effects are best effort. Missing
+                        // receivers and failed terrain passes invalidate the scene.
+                        let required = match &item {
+                            FrameWork::Owned(_) => false,
+                            FrameWork::ScopedNative(pass) => scoped_native.is_none()
+                                || !matches!(pass, ScopedNativePass::ClientEffects),
+                        };
                         if let Err(err) = Self::run_frame_work(item, &mut frame, &mut scoped_native) {
-                            log::error!("{phase:?} frame work failed: {err:?}");
+                            if required && frame_work_result.is_ok() {
+                                frame_work_result = Err(err);
+                            } else {
+                                log::error!("{phase:?} frame work failed: {err:?}");
+                            }
                         }
                     }
                 }
             }
             if let Some(callback) = post_render.as_mut() {
-                callback_result = callback(&mut frame);
+                let outcome = match (&frame_work_result, skip_scene) {
+                    (Err(_), _) => SceneOutcome::Failed,
+                    (Ok(_), true) => SceneOutcome::Retained,
+                    (Ok(_), false) => SceneOutcome::Rendered,
+                };
+                callback_result = callback(&mut frame, outcome);
             }
             let window_frame_output = if frame.has_window_surface() {
                 Some(WindowFrameOutput::Surface)
@@ -617,18 +629,11 @@ impl WgpuMainRenderer {
         frame: &mut ww3d_engine::RenderFrame,
         clear: Option<wgpu::Color>,
     ) -> RendererResult<crate::rendering::mesh_system::MeshRenderStats> {
-        let (stats, shadow_submissions) = {
-            let mut renderer = self.renderer.lock().map_err(|_| {
-                RendererError::InvalidOperation("renderer mutex poisoned".into())
-            })?;
-            renderer.render_frame(frame, clear, None)?;
-            (
-                renderer.mesh_stats().clone(),
-                renderer.take_pending_shadow_caster_submissions(),
-            )
-        };
-        self.sync_shadow_submissions(shadow_submissions);
-        Ok(stats)
+        let mut renderer = self.renderer.lock().map_err(|_| {
+            RendererError::InvalidOperation("renderer mutex poisoned".into())
+        })?;
+        renderer.render_frame(frame, clear, None)?;
+        Ok(renderer.mesh_stats().clone())
     }
 
     /// `FramePhase::Sorted`: the sorting-renderer flush.
@@ -669,16 +674,6 @@ impl WgpuMainRenderer {
         }
         *lock_or_recover(&self.frame_stats_bridge) = FrameStats::from(&self.stats);
         FrameStats::from(&self.stats)
-    }
-
-    /// Shadow submissions captured from the active renderer during the previous frame.
-    pub fn shadow_caster_submissions(&self) -> &[ShadowCasterSubmission] {
-        &self.shadow_caster_submissions
-    }
-
-    /// Number of renderable shadow casters captured from the previous frame.
-    pub fn shadow_caster_count_hint(&self) -> u32 {
-        self.shadow_caster_count_hint
     }
 }
 
@@ -874,38 +869,6 @@ mod tests {
         assert_eq!(frame_stats.texture_switches, source.texture_switches);
         assert_eq!(frame_stats.shader_switches, source.shader_switches);
         assert_eq!(frame_stats.vertex_color_passes, source.vertex_color_passes);
-    }
-
-    #[test]
-    fn renderable_submission_count_ignores_non_renderable_entries() {
-        let submissions = vec![
-            ShadowCasterSubmission::triangles(9),
-            ShadowCasterSubmission::indexed_triangles(12),
-            ShadowCasterSubmission {
-                primitive:
-                    crate::rendering::shadow_system::shadow_map::ShadowCasterPrimitive::Indexed {
-                        index_count: 0,
-                        first_index: 0,
-                        base_vertex: 0,
-                    },
-                first_instance: 0,
-                instance_count: 1,
-            },
-            ShadowCasterSubmission {
-                primitive:
-                    crate::rendering::shadow_system::shadow_map::ShadowCasterPrimitive::NonIndexed {
-                        vertex_count: 12,
-                        first_vertex: 0,
-                    },
-                first_instance: 0,
-                instance_count: 0,
-            },
-        ];
-
-        assert_eq!(
-            WgpuMainRenderer::renderable_submission_count(&submissions),
-            2
-        );
     }
 }
 
