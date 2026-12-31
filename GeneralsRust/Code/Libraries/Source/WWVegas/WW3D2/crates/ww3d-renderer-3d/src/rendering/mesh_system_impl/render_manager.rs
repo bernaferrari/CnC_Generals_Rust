@@ -479,10 +479,7 @@ impl MeshRenderManager {
                             plan.clips.push(Arc::clone(&frame.clip));
                             plan.clip_matrices
                         });
-                        // Affine last row is restored before any matrix arithmetic.
-                        world.x_axis.w = frame.phase;
-                        normal.w_axis.w = *offset as f32;
-                        flags |= (bone_count as u32) << 2;
+                        flags |= frame.pack_sample(&mut world, &mut normal, *offset);
                         BoundsPose::Sample(pose.as_ptr(), pose.len())
                     } else {
                         let offset = poses.intern(&mut plan.palettes, pose, usize::MAX)

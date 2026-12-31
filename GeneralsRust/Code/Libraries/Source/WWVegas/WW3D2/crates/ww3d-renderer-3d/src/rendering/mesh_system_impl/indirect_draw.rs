@@ -119,7 +119,7 @@ pub struct RawSkinClip {
 #[derive(Clone, Debug)]
 pub struct RawSkinFrame {
     pub(super) clip: Arc<RawSkinClip>,
-    pub(super) phase: f32,
+    phase: f32,
 }
 
 impl RawSkinClip {
@@ -143,6 +143,21 @@ impl RawSkinClip {
 }
 
 impl RawSkinFrame {
+    /// Encode the sample consumed by cull_indirect.wgsl. The affine last
+    /// row is restored before any matrix arithmetic. The clip address is
+    /// measured backwards from the end of the visible matrix buffer.
+    pub(super) fn pack_sample(
+        &self,
+        world: &mut glam::Mat4,
+        normal: &mut glam::Mat4,
+        clip_offset: usize,
+    ) -> u32 {
+        debug_assert_eq!(world.x_axis.w, 0.);
+        world.x_axis.w = self.phase;
+        normal.w_axis.w = clip_offset as f32;
+        (self.clip.bones as u32) << 2
+    }
+
     pub fn palette(&self) -> &Arc<Vec<glam::Mat4>> {
         &self.clip.frames[self.phase.round_ties_even() as usize]
     }
@@ -778,7 +793,7 @@ mod tests {
         assert_eq!(args.first_instance, 0);
     }
 
-    fn test_gpu() -> Option<GpuDevice> {
+    pub(super) fn test_gpu() -> Option<GpuDevice> {
         use std::sync::Arc;
         use ww3d_gpu::device::GpuDevice;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
@@ -1107,3 +1122,6 @@ mod tests {
         assert_eq!(&mats[distant + 28..distant + 32], &[0., 0., 0., 12.]);
     }
 }
+
+#[cfg(test)]
+mod raw_skin_gpu_tests;

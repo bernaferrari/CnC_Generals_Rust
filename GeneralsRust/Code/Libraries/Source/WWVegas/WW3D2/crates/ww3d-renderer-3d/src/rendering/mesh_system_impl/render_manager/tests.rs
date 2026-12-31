@@ -609,7 +609,16 @@ mod indirect_draw_and_shadow_cache_tests {
         camera.set_projection_matrix(Mat4::IDENTITY);
         handle.lock().unwrap().set_camera(camera);
 
-        let mut draw = |packed: bool, scale: f32| {
+        // The first and last keys shift the two tunics in opposite directions.
+        // Halfway samples exercise HRawAnim's nearest-even frame selection.
+        let clip = crate::rendering::mesh_system::RawSkinClip::new(
+            [-0.125, 0., 0.125].map(|y| {
+                Arc::new(vec![Mat4::ZERO, Mat4::from_translation(Vec3::Y * y)])
+            }).into(),
+        ).unwrap();
+        #[derive(Clone, Copy, PartialEq)]
+        enum Pose { Bind, Direct, Raw }
+        let mut draw = |packed: bool, scale: f32, pose: Pose| {
             let make_skin = || {
                 let mut model = make_triangle_model("field", [(-0.3, -0.4, 0.5), (0.3, -0.4, 0.5), (0., 0.4, 0.5)]);
                 model.set_vertex_bone_links(vec![1; 3]);
@@ -633,12 +642,24 @@ mod indirect_draw_and_shadow_cache_tests {
             pass.set_texture(0, solid_texture("cloth", [30, 170, 240, 255]));
             model.material_passes.push(pass);
             let model = Arc::new(model);
+            // Force the compatible raster fallback on this renderer alone.
+            let saved = if pose == Pose::Direct {
+                Some(handle.lock().unwrap().mesh_render_manager.gpu_indirect.take().unwrap())
+            } else {
+                None
+            };
             renderer.begin_frame().unwrap();
             for x in [-0.5, 0.5] {
                 let mut mesh = MeshClass::new();
                 mesh.model = Some(model.clone());
                 mesh.set_transform(Mat4::from_translation(Vec3::X * x) * Mat4::from_scale(Vec3::splat(scale)));
-                mesh.set_shared_bone_palette(Arc::new(vec![Mat4::ZERO, Mat4::IDENTITY]));
+                let phase = if pose == Pose::Bind { 1. } else { x + 1. };
+                let frame = clip.sample(phase).unwrap();
+                if pose == Pose::Raw {
+                    mesh.set_raw_skin(frame);
+                } else {
+                    mesh.set_shared_bone_palette(frame.palette().clone());
+                }
                 handle.lock().unwrap().queue_mesh(Arc::new(mesh)).unwrap();
             }
             let mut target = None;
@@ -651,7 +672,14 @@ mod indirect_draw_and_shadow_cache_tests {
                 });
                 Ok(())
             })).unwrap();
-            let owner = handle.lock().unwrap();
+            let mut owner = handle.lock().unwrap();
+            if let Some(indirect) = saved {
+                assert!(owner.mesh_render_manager.gpu_indirect.replace(indirect).is_none());
+            }
+            if pose == Pose::Raw {
+                let indirect = owner.mesh_render_manager.gpu_indirect.as_ref().unwrap();
+                assert!(indirect.live_clips().any(|c| Arc::ptr_eq(&c, &clip)));
+            }
             let gpu = owner.gpu_device();
             let encoder = gpu.wgpu_device().create_command_encoder(&Default::default());
             let image = read_back_texture(gpu, encoder, target.unwrap().texture(), 256, 64, "field");
@@ -662,9 +690,13 @@ mod indirect_draw_and_shadow_cache_tests {
             image
         };
         for scale in [1., 0.18] {
-            let reference = draw(false, scale);
-            let field = draw(true, scale);
+            let reference = draw(false, scale, Pose::Bind);
+            let field = draw(true, scale, Pose::Bind);
             assert!(reference == field, "changed skin pixels at scale {scale}");
+            let direct = draw(false, scale, Pose::Direct);
+            let sampled = draw(true, scale, Pose::Raw);
+            assert!(direct != reference, "pose had no visible effect at scale {scale}");
+            assert!(direct == sampled, "raw skin changed pixels at scale {scale}");
         }
     }
 
