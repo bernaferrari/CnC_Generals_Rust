@@ -4,7 +4,7 @@ use super::ini_baselines::{overlay_startup_rules, overlay_startup_rules_from};
 use super::*;
 use crate::subsystem_manager::SubsystemManager;
 use engine::object_ini_boot::ObjectSourceSnapshot;
-use engine::shell::{StartupCameraRules, StartupDefinitions, StartupTarget};
+use engine::shell::{StartupCameraRules, StartupDefinitions, StartupServices, StartupTarget};
 use game_engine::common::common_services::ApplicationChannels;
 use game_engine::common::user_preferences::UserPreferences;
 
@@ -46,7 +46,7 @@ struct StartupCamera {
 /// The archive images and worker handles are consumed during application setup.
 struct StartupApplication {
     application: ApplicationHost,
-    channels: Arc<ApplicationChannels>,
+    services: StartupServices,
     render: Box<RenderHost>,
     audio: StartupAudio,
     objects: ObjectSourceSnapshot,
@@ -143,7 +143,7 @@ impl CnCGameEngine {
         let camera_settings =
             Self::load_startup_camera(&profile.sources, application_paths, command_line)?;
         let (mut game_logic, map_victory_rules) = Self::create_startup_world(
-            &loaded.channels,
+            &loaded.services.world.common().application,
             application_assets,
             &profile.sources,
             camera_settings.camera,
@@ -164,6 +164,7 @@ impl CnCGameEngine {
 
         let (build_map_cache, pointer) = PointerInput::startup_preferences();
         let launch = Self::prepare_startup_launch(
+            loaded.services,
             &mut game_logic,
             command_line,
             application_assets,
@@ -334,6 +335,7 @@ impl CnCGameEngine {
     }
 
     fn prepare_startup_launch(
+        services: StartupServices,
         game_logic: &mut GameLogic,
         command_line: &CommandLineArgs,
         application_assets: &Arc<StartupAssets>,
@@ -389,6 +391,7 @@ impl CnCGameEngine {
                     })?,
             };
             Self::spawn_startup_map_load(
+                services,
                 Arc::clone(application_assets),
                 definitions,
                 target,
@@ -580,6 +583,11 @@ impl CnCGameEngine {
             overlay_startup_rules(startup_sources, TunnelCapacityRules::overlay_ini_text)?;
         let combat_bonus =
             overlay_startup_rules(startup_sources, CombatBonusRules::overlay_ini_text)?;
+        let health = overlay_startup_rules(
+            startup_sources,
+            game_engine::common::ini::ini_game_data::ObjectHealthRules::overlay_ini_text,
+        )?;
+        application_channels.extension(|| health);
         let mut game_logic = GameLogic::in_application(application_channels);
         game_logic.bind_application_assets(Arc::clone(application_assets));
         game_logic.admit_combat_bonus_baseline(combat_bonus);

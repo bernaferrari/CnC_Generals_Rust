@@ -7,7 +7,6 @@
 use crate::presentation_frame::ShadowSource;
 use glam::{Mat4, Vec2, Vec3};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use crate::platform::MonotonicInstant as Instant;
 use std::time::Duration;
 use wgpu::util::DeviceExt;
@@ -936,73 +935,6 @@ fn collect_remaining_blob_shadows(
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// ShowObjectHealth gate (C++ Drawable.cpp:3834)
-// ---------------------------------------------------------------------------
-
-/// `TheGlobalData->m_showObjectHealth` decision.
-///
-/// The parsed INI value leads (`Drawable.cpp:3834`; C++ constructor default
-/// FALSE, `GlobalData.cpp:795`). When this install never parsed a GameData
-/// block at all, `show_object_health` sits at the Rust constructor default
-/// (`ini_game_data.rs:862` `false`) — not an authored value — so the live
-/// default follows retail, which ships `ShowObjectHealth = Yes`
-/// (`GameData.ini:25`, INIZH `Data/INI/GameData.ini:31835`). A present
-/// GameData source is trusted as parsed: an authored `No` stays closed.
-fn resolve_show_object_health(parsed: Option<bool>, retail_game_data_source_present: bool) -> bool {
-    match parsed {
-        Some(true) => true,
-        Some(false) => !retail_game_data_source_present,
-        None => true,
-    }
-}
-
-/// Cached probe: 0 unresolved, 1 a GameData INI source resolves on this
-/// install, 2 none resolves.
-///
-/// Whether any boot GameData INI source (`Data/INI/GameData.ini` or
-/// `Data/INI/Default/GameData.ini`, the `bootstrap_global_data_from_ini`
-/// pair) resolves from this install's extracted disk roots.
-fn retail_game_data_source_present() -> bool {
-    match crate::main_services::main_services().retail_game_data_probe.load(Ordering::Relaxed) {
-        1 => true,
-        2 => false,
-        _ => {
-            let present = ["Data/INI/GameData.ini", "Data/INI/Default/GameData.ini"]
-                .iter()
-                .any(|path| {
-                    crate::cnc_game_engine::CnCGameEngine::read_startup_ini_from_disk(path)
-                        .is_some()
-                });
-            crate::main_services::main_services().retail_game_data_probe.store(if present { 1 } else { 2 }, Ordering::Relaxed);
-            present
-        }
-    }
-}
-
-/// Test-only override of the retail GameData probe cache (1 present,
-/// 2 absent, 0 re-probe on next use).
-#[cfg(test)]
-fn force_retail_game_data_probe_for_tests(state: u8) {
-    crate::main_services::main_services().retail_game_data_probe.store(state, Ordering::Relaxed);
-}
-
-/// Log the active ShowObjectHealth value once at InGame entry (first
-/// health-bar pack of the session).
-fn log_show_object_health_gate_once(open: bool) {
-    let services = crate::main_services::main_services();
-    if !services
-        .show_object_health_gate_logged
-        .swap(true, Ordering::Relaxed)
-    {
-        if open {
-            log::info!("ShowObjectHealth gate open at InGame entry: health bars visible");
-        } else {
-            log::info!("ShowObjectHealth gate closed at InGame entry: GameData block sets No");
-        }
-    }
-}
-
 /// C++ `Drawable::drawIconUI` health bar (`Drawable.cpp:2738-2754` via
 /// `computeHealthRegion` `:2661-2704` + `drawHealthBar` `:3825-3937`): a
 /// screen-space bar above each selected or moused-over drawable. The frozen
@@ -1026,16 +958,8 @@ fn pack_health_bar_quads(
         display_size,
         camera_zoom,
     } = view;
-    // C++ gate: TheGlobalData->m_showObjectHealth (`Drawable.cpp:3834`).
-    // The parsed INI value leads; when this install never parsed a GameData
-    // block the retail default (`ShowObjectHealth = Yes`, GameData.ini:25 /
-    // INIZH GameData.ini:31835) applies.
-    let parsed_show_object_health =
-        game_engine::common::ini::get_global_data().map(|data| data.read().diagnostics.show_object_health);
-    let show_object_health =
-        resolve_show_object_health(parsed_show_object_health, retail_game_data_source_present());
-    log_show_object_health_gate_once(show_object_health);
-    if !show_object_health
+    // Drawable.cpp:3834 uses the GameData belonging to the presented world.
+    if frame.scene.hide_object_health
         || display_size.0 <= 0.0
         || display_size.1 <= 0.0
         || !camera_zoom.is_finite()

@@ -15,8 +15,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 #[derive(Debug, Default)]
 pub struct LocalizationManager {
@@ -144,39 +143,48 @@ impl LocalizationManager {
     }
 }
 
-fn manager() -> Arc<RwLock<LocalizationManager>> {
-    manager_in(&crate::main_services::main_services())
+/// The application language and search roots follow its replacement worlds.
+/// Constructing a standalone world stays inert until the first lookup.
+#[derive(Clone, Default)]
+pub(crate) struct Localization(Arc<OnceLock<RwLock<LocalizationManager>>>);
+
+impl Localization {
+    pub(crate) fn manager(&self) -> &RwLock<LocalizationManager> {
+        self.0
+            .get_or_init(|| RwLock::new(LocalizationManager::new("English")))
+    }
 }
 
-pub(crate) fn manager_in(services: &crate::main_services::MainServices) -> Arc<RwLock<LocalizationManager>> {
-    let mut slot = services.localization.lock();
-    if slot.is_none() {
-        *slot = Some(Arc::new(RwLock::new(LocalizationManager::new("English"))));
-    }
-    slot.as_ref().expect("localization").clone()
+pub(crate) fn manager_in(
+    services: &crate::main_services::MainServices,
+) -> &RwLock<LocalizationManager> {
+    services.localization.manager()
 }
 
 /// Initialize the localization system (idempotent).
 pub fn init(language: &str) {
-    let mgr = manager();
-    mgr.write().set_language(language);
+    set_language(language);
 }
 
 /// Change the active language at runtime.
 pub fn set_language(language: &str) {
-    let mgr = manager();
-    mgr.write().set_language(language);
+    manager_in(&crate::main_services::main_services())
+        .write()
+        .set_language(language);
 }
 
 /// Override the search paths used to find localization packs.
 pub fn set_search_paths(paths: &[PathBuf]) {
-    let mgr = manager();
-    mgr.write().set_base_paths(paths);
+    manager_in(&crate::main_services::main_services())
+        .write()
+        .set_base_paths(paths);
 }
 
 /// Translate a key, returning `None` if no translation exists.
 pub fn translate(key: &str) -> Option<String> {
-    manager().read().translate(key)
+    manager_in(&crate::main_services::main_services())
+        .read()
+        .translate(key)
 }
 
 /// Translate a key, returning the fallback if missing.

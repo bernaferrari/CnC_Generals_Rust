@@ -28,6 +28,8 @@ pub(crate) struct SceneSettings {
     #[cfg(feature = "game_client")]
     pub(crate) camera_attachment:
         Option<Result<crate::game_logic::NativeSlaveSource, &'static str>>,
+    /// Frozen GameData gate from the publishing application (Drawable.cpp:3834).
+    pub(crate) hide_object_health: bool,
     /// Local display preferences are never part of a recorded match.
     pub(crate) health_bars: HealthBars,
     pub(crate) high_contrast: bool,

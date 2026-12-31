@@ -176,3 +176,42 @@ impl PromotionContentRules {
         })
     }
 }
+
+/// Drawable.cpp:3834 consults the receiving GameData. Distinguish an absent
+/// block from an authored block with the C++ constructor default (false).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjectHealthRules(Option<bool>);
+
+impl ObjectHealthRules {
+    pub fn overlay_ini_text(mut self, text: &str) -> Result<Self, String> {
+        let mut draft = GlobalData::new();
+        if let Some(show) = self.0 {
+            draft.diagnostics.show_object_health = show;
+        }
+        let mut ini = INI::new();
+        ini.with_inline_source(text, |ini| {
+            loop {
+                ini.read_line()?;
+                if ini.is_eof() {
+                    break;
+                }
+                if ini
+                    .get_next_token_or_null()
+                    .is_some_and(|key| key.eq_ignore_ascii_case("GameData"))
+                {
+                    parse_game_data_block(ini, &mut draft)?;
+                    self.0 = Some(draft.diagnostics.show_object_health);
+                }
+            }
+            Ok(())
+        })
+        .map_err(|err| err.to_string())?;
+        Ok(self)
+    }
+
+    /// An installation without any GameData block uses the shipped
+    /// GameData.ini value, ShowObjectHealth = Yes.
+    pub fn visible(self) -> bool {
+        self.0.unwrap_or(true)
+    }
+}

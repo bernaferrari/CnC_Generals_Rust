@@ -14,6 +14,8 @@ generals_sim::flat_snapshot! {
         #[serde(skip)]
         camera_attachment: Option<Result<crate::game_logic::NativeSlaveSource, &'static str>> => scene.camera_attachment if feature = "game_client",
         #[serde(skip)]
+        hide_object_health: bool => scene.hide_object_health,
+        #[serde(skip)]
         health_bars: HealthBars => scene.health_bars,
         #[serde(skip)]
         high_contrast: bool => scene.high_contrast,
@@ -247,6 +249,7 @@ generals_sim::flat_snapshot! {
             occluded_luminance: saved.occluded_luminance,
             #[cfg(feature = "game_client")]
             camera_attachment: saved.camera_attachment,
+            hide_object_health: saved.hide_object_health,
             health_bars: saved.health_bars,
             high_contrast: saved.high_contrast,
             render_memo: saved.render_memo,

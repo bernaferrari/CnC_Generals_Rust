@@ -78,7 +78,6 @@ impl GameLogic {
         let (world_min, world_max) = (bounds.world_min, bounds.world_max);
 
         let host_trigger_world = Arc::new(Mutex::new(Default::default()));
-        let mission_hooks = MissionScriptHooks::new();
 
         let ai_definitions = crate::game_logic::ai_definitions::AiDefinitions::from_base(
             game_engine::common::ini::ini_ai_data::AIData::default(),
@@ -89,9 +88,15 @@ impl GameLogic {
         // C++ TheTeamFactory belongs to this world: logic and its containers
         // share the one factory the world owns.
         let team_factory = world_services.team_factory().clone();
-        let main_services = std::sync::Arc::new(crate::main_services::MainServices::new());
-        // Upgrade.cpp:236–254 reserves the three bits before authored upgrades.
         let common = world_services.common();
+        let main_services = Arc::new(crate::main_services::MainServices::in_application(
+            &common.application,
+        ));
+        let mission_hooks = MissionScriptHooks::in_application(
+            &common.application,
+            main_services.localization.clone(),
+        );
+        // Upgrade.cpp:236–254 reserves the three bits before authored upgrades.
         common.initialize_lifetime_upgrades();
         let mut upgrade_definitions = game_engine::common::system::upgrade::UpgradeCenter::new();
         common.seed_upgrade_center(&mut upgrade_definitions);
@@ -896,3 +901,72 @@ mod ownership_tests {
 }
 
 include!("construct_defaults.rs");
+
+#[cfg(test)]
+mod script_owner_tests {
+    use super::*;
+    use game_engine::common::common_services::ApplicationChannels;
+
+    fn popup(logic: &GameLogic) -> usize {
+        let hooks = &logic.scenario.scripting.mission_scripts;
+        hooks.push_popup_message(ScriptPopupMessageRequest {
+            message: "Objective".to_owned(),
+            x_percent: 50,
+            y_percent: 50,
+            width: 40,
+            pause: false,
+            pause_music: false,
+            popup_generation: 0,
+        });
+        hooks.drain_popup_message_requests()[0].popup_generation
+    }
+
+    #[test]
+    fn popup_acknowledgements_survive_world_replacement_in_the_same_application() {
+        let application = Arc::new(ApplicationChannels::new());
+        let first = GameLogic::in_application(&application);
+        let peer = GameLogic::in_application(&Arc::new(ApplicationChannels::new()));
+        let previous = first.with_own_services(|| popup(&first));
+        drop(first);
+        let replacement = GameLogic::in_application(&application);
+        let current = peer.with_own_services(|| popup(&replacement));
+        assert_ne!(current, previous, "a delayed ACK must not dismiss a new popup");
+        assert_ne!(current, 0);
+        assert_eq!(peer.with_own_services(|| popup(&peer)), previous);
+    }
+
+    #[test]
+    fn speech_caption_uses_the_receiving_world_language_during_peer_callbacks() {
+        let application = Arc::new(ApplicationChannels::new());
+        let owner = GameLogic::in_application(&application);
+        let peer = GameLogic::in_application(&Arc::new(ApplicationChannels::new()));
+        let language = tempfile::tempdir().unwrap();
+        let label = "DIALOGEVENT:OwnerSpeechSubtitle";
+        std::fs::write(
+            language.path().join("TestLanguage.json"),
+            format!(r#"{{"{label}":"Hold the line"}}"#),
+        )
+        .unwrap();
+        owner.with_own_services(|| {
+            crate::localization::set_search_paths(&[language.path().to_owned()]);
+            crate::localization::set_language("TestLanguage");
+        });
+        let hooks = &owner.scenario.scripting.mission_scripts;
+        peer.with_own_services(|| hooks.admit_speech_caption("OwnerSpeech"));
+        let captions = hooks.drain_military_captions();
+        assert_eq!(captions.len(), 1);
+        assert_eq!(captions[0].text, label);
+        assert_eq!(captions[0].duration_ms, 8000);
+        owner.with_own_services(|| {
+            peer.scenario.scripting.mission_scripts.admit_speech_caption("OwnerSpeech");
+        });
+        assert!(
+            peer.scenario.scripting.mission_scripts.drain_military_captions().is_empty()
+        );
+        drop(owner);
+        let replacement = GameLogic::in_application(&application);
+        let hooks = &replacement.scenario.scripting.mission_scripts;
+        hooks.admit_speech_caption("OwnerSpeech");
+        assert_eq!(hooks.drain_military_captions()[0].text, label);
+    }
+}

@@ -1235,6 +1235,7 @@ impl PresentationFrame {
                 #[cfg(feature = "game_client")]
                 camera_attachment,
                 asset_owner: PresentationAssetOwner(application_assets),
+                hide_object_health: !logic.services.main_services.object_health.visible(),
                 health_bars: Default::default(),
                 high_contrast: false,
                 render_memo: Default::default(),

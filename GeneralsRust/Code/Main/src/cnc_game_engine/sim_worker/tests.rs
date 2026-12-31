@@ -551,3 +551,16 @@ fn lead_time_deadline_admits_thirty_ticks_per_second() {
     }
     assert_eq!(admitted, 30);
 }
+
+#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[test]
+fn idle_worker_does_not_own_the_world_that_happened_to_spawn_it() {
+    let caller = GameLogic::new();
+    let common = Arc::downgrade(caller.services.world_services.common());
+    let main = Arc::downgrade(&caller.services.main_services);
+    let worker = caller.with_own_services(|| SimWorker::spawn().unwrap());
+    drop(caller);
+    assert!(main.upgrade().is_none(), "idle worker retained caller Main");
+    assert!(common.upgrade().is_none(), "idle worker retained caller Common");
+    drop(worker);
+}

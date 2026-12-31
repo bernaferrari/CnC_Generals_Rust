@@ -351,13 +351,18 @@ impl ForwardPass {
         ));
 
         renderer.set_projected_shroud(shroud);
-        Self::log_visibility_probe(
-            scene.items,
-            &scene.camera.view,
-            &scene.camera.projection,
-            scene.camera.position,
-        );
-        Self::log_material_probe(scene.items);
+        let frame = self.diagnostics.frames;
+        self.diagnostics.frames = frame.wrapping_add(1);
+        if frame.is_multiple_of(120) {
+            Self::log_visibility_probe(
+                frame,
+                scene.items,
+                &scene.camera.view,
+                &scene.camera.projection,
+                scene.camera.position,
+            );
+            Self::log_material_probe(frame, scene.items);
+        }
         if scene.items.is_empty() {
             trace!("ForwardPass::render - presenting empty scene frame");
         }

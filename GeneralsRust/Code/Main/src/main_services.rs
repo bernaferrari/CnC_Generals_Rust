@@ -5,17 +5,16 @@
 
 use crate::assets::archive::{ArchiveFileSystem, BigArchiveFileReader};
 use crate::assets::manager::AssetManager;
-use crate::command_line::CommandLineArgs;
 use crate::debug_system::DebugSystem;
-use crate::localization::LocalizationManager;
+use crate::localization::Localization;
 use crate::network::NetworkInterface;
 use crate::resource::AssetManager as ResourceAssetManager;
-use parking_lot::RwLock as ParkingRwLock;
+use game_engine::common::ini::ini_game_data::ObjectHealthRules;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicU8, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32};
 use std::sync::{Arc, Mutex, RwLock};
 
 /// One game-instance owned Main runtime bag.
@@ -27,30 +26,17 @@ pub struct MainServices {
     pub message_time: AtomicU32,
     pub launcher_shutdown_requested: AtomicBool,
     pub asset_manager: Mutex<Option<Arc<Mutex<AssetManager>>>>,
-    pub localization: parking_lot::Mutex<Option<Arc<ParkingRwLock<LocalizationManager>>>>,
+    pub(crate) localization: Localization,
     pub network: parking_lot::Mutex<Option<Arc<RwLock<NetworkInterface>>>>,
-    pub probe_frame_counter: AtomicUsize,
-    pub material_probe_frame_counter: AtomicUsize,
-    pub logged_fallback_lighting: AtomicBool,
-    pub logged_force_two_sided: AtomicBool,
-    /// 0 unresolved, 1 present, 2 absent.
-    pub retail_game_data_probe: AtomicU8,
-    pub show_object_health_gate_logged: AtomicBool,
+    pub(crate) object_health: ObjectHealthRules,
     pub archive_dir_index: Mutex<HashMap<String, HashMap<String, PathBuf>>>,
     pub resolver_dir_index: Mutex<HashMap<String, HashMap<String, PathBuf>>>,
     pub archive_system: Mutex<Option<Arc<Mutex<ArchiveFileSystem>>>>,
     pub big_archive_reader: Mutex<Option<Arc<BigArchiveFileReader>>>,
-    pub low_vertex_color_warnings: AtomicUsize,
-    pub explicit_vertex_color_debugs: AtomicUsize,
-    pub disabled_color_mask_warnings: AtomicUsize,
-    pub command_line_args: Mutex<Option<CommandLineArgs>>,
     pub debug_system: Mutex<Option<Arc<DebugSystem>>>,
     #[cfg(test)]
     pub fow_test_lock: Arc<parking_lot::Mutex<()>>,
     pub resource_asset_manager: parking_lot::Mutex<Option<Arc<ResourceAssetManager>>>,
-    pub next_live_popup_generation: AtomicUsize,
-    pub debug_camera_move_logs: AtomicUsize,
-    pub debug_camera_move_to_logs: AtomicUsize,
     #[cfg(test)]
     pub host_state_test_env_lock: Arc<parking_lot::Mutex<()>>,
     #[cfg(test)]
@@ -59,6 +45,20 @@ pub struct MainServices {
 
 impl MainServices {
     pub fn new() -> Self {
+        Self::with_localization(Localization::default())
+    }
+
+    pub(crate) fn in_application(
+        application: &game_engine::common::common_services::ApplicationChannels,
+    ) -> Self {
+        let localization = application.extension(Localization::default);
+        Self {
+            object_health: *application.extension(ObjectHealthRules::default),
+            ..Self::with_localization((*localization).clone())
+        }
+    }
+
+    fn with_localization(localization: Localization) -> Self {
         Self {
             application_instance: AtomicPtr::new(std::ptr::null_mut()),
             application_window: AtomicPtr::new(std::ptr::null_mut()),
@@ -67,29 +67,17 @@ impl MainServices {
             message_time: AtomicU32::new(0),
             launcher_shutdown_requested: AtomicBool::new(false),
             asset_manager: Mutex::new(None),
-            localization: parking_lot::Mutex::new(None),
+            localization,
             network: parking_lot::Mutex::new(None),
-            probe_frame_counter: AtomicUsize::new(0),
-            material_probe_frame_counter: AtomicUsize::new(0),
-            logged_fallback_lighting: AtomicBool::new(false),
-            logged_force_two_sided: AtomicBool::new(false),
-            retail_game_data_probe: AtomicU8::new(0),
-            show_object_health_gate_logged: AtomicBool::new(false),
+            object_health: ObjectHealthRules::default(),
             archive_dir_index: Mutex::new(HashMap::new()),
             resolver_dir_index: Mutex::new(HashMap::new()),
             archive_system: Mutex::new(None),
             big_archive_reader: Mutex::new(None),
-            low_vertex_color_warnings: AtomicUsize::new(0),
-            explicit_vertex_color_debugs: AtomicUsize::new(0),
-            disabled_color_mask_warnings: AtomicUsize::new(0),
-            command_line_args: Mutex::new(None),
             debug_system: Mutex::new(None),
             #[cfg(test)]
             fow_test_lock: Arc::new(parking_lot::Mutex::new(())),
             resource_asset_manager: parking_lot::Mutex::new(None),  // Option<Arc<ResourceAssetManager>>
-            next_live_popup_generation: AtomicUsize::new(1),
-            debug_camera_move_logs: AtomicUsize::new(0),
-            debug_camera_move_to_logs: AtomicUsize::new(0),
             #[cfg(test)]
             host_state_test_env_lock: Arc::new(parking_lot::Mutex::new(())),
             #[cfg(test)]

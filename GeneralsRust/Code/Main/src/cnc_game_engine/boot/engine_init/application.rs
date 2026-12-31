@@ -43,7 +43,7 @@ impl CnCGameEngine {
         #[cfg(target_arch = "wasm32")]
         let startup_headless_ww3d_worker = None;
 
-        let (application_channels, mut subsystem_manager) =
+        let (services, mut subsystem_manager) =
             Self::initialize_application_subsystems(
                 application_paths,
                 application_services,
@@ -63,8 +63,11 @@ impl CnCGameEngine {
             .map(std::path::Path::new);
         // Before anything is read: an edit from here on is a change.
         let mod_stamp = engine::mod_reload::stamp(selected_mod);
-        let mod_sources =
-            Self::mount_startup_mod(selected_mod, archive_images, &application_channels)?;
+        let mod_sources = Self::mount_startup_mod(
+            selected_mod,
+            archive_images,
+            &services.world.common().application,
+        )?;
         let (fps_limiter, startup_terrain_lod) = Self::capture_startup_lod();
         let audio = Self::initialize_startup_audio(
             &mut subsystem_manager,
@@ -125,7 +128,7 @@ impl CnCGameEngine {
                 window,
                 native_display: engine::native_display::NativeDisplayState::new(),
             },
-            channels: application_channels,
+            services,
             render,
             audio,
             objects: receiving_object_sources,
@@ -141,7 +144,7 @@ impl CnCGameEngine {
         application_paths: &StartupSettings,
         application_services: &mut ApplicationServices,
         archive_images: &[ArchiveImage],
-    ) -> Result<(Arc<ApplicationChannels>, SubsystemManager)> {
+    ) -> Result<(StartupServices, SubsystemManager)> {
         // Bind the application owner before publishing compatibility paths or
         // registering any subsystem; later engines must use this same root.
         let user_data_timer = BootStageTimer::start("boot.user_data_root_admission");
@@ -155,11 +158,17 @@ impl CnCGameEngine {
         let world_ambient_timer = BootStageTimer::start("boot.world_ambient_publish");
         crate::game_logic::ensure_world_ambient();
         world_ambient_timer.finish();
-        let application_channels = Arc::clone(
-            &gamelogic::system::engine_stores::active_services()
-                .common()
-                .application,
-        );
+        let services = StartupServices {
+            world: gamelogic::system::engine_stores::active_services(),
+            main: crate::main_services::main_services(),
+        };
+        // Keep command-line language and mounted localization directories on
+        // this application when the provisional or map world is replaced.
+        services
+            .world
+            .common()
+            .application
+            .extension(|| services.main.localization.clone());
 
         // Publish that accepted root around callbacks that still read common preferences.
         let subsystem_registration_timer = BootStageTimer::start("boot.subsystem_registration");
@@ -177,7 +186,7 @@ impl CnCGameEngine {
             .map_err(|err| warn!("Subsystem manager initialization failed: {err}"))
             .ok();
         subsystem_init_timer.finish();
-        Ok((application_channels, subsystem_manager))
+        Ok((services, subsystem_manager))
     }
 
     fn mount_startup_mod(

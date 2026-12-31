@@ -165,8 +165,8 @@ impl ScriptActionHandler for MissionScriptActionHandler {
     }
 
     fn move_camera(&self, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
-                let position = camera_coord3d_to_world(x, y, z);
-        if crate::main_services::main_services().debug_camera_move_logs.fetch_add(1, Ordering::Relaxed) < 16 {
+        let position = camera_coord3d_to_world(x, y, z);
+        if self.hooks.debug_camera_move_logs.fetch_add(1, Ordering::Relaxed) < 16 {
             log::debug!(
                 "DEBUG_SHELL_CAMERA_ACTION: move_camera raw=({x:.3}, {y:.3}, {z:.3}) world={position:?}"
             );
@@ -728,10 +728,7 @@ impl ScriptActionHandler for MissionScriptActionHandler {
         // TheAudio via doSpeechPlay — do not leave this as a UI SFX.
         // C++ discards the playback handle; completion timing begins on query.
         let _ = self.play_speech_through_the_audio(name, allow_overlap);
-        if let Some(label) = speech_subtitle_label_if_displayable(name, localization::translate) {
-            self.hooks
-                .push_military_caption(label, SPEECH_SUBTITLE_DURATION_MS);
-        }
+        self.hooks.admit_speech_caption(name);
         Ok(())
     }
 

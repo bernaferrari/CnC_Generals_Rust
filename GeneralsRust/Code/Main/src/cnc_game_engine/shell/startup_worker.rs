@@ -18,33 +18,18 @@ fn catch_startup_failure<T>(work: impl FnOnce() -> StartupResult<T>) -> StartupR
     })?
 }
 
-// TLS bindings do not cross threads. All parsers must see the same application
-// and world even when the caller has already resumed its event loop.
-struct StartupServices {
-    common: Option<Arc<game_engine::common::common_services::CommonServices>>,
-    world: Arc<gamelogic::system::engine_stores::WorldServices>,
-    main: Option<Arc<crate::main_services::MainServices>>,
+/// The same bootstrap world admits the application definitions and runs the
+/// startup parsers. A later callback or await must not reselect their owner.
+pub(super) struct StartupServices {
+    pub(super) world: Arc<gamelogic::system::engine_stores::WorldServices>,
+    pub(super) main: Arc<crate::main_services::MainServices>,
 }
 
 impl StartupServices {
-    fn capture() -> Self {
-        use gamelogic::system::engine_stores;
-        Self {
-            common: game_engine::common::common_services::try_common_services(),
-            world: engine_stores::try_active_services()
-                .unwrap_or_else(engine_stores::new_world_services),
-            main: crate::main_services::try_main_services(),
-        }
-    }
-
     fn run<T>(&self, work: impl FnOnce() -> T) -> T {
-        let _common = self
-            .common
-            .clone()
-            .map(game_engine::common::common_services::CommonServicesScope::from_services);
-        gamelogic::system::engine_stores::with_world_services(&self.world, || match &self.main {
-            Some(main) => crate::main_services::with_main_services(main, work),
-            None => work(),
+        // with_world_services already binds this world's Common for legacy INI.
+        gamelogic::system::engine_stores::with_world_services(&self.world, || {
+            crate::main_services::with_main_services(&self.main, work)
         })
     }
 }
@@ -88,6 +73,7 @@ struct StartupCatalogs {
 
 impl CnCGameEngine {
     pub(super) fn spawn_startup_map_load(
+        services: StartupServices,
         application_assets: Arc<std::sync::Mutex<crate::assets::manager::AssetManager>>,
         definitions: StartupDefinitions,
         target: StartupTarget,
@@ -99,7 +85,7 @@ impl CnCGameEngine {
 
         let worker = StartupWorker {
             assets: application_assets,
-            services: StartupServices::capture(),
+            services,
             sender,
             signal: worker_signal,
         };
@@ -500,8 +486,7 @@ impl StartupWorker {
                 match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
                     Ok(()) => {
                         // The INI loader filled this CommonServices' catalog.
-                        let loader = game_engine::common::common_services::common_services();
-                        let gameplay = loader.ini.gameplay_defs.read();
+                        let gameplay = self.services.world.common().ini.gameplay_defs.read();
                         let store = &gameplay.rank;
                         if store.is_empty() {
                             warn!(
@@ -724,10 +709,9 @@ impl StartupWorker {
         // No Default/ prefix variant exists for Weapon.ini.
         self.signal.validate()?;
         let weapon_timer = BootStageTimer::start("worker.weapon_parse");
-        game_engine::common::ini::ini_weapon::initialize_weapon_store();
         {
             if let Some(content) = read_ini("Data/INI/Weapon.ini")? {
-                let mut ini = game_engine::common::ini::INI::new();
+                let mut ini = game_engine::common::ini::INI::for_common(self.services.world.common().clone());
                 match ini.with_inline_source(&content, |ini| ini.parse_current_file()) {
                     Ok(()) => info!("Loaded weapon definitions from Data/INI/Weapon.ini"),
                     Err(err) => return Err(format!("Failed parsing Weapon.ini: {err}")),

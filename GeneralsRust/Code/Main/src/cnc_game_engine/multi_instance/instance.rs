@@ -5,7 +5,6 @@ use super::super::runtime::RuntimeHostBridge;
 use super::super::types::register_real_game_client_bootstrap;
 use super::super::{CnCGameEngine, GameState, StartupLoadState};
 use super::scenario::InstanceScenario;
-use crate::lock_or_recover;
 use crate::parallel_harness::{HARNESS_THREAD_STACK, panic_message};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -436,7 +435,6 @@ fn run_instance(
         .map_err(|e| format!("command line: {e}"))?;
     // The grid drives the native WND shell on each receiving engine.
     args.enable_runtime_host_wnd();
-    *lock_or_recover(&crate::main_services::main_services().command_line_args) = Some(args.clone());
     let mut bridge = RuntimeHostBridge::from_command_line(&args);
     if let Some(bridge) = bridge.as_mut() {
         bridge.publish_booting();

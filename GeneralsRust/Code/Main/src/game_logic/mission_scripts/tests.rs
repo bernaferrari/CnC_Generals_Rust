@@ -640,11 +640,12 @@ mod tests {
 
         // A map load replaces GameLogic and its MissionScriptHooks. The
         // live-only token must therefore not restart at one per hook object.
-        let old_world = MissionScriptHooks::new();
+        let application = ApplicationChannels::new();
+        let old_world = MissionScriptHooks::in_application(&application, Default::default());
         old_world.push_popup_message(popup("old popup"));
         let old_generation = old_world.drain_popup_message_requests()[0].popup_generation;
 
-        let replacement_world = MissionScriptHooks::new();
+        let replacement_world = MissionScriptHooks::in_application(&application, Default::default());
         replacement_world.push_popup_message(popup("replacement popup"));
         let replacement_generation =
             replacement_world.drain_popup_message_requests()[0].popup_generation;

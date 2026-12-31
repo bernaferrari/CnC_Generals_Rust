@@ -220,25 +220,19 @@ impl ForwardPass {
             let inv = 1.0 / mesh.vertices.len() as f32;
             let avg = color_sum * inv;
             if avg.x.max(avg.y).max(avg.z) <= 0.05 {
-                let low_vertex_color_warnings =
-                    &crate::main_services::main_services().low_vertex_color_warnings;
-                let count = low_vertex_color_warnings.fetch_add(1, Ordering::Relaxed);
-                if count < 20 {
+                if self.diagnostics.low_vertex_color_warnings < 20 {
+                    self.diagnostics.low_vertex_color_warnings += 1;
                     warn!(
                         "Mesh '{}' has explicit vertex colors but near-black average ({:.3},{:.3},{:.3},{:.3}); model '{}'",
                         mesh.name, avg.x, avg.y, avg.z, avg.w, cache_key
                     );
                 }
-            } else {
-                let explicit_vertex_color_debugs =
-                    &crate::main_services::main_services().explicit_vertex_color_debugs;
-                let count = explicit_vertex_color_debugs.fetch_add(1, Ordering::Relaxed);
-                if count < 8 {
-                    debug!(
-                        "Mesh '{}' explicit vertex-color average ({:.3},{:.3},{:.3},{:.3})",
-                        mesh.name, avg.x, avg.y, avg.z, avg.w
-                    );
-                }
+            } else if self.diagnostics.explicit_vertex_color_debugs < 8 {
+                self.diagnostics.explicit_vertex_color_debugs += 1;
+                debug!(
+                    "Mesh '{}' explicit vertex-color average ({:.3},{:.3},{:.3},{:.3})",
+                    mesh.name, avg.x, avg.y, avg.z, avg.w
+                );
             }
         }
 
@@ -491,10 +485,8 @@ impl ForwardPass {
         if pass.shader.get_color_mask()
             == ww3d_renderer_3d::rendering::shader_system::shader::ColorMaskType::Disable
         {
-            let disabled_color_mask_warnings =
-                &crate::main_services::main_services().disabled_color_mask_warnings;
-            let count = disabled_color_mask_warnings.fetch_add(1, Ordering::Relaxed);
-            if count < 40 {
+            if self.diagnostics.disabled_color_mask_warnings < 40 {
+                self.diagnostics.disabled_color_mask_warnings += 1;
                 warn!(
                     "Shader color mask disabled for mesh='{}' pass={} (shader_bits=0x{:08X})",
                     mesh.name,

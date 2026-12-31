@@ -424,13 +424,6 @@ fn disabling_volume_shadows_does_not_replace_them_with_discs() {
 fn health_bar_disabled_colors_follow_cpp_held_mask() {
     // Drawable.cpp:3872 exempts DISABLED_HELD, not DISABLED_FREEFALL.
     use crate::game_logic::{KindOf, ThingTemplate};
-    game_engine::common::ini::ini_game_data::init_global_data();
-    super::force_retail_game_data_probe_for_tests(1);
-    game_engine::common::ini::get_global_data()
-        .expect("GameData")
-        .write()
-        .diagnostics.show_object_health = true;
-
     let mut logic = GameLogic::new();
     let mut template = ThingTemplate::new("HeldHealthColorUnit");
     template.set_health(100.0);
@@ -492,7 +485,6 @@ fn health_bar_disabled_colors_follow_cpp_held_mask() {
             );
         }
     }
-    super::force_retail_game_data_probe_for_tests(0);
 }
 
 #[test]
@@ -501,35 +493,51 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
     // outline + inset fill per selected OR moused-over drawable
     // (`:3834-3835`), gated on TheGlobalData->m_showObjectHealth.
     use crate::game_logic::{KindOf, ThingTemplate};
-    game_engine::common::ini::ini_game_data::init_global_data();
-    let mut logic = GameLogic::new();
-    let mut t = ThingTemplate::new("SelHpUnit");
-    t.set_health(80.0);
-    t.add_kind_of(KindOf::Infantry);
-    t.add_kind_of(KindOf::Selectable);
-    logic.definitions.templates.insert("SelHpUnit".into(), t);
-    let mut other = ThingTemplate::new("HoverHpUnit");
-    other.set_health(90.0);
-    other.add_kind_of(KindOf::Infantry);
-    other.add_kind_of(KindOf::Selectable);
-    logic.definitions.templates.insert("HoverHpUnit".into(), other);
-    let id = logic
-        .create_object("SelHpUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
-        .expect("unit");
-    let hover_id = logic
-        .create_object("HoverHpUnit", Team::USA, Vec3::new(24.0, 4.0, -14.0))
-        .expect("hover unit");
-    if let Some(o) = logic.host_object_mut(id) {
-        o.status.selected = true;
-        o.display.selection_radius = 6.0;
-        o.active_body_ledger.health.current = 60.0;
-        o.active_body_ledger.health.maximum = 80.0;
-    }
-    if let Some(o) = logic.host_object_mut(hover_id) {
-        o.active_body_ledger.health.current = 45.0;
-        o.active_body_ledger.health.maximum = 90.0;
-    }
-    let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    use game_engine::common::common_services::ApplicationChannels;
+    use game_engine::common::ini::ini_game_data::ObjectHealthRules;
+
+    let publish = |rules: ObjectHealthRules| {
+        let application = Arc::new(ApplicationChannels::new());
+        application.extension(|| rules);
+        let mut logic = GameLogic::in_application(&application);
+        let mut t = ThingTemplate::new("SelHpUnit");
+        t.set_health(80.0);
+        t.add_kind_of(KindOf::Infantry);
+        t.add_kind_of(KindOf::Selectable);
+        logic.definitions.templates.insert("SelHpUnit".into(), t);
+        let mut other = ThingTemplate::new("HoverHpUnit");
+        other.set_health(90.0);
+        other.add_kind_of(KindOf::Infantry);
+        other.add_kind_of(KindOf::Selectable);
+        logic.definitions.templates.insert("HoverHpUnit".into(), other);
+        let id = logic
+            .create_object("SelHpUnit", Team::USA, Vec3::new(12.0, 4.0, -7.0))
+            .expect("unit");
+        let hover_id = logic
+            .create_object("HoverHpUnit", Team::USA, Vec3::new(24.0, 4.0, -14.0))
+            .expect("hover unit");
+        if let Some(o) = logic.host_object_mut(id) {
+            o.status.selected = true;
+            o.display.selection_radius = 6.0;
+            o.active_body_ledger.health.current = 60.0;
+            o.active_body_ledger.health.maximum = 80.0;
+        }
+        if let Some(o) = logic.host_object_mut(hover_id) {
+            o.active_body_ledger.health.current = 45.0;
+            o.active_body_ledger.health.maximum = 90.0;
+        }
+        let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        (frame, id, hover_id)
+    };
+    let (absent, ..) = publish(ObjectHealthRules::default());
+    let closed = ObjectHealthRules::default()
+        .overlay_ini_text("GameData\n ShowObjectHealth = No\nEnd\n")
+        .unwrap();
+    let (hidden, ..) = publish(closed);
+    let open = closed
+        .overlay_ini_text("GameData\n ShowObjectHealth = Yes\nEnd\n")
+        .unwrap();
+    let (snap, id, hover_id) = publish(open);
 
     let view = Mat4::look_at_rh(
         Vec3::new(12.0, 30.0, 40.0),
@@ -551,19 +559,9 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         )
     };
 
-    // Gate closed: authored No with a GameData source present (C++
-    // GlobalData.cpp:795 default stays FALSE only when authored).
-    super::force_retail_game_data_probe_for_tests(1);
-    if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().diagnostics.show_object_health = false;
-    }
-    assert!(pack(&snap, None).0.is_empty());
-
-    // Gate open: outline (4 quads) + fill (1 quad) = 5 instances
-    // x 8 floats = 40 floats for the selected unit alone.
-    if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().diagnostics.show_object_health = true;
-    }
+    // Publishing a peer with a different GameData cannot reopen this frame.
+    assert!(pack(&hidden, None).0.is_empty());
+    // Gate open: outline (4 quads) + fill (1 quad) = 5 instances.
     let (verts, selected_bars) = pack(&snap, None);
     assert_eq!(selected_bars, 1);
     assert_eq!(verts.len(), 40, "outline 4 + fill 1 quads, 8 floats each");
@@ -717,41 +715,29 @@ fn health_bar_packs_cpp_quads_when_gate_open() {
         "stale hover cannot reveal fogged objects"
     );
 
-    // Retail default: an install whose boot lacks the GameData block
-    // falls open to the shipped `ShowObjectHealth = Yes`
-    // (GameData.ini:25 / INIZH GameData.ini:31835).
-    if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().diagnostics.show_object_health = false;
-    }
-    super::force_retail_game_data_probe_for_tests(2);
     assert_eq!(
-        pack(&snap, None).0.len(),
+        pack(&absent, None).0.len(),
         40,
         "absent GameData block must fail open to the retail default"
     );
-
-    // Restore shared state for other tests.
-    super::force_retail_game_data_probe_for_tests(0);
-    if let Some(data) = game_engine::common::ini::get_global_data() {
-        data.write().diagnostics.show_object_health = false;
-    }
 }
 
 #[test]
 fn show_object_health_default_follows_retail_when_game_data_block_absent() {
-    // Parsed Yes always wins; parsed No only survives a present GameData
-    // source; an absent block (or absent global) fails open to the
-    // retail `ShowObjectHealth = Yes` default.
-    assert!(super::resolve_show_object_health(Some(true), false));
-    assert!(super::resolve_show_object_health(Some(true), true));
-    assert!(
-        super::resolve_show_object_health(Some(false), false),
-        "no GameData source → retail default Yes (GameData.ini:25)"
-    );
-    assert!(
-        !super::resolve_show_object_health(Some(false), true),
-        "authored No stays closed (Drawable.cpp:3834 gate)"
-    );
-    assert!(super::resolve_show_object_health(None, false));
-    assert!(super::resolve_show_object_health(None, true));
+    use game_engine::common::ini::ini_game_data::ObjectHealthRules;
+    let absent = ObjectHealthRules::default();
+    assert!(absent.visible());
+    let other = "GameData\n MaxCameraHeight = 600\nEnd\n";
+    assert!(!absent.overlay_ini_text(other).unwrap().visible());
+    let yes = absent
+        .overlay_ini_text("GameData\n ShowObjectHealth = Yes\nEnd\n")
+        .unwrap();
+    assert!(yes.visible());
+    assert!(yes.overlay_ini_text(other).unwrap().visible());
+    let no = yes
+        .overlay_ini_text("GameData\n ShowObjectHealth = No\nEnd\n")
+        .unwrap();
+    assert!(!no.visible());
+    assert!(!no.overlay_ini_text(other).unwrap().visible());
+    assert!(yes.visible(), "overlay changed the base rules");
 }

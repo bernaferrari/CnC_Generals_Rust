@@ -18,7 +18,6 @@ use anyhow::Result;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use log::{debug, error, info, trace, warn};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use crate::lock_or_recover;
@@ -892,8 +891,19 @@ fn clear_visual_world_state_components<T>(
     *current_pass = None;
 }
 
+/// Log budgets and probe cadence belong to one renderer, including when
+/// several renderers execute on the same host thread.
+#[derive(Default)]
+struct ForwardDiagnostics {
+    frames: usize,
+    low_vertex_color_warnings: u8,
+    explicit_vertex_color_debugs: u8,
+    disabled_color_mask_warnings: u8,
+}
+
 /// Forward rendering pass powered by the WW3D renderer backend.
 pub struct ForwardPass {
+    diagnostics: ForwardDiagnostics,
     pub(crate) renderer: WgpuMainRenderer,
     application_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
     mesh_cache: HashMap<String, Arc<MeshModelClass>>,

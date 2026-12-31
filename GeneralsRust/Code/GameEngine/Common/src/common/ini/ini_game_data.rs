@@ -51,7 +51,8 @@ use runtime_sync::{
 #[path = "ini_game_data/rule_projections.rs"]
 mod rule_projections;
 pub use rule_projections::{
-    HistoricDamageLimitRules, ProductionEnergyRules, PromotionContentRules, SellPercentageRules,
+    HistoricDamageLimitRules, ObjectHealthRules, ProductionEnergyRules, PromotionContentRules,
+    SellPercentageRules,
 };
 
 #[path = "ini_game_data/body_auto_particle_rules.rs"]

@@ -200,6 +200,7 @@ impl ForwardPass {
             renderer,
             application_assets: None,
             mesh_cache: HashMap::new(),
+            diagnostics: ForwardDiagnostics::default(),
             mesh_cache_key: String::new(),
             field_models: field_model::Library::discover(),
             begin_frame_ms: 0.,

@@ -764,18 +764,9 @@ impl CommandLineArgs {
     }
 }
 
-use crate::lock_or_recover;
-
 /// Initialize command line parsing system
 pub fn initialize_command_line() -> Result<CommandLineArgs> {
     let args = CommandLineArgs::parse()?;
-
-    // Store on MainServices for access by other systems
-    {
-        let services = crate::main_services::main_services();
-        let mut global_args = lock_or_recover(&services.command_line_args);
-        *global_args = Some(args.clone());
-    }
 
     info!("Command line system initialized");
     Ok(args)

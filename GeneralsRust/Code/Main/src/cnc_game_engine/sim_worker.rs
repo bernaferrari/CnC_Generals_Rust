@@ -350,12 +350,15 @@ pub(in crate::cnc_game_engine) struct SimWorker {
 }
 
 fn run_with_services<R>(
+    main_services: &Arc<crate::main_services::MainServices>,
     world_services: &Arc<gamelogic::system::engine_stores::WorldServices>,
     f: impl FnOnce() -> R,
 ) -> R {
-    // Re-bind the owning world's services on the SimWorker thread; TLS does not
-    // cross threads and `begin_native_logic_tick` / INI lookups expect them.
-    gamelogic::system::engine_stores::with_world_services(world_services, f)
+    // Legacy callbacks and INI reads must see the submitted world for exactly
+    // one job. A long-lived worker can be started by an unrelated world.
+    crate::main_services::with_main_services(main_services, || {
+        gamelogic::system::engine_stores::with_world_services(world_services, f)
+    })
 }
 
 #[cfg(feature = "game_client")]
@@ -401,7 +404,8 @@ fn execute_tick_and_publish_job(
     } = job;
 
     let world_services = Arc::clone(&payload.game_logic.services.world_services);
-    let (recorded_effects, status) = run_with_services(&world_services, || {
+    let main_services = Arc::clone(&payload.game_logic.services.main_services);
+    let (recorded_effects, status) = run_with_services(&main_services, &world_services, || {
         for item in pending_feedback {
             super::tick_meta::apply_sim_feedback_item(&mut payload.game_logic, item);
         }
@@ -933,88 +937,76 @@ impl SimWorker {
         #[cfg(feature = "game_client")] producer: Arc<parking_lot::Mutex<StepExchange>>,
     ) -> Result<(Sender<WorkerMsg>, JoinHandle<()>), String> {
         let (tx, job_rx) = mpsc::channel::<WorkerMsg>();
-        let worker_common = game_engine::common::common_services::try_common_services();
-        let worker_main = crate::main_services::try_main_services();
-
         let handle = thread::Builder::new()
             .name("cnc-simulation".to_string())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
                 #[cfg(all(target_os = "macos", feature = "game_client"))]
                 crate::platform::macos::configure_simulation_thread();
-                let _common_scope = worker_common
-                    .map(game_engine::common::common_services::CommonServicesScope::from_services);
-                let run = || {
-                    let mut deadline: Option<Instant> = None;
-                    #[cfg(feature = "game_client")]
-                    let mut displayed = None;
-                    loop {
-                        let message = match deadline.take() {
-                            #[cfg(feature = "game_client")]
-                            Some(at) => match job_rx
-                                .recv_timeout(at.saturating_duration_since(Instant::now()))
-                            {
-                                Ok(message) => message,
-                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-                                Err(mpsc::RecvTimeoutError::Timeout) => {
-                                    // Claim under the same lock used by the host. Never
-                                    // advance a world already handed back for a command.
-                                    let mut handoff = completed.lock();
-                                    let Some(done) = handoff.take_for_next_tick() else {
-                                        continue;
-                                    };
-                                    let SimWorkerOutcome::TickAndPublish(
-                                        SimTickAndPublishOutcome {
-                                            job,
-                                            recorded_effects,
-                                            status: SimTickStatus::Completed { published, .. },
-                                        },
-                                    ) = *done
-                                    else {
-                                        handoff.publish(done);
-                                        continue;
-                                    };
-                                    drop(handoff);
-                                    WorkerMsg::TickAndPublish(SimTickAndPublishOutcome::resume(
+                let mut deadline: Option<Instant> = None;
+                #[cfg(feature = "game_client")]
+                let mut displayed = None;
+                loop {
+                    let message = match deadline.take() {
+                        #[cfg(feature = "game_client")]
+                        Some(at) => match job_rx
+                            .recv_timeout(at.saturating_duration_since(Instant::now()))
+                        {
+                            Ok(message) => message,
+                            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            Err(mpsc::RecvTimeoutError::Timeout) => {
+                                // Claim under the same lock used by the host. Never
+                                // advance a world already handed back for a command.
+                                let mut handoff = completed.lock();
+                                let Some(done) = handoff.take_for_next_tick() else {
+                                    continue;
+                                };
+                                let SimWorkerOutcome::TickAndPublish(
+                                    SimTickAndPublishOutcome {
                                         job,
                                         recorded_effects,
-                                        published,
-                                    ))
-                                }
-                            },
-                            _ => match job_rx.recv() {
-                                Ok(message) => message,
-                                Err(_) => break,
-                            },
-                        };
-                        let outcome: SimWorkerOutcome = match message {
-                            #[cfg(feature = "game_client")]
-                            WorkerMsg::TickAndPublish(job) => {
-                                // A resumed job can inherit a newer *unseen* publication.
-                                // Keep anchoring the stream to the last real host collection.
-                                if job.advanced == 0 {
-                                    displayed = job.previous_frame.clone();
-                                }
-                                let tick = execute_tick_and_publish_job(
+                                        status: SimTickStatus::Completed { published, .. },
+                                    },
+                                ) = *done
+                                else {
+                                    handoff.publish(done);
+                                    continue;
+                                };
+                                drop(handoff);
+                                WorkerMsg::TickAndPublish(SimTickAndPublishOutcome::resume(
                                     job,
-                                    &producer,
-                                    displayed.as_deref(),
-                                );
-                                deadline = tick.deadline();
-                                SimWorkerOutcome::TickAndPublish(tick)
+                                    recorded_effects,
+                                    published,
+                                ))
                             }
-                            WorkerMsg::Stop => break,
-                        };
-                        completed.lock().publish(Box::new(outcome));
-                        if let Err(mpsc::TrySendError::Disconnected(_)) = outcome_tx.try_send(()) {
-                            break;
+                        },
+                        _ => match job_rx.recv() {
+                            Ok(message) => message,
+                            Err(_) => break,
+                        },
+                    };
+                    let outcome: SimWorkerOutcome = match message {
+                        #[cfg(feature = "game_client")]
+                        WorkerMsg::TickAndPublish(job) => {
+                            // A resumed job can inherit a newer *unseen* publication.
+                            // Keep anchoring the stream to the last real host collection.
+                            if job.advanced == 0 {
+                                displayed = job.previous_frame.clone();
+                            }
+                            let tick = execute_tick_and_publish_job(
+                                job,
+                                &producer,
+                                displayed.as_deref(),
+                            );
+                            deadline = tick.deadline();
+                            SimWorkerOutcome::TickAndPublish(tick)
                         }
+                        WorkerMsg::Stop => break,
+                    };
+                    completed.lock().publish(Box::new(outcome));
+                    if let Err(mpsc::TrySendError::Disconnected(_)) = outcome_tx.try_send(()) {
+                        break;
                     }
-                };
-                if let Some(services) = worker_main.as_ref() {
-                    crate::main_services::with_main_services(services, run);
-                } else {
-                    run();
                 }
             })
             .map_err(|error| format!("Failed to spawn SimWorker thread: {error}"))?;

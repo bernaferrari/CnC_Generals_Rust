@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::localization;
+use game_engine::common::common_services::ApplicationChannels;
 use generals_sim::GameLogicResult;
 use generals_sim::scripting::presentation::ScriptActionHandler;
 use generals_sim::scripting::world::ScriptCameraRequest;
@@ -24,14 +25,22 @@ const SPEECH_SUBTITLE_DURATION_MS: i32 = 8000;
 /// keeping the counter there would let a delayed acknowledgement for old popup
 /// #1 accidentally match a new world's popup #1.  It is neither gameplay nor
 /// presentation/save/Xfer data.
-fn next_live_popup_generation() -> usize {
-    // Zero is the explicit fail-closed "no active host popup" value.  Skip it
-    // if an effectively-unreachable usize wrap occurs rather than publishing
-    // a token Main intentionally refuses to acknowledge.
-    loop {
-        let generation = crate::main_services::main_services().next_live_popup_generation.fetch_add(1, Ordering::Relaxed);
-        if generation != 0 {
-            return generation;
+struct PopupGenerations(AtomicUsize);
+
+impl Default for PopupGenerations {
+    fn default() -> Self {
+        Self(AtomicUsize::new(1))
+    }
+}
+
+impl PopupGenerations {
+    fn next(&self) -> usize {
+        // Zero is reserved for "no active host popup", including at wraparound.
+        loop {
+            let generation = self.0.fetch_add(1, Ordering::Relaxed);
+            if generation != 0 {
+                return generation;
+            }
         }
     }
 }

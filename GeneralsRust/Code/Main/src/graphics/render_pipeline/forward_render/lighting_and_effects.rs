@@ -399,18 +399,12 @@ impl ForwardPass {
     }
 
     pub(in super::super) fn log_visibility_probe(
+        frame: usize,
         render_items: &[RenderItem],
         view_matrix: &Mat4,
         projection_matrix: &Mat4,
         camera_position: Vec3,
     ) {
-        let frame = crate::main_services::main_services()
-            .probe_frame_counter
-            .fetch_add(1, Ordering::Relaxed);
-        if !frame.is_multiple_of(120) {
-            return;
-        }
-
         let sample_limit = render_items.len().min(512);
         let view_proj = *projection_matrix * *view_matrix;
         let mut finite = 0usize;
@@ -486,14 +480,7 @@ impl ForwardPass {
         }
     }
 
-    pub(in super::super) fn log_material_probe(render_items: &[RenderItem]) {
-        let frame = crate::main_services::main_services()
-            .material_probe_frame_counter
-            .fetch_add(1, Ordering::Relaxed);
-        if !frame.is_multiple_of(120) {
-            return;
-        }
-
+    pub(in super::super) fn log_material_probe(frame: usize, render_items: &[RenderItem]) {
         let sample_limit = render_items.len().min(512);
         let mut textured = 0usize;
         let mut near_black_diffuse = 0usize;

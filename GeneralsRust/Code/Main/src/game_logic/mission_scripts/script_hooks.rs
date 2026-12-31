@@ -115,6 +115,10 @@ pub(crate) struct DisplayRequests {
 }
 
 pub struct MissionScriptHooks {
+    popup_generations: Arc<PopupGenerations>,
+    localization: localization::Localization,
+    debug_camera_move_logs: AtomicUsize,
+    debug_camera_move_to_logs: AtomicUsize,
     /// Every script -> host notification queue behind a single guard.
     ///
     /// THREAD: both ends of these seams run on the game thread - the script
@@ -138,7 +142,9 @@ pub struct MissionScriptHooks {
 
 impl MissionScriptHooks {
     pub(crate) fn admit_speech_caption(&self, name: &str) {
-        if let Some(label) = speech_subtitle_label_if_displayable(name, localization::translate) {
+        if let Some(label) = speech_subtitle_label_if_displayable(name, |key| {
+            self.localization.manager().read().translate(key)
+        }) {
             self.push_military_caption(label, SPEECH_SUBTITLE_DURATION_MS);
         }
     }
@@ -232,7 +238,25 @@ impl MissionScriptHooks {
     /// Presentation requests and completion state only. Script activation and
     /// execution belong to the canonical ScriptEngine, not these callbacks.
     pub fn new() -> Arc<Self> {
+        Self::with_owners(Arc::default(), localization::Localization::default())
+    }
+
+    pub(crate) fn in_application(
+        application: &ApplicationChannels,
+        localization: localization::Localization,
+    ) -> Arc<Self> {
+        Self::with_owners(application.extension(PopupGenerations::default), localization)
+    }
+
+    fn with_owners(
+        popup_generations: Arc<PopupGenerations>,
+        localization: localization::Localization,
+    ) -> Arc<Self> {
         Arc::new(Self {
+            popup_generations,
+            localization,
+            debug_camera_move_logs: AtomicUsize::new(0),
+            debug_camera_move_to_logs: AtomicUsize::new(0),
             notifications: Mutex::new(ScriptNotificationQueues {
                 camera: CameraHookContinuation {
                     movement_finished: true,
@@ -594,7 +618,7 @@ impl MissionScriptHooks {
     pub fn push_popup_message(&self, mut request: ScriptPopupMessageRequest) {
         // Keep this opaque and monotonic rather than deriving authority from
         // popup text/layout fields. Acknowledge only the exact live instance.
-        request.popup_generation = next_live_popup_generation();
+        request.popup_generation = self.popup_generations.next();
         let mut queue = self.lock_notifications_for_push();
         queue.popup_message_requests.push(request);
     }
