@@ -70,13 +70,21 @@ impl HeadlessSkirmish {
     }
 
     /// Capture offers against the same world that will receive the commands.
-    #[cfg(feature = "game_client")]
     pub fn build_command_frame(
         &mut self,
         player: u32,
         selected: Vec<crate::game_logic::ObjectId>,
     ) -> Result<crate::presentation_frame::CommandFrame, String> {
         crate::presentation_frame::CommandFrame::capture(&mut self.logic, player, selected)
+    }
+
+    /// Revalidate local input without claiming the next frame's presentation events.
+    pub fn preview_commands(
+        &mut self,
+        player: u32,
+        selected: Vec<crate::game_logic::ObjectId>,
+    ) -> Result<crate::presentation_frame::CommandFrame, String> {
+        crate::presentation_frame::CommandFrame::preview(&mut self.logic, player, selected)
     }
 
     pub fn destroy_object(
@@ -293,6 +301,8 @@ impl HeadlessSkirmish {
     }
 }
 
+#[cfg(test)]
+mod command_frame_tests;
 #[cfg(test)]
 mod powered_save_tests;
 

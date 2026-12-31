@@ -71,14 +71,7 @@ pub(crate) fn freeze_owned_laser_scene_lines(
         .map_err(|error| error.to_string())
 }
 
-/// Frozen C++ `W3DStatusCircle` camera fade (ADD/SUBTRACT/SATURATE/MULTIPLY).
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
-pub struct PresentationCameraFade {
-    /// `TFade` discriminant: 0 none, 1 subtract, 2 add, 3 saturate, 4 multiply.
-    pub fade: u8,
-    pub intensity: f32,
-    pub diffuse: u32,
-}
+pub use generals_presentation::fade::PresentationCameraFade;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PresentationLaserSegment {

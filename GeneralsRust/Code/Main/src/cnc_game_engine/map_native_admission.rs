@@ -671,8 +671,9 @@ fn prepare_native_map_visual(
         skybox_enabled: world.is_skybox_enabled(),
         world_min: min.to_array(),
         world_max: max.to_array(),
-        runtime_heightmap: frozen.map(|map| {
-            let mut snapshot = crate::presentation_frame::PresentationRuntimeHeightmap::from_height_map(&map);
+        runtime_heightmap: frozen.map(|mut snapshot| {
+            // Admission uses the historical authored-map coordinate mapping.
+            snapshot.source_byte_heights = false;
             snapshot.adjust_cliff_textures = world.lighting_rules().adjust_cliff_textures;
             std::sync::Arc::new(snapshot)
         }),

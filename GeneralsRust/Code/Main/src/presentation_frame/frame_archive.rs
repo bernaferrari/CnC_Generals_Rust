@@ -83,7 +83,7 @@ generals_sim::flat_snapshot! {
         local_rank_progress_percent: i32 => local.rank_progress_percent,
         local_unlocked_sciences: Vec<String> => local.unlocked_sciences,
         #[serde(skip)]
-        purchase_science: [Vec<game_client::gui::control_bar::control_bar::ScienceButtonState>; 3] => commands.purchase_science if feature = "game_client",
+        purchase_science: [Vec<generals_presentation::command::ScienceButtonState>; 3] => commands.purchase_science,
         #[serde(skip)]
         selected_players: std::collections::HashMap<
                 u32,
@@ -316,7 +316,6 @@ generals_sim::flat_snapshot! {
         },
         players: saved.players,
         commands: SelectionCommands {
-            #[cfg(feature = "game_client")]
             purchase_science: saved.purchase_science,
             #[cfg(feature = "game_client")]
             selected_players: saved.selected_players,

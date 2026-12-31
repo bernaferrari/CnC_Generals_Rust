@@ -586,16 +586,21 @@ End\n";
         assert_eq!(blend.cliff_info[0].u, [0.0, 0.03125, 0.0625, 0.0]);
         assert!(blend.cliff_info[0].flip);
 
+        let mut frame = crate::game_logic::TerrainData::heightmap_from_logic_samples(
+            None, 2, 2, 0, &[1, 2, 3, 4],
+        ).unwrap();
+        crate::game_logic::terrain::apply_blend_tile_data(&mut frame, &blend);
+        assert_eq!(frame.cliff_info_ndxes, [1, 0, 0, 0]);
+        assert_eq!(frame.cliff_info[1], blend.cliff_info[0]);
+        assert_eq!(frame.extra_blend_tile_ndxes, [5, 6, 7, 8]);
         #[cfg(feature = "game_client")]
         {
-            let mut hm = game_client::terrain::height_map::HeightMap::new(2, 2, 100.0, 1.0);
-            crate::game_logic::terrain::apply_blend_tile_data(&mut hm, &blend);
-            let frame = crate::presentation_frame::PresentationRuntimeHeightmap::from_height_map(&hm);
             let received = frame.to_height_map();
             assert_eq!(received.cliff_info_ndxes, vec![1, 0, 0, 0]);
             assert_eq!(received.cliff_info[1].tile_index, 4);
             assert_eq!(received.cliff_info[1].u2, 0.0625);
             assert!(received.cliff_info[1].flip);
+            let mut hm = received;
             hm.assign_extra_blend_tile_ndxes(blend.extra_blend_tile_ndxes.clone());
             assert_eq!(hm.extra_blend_tile_ndxes, vec![5, 6, 7, 8]);
             assert_eq!(hm.get_extra_blend_tile_index(0, 0), 5);

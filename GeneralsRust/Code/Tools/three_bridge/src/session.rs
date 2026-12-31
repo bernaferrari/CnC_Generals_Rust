@@ -470,7 +470,10 @@ impl SimSession {
     ) -> Result<(String, Option<Arc<WireWorld>>, Option<String>)> {
         match cmd {
             ClientCommand::Action { source_id, name, location, target_id } => {
-                let pf = self.build_command_frame()?;
+                let pf = self.skirmish.preview_commands(
+                    self.local_player_id,
+                    self.selected_ids.iter().copied().map(ObjectId).collect(),
+                ).map_err(|e| anyhow!("{e}"))?;
                 let order = crate::actions::resolve(&pf, &self.skirmish, source_id, &name, location, target_id)?;
                 let cid = self.alloc_cmd_id();
                 let selection = if matches!(&order, CommandType::PurchaseScience { .. }) {

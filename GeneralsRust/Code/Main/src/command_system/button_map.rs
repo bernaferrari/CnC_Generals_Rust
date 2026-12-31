@@ -68,7 +68,6 @@ impl ButtonPower {
 
     /// Recheck the live owner at issue time. A retained button can outlive
     /// its caster, its last planted charge, or the targeted structure.
-    #[cfg(feature = "game_client")]
     pub(crate) fn order(
         &self,
         logic: &GameLogic,

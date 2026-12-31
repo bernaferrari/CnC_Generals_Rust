@@ -1,5 +1,6 @@
 //! C++ `W3DStatusCircle::Render` camera-fade overlay.
 
+use generals_presentation::fade::PresentationCameraFade;
 use generals_sim::scripting::frame::TFade;
 
 /// Fullscreen camera-fade overlay produced by `W3DStatusCircle::Render`.
@@ -15,15 +16,11 @@ pub struct CameraFadeOverlay {
 /// Pure C++ fade packing from the driving interpreter's completed observation.
 /// No script update or service selection is performed here.
 pub fn camera_fade_from_observation(fade: TFade, value: f32) -> Option<CameraFadeOverlay> {
-    if fade == TFade::None {
-        return None;
-    }
-    let intensity = value.clamp(0.0, 1.0);
-    let channel = (255.0 * intensity) as u32;
+    let packed = PresentationCameraFade::from_observation(fade as u8, value)?;
     Some(CameraFadeOverlay {
         fade,
-        intensity,
-        diffuse: (0xff << 24) | (channel << 16) | (channel << 8) | channel,
+        intensity: packed.intensity,
+        diffuse: packed.diffuse,
     })
 }
 

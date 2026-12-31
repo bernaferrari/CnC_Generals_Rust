@@ -258,6 +258,19 @@ pub struct CliffInfo {
     pub mutant: bool,
 }
 
+// WorldHeightMap slot zero covers the entire tile.
+impl Default for CliffInfo {
+    fn default() -> Self {
+        Self {
+            tile_index: 0,
+            u: [0., 1., 1., 0.],
+            v: [0., 0., 1., 1.],
+            flip: false,
+            mutant: false,
+        }
+    }
+}
+
 #[cfg(feature = "game_client")]
 impl CliffInfo {
     pub(crate) fn to_game_client(self) -> game_client::terrain::TCliffInfo {

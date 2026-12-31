@@ -1,3 +1,20 @@
+use generals_game_domain::primitives::ScienceType;
+
+// ControlBar.h purchase slots in authored command-set order.
+pub const MAX_PURCHASE_SCIENCE_RANK_1: usize = 4;
+pub const MAX_PURCHASE_SCIENCE_RANK_3: usize = 15;
+pub const MAX_PURCHASE_SCIENCE_RANK_8: usize = 4;
+
+/// Frozen local-player promotion slot, including hidden placeholders.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ScienceButtonState {
+    pub command_name: String,
+    pub science_type: ScienceType,
+    pub is_hidden: bool,
+    pub is_enabled: bool,
+    pub is_purchased: bool,
+}
+
 /// C++ `CommandAvailability` residual on the live GameHUD strip.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum UnitCommandAvailability {

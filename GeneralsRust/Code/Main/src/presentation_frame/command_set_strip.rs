@@ -26,10 +26,9 @@ impl PresentationFrame {
     }
 
     /// Authored promotion buttons for the local player, in rank and slot order.
-    #[cfg(feature = "game_client")]
     pub fn purchase_science_buttons(
         &self,
-    ) -> impl Iterator<Item = &game_client::gui::control_bar::control_bar::ScienceButtonState> {
+    ) -> impl Iterator<Item = &generals_presentation::command::ScienceButtonState> {
         self.commands.purchase_science.iter().flatten().filter(|button| {
             !button.is_hidden && !button.command_name.is_empty() && button.science_type != SCIENCE_INVALID
         })
@@ -43,7 +42,6 @@ impl PresentationFrame {
     }
 
     /// Evaluate a single caster without cloning the whole frame or replacing its selection.
-    #[cfg(feature = "game_client")]
     pub(super) fn shortcut_strip(&self, caster: &RenderableObject) -> Vec<UnitCommandButton> {
         self.strip_for_rows(&[caster])
     }

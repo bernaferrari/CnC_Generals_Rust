@@ -16,6 +16,7 @@ use generals_presentation::command::{CommandKind, CommandPanel, CommandStatus};
 
 /// Bind the match's immutable command and upgrade catalogs before the native
 /// bar resolves a frame or dispatches input. Neither catalog holds live units.
+#[cfg(feature = "game_client")]
 pub fn bind_control_bar_definitions(
     logic: &GameLogic,
     bar: &mut game_client::gui::control_bar::ControlBar,
@@ -216,15 +217,33 @@ pub struct CommandFrame {
 }
 
 impl CommandFrame {
-    /// Capture the requested local selection without issuing a selection order.
+    /// Check an action without consuming the next publication's events or audio.
+    pub fn preview(
+        logic: &mut GameLogic,
+        player: u32,
+        selected: Vec<ObjectId>,
+    ) -> Result<Self, String> {
+        Self::build(logic, player, selected, super::build::EventCapture::Preview)
+    }
+
+    /// Publish this local selection and consume pending presentation receipts.
     pub fn capture(
         logic: &mut GameLogic,
         player: u32,
         selected: Vec<ObjectId>,
     ) -> Result<Self, String> {
+        Self::build(logic, player, selected, super::build::EventCapture::Deliver(Vec::new()))
+    }
+
+    fn build(
+        logic: &mut GameLogic,
+        player: u32,
+        selected: Vec<ObjectId>,
+        capture: super::build::EventCapture,
+    ) -> Result<Self, String> {
         logic.with_own_services_mut(|logic| {
             let owner = std::sync::Arc::downgrade(&logic.services.world_services);
-            let frame = PresentationFrame::try_build_for_selection(logic, player, Some(selected))?;
+            let frame = PresentationFrame::try_build_for_selection(logic, player, Some(selected), capture)?;
             if !frame.local.is_alive || frame.match_info.match_over {
                 return Ok(Self {
                     owner,

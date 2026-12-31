@@ -1,13 +1,11 @@
 //! Freeze ControlBar.cpp's local-player purchase rows from one receiving match.
-use game_client::gui::control_bar::{
-    CommandOption,
-    control_bar::{
-        MAX_PURCHASE_SCIENCE_RANK_1, MAX_PURCHASE_SCIENCE_RANK_3, MAX_PURCHASE_SCIENCE_RANK_8,
-        ScienceButtonState,
-    },
-};
 use game_engine::common::rts::science::{
     SCIENCE_INVALID, ScienceAccess, ScienceNameFacts, ScienceType,
+};
+use generals_game_domain::command_options::SpecialPowerCommandOption as CommandOptions;
+use generals_presentation::command::{
+    MAX_PURCHASE_SCIENCE_RANK_1, MAX_PURCHASE_SCIENCE_RANK_3, MAX_PURCHASE_SCIENCE_RANK_8,
+    ScienceButtonState,
 };
 
 use crate::game_logic::{GameLogic, Player};
@@ -90,7 +88,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> [Vec<ScienceButtonSta
                 else {
                     return hidden_button();
                 };
-                if button.options_bits & CommandOption::ScriptOnly as u32 != 0 {
+                if button.options_bits & CommandOptions::SCRIPT_ONLY.bits() != 0 {
                     return hidden_button();
                 }
                 let science = button
@@ -139,6 +137,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> [Vec<ScienceButtonSta
 
 /// Capture each player's science membership and template facts once; the
 /// selected object later identifies which record the command bar observes.
+#[cfg(feature = "game_client")]
 pub(super) fn freeze_selected_owners(
     logic: &GameLogic,
 ) -> std::collections::HashMap<u32, game_client::gui::control_bar::control_bar::SelectedPlayerFacts>

@@ -103,7 +103,6 @@ fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
     assert_eq!(snap.control_bar_selection_panel().health_current, 100.0);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn camera_fade_is_frozen_from_the_receiving_interpreter() {
     use generals_sim::scripting::frame::{ScriptFade, TFade};

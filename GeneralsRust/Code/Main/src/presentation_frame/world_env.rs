@@ -798,23 +798,15 @@ impl PresentationWorldEnv {
                 .iter()
                 .filter_map(PresentationWaterArea::from_trigger)
                 .collect();
-            #[cfg(feature = "game_client")]
             let runtime_heightmap = runtime_heightmap.or_else(|| {
                 let height_map = terrain.height_map();
                 logic
                     .terrain_heightmap_snapshot_with_height_map(height_map)
-                    .map(|heightmap| {
-                        let mut snapshot = PresentationRuntimeHeightmap::from_height_map(&heightmap);
-                        snapshot.source_byte_heights = height_map.has_height_map();
+                    .map(|mut snapshot| {
                         snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
                         Arc::new(snapshot)
                     })
             });
-            #[cfg(not(feature = "game_client"))]
-            let runtime_heightmap = {
-                let _ = runtime_heightmap;
-                None
-            };
             let mut bridge_damage = vec![
                 generals_sim::object::BodyDamageType::Pristine;
                 terrain.map_state().authored_bridges().len()

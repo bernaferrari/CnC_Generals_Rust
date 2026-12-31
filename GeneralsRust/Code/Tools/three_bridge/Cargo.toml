@@ -12,7 +12,7 @@ path = "src/main.rs"
 [dependencies]
 generals-three-transport = { path = "../three_transport" }
 generals_presentation = { path = "../../GameEngine/Presentation" }
-generals_main = { path = "../../Main", features = ["game_client"] }
+generals_main = { path = "../../Main", default-features = false }
 game_engine = { path = "../../GameEngine/Common" }
 generals-sim = { path = "../../GameEngine/Sim" }
 ww3d_renderer_3d = { package = "ww3d-renderer-3d", path = "../../Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d" }

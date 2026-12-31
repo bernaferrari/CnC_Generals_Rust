@@ -75,6 +75,10 @@ def dependency_errors(workspace: Path) -> list[str]:
             "--all-features", "--target", "all", "--prefix", "none",
             "--format", "{p}|{f}",
         )
+        # Native ControlBar is a parity oracle for tests only.
+        for name in sorted({line.split()[0] for line in tree.splitlines() if line.strip()}
+                           & {"game-client-rust", "gpui", "gpui-kit"}):
+            errors.append(f"generals-three-bridge depends on {name} outside tests")
         for line in tree.splitlines():
             package, _, features = line.partition("|")
             if package.startswith("generals_main ") and "scenario-authoring" in features.split(","):

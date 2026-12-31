@@ -46,7 +46,7 @@ pub(crate) struct SceneSettings {
     pub(crate) w3d_ghost_scene: Option<game_client::render_bridge::FrozenGhostSceneFrame>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct FrameAudio {
     /// Frozen C++ disabled-state callbacks from the receiving body owner.
     pub(crate) disable_audio_receipts:
@@ -162,9 +162,7 @@ pub struct LocalPlayerView {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectionCommands {
     /// Exact purchase-button rows, frozen from the receiving local player.
-    #[cfg(feature = "game_client")]
-    pub(crate) purchase_science:
-        [Vec<game_client::gui::control_bar::control_bar::ScienceButtonState>; 3],
+    pub(crate) purchase_science: [Vec<generals_presentation::command::ScienceButtonState>; 3],
     /// Science facts of each possible selected-object controller in this frame.
     #[cfg(feature = "game_client")]
     pub(crate) selected_players: std::collections::HashMap<

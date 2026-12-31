@@ -17,12 +17,11 @@ use serde::{Deserialize, Serialize};
 mod alive;
 pub(crate) use alive::FriendlyRoster;
 mod command_hints;
-#[cfg(feature = "game_client")]
 mod command_frame;
 #[cfg(feature = "game_client")]
+pub use command_frame::bind_control_bar_definitions;
 pub use command_frame::{
     CasterCommands, CommandAim, CommandFrame, CommandOffer, PromotionOffer, accepts_command_object,
-    bind_control_bar_definitions,
     is_superweapon,
 };
 pub(crate) mod building_life;
@@ -67,7 +66,6 @@ mod queries;
 mod render_memo;
 pub(crate) mod render_worker;
 mod restrict_a;
-#[cfg(feature = "game_client")]
 mod science_purchase;
 #[cfg(feature = "game_client")]
 mod shortcuts;

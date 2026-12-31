@@ -1,6 +1,33 @@
-//! A drawable samples both endpoints of its opacity ramp, once per logic frame.
+//! Camera overlay colors and per-frame drawable opacity ramps.
 
 use crate::drawable_archive::FadingMode;
+use serde::{Deserialize, Serialize};
+
+/// Frozen C++ `W3DStatusCircle` camera fade (ADD/SUBTRACT/SATURATE/MULTIPLY).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct PresentationCameraFade {
+    /// `TFade` discriminant: 0 none, 1 subtract, 2 add, 3 saturate, 4 multiply.
+    pub fade: u8,
+    pub intensity: f32,
+    pub diffuse: u32,
+}
+
+impl PresentationCameraFade {
+    /// Pack a completed script observation as in W3DStatusCircle.cpp:316–331.
+    /// Zero intensity is still an active overlay for modes such as multiply.
+    pub fn from_observation(fade: u8, value: f32) -> Option<Self> {
+        if !matches!(fade, 1..=4) {
+            return None;
+        }
+        let intensity = value.clamp(0.0, 1.0);
+        let channel = (255.0 * intensity) as u32;
+        Some(Self {
+            fade,
+            intensity,
+            diffuse: (0xff << 24) | (channel << 16) | (channel << 8) | channel,
+        })
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct DrawableFade {
@@ -63,6 +90,28 @@ impl DrawableFade {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn camera_fade_clamps_and_truncates_without_dropping_active_black() {
+        assert_eq!(PresentationCameraFade::from_observation(0, 0.5), None);
+        assert_eq!(PresentationCameraFade::from_observation(5, 0.5), None);
+        for mode in 1..=4 {
+            for (value, intensity, diffuse) in [
+                (-1.0, 0.0, 0xff00_0000),
+                (0.5, 0.5, 0xff7f_7f7f),
+                (1.5, 1.0, 0xffff_ffff),
+            ] {
+                assert_eq!(
+                    PresentationCameraFade::from_observation(mode, value),
+                    Some(PresentationCameraFade {
+                        fade: mode,
+                        intensity,
+                        diffuse,
+                    })
+                );
+            }
+        }
+    }
 
     #[test]
     fn ramps_include_endpoints_and_restart_in_either_direction() {

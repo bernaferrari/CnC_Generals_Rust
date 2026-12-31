@@ -1017,11 +1017,16 @@ impl FrameAudio {
     }
 }
 
+pub(super) enum EventCapture {
+    Preview,
+    Deliver(Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>),
+}
+
 impl PresentationFrame {
     /// Freeze a query frame from this world, leaving accepted weapon discharges pending.
     /// Completed health and construction receipts are captured in the frame.
     pub fn try_build_from_logic(logic: &mut GameLogic, local_player_id: u32) -> Result<Self, String> {
-        Self::try_build_for_selection(logic, local_player_id, None)
+        Self::try_build_for_selection(logic, local_player_id, None, EventCapture::Deliver(Vec::new()))
     }
 
     /// A client's local selection can precede the simulation command phase.
@@ -1030,10 +1035,11 @@ impl PresentationFrame {
         logic: &mut GameLogic,
         local_player_id: u32,
         selection: Option<Vec<ObjectId>>,
+        capture: EventCapture,
     ) -> Result<Self, String> {
         let camera_fade = super::camera_fade::freeze_camera_fade(logic)?;
         let mut frame = Self::freeze_world(
-            logic, local_player_id, selection, None, Vec::new(), camera_fade, Default::default(), None,
+            logic, local_player_id, selection, None, capture, camera_fade, Default::default(), None,
         );
         frame.finish_selection_and_tints(logic, None);
         frame.messages.new_script_messages = logic.peek_new_script_messages().to_vec();
@@ -1068,7 +1074,7 @@ impl PresentationFrame {
             local_player_id,
             None,
             runtime_heightmap,
-            discharges,
+            EventCapture::Deliver(discharges),
             camera_fade,
             storage,
             previous,
@@ -1149,14 +1155,17 @@ impl PresentationFrame {
         local_player_id: u32,
         local_selection: Option<Vec<ObjectId>>,
         runtime_heightmap: Option<std::sync::Arc<PresentationRuntimeHeightmap>>,
-        discharges: Vec<crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent>,
+        capture: EventCapture,
         camera_fade: PresentationCameraFade,
         storage: super::render_worker::SnapshotStorage,
         previous: Option<&Self>,
     ) -> Self {
         let application_assets = logic.application_assets();
         #[cfg(feature = "game_client")]
-        let w3d_ghost_scene = Some(super::ghosts::freeze_owned_scene(logic, local_player_id));
+        let publishing = matches!(capture, EventCapture::Deliver(_));
+        #[cfg(feature = "game_client")]
+        let w3d_ghost_scene = publishing
+            .then(|| super::ghosts::freeze_owned_scene(logic, local_player_id));
         // Shell maps render fully visible background scenes (C++ parity).
         let fow_shell_bypass = logic.isInShellGame();
         // Local force: always present own-team objects fully visible.
@@ -1197,9 +1206,11 @@ impl PresentationFrame {
             logic.work.snapshot_cache.projected_shroud_cache.snapshot(&fow_grid, metadata)
         };
         #[cfg(feature = "game_client")]
-        let host_physics_visuals = {
+        let host_physics_visuals = if publishing {
             let capture = super::physics_visual_host::HostPhysicsVisualState::capture(logic);
             logic.view.draw_effects.host_physics_visuals.freeze(capture)
+        } else {
+            Default::default()
         };
         let player = logic.get_player(local_player_id);
         let local = LocalPlayerView::freeze(logic, player, local_player_id, local_team);
@@ -1231,9 +1242,17 @@ impl PresentationFrame {
         );
 
         let effects = FrameEffects::freeze(logic, &world_env, &fow_grid, emoticon_candidates);
-        let (events, eva_delivery) = freeze_events(logic, discharges);
+        // Input validation may run many times between publications. Only the
+        // publishing frame owns the pending one-shot effects and audio.
+        let (events, eva_delivery, audio) = match capture {
+            EventCapture::Preview => Default::default(),
+            EventCapture::Deliver(discharges) => {
+                let (events, delivery) = freeze_events(logic, discharges);
+                let audio = FrameAudio::freeze(logic, &events);
+                (events, delivery, audio)
+            }
+        };
         let eva = EvaAnnouncements::freeze(logic, local_player_id, eva_delivery);
-        #[cfg(feature = "game_client")]
         let purchase_science = super::science_purchase::freeze(logic, local_player_id);
         #[cfg(feature = "game_client")]
         let selected_players = super::science_purchase::freeze_selected_owners(logic);
@@ -1270,7 +1289,7 @@ impl PresentationFrame {
                 w3d_ghost_scene,
             },
             frame: LogicFrame(logic.get_frame()),
-            audio: FrameAudio::freeze(logic, &events),
+            audio,
             #[cfg(feature = "game_client")]
             dynamic_lights: Vec::new(),
             match_info: super::PublishedSession {
@@ -1297,7 +1316,6 @@ impl PresentationFrame {
             local,
             players,
             commands: super::SelectionCommands {
-                #[cfg(feature = "game_client")]
                 purchase_science,
                 #[cfg(feature = "game_client")]
                 selected_players,

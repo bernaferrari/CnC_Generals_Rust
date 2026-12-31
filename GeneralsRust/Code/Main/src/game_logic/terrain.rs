@@ -6,7 +6,7 @@
 ** - coarse impassability for pathfinding (until full SAGE terrain decoding lands)
 */
 
-#[cfg(feature = "game_client")]
+use crate::presentation_frame::{PresentationBlendTileInfo, PresentationRuntimeHeightmap};
 use generals_sim::terrain::MAP_HEIGHT_SCALE;
 use generals_sim::terrain::{CoarseTerrainHeights, MAP_XY_FACTOR, TerrainHeightMap};
 use glam::Vec3;
@@ -69,7 +69,6 @@ impl DetachedHeights {
 #[derive(Debug, Clone)]
 pub struct TerrainData {
     detached_heights: Option<DetachedHeights>,
-    #[cfg(feature = "game_client")]
     authored_blend_tiles: Option<Arc<super::script_loader::BlendTileData>>,
     width: u32,
     height: u32,
@@ -163,10 +162,7 @@ impl TerrainData {
         if let Some(blend) = blend_tiles.as_ref() {
             terrain.admit_construction_restrictions(blend, definitions);
         }
-        #[cfg(feature = "game_client")]
-        {
-            terrain.authored_blend_tiles = blend_tiles.map(Arc::new);
-        }
+        terrain.authored_blend_tiles = blend_tiles.map(Arc::new);
         terrain
     }
 
@@ -175,7 +171,6 @@ impl TerrainData {
         let playable_h = height.saturating_sub(border_size.saturating_mul(2)).max(2) as f32;
         Self {
             detached_heights: None,
-            #[cfg(feature = "game_client")]
             authored_blend_tiles: None,
             width,
             height,
@@ -261,14 +256,13 @@ impl TerrainData {
 
     /// Read-only presentation adapter. The receiving Core bytes own every
     /// height; TerrainData contributes only matching immutable material data.
-    #[cfg(feature = "game_client")]
     pub(crate) fn heightmap_from_logic_samples(
         metadata: Option<&Self>,
         width: i32,
         height: i32,
         border: i32,
         raw: &[u8],
-    ) -> Result<HeightMap, String> {
+    ) -> Result<PresentationRuntimeHeightmap, String> {
         let count = usize::try_from(width).ok().and_then(|width| {
             usize::try_from(height)
                 .ok()
@@ -280,11 +274,18 @@ impl TerrainData {
         let count = raw.len();
         let metadata = metadata
             .filter(|terrain| terrain.width == width as u32 && terrain.height == height as u32);
-        let detached_map = metadata.and_then(|terrain| match &terrain.detached_heights {
-            Some(DetachedHeights::Map(map)) => Some(map),
+        // Detached renderer maps supply fixture metadata only. Never use
+        // their old height samples in place of the simulation's live bytes.
+        #[cfg(feature = "game_client")]
+        let detached = metadata.and_then(|terrain| match &terrain.detached_heights {
+            Some(DetachedHeights::Map(map)) => Some(PresentationRuntimeHeightmap::from_height_map(map)),
             _ => None,
         });
-        let mut map = HeightMap {
+        #[cfg(not(feature = "game_client"))]
+        let detached: Option<PresentationRuntimeHeightmap> = None;
+        let detached_map = detached.as_ref();
+        let mut map = PresentationRuntimeHeightmap {
+            source_byte_heights: true,
             width: width as u32,
             height: height as u32,
             heights: raw
@@ -523,13 +524,15 @@ mod tests {
 
     /// A map that uses few of the 256 heights was drawn right, but water,
     /// roads and tracks looked the ground up at half its height.
-    #[cfg(feature = "game_client")]
     #[test]
     fn a_low_map_is_looked_up_at_the_height_it_is_drawn() {
         let mut raw = vec![16u8; 64];
         (raw[0], raw[63]) = (8, 90);
         let map = TerrainData::heightmap_from_logic_samples(None, 8, 8, 0, &raw).unwrap();
-        assert!((map.get_height_at(35., 35.) - 16. * MAP_HEIGHT_SCALE).abs() < 1e-3);
+        assert!(map.source_byte_heights);
+        assert!((map.heights[27] * map.height_range - 16. * MAP_HEIGHT_SCALE).abs() < 1e-3);
+        #[cfg(feature = "game_client")]
+        assert!((map.to_height_map().get_height_at(35., 35.) - 16. * MAP_HEIGHT_SCALE).abs() < 1e-3);
         assert!((map.lowest_ground - 8. * MAP_HEIGHT_SCALE).abs() < 1e-3);
     }
 
@@ -568,9 +571,8 @@ mod tests {
 /// Copy a map's decoded `BlendTileData` (tile, blend and extra-blend indices
 /// plus blended-tile descriptors) into a presentation height map of the same
 /// grid. C++ `WorldHeightMap` owns these arrays alongside the height bytes.
-#[cfg(feature = "game_client")]
 pub(crate) fn apply_blend_tile_data(
-    heightmap: &mut HeightMap,
+    heightmap: &mut PresentationRuntimeHeightmap,
     blend: &super::script_loader::BlendTileData,
 ) {
     if blend.tile_ndxes.len() == heightmap.tile_ndxes.len() {
@@ -584,14 +586,15 @@ pub(crate) fn apply_blend_tile_data(
     }
     if blend.cliff_info_ndxes.len() == heightmap.cliff_info_ndxes.len() {
         let mut info = Vec::with_capacity(blend.cliff_info.len() + 1);
-        info.push(game_client::terrain::TCliffInfo::default());
-        info.extend(blend.cliff_info.iter().map(|entry| entry.to_game_client()));
-        heightmap.assign_cliff_info(info, blend.cliff_info_ndxes.clone());
+        info.push(Default::default());
+        info.extend_from_slice(&blend.cliff_info);
+        heightmap.cliff_info = info;
+        heightmap.cliff_info_ndxes.clone_from(&blend.cliff_info_ndxes);
     }
     if !blend.blended_tiles.is_empty() {
-        let mut tiles = vec![game_client::terrain::textures::BlendTileInfo::new()];
+        let mut tiles = vec![PresentationBlendTileInfo::default()];
         tiles.extend(blend.blended_tiles.iter().map(|t| {
-            game_client::terrain::textures::BlendTileInfo {
+            PresentationBlendTileInfo {
                 blend_ndx: t.blend_ndx,
                 horiz: t.horiz,
                 vert: t.vert,
@@ -602,6 +605,6 @@ pub(crate) fn apply_blend_tile_data(
                 custom_blend_edge_class: t.custom_blend_edge_class,
             }
         }));
-        heightmap.assign_blended_tiles(tiles);
+        heightmap.blended_tiles = tiles;
     }
 }

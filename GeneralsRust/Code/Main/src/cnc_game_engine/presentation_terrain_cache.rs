@@ -61,9 +61,7 @@ impl PresentationTerrainCache {
             if !same_owner || self.cached_revision != Some(revision) {
                 self.runtime_heightmap = logic
                     .terrain_heightmap_snapshot_with_height_map(height_map)
-                    .map(|heightmap| {
-                        let mut snapshot = crate::presentation_frame::PresentationRuntimeHeightmap::from_height_map(&heightmap);
-                        snapshot.source_byte_heights = height_map.has_height_map();
+                    .map(|mut snapshot| {
                         snapshot.adjust_cliff_textures = logic.lighting_rules().adjust_cliff_textures;
                         Arc::new(snapshot)
                     });

@@ -9,9 +9,10 @@ pub enum NativeHudPosition {
     Left,
 }
 
-pub const MAX_PURCHASE_SCIENCE_RANK_1: usize = 4;
-pub const MAX_PURCHASE_SCIENCE_RANK_3: usize = 15;
-pub const MAX_PURCHASE_SCIENCE_RANK_8: usize = 4;
+pub use generals_presentation::command::{
+    MAX_PURCHASE_SCIENCE_RANK_1, MAX_PURCHASE_SCIENCE_RANK_3, MAX_PURCHASE_SCIENCE_RANK_8,
+    ScienceButtonState,
+};
 pub const MAX_SPECIAL_POWER_SHORTCUTS: usize = 11;
 pub const MAX_RIGHT_HUD_UPGRADE_CAMEOS: usize = 5;
 const RADAR_ATTACK_GLOW_FRAMES: u32 = 150;
@@ -171,15 +172,6 @@ pub struct SciencePurchaseState {
     pub live_skill_points: Option<i32>,
     pub live_science_purchase_points: Option<i32>,
     pub live_rank_level: Option<i32>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct ScienceButtonState {
-    pub command_name: String,
-    pub science_type: ScienceType,
-    pub is_hidden: bool,
-    pub is_enabled: bool,
-    pub is_purchased: bool,
 }
 
 /// Immutable facts for the selected object's controlling player.

@@ -99,3 +99,14 @@ class EngineDependencies(unittest.TestCase):
             ["generals_main --no-default-features depends on game-client-rust"],
             self.check(main=main, common='[dependencies]\ngame-client-rust.path = "../game-client-rust"'),
         )
+
+    def test_bridge_only_loads_native_ui_for_comparison_tests(self):
+        main = ('[features]\ndefault = ["dep:client"]\n[dependencies]\n'
+                'client = { package = "game-client-rust", path = "../game-client-rust", optional = true }')
+        bridge = ('[dependencies]\ngenerals_main = { path = "../generals_main", default-features = false }\n'
+                  '[dev-dependencies]\ngame-client-rust.path = "../game-client-rust"')
+        self.assertEqual([], self.check(main=main, bridge=bridge))
+        self.assertEqual(
+            ["generals-three-bridge depends on game-client-rust outside tests"],
+            self.check(main=main, bridge=bridge.replace(", default-features = false", "")),
+        )

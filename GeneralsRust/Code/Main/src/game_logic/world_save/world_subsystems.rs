@@ -801,24 +801,23 @@ if let Ok(mut list) = __arc_bind.write() {
         let owner = self.services.world_services.terrain();
         let terrain = read_or_recover(owner);
         self.terrain_heightmap_snapshot_with_height_map(terrain.height_map())
+            .map(|map| map.to_height_map())
     }
 
     /// Reuse the caller's actual receiving loan; the cache reads revision and
     /// freezes these exact bytes under one loan rather than recursively locking.
-    #[cfg(feature = "game_client")]
     pub(crate) fn terrain_heightmap_snapshot_with_height_map(
         &self,
         height_map: &TerrainHeightMap,
-    ) -> Option<game_client::terrain::height_map::HeightMap> {
+    ) -> Option<crate::presentation_frame::PresentationRuntimeHeightmap> {
         self.try_terrain_heightmap_snapshot_with_height_map(height_map)
             .expect("admitted Core terrain byte grid must remain valid")
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn try_terrain_heightmap_snapshot_with_height_map(
         &self,
         height_map: &TerrainHeightMap,
-    ) -> Result<Option<game_client::terrain::height_map::HeightMap>, String> {
+    ) -> Result<Option<crate::presentation_frame::PresentationRuntimeHeightmap>, String> {
         if height_map.has_height_map() {
             let (width, height) = height_map.extents();
             return crate::game_logic::terrain::TerrainData::heightmap_from_logic_samples(
@@ -830,7 +829,11 @@ if let Ok(mut list) = __arc_bind.write() {
             )
             .map(Some);
         }
-        Ok(self.battle.terrain.as_ref().and_then(|terrain| terrain.heightmap_clone()))
+        #[cfg(feature = "game_client")]
+        if let Some(map) = self.battle.terrain.as_ref().and_then(|terrain| terrain.heightmap_clone()) {
+            return Ok(Some(crate::presentation_frame::PresentationRuntimeHeightmap::from_height_map(&map)));
+        }
+        Ok(None)
     }
 
     /// Snapshot map bridge spans converted to runtime world-space vectors for visual road parity.
