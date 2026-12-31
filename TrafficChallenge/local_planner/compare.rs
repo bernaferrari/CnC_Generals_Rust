@@ -1,4 +1,7 @@
 //! External native benchmark consumer. Keep both the referee and the kit unchanged.
+mod coordinated;
+mod passage;
+
 use rts_traffic::{Agent, Planner};
 use traffic_challenge::{DT, baselines, evaluation, scenarios, solver};
 
@@ -9,7 +12,12 @@ fn main() {
     let seed = std::env::var("SEED").map_or(0, |s| s.parse().expect("integer SEED"));
     for name in std::env::args().skip(1) {
         let scene = scenarios::build(&name, seed).expect("unknown Traffic Challenge course");
-        for mode in ["starter", "flow", "flow+kit", "flow+walkers"] {
+        let mut modes = vec!["starter", "flow", "coordinated"];
+        if std::env::var_os("INCLUDE_LEGACY").is_some() {
+            modes.extend(["flow+kit", "flow+walkers"]);
+        }
+        for mode in modes {
+            let mut coordinated = coordinated::Coordinated::default();
             let mut starter = solver::Solver::default();
             let mut route = baselines::Solver::default();
             let mut traffic = Planner::default();
@@ -18,6 +26,10 @@ fn main() {
                 &scene,
                 seed,
                 |tick, grid, actors, out| {
+                    if mode == "coordinated" {
+                        coordinated.plan(tick, grid, actors, out);
+                        return;
+                    }
                     if mode == "starter" {
                         starter.plan(tick, grid, actors, out);
                         return;
@@ -105,5 +117,61 @@ fn main() {
                 o.score
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_lane_arrivals_and_clearance() {
+        // Cover rotations, permutations, offset apertures and varying traction.
+        for seed in 0..1024 {
+            let scene = scenarios::build("gate", seed).unwrap();
+            let mut driver = coordinated::Coordinated::default();
+            let result = evaluation::run(
+                &scene,
+                seed,
+                |tick, grid, actors, out| driver.plan(tick, grid, actors, out),
+                None,
+            )
+            .unwrap()
+            .outcome;
+            assert_eq!(result.settled, result.ordered, "seed {seed}");
+            assert_eq!(result.final_overlaps, 0, "seed {seed}");
+            assert_eq!(result.overlap_pair_s, 0., "seed {seed}");
+            assert_eq!(result.wall_ticks, 0, "seed {seed}");
+            if seed == 0 {
+                let mut reference = solver::Solver::default();
+                let old = evaluation::run(
+                    &scene,
+                    seed,
+                    |tick, grid, actors, out| reference.plan(tick, grid, actors, out),
+                    None,
+                )
+                .unwrap()
+                .outcome;
+                assert!(
+                    result.score > old.score
+                        && result.jam_s_per_unit < old.jam_s_per_unit
+                        && result.turn_deg_per_unit < old.turn_deg_per_unit
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn queue_relinquishes_changed_routes() {
+        let mut scene = scenarios::build("gate", 0).unwrap();
+        let mut queue = passage::Queue::new(&scene.grid, &scene.agents).unwrap();
+        let mut out = vec![Default::default(); scene.agents.len()];
+        scene.agents[0].goal = None;
+        assert!(!queue.plan(&scene.grid, &scene.agents, &mut out));
+        assert!(passage::Queue::new(&scene.grid, &scene.agents).is_none());
+        let open = scenarios::build("open", 0).unwrap();
+        assert!(passage::Queue::new(&open.grid, &open.agents).is_none());
+        let many = scenarios::build("thousand", 0).unwrap();
+        assert!(passage::Queue::new(&many.grid, &many.agents).is_none());
     }
 }
