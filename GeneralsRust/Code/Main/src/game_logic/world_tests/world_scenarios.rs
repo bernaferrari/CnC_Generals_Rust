@@ -421,6 +421,61 @@ fn world_scenarios_crash_saved_mid_fall_crushes_the_same_bodies() {
     }
 }
 
+// The steering patience counter can retain up to 190 ticks after moving.
+// Measure uninterrupted time near a fixed ground position independently.
+#[cfg(feature = "game_client")]
+#[derive(Clone, Default)]
+struct RouteWatch {
+    anchor: Option<Vec3>,
+    ticks: u32,
+}
+
+#[cfg(feature = "game_client")]
+impl RouteWatch {
+    fn observe(&mut self, active_position: Option<Vec3>) {
+        if let (Some(anchor), Some(at)) = (self.anchor, active_position)
+            && (at - anchor).with_y(0.).length_squared() <= 36.
+        {
+            self.ticks += 1;
+            return;
+        }
+        self.anchor = active_position;
+        self.ticks = 0;
+    }
+
+    fn stalled(&self) -> bool {
+        self.ticks >= 90
+    }
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn route_watch_requires_ninety_complete_ticks_with_an_active_target() {
+    let mut watch = RouteWatch::default();
+    watch.observe(Some(CENTER));
+    for _ in 0..89 {
+        watch.observe(Some(CENTER));
+    }
+    assert!(!watch.stalled());
+    watch.observe(Some(CENTER + Vec3::new(0., 20., 6.)));
+    assert!(watch.stalled());
+    watch.observe(None);
+    watch.observe(Some(CENTER));
+    assert_eq!(watch.ticks, 0);
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn route_watch_resets_on_cumulative_ground_displacement() {
+    let mut watch = RouteWatch::default();
+    for step in 0..=7 {
+        watch.observe(Some(CENTER + Vec3::X * step as f32));
+    }
+    assert_eq!(watch.ticks, 0);
+    watch.observe(Some(CENTER + Vec3::X * 8.));
+    assert_eq!(watch.ticks, 1);
+}
+
 /// Crowded Enhanced scene: a few hundred moving units, burning stands of
 /// pines and a collapsing hall on a flat map, with the presentation memory
 /// observing every completed tick as the native host does. Prints the mean
@@ -524,6 +579,14 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let (mut logic, mut travel, mut build, mut observe) = (Duration::ZERO, Duration::ZERO, Duration::ZERO, Duration::ZERO);
     let mut timings = Vec::with_capacity(ticks as usize);
     let start = movers.iter().map(|(id, _)| w.host_object(*id).unwrap().get_position()).collect::<Vec<_>>();
+    let mut watches = vec![RouteWatch::default(); units];
+    let mut observe_routes = |world: &GameLogic| {
+        for (&(id, _), watch) in movers.iter().zip(&mut watches) {
+            let active = world.host_object(id).filter(|o| o.movement.target_position.is_some());
+            watch.observe(active.map(|o| o.get_position()));
+        }
+    };
+    observe_routes(&w);
     let mut steady = Duration::ZERO;
     for tick in 0..ticks {
         let t = Instant::now();
@@ -540,6 +603,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         let (b, o) = present(&mut env, &mut w);
         build += b;
         observe += o;
+        observe_routes(&w);
     }
     // A unit can move a long way without ever getting closer to its goal.
     // Keep displacement for comparison with historical timings, and measure
@@ -547,7 +611,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let (mut moved, mut closer, mut near_goal) = (0, 0, 0);
     let (mut progressed, mut stalled) = (0, 0);
     let trace = std::env::var_os("WORLD_SCENARIO_TRACE").is_some();
-    for (&(id, goal), &from) in movers.iter().zip(&start) {
+    for ((&(id, goal), &from), watch) in movers.iter().zip(&start).zip(watches) {
         let Some(o) = w.host_object(id) else { continue };
         let at = o.get_position();
         let distance = at.distance(goal);
@@ -557,10 +621,10 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
         progressed += usize::from(gain >= 5. || distance <= 5.);
         near_goal += usize::from(distance <= 5.);
         let target = o.movement.target_position;
-        let held = target.is_some() && o.motion.blocking.standstill.1 >= 90;
+        let held = watch.stalled();
         stalled += usize::from(held);
         if trace && ((gain < 5. && distance > 5.) || held) {
-            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} ticks within 6 units", o.ai_state(), o.motion.blocking.standstill.1);
+            println!("  route {id:?}: from {from:?} to {goal:?}, now {at:?}, target {target:?} ({:?}), {} consecutive active ticks within 6 ground units", o.ai_state(), watch.ticks);
         }
     }
     let burning = fires
@@ -581,7 +645,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     let over = timings.iter().filter(|(dt, _)| dt.as_secs_f64() > 1. / 30.).count();
     let percentile = |p: usize| timings[(timings.len() - 1) * p / 100usize].0;
     println!("  initial routes    {planning:?}");
-    println!("  routes            {closer} closer, {progressed} advanced by 5 or near goal, {near_goal} within 5 units of goal, {stalled} stalled for 3 s or more");
+    println!("  routes            {closer} closer, {progressed} advanced by 5 or near goal, {near_goal} within 5 units of goal, {stalled} active within 6 ground units for at least 90 consecutive ticks");
     println!("  logic tick        {:.3} ms mean, {:?} p95, {:?} p99, {over} over budget", ms(logic), percentile(95usize), percentile(99));
     println!("  slowest (duration, tick) {:?}", &timings[timings.len().saturating_sub(5)..]);
     if ticks > 60 {

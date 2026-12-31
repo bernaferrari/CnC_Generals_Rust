@@ -10,6 +10,10 @@ Use an existing Main test executable with --binary, or build it with Cargo.
 Copy the executable printed on stderr before rebuilding another revision.
 On POSIX, process_cpu_ms_per_tick includes all threads, setup and frame builds
 amortized over the run. The logic tick percentiles measure elapsed time.
+The stall count measures active targets that stayed within six ground units
+of an anchor for at least 90 consecutive ticks at the end of the run. Older
+binaries report steering patience instead. Use matching instrumentation for
+--require-same-result.
 """
 import argparse
 import json
@@ -64,7 +68,9 @@ def parse(output, units, ticks):
     # unknown, never zero. This also allows comparisons across rule changes.
     counts = {"moved": int(moved)}
     for key, label in [("closer", "closer"), ("progressed", "advanced by 5 or near goal"),
-                       ("near_goal", "within 5 units of goal"), ("stalled", "stalled for 3 s or more")]:
+                       ("near_goal", "within 5 units of goal"),
+                       ("stalled", "active within 6 ground units for at least 90 consecutive ticks"),
+                       ("patience_ge_90", "stalled for 3 s or more")]:
         match = re.search(rf"(\d+) {label}", output)
         if match:
             counts[key] = int(match[1])
@@ -140,7 +146,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=3)
     parser.add_argument("--min-progressed", type=int, help="minimum movers five units closer or near their goal")
     parser.add_argument("--min-near-goal", type=int, help="minimum movers within five units of their goal")
-    parser.add_argument("--max-stalled", type=int, help="maximum active orders stalled for three seconds")
+    parser.add_argument("--max-stalled", type=int, help="maximum active movers within six ground units of an anchor for 90 consecutive ticks at the end")
     parser.add_argument("--max-p95-ms", type=float, help="maximum median p95 simulation tick in milliseconds")
     args = parser.parse_args()
     if args.require_same_result and not args.baseline:

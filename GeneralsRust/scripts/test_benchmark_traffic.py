@@ -15,6 +15,22 @@ def trial(**changes):
 
 
 class TrafficTest(unittest.TestCase):
+    def test_steering_patience_cannot_satisfy_a_consecutive_stall_limit(self):
+        output = """world_scenarios perf (Enhanced): 100 units (99 moved), 1 collapse, 300 ticks, 125 objects at end
+  routes            100 closer, 100 advanced by 5 or near goal, 20 within 5 units of goal, 3 {}
+  logic tick        2.000 ms mean, 3ms p95, 5ms p99, 0 over budget
+  frame build       0.500 ms mean
+  state digest      023456789abcdef0
+test result: ok. 1 passed; 0 failed;
+"""
+        old = traffic.parse(output.format("stalled for 3 s or more"), 100, 300)
+        new = traffic.parse(output.format("active within 6 ground units for at least 90 consecutive ticks"), 100, 300)
+        self.assertEqual(old["counts"]["patience_ge_90"], 3)
+        self.assertEqual(list(traffic.violations(old["counts"], max_stalled=3)), ["missing stalled in current executable"])
+        self.assertEqual(new["counts"]["stalled"], 3)
+        self.assertFalse(list(traffic.violations(new["counts"], max_stalled=3)))
+        self.assertFalse(traffic.same_result(old, new))
+
     def test_process_cpu_uses_all_workers_and_is_separate_from_logic_time(self):
         with (patch.object(traffic.os, "name", "posix"),
               patch.object(traffic, "child_cpu_seconds", side_effect=[2.0, 4.5]),
