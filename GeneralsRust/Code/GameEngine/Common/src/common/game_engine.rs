@@ -14,7 +14,8 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use crate::common::clock::Instant;
+use std::time::Duration;
 
 use log::{debug, error, info, warn};
 use parking_lot::Mutex;

@@ -78,7 +78,7 @@ impl Default for DebugStats {
         Self {
             log_entries_written: 0,
             crashes_handled: 0,
-            last_flush_time: SystemTime::now(),
+            last_flush_time: game_engine::common::clock::wall_time(),
             total_log_size: 0,
             performance_samples: 0,
         }
@@ -100,7 +100,7 @@ impl PerformanceTimer {
     pub fn new(name: String) -> Self {
         Self {
             name,
-            start_time: SystemTime::now(),
+            start_time: game_engine::common::clock::wall_time(),
             samples: Vec::new(),
             avg_time: 0.0,
             min_time: f64::MAX,
@@ -109,7 +109,7 @@ impl PerformanceTimer {
     }
 
     pub fn start(&mut self) {
-        self.start_time = SystemTime::now();
+        self.start_time = game_engine::common::clock::wall_time();
     }
 
     pub fn stop(&mut self) {
@@ -227,7 +227,7 @@ impl DebugSystem {
 
         let crash_path = self.config.crash_dump_path.clone();
         std::panic::set_hook(Box::new(move |panic_info| {
-            let timestamp = SystemTime::now()
+            let timestamp = game_engine::common::clock::wall_time()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs();
@@ -260,7 +260,7 @@ impl DebugSystem {
     /// Write a debug log entry to file
     pub fn log_to_file(&self, level: &str, message: &str) -> Result<()> {
         if let Some(ref writer) = self.log_writer {
-            let timestamp = SystemTime::now()
+            let timestamp = game_engine::common::clock::wall_time()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis();
@@ -283,7 +283,7 @@ impl DebugSystem {
                         .is_multiple_of(self.config.flush_frequency)
                     {
                         writer_guard.flush()?;
-                        stats.last_flush_time = SystemTime::now();
+                        stats.last_flush_time = game_engine::common::clock::wall_time();
                     }
                 }
             }
@@ -342,14 +342,14 @@ impl DebugSystem {
             writer_guard.flush()?;
 
             let mut stats = self.stats.lock();
-            stats.last_flush_time = SystemTime::now();
+            stats.last_flush_time = game_engine::common::clock::wall_time();
         }
         Ok(())
     }
 
     /// Handle a critical error (creates crash dump)
     pub fn handle_critical_error(&self, error: &str, details: Option<&str>) -> Result<()> {
-        let timestamp = SystemTime::now()
+        let timestamp = game_engine::common::clock::wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();

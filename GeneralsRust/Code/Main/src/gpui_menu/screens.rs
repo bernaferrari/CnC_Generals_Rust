@@ -102,7 +102,7 @@ impl MenuView {
             if is_progress { progress.push(el); } else { body.push(el); }
         }
         let shell = matches!(self.frame.screen.layout.as_str(), "shellgameloadscreen.wnd" | "legalpage.wnd");
-        let logo = self.frame.screen.shell_logo.as_deref()
+        let logo = self.frame.screen.shell_logo.as_ref()
             .filter(|_| matches!(backdrop, shell_style::StageBackdrop::Solid));
         let kicker = if shell {
             self.frame.screen.controls.iter().any(|control| matches!(control,

@@ -157,7 +157,7 @@ impl CnCGameEngine {
                 },
                 player_id,
                 command_id: 0,
-                timestamp: crate::platform::wall_time_now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 selected_units: selected.clone(),
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
@@ -202,7 +202,7 @@ impl CnCGameEngine {
             command_type,
             player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         }, from_layout || after_present_work || self.modern_shift_order());
@@ -316,7 +316,7 @@ impl CnCGameEngine {
                 command_type: crate::command_system::CommandType::CancelUpgrade { upgrade_name },
                 player_id: self.current_player_id,
                 command_id: 0,
-                timestamp: crate::platform::wall_time_now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 selected_units: vec![id],
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
@@ -408,7 +408,7 @@ impl CnCGameEngine {
             },
             player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: units,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -554,7 +554,7 @@ impl CnCGameEngine {
                             },
                             player_id,
                             command_id: 0,
-                            timestamp: crate::platform::wall_time_now(),
+                            timestamp: game_engine::common::clock::wall_time(),
                             selected_units: selected,
                             modifier_keys: crate::command_system::ModifierKeys::default(),
                         },
@@ -655,7 +655,7 @@ impl CnCGameEngine {
                         },
                         player_id,
                         command_id: 0,
-                        timestamp: crate::platform::wall_time_now(),
+                        timestamp: game_engine::common::clock::wall_time(),
                         selected_units: Vec::new(),
                         modifier_keys: crate::command_system::ModifierKeys::default(),
                     });
@@ -737,7 +737,7 @@ impl CnCGameEngine {
             command_type,
             player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });

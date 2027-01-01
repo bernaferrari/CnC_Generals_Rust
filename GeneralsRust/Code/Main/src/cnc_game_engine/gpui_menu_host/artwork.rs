@@ -1,34 +1,20 @@
-//! Menu artwork, shell backdrop, and map thumbnail export helpers.
+//! Menu artwork and map thumbnails, decoded from the game archives.
 use super::*;
 
-pub(super) struct ShellBackdrop {
-    directory: tempfile::TempDir,
-    pub(super) capture_requested: bool,
-    logo: Option<PathBuf>,
-}
-
-impl ShellBackdrop {
-    pub(super) fn path(&self) -> PathBuf {
-        self.directory.path().join("shell.png")
-    }
-}
-
-fn write_menu_artwork(
+fn menu_artwork(
     source: &game_client::display::image::Image,
     assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
-    destination: &Path,
     resolve_image: impl FnOnce(&str) -> Option<image::DynamicImage>,
-) -> bool {
+) -> Option<image::DynamicImage> {
     let decoded;
     let page = if let Some(image) = source.get_image_data() {
         image
     } else {
-        let Some(image) = resolve_image(source.get_filename())
-            .or_else(|| decode_menu_page(source.get_filename(), assets)) else { return false };
-        decoded = image;
+        decoded = resolve_image(source.get_filename())
+            .or_else(|| decode_menu_page(source.get_filename(), assets))?;
         &decoded
     };
-    crop_menu_artwork(source, page).is_some_and(|image| image.save(destination).is_ok())
+    crop_menu_artwork(source, page)
 }
 
 pub(super) fn decode_menu_page(
@@ -75,18 +61,6 @@ pub(super) fn crop_menu_artwork(
     Some(image)
 }
 
-/// The original MapUtil uses a sibling TGA, including maps mounted in BIGs.
-/// Preserve the virtual path from the list instead of guessing from translated labels.
-pub(super) fn export_map_thumbnail(
-    map_path: &str,
-    world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
-    assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
-    destination: PathBuf,
-) -> Option<PathBuf> {
-    map_thumbnail(map_path, world, assets)?.save(&destination).ok()?;
-    Some(destination)
-}
-
 pub(super) fn save_map_path(source: &str) -> Option<String> {
     let path = source.replace('\\', "/");
     let path = if !path.contains('/') {
@@ -107,6 +81,8 @@ pub(super) fn save_map_path(source: &str) -> Option<String> {
         && path.to_ascii_lowercase().ends_with(".map")).then_some(path)
 }
 
+/// The original MapUtil uses a sibling TGA, including maps mounted in BIGs.
+/// Preserve the virtual path from the list instead of guessing from translated labels.
 pub(super) fn map_thumbnail(
     map_path: &str,
     world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
@@ -131,11 +107,10 @@ pub(super) fn map_thumbnail(
 
 fn compose_button_strip(
     prefix: &str,
-    directory: &Path,
-    export: &mut impl FnMut(&str) -> Option<PathBuf>,
-) -> Option<PathBuf> {
+    artwork: impl FnOnce(&str) -> Option<image::DynamicImage>,
+) -> Option<MenuImage> {
     use image::{RgbaImage, imageops};
-    let mut middle = image::open(export(&format!("{prefix}-Middle"))?).ok()?.into_rgba8();
+    let mut middle = artwork(&format!("{prefix}-Middle"))?.into_rgba8();
     let width = middle.width();
     if width == 0 {
         return None;
@@ -151,133 +126,88 @@ fn compose_button_strip(
     for index in 0..tiles {
         imageops::overlay(&mut strip, &middle, i64::from(index * width), 0);
     }
-    let path = directory.join(format!("{prefix}.png"));
-    strip.save(&path).ok()?;
-    Some(path)
+    Some(menu_image(strip.into()))
 }
 
+fn menu_image(image: image::DynamicImage) -> MenuImage {
+    MenuImage::Pixels(hud::gpui_image(image))
+}
+
+/// Artwork already decoded for this window. Misses are kept too, so missing
+/// custom artwork costs one lookup.
+#[derive(Default)]
 pub(super) struct MenuArtCache {
-    pub(super) directory: tempfile::TempDir,
-    pub(super) images: BTreeMap<(String, bool), Option<PathBuf>>,
+    images: BTreeMap<(String, bool), Option<MenuImage>>,
     buttons: Option<ButtonArtwork>,
 }
 
-fn export_image(
-    directory: &tempfile::TempDir,
-    images: &mut BTreeMap<(String, bool), Option<PathBuf>>,
+impl MenuArtCache {
+    pub(super) fn map_thumbnail(
+        &mut self,
+        map_path: &str,
+        world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+        assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+    ) -> Option<MenuImage> {
+        self.images
+            .entry((map_path.to_owned(), false))
+            .or_insert_with(|| map_thumbnail(map_path, world, assets).map(menu_image))
+            .clone()
+    }
+
+    fn cached_map(&self, map_path: &str) -> Option<&Option<MenuImage>> {
+        self.images.get(&(map_path.to_owned(), false))
+    }
+
+    /// Mapped images can be asked for before their collection loads. Forget a
+    /// miss so the next frame retries it.
+    fn retry_missing(&mut self, name: &str) {
+        let key = (name.to_owned(), false);
+        if self.images.get(&key).is_some_and(Option::is_none) {
+            self.images.remove(&key);
+        }
+    }
+}
+
+fn find_artwork(
     client: &game_client::core::GameClient,
     world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
     assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     user_data_root: Option<&Path>,
     name: &str,
     use_legacy_images: bool,
-) -> Option<PathBuf> {
-    let index = images.len();
-    images
-        .entry((name.to_owned(), use_legacy_images))
-        .or_insert_with(|| {
-            // A retried miss frees a slot in the count; never reuse a file.
-            let path = (index..)
-                .map(|index| directory.path().join(format!("{index}.png")))
-                .find(|path| !path.exists())
-                .unwrap_or_default();
-            let write = |image: &game_client::display::image::Image| {
-                write_menu_artwork(image, assets, &path, |filename| {
-                    gamelogic::system::engine_stores::with_world_services(world, || {
-                        game_client::display::image::load_image_from_engine_filesystem(filename)
-                            .ok()
-                    })
-                })
-            };
-            if !use_legacy_images
-                && let Some(image) = client.receiving_ui_image(name)
-                && write(image)
-            {
-                return Some(path);
-            }
-            let collection = world.client_image_collection().lock().ok()
-                .and_then(|slot| slot.clone());
-            if let Some(collection) = collection.as_ref().and_then(|collection| {
-                collection.downcast_ref::<parking_lot::RwLock<
-                    game_client::display::image::ImageCollection,
-                >>()
-            }) && let Some(image) = collection.read().find_image_by_name(name)
-                && write(image)
-            {
-                return Some(path);
-            }
-            if use_legacy_images
-                && let Some(image) = client.receiving_ui_image(name)
-                && write(image)
-            {
-                return Some(path);
-            }
-            // Map previews are copied into the receiving profile by MapUtil.
-            if name.contains(['/', '\\', ':']) {
-                return None;
-            }
-            let preview = user_data_root?.join("MapPreviews")
-                .join(format!("{name}.tga"));
-            image::open(preview).ok()?.save(&path).ok()?;
-            Some(path)
+) -> Option<image::DynamicImage> {
+    let load = |image: &game_client::display::image::Image| {
+        menu_artwork(image, assets, |filename| {
+            gamelogic::system::engine_stores::with_world_services(world, || {
+                game_client::display::image::load_image_from_engine_filesystem(filename).ok()
+            })
         })
-        .clone()
+    };
+    let receiving = || client.receiving_ui_image(name).and_then(load);
+    if !use_legacy_images && let Some(image) = receiving() {
+        return Some(image);
+    }
+    let collection = world.client_image_collection().lock().ok()
+        .and_then(|slot| slot.clone());
+    if let Some(collection) = collection.as_ref().and_then(|collection| {
+        collection.downcast_ref::<parking_lot::RwLock<
+            game_client::display::image::ImageCollection,
+        >>()
+    }) && let Some(image) = collection.read().find_image_by_name(name).and_then(load)
+    {
+        return Some(image);
+    }
+    if use_legacy_images && let Some(image) = receiving() {
+        return Some(image);
+    }
+    // Map previews are copied into the receiving profile by MapUtil.
+    if name.contains(['/', '\\', ':']) {
+        return None;
+    }
+    image::open(user_data_root?.join("MapPreviews").join(format!("{name}.tga"))).ok()
 }
 
 impl GpuiMenuHost {
-    pub(super) fn add_shell_backdrop(
-        &mut self,
-        screen: &mut MenuScreen,
-        artwork: Option<&game_client::display::image::Image>,
-        world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
-        assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
-    ) {
-        let scene = screen.uses_shell_scene() || screen.uses_skirmish_layout();
-        if self.unavailable
-            || screen.layout == "scorescreen.wnd"
-        {
-            return;
-        }
-        if scene && self.shell_backdrop.is_none()
-            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-").tempdir()
-        {
-            let logo = artwork.and_then(|image| {
-                let path = directory.path().join("logo.png");
-                write_menu_artwork(image, assets, &path, |filename| {
-                    gamelogic::system::engine_stores::with_world_services(world, || {
-                        game_client::display::image::load_image_from_engine_filesystem(filename)
-                            .ok()
-                    })
-                })
-                .then_some(path)
-            });
-            self.shell_backdrop = Some(ShellBackdrop {
-                directory,
-                capture_requested: false,
-                logo,
-            });
-        }
-        // In single-process GPUI mode the live 3D WGPU view renders directly
-        // behind GPUI's transparent layer, so we skip the static shell.png
-        // screenshot while still exporting the Zero Hour logo artwork.
-        if !self.in_process_mode && screen.shell_backdrop.is_none() {
-            screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
-        }
-        screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
-    }
-
-    pub(super) fn ensure_art_cache(&mut self) {
-        if self.menu_artwork.is_none()
-            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-art-").tempdir()
-        {
-            self.menu_artwork = Some(MenuArtCache {
-                directory,
-                images: BTreeMap::new(),
-                buttons: None,
-            });
-        }
-    }
-
     pub(super) fn add_menu_artwork(
         &mut self,
         screen: &mut MenuScreen,
@@ -285,6 +215,16 @@ impl GpuiMenuHost {
         world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
+        let root = self.user_data_root.as_deref();
+        let cache = &mut self.menu_artwork;
+        let find = |name: &str, legacy| find_artwork(client, world, assets, root, name, legacy);
+        if screen.layout != "scorescreen.wnd" {
+            if screen.uses_shell_scene() || screen.uses_skirmish_layout() {
+                cache.retry_missing("GeneralsLogo");
+            }
+            screen.shell_logo = cache.images.entry(("GeneralsLogo".to_owned(), false))
+                .or_insert_with(|| find("GeneralsLogo", false).map(menu_image)).clone();
+        }
         let campaigns = !self.classic_buttons && screen.controls.iter().any(|control| {
             matches!(control, MenuControl::Action { action: MenuAction::Press(name), .. }
                 if campaign_side(name).is_some())
@@ -308,33 +248,25 @@ impl GpuiMenuHost {
         }) {
             return;
         }
-        self.ensure_art_cache();
-        let Some(MenuArtCache { directory, images, buttons }) = &mut self.menu_artwork else { return };
         // Native setup supplies its selected catalog path directly. Share the
         // gallery cache instead of registering a temporary WND preview image.
         for control in &mut screen.controls {
             if let MenuControl::MapPreview(preview) = control
                 && let Some(path) = preview.image_name.as_ref().filter(|s| s.to_ascii_lowercase().ends_with(".map"))
             {
-                let dest = directory.path().join(format!("{}.png", images.len()));
-                preview.image = images.entry((path.clone(), false))
-                    .or_insert_with(|| export_map_thumbnail(path, world, assets, dest)).clone();
+                preview.image = cache.map_thumbnail(path, world, assets);
             }
         }
         if screen.layout == "skirmishmapselectmenu.wnd" && !self.classic_buttons {
             // Populate the first rows immediately, then more with each projection.
-            // Cache misses as well as successes so missing custom artwork costs one lookup.
             let mut remaining = 6;
             for control in &mut screen.controls {
                 let MenuControl::MapTile { map_path, image, .. } = control else { continue };
-                let key = (map_path.clone(), false);
-                if let Some(cached) = images.get(&key) {
+                if let Some(cached) = cache.cached_map(map_path) {
                     image.clone_from(cached);
                 } else if remaining > 0 {
                     remaining -= 1;
-                    let path = directory.path().join(format!("{}.png", images.len()));
-                    *image = export_map_thumbnail(map_path, world, assets, path);
-                    images.insert(key, image.clone());
+                    *image = cache.map_thumbnail(map_path, world, assets);
                 }
             }
         }
@@ -347,31 +279,23 @@ impl GpuiMenuHost {
             })) {
                 if preview.image.is_some() { continue; }
                 let Some(path) = save_map_path(&preview.map_source) else { continue; };
-                let key = (path.clone(), false);
-                if let Some(cached) = images.get(&key) {
+                if let Some(cached) = cache.cached_map(&path) {
                     preview.image.clone_from(cached);
                 } else if remaining > 0 {
                     remaining -= 1;
-                    let dest = directory.path().join(format!("{}.png", images.len()));
-                    preview.image = export_map_thumbnail(&path, world, assets, dest);
-                    images.insert(key, preview.image.clone());
+                    preview.image = cache.map_thumbnail(&path, world, assets);
                 }
             }
         }
-        // The insignia can be asked for before the image collection loads.
-        // Forget a miss so the next frame retries instead of keeping the
-        // plain flag icon for the whole session.
         if campaigns {
-            for side in ["USA", "GLA", "China"] {
-                if let Some(icon) = save_browser::emblem(side)
-                    && images.get(&(icon.to_owned(), false)).is_some_and(Option::is_none)
-                {
-                    images.remove(&(icon.to_owned(), false));
-                }
+            for icon in ["USA", "GLA", "China"].into_iter().filter_map(save_browser::emblem) {
+                cache.retry_missing(icon);
             }
         }
+        let MenuArtCache { images, buttons } = cache;
         let mut export = |name: &str, legacy: bool| {
-            export_image(directory, images, client, world, assets, self.user_data_root.as_deref(), name, legacy)
+            images.entry((name.to_owned(), legacy))
+                .or_insert_with(|| find(name, legacy).map(menu_image)).clone()
         };
         if campaigns {
             for control in &screen.controls {
@@ -388,15 +312,15 @@ impl GpuiMenuHost {
             preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
         }
         if styled_buttons {
-            let mut export_button = |name: &str| export(name, false);
+            let strip = |prefix| compose_button_strip(prefix, |name| find(name, false));
             if buttons.is_none()
-                && let Some(normal) = compose_button_strip("Buttons", directory.path(), &mut export_button)
+                && let Some(normal) = strip("Buttons")
             {
                 *buttons = Some(ButtonArtwork {
                     normal,
-                    highlighted: compose_button_strip("Buttons-HiLite", directory.path(), &mut export_button),
-                    pressed: compose_button_strip("Buttons-Pushed", directory.path(), &mut export_button),
-                    disabled: compose_button_strip("Buttons-Disabled", directory.path(), &mut export_button),
+                    highlighted: strip("Buttons-HiLite"),
+                    pressed: strip("Buttons-Pushed"),
+                    disabled: strip("Buttons-Disabled"),
                 });
             }
             screen.button_art = buttons.clone();

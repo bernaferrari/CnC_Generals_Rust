@@ -12,9 +12,7 @@ fn main() {
     println!("cargo:rustc-env=TARGET_ARCH={}", target_arch);
 
     println!("cargo:rustc-check-cfg=cfg(gpui_menu_native)");
-    if matches!(target_os.as_str(), "linux" | "macos" | "windows")
-        && env::var_os("CARGO_FEATURE_GAME_CLIENT").is_some()
-    {
+    if env::var_os("CARGO_FEATURE_GAME_CLIENT").is_some() {
         println!("cargo:rustc-cfg=gpui_menu_native");
     }
 

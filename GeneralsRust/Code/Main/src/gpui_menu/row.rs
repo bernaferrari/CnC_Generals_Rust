@@ -403,7 +403,7 @@ impl MenuView {
                 ..
             } => {
                 let event = action.clone();
-                let tile = skirmish::map_tile(text, image.as_deref(), *selected)
+                let tile = skirmish::map_tile(text, image.as_ref(), *selected)
                     .id(event.element_id())
                     .role(gpui::accesskit::Role::ListBoxOption)
                     .aria_label(text.clone())
@@ -442,7 +442,7 @@ impl MenuView {
                     lines,
                     revision,
                     &colors,
-                    self.frame.screen.shell_logo.as_deref(),
+                    self.frame.screen.shell_logo.as_ref(),
                 );
             }
             MenuControl::Progress { label, percent } => {
@@ -694,8 +694,7 @@ impl MenuView {
                 self.frame
                     .screen
                     .campaign_emblems
-                    .get(button_short_name)
-                    .map(PathBuf::as_path),
+                    .get(button_short_name),
             )
         } else if (file_browser && list_row) || matches!(control, MenuControl::ReplayRow { .. }) {
             self.file_row_label(scope, control, text, is_on)

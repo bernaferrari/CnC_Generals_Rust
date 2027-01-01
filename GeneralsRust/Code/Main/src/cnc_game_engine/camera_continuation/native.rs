@@ -60,7 +60,7 @@ impl CameraInput {
             .application
             .gpui_menu
             .as_ref()
-            .is_some_and(|host| host.in_process_mode);
+            .is_some();
         #[cfg(not(gpui_menu_native))]
         let profile_controls = false;
         if !profile_controls {

@@ -15,10 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant as StartupInstant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant as StartupInstant;
+use game_engine::common::clock::Instant as StartupInstant;
 use ww3d_core::FrameTiming;
 
 #[cfg(feature = "game_client")]

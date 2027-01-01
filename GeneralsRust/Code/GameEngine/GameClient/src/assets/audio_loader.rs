@@ -17,7 +17,8 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 use thiserror::Error;
 
 use super::{AssetError, AssetHandle};

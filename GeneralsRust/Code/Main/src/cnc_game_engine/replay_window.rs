@@ -193,6 +193,15 @@ impl CnCGameEngine {
             let Some(dispatch) = Self::startup_new_game_dispatch_from_message(&message) else {
                 continue;
             };
+            // A menu drain between fixed ticks defers every lifecycle message,
+            // not only the Recorder's. Those starts own their map and lobby.
+            if dispatch.game_mode != GameMode::Replay {
+                self.prepare_receiving_source_new_game(&message)?;
+                if self.is_quitting() {
+                    return Ok(handled);
+                }
+                continue;
+            }
             let Some(request) = self.receiving_recorded_start_request(dispatch) else {
                 continue;
             };

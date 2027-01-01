@@ -10,7 +10,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 use std::thread;
-use std::time::{Duration, Instant};
+use crate::common::clock::Instant;
+use std::time::Duration;
 
 use super::AudioHandle;
 #[cfg(not(target_arch = "wasm32"))]

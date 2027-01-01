@@ -4,26 +4,7 @@ use std::sync::Arc;
 use winit;
 use winit::event::{Event, WindowEvent};
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use std::time::Instant as MonotonicInstant;
-#[cfg(target_arch = "wasm32")]
-pub(crate) use web_time::Instant as MonotonicInstant;
-
-/// Preserve the timestamp type used by saved commands on every platform.
-pub(crate) fn wall_time_now() -> std::time::SystemTime {
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::time::SystemTime::now()
-    }
-    #[cfg(target_arch = "wasm32")]
-    {
-        let elapsed = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH);
-        match elapsed {
-            Ok(duration) => std::time::UNIX_EPOCH + duration,
-            Err(_) => std::time::UNIX_EPOCH,
-        }
-    }
-}
+pub(crate) use game_engine::common::clock::{Instant as MonotonicInstant, wall_time};
 
 /// Application focus state for coordinating subsystems
 #[derive(Debug, Clone, Copy, PartialEq)]

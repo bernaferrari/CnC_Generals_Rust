@@ -65,13 +65,12 @@ impl CnCGameEngine {
 
     /// Prewarming normally supplies the Common mixer. Retry only when opening
     /// it failed, preserving the late startup availability check.
-    #[cfg(feature = "game_client")]
+    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
     pub(super) fn retry_audio_output() -> bool {
         let timer = BootStageTimer::start("boot.audio_output_stream");
         let ready = match rodio::DeviceSinkBuilder::open_default_sink() {
             Ok(mut output) => {
                 output.log_on_drop(false);
-                #[cfg(not(target_arch = "wasm32"))]
                 game_engine::common::audio::game_audio::install_prewarmed_rodio_sink(Some(
                     Arc::new(output),
                 ));
@@ -84,6 +83,12 @@ impl CnCGameEngine {
         };
         timer.finish();
         ready
+    }
+
+    /// A page opens its output after the first click. See `open_browser_audio`.
+    #[cfg(all(feature = "game_client", target_arch = "wasm32"))]
+    pub(super) fn retry_audio_output() -> bool {
+        true
     }
 
     pub(super) fn initialize_startup_ui(

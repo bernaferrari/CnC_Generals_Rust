@@ -498,7 +498,7 @@ impl CnCGameEngine {
         let Some(host) = self
             .application.gpui_menu
             .as_mut()
-            .filter(|h| h.in_process_mode && !h.classic_buttons)
+            .filter(|h| !h.classic_buttons)
         else {
             return Ok(false);
         };

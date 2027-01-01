@@ -7,6 +7,7 @@ pub(super) fn run(
     height: u32,
     args: Arc<CommandLineArgs>,
     images: Vec<crate::assets::archive::ArchiveImage>,
+    main_services: crate::main_services::MainServicesScope,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
         std::env::var_os("GENERALS_PROBE_DIRECT_MAP").is_some(),
@@ -20,7 +21,7 @@ pub(super) fn run(
     let mut root = None;
     let handle = app.open_window(size(px(width as f32), px(height as f32)), |window, cx| {
         let view = cx.new(|cx| {
-            GeneralsGpuiHostView::new(window, true, cx, args, images, rx)
+            GeneralsGpuiHostView::new(window, true, cx, args, images, rx, main_services)
                 .unwrap_or_else(|err| GeneralsGpuiHostView::boot_error(cx, width, height, err))
         });
         root = Some(view.clone());

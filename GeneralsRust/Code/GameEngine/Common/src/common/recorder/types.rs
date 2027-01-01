@@ -312,7 +312,7 @@ impl Default for ReplayHeader {
             filename: String::new(),
             for_playback: false,
             replay_name: String::new(),
-            time_val: SystemTime::now(),
+            time_val: crate::common::clock::wall_time(),
             version_string: env!("CARGO_PKG_VERSION").to_string(),
             version_time_string: String::new(),
             version_number: 1,

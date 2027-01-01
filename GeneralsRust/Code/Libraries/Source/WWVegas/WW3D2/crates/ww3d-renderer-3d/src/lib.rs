@@ -60,10 +60,7 @@ pub mod config;
 pub mod process_state;
 pub use process_state::Renderer3dState;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use ww3d_core::Instant;
 pub mod lod_system;
 pub mod material_system;
 pub mod render_object_system;

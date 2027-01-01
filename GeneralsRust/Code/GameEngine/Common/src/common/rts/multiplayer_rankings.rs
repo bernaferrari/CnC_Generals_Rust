@@ -109,7 +109,7 @@ impl PlayerRanking {
 
     /// Check if player is active (played in last 30 days)
     pub fn is_active(&self) -> bool {
-        let now = SystemTime::now()
+        let now = crate::common::clock::wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or(Duration::ZERO)
             .as_secs();
@@ -222,7 +222,7 @@ impl RankingSystem {
                 ranking.elo_rating = new_rating;
                 ranking.peak_elo = ranking.peak_elo.max(new_rating);
                 ranking.games_played += 1;
-                ranking.last_game_time = SystemTime::now()
+                ranking.last_game_time = crate::common::clock::wall_time()
                     .duration_since(UNIX_EPOCH)
                     .unwrap_or(Duration::ZERO)
                     .as_secs();

@@ -1,17 +1,16 @@
 //! Retail push-button art for GPUI menu actions.
 
+use super::MenuImage;
 use gpui_kit::{IntoElement, ObjectFit, div, img, prelude::*};
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
 pub(super) const GROUP: &str = "retail-menu-action";
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ButtonArtwork {
-    pub normal: PathBuf,
-    pub highlighted: Option<PathBuf>,
-    pub pressed: Option<PathBuf>,
-    pub disabled: Option<PathBuf>,
+    pub normal: MenuImage,
+    pub highlighted: Option<MenuImage>,
+    pub pressed: Option<MenuImage>,
+    pub disabled: Option<MenuImage>,
 }
 
 impl ButtonArtwork {
@@ -21,15 +20,15 @@ impl ButtonArtwork {
         } else {
             self.disabled.as_ref().unwrap_or(&self.normal)
         };
-        let layer = |path: &std::path::Path| {
+        let layer = |path: &MenuImage| {
             img(path)
                 .absolute()
                 .inset_0()
                 .size_full()
                 .object_fit(ObjectFit::Fill)
         };
-        let highlighted = self.highlighted.as_deref().filter(|_| enabled);
-        let pressed = self.pressed.as_deref().filter(|_| enabled);
+        let highlighted = self.highlighted.as_ref().filter(|_| enabled);
+        let pressed = self.pressed.as_ref().filter(|_| enabled);
         div()
             .absolute()
             .inset_0()

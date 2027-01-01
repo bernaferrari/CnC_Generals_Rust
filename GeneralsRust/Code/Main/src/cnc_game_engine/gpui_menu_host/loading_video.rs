@@ -97,9 +97,6 @@ impl GpuiMenuHost {
         kind: Option<LoadScreenKind>,
         windows: &WindowManagerOwner,
     ) -> Option<&mut Surface> {
-        if !self.in_process_mode {
-            return None;
-        }
         self.loading_video.kind = kind.filter(|&kind| {
             matches!(
                 kind,

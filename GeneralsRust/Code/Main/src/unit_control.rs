@@ -1070,7 +1070,7 @@ impl UnitControlSystem {
             },
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }
@@ -1082,7 +1082,7 @@ impl UnitControlSystem {
             command_type: CommandType::AttackObject { target_id },
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }
@@ -1094,7 +1094,7 @@ impl UnitControlSystem {
             command_type: CommandType::Stop,
             player_id: self.player_id,
             command_id: self.get_next_command_id(),
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: self.selected_objects.clone(),
             modifier_keys: ModifierKeys::default(),
         }

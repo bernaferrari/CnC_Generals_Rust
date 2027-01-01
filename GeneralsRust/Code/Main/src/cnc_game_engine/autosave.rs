@@ -152,7 +152,6 @@ impl CnCGameEngine {
         let default_minutes = self
             .application.gpui_menu
             .as_ref()
-            .filter(|h| h.in_process_mode)
             .map_or(0, |host| host.play_value("AutosaveMinutes"));
         #[cfg(not(gpui_menu_native))]
         let default_minutes = 0;
@@ -202,7 +201,8 @@ mod native {
     use std::io::{self, Write};
     use std::path::{Path, PathBuf};
     use std::thread::JoinHandle;
-    use std::time::{Instant, SystemTime};
+    use game_engine::common::clock::Instant;
+    use std::time::SystemTime;
     use tempfile::NamedTempFile;
 
     /// A save may have been renamed, deleted or promoted from an automatic

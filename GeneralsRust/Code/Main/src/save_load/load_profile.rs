@@ -2,7 +2,8 @@
 //! Times are local to one synchronous operation. A disabled probe reads no clock.
 
 use std::io::{self, Read};
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 
 pub(crate) fn enabled() -> bool {
     cfg!(not(target_arch = "wasm32")) && log::log_enabled!(target: "quickload", log::Level::Debug)

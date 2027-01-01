@@ -102,7 +102,7 @@ mod tests {
             command_type: crate::command_system::command_type_from_button_name("Command_ViewCommandCenter").unwrap(),
             player_id: 0,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: vec![foreign],
             modifier_keys: Default::default(),
         };

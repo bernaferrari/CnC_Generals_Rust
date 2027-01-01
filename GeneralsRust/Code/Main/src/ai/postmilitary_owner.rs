@@ -61,7 +61,7 @@ impl BridgeRepairEffect {
                     command_type: crate::command_system::CommandType::Repair { target_id: bridge },
                     player_id: player,
                     command_id: 0,
-                    timestamp: crate::platform::wall_time_now(),
+                    timestamp: game_engine::common::clock::wall_time(),
                     selected_units: vec![dozer],
                     modifier_keys: crate::command_system::ModifierKeys::default(),
                 });

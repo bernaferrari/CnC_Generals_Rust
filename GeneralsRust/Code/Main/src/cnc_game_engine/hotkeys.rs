@@ -269,7 +269,7 @@ impl CnCGameEngine {
             command_type,
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: Vec::new(),
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });
@@ -926,7 +926,7 @@ impl CnCGameEngine {
             command_type: crate::command_system::CommandType::ForceAttackGround { location: loc },
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys {
                 ctrl: true,
@@ -1557,7 +1557,7 @@ impl CnCGameEngine {
             log::warn!("Cannot create screenshot directory {}: {error}", dir.display());
             return;
         }
-        let stamp = std::time::SystemTime::now()
+        let stamp = game_engine::common::clock::wall_time()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);

@@ -1,21 +1,21 @@
 //! Shared composition for the main menu and its shell navigation screens.
 
+use super::MenuImage;
 use gpui_kit::base::ColorTokens;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{FontWeight, IntoElement, ObjectFit, div, img, prelude::*, px, relative, rgba};
-use std::path::Path;
 
 #[derive(Clone, Copy)]
 pub(super) enum StageBackdrop<'a> {
     Solid,
-    Image(&'a Path),
+    Image(&'a MenuImage),
     Live3D,
 }
 
 pub(super) fn render(
     controls: impl IntoElement,
     backdrop: StageBackdrop<'_>,
-    logo: Option<&Path>,
+    logo: Option<&MenuImage>,
     colors: &ColorTokens,
 ) -> impl IntoElement {
     stage(backdrop, colors).child(
@@ -114,7 +114,7 @@ pub(super) fn stage(backdrop: StageBackdrop<'_>, colors: &ColorTokens) -> gpui_k
 pub(super) fn command_rail(
     controls: impl IntoElement,
     backdrop: StageBackdrop<'_>,
-    logo: Option<&Path>,
+    logo: Option<&MenuImage>,
     colors: &ColorTokens,
     compact: bool,
 ) -> impl IntoElement {
@@ -186,7 +186,7 @@ pub(super) fn command_label(
     text: &str,
     enabled: bool,
     resume: Option<&super::SavePreview>,
-    emblem: Option<&Path>,
+    emblem: Option<&MenuImage>,
 ) -> gpui_kit::Div {
     use gpui_kit::{SharedString, component::Icon};
     let resume = resume.filter(|_| name == "ButtonContinue");
@@ -277,7 +277,7 @@ pub(super) fn command_label(
                     )
                 }),
         )
-        .children(resume.and_then(|save| save.image.as_deref()).map(|path| {
+        .children(resume.and_then(|save| save.image.as_ref()).map(|path| {
             div()
                 .flex_none()
                 .relative()

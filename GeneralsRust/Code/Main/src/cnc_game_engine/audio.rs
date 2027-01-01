@@ -36,7 +36,6 @@ impl CnCGameEngine {
         {
             #[cfg(gpui_menu_native)]
             audio.set_battle_mix(self.application.gpui_menu.as_ref()
-                .filter(|host| host.in_process_mode)
                 .map_or(0, |host| host.play_value("BattleMix")));
             for event in events {
                 #[cfg(gpui_menu_native)]

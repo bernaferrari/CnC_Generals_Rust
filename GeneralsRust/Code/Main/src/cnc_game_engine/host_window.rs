@@ -307,7 +307,9 @@ impl GpuiNativeHostWindow {
 
     pub(super) fn offscreen(&self) -> bool {
         #[cfg(target_os = "macos")]
-        !self.wgpu_ns_view.is_some()
+        return self.wgpu_ns_view.is_none();
+        #[cfg(not(target_os = "macos"))]
+        true
     }
 
 /// Attach a layer-backed Metal view below GPUI, leaving hit-testing to GPUI.

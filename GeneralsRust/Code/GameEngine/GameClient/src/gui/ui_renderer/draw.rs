@@ -568,10 +568,7 @@ impl UIRenderer {
         absorb_legacy_draw_commands(&mut self.frame_buffers);
 
         let mut stats = RenderStats::default();
-        #[cfg(not(target_arch = "wasm32"))]
         let start_time = crate::ClientInstant::now();
-        #[cfg(target_arch = "wasm32")]
-        let start_time = web_time::Instant::now();
 
         let use_sorted_indices = sort_queued_draws(&mut self.frame_buffers);
         let required_vertices = self.frame_buffers.queued_vertices.len();

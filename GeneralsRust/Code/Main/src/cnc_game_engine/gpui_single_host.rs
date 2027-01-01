@@ -10,6 +10,7 @@ mod factory_tools;
 mod frame_loop;
 mod host_input;
 mod host_view;
+#[cfg(not(target_arch = "wasm32"))]
 mod last_moments;
 mod layout_scale;
 mod native_bar;
@@ -47,7 +48,8 @@ use log::{error, info, warn};
 use raw_window_handle::HasWindowHandle;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use crate::platform::MonotonicInstant as Instant;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{MouseButton as NativeButton, MouseScrollDelta};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
@@ -86,6 +88,10 @@ struct GeneralsGpuiHostView {
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
     engine: Option<Box<CnCGameEngine>>,
     services: Option<crate::subsystem_manager::ApplicationServices>,
+    /// The engine start still in progress, with the arguments it needs at the end.
+    boot: Option<(EngineStart, Arc<CommandLineArgs>)>,
+    #[cfg(target_arch = "wasm32")]
+    sound_ready: bool,
     menu_view: Option<Entity<MenuView>>,
     menu_visible: bool,
     startup_art: Option<Arc<gpui::RenderImage>>,
@@ -104,7 +110,7 @@ struct GeneralsGpuiHostView {
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
     /// Last place the test channel put the pointer.
-    scripted: Option<(std::time::Instant, gpui::Point<gpui::Pixels>)>,
+    scripted: Option<(Instant, gpui::Point<gpui::Pixels>)>,
     input: BattlefieldInput,
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
@@ -123,7 +129,13 @@ struct GeneralsGpuiHostView {
     pointer_target: std::cell::Cell<Option<crate::game_logic::ObjectId>>,
     init_error: Option<String>,
     _activation_sub: Option<gpui::Subscription>,
+    /// The engine resolves application services through this binding, so it is
+    /// released last. A page returns from `run` long before the match ends.
+    _main_services: Option<crate::main_services::MainServicesScope>,
 }
+
+type EngineSession = (CnCGameEngine, crate::subsystem_manager::ApplicationServices);
+type EngineStart = std::pin::Pin<Box<dyn Future<Output = anyhow::Result<EngineSession>>>>;
 
 impl GeneralsGpuiHostView {
     fn new(
@@ -133,6 +145,7 @@ impl GeneralsGpuiHostView {
         cmd_args: Arc<CommandLineArgs>,
         archive_images: Vec<crate::assets::archive::ArchiveImage>,
         menu_events: Receiver<MenuEvent>,
+        main_services: crate::main_services::MainServicesScope,
     ) -> Result<Self, String> {
         let metrics = window_metrics(window);
         let (phys_w, phys_h) = (metrics.size.width, metrics.size.height);
@@ -160,38 +173,16 @@ impl GeneralsGpuiHostView {
             Arc::clone(&cmd_args),
             archive_images,
         );
-        let (engine, services) =
-            pollster::block_on(boot.start()).map_err(|err| format!("{err:?}"))?;
-        let mut engine = Box::new(engine);
-        let startup_art = engine.startup_art();
-        engine.application.gpui_menu = Some(GpuiMenuHost::new_in_process(
-            services.user_data_root(),
-            cmd_args.get_option_value("hud_backend").map(String::as_str),
-        ));
-
-        if let Some(host) = engine.application.gpui_menu.as_mut() {
-            host.modern_camera = engine.control.ui_manager.options_preferences_mut()
-                .get_bool_or("ModernCamera", true);
-            host.pending_modern_camera = host.modern_camera;
-            host.read_play_options(engine.control.ui_manager.options_preferences_mut());
-            engine.pointer.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
-                engine.control.ui_manager.options_preferences_mut(), host.modern_camera,
-            );
-        }
-        if cmd_args.width.is_none() && cmd_args.height.is_none()
-            && let Some(host) = engine.application.gpui_menu.as_mut()
-        {
-            host.requested_window_size = game_client::gui::callbacks::ProjectedWindowSize::saved(
-                engine.control.ui_manager.options_preferences_mut(),
-            );
-        }
-
+        let mut boot: EngineStart = Box::pin(boot.start());
+        // A page cannot wait for its GPU device. It polls from the frame loop.
+        #[cfg(not(target_arch = "wasm32"))]
+        let ready = Some(pollster::block_on(&mut boot));
+        #[cfg(target_arch = "wasm32")]
+        let ready: Option<anyhow::Result<EngineSession>> = None;
         let game_focus = cx.focus_handle();
         game_focus.focus(window, cx);
 
         // GPUI owns the native window, so no winit focus event will arrive.
-        // Seed activation too, since the window may already be key at boot.
-        forward_activation(&mut engine, cmd_args.virtual_host() || window.is_window_active());
         let activation_sub = cx.observe_window_activation(window, |view, window, _cx| {
             let active = window.is_window_active();
             // Focus loss resets the native keyboard and pointer latches. No
@@ -211,13 +202,16 @@ impl GeneralsGpuiHostView {
             }
         });
 
-        Ok(Self {
+        let mut view = Self {
             gpui_host: Some(gpui_host),
-            engine: Some(engine),
-            services: Some(services),
+            engine: None,
+            services: None,
+            boot: None,
+            #[cfg(target_arch = "wasm32")]
+            sound_ready: false,
             menu_view: None,
             menu_visible: false,
-            startup_art,
+            startup_art: None,
             awaiting_main_menu: true,
             deployment_paint: None,
             menu_events,
@@ -256,7 +250,70 @@ impl GeneralsGpuiHostView {
             last_cursor: gpui::CursorStyle::Arrow, pointer_on_field: false, pointer_target: Default::default(),
             init_error: None,
             _activation_sub: Some(activation_sub),
-        })
+            _main_services: Some(main_services),
+        };
+        match ready {
+            Some(session) => view.install(session.map_err(|err| format!("{err:?}"))?, &cmd_args, window),
+            None => view.boot = Some((boot, cmd_args)),
+        }
+        Ok(view)
+    }
+
+    /// Connect a booted engine to this window.
+    fn install(
+        &mut self,
+        (engine, services): EngineSession,
+        cmd_args: &CommandLineArgs,
+        window: &Window,
+    ) {
+        let mut engine = Box::new(engine);
+        self.startup_art = engine.startup_art();
+        engine.application.gpui_menu = Some(GpuiMenuHost::new(
+            services.user_data_root(),
+            cmd_args.get_option_value("hud_backend").map(String::as_str),
+        ));
+
+        if let Some(host) = engine.application.gpui_menu.as_mut() {
+            host.modern_camera = engine.control.ui_manager.options_preferences_mut()
+                .get_bool_or("ModernCamera", true);
+            host.pending_modern_camera = host.modern_camera;
+            host.read_play_options(engine.control.ui_manager.options_preferences_mut());
+            engine.pointer.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
+                engine.control.ui_manager.options_preferences_mut(), host.modern_camera,
+            );
+        }
+        if cmd_args.width.is_none() && cmd_args.height.is_none()
+            && let Some(host) = engine.application.gpui_menu.as_mut()
+        {
+            host.requested_window_size = game_client::gui::callbacks::ProjectedWindowSize::saved(
+                engine.control.ui_manager.options_preferences_mut(),
+            );
+        }
+        // Seed activation, since the window may already be key at boot.
+        forward_activation(&mut engine, cmd_args.virtual_host() || window.is_window_active());
+        self.engine = Some(engine);
+        self.services = Some(services);
+    }
+
+    /// Advance a boot that could not finish while the window was opening.
+    /// Returns false until the engine can take a frame.
+    fn poll_boot(&mut self, window: &Window, cx: &mut Context<Self>) -> bool {
+        let Some((boot, _)) = self.boot.as_mut() else { return true };
+        let mut waker = std::task::Context::from_waker(std::task::Waker::noop());
+        let std::task::Poll::Ready(session) = boot.as_mut().poll(&mut waker) else {
+            return false;
+        };
+        let args = self.boot.take().map(|(_, args)| args);
+        match (session, args) {
+            (Ok(session), Some(args)) => self.install(session, &args, window),
+            (Err(err), _) => {
+                error!("GPUI engine boot failed: {err:?}");
+                self.init_error = Some(format!("{err:?}"));
+            }
+            (Ok(_), None) => unreachable!("the boot owns its arguments"),
+        }
+        cx.notify();
+        true
     }
 
     fn boot_error(cx: &mut Context<Self>, width: u32, height: u32, err: String) -> Self {
@@ -264,6 +321,9 @@ impl GeneralsGpuiHostView {
             gpui_host: None,
             engine: None,
             services: None,
+            boot: None,
+            #[cfg(target_arch = "wasm32")]
+            sound_ready: false,
             menu_view: None,
             menu_visible: false,
             startup_art: None,
@@ -299,6 +359,7 @@ impl GeneralsGpuiHostView {
             last_cursor: gpui::CursorStyle::Arrow, pointer_on_field: false, pointer_target: Default::default(),
             init_error: Some(err),
             _activation_sub: None,
+            _main_services: None,
         }
     }
 
@@ -308,6 +369,13 @@ impl GeneralsGpuiHostView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Duration> {
+        if !self.poll_boot(window, cx) {
+            return Some(Duration::from_millis(16));
+        }
+        #[cfg(target_arch = "wasm32")]
+        if !self.sound_ready && let Some(engine) = self.engine.as_mut() {
+            self.sound_ready = engine.open_browser_audio();
+        }
         if !self.step_frame(window, cx) {
             return None;
         }
@@ -327,6 +395,7 @@ impl GeneralsGpuiHostView {
 
     fn shutdown(&mut self) {
         self.menu_view = None;
+        self.boot = None;
         self.engine = None;
         self.services = None;
     }
@@ -345,18 +414,33 @@ fn configure_app(app: &mut App) -> Receiver<MenuEvent> {
     rx
 }
 
-/// Entry point when `-menu_backend gpui` is requested on desktop.
-/// Runs GPUI as the sole OS window and event loop with live 3D WGPU embedded.
+#[cfg(not(target_arch = "wasm32"))]
+fn ui_assets() -> impl gpui::AssetSource {
+    gpui_kit::assets::AllAssets
+}
+
+/// The page serves the icon files next to the game module.
+#[cfg(target_arch = "wasm32")]
+fn ui_assets() -> impl gpui::AssetSource {
+    let page = web_sys::window()
+        .and_then(|window| window.document()?.base_uri().ok()?)
+        .unwrap_or_default();
+    let directory = page.rsplit_once('/').map_or("", |(directory, _)| directory);
+    gpui_kit::assets::Assets::new(directory.to_owned())
+}
+
+/// Runs GPUI as the sole window and event loop, with the live 3D view inside.
+/// In a browser this returns once the page owns the running game.
 pub fn run_cnc_game_in_gpui(
     width: u32,
     height: u32,
     cmd_args: Arc<CommandLineArgs>,
     archive_images: Vec<crate::assets::archive::ArchiveImage>,
 ) -> anyhow::Result<()> {
-    let _main_services_scope = crate::main_services::MainServicesScope::new();
+    let main_services = crate::main_services::MainServicesScope::new();
     #[cfg(feature = "virtual-host")]
     if cmd_args.virtual_host() {
-        return virtual_host::run(width, height, cmd_args, archive_images);
+        return virtual_host::run(width, height, cmd_args, archive_images, main_services);
     }
     info!(
         "🎮 Starting Command & Conquer Generals Zero Hour (single-process GPUI + live 3D WGPU, {}x{})",
@@ -368,7 +452,7 @@ pub fn run_cnc_game_in_gpui(
     let startup_error_out = Arc::clone(&startup_error);
 
     gpui::application()
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(ui_assets())
         .run(move |app: &mut App| {
             let rx = configure_app(app);
             let bounds = Bounds::centered(None, size(px(width as f32), px(height as f32)), app);
@@ -400,7 +484,7 @@ pub fn run_cnc_game_in_gpui(
                 },
                 |window, cx| {
                     let host_view = cx.new(|cx| {
-                        match GeneralsGpuiHostView::new(window, portable, cx, cmd_args, archive_images, rx) {
+                        match GeneralsGpuiHostView::new(window, portable, cx, cmd_args, archive_images, rx, main_services) {
                             Ok(view) => {
                                 let entity = cx.entity().downgrade();
                                 window.on_window_should_close(cx, move |_window, cx| {

@@ -1,10 +1,13 @@
 // Shallow-water optics shared by the sea, standing-water and trapezoid
 // passes. `depth` is the water column above the bed. A negative column marks an unsampled plane.
+// WebGPU requires screen derivatives to run for every pixel, so each function
+// takes them before its first return.
 
 // Shoreline foam band where the column runs out. The swell breathes the
 // run-up in and out; wakes, rotor wash and churned water widen it.
 // `stir` is 0..1 from the wake/flow and ground-memory churn fields.
 fn water_shore_foam(p: vec2f, time: f32, depth: f32, swell: vec3f, stir: f32, detail: f32) -> f32 {
+    let footprint = length(fwidth(p * 0.71));
     if (depth < 0.0) { return 0.0; }
     let surge = 0.5 + 0.5 * sin(time * 0.83 + dot(p, vec2f(0.011, 0.017)) + swell.x * 7.0);
     let reach = 0.7 + 1.0 * surge + 1.8 * stir;
@@ -12,7 +15,7 @@ fn water_shore_foam(p: vec2f, time: f32, depth: f32, swell: vec3f, stir: f32, de
     let band = 1.0 - smoothstep(0.0, reach, depth);
     let lace = sea_facets(p * 0.23 + swell.yx * 3.0 + time * vec2f(0.10, -0.07));
     let fine = sea_facets(p * 0.71 - time * vec2f(0.05, 0.12) + lace);
-    let resolve = 1.0 - smoothstep(0.5, 1.4, length(fwidth(p * 0.71)));
+    let resolve = 1.0 - smoothstep(0.5, 1.4, footprint);
     let froth = smoothstep(-0.30, 0.62, lace.x + 0.55 * fine.y * resolve + 0.3 * detail);
     // A thin receding line trails the run-up a little offshore.
     let line = 1.0 - smoothstep(0.0, 0.32, abs(depth - 0.85 * reach));
@@ -30,12 +33,12 @@ fn water_refraction_offset(slope: vec2f, depth: f32) -> vec2f {
 }
 
 fn water_refracted_depth(depth: f32, p: vec3f, slope: vec2f) -> f32 {
-    if (depth < 0.0) { return depth; }
     // World-space depth gradient from screen derivatives.
     let px = dpdx(p.xz);
     let py = dpdy(p.xz);
     let dx = dpdx(depth);
     let dy = dpdy(depth);
+    if (depth < 0.0) { return depth; }
     let det = px.x * py.y - px.y * py.x;
     var gradient = vec2f(0.0);
     if (abs(det) > 1e-6) {
@@ -48,13 +51,14 @@ fn water_refracted_depth(depth: f32, p: vec3f, slope: vec2f) -> f32 {
 // Caustics: the wave lens focuses sunlight into a moving net on the bed.
 // Seen through the shallow column only, and filtered once it aliases.
 fn water_caustics(p: vec2f, time: f32, depth: f32, slope: vec2f) -> f32 {
-    if (depth < 0.0) { return 0.0; }
     let q = p * 0.19 + slope * 2.6;
+    let footprint = length(fwidth(q));
+    if (depth < 0.0) { return 0.0; }
     let a = sea_facets(q + time * vec2f(0.21, -0.13));
     let b = sea_facets(q * 1.37 - time * vec2f(0.09, 0.24) + a * 0.6);
     let ridge = 1.0 - abs(a.x + b.y) * 0.9;
     let net = pow(saturate(ridge), 5.0);
-    let resolve = 1.0 - smoothstep(0.6, 1.6, length(fwidth(q)));
+    let resolve = 1.0 - smoothstep(0.6, 1.6, footprint);
     let column = smoothstep(0.15, 0.9, depth) * (1.0 - smoothstep(2.5, 9.0, depth));
     return net * column * resolve;
 }

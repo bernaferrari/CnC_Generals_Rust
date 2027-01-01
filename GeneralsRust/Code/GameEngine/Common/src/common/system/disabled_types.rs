@@ -103,7 +103,7 @@ impl DisableInfo {
             object_type,
             reason,
             description: AsciiString::new(),
-            disabled_time: std::time::SystemTime::now()
+            disabled_time: crate::common::clock::wall_time()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs(),

@@ -22,7 +22,7 @@
 use crate::common::{AsciiString, Int, ObjectID, UnsignedInt};
 use log::{debug, trace, warn};
 use std::collections::VecDeque;
-use std::time::Instant;
+use game_engine::common::clock::Instant;
 
 /// Command types supported by the dispatch system
 ///

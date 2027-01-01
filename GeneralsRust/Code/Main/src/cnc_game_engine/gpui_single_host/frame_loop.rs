@@ -466,7 +466,7 @@ impl GeneralsGpuiHostView {
             MenuProjection::Transitioning
         } else {
             engine.offer_context_tip();
-            engine.project_in_process_gpui_menu()
+            engine.project_gpui_menu()
         };
         if let Some(host) = engine.application.gpui_menu.as_mut()
             && host.loading_video.finish(window, &projection)
@@ -543,7 +543,7 @@ impl GeneralsGpuiHostView {
                         }
                     });
                 } else {
-                    let menu = cx.new(|cx| MenuView::new_in_process(screen, true, window, cx));
+                    let menu = cx.new(|cx| MenuView::new(screen, true, window, cx));
                     self.menu_view = Some(menu);
                 }
                 self.menu_visible = true;
@@ -676,9 +676,9 @@ mod tests {
 
     #[test]
     fn quickload_ack_waits_for_its_own_first_visible_frame() {
-        use super::QuickloadPresentation;
+        use super::{Instant, QuickloadPresentation};
 
-        let now = std::time::Instant::now();
+        let now = Instant::now();
         let mut pending = Some(QuickloadPresentation {
             epoch: 7,
             received: now,

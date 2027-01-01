@@ -13,6 +13,7 @@ pub mod thing;
 pub mod bit_flags;
 pub mod model_condition;
 pub mod fast_hash;
+pub mod clock;
 pub mod command_line;
 pub mod crc;
 pub mod common_services;

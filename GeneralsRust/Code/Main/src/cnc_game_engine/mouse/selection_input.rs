@@ -599,7 +599,7 @@ impl CnCGameEngine {
                         },
                         player_id: self.current_player_id,
                         command_id: 0,
-                        timestamp: crate::platform::wall_time_now(),
+                        timestamp: game_engine::common::clock::wall_time(),
                         selected_units: selected,
                         modifier_keys: crate::command_system::ModifierKeys {
                             ctrl: false,
@@ -816,7 +816,7 @@ impl CnCGameEngine {
             command_type,
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys {
                 ctrl: true,
@@ -895,7 +895,7 @@ impl CnCGameEngine {
                 },
                 player_id: self.current_player_id,
                 command_id: 0,
-                timestamp: crate::platform::wall_time_now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 selected_units: selected,
                 modifier_keys: crate::command_system::ModifierKeys {
                     ctrl: false,
@@ -1340,7 +1340,7 @@ impl CnCGameEngine {
                 command_type: crate::command_system::CommandType::Enter { target_id },
                 player_id: self.current_player_id,
                 command_id: 0,
-                timestamp: crate::platform::wall_time_now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 selected_units: current,
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
@@ -1576,7 +1576,7 @@ impl CnCGameEngine {
             command_type,
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: self.ui_selected_ids(self.current_player_id),
             modifier_keys: crate::command_system::ModifierKeys::default(),
         });

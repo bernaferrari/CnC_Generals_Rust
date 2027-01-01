@@ -136,8 +136,6 @@ impl LiveWindow {
     ) -> Result<(), String> {
         let now = Instant::now();
         if now >= host.next_redraw_at {
-            #[cfg(gpui_menu_native)]
-            self.engine.tick_gpui_menu()?;
             self.refresh_iconic_state();
             // As in GameEngine::execute, pump the engine here even when the
             // platform stops delivering redraws while unfocused.
@@ -163,20 +161,11 @@ impl LiveWindow {
             }
         }
         // Keep menu and diagnostic hosts responsive after focus loss on macOS.
-        #[cfg(gpui_menu_native)]
-        let menu_open = self
-            .engine
-            .application
-            .gpui_menu
-            .as_ref()
-            .is_some_and(|menu| menu.is_open());
-        #[cfg(not(gpui_menu_native))]
-        let menu_open = false;
         let uncapped = !host.headless
             && !host.smoke_test
             && !self.minimized
             && self.engine.live_present_interval().is_none();
-        host.schedule(target, self.loading() || menu_open || uncapped);
+        host.schedule(target, self.loading() || uncapped);
         Ok(())
     }
 

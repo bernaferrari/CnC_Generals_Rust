@@ -18,10 +18,7 @@ use game_engine::common::rts::player_template::get_player_template_store;
 use game_engine::common::skirmish_battle_honors::SkirmishBattleHonors;
 use game_engine::common::system::get_unsigned_int_from_registry;
 use std::collections::HashSet;
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
-#[cfg(target_arch = "wasm32")]
-use web_time::{SystemTime, UNIX_EPOCH};
 
 pub(super) fn ensure_default_slots(
     setup: &std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>,
@@ -827,7 +824,7 @@ pub(super) fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
                 info.restore_preferences(slots);
             }
 
-            let seed = SystemTime::now()
+            let seed = game_engine::common::clock::wall_time()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as i32;

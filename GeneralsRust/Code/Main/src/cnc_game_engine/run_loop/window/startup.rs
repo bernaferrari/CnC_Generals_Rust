@@ -20,8 +20,6 @@ pub(super) struct Startup {
     focus: StartupWindowFocus,
     started: Option<Instant>,
     last_log: Option<Instant>,
-    #[cfg(gpui_menu_native)]
-    gpui_menu: bool,
 }
 
 impl Launch {
@@ -67,12 +65,6 @@ impl Launch {
         }
         window.request_redraw();
         Ok(Startup {
-            #[cfg(gpui_menu_native)]
-            gpui_menu: !host.headless
-                && self
-                    .args
-                    .get_option_value("menu_backend")
-                    .is_some_and(|s| s == "gpui"),
             focus: StartupWindowFocus::new(window.id()),
             init: Box::pin(initialize(
                 window.clone(),
@@ -201,13 +193,6 @@ impl Startup {
             minimized: false,
         };
         live.show(host.headless);
-        #[cfg(gpui_menu_native)]
-        if self.gpui_menu {
-            live.engine.application.gpui_menu =
-                Some(crate::cnc_game_engine::gpui_menu_host::GpuiMenuHost::new(
-                    live._services.user_data_root(),
-                ));
-        }
         if let Some(event) = self.focus.take_event() {
             live.engine
                 .process_platform_event(&event)

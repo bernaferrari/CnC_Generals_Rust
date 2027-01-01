@@ -172,7 +172,7 @@ impl InGameChatCallbacks {
             message,
             target_mask,
             is_disconnect,
-            timestamp: SystemTime::now(),
+            timestamp: game_engine::common::clock::wall_time(),
             chat_type,
         };
         if is_disconnect {
@@ -203,7 +203,7 @@ impl InGameChatCallbacks {
             message,
             target_mask,
             is_disconnect,
-            timestamp: SystemTime::now(),
+            timestamp: game_engine::common::clock::wall_time(),
             chat_type: chat_type.clone(),
         });
 

@@ -59,6 +59,47 @@ pub(crate) fn remove(path: &Path) {
     let _ = std::fs::remove_file(path.with_extension("preview.json"));
 }
 
+#[cfg(feature = "game_client")]
+impl crate::cnc_game_engine::CnCGameEngine {
+    pub(crate) fn current_save_preview(&self) -> SavePreview {
+        let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);
+        let faction = match side.to_ascii_lowercase().as_str() {
+            name if name.starts_with("america") || name.starts_with("usa") => "USA",
+            name if name.starts_with("china") => "China",
+            name if name.starts_with("gla") => "GLA",
+            _ => "",
+        };
+        let mode = match self.presentation_or_live_game_mode() {
+            crate::game_logic::GameMode::Skirmish => "Skirmish",
+            crate::game_logic::GameMode::SinglePlayer if self.game_logic.has_campaign_session() => "Campaign",
+            crate::game_logic::GameMode::SinglePlayer => "Single Player",
+            _ => "",
+        };
+        SavePreview {
+            image: self.live_save_image("scene.png"),
+            faction: faction.to_owned(),
+            mode: mode.to_owned(),
+            elapsed_seconds: self.presentation_or_boot_logic_frame()
+                / generals_sim::time::LOGIC_HZ,
+        }
+    }
+
+    pub(crate) fn save_preview_backdrop(&self) -> Option<PathBuf> {
+        self.live_save_image("blur.png")
+    }
+
+    fn live_save_image(&self, name: &str) -> Option<PathBuf> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.saves.save_capture.live(self.render.host_direct_visual_world_epoch, name);
+        // Browser saves live in page storage and carry no picture files.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = name;
+            None
+        }
+    }
+}
+
 #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
 pub(super) use native::SaveCapture;
 
@@ -72,36 +113,6 @@ mod native {
     use tempfile::TempDir;
 
     impl CnCGameEngine {
-        pub(crate) fn current_save_preview(&self) -> SavePreview {
-            let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);
-            let faction = match side.to_ascii_lowercase().as_str() {
-                name if name.starts_with("america") || name.starts_with("usa") => "USA",
-                name if name.starts_with("china") => "China",
-                name if name.starts_with("gla") => "GLA",
-                _ => "",
-            };
-            let mode = match self.presentation_or_live_game_mode() {
-                GameMode::Skirmish => "Skirmish",
-                GameMode::SinglePlayer if self.game_logic.has_campaign_session() => "Campaign",
-                GameMode::SinglePlayer => "Single Player",
-                _ => "",
-            };
-            SavePreview {
-                image: self
-                    .saves.save_capture
-                    .live(self.render.host_direct_visual_world_epoch, "scene.png"),
-                faction: faction.to_owned(),
-                mode: mode.to_owned(),
-                elapsed_seconds: self.presentation_or_boot_logic_frame()
-                    / generals_sim::time::LOGIC_HZ,
-            }
-        }
-
-        pub(crate) fn save_preview_backdrop(&self) -> Option<PathBuf> {
-            self.saves.save_capture
-                .live(self.render.host_direct_visual_world_epoch, "blur.png")
-        }
-
         /// Request the same next-frame image as a hotkey save. The archive
         /// and the GPU readback can finish in either order.
         pub(in crate::cnc_game_engine) fn capture_checkpoint_preview(
@@ -207,7 +218,7 @@ mod native {
             }
         }
 
-        fn live(&self, epoch: u64, name: &str) -> Option<PathBuf> {
+        pub(super) fn live(&self, epoch: u64, name: &str) -> Option<PathBuf> {
             if self.epoch != epoch {
                 return None;
             }

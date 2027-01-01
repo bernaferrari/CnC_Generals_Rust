@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command &amp; Conquer: Generals — Zero Hour</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #071422; }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; color: #b3c0cf; font: 15px system-ui, sans-serif; }
+  body:has(canvas) #status { display: none; }
+</style>
+</head>
+<body>
+<p id="status">Downloading the game…</p>
+<script type="module">
+  import start from "./generals.js";
+  start().catch((error) => {
+    console.error(error);
+    document.getElementById("status").textContent = `The game could not start: ${error.message ?? error}`;
+  });
+</script>
+</body>
+</html>

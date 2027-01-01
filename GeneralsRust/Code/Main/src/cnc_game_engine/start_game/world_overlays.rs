@@ -17,7 +17,7 @@ use crate::assets::AssetManager;
 use crate::assets::mesh_asset_resolve::drawable_w3d_model_key;
 use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 use crate::graphics::selection_renderer::{GroundCircle, GroundEffect};
-use crate::platform::wall_time_now;
+use game_engine::common::clock::wall_time;
 
 /// C++ `InGameUI.cpp:77` `placementOpacity`.
 #[cfg(any(feature = "game_client", test))]
@@ -384,7 +384,7 @@ impl CnCGameEngine {
             },
             player_id: self.current_player_id,
             command_id: 0,
-            timestamp: wall_time_now(),
+            timestamp: wall_time(),
             selected_units: selected,
             modifier_keys: ModifierKeys::default(),
         });

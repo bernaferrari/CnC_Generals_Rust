@@ -5,10 +5,7 @@ use std::sync::Arc;
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 use std::time::Duration;
 
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use game_engine::common::clock::Instant;
 
 use glam::{Mat4, Vec2, Vec3};
 

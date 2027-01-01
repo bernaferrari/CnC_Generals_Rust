@@ -15,7 +15,8 @@ use std::fs::{File, metadata};
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant, SystemTime};
+use crate::common::clock::Instant;
+use std::time::{Duration, SystemTime};
 
 #[cfg(feature = "audio")]
 use hound::{WavReader, WavSpec};

@@ -12,10 +12,8 @@ use crate::common::crc::Crc;
 use std::sync::Arc;
 use parking_lot::Mutex;
 use std::sync::atomic::Ordering;
-#[cfg(all(not(feature = "deterministic"), not(target_arch = "wasm32")))]
+#[cfg(not(feature = "deterministic"))]
 use std::time::SystemTime;
-#[cfg(all(not(feature = "deterministic"), target_arch = "wasm32"))]
-use web_time::SystemTime;
 
 /// Multiplication factor for converting to floating point
 const MULT_FACTOR: f32 = 1.0 / (4294967295.0); // 2^32 - 1
@@ -336,7 +334,7 @@ pub fn init_random() {
     }
     #[cfg(not(feature = "deterministic"))]
     {
-        let seed = SystemTime::now()
+        let seed = crate::common::clock::wall_time()
             .duration_since(SystemTime::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs() as u32;

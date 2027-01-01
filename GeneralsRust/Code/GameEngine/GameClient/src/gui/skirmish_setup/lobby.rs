@@ -2,10 +2,7 @@
 use game_engine::common::system::skirmish_game_info::MatchExtras;
 use game_engine::System::{CHALLENGE_MAX_SLOTS, ChallengeGameInfoXfer, ChallengeSlotXfer};
 use serde::{Deserialize, Serialize};
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
-#[cfg(target_arch = "wasm32")]
-use web_time::{SystemTime, UNIX_EPOCH};
 
 pub const PLAYERTEMPLATE_RANDOM: i32 = -1;
 pub const PLAYERTEMPLATE_OBSERVER: i32 = -2;
@@ -246,7 +243,7 @@ impl Default for SkirmishLobby {
             map_crc: 0,
             map_size: 0,
             map_mask: 0,
-            seed: SystemTime::now()
+            seed: game_engine::common::clock::wall_time()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as i32,

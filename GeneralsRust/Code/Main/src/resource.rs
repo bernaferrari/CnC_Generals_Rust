@@ -169,7 +169,7 @@ impl AssetManager {
         let metadata = self.create_asset_metadata(name, &asset_path, &asset_data)?;
 
         // Create cached asset
-        let now = SystemTime::now();
+        let now = game_engine::common::clock::wall_time();
         let cached_asset = Arc::new(CachedAsset {
             metadata,
             data: asset_data,

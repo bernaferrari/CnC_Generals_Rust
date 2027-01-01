@@ -50,10 +50,7 @@ pub(super) use std::path::{Path, PathBuf};
 pub(super) use std::sync::atomic::{AtomicBool, Ordering};
 pub(super) use std::sync::{Arc, Mutex, RwLock};
 pub(super) use std::time::{Duration, SystemTime};
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-pub(super) use web_time::Instant;
+pub(super) use game_engine::common::clock::Instant;
 
 pub(super) const SCRIPT_BROADCAST_DURATION: f32 = 6.0;
 pub(super) use generals_sim::time::{LOGIC_FRAME_TIMESTEP, LOGIC_FRAMES_PER_SECOND};

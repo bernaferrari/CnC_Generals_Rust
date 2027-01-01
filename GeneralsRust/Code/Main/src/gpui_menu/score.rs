@@ -1,12 +1,11 @@
 //! Read-only projection of the authored score table and Tactical Analysis.
+use super::MenuImage;
 use game_client::gui::{GameWindow, WindowWidget, window_manager::WindowManager};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, FontWeight, IntoElement, ObjectFit, SharedString, base::ColorTokens, div, img,
     prelude::*, px, rgb, rgba,
 };
-use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
 
 mod comparison;
 pub(super) use comparison::ReportTab;
@@ -37,40 +36,34 @@ const ADVICE: &str = "ScoreScreen.wnd:ListboxWarschoolAdvice";
 const ADVICE_TITLE: &str = "ScoreScreen.wnd:StaticTextWarSchool";
 
 /// Artwork from the same mapped image catalog as the retail WND.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ScoreArtwork {
-    backdrop: Option<PathBuf>,
-    frame: Option<PathBuf>,
-    analysis: Option<PathBuf>,
-    cameos: [Option<PathBuf>; 7],
+    backdrop: Option<MenuImage>,
+    frame: Option<MenuImage>,
+    analysis: Option<MenuImage>,
+    cameos: [Option<MenuImage>; 7],
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ScoreSummary {
-    #[serde(default)]
     report: Option<MatchReport>,
     headings: [String; 8],
     rows: Vec<ScoreRow>,
     advice: Option<(String, Vec<String>)>,
-    #[serde(default)]
     artwork: ScoreArtwork,
-    #[serde(skip)]
     backdrop_name: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct ScoreRow {
     cells: [String; 8],
-    #[serde(default)]
     totals: Option<[i32; 8]>,
     color: u32,
-    #[serde(default)]
-    icon: Option<PathBuf>,
-    #[serde(skip)]
+    icon: Option<MenuImage>,
     icon_name: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct MatchReport {
     map: String,
     elapsed: u32,
@@ -256,7 +249,7 @@ impl ScoreSummary {
             })
     }
 
-    pub(crate) fn resolve_artwork(&mut self, mut export: impl FnMut(&str) -> Option<PathBuf>) {
+    pub(crate) fn resolve_artwork(&mut self, mut export: impl FnMut(&str) -> Option<MenuImage>) {
         self.artwork = ScoreArtwork {
             backdrop: self.backdrop_name.as_deref().and_then(&mut export),
             frame: export("MainMenuRuler"),
@@ -277,12 +270,12 @@ impl ScoreSummary {
         }
     }
 
-    pub(super) fn backdrop_art(&self) -> Option<&Path> {
-        self.artwork.backdrop.as_deref()
+    pub(super) fn backdrop_art(&self) -> Option<&MenuImage> {
+        self.artwork.backdrop.as_ref()
     }
 
-    pub(super) fn frame_art(&self) -> Option<&Path> {
-        self.artwork.frame.as_deref()
+    pub(super) fn frame_art(&self) -> Option<&MenuImage> {
+        self.artwork.frame.as_ref()
     }
 
     pub(super) fn heading(&self, save_replay: Option<AnyElement>) -> AnyElement {
@@ -338,7 +331,7 @@ impl ScoreSummary {
         let roster = if classic { 0. } else { self.roster_width(window) };
         let yellow = rgb(if classic { 0xbaff0c } else { 0xffd58a });
         let outline = rgba(if classic { 0x5268d8b8 } else { 0x39536fff });
-        let row = |cells: &[String; 8], header: bool, icon: Option<&Path>, striped: bool, color: Option<u32>| {
+        let row = |cells: &[String; 8], header: bool, icon: Option<&MenuImage>, striped: bool, color: Option<u32>| {
             div()
                 .flex()
                 .items_center()
@@ -363,7 +356,7 @@ impl ScoreSummary {
                     let cameo = column
                         .checked_sub(1)
                         .filter(|_| header && classic)
-                        .and_then(|index| self.artwork.cameos[index].as_deref());
+                        .and_then(|index| self.artwork.cameos[index].as_ref());
                     div()
                         .when(column == 0, |cell| {
                             cell.when(classic, |d| d.flex_1().min_w(px(140.)))
@@ -444,7 +437,7 @@ impl ScoreSummary {
                     )
                     .children(self.rows.iter().enumerate().map(|(idx, entry)| {
                         // WND WinColor stores ARGB. GPUI rgba expects RGBA.
-                        row(&entry.cells, false, entry.icon.as_deref(), idx % 2 == 1, Some(entry.color))
+                        row(&entry.cells, false, entry.icon.as_ref(), idx % 2 == 1, Some(entry.color))
                             .text_color(if classic { rgba(entry.color.rotate_left(8)) } else { rgba(0xeaf2faff) })
                     }))
                     .into_any_element()
@@ -460,7 +453,7 @@ impl ScoreSummary {
                     .overflow_hidden()
                     .border_color(outline)
                     .bg(rgba(0x061026cc))
-                    .children(self.artwork.analysis.as_deref().filter(|_| classic).map(|path| {
+                    .children(self.artwork.analysis.as_ref().filter(|_| classic).map(|path| {
                         img(path)
                             .absolute()
                             .inset_0()
@@ -576,14 +569,14 @@ mod tests {
         snapshot.replay_multiplayer = Some(false);
         parent.borrow_mut().set_user_data(snapshot);
         assert!(ScoreSummary::capture(&manager).unwrap().report.unwrap().replay);
-        summary.resolve_artwork(|name| Some(PathBuf::from(format!("{name}.png"))));
+        summary.resolve_artwork(|name| Some(MenuImage::File(format!("{name}.png").into())));
         assert_eq!(
             summary.backdrop_art(),
-            Some(Path::new("USAScoreScreen.png"))
+            Some(&MenuImage::File("USAScoreScreen.png".into()))
         );
         assert_eq!(
-            summary.rows[0].icon.as_deref(),
-            Some(Path::new("USABadge.png"))
+            summary.rows[0].icon.as_ref(),
+            Some(&MenuImage::File("USABadge.png".into()))
         );
         assert_eq!(summary.rows.len(), 2);
         assert_eq!(summary.rows[1].cells[0], "Viewer · Observer");

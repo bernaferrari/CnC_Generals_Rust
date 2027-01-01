@@ -867,7 +867,7 @@ impl CnCGameEngine {
             map_name,
             campaign_side,
             mission_number,
-            save_date: crate::save_load::save_wall_time(),
+            save_date: game_engine::common::clock::wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             play_time,
             difficulty,

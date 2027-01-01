@@ -86,7 +86,7 @@ impl SceneOptions {
 impl super::CnCGameEngine {
     pub(super) fn scene_options(&self) -> SceneOptions {
         #[cfg(gpui_menu_native)]
-        if let Some(host) = self.application.gpui_menu.as_ref().filter(|host| host.in_process_mode) {
+        if let Some(host) = self.application.gpui_menu.as_ref() {
             return SceneOptions::from_values(host.play_value("SceneQuality"), |key| {
                 host.play_value(key)
             });

@@ -14,7 +14,8 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use crate::common::clock::Instant;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Debug message severity levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -58,7 +59,7 @@ impl DebugMessage {
             message,
             file,
             line,
-            timestamp: SystemTime::now()
+            timestamp: crate::common::clock::wall_time()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as u64,

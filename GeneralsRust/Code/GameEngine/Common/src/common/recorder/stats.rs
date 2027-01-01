@@ -67,7 +67,7 @@ impl Recorder {
             return;
         }
 
-        let start_time = SystemTime::now()
+        let start_time = crate::common::clock::wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
@@ -92,7 +92,7 @@ impl Recorder {
             return;
         }
 
-        let end_time = SystemTime::now()
+        let end_time = crate::common::clock::wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();

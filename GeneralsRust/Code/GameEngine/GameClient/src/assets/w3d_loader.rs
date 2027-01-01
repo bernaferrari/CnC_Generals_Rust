@@ -3,7 +3,8 @@
 use parking_lot::Mutex;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 
 pub use ww3d_assets::W3DModel;
 pub use ww3d_core::W3DError;

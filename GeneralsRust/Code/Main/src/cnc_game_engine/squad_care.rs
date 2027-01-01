@@ -149,7 +149,7 @@ impl CnCGameEngine {
         for (index, (id, command_type)) in orders.into_iter().enumerate() {
             self.host_admit_selection_command(player, vec![id], false);
             let command = GameCommand { command_type, player_id: player, command_id: 0,
-                timestamp: crate::platform::wall_time_now(), selected_units: vec![id], modifier_keys: Default::default() };
+                timestamp: game_engine::common::clock::wall_time(), selected_units: vec![id], modifier_keys: Default::default() };
             // One voice answers for all of them.
             if index == 0 { self.host_play_input_command_voice(&command); }
             self.orders.planned_orders.clear_for(&[id]);
@@ -211,7 +211,7 @@ impl CnCGameEngine {
             let friends = world.pending_hotkey_squad(player, slot).unwrap_or_default();
             if let Some(units) = world.reinforced_hotkey_squad(player, slot, &[unit]) {
                 self.host_queue_command(GameCommand { command_type: CommandType::CreateTeamSlot { slot, units }, player_id: player, command_id: 0,
-                    timestamp: crate::platform::wall_time_now(), selected_units: Vec::new(), modifier_keys: Default::default() });
+                    timestamp: game_engine::common::clock::wall_time(), selected_units: Vec::new(), modifier_keys: Default::default() });
                 if !friends.is_empty() {
                     self.orders.squad_care.away.push(Straggler { unit, friends, home, after: now + SETTLES });
                 }

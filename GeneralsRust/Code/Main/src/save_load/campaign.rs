@@ -379,7 +379,7 @@ impl CampaignManager {
     }
 
     pub fn init(&mut self) -> SaveLoadResult<()> {
-        // Create campaign directory
+        #[cfg(not(target_arch = "wasm32"))]
         std::fs::create_dir_all(&self.campaign_directory)?;
 
         // Load mission definitions
@@ -504,7 +504,7 @@ impl CampaignManager {
                 MissionStatus::Completed
             },
             difficulty,
-            completion_time: save_wall_time(),
+            completion_time: game_engine::common::clock::wall_time(),
             play_duration: completion_data.play_duration,
             score: completion_data.score,
             completed_primary: completion_data.completed_primary,
@@ -675,8 +675,7 @@ impl CampaignManager {
     fn load_player_progress(&mut self) -> SaveLoadResult<()> {
         let progress_path = self.campaign_directory.join("progress.dat");
 
-        if progress_path.exists() {
-            let bytes = std::fs::read(&progress_path)?;
+        if let Some(bytes) = save_file::read_profile_file(&progress_path)? {
             self.player_progress = generals_save::decode(&bytes)?;
         }
 
@@ -690,7 +689,7 @@ impl CampaignManager {
         let progress_path = self.campaign_directory.join("progress.dat");
 
         let encoded = generals_save::encode(&progress)?;
-        super::replace_save_file(&progress_path, &encoded)?;
+        save_file::write_profile_file(&progress_path, &encoded)?;
         self.player_progress = progress;
 
         Ok(())
@@ -756,7 +755,7 @@ impl CampaignManager {
 
             if earned {
                 let mut earned_honor = honor.clone();
-                earned_honor.earned_date = Some(save_wall_time());
+                earned_honor.earned_date = Some(game_engine::common::clock::wall_time());
 
                 progress.total_honor_points += earned_honor.honor_points;
                 progress
@@ -962,7 +961,7 @@ impl CampaignProgress {
             version: SAVE_FILE_VERSION,
             player_name: "Unknown".to_string(),
             total_play_time: std::time::Duration::default(),
-            last_played: save_wall_time(),
+            last_played: game_engine::common::clock::wall_time(),
             completed_missions: HashMap::new(),
             current_campaign: None,
             current_mission: None,

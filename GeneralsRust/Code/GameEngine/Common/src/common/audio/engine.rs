@@ -12,7 +12,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use crate::common::clock::Instant;
+use std::time::Duration;
 
 #[cfg(feature = "audio")]
 use crossbeam_channel::{Receiver, Sender, bounded, unbounded};

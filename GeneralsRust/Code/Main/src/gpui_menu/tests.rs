@@ -44,8 +44,6 @@ fn replay_mismatch_is_selectable_and_cannot_rename_a_save() {
     };
     assert!(row.permits(&select));
     assert!(!row.permits(&MenuAction::RenameSave { index: 2, value: "Test".into() }));
-    let wire = serde_json::to_vec(&row).unwrap();
-    assert_eq!(serde_json::from_slice::<MenuControl>(&wire).unwrap(), row);
 }
 
 fn empty_screen(layout: &str) -> MenuScreen {

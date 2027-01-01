@@ -3,9 +3,8 @@
 use gpui_kit::base::ColorTokens;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgba};
-use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum OptionsArea {
     Display,
     Audio,
@@ -38,39 +37,30 @@ impl OptionsArea {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OptionsRow {
     pub index: usize,
     pub caption: Option<String>,
     pub compact: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OptionsSection {
     pub area: OptionsArea,
     pub heading: String,
     pub rows: Vec<OptionsRow>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BuildShortcuts {
     pub copy: char,
     pub rotate: char,
     pub grid: bool,
-    #[serde(default)]
     pub wasd: bool,
-    #[serde(default = "default_pause_key")]
     pub pause: char,
-    #[serde(default)]
     pub planning: bool,
-    #[serde(default)]
     pub attack_move: bool,
-}
-
-fn default_pause_key() -> char {
-    'P'
 }
 
 impl BuildShortcuts {
@@ -83,13 +73,12 @@ impl BuildShortcuts {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OptionsLayout {
     pub title: String,
     pub sections: Vec<OptionsSection>,
     pub footer: Vec<usize>,
     pub version: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub build_shortcuts: Option<BuildShortcuts>,
 }
 

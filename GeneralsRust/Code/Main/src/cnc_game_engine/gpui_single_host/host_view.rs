@@ -260,14 +260,14 @@ impl GeneralsGpuiHostView {
             let deployment = self.engine.as_ref().and_then(|e| e.application.gpui_menu.as_ref())
                 .and_then(|host| host.deployment.as_ref());
             let compact = f32::from(window.viewport_size().width) < 600.;
-            let image = deployment.and_then(|(map, _)| map.image.as_deref());
+            let image = deployment.and_then(|(map, _)| map.image.as_ref());
             // Paint an opaque deployment scene. The original loading screen
             // has its own roster and should never bleed through this view.
             return div().size_full().relative().overflow_hidden().bg(rgba(0x071422ff))
                 .flex().items_center().justify_center().p_4()
                 .track_focus(&self.game_focus)
                 .on_action(cx.listener(|view, _: &Cancel, _, cx| view.leave_loading_match(cx)))
-                .children(image.map(|path| gpui::img(path).absolute().inset_0().size_full()
+                .children(image.map(|picture| gpui::img(picture).absolute().inset_0().size_full()
                     .object_fit(gpui::ObjectFit::Cover).opacity(0.21)))
                 .child(div().absolute().inset_0().bg(gpui::linear_gradient(155.,
                     gpui::linear_color_stop(rgba(0x08192e55), 0.),
@@ -275,9 +275,9 @@ impl GeneralsGpuiHostView {
                 .child(div().relative().w(px(684.)).max_w_full().max_h_full().flex()
                     .rounded_lg().overflow_hidden().border_1().border_color(rgba(0x42627eff))
                     .bg(rgba(0x0b1929ff))
-                    .children(image.filter(|_| !compact).map(|path|
+                    .children(image.filter(|_| !compact).map(|picture|
                         div().relative().w(px(246.)).flex_shrink_0().overflow_hidden()
-                            .child(gpui::img(path).absolute().inset_0().size_full()
+                            .child(gpui::img(picture).absolute().inset_0().size_full()
                                 .object_fit(gpui::ObjectFit::Cover))))
                     .child(div().min_w(px(0.)).flex_1().flex().flex_col().gap_4().p_6()
                     .children(deployment.map(|(map, _)| div().flex().flex_col().gap_1()
@@ -564,7 +564,11 @@ impl GeneralsGpuiHostView {
                     .children(self.native_pointer(window))
             })
             .children(self.transport(window, cx))
-            .children(self.last_moments(window, cx))
+            .map(|view| {
+                #[cfg(not(target_arch = "wasm32"))]
+                let view = view.children(self.last_moments(window, cx));
+                view
+            })
             .children(self.native_briefing(window, cx))
             .children(self.promotions(window, cx))
             .when(self.inspector.enabled && !self.inspector.lines.is_empty(), |root| {

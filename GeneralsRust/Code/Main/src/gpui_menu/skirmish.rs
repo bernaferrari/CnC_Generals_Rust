@@ -1,19 +1,17 @@
 //! GPUI layout for the skirmish lobby and map browser.
 
+use super::MenuImage;
 use super::{MenuAction, MenuControl, MenuRow, MenuScreen, console};
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, FontWeight, ObjectFit, SharedString, base::ColorTokens, div, img, prelude::*, px,
     rgba,
 };
-use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct BattleHonor {
-    #[serde(skip)]
     pub image_name: String,
-    pub image: Option<PathBuf>,
+    pub image: Option<MenuImage>,
     pub label: String,
     pub earned: bool,
 }
@@ -150,7 +148,7 @@ pub(super) fn render_honors(honors: &[BattleHonor], width: f32) -> AnyElement {
                         .tooltip(move |_, cx| {
                             cx.new(|_| HonorTooltip(label.clone(), earned)).into()
                         });
-                    if let Some(path) = honor.image.as_deref() {
+                    if let Some(path) = honor.image.as_ref() {
                         cell.child(img(path).size(px(size - 2.)).object_fit(ObjectFit::Contain))
                     } else {
                         cell.text_size(px((size * 0.42).round()))
@@ -315,7 +313,7 @@ pub(super) fn with_favorite(
 
 pub(super) fn map_tile(
     text: &str,
-    image: Option<&std::path::Path>,
+    image: Option<&MenuImage>,
     selected: bool,
 ) -> gpui_kit::Div {
     map_tile_with_height(text, image, selected, 110.)
@@ -323,7 +321,7 @@ pub(super) fn map_tile(
 
 pub(super) fn map_tile_with_height(
     text: &str,
-    image: Option<&std::path::Path>,
+    image: Option<&MenuImage>,
     selected: bool,
     height: f32,
 ) -> gpui_kit::Div {
@@ -698,7 +696,7 @@ pub(super) fn render(
         super::shell_style::StageBackdrop::Live3D => base,
     };
     base.child(div().absolute().inset_0().bg(rgba(0x04091366)))
-        .children(screen.frame_art.as_deref().map(|path| {
+        .children(screen.frame_art.as_ref().map(|path| {
             img(path)
                 .absolute()
                 .inset_0()

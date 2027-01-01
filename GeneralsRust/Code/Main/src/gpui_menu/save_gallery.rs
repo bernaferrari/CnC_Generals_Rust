@@ -2,7 +2,7 @@
 //! delete confirmations continue to go through the active WND callbacks.
 use super::*;
 use gpui::{Animation, AnimationExt, AnyElement, ClickEvent, Div, component::Icon};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(super) const RENAME_FIELD: &str = "save-gallery-rename";
 pub(super) const SEARCH_FIELD: &str = "save-gallery-search";
@@ -554,7 +554,7 @@ fn picture(info: &SavePreview, height: f32) -> Div {
         .bg(rgb(0x172635))
         .children(
             info.image
-                .as_deref()
+                .as_ref()
                 .map(|path| img(path).size_full().object_fit(ObjectFit::Cover)),
         )
         .children(info.image.is_none().then(|| {
@@ -568,7 +568,7 @@ fn picture(info: &SavePreview, height: f32) -> Div {
             gpui::linear_color_stop(rgba(0x03081000), 0.45),
             gpui::linear_color_stop(rgba(0x030810cc), 1.),
         )))
-        .children(info.emblem.as_deref().map(|path| {
+        .children(info.emblem.as_ref().map(|path| {
             div()
                 .absolute()
                 .bottom_2()
@@ -951,7 +951,7 @@ pub(super) fn render(
             view.frame
                 .screen
                 .shell_backdrop
-                .as_deref()
+                .as_ref()
                 .filter(|_| view.shell_backdrop_ready)
                 .map(|path| {
                     div()
@@ -984,7 +984,7 @@ pub(super) fn render(
     let pages = rows.len().div_ceil(grid.count);
     let visible = &rows[page * grid.count..((page + 1) * grid.count).min(rows.len())];
     let count = rows.iter().filter(|s| !s.new).count();
-    let now = SystemTime::now()
+    let now = game_engine::common::clock::wall_time()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();

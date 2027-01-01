@@ -432,6 +432,7 @@ pub(super) fn parse_game_data_block(ini: &mut INI, data: &mut GlobalData) -> INI
                 if debug_fields::parse_field(key, &args, data)? {
                     continue;
                 }
+                log::error!("GameData has no field named {key}");
                 return Err(INIError::UnknownToken);
             }
         }

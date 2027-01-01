@@ -238,7 +238,7 @@ fn reset_challenge_load_screen_audio_state(runtime: &mut LoadScreenOperation<'_>
 }
 
 fn challenge_taunt_seed() -> usize {
-    SystemTime::now()
+    game_engine::common::clock::wall_time()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.subsec_nanos() as usize)
         .unwrap_or(0)

@@ -28,7 +28,7 @@ pub struct GpuTexture {
     /// Texture label
     label: Option<String>,
     /// Last update timestamp
-    last_update: std::time::Instant,
+    last_update: ww3d_core::Instant,
 }
 
 impl GpuTexture {
@@ -63,7 +63,7 @@ impl GpuTexture {
             usage: desc.usage,
             mip_levels: desc.mip_level_count,
             label: desc.label.map(|s| s.to_string()),
-            last_update: std::time::Instant::now(),
+            last_update: ww3d_core::Instant::now(),
         })
     }
 
@@ -119,7 +119,7 @@ impl GpuTexture {
             size,
         );
 
-        self.last_update = std::time::Instant::now();
+        self.last_update = ww3d_core::Instant::now();
     }
 
     /// Generate mipmaps

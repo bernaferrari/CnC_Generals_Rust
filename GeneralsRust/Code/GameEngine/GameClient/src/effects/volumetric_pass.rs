@@ -344,6 +344,7 @@ pub(super) struct VolumetricPass {
     eddies: wgpu::TextureView,
     repeating: wgpu::Sampler,
     linear: wgpu::Sampler,
+    nearest: wgpu::Sampler,
     downsample_layout: wgpu::BindGroupLayout,
     composite_layout: wgpu::BindGroupLayout,
     params_buffer: wgpu::Buffer,
@@ -446,6 +447,7 @@ impl VolumetricPass {
                 entry(2, depth_tex),
                 entry(3, uniform_entry),
                 entry(4, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+                entry(5, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering)),
             ],
         });
 
@@ -714,6 +716,10 @@ impl VolumetricPass {
                 min_filter: wgpu::FilterMode::Linear,
                 ..Default::default()
             }),
+            nearest: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some("Volume depth gather"),
+                ..Default::default()
+            }),
             downsample_layout,
             composite_layout,
             params_buffer,
@@ -829,6 +835,10 @@ impl VolumetricPass {
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::Sampler(&self.linear),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.nearest),
                 },
             ],
         })

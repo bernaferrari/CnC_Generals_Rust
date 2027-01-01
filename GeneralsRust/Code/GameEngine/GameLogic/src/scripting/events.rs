@@ -10,7 +10,7 @@ use crate::{GameLogicError, GameLogicResult};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
-use std::time::Instant;
+use game_engine::common::clock::Instant;
 
 /// Game event types
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]

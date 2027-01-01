@@ -45,6 +45,7 @@ impl GeneralsGpuiHostView {
             if preview.is_some() {
                 engine.clock.render_limit.snap_camera();
             }
+            #[cfg(not(target_arch = "wasm32"))]
             engine.roll_film();
             #[cfg(target_os = "macos")]
             engine.render.ww3d.lock().overlap_window_submit(

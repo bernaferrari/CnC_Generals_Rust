@@ -279,11 +279,10 @@ impl CnCGameEngine {
         let Some(menu) = self.application.gpui_menu.as_mut() else {
             return;
         };
-        menu.ensure_art_cache();
         let Some(screen) = menu.lan.screen.as_mut() else {
             return;
         };
-        let (Some(i), Some(cache)) = (screen.map, menu.menu_artwork.as_mut()) else {
+        let Some(i) = screen.map else {
             return;
         };
         // Load the active battlefield first, then populate the gallery in
@@ -299,22 +298,11 @@ impl CnCGameEngine {
             else {
                 continue;
             };
-            let dest = cache
-                .directory
-                .path()
-                .join(format!("{}.png", cache.images.len()));
-            card.image = cache
-                .images
-                .entry((map.path.clone(), false))
-                .or_insert_with(|| {
-                    super::export_map_thumbnail(
-                        &map.path,
-                        &self.game_logic.services.world_services,
-                        &self.application.application_assets,
-                        dest,
-                    )
-                })
-                .clone();
+            card.image = menu.menu_artwork.map_thumbnail(
+                &map.path,
+                &self.game_logic.services.world_services,
+                &self.application.application_assets,
+            );
         }
         menu.lan.next_preview = end;
     }
@@ -641,7 +629,7 @@ pub(super) mod backend {
             .map_err(|_| "Timed out opening the LAN lobby.")?
             .map_err(|e| e.to_string())?;
         let result = async {
-            let seed = (SystemTime::now()
+            let seed = (game_engine::common::clock::wall_time()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_millis() as u32)

@@ -433,7 +433,7 @@ impl CnCGameEngine {
         let Some(slots) = self.live_formation_slots() else { return false };
         let player = self.current_player_id;
         let selected = self.ui_selected_ids(player);
-        let timestamp = crate::platform::wall_time_now();
+        let timestamp = game_engine::common::clock::wall_time();
         // The recorder resolves the selected group at command execution.
         // Keep each move replayable without changing the visible selection.
         let center = slots.iter().map(|(_, p)| *p).sum::<Vec3>() / slots.len() as f32;
@@ -1382,7 +1382,7 @@ impl CnCGameEngine {
             command_type,
             player_id: player,
             command_id: 0,
-            timestamp: crate::platform::wall_time_now(),
+            timestamp: game_engine::common::clock::wall_time(),
             selected_units: vec![id],
             modifier_keys: Default::default(),
         };

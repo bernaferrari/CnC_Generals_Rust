@@ -44,7 +44,8 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
-use std::time::{Duration, Instant, SystemTime};
+use game_engine::common::clock::Instant;
+use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 use event_listener::Event as WorkerNotification;
@@ -563,7 +564,7 @@ impl HotReloadManager {
                 let change_event = AssetChangeEvent {
                     path: path.clone(),
                     change_type,
-                    timestamp: SystemTime::now(),
+                    timestamp: game_engine::common::clock::wall_time(),
                     asset_type,
                     affected_handles: Vec::new(), // Will be populated later
                 };
@@ -822,7 +823,7 @@ impl HotReloadManager {
                     let snapshot_data = provider.map(|provider| provider());
 
                     let snapshot = MemorySnapshot {
-                        timestamp: SystemTime::now(),
+                        timestamp: game_engine::common::clock::wall_time(),
                         total_memory: snapshot_data
                             .as_ref()
                             .map(|data| data.total_memory)
@@ -878,11 +879,11 @@ impl HotReloadManager {
                 dependent,
                 dependencies: Vec::new(),
                 dependents: Vec::new(),
-                last_check: SystemTime::now(),
+                last_check: game_engine::common::clock::wall_time(),
             });
 
             dependency_info.dependencies = dependencies.clone();
-            dependency_info.last_check = SystemTime::now();
+            dependency_info.last_check = game_engine::common::clock::wall_time();
 
             // Update dependencies' dependents lists
             for dep_handle in dependencies {
@@ -890,7 +891,7 @@ impl HotReloadManager {
                     dependent: dep_handle,
                     dependencies: Vec::new(),
                     dependents: Vec::new(),
-                    last_check: SystemTime::now(),
+                    last_check: game_engine::common::clock::wall_time(),
                 });
 
                 if !dep_info.dependents.contains(&dependent) {
@@ -1047,7 +1048,7 @@ impl HotReloadManager {
             for attempt in attempts {
                 if !attempt.success {
                     error_log.push(ErrorEntry {
-                        timestamp: SystemTime::now(),
+                        timestamp: game_engine::common::clock::wall_time(),
                         asset_path: attempt.path.to_string_lossy().to_string(),
                         error_type: "reload".to_string(),
                         message: attempt

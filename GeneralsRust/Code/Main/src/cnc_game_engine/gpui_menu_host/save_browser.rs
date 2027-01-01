@@ -3,7 +3,7 @@
 use super::{
     CnCGameEngine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen, active_menu,
 };
-use crate::gpui_menu::{MenuText, MenuTextEdit, SavePreview, save_map_label_with_text};
+use crate::gpui_menu::{MenuImage, MenuText, MenuTextEdit, SavePreview, save_map_label_with_text};
 use crate::save_load::{AvailableGameInfo, SaveFileType};
 use game_client::core::GameClient;
 use std::path::PathBuf;
@@ -111,7 +111,7 @@ impl SaveCard {
             .unwrap_or(&info.map_name)
             .to_owned();
         let preview = SavePreview {
-            image: capture.as_ref().and_then(|p| p.image.clone()),
+            image: capture.as_ref().and_then(|p| p.image.clone()).map(MenuImage::File),
             faction: faction_name(side).to_owned(),
             mode: mode.to_owned(),
             map: gallery_map_label(client, &map_path),
@@ -355,7 +355,7 @@ impl CnCGameEngine {
             faction: faction_name(&capture.faction).to_owned(),
             mode: capture.mode,
             elapsed: Some(capture.elapsed_seconds),
-            image: capture.image,
+            image: capture.image.map(MenuImage::File),
             ..SavePreview::default()
         }
     }
@@ -677,7 +677,7 @@ impl CnCGameEngine {
                 if layout == "quitmenu.wnd" && matches!(name.as_str(), SAVE | LOAD) =>
             {
                 let saving = name == SAVE;
-                if host.in_process_mode && self.control.game_client.quit_menu_visible() {
+                if self.control.game_client.quit_menu_visible() {
                     self.open_native_popup(saving)?;
                     return Ok(true);
                 }
@@ -689,7 +689,7 @@ impl CnCGameEngine {
                 Ok(false)
             }
             MenuAction::Press(name) if layout == "mainmenu.wnd" && name.ends_with("LoadGame") => {
-                if !host.in_process_mode || !self.control.game_client.host_presents_startup() {
+                if !self.control.game_client.host_presents_startup() {
                     self.refresh_save_cards(false)?;
                 }
                 Ok(false)

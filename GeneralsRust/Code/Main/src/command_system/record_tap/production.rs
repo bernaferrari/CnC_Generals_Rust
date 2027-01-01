@@ -92,7 +92,7 @@ pub(super) fn decode(
         command_type,
         player_id: u32::try_from(message.get_player_index()).ok()?,
         command_id: 0,
-        timestamp: crate::platform::wall_time_now(),
+        timestamp: game_engine::common::clock::wall_time(),
         selected_units: vec![object_id_from_message(id)],
         modifier_keys: ModifierKeys::default(),
     })

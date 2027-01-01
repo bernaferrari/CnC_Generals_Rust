@@ -1,8 +1,5 @@
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use super::clock::Instant;
 
 /// A simple clock for tracking frame time and delta time.
 /// This mimics the functionality needed for the game loop.

@@ -204,7 +204,7 @@ impl CnCGameEngine {
         ) || !self
             .application.gpui_menu
             .as_ref()
-            .is_some_and(|host| host.in_process_mode && !host.classic_buttons)
+            .is_some_and(|host| !host.classic_buttons)
         {
             return false;
         }

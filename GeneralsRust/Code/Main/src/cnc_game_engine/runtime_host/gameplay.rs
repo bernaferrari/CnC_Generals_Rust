@@ -1029,7 +1029,7 @@ impl CnCGameEngine {
                         },
                         player_id: self.current_player_id,
                         command_id: 0,
-                        timestamp: crate::platform::wall_time_now(),
+                        timestamp: game_engine::common::clock::wall_time(),
                         selected_units: ids,
                         modifier_keys: Default::default(),
                     });

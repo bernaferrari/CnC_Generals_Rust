@@ -847,7 +847,7 @@ fn game_message_to_host_command_in(
         command_type,
         player_id: message.get_player_index() as u32,
         command_id: 0,
-        timestamp: crate::platform::wall_time_now(),
+        timestamp: game_engine::common::clock::wall_time(),
         selected_units,
         modifier_keys: ModifierKeys::default(),
     })

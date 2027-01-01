@@ -18,7 +18,8 @@ use std::io::Write;
 #[cfg(feature = "perf_timers")]
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use crate::common::clock::Instant;
+use std::time::Duration;
 #[cfg(feature = "perf_timers")]
 use tracing::span::EnteredSpan;
 

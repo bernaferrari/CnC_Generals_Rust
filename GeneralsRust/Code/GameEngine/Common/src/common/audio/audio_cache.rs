@@ -11,7 +11,8 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use crate::common::clock::Instant;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::common::audio::audio_event_rts::{AudioEventInfo, AudioEventRts};
 use crate::common::audio::{AsciiString, Bool, Real, UnsignedInt};
@@ -93,7 +94,7 @@ impl OpenAudioFile {
             file_size,
             compressed: false,
             event_info: None,
-            last_accessed: SystemTime::now(),
+            last_accessed: crate::common::clock::wall_time(),
             file_path,
             priority: 0,
         }
@@ -102,7 +103,7 @@ impl OpenAudioFile {
     /// Increment reference count
     pub fn add_ref(&mut self) {
         self.open_count += 1;
-        self.last_accessed = SystemTime::now();
+        self.last_accessed = crate::common::clock::wall_time();
     }
 
     /// Decrement reference count and return whether it's still in use
@@ -115,7 +116,7 @@ impl OpenAudioFile {
 
     /// Update last accessed time
     pub fn touch(&mut self) {
-        self.last_accessed = SystemTime::now();
+        self.last_accessed = crate::common::clock::wall_time();
     }
 
     /// Get age in seconds since last access
@@ -347,7 +348,7 @@ impl AudioFileCache {
     pub fn maintenance(&self) {
         let _lock = self.operation_lock.lock().expect("audio cache operation_lock poisoned");
         let mut state = self.state.write();
-        let now = SystemTime::now();
+        let now = crate::common::clock::wall_time();
         let max_age_seconds = 300; // 5 minutes
 
         let files_to_remove: Vec<PathBuf> = state

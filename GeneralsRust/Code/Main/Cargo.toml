@@ -53,6 +53,7 @@ integration-tests = []
 native-dialog = ["dep:native-dialog"]
 
 [dependencies]
+gpui-kit = { workspace = true, optional = true }
 enumflags2 = "0.7"
 base64.workspace = true
 tempfile = { workspace = true }
@@ -291,7 +292,6 @@ objc2-app-kit = { workspace = true, features = [
 ] }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))'.dependencies]
-gpui-kit = { workspace = true, optional = true }
 gpui-virtual = { package = "gpui-pre", version = "0.3.15", optional = true, default-features = false, features = ["test-support"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
@@ -308,11 +308,10 @@ game_engine = { path = "../GameEngine/Common", default-features = false, feature
 futures-channel = "0.3.34"
 gloo-timers = { version = "0.3", features = ["futures"] }
 tokio = { version = "1.53.1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }
-web-time = "1.1"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-web-sys = { version = "0.3", features = ["DomException", "Navigator", "Response", "Storage", "UserActivation", "Window", "console"] }
+web-sys = { version = "0.3", features = ["Document", "DomException", "Node", "Navigator", "Response", "Storage", "UserActivation", "Window", "console"] }
 
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3.0.11"

@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use game_engine::common::audio::{AudioManager, game_audio::MoviePcmVoice};
 use generals_game_domain::audio::AudioAffect;
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 
 use self::bink_decoder::BinkVideoDecoder;
 use crate::video_buffer::{VideoBuffer, VideoBufferType};

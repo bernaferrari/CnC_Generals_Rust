@@ -19,7 +19,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{Cursor, Read, Seek, SeekFrom};
 use parking_lot::RwLock;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use game_engine::common::clock::Instant;
+use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 use super::{AssetError, AssetHandle, AssetType};
@@ -955,7 +956,7 @@ impl AssetValidator {
 
         record.checksum_sha256 = result.checksum.clone();
         record.file_size = result.file_size;
-        record.last_validated = SystemTime::now();
+        record.last_validated = game_engine::common::clock::wall_time();
         record.validation_count += 1;
 
         // Keep limited history

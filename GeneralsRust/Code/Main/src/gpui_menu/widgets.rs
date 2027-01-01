@@ -129,7 +129,7 @@ pub(super) fn render_map_preview(
                 .inset_0()
                 .overflow_hidden()
                 .rounded_sm()
-                .children(preview.image.as_deref().map(|path| {
+                .children(preview.image.as_ref().map(|path| {
                     img(path)
                         .absolute()
                         .inset_0()
@@ -232,7 +232,7 @@ pub(super) fn render_credits(
     lines: &[CreditLine],
     revision: u64,
     _colors: &ColorTokens,
-    logo: Option<&std::path::Path>,
+    logo: Option<&MenuImage>,
 ) -> gpui::AnyElement {
     use gpui_kit::{linear_color_stop, linear_gradient};
     div()
@@ -390,7 +390,7 @@ fn choice_face(chosen: bool, enabled: bool, focused: bool, row: bool) -> gpui::D
 
 fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -> gpui::Div {
     let has_swatch = option.and_then(|item| item.swatch_rgb).is_some();
-    let has_icon = option.and_then(|item| item.icon.as_deref()).is_some();
+    let has_icon = option.and_then(|item| item.icon.as_ref()).is_some();
     let fallback_random = reserve_marker && !has_swatch && !has_icon;
     let marker = div()
         .size(px(18.))
@@ -408,7 +408,7 @@ fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -
         }))
         .children(
             option
-                .and_then(|item| item.icon.as_deref())
+                .and_then(|item| item.icon.as_ref())
                 .map(|path| img(path).size_full().object_fit(ObjectFit::Contain)),
         )
         .children(fallback_random.then(|| {

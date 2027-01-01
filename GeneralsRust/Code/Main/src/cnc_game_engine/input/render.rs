@@ -147,21 +147,6 @@ impl CnCGameEngine {
         let render_time_delta = self.visual_delta_seconds();
         let model_loading = self.frame_model_loading();
         let skip_world_scene = self.should_skip_world_scene_for_shell_menu();
-        #[cfg(gpui_menu_native)]
-        let capture_shell_backdrop = if self.transition.current_state == GameState::Menu
-            && !skip_world_scene
-            && self.render.render_pipeline.debug_render_item_count() != 0
-        {
-            self.application.gpui_menu
-                .as_mut()
-                .and_then(|menu| menu.take_shell_backdrop_capture())
-        } else {
-            None
-        };
-        #[cfg(gpui_menu_native)]
-        if let Some(path) = &capture_shell_backdrop {
-            self.render.ww3d.lock().make_screenshot(path);
-        }
         if !self.game_logic.is_simulating() {
             self.host_ensure_presentation_frame_for_render()
                 .map_err(anyhow::Error::msg)?;
@@ -227,8 +212,6 @@ impl CnCGameEngine {
             use_shadow_decals,
             decoupled_meta: decoupled_meta.as_deref(),
             decoupled_view,
-            #[cfg(gpui_menu_native)]
-            capture_shell_backdrop: capture_shell_backdrop.is_some(),
         })?;
         #[cfg(not(feature = "game_client"))]
         self.render.render_pipeline.execute(

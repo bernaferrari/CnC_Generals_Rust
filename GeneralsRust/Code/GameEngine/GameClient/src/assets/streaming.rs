@@ -22,7 +22,8 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
 };
 use glam::Vec3;
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 use thiserror::Error;
 use async_lock::{RwLock as AsyncRwLock, Semaphore};
 use event_listener::Event;

@@ -21,11 +21,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
-use ww3d_core::ensure_class_registry_initialized;
+use ww3d_core::{Instant, ensure_class_registry_initialized};
 use ww3d_gpu::{DeviceAuthority, GpuDevice, GpuError};
 
 mod capture;

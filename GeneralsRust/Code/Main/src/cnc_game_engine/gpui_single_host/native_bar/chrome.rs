@@ -574,6 +574,7 @@ fn dock_keys(
     });
     if let Some(idle) = idle {
         add(BarKey::idle(idle, layout));
+        #[cfg(not(target_arch = "wasm32"))]
         if engine.can_rewind() {
             add(BarKey {
                 id: "hud-moments",

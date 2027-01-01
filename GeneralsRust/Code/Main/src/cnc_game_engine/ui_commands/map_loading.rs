@@ -123,18 +123,14 @@ impl CnCGameEngine {
             return None;
         }
         #[cfg(gpui_menu_native)]
-        let gpui_menu = &mut self.application.gpui_menu;
-        #[cfg(gpui_menu_native)]
-        let game_window = &self.application.window;
+        let native_loading = self.application.gpui_menu.as_ref()
+            .is_some_and(|menu| menu.native_loading.is_some());
         #[cfg(feature = "game_client")]
         let mut present_load =
             |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
                 #[cfg(gpui_menu_native)]
-                if let (Some(menu), Some(kind)) = (gpui_menu.as_mut(), active_load_screen) {
-                    if menu.native_loading.is_some() {
-                        return Ok(());
-                    }
-                    menu.show_map_loading(game_window, services.windows, kind);
+                if native_loading && active_load_screen.is_some() {
+                    return Ok(());
                 }
                 let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(services, None)?;
                 load_surface.present(&mut |frame, radar| draw.flush(frame, radar))

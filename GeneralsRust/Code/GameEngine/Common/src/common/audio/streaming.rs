@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use crate::common::clock::Instant;
+use std::time::Duration;
 
 use crate::common::audio::{AudioFormat, AudioHandle, AudioMetadata, Bool, Real, UnsignedInt};
 

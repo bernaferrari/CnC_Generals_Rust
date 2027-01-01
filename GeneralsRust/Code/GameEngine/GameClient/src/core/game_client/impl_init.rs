@@ -1256,7 +1256,8 @@ impl GameClient {
         &self.shell.main_menu
     }
     pub fn bind_options_preferences_path(&mut self, path: &std::path::Path) -> Result<(), &'static str> {
-        if !path.is_absolute() {
+        // Rust gives browser paths no absolute form. The page root is enough.
+        if !(path.is_absolute() || cfg!(target_arch = "wasm32") && path.has_root()) {
             return Err("Options path must be absolute");
         }
         let filename = path.to_str().ok_or("Options path is not UTF-8")?;

@@ -283,7 +283,7 @@ impl ScriptInterpreter {
         driver: &mut impl ScriptFrameDriver,
     ) -> GameLogicResult<bool> {
         #[cfg(feature = "script_profiling")]
-        let started_at = std::time::Instant::now();
+        let started_at = game_engine::common::clock::Instant::now();
         self.initialize_named_cache_on_first_update(driver)?;
         if self.frame_mut().mission_timers.tick_close_window() {
             self.presentation().record_window_close(false);

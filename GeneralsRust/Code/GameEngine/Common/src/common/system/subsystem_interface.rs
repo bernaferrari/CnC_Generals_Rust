@@ -10,7 +10,8 @@
 
 use std::any::Any;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use crate::common::clock::Instant;
+use std::time::Duration;
 
 /// Subsystem initialization result
 pub type SubsystemResult<T> = Result<T, SubsystemError>;

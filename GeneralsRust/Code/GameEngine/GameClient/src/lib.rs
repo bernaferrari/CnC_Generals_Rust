@@ -30,10 +30,7 @@ pub mod test_support;
 
 // Simulation time uses logic frames. Client input and rendering use this
 // monotonic clock for real-time UI and presentation intervals.
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use std::time::Instant as ClientInstant;
-#[cfg(target_arch = "wasm32")]
-pub(crate) use web_time::Instant as ClientInstant;
+pub(crate) use game_engine::common::clock::Instant as ClientInstant;
 
 // Core modules
 pub mod audio;

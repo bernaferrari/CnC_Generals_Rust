@@ -179,7 +179,7 @@ impl ResourceManager {
 
     /// Load a resource by name
     pub fn load_resource(&self, resource_name: &str) -> ResourceResult<Arc<ResourceData>> {
-        let start_time = std::time::Instant::now();
+        let start_time = crate::common::clock::Instant::now();
         let key = NameKeyGenerator::name_to_key_lowercase(resource_name);
 
         // Check cache first

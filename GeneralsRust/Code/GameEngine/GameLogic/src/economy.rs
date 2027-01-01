@@ -13,7 +13,7 @@ type ObjectId = ObjectID;
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, RwLock};
-use std::time::Instant;
+use game_engine::common::clock::Instant;
 
 /// Resource types in the game
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

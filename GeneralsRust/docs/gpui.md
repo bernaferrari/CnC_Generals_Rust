@@ -77,6 +77,21 @@ Give a moving ground unit another move order to redirect it. When the new destin
 
 In a native skirmish or campaign save, queued Shift orders keep their order and the original points you clicked. On load, a group can continue without a member it lost. Targets hidden by fog keep their last clicked marker. A factory still waiting for its builder keeps the production jobs from the matching build plan.
 
+### In a browser
+
+The same menus, HUD and simulation run in any browser with WebGPU. From `GeneralsRust`:
+
+```sh
+python3 Code/Main/scripts/run_browser_game.py "<Zero Hour folder>" "<Generals folder>"
+```
+
+The script builds the page, prints its address and streams the archives from
+your install. It needs `wasm-bindgen` at the version in `Cargo.lock` and a
+clang that targets WebAssembly. `--skip '^(Speech|Music)'` leaves archives out
+for a faster start. Sound begins after the first click. Saves, campaign
+progress and recent maps stay in the browser's storage. Replays and network
+play are not available there.
+
 ### HUD and settings
 
 In skirmish and multiplayer, the native GPUI minimap shows unexplored terrain in dark gray with muted blue water. The cover remains opaque to contacts. Scouted ground and visible areas retain their normal colors. Campaign minimaps retain black unexplored areas. Skirmish and multiplayer battlefields also lift the darkest terrain and water slightly. Custom shroud tints, detection and targeting keep their original behavior.

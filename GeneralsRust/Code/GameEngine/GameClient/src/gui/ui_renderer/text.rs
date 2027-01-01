@@ -350,7 +350,7 @@ fn load_ui_font_system() -> FontSystem {
     // is fully determined by its input order, so the parse fans out onto
     // scoped workers and merges in exact scan order: the database is
     // byte-identical to the serial scan, only the wall-clock changes.
-    let scan_start = std::time::Instant::now();
+    let scan_start = game_engine::common::clock::Instant::now();
     // Same locale resolution as cosmic-text `FontSystem::new`
     // (cosmic-text-0.19.0/src/font/system.rs:421-426).
     let locale = sys_locale::get_locale().unwrap_or_else(|| {

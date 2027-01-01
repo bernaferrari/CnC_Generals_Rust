@@ -449,7 +449,7 @@ impl AIPlayer {
                     },
                     player_id: self.player_id,
                     command_id: 0,
-                    timestamp: std::time::SystemTime::now(),
+                    timestamp: game_engine::common::clock::wall_time(),
                     selected_units: vec![caster],
                     modifier_keys: crate::command_system::ModifierKeys::default(),
                 });

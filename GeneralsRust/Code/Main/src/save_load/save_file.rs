@@ -417,6 +417,31 @@ impl CapturedSave {
     }
 }
 
+/// A player file other than a save. `None` means none has been stored yet.
+pub(crate) fn read_profile_file(path: &Path) -> SaveLoadResult<Option<Vec<u8>>> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return Ok(path.exists().then(|| std::fs::read(path)).transpose()?);
+    #[cfg(target_arch = "wasm32")]
+    match browser_slots::read(path) {
+        Ok(bytes) => Ok(Some(bytes.into_inner())),
+        Err(SaveLoadError::FileNotFound(_)) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn write_profile_file(path: &Path, encoded: &[u8]) -> SaveLoadResult<()> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(directory) = path.parent() {
+            std::fs::create_dir_all(directory)?;
+        }
+        super::replace_save_file(path, encoded)?;
+    }
+    #[cfg(target_arch = "wasm32")]
+    browser_slots::write(path, encoded)?;
+    Ok(())
+}
+
 fn write_encoded_save(path: &Path, encoded: &[u8]) -> SaveLoadResult<()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -505,7 +530,7 @@ impl SaveFileManager {
             pristine_map_name: None,
             campaign_side,
             mission_number,
-            save_date: save_wall_time(),
+            save_date: game_engine::common::clock::wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_owned(),
             play_time: std::time::Duration::ZERO,
             difficulty: campaign_difficulty(state),
@@ -815,7 +840,7 @@ impl SaveFileManager {
                 .unwrap_or_else(|| "Unknown".to_string()),
             campaign_side: None,
             mission_number: None,
-            save_date: save_wall_time(),
+            save_date: game_engine::common::clock::wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             play_time: std::time::Duration::from_secs(0), // Would track actual play time
             difficulty: GameDifficulty::Medium,
@@ -827,7 +852,7 @@ impl SaveFileManager {
 
     /// Auto save
     pub fn auto_save(&mut self, game_logic: &GameLogic) -> SaveLoadResult<()> {
-        let timestamp = save_wall_time()
+        let timestamp = game_engine::common::clock::wall_time()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
@@ -843,7 +868,7 @@ impl SaveFileManager {
                 .unwrap_or_else(|| "Unknown".to_string()),
             campaign_side: None,
             mission_number: None,
-            save_date: save_wall_time(),
+            save_date: game_engine::common::clock::wall_time(),
             game_version: env!("CARGO_PKG_VERSION").to_string(),
             play_time: std::time::Duration::from_secs(0),
             difficulty: GameDifficulty::Medium,
@@ -873,7 +898,7 @@ impl SaveFileManager {
 
     /// Rename the user-facing description in both the inventory metadata and
     /// the playable archive. Never change the slot, save time or preview.
-    #[cfg(all(not(target_arch = "wasm32"), any(test, gpui_menu_native)))]
+    #[cfg(any(test, gpui_menu_native))]
     pub(crate) fn rename_save(&self, filename: &str, description: &str) -> SaveLoadResult<()> {
         let path = self.checked_slot_path(filename)?;
         let description = description.trim();
@@ -884,6 +909,7 @@ impl SaveFileManager {
         {
             return Err(SaveLoadError::InvalidFormat);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if !path.symlink_metadata()?.is_file() {
             return Err(SaveLoadError::InvalidFormat);
         }
@@ -891,7 +917,10 @@ impl SaveFileManager {
         archive.save_info.description = description.to_owned();
         archive.save_info.display_name = description.to_owned();
         let encoded = encode_existing_save(&archive)?;
+        #[cfg(not(target_arch = "wasm32"))]
         super::replace_save_file(&path, &encoded)?;
+        #[cfg(target_arch = "wasm32")]
+        browser_slots::write(&path, &encoded)?;
         Ok(())
     }
 

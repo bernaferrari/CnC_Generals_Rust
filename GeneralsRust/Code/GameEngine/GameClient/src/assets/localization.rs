@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use game_engine::common::clock::Instant;
+use std::time::{Duration, SystemTime};
 use thiserror::Error;
 
 use super::{AssetError, AssetHandle};

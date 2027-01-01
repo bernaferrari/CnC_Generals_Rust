@@ -295,7 +295,7 @@ impl SnapshotBuilder {
         combat_particles.validate().map_err(SaveLoadError::Corrupted)?;
 
         let snapshot = WorldSnapshot {
-            timestamp: crate::save_load::save_wall_time(),
+            timestamp: game_engine::common::clock::wall_time(),
             frame_number: game_logic.get_current_frame(),
             // Last observed base-seed broadcast for the driving instance
             // (broadcast channel for recorder/skirmish/save reseeds).

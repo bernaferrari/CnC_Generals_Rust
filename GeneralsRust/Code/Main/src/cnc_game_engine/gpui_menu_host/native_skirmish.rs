@@ -5,6 +5,7 @@ use super::{
     MenuScreen, MenuText, MenuTextEdit, StartPosition,
 };
 use crate::gpui_menu::skirmish::TOGGLE_FAVORITE;
+use crate::save_load::save_file::{read_profile_file, write_profile_file};
 use game_client::gui::{
     callbacks::{self, skirmish_game_options_menu as options},
     gadgets::text::ValidationMode,
@@ -67,13 +68,13 @@ impl MapLibrary {
         let Some(root) = root else {
             return Self::default();
         };
-        match std::fs::read(root.join("MapLibrary.json")) {
-            Ok(bytes) => {
+        match read_profile_file(&root.join("MapLibrary.json")) {
+            Ok(Some(bytes)) => {
                 if let Ok(library) = serde_json::from_slice(&bytes) {
                     return library;
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Ok(None) => return Self::default(),
             Err(_) => {}
         }
         // Keep unreadable profiles intact. The gallery can still be used in memory.
@@ -83,16 +84,10 @@ impl MapLibrary {
         }
     }
 
-    fn save(&self, root: Option<&Path>) -> std::io::Result<()> {
+    fn save(&self, root: Option<&Path>) -> anyhow::Result<()> {
         let Some(root) = root else { return Ok(()) };
-        if self.read_failed {
-            return Err(std::io::Error::other("Could not read map library"));
-        }
-        std::fs::create_dir_all(root)?;
-        let mut file = tempfile::NamedTempFile::new_in(root)?;
-        serde_json::to_writer_pretty(file.as_file_mut(), self)?;
-        file.persist(root.join("MapLibrary.json"))
-            .map_err(|e| e.error)?;
+        anyhow::ensure!(!self.read_failed, "Could not read map library");
+        write_profile_file(&root.join("MapLibrary.json"), &serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
 

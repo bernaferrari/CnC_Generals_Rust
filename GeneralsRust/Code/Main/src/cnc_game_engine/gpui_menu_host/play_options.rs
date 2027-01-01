@@ -60,10 +60,10 @@ impl GpuiMenuHost {
         &mut self,
         epoch: u64,
         event: &str,
-        now: std::time::Instant,
+        now: crate::platform::MonotonicInstant,
     ) -> bool {
         let seconds = self.play.value("UnitChatter") as u64;
-        if seconds == 0 || !self.in_process_mode {
+        if seconds == 0 {
             self.last_response = None;
             return true;
         }
@@ -101,9 +101,6 @@ impl GpuiMenuHost {
             };
             *pending_rate = rate;
             return true;
-        }
-        if !self.in_process_mode {
-            return false;
         }
         if name == CAMERA_STYLE {
             let Some(&modern) = [true, false].get(index) else {
@@ -638,8 +635,6 @@ mod tests {
         assert_eq!(rate, 120);
         assert!(!host.select_option(RENDER_LIMIT, usize::MAX, &mut rate));
         assert_eq!(rate, 120);
-        assert!(!host.select_option(CAMERA_STYLE, 0, &mut rate));
-        host.in_process_mode = true;
         assert!(host.select_option("GPUI:Play:AutosaveMinutes", 2, &mut rate));
         assert!(host.select_option("GPUI:Play:ModernText", 2, &mut rate));
         assert!(!host.select_option("GPUI:Play:ModernKeys", 1, &mut rate));
@@ -656,7 +651,7 @@ mod tests {
     #[test]
     fn particle_styles_are_display_preferences_independent_of_controls() {
         for modern in [true, false] {
-            let mut host = GpuiMenuHost::new_in_process(None, None);
+            let mut host = GpuiMenuHost::new(None, None);
             host.pending_modern_camera = modern;
             assert!(host.select_option("GPUI:Play:ParticleEffects", 3, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
@@ -701,7 +696,7 @@ mod tests {
 
     #[test]
     fn hud_position_is_gpui_only_and_round_trips_without_changing_orders() {
-        let mut host = GpuiMenuHost::new_in_process(None, Some("wnd"));
+        let mut host = GpuiMenuHost::new(None, Some("wnd"));
         let mut profile = UserPreferences::new();
         for modern in [false, true] {
             host.pending_modern_camera = modern;
@@ -758,7 +753,7 @@ mod tests {
     #[test]
     fn unit_replies_are_paced_per_match_without_starving_rapid_clicks() {
         use std::time::{Duration, Instant};
-        let mut host = GpuiMenuHost::new_in_process(None, None);
+        let mut host = GpuiMenuHost::new(None, None);
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
         assert!(host.allow_unit_response(1, "select", at(0)));

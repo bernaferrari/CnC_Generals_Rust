@@ -32,7 +32,7 @@ impl game_engine::common::audio::audio_event_rts::AudioEventSelection
 struct RecentWorldSound {
     name: String,
     position: glam::Vec3,
-    time: std::time::Instant,
+    time: game_engine::common::clock::Instant,
     gain: f32,
 }
 
@@ -41,9 +41,9 @@ struct RecentWorldSound {
 #[derive(Default)]
 struct BattleMix {
     mode: i32,
-    last: Option<std::time::Instant>,
-    last_callout: Option<std::time::Instant>,
-    last_impact: Option<(std::time::Instant, f32)>,
+    last: Option<game_engine::common::clock::Instant>,
+    last_callout: Option<game_engine::common::clock::Instant>,
+    last_impact: Option<(game_engine::common::clock::Instant, f32)>,
     load: f32,
     listener: glam::Vec3,
     sliders: game_engine::common::audio::audio_event_rts::MilesVolumeSliders,
@@ -91,7 +91,7 @@ impl BattleMix {
         (gain > 0. && gain < 1.).then_some(520. + 15_480. * gain * gain)
     }
 
-    fn impact_gain(&self, now: std::time::Instant) -> f32 {
+    fn impact_gain(&self, now: game_engine::common::clock::Instant) -> f32 {
         let Some((start, strength)) = self.last_impact else { return 1. };
         let t = (now.saturating_duration_since(start).as_secs_f32() / 0.65).min(1.);
         1. - 0.35 * strength * (1. - t).powi(2)
@@ -123,7 +123,7 @@ impl BattleMix {
     // those repeats, leaving another part of the map free to sound distinct.
     fn repeat_gain(
         &mut self,
-        now: std::time::Instant,
+        now: game_engine::common::clock::Instant,
         event: &crate::game_logic::AudioEventRequest,
         gain: f32,
     ) -> f32 {
@@ -178,7 +178,7 @@ impl BattleMix {
                 || info.priority == AudioPriority::Critical)
     }
 
-    fn callout_gain(&self, now: std::time::Instant) -> f32 {
+    fn callout_gain(&self, now: game_engine::common::clock::Instant) -> f32 {
         let Some(start) = self.last_callout else { return 1. };
         // Keep the first syllable clear, then smoothly release over 600 ms.
         // Only new one-shots change. No live channel or bus is faded.
@@ -190,7 +190,7 @@ impl BattleMix {
 
     fn volume(
         &mut self,
-        now: std::time::Instant,
+        now: game_engine::common::clock::Instant,
         event: &crate::game_logic::AudioEventRequest,
         info: &game_engine::common::audio::AudioEventInfo,
     ) -> Option<f32> {
@@ -266,7 +266,7 @@ fn battle_mix_cinematic_impact_keeps_near_attacks_and_distant_bass() {
     let middle = mix.impact_cutoff_hz(&sound("BuildingCollapse1", 200.), &info).unwrap();
     let distant = mix.impact_cutoff_hz(&far, &info).unwrap();
     assert!(distant > 500. && distant < middle);
-    let now = std::time::Instant::now();
+    let now = game_engine::common::clock::Instant::now();
     mix.last_impact = Some((now, 1.));
     assert_eq!(mix.volume(now, &far, &info), None);
     assert!(mix.volume(now, &sound("Other", 0.), &info).unwrap() < 0.7);
@@ -284,7 +284,7 @@ fn battle_mix_recovers_between_bursts_and_protects_world_voices() {
     info.type_field = ST_WORLD;
     info.volume = 0.9;
     let event = crate::game_logic::AudioEventRequest::new("Test");
-    let now = std::time::Instant::now();
+    let now = game_engine::common::clock::Instant::now();
     assert_eq!(mix.volume(now, &event, &info), None);
     let overlap = mix.volume(now, &event, &info).unwrap();
     assert!(overlap > 0. && overlap < 0.9);
@@ -309,7 +309,7 @@ fn battle_mix_prioritizes_callouts_and_releases_without_muting_the_world() {
     info.priority = AudioPriority::Normal;
     info.type_field = ST_WORLD;
     info.volume = 0.8;
-    let now = std::time::Instant::now();
+    let now = game_engine::common::clock::Instant::now();
     let mut event = crate::game_logic::AudioEventRequest::new("World");
     assert!(!BattleMix::callout(&event, &info));
     event.unit_response = true;
@@ -349,7 +349,7 @@ fn battle_mix_weights_audible_nearby_repeats_without_double_falloff() {
         volume: 1.,
         ..Default::default()
     };
-    let now = std::time::Instant::now();
+    let now = game_engine::common::clock::Instant::now();
     let position = glam::Vec3::new(1000., 0., 0.);
     let sound = |name: &str, offset: f32| crate::game_logic::AudioEventRequest::new(name)
         .with_position(position + glam::Vec3::X * offset);
@@ -676,7 +676,7 @@ impl AudioManagerSubsystem {
         // Apply high-level toggles/events that don't require archive lookups yet.
         // Presentation FireSound loop stop is stop-only (no replay).
         let admitted = std::mem::take(&mut self.queued_events);
-        let now = std::time::Instant::now();
+        let now = game_engine::common::clock::Instant::now();
         // Reserve space before the first sound in the batch, even when the
         // announcement was enqueued last. Keep dispatch and RNG order intact.
         if self.battle_mix.mode != 0 && self._sounds_on && !admitted.is_empty()

@@ -661,7 +661,7 @@ fn load_map_ini_create_overrides_with_target(
     if contents.trim().is_empty() {
         return Ok(());
     }
-    let nanos = std::time::SystemTime::now()
+    let nanos = game_engine::common::clock::wall_time()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);

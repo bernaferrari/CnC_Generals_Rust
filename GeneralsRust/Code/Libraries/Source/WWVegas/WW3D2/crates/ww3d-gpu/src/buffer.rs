@@ -32,7 +32,7 @@ pub struct GpuBuffer {
     /// Buffer label for debugging
     label: Option<String>,
     /// Last update timestamp
-    last_update: std::time::Instant,
+    last_update: ww3d_core::Instant,
 }
 
 impl GpuBuffer {
@@ -50,7 +50,7 @@ impl GpuBuffer {
             usage: desc.usage,
             memory_type,
             label: desc.label.map(|s| s.to_string()),
-            last_update: std::time::Instant::now(),
+            last_update: ww3d_core::Instant::now(),
         })
     }
 
@@ -128,7 +128,7 @@ impl GpuBuffer {
         }
 
         device.queue().write_buffer(&self.buffer, 0, data);
-        self.last_update = std::time::Instant::now();
+        self.last_update = ww3d_core::Instant::now();
     }
 
     /// Read data from the buffer (requires COPY_SRC usage)
@@ -189,7 +189,7 @@ impl GpuBuffer {
             usage,
             memory_type: Self::infer_memory_type(usage),
             label: None,
-            last_update: std::time::Instant::now(),
+            last_update: ww3d_core::Instant::now(),
         }
     }
 

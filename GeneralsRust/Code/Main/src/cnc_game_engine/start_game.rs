@@ -433,7 +433,7 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         if admitted_lobby
             && self.startup.loading_overlay_active
-            && let Some(host) = self.application.gpui_menu.as_mut().filter(|host| host.in_process_mode)
+            && let Some(host) = self.application.gpui_menu.as_mut()
         {
             host.prepared_map = Some(prepared);
             return Ok(());

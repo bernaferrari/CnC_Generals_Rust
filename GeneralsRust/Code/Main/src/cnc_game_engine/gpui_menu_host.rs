@@ -43,7 +43,7 @@ use crate::gpui_menu::options_style::{CAMERA_STYLE, OptionsArea, OptionsLayout, 
 use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
     ChallengeCard, CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
-    MenuTextEdit, MenuWindow, StartPosition,
+    MenuImage, MenuTextEdit, StartPosition,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
 use game_client::gui::window_manager::WindowManager;
@@ -52,8 +52,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use active_menu::active_menu;
 use artwork::{
-    MenuArtCache, ShellBackdrop, crop_menu_artwork, decode_menu_page, export_map_thumbnail,
-    map_thumbnail, save_map_path,
+    MenuArtCache, crop_menu_artwork, decode_menu_page, map_thumbnail, save_map_path,
 };
 use challenge::{
     GENERAL_POSITION, fill_challenge_briefing, hover_challenge_general, project_challenge_roster,
@@ -65,13 +64,9 @@ use screen_projection::{CAREER_STATS, project_screen, projects_layout};
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
-    window: Option<MenuWindow>,
     pub(super) classic_buttons: bool,
     pub(super) native_loading: Option<crate::gpui_menu::MenuScreen>,
-    game_window_hidden: bool,
-    unavailable: bool,
-    shell_backdrop: Option<ShellBackdrop>,
-    menu_artwork: Option<MenuArtCache>,
+    menu_artwork: MenuArtCache,
     pub(super) user_data_root: Option<PathBuf>,
     browser: save_browser::SaveBrowser,
     pub(super) restore: Option<restore::Restore>,
@@ -86,9 +81,6 @@ pub(super) struct GpuiMenuHost {
     pub(super) portrait_page: usize,
     squad_pressed: bool,
     roster_layout: Option<hud::RosterLayout>,
-    /// True when GPUI owns the single application window and composites menus
-    /// directly in-process over the live 3D `wgpu` subview (no child process).
-    pub(super) in_process_mode: bool,
     pub(super) projected_window: Option<game_client::gui::callbacks::ProjectedWindowSize>,
     pub(super) modern_camera: bool,
     pub(super) pending_modern_camera: bool,
@@ -112,11 +104,11 @@ pub(super) struct GpuiMenuHost {
     pub(super) deployment: Option<(crate::gpui_menu::lan::LanMap, Vec<(u8, String)>)>,
     play: PlayOptions,
     draft: PlayOptions,
-    last_response: Option<(u64, std::time::Instant, String)>,
+    last_response: Option<(u64, crate::platform::MonotonicInstant, String)>,
     pub(super) requested_window_size: Option<(i32, i32)>,
     pub(super) prepared_map: Option<super::start_game::PreparedMap>,
-    /// True while an in-process GPUI menu overlay is currently visible.
-    in_process_overlay_active: bool,
+    /// A menu is on screen and takes input.
+    open: bool,
 }
 
 impl GpuiMenuHost {
@@ -137,115 +129,26 @@ impl GpuiMenuHost {
         self.user_data_root.as_ref().map(|root| root.join("Screenshots"))
     }
 
-    pub(super) fn new(user_data_root: Option<&Path>) -> Self {
+    pub(super) fn new(user_data_root: Option<&Path>, hud: Option<&str>) -> Self {
+        let classic_buttons = crate::gpui_menu::classic_style();
         Self {
             user_data_root: user_data_root.map(Path::to_path_buf),
-            classic_buttons: crate::gpui_menu::classic_style(),
+            classic_buttons,
+            hud_enabled: hud.map_or(!classic_buttons, |backend| backend == "gpui"),
             ..Self::default()
         }
     }
 
-    pub(super) fn new_in_process(user_data_root: Option<&Path>, hud: Option<&str>) -> Self {
-        let mut host = Self::new(user_data_root);
-        host.in_process_mode = true;
-        host.hud_enabled = hud.map_or(!host.classic_buttons, |backend| backend == "gpui");
-        host
-    }
-
     pub fn is_open(&self) -> bool {
-        self.window.is_some() || self.in_process_overlay_active
+        self.open
     }
 
-    pub(super) fn renders_in_process_overlay(&self) -> bool {
-        self.in_process_mode && self.in_process_overlay_active
+    fn set_open(&mut self, open: bool) {
+        self.open = open;
     }
 
-    pub(super) fn set_in_process_overlay_active(&mut self, active: bool) {
-        if self.in_process_mode {
-            self.in_process_overlay_active = active;
-        }
-    }
-
-    pub(super) fn owns_input(&self) -> bool {
-        self.window.as_ref().is_some_and(MenuWindow::is_presented)
-            || self.renders_in_process_overlay()
-    }
-
-    pub(super) fn take_shell_backdrop_capture(&mut self) -> Option<PathBuf> {
-        if self.in_process_mode || !self.owns_input() {
-            return None;
-        }
-        let backdrop = self.shell_backdrop.as_mut()?;
-        if std::mem::replace(&mut backdrop.capture_requested, true) {
-            return None;
-        }
-        Some(backdrop.path())
-    }
-
-    fn poll(
-        &mut self,
-        window: &super::HostWindow,
-        screen: &MenuScreen,
-    ) -> Option<(MenuAction, Vec<MenuTextEdit>)> {
-        if self.unavailable || self.in_process_mode {
-            return None;
-        }
-        let result = (|| -> std::io::Result<_> {
-            if self.window.is_none() {
-                self.window = Some(MenuWindow::open()?);
-            }
-            let menu = self.window.as_mut().expect("menu window initialized");
-            menu.publish(screen)?;
-            let input = menu.receive(screen)?;
-            if menu.is_presented() && !self.game_window_hidden {
-                // Wayland compositors may keep this window visible. The menu
-                // still owns input until its renderer closes or fails.
-                window.set_visible(false);
-                self.game_window_hidden = true;
-            }
-            Ok(input)
-        })();
-        match result {
-            Ok(input) => input,
-            Err(error) => {
-                self.close(window);
-                self.unavailable = true;
-                log::warn!("GPUI menu returned to WND: {error}");
-                None
-            }
-        }
-    }
-
-    pub fn show_map_loading(
-        &mut self,
-        window: &super::HostWindow,
-        windows: &game_client::gui::window_manager::WindowManagerOwner,
-        kind: game_client::gui::load_screen::LoadScreenKind,
-    ) {
-        if self.in_process_mode {
-            return;
-        }
-        use game_client::gui::load_screen::descriptor_for_kind;
-        let screen = windows.with_manager_ref(|manager| {
-            let root = manager.find_window_by_name(descriptor_for_kind(kind).root)?;
-            let layout = root.borrow().get_layout()?;
-            let layout = layout.borrow();
-            project_screen(&layout, None, GameState::Loading, manager, false, None)
-        });
-        if let Some(mut screen) = screen {
-            screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
-            self.poll(window, &screen);
-        }
-    }
-
-    fn close(&mut self, window: &super::HostWindow) {
-        self.window = None;
-        self.in_process_overlay_active = false;
-        self.shell_backdrop = None;
-        if std::mem::take(&mut self.game_window_hidden) {
-            window.set_visible(true);
-            window.focus_window();
-        }
+    fn close(&mut self) {
+        self.open = false;
     }
 }
 
@@ -260,7 +163,7 @@ pub(super) enum MenuProjection {
 impl CnCGameEngine {
     /// Project the current offline/pause menu directly for the in-process GPUI
     /// host without spawning a child process or capturing static screenshots.
-    pub(super) fn project_in_process_gpui_menu(&mut self) -> MenuProjection {
+    pub(super) fn project_gpui_menu(&mut self) -> MenuProjection {
         // The host projects menus at completed simulation boundaries. Keep
         // the existing overlay while the next tick is using world services.
         if self.game_logic.is_simulating() {
@@ -311,20 +214,13 @@ impl CnCGameEngine {
                 && self.get_state() == GameState::Loading => return MenuProjection::Transitioning,
             MenuProjection::Close => {
                 if let Some(menu) = self.application.gpui_menu.as_mut() {
-                    menu.set_in_process_overlay_active(false);
+                    menu.set_open(false);
                 }
                 return MenuProjection::Close;
             }
         };
         self.project_save_browser(&mut screen);
         if let Some(menu) = self.application.gpui_menu.as_mut() {
-            let logo = self.control.game_client.receiving_ui_image("GeneralsLogo");
-            menu.add_shell_backdrop(
-                &mut screen,
-                logo,
-                &self.game_logic.services.world_services,
-                &self.application.application_assets,
-            );
             menu.add_menu_artwork(
                 &mut screen,
                 &self.control.game_client,
@@ -345,24 +241,20 @@ impl CnCGameEngine {
                 info.battlefield = gallery_map_label(&self.control.game_client, map_name);
                 if info.map.image.is_none()
                     && let Some(path) = save_map_path(map_name)
-                    && let Some(cache) = menu.menu_artwork.as_mut()
                 {
-                    let dest = cache.directory.path().join(format!("{}.png", cache.images.len()));
-                    info.map.image = cache.images.entry((path.clone(), false)).or_insert_with(|| {
-                        export_map_thumbnail(&path, &self.game_logic.services.world_services,
-                            &self.application.application_assets, dest)
-                    }).clone();
+                    info.map.image = menu.menu_artwork.map_thumbnail(&path,
+                        &self.game_logic.services.world_services,
+                        &self.application.application_assets);
                 }
                 // ShellGameLoadScreen has no WND map rectangle for replays.
                 if (info.map.width == 0 || info.map.height == 0)
-                    && let Some(path) = &info.map.image
-                    && let Ok((width, height)) = image::image_dimensions(path)
+                    && let Some((width, height)) = info.map.image.as_ref().and_then(MenuImage::dimensions)
                 {
                     info.map.width = width;
                     info.map.height = height;
                 }
             }
-            menu.set_in_process_overlay_active(true);
+            menu.set_open(true);
         }
         MenuProjection::Active(screen)
     }
@@ -499,7 +391,7 @@ impl CnCGameEngine {
                             MenuButtonRoute::ResetOptions => {
                                 self.clock.render_limit.pending = super::render_limit::DEFAULT_RATE;
                                 if let Some(host) = self.application.gpui_menu.as_mut() {
-                                    reset_controls = host.in_process_mode;
+                                    reset_controls = true;
                                     host.pending_modern_camera = true;
                                     host.draft = PlayOptions::default();
                                 }
@@ -550,50 +442,11 @@ impl CnCGameEngine {
         if matches!(projection, MenuProjection::Close)
             && let Some(menu) = self.application.gpui_menu.as_mut()
         {
-            menu.close(&self.application.window);
+            menu.close();
         }
         Ok(())
     }
 
-    pub(super) fn tick_gpui_menu(&mut self) -> Result<(), String> {
-        if self.application.gpui_menu.is_none() {
-            return Ok(());
-        }
-        if self.application.gpui_menu.as_ref().is_some_and(|menu| menu.in_process_mode) {
-            return Ok(());
-        }
-        let mut screen = match active_menu(self) {
-            MenuProjection::Active(screen) => screen,
-            MenuProjection::Transitioning => return Ok(()),
-            MenuProjection::Close => {
-                if let Some(menu) = self.application.gpui_menu.as_mut() {
-                    menu.close(&self.application.window);
-                }
-                return Ok(());
-            }
-        };
-        self.project_save_browser(&mut screen);
-        let input = self.application.gpui_menu.as_mut().and_then(|menu| {
-            let logo = self.control.game_client.receiving_ui_image("GeneralsLogo");
-            menu.add_shell_backdrop(
-                &mut screen,
-                logo,
-                &self.game_logic.services.world_services,
-                &self.application.application_assets,
-            );
-            menu.add_menu_artwork(
-                &mut screen,
-                &self.control.game_client,
-                &self.game_logic.services.world_services,
-                &self.application.application_assets,
-            );
-            menu.poll(&self.application.window, &screen)
-        });
-        if let Some((action, edits)) = input {
-            self.apply_gpui_menu_action(&screen.layout, action, edits)?;
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,7 @@
 pub(crate) mod console;
 pub(crate) mod lan;
 pub(crate) mod menu_button;
+mod menu_image;
 pub(crate) mod options_style;
 pub(crate) mod score;
 mod replay;
@@ -9,10 +10,10 @@ mod save_gallery;
 mod shell_style;
 pub(crate) mod skirmish;
 mod text_input;
+mod theme;
 #[cfg(test)]
 mod tests;
 mod challenge;
-mod child;
 mod keys;
 mod labels;
 mod loading;
@@ -21,8 +22,7 @@ mod screens;
 mod widgets;
 
 use challenge::*;
-pub use child::run_child_if_requested;
-pub(crate) use child::configure_menu_theme;
+pub(crate) use theme::configure_menu_theme;
 pub(crate) use labels::*;
 use loading::*;
 use widgets::*;
@@ -40,20 +40,11 @@ use gpui_kit::{
     self as gpui, App, Bounds, Context, Entity, FocusHandle, FontWeight, ObjectFit, SharedString,
     Window, WindowBounds, WindowOptions, div, img, px, rgb, rgba, size,
 };
-use serde::{Deserialize, Serialize};
+pub(crate) use menu_image::MenuImage;
 use std::collections::BTreeMap;
-use std::io::{self, BufRead, BufReader, Write};
-use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::time::Duration;
+use std::sync::mpsc::SyncSender;
 
-const CHILD_ARGUMENT: &str = "--generals-gpui-menu-process";
-// A full eight-slot roster includes labels and artwork for each picker.
-// A full save inventory includes thumbnail paths and metadata, never pixels.
-const MAX_MESSAGE: usize = 1024 * 1024;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuAction {
     Lan(lan::LanAction),
     Press(String),
@@ -84,30 +75,26 @@ impl MenuAction {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MenuChoice {
     pub text: String,
     pub enabled: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swatch_rgb: Option<u32>,
-    #[serde(skip)]
     pub icon_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub icon: Option<PathBuf>,
+    pub icon: Option<MenuImage>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MenuChoices {
     pub name: String,
     pub current_text: String,
-    #[serde(default)]
     pub caption: Option<String>,
     pub selected: Option<usize>,
     pub enabled: bool,
     pub items: Vec<MenuChoice>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MenuSlider {
     pub name: String,
     pub text: String,
@@ -117,7 +104,7 @@ pub(crate) struct MenuSlider {
     pub value: i32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MenuText {
     pub name: String,
     pub label: String,
@@ -140,13 +127,13 @@ impl MenuText {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 pub(crate) struct MenuTextEdit {
     pub name: String,
     pub value: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CreditLine {
     pub text: String,
     pub second: Option<String>,
@@ -155,7 +142,7 @@ pub(crate) struct CreditLine {
     pub emphasized: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct StartPosition {
     pub name: String,
     pub text: String,
@@ -165,24 +152,22 @@ pub(crate) struct StartPosition {
     pub occupied: bool,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MapPreview {
-    #[serde(skip)]
     pub image_name: Option<String>,
-    pub image: Option<PathBuf>,
+    pub image: Option<MenuImage>,
     pub width: u32,
     pub height: u32,
     pub positions: Vec<StartPosition>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LoadImage {
-    #[serde(skip)]
     pub name: Option<String>,
-    pub path: Option<PathBuf>,
+    pub path: Option<MenuImage>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LoadPersona {
     pub portrait: LoadImage,
     pub name: String,
@@ -191,7 +176,7 @@ pub(crate) struct LoadPersona {
 }
 
 /// One row per original slot. AI rows have no progress bar by design.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LoadSlot {
     pub name: String,
     pub side: String,
@@ -199,9 +184,8 @@ pub(crate) struct LoadSlot {
     pub percent: Option<u8>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct LoadingBriefing {
-    #[serde(default)]
     pub battlefield: String,
     pub background: LoadImage,
     pub map: MapPreview,
@@ -209,7 +193,7 @@ pub(crate) struct LoadingBriefing {
     pub slots: BTreeMap<u8, LoadSlot>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ChallengeCard {
     pub name: String,
     pub enabled: bool,
@@ -218,12 +202,11 @@ pub(crate) struct ChallengeCard {
     pub strategy: String,
     pub branch: String,
     pub rank: String,
-    #[serde(skip)]
     pub portraits: Vec<String>,
-    pub image: Option<PathBuf>,
+    pub image: Option<MenuImage>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum MenuControl {
     Lan(Box<lan::LanScreen>),
     LoadingBriefing(Box<LoadingBriefing>),
@@ -243,11 +226,9 @@ pub(crate) enum MenuControl {
         text: String,
         enabled: bool,
         selected: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         favorite: Option<bool>,
-        #[serde(skip)]
         map_path: String,
-        image: Option<PathBuf>,
+        image: Option<MenuImage>,
     },
     ReplayFile {
         filename: String,
@@ -266,7 +247,6 @@ pub(crate) enum MenuControl {
         text: String,
         detail: String,
         new_save: bool,
-        #[serde(default)]
         preview: SavePreview,
         enabled: bool,
         selected: Option<bool>,
@@ -283,7 +263,6 @@ pub(crate) enum MenuControl {
         text: String,
         enabled: bool,
         selected: Option<bool>,
-        #[serde(default)]
         checkbox: bool,
     },
 }
@@ -336,47 +315,34 @@ impl MenuControl {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SavePreview {
     // Retained by the host only for looking up legacy map artwork.
-    #[serde(skip)]
     pub map_source: String,
-    pub image: Option<PathBuf>,
+    pub image: Option<MenuImage>,
     pub faction: String,
     pub mode: String,
     pub map: String,
     pub elapsed: Option<u32>,
     pub timestamp: Option<u64>,
-    pub emblem: Option<PathBuf>,
+    pub emblem: Option<MenuImage>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MenuScreen {
     pub layout: String,
     pub controls: Vec<MenuControl>,
-    pub shell_backdrop: Option<PathBuf>,
-    #[serde(default)]
-    pub shell_logo: Option<PathBuf>,
-    #[serde(default)]
-    pub campaign_emblems: BTreeMap<String, PathBuf>,
-    #[serde(default)]
-    pub frame_art: Option<PathBuf>,
-    #[serde(default)]
+    pub shell_backdrop: Option<MenuImage>,
+    pub shell_logo: Option<MenuImage>,
+    pub campaign_emblems: BTreeMap<String, MenuImage>,
+    pub frame_art: Option<MenuImage>,
     pub button_art: Option<menu_button::ButtonArtwork>,
-    #[serde(default)]
     pub options: Option<options_style::OptionsLayout>,
-    #[serde(default)]
     pub elapsed_seconds: Option<u32>,
-    #[serde(default)]
     pub save_mode: Option<bool>,
-    #[serde(default)]
     pub continue_save: Option<SavePreview>,
-    #[serde(default)]
     pub current_save: Option<SavePreview>,
-    #[serde(default)]
     pub save_error: Option<String>,
-    #[serde(default)]
     pub capacity_warning: Option<String>,
 }
 
@@ -465,7 +431,7 @@ impl MenuScreen {
     }
 
     fn shell_backdrop_is_ready(&self) -> bool {
-        self.shell_backdrop.as_ref().is_some_and(|path| path.is_file())
+        self.shell_backdrop.as_ref().is_some_and(MenuImage::is_ready)
     }
 
     fn rows(&self) -> Vec<MenuRow<'_>> {
@@ -597,15 +563,14 @@ impl MenuScreen {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub(crate) struct MenuFrame {
     pub(crate) revision: u64,
     pub(crate) screen: MenuScreen,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug)]
 pub(crate) enum MenuEvent {
-    Presented(u64),
     Escape(u64),
     Activate {
         revision: u64,
@@ -615,8 +580,6 @@ pub(crate) enum MenuEvent {
 }
 
 /// Per-`gpui::App` in-process menu event channel (zero Rust process globals).
-/// Present when GPUI hosts the single game window directly; absent only in the
-/// legacy non-macOS child-process fallback.
 #[derive(Clone)]
 pub(crate) struct MenuEventDispatcher {
     pub(crate) tx: SyncSender<MenuEvent>,
@@ -627,8 +590,6 @@ impl gpui::Global for MenuEventDispatcher {}
 fn emit_menu_event(cx: &App, event: MenuEvent) {
     if let Some(dispatcher) = cx.try_global::<MenuEventDispatcher>() {
         let _ = dispatcher.tx.try_send(event);
-    } else {
-        let _ = write_message(io::stdout().lock(), &event);
     }
 }
 
@@ -651,216 +612,8 @@ fn notify_text_edit(cx: &App, revision: u64, edit: MenuTextEdit) {
     }
 }
 
-fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result<()> {
-    let bytes = serde_json::to_vec(message)?;
-    if bytes.len() >= MAX_MESSAGE {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("menu message is {} bytes (limit {MAX_MESSAGE})", bytes.len()),
-        ));
-    }
-    writer.write_all(&bytes)?;
-    writer.write_all(b"\n")?;
-    writer.flush()
-}
-
-fn receive_messages<T: serde::de::DeserializeOwned>(
-    mut reader: impl BufRead,
-    sender: SyncSender<T>,
-) {
-    use std::io::Read;
-    let mut line = Vec::new();
-    loop {
-        line.clear();
-        let result = reader
-            .by_ref()
-            .take(MAX_MESSAGE as u64)
-            .read_until(b'\n', &mut line);
-        if !matches!(result, Ok(1..)) || line.last() != Some(&b'\n') {
-            return;
-        }
-        let Ok(message) = serde_json::from_slice(&line) else {
-            return;
-        };
-        if sender.send(message).is_err() {
-            return;
-        }
-    }
-}
-
-/// The engine holds one child and delivers a new view only when the menu changes.
-pub(crate) struct MenuWindow {
-    child: Child,
-    outgoing: SyncSender<MenuFrame>,
-    incoming: Receiver<MenuEvent>,
-    screen: Option<MenuScreen>,
-    revision: u64,
-    layout_start: u64,
-    presented: bool,
-}
-
-impl MenuWindow {
-    pub fn open() -> io::Result<Self> {
-        let mut child = Command::new(std::env::current_exe()?)
-            .arg(CHILD_ARGUMENT)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
-        let mut writer = child.stdin.take().expect("child stdin configured as piped");
-        let reader = child
-            .stdout
-            .take()
-            .expect("child stdout configured as piped");
-        let (outgoing, frames) = mpsc::sync_channel::<MenuFrame>(1);
-        let (receipts, incoming) = mpsc::sync_channel(16);
-        std::thread::spawn(move || {
-            while let Ok(frame) = frames.recv() {
-                if let Err(error) = write_message(&mut writer, &frame) {
-                    log::warn!("Could not send GPUI menu frame {}: {error}", frame.revision);
-                    break;
-                }
-            }
-        });
-        std::thread::spawn(move || receive_messages(BufReader::new(reader), receipts));
-        Ok(Self {
-            child,
-            outgoing,
-            incoming,
-            screen: None,
-            revision: 0,
-            layout_start: 0,
-            presented: false,
-        })
-    }
-
-    pub fn publish(&mut self, screen: &MenuScreen) -> io::Result<()> {
-        if self.screen.as_ref() == Some(screen) {
-            return Ok(());
-        }
-        let revision = self
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| io::Error::other("menu revision exhausted"))?;
-        let frame = MenuFrame {
-            revision,
-            screen: screen.clone(),
-        };
-        match self.outgoing.try_send(frame) {
-            Ok(()) => {
-                self.revision = revision;
-                if self.screen.as_ref().map(|prior| prior.layout.as_str()) != Some(&screen.layout) {
-                    self.layout_start = revision;
-                    log::debug!("GPUI menu received layout {}", screen.layout);
-                }
-                self.screen = Some(screen.clone());
-                Ok(())
-            }
-            Err(TrySendError::Full(_)) => Ok(()),
-            Err(TrySendError::Disconnected(_)) => Err(io::ErrorKind::BrokenPipe.into()),
-        }
-    }
-
-    pub fn receive(
-        &mut self,
-        current: &MenuScreen,
-    ) -> io::Result<Option<(MenuAction, Vec<MenuTextEdit>)>> {
-        if self.child.try_wait()?.is_some() {
-            return Err(io::ErrorKind::BrokenPipe.into());
-        }
-        for event in self.incoming.try_iter() {
-            match event {
-                MenuEvent::Presented(revision)
-                    if (self.layout_start..=self.revision).contains(&revision) =>
-                {
-                    self.presented = true
-                }
-                // Escape describes the current layout's back action. It can
-                // arrive while animation or settings stamps update the view.
-                MenuEvent::Escape(revision)
-                    if (self.layout_start..=self.revision).contains(&revision)
-                        && self.screen.as_ref().is_some_and(|screen| screen.layout == current.layout) =>
-                {
-                    if let Some(action) = current.escape_action() {
-                        return Ok(Some((action, Vec::new())));
-                    }
-                }
-                // The roll advances even while the child processes its back button.
-                MenuEvent::Activate {
-                    action: MenuAction::DismissCredits,
-                    edits,
-                    revision,
-                } if (self.layout_start..=self.revision).contains(&revision)
-                    && edits.is_empty()
-                    && current
-                        .controls
-                        .iter()
-                        .any(|control| matches!(control, MenuControl::Credits(_))) =>
-                {
-                    return Ok(Some((MenuAction::DismissCredits, edits)));
-                }
-                MenuEvent::Activate {
-                    revision,
-                    action,
-                    edits,
-                } if (self.layout_start..=self.revision).contains(&revision)
-                    && self.screen.as_ref().is_some_and(|s| s.layout == current.layout)
-                    && (matches!(action, MenuAction::EditText)
-                        || current
-                            .controls
-                            .iter()
-                            .any(|control| control.permits(&action)))
-                    && edits.iter().enumerate().all(|(index, edit)| {
-                        !edits[..index].iter().any(|prior| prior.name == edit.name)
-                            && current.controls.iter().any(|control| {
-                                matches!(control, MenuControl::Text(text) if text.permits(edit))
-                            })
-                    }) =>
-                {
-                    // Coalesce consecutive SetSlider events for the same slider so rapid drags never rubber-band.
-                    let mut final_action = action;
-                    let mut final_edits = edits;
-                    if let MenuAction::SetSlider { ref name, .. } = final_action {
-                        let target_name = name.clone();
-                        while let Ok(MenuEvent::Activate {
-                            revision: next_rev,
-                            action: next_action,
-                            edits: next_edits,
-                        }) = self.incoming.try_recv()
-                        {
-                            if (self.layout_start..=self.revision).contains(&next_rev)
-                                && matches!(&next_action, MenuAction::SetSlider { name: n, .. } if n == &target_name)
-                                && current.controls.iter().any(|c| c.permits(&next_action))
-                            {
-                                final_action = next_action;
-                                final_edits = next_edits;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                    return Ok(Some((final_action, final_edits)));
-                }
-                _ => {}
-            }
-        }
-        Ok(None)
-    }
-
-    pub fn is_presented(&self) -> bool {
-        self.presented
-    }
-}
-
-impl Drop for MenuWindow {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
 pub(crate) struct MenuView {
     frame: MenuFrame,
-    last_presented: Option<u64>,
     open_picker: Option<String>,
     gallery: save_gallery::Gallery,
     map_capacity: Option<u8>,
@@ -877,7 +630,7 @@ pub(crate) struct MenuView {
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
 }
 
-// Read once per window. The child inherits the same preference as the host.
+// Read once per window.
 pub(crate) fn classic_style() -> bool {
     std::env::var("GENERALS_GPUI_STYLE").is_ok_and(|style| style.eq_ignore_ascii_case("classic"))
 }
@@ -887,7 +640,7 @@ impl MenuView {
         self.frame.revision
     }
 
-    pub(crate) fn new_in_process(
+    pub(crate) fn new(
         initial: MenuScreen,
         live_3d_backdrop: bool,
         window: &mut Window,
@@ -904,7 +657,6 @@ impl MenuView {
                 revision: 1,
                 screen: initial,
             },
-            last_presented: None,
             open_picker: None,
             gallery: Default::default(),
             map_capacity: None,
@@ -1113,12 +865,6 @@ impl Render for MenuView {
             || credits_screen;
         let colors = Theme::global(cx).tokens.colors;
         let text_fields = &self.text_fields;
-        if self.last_presented != Some(revision) {
-            self.last_presented = Some(revision);
-            window.on_next_frame(move |_, cx| {
-                emit_menu_event(cx, MenuEvent::Presented(revision));
-            });
-        }
         let pane = div()
             .flex()
             .flex_col()
@@ -1171,7 +917,7 @@ impl Render for MenuView {
         // at its top edge, so continue the full pause backdrop behind settings.
         let backdrop = if (loading_screen || ((pause_menu || alert_dialog || options.is_some()) && !self.classic))
             && self.shell_backdrop_ready
-            && let Some(path) = self.frame.screen.shell_backdrop.as_deref() {
+            && let Some(path) = self.frame.screen.shell_backdrop.as_ref() {
             shell_style::StageBackdrop::Image(path)
         } else if loading_screen {
             // During synchronous startup Metal still holds the previous WND scene.
@@ -1182,7 +928,7 @@ impl Render for MenuView {
             .frame
             .screen
             .shell_backdrop
-            .as_deref()
+            .as_ref()
             .filter(|_| self.shell_backdrop_ready)
         {
             shell_style::StageBackdrop::Image(path)
@@ -1235,7 +981,7 @@ impl Render for MenuView {
                     .enumerate()
                     .map(|(index, row)| render_row(index, row)),
             );
-            let logo = self.frame.screen.shell_logo.as_deref();
+            let logo = self.frame.screen.shell_logo.as_ref();
             if self.classic {
                 shell_style::render(controls, backdrop, logo, &colors).into_any_element()
             } else {

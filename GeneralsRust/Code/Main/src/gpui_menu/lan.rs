@@ -11,7 +11,9 @@ const CHAT: &str = "GPUI:Lan:Chat";
 const CHAT_LIMIT: usize = 100;
 pub(super) const ADDRESS: &str = "GPUI:Lan:Address";
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+// Builds without networking show only the unavailable page.
+#[cfg_attr(not(feature = "network"), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum LanPhase {
     #[default]
     Setup,
@@ -22,21 +24,21 @@ pub(crate) enum LanPhase {
     Unavailable,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LanPlayer {
     pub name: String,
     pub ready: bool,
     pub local: bool,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LanMap {
     pub name: String,
     pub players: usize,
-    pub image: Option<PathBuf>,
+    pub image: Option<MenuImage>,
 }
 
-#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct LanScreen {
     pub phase: LanPhase,
     pub name: String,
@@ -50,7 +52,7 @@ pub(crate) struct LanScreen {
     pub ready: bool,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum LanAction {
     Host { name: String },
     Join { name: String, address: String },
@@ -491,7 +493,7 @@ fn lobby(
                 let name = skirmish::map_label(&map.name).0;
                 let label = format!("{name} ({})", map.players);
                 let tile =
-                    skirmish::map_tile_with_height(&label, map.image.as_deref(), selected, preview)
+                    skirmish::map_tile_with_height(&label, map.image.as_ref(), selected, preview)
                         .flex_1()
                         .id(action.element_id())
                         .role(gpui::accesskit::Role::ListBoxOption)
@@ -515,7 +517,7 @@ fn lobby(
         maps = maps.child(div().relative().child(choices).vertical_scrollbar(&scroll));
     } else if let Some(map) = current {
         let label = format!("{} ({})", skirmish::map_label(&map.name).0, map.players);
-        maps = maps.child(skirmish::map_tile(&label, map.image.as_deref(), false));
+        maps = maps.child(skirmish::map_tile(&label, map.image.as_ref(), false));
     } else {
         maps = maps.child("Waiting for the host to choose a map");
     }
@@ -966,11 +968,6 @@ mod tests {
                     LanPhase::Joined | LanPhase::Hosting => 1,
                     _ => 0,
                 }
-            );
-            let bytes = serde_json::to_vec(&screen).unwrap();
-            assert_eq!(
-                serde_json::from_slice::<MenuScreen>(&bytes).unwrap(),
-                screen
             );
         }
     }

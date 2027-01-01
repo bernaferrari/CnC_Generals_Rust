@@ -136,7 +136,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             }
         }
         if gallery {
-            screen.shell_backdrop = engine.save_preview_backdrop();
+            screen.shell_backdrop = engine.save_preview_backdrop().map(MenuImage::File);
         }
         screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
     }
@@ -146,7 +146,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             || (matches!(screen.layout.as_str(), "messagebox.wnd" | "quitmessagebox.wnd")
                 && (state == GameState::Paused || engine.control.game_client.quit_menu_visible())))
     {
-        screen.shell_backdrop = engine.save_preview_backdrop();
+        screen.shell_backdrop = engine.save_preview_backdrop().map(MenuImage::File);
     }
     if let MenuProjection::Active(screen) = &mut result
         && let Some(display) = screen.options.as_mut().and_then(|layout| {
@@ -191,7 +191,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         }));
     }
     if let MenuProjection::Active(screen) = &mut result
-        && let Some(host) = engine.application.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+        && let Some(host) = engine.application.gpui_menu.as_ref()
         && let Some(section) = screen.options.as_mut().and_then(|layout| {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Controls)
         })

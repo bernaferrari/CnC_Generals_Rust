@@ -5,6 +5,8 @@ mod blueprint;
 pub(in crate::cnc_game_engine) use blueprint::SavedBlueprintPlans;
 use super::native_commands::HudTip;
 use super::*;
+use crate::save_load::save_file::{read_profile_file, write_profile_file};
+use anyhow::Context as _;
 use glam::Vec3;
 use gpui::FontWeight;
 
@@ -1583,8 +1585,8 @@ impl Library {
         let Some(root) = root else {
             return Self::default();
         };
-        match std::fs::read(root.join("BuildLibrary.json")) {
-            Ok(bytes) => {
+        match read_profile_file(&root.join("BuildLibrary.json")) {
+            Ok(Some(bytes)) => {
                 if let Ok(data) = serde_json::from_slice::<Self>(&bytes)
                     && data.layouts.iter().all(|(name, sites)| {
                         !name.is_empty()
@@ -1597,8 +1599,8 @@ impl Library {
                     return data;
                 }
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
-            _ => {}
+            Ok(None) => return Self::default(),
+            Err(_) => {}
         }
         Self {
             read_failed: true,
@@ -1606,15 +1608,11 @@ impl Library {
         }
     }
 
-    fn save(&self, root: Option<&std::path::Path>) -> std::io::Result<()> {
+    fn save(&self, root: Option<&std::path::Path>) -> anyhow::Result<()> {
         let root = root
             .filter(|_| !self.read_failed)
-            .ok_or_else(|| std::io::Error::other("Unavailable profile"))?;
-        std::fs::create_dir_all(root)?;
-        let mut file = tempfile::NamedTempFile::new_in(root)?;
-        serde_json::to_writer_pretty(file.as_file_mut(), self)?;
-        file.persist(root.join("BuildLibrary.json"))
-            .map_err(|e| e.error)?;
+            .context("Unavailable profile")?;
+        write_profile_file(&root.join("BuildLibrary.json"), &serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
 }

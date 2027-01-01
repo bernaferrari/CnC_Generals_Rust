@@ -6,10 +6,7 @@
 use super::gadgets::{ProgressBar, ProgressBarBuilder, ProgressBarStyle};
 use std::collections::VecDeque;
 use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use game_engine::common::clock::Instant;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LoadingProgressDrawInfo {

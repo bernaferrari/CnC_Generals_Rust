@@ -314,56 +314,44 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-    fn enable_browser_audio_from_input(&mut self, event: &WindowEvent) {
+    /// Browsers keep a page silent until its first click or key press. Returns
+    /// true once the game has its output, or knows that it cannot get one.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn open_browser_audio(&mut self) -> bool {
         use game_engine::common::audio::game_audio::BrowserAudioContent;
         use game_engine::common::language::{LanguageId, get_current_language};
 
-        if !matches!(
-            event,
-            WindowEvent::MouseInput { state: ElementState::Pressed, .. }
-                | WindowEvent::KeyboardInput {
-                    event: KeyEvent { state: ElementState::Pressed, repeat: false, .. },
-                    ..
-                }
-                | WindowEvent::Touch(winit::event::Touch {
-                    phase: winit::event::TouchPhase::Ended,
-                    ..
-                })
-        ) {
-            return;
-        }
-        // Winit also delivers modifier and synthetic key events. Opening a
-        // CPAL stream on those paths can retain a suspended AudioContext.
-        if !web_sys::window().is_some_and(|window| window.navigator().user_activation().is_active()) {
-            return;
+        if !web_sys::window()
+            .is_some_and(|window| window.navigator().user_activation().has_been_active())
+        {
+            return false;
         }
         let Some(audio) = self.application.subsystem_manager
             .get::<crate::subsystem_manager::AudioManagerSubsystem>()
             .and_then(|audio| audio.receiving_audio_device())
         else {
-            return;
+            return false;
         };
         let Ok(mut audio) = audio.lock() else {
-            return;
+            return false;
         };
-        match audio.enable_browser_output(|| {
+        let opened = audio.enable_browser_output(|| {
             let language = match get_current_language() {
                 LanguageId::Us | LanguageId::Uk | LanguageId::Unknown => "English",
                 other => other.to_name(),
             };
             let mounts = &self.game_logic.services.world_services.common().application.file_system;
             BrowserAudioContent::from_mounted_files(language.to_string(), std::sync::Arc::clone(mounts))
-        }) {
-            Ok(true) => log::info!("Browser audio output opened after user input"),
-            Ok(false) => {}
-            Err(error) => log::warn!("{error}"),
+        });
+        if let Err(error) = opened {
+            log::warn!("{error}");
         }
+        true
     }
 
     pub fn input(&mut self, event: &WindowEvent) -> Result<bool, String> {
         #[cfg(gpui_menu_native)]
-        if self.application.gpui_menu.as_ref().is_some_and(|menu| menu.owns_input())
+        if self.application.gpui_menu.as_ref().is_some_and(|menu| menu.is_open())
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. }
@@ -379,9 +367,6 @@ impl CnCGameEngine {
         {
             return Ok(true);
         }
-        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
-        self.enable_browser_audio_from_input(event);
-
         Ok(match event {
             // winit may replay held keys when focus returns. A replay must
             // neither issue an order nor re-arm a key cleared by focus loss.

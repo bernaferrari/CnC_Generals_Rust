@@ -91,7 +91,7 @@ impl CnCGameEngine {
                 selected_units: vec![builder],
                 player_id,
                 command_id: 0,
-                timestamp: crate::platform::wall_time_now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 modifier_keys: Default::default(),
             });
             if switch {

@@ -21,7 +21,8 @@ use std::io::{self, BufRead, BufReader, Cursor, Read, Seek, SeekFrom};
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Weak};
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 use thiserror::Error;
 use async_lock::Semaphore;
 
@@ -147,7 +148,7 @@ impl AssetHandle {
 
     pub fn new() -> Self {
         // Ownerless constructor (no receiving client): wall-clock nanoseconds.
-        let id = std::time::SystemTime::now()
+        let id = game_engine::common::clock::wall_time()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(1);
@@ -870,7 +871,7 @@ impl AssetManager {
                 asset_type,
                 load_time,
                 memory_used: asset_data.descriptor.size_bytes,
-                timestamp: std::time::SystemTime::now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 success: true,
                 error: None,
             });
@@ -972,7 +973,7 @@ impl AssetManager {
                 asset_type,
                 load_time,
                 memory_used: new_size,
-                timestamp: std::time::SystemTime::now(),
+                timestamp: game_engine::common::clock::wall_time(),
                 success: true,
                 error: None,
             });

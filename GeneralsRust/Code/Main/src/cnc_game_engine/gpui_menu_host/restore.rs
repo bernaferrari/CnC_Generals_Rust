@@ -1,7 +1,8 @@
 //! One restore belongs to the receiving window. The archive is decoded on
 //! the game thread, so prepare the picture before that thread starts loading.
+use crate::platform::MonotonicInstant as Instant;
 use super::{CnCGameEngine, hud::gpui_image, save_browser::SaveCard};
-use crate::gpui_menu::{SavePreview, match_clock};
+use crate::gpui_menu::{MenuImage, SavePreview, match_clock};
 use crate::save_load::AvailableGameInfo;
 use game_client::gui::load_screen::LoadScreenInitContext;
 use gpui_kit::{
@@ -11,7 +12,7 @@ use gpui_kit::{
 use std::{
     path::Path,
     sync::Arc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 enum Phase {
@@ -51,7 +52,7 @@ impl CnCGameEngine {
         slot: &str,
         popup_confirmation: Option<bool>,
     ) -> bool {
-        let Some(host) = self.application.gpui_menu.as_mut().filter(|host| host.in_process_mode) else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return false;
         };
         // The WND callback has already resolved the real slot. Never look it
@@ -94,7 +95,10 @@ impl CnCGameEngine {
 
 impl Restore {
     fn new(slot: String, preview: SavePreview, now: Instant) -> Self {
-        let image = preview.image.as_deref().and_then(picture);
+        let image = preview.image.as_ref().and_then(|image| match image {
+            MenuImage::Pixels(image) => Some(image.clone()),
+            MenuImage::File(path) => picture(path),
+        });
         Self {
             slot,
             popup_confirmation: None,

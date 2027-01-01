@@ -7,8 +7,6 @@ struct NativeDraw<'a> {
     use_shadow_decals: bool,
     decoupled_meta: Option<&'a super::tick_meta::PublishedTickMeta>,
     decoupled_view: Option<super::native_frame_receiver::DrawView>,
-    #[cfg(gpui_menu_native)]
-    capture_shell_backdrop: bool,
 }
 
 impl CnCGameEngine {
@@ -74,12 +72,11 @@ impl CnCGameEngine {
             };
             let parts = self.control.game_client.borrow_native_frame();
             #[cfg(gpui_menu_native)]
-            let menu_projected = draw.capture_shell_backdrop
-                || self
-                    .application
-                    .gpui_menu
-                    .as_ref()
-                    .is_some_and(|menu| menu.renders_in_process_overlay());
+            let menu_projected = self
+                .application
+                .gpui_menu
+                .as_ref()
+                .is_some_and(|menu| menu.is_open());
             let filming = self
                 .host
                 .golden_capture

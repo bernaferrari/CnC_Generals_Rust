@@ -12,7 +12,8 @@
 //! frequently.
 
 use std::collections::{HashMap, VecDeque};
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 
 use super::audio_engine::{AudioEngine, AudioHandle, AudioPosition};
 

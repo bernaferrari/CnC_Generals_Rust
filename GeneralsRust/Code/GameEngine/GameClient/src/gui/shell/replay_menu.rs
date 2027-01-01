@@ -128,7 +128,7 @@ pub struct SystemTimeValue {
 
 impl SystemTimeValue {
     pub fn now() -> Self {
-        system_time_to_value(SystemTime::now())
+        system_time_to_value(game_engine::common::clock::wall_time())
     }
 
     /// ReplayMenu.cpp:149 displays only `getUnicodeTimeBuffer(header.timeVal)`:

@@ -47,7 +47,8 @@ use std::io::Write;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 use winit::{
     dpi::{LogicalSize, PhysicalPosition},
     event_loop::EventLoop,
@@ -95,10 +96,6 @@ fn parse_level(level: &str) -> LevelFilter {
 /// 8. Clean shutdown
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
-    #[cfg(gpui_menu_native)]
-    if generals_main::gpui_menu::run_child_if_requested() {
-        return;
-    }
     run_desktop(run_application(Vec::new()));
 }
 
@@ -285,8 +282,14 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
             cleanup_and_exit();
             std::process::exit(1);
         }
-        info!("Game exited successfully");
-        cleanup_and_exit();
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            info!("Game exited successfully");
+            cleanup_and_exit();
+        }
+        // The page is still playing. Its services last until it closes.
+        #[cfg(target_arch = "wasm32")]
+        std::mem::forget((_boot_common, _main_services_scope));
         return;
     }
 

@@ -1,13 +1,10 @@
 //! Campaign-owned Challenge lobby defaults, from GameInfo.cpp and ChallengeMenu.cpp.
 
 use game_engine::System::{ChallengeGameInfoXfer, ChallengeSlotXfer};
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
-#[cfg(target_arch = "wasm32")]
-use web_time::{SystemTime, UNIX_EPOCH};
 
 pub(super) fn new_challenge_game_info() -> ChallengeGameInfoXfer {
-    let seed = SystemTime::now()
+    let seed = game_engine::common::clock::wall_time()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as i32;

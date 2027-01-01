@@ -8,6 +8,7 @@
 //   @binding(2) opaque_depth (fs_downsample_depth, fs_composite)
 //   @binding(3) params       (fs_downsample_depth, fs_composite)
 //   @binding(4) linear       (fs_composite)
+//   @binding(5) nearest      (fs_composite, depth gathers)
 
 struct CloudShadow {
     center_strength: vec4f,
@@ -31,6 +32,8 @@ struct VolumetricParams {
 @group(0) @binding(2) var opaque_depth: texture_depth_2d;
 @group(0) @binding(3) var<uniform> params: VolumetricParams;
 @group(0) @binding(4) var linear: sampler;
+// WebGPU does not accept a filtering sampler with a depth texture.
+@group(0) @binding(5) var nearest: sampler;
 
 // Emit one strip of occupied tiles per contiguous run. Matching normalized
 // boundaries cover even odd-sized targets without seams or duplicate blending.
@@ -210,10 +213,10 @@ fn gas_sample(pos: vec2f) -> vec4f {
     // every bilateral multiplier is identical and cancels in the division.
     // Combine adjacent weights with hardware bilinear filtering there.
     let texel = 1.0 / vec2f(params.sizes.zw);
-    let d0 = textureGather(half_depth, linear, mid * texel);
-    let d1 = textureGather(half_depth, linear, (mid + vec2f(2., 0.)) * texel);
-    let d2 = textureGather(half_depth, linear, (mid + vec2f(0., 2.)) * texel);
-    let d3 = textureGather(half_depth, linear, (mid + vec2f(2.)) * texel);
+    let d0 = textureGather(half_depth, nearest, mid * texel);
+    let d1 = textureGather(half_depth, nearest, (mid + vec2f(2., 0.)) * texel);
+    let d2 = textureGather(half_depth, nearest, (mid + vec2f(0., 2.)) * texel);
+    let d3 = textureGather(half_depth, nearest, (mid + vec2f(2.)) * texel);
     let lo = 1.0 - max(max(d0, d1), max(d2, d3));
     let hi = 1.0 - min(min(d0, d1), min(d2, d3));
     let tolerance = params.depth_edge.x;

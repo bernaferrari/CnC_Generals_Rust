@@ -54,7 +54,7 @@ impl<'a> ClientMetaEventPort<'a> {
 
     pub fn measure_object_id_lookup(&self, lookups: usize) -> (f64, ObjectID) {
         let last_id = self.object_id_counter();
-        let start = std::time::Instant::now();
+        let start = game_engine::common::clock::Instant::now();
         for object_id in 1..lookups as ObjectID {
             std::hint::black_box(self.stores.object_registry().get_object(object_id));
         }

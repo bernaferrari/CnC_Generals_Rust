@@ -283,7 +283,7 @@ pub const fn default_next_weapon_discharge_sequence() -> u64 {
 impl Default for WorldSnapshot {
     fn default() -> Self {
         Self {
-            timestamp: crate::save_load::save_wall_time(),
+            timestamp: game_engine::common::clock::wall_time(),
             frame_number: 0,
             random_seed: 0,
             objects: BTreeMap::new(),

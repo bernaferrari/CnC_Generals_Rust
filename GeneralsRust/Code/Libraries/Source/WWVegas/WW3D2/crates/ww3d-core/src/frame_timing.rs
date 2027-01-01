@@ -1,10 +1,11 @@
 //! Timing shared by gameplay subsystems and the rendering host.
 
 use std::time::Duration;
+/// A clock that also runs in a browser, where the standard one panics.
 #[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
+pub use std::time::Instant;
 #[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+pub use web_time::Instant;
 
 /// Frame timing information for game logic updates
 /// Matches C++ WW3D::Sync() timing system from ww3d.cpp:1097-1101

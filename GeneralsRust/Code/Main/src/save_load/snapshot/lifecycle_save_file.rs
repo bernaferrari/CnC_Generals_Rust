@@ -15,7 +15,7 @@ fn save_info(filename: &str) -> SaveGameInfo {
         map_name: "LifecycleMap".to_string(),
         campaign_side: None,
         mission_number: None,
-        save_date: SystemTime::now(),
+        save_date: game_engine::common::clock::wall_time(),
         game_version: env!("CARGO_PKG_VERSION").to_string(),
         play_time: Duration::from_secs(0),
         difficulty: GameDifficulty::Medium,

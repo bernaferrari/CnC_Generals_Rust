@@ -16,7 +16,7 @@ fn render_loading_map(map: &MapPreview, compact: bool) -> Option<gpui::AnyElemen
     Some(div().relative().flex_shrink_0()
         .w(px(map.width as f32 * scale)).h(px(map.height as f32 * scale))
         .bg(rgb(0x02070b)).border_1().border_color(rgb(0x5f8fa8)).shadow_lg()
-        .children(map.image.as_deref().map(|path| {
+        .children(map.image.as_ref().map(|path| {
             img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
         }))
         .children(map.positions.iter().map(|pin| {

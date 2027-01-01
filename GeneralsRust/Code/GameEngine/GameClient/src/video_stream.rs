@@ -1,6 +1,7 @@
 //! Video stream interface and implementation.
 
-use std::time::{Duration, Instant};
+use game_engine::common::clock::Instant;
+use std::time::Duration;
 
 use crate::video_buffer::VideoBuffer;
 

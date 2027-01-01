@@ -614,7 +614,6 @@ impl CnCGameEngine {
     ) -> Result<bool, String> {
         let projected_window = self.application.gpui_menu.as_ref().and_then(|host| host.projected_window);
         let modern_camera = self.application.gpui_menu.as_ref()
-            .filter(|host| host.in_process_mode)
             .map(|host| host.pending_modern_camera);
         self.with_native_window_input(
             self.receiving_control_bar_callback_observation(),
@@ -847,10 +846,7 @@ impl CnCGameEngine {
     ) {
         // Host OS mouse button inject.
         use game_client::input::mouse::MouseButton as GcMouseButton;
-        #[cfg(not(target_arch = "wasm32"))]
-        use std::time::Instant;
-        #[cfg(target_arch = "wasm32")]
-        use web_time::Instant;
+        use game_engine::common::clock::Instant;
         let gc_btn = match button {
             MouseButton::Left => GcMouseButton::Left,
             MouseButton::Right => GcMouseButton::Right,

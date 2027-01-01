@@ -77,7 +77,7 @@ impl CnCGameEngine {
             && self
                 .application.gpui_menu
                 .as_ref()
-                .is_some_and(|host| host.in_process_mode)
+                .is_some()
             && self.transition.pending_match_start.is_none()
     }
 

@@ -9,10 +9,7 @@ use game_engine::common::{
     },
 };
 use generals_sim::weapon::WeaponCatalog;
-#[cfg(not(target_arch = "wasm32"))]
-use std::time::Instant;
-#[cfg(target_arch = "wasm32")]
-use web_time::Instant;
+use game_engine::common::clock::Instant;
 
 /// Owned startup definitions from one ordered Object source stream and the
 /// application-selected weapon, science and action catalogs.

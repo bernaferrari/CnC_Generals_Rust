@@ -77,7 +77,7 @@ impl CnCGameEngine {
                         },
                         player_id: self.current_player_id,
                         command_id: self.clock.frame_counter,
-                        timestamp: crate::platform::wall_time_now(),
+                        timestamp: game_engine::common::clock::wall_time(),
                         selected_units: vec![pid],
                         modifier_keys: crate::command_system::ModifierKeys::default(),
                     };
