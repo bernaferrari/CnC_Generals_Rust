@@ -3230,7 +3230,6 @@ dependencies = [
  "chrono",
  "cosmic-text",
  "crc32fast",
- "criterion",
  "crossbeam",
  "dashmap",
  "dispatch2",

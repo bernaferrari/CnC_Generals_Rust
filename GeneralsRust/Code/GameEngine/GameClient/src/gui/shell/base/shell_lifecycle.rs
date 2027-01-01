@@ -1,11 +1,6 @@
 // Split from `gui/shell/base.rs` dump. Included by `base/mod.rs`.
 // C++ Shell.cpp: screen stack lifecycle, pending push/pop, background, subsystem.
-#[cfg(feature = "online_ui")]
-fn close_shell_gamespy_overlays() {
-    crate::gamespy_overlay::close_all_overlays();
-}
 
-#[cfg(not(feature = "online_ui"))]
 fn close_shell_gamespy_overlays() {}
 
 /// The main Shell system for managing menu screens

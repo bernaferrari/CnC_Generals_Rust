@@ -10,7 +10,6 @@ authors = ["Command & Conquer Generals Zero Hour Contributors"]
 repository = "https://github.com/CnC-Generals-Zero-Hour/CnC_Generals_Zero_Hour"
 keywords = ["game", "graphics", "rts", "cnc", "generals"]
 categories = ["games", "graphics", "multimedia"]
-autoexamples = false
 
 
 [lints]
@@ -116,17 +115,12 @@ objc2-foundation = { workspace = true, features = ["NSDate", "NSRunLoop"] }
 
 [dev-dependencies]
 generals_save = { path = "../Save" }
-criterion = {workspace = true, features = ["html_reports"]}
 
 [features]
 # Multiplayer/network remains deferred. Keep the ordinary client build native,
-# while requiring an explicit `online_ui` or `network` opt-in.
+# while requiring an explicit `network` opt-in.
 default = ["platform-native"]
-# GPUI replaces legacy frontend WND menus; the main game HUD remains always-on.
-# Enable `legacy_menus` to compile the original WND download/LAN/keyboard menus.
-legacy_menus = []
 network = ["dep:game_network_crate", "dep:reqwest", "dep:tokio"]
-online_ui = ["network", "legacy_menus"]
 internal = ["gamelogic/internal"]
 allow_surrender = []
 # Ownerless per-thread projected-decal manager for tests of callers (Main) that
@@ -143,28 +137,11 @@ cocoa = []
 name = "game_client_rust"
 path = "src/lib.rs"
 
-[[bin]]
-name = "game-client"
-path = "src/bin/main.rs"
-
-[[example]]
-name = "display_demo"
-path = "examples/display_demo.rs"
-
-[[example]]
-name = "gui_demo"
-path = "examples/gui_demo.rs"
-
 
 [[test]]
 name = "platform_context_main_thread"
 path = "tests/platform_context_main_thread.rs"
 harness = false
-
-[[bench]]
-name = "rendering_benchmark"
-harness = false
-path = "benches/rendering.rs"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 async-io = "2.6"

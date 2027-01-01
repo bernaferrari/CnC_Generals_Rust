@@ -88,31 +88,12 @@ struct WindowManagerOwnerState {
         std::sync::Mutex<crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState>,
     >,
     /// LAN game options menu state (was process TLS).
-    #[cfg(any(feature = "legacy_menus", test))]
+    #[cfg(test)]
     lan_game_options: RefCell<crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState>,
-    /// LAN map-select layout slot (was process TLS).
-    #[cfg(feature = "legacy_menus")]
-    lan_map_select_layout: RefCell<Option<Rc<RefCell<crate::gui::WindowLayout>>>>,
-    /// LAN map-select menu state (was process TLS).
-    #[cfg(feature = "legacy_menus")]
-    lan_map_select_state: std::sync::Arc<
-        std::sync::Mutex<crate::gui::callbacks::lan_map_select_menu::LanMapSelectState>,
-    >,
     /// MOTD close-button id (was process TLS Cell).
     motd_close_button_id: Cell<u32>,
     /// GameInfoWindow state (was process TLS).
     game_info_window_state: RefCell<crate::gui::callbacks::game_info_window::GameInfoWindowState>,
-    /// DownloadMenu state (was process TLS).
-    #[cfg(feature = "legacy_menus")]
-    download_menu_state: Rc<RefCell<crate::gui::callbacks::download_menu::DownloadMenuState>>,
-    /// LAN lobby menu state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    lan_lobby_state: Rc<RefCell<crate::gui::callbacks::lan_lobby_menu::LanLobbyState>>,
-    /// LAN event queue (tokio producer → GUI consumer).
-    #[cfg(feature = "online_ui")]
-    lan_events: std::sync::Arc<
-        std::sync::Mutex<std::collections::VecDeque<game_network::lan_api::LanEvent>>,
-    >,
     /// Client-owned network state (offline stub queues, or the real crate's services).
     network_compat: crate::NetworkState,
     /// Optional inverted UI callback port bound by the driving host/client.
@@ -122,81 +103,6 @@ struct WindowManagerOwnerState {
     button_audio: RefCell<Option<crate::gui::gadgets::ButtonAudioHook>>,
     /// DisplayStringManager (was process TLS DISPLAY_STRING_MANAGER).
     display_string_manager: RefCell<crate::gui::display_string::DisplayStringManager>,
-    /// PopupJoinGame state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    popup_join_state: Rc<RefCell<crate::gui::callbacks::popup_join_game::PopupJoinState>>,
-    /// PopupHostGame state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    popup_host_state: Rc<RefCell<crate::gui::callbacks::popup_host_game::PopupHostState>>,
-    /// PopupPlayerInfo state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    popup_player_info_state: Rc<RefCell<crate::gui::callbacks::popup_player_info::PopupPlayerInfoState>>,
-    /// PopupLadderSelectState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    popup_ladder_select_state: Rc<RefCell<crate::gui::callbacks::popup_ladder_select::PopupLadderSelectState>>,
-    /// WolStatusState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_status_state: Rc<RefCell<crate::gui::callbacks::wol_status_menu::WolStatusState>>,
-    /// WolMessageWindowState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_message_window_state: Rc<RefCell<crate::gui::callbacks::wol_message_window::WolMessageWindowState>>,
-    /// WolQmScoreState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_qm_score_state: Rc<RefCell<crate::gui::callbacks::wolqm_score_screen::WolQmScoreState>>,
-    /// WolCustomScoreState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_custom_score_state: Rc<RefCell<crate::gui::callbacks::wol_custom_score_screen::WolCustomScoreState>>,
-    /// WolLocaleSelectState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_locale_select_state: Rc<RefCell<crate::gui::callbacks::wol_locale_select_popup::WolLocaleSelectState>>,
-    /// WolMapSelectState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_map_select_state: Rc<RefCell<crate::gui::callbacks::wol_map_select_menu::WolMapSelectState>>,
-    /// WolLobbyState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_lobby_menu_state: Rc<RefCell<crate::gui::callbacks::wol_lobby_menu::WolLobbyState>>,
-    /// WolGameSetupState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_game_setup_state: Rc<RefCell<crate::gui::callbacks::wol_game_setup_menu::WolGameSetupState>>,
-    /// WolQuickMatchState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_quick_match_state: Rc<RefCell<crate::gui::callbacks::wol_quick_match_menu::WolQuickMatchState>>,
-    /// NetworkDirectConnectState (was process TLS).
-    #[cfg(feature = "online_ui")]
-    network_direct_connect_state: Rc<RefCell<crate::gui::callbacks::network_direct_connect::NetworkDirectConnectState>>,
-    /// WOL ladder menu state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_ladder_state: Rc<RefCell<crate::gui::callbacks::wol_ladder_screen::WolLadderState>>,
-    /// WOL ladder web browser (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_ladder_browser: RefCell<crate::w3d_web_browser::W3DWebBrowser>,
-    /// WOL ladder Webpages.ini loaded latch (was process OnceLock).
-    #[cfg(feature = "online_ui")]
-    wol_ladder_webpages_loaded: Cell<bool>,
-    /// WOL buddy overlay state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_buddy_overlay_state: Rc<RefCell<crate::gui::callbacks::wol_buddy_overlay::WolBuddyOverlayState>>,
-    /// Buddy controls residual (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_buddy_controls: Rc<RefCell<crate::gui::callbacks::wol_buddy_overlay::BuddyControls>>,
-    /// WOL welcome menu state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_welcome_state: Rc<RefCell<crate::gui::callbacks::wol_welcome_menu::WolWelcomeState>>,
-    /// WOL welcome look-at player residual (was process OnceLock).
-    #[cfg(feature = "online_ui")]
-    wol_welcome_look_at_player: RefCell<(i32, String)>,
-    /// WOL login menu state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_login_state: Rc<RefCell<crate::gui::callbacks::wol_login_menu::WolLoginState>>,
-    /// WOL login TOS browser (was process TLS).
-    #[cfg(feature = "online_ui")]
-    wol_login_tos_browser: RefCell<crate::w3d_web_browser::W3DWebBrowser>,
-    /// GameSpy overlay state (was process TLS).
-    #[cfg(feature = "online_ui")]
-    gamespy_overlay_state: Rc<RefCell<crate::gamespy_overlay::GameSpyOverlayState>>,
-    /// GameSpy GameInfo residual (was process TLS).
-    #[cfg(feature = "online_ui")]
-    gamespy_game_info: Rc<RefCell<game_network::GameInfo>>,
 }
 
 /// Persistent owner for one native client's WND tree and its re-entry queues.
@@ -302,129 +208,21 @@ impl WindowManagerOwner {
                 skirmish_map_select_state: std::sync::Arc::new(std::sync::Mutex::new(
                     crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState::default(),
                 )),
-                #[cfg(any(feature = "legacy_menus", test))]
+                #[cfg(test)]
                 lan_game_options: RefCell::new(
                     crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState::for_setup(
                         std::sync::Arc::clone(&lan_setup),
                     ),
                 ),
                 lan_setup,
-                #[cfg(feature = "legacy_menus")]
-                lan_map_select_layout: RefCell::new(None),
-                #[cfg(feature = "legacy_menus")]
-                lan_map_select_state: std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::gui::callbacks::lan_map_select_menu::LanMapSelectState::default(),
-                )),
                 motd_close_button_id: Cell::new(0),
                 game_info_window_state: RefCell::new(
                     crate::gui::callbacks::game_info_window::GameInfoWindowState::default(),
                 ),
-                #[cfg(feature = "legacy_menus")]
-                download_menu_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::download_menu::DownloadMenuState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                lan_lobby_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::lan_lobby_menu::LanLobbyState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                lan_events: std::sync::Arc::new(std::sync::Mutex::new(
-                    std::collections::VecDeque::new(),
-                )),
                 network_compat: crate::NetworkState::new(),
                 session_port: RefCell::new(None),
                 button_audio: RefCell::new(None),
                 display_string_manager: RefCell::new(crate::gui::display_string::DisplayStringManager::new()),
-                #[cfg(feature = "online_ui")]
-                popup_join_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::popup_join_game::PopupJoinState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                popup_host_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::popup_host_game::PopupHostState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                popup_player_info_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::popup_player_info::PopupPlayerInfoState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                popup_ladder_select_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::popup_ladder_select::PopupLadderSelectState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_status_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_status_menu::WolStatusState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_message_window_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_message_window::WolMessageWindowState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_qm_score_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wolqm_score_screen::WolQmScoreState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_custom_score_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_custom_score_screen::WolCustomScoreState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_locale_select_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_locale_select_popup::WolLocaleSelectState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_map_select_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_map_select_menu::WolMapSelectState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_lobby_menu_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_lobby_menu::WolLobbyState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_game_setup_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_game_setup_menu::WolGameSetupState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_quick_match_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_quick_match_menu::WolQuickMatchState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                network_direct_connect_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::network_direct_connect::NetworkDirectConnectState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_ladder_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_ladder_screen::WolLadderState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_ladder_browser: RefCell::new(crate::w3d_web_browser::W3DWebBrowser::new()),
-                #[cfg(feature = "online_ui")]
-                wol_ladder_webpages_loaded: Cell::new(false),
-                #[cfg(feature = "online_ui")]
-                wol_buddy_overlay_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_buddy_overlay::WolBuddyOverlayState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_buddy_controls: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_buddy_overlay::BuddyControls::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_welcome_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_welcome_menu::WolWelcomeState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_welcome_look_at_player: RefCell::new((0, String::new())),
-                #[cfg(feature = "online_ui")]
-                wol_login_state: Rc::new(RefCell::new(
-                    crate::gui::callbacks::wol_login_menu::WolLoginState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                wol_login_tos_browser: RefCell::new(crate::w3d_web_browser::W3DWebBrowser::new()),
-                #[cfg(feature = "online_ui")]
-                gamespy_overlay_state: Rc::new(RefCell::new(
-                    crate::gamespy_overlay::GameSpyOverlayState::default(),
-                )),
-                #[cfg(feature = "online_ui")]
-                gamespy_game_info: Rc::new(RefCell::new(game_network::GameInfo::new())),
             }),
         }
     }
@@ -468,151 +266,21 @@ impl WindowManagerOwner {
         f(&mut self.state.display_string_manager.borrow_mut())
     }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn popup_join_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::popup_join_game::PopupJoinState>> {
-        Rc::clone(&self.state.popup_join_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn popup_host_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::popup_host_game::PopupHostState>> {
-        Rc::clone(&self.state.popup_host_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn popup_player_info_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::popup_player_info::PopupPlayerInfoState>> {
-        Rc::clone(&self.state.popup_player_info_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn popup_ladder_select_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::popup_ladder_select::PopupLadderSelectState>> {
-        Rc::clone(&self.state.popup_ladder_select_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_status_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_status_menu::WolStatusState>> {
-        Rc::clone(&self.state.wol_status_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_message_window_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_message_window::WolMessageWindowState>> {
-        Rc::clone(&self.state.wol_message_window_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_qm_score_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wolqm_score_screen::WolQmScoreState>> {
-        Rc::clone(&self.state.wol_qm_score_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_custom_score_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_custom_score_screen::WolCustomScoreState>> {
-        Rc::clone(&self.state.wol_custom_score_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_locale_select_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_locale_select_popup::WolLocaleSelectState>> {
-        Rc::clone(&self.state.wol_locale_select_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_map_select_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_map_select_menu::WolMapSelectState>> {
-        Rc::clone(&self.state.wol_map_select_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_lobby_menu_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_lobby_menu::WolLobbyState>> {
-        Rc::clone(&self.state.wol_lobby_menu_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_game_setup_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_game_setup_menu::WolGameSetupState>> {
-        Rc::clone(&self.state.wol_game_setup_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_quick_match_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_quick_match_menu::WolQuickMatchState>> {
-        Rc::clone(&self.state.wol_quick_match_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn network_direct_connect_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::network_direct_connect::NetworkDirectConnectState>> {
-        Rc::clone(&self.state.network_direct_connect_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_ladder_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_ladder_screen::WolLadderState>> {
-        Rc::clone(&self.state.wol_ladder_state)
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_ladder_webpages_loaded(&self) -> bool {
-        self.state.wol_ladder_webpages_loaded.get()
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_buddy_overlay_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_buddy_overlay::WolBuddyOverlayState>> {
-        Rc::clone(&self.state.wol_buddy_overlay_state)
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_buddy_controls_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_buddy_overlay::BuddyControls>> {
-        Rc::clone(&self.state.wol_buddy_controls)
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_welcome_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_welcome_menu::WolWelcomeState>> {
-        Rc::clone(&self.state.wol_welcome_state)
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn wol_login_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::wol_login_menu::WolLoginState>> {
-        Rc::clone(&self.state.wol_login_state)
-    }
 
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn gamespy_overlay_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gamespy_overlay::GameSpyOverlayState>> {
-        Rc::clone(&self.state.gamespy_overlay_state)
-    }
-    #[cfg(feature = "online_ui")]
-    pub(crate) fn gamespy_game_info_handle(
-        &self,
-    ) -> Rc<RefCell<game_network::GameInfo>> {
-        Rc::clone(&self.state.gamespy_game_info)
-    }
 
     pub(crate) fn keyboard_options_handle(
         &self,
@@ -711,7 +379,7 @@ impl WindowManagerOwner {
         self.state.skirmish_map_select_state.clone()
     }
 
-    #[cfg(any(feature = "legacy_menus", test))]
+    #[cfg(test)]
     pub(crate) fn with_lan_game_options_mut<R>(
         &self,
         f: impl FnOnce(&RefCell<crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState>) -> R,
@@ -719,22 +387,7 @@ impl WindowManagerOwner {
         f(&self.state.lan_game_options)
     }
 
-    #[cfg(feature = "legacy_menus")]
-    pub(crate) fn with_lan_map_select_layout_mut<R>(
-        &self,
-        f: impl FnOnce(&mut Option<Rc<RefCell<crate::gui::WindowLayout>>>) -> R,
-    ) -> R {
-        f(&mut self.state.lan_map_select_layout.borrow_mut())
-    }
 
-    #[cfg(feature = "legacy_menus")]
-    pub(crate) fn lan_map_select_state_handle(
-        &self,
-    ) -> std::sync::Arc<
-        std::sync::Mutex<crate::gui::callbacks::lan_map_select_menu::LanMapSelectState>,
-    > {
-        self.state.lan_map_select_state.clone()
-    }
 
     pub(crate) fn motd_close_button_id(&self) -> u32 {
         self.state.motd_close_button_id.get()
@@ -751,12 +404,6 @@ impl WindowManagerOwner {
         f(&mut self.state.game_info_window_state.borrow_mut())
     }
 
-    #[cfg(feature = "legacy_menus")]
-    pub(crate) fn download_menu_state_handle(
-        &self,
-    ) -> Rc<RefCell<crate::gui::callbacks::download_menu::DownloadMenuState>> {
-        Rc::clone(&self.state.download_menu_state)
-    }
 
     /// Network state owned by this client.
     pub fn network_compat(&self) -> &crate::NetworkState {

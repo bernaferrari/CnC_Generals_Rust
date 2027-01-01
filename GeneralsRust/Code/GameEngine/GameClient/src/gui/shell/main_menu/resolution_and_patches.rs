@@ -178,15 +178,7 @@ impl MainMenu {
     }
 
     pub(super) fn finish_online_handoff_state(state: &mut MainMenuState) {
-        #[cfg(feature = "online_ui")]
-        if matches!(
-            main_menu_online::start_online(state),
-            main_menu_online::OnlineHandoff::NeedPatchDownload
-        ) {
-            Self::queue_action(state, PendingMainMenuAction::StartDownloadingPatches);
-        }
 
-        #[cfg(not(feature = "online_ui"))]
         let _ = main_menu_online::start_online(state);
     }
 

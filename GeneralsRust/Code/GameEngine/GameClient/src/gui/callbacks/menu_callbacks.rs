@@ -41,25 +41,13 @@ use log::{debug, error, info, warn};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-#[cfg(feature = "online_ui")]
-use crate::gamespy_overlay::{GameSpyOverlayType, close_overlay, is_overlay_open};
 
-#[cfg(feature = "online_ui")]
-fn options_overlay_is_open() -> bool {
-    is_overlay_open(GameSpyOverlayType::Options)
-}
 
-#[cfg(not(feature = "online_ui"))]
 fn options_overlay_is_open() -> bool {
     false
 }
 
-#[cfg(feature = "online_ui")]
-fn close_options_overlay() {
-    close_overlay(GameSpyOverlayType::Options);
-}
 
-#[cfg(not(feature = "online_ui"))]
 fn close_options_overlay() {}
 
 fn publish_host_option(effects: &mut WindowEventEffects<'_>, request: HostOptionsRequest) {

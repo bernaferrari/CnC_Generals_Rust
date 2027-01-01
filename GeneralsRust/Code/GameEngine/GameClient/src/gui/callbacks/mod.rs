@@ -13,9 +13,6 @@ pub mod challenge_menu;
 pub mod control_bar_callbacks;
 pub mod difficulty_select;
 pub mod diplomacy;
-#[cfg(feature = "legacy_menus")]
-pub mod download_menu;
-#[cfg(not(feature = "legacy_menus"))]
 pub mod download_menu {
     use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
 
@@ -68,9 +65,6 @@ pub mod ime_candidate;
 pub mod in_game_popup_message;
 pub mod ingame_callbacks;
 pub mod keyboard_options_menu;
-#[cfg(feature = "legacy_menus")]
-pub mod lan_game_options_menu;
-#[cfg(not(feature = "legacy_menus"))]
 pub mod lan_game_options_menu {
     use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
 
@@ -135,9 +129,6 @@ pub mod lan_game_options_menu {
         WindowMsgHandled::Ignored
     }
 }
-#[cfg(feature = "online_ui")]
-pub mod lan_lobby_menu;
-#[cfg(not(feature = "online_ui"))]
 pub mod lan_lobby_menu {
     use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
 
@@ -177,9 +168,6 @@ pub fn challenge_general_starts_enabled(template_name: &str) -> bool {
         .unwrap_or(true)
 }
 
-#[cfg(feature = "legacy_menus")]
-pub mod lan_map_select_menu;
-#[cfg(not(feature = "legacy_menus"))]
 pub mod lan_map_select_menu {
     use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
 
@@ -227,24 +215,11 @@ pub mod lan_map_select_menu {
 pub mod menu_callbacks;
 pub mod message_box;
 pub mod motd;
-#[cfg(feature = "online_ui")]
-pub mod network_direct_connect;
-#[cfg(feature = "online_ui")]
-pub mod online_callback_support;
 // The online feature supplies the real callback implementations below.  Keep
 // the no-op network table out of that build: exporting both tables creates
 // duplicate callback names and makes every window-manager binding ambiguous.
-#[cfg(not(feature = "online_ui"))]
 mod network_stubs;
 pub mod popup_communicator;
-#[cfg(feature = "online_ui")]
-pub mod popup_host_game;
-#[cfg(feature = "online_ui")]
-pub mod popup_join_game;
-#[cfg(feature = "online_ui")]
-pub mod popup_ladder_select;
-#[cfg(feature = "online_ui")]
-pub mod popup_player_info;
 pub mod popup_replay;
 pub mod popup_save_load;
 pub mod quit_menu;
@@ -253,32 +228,6 @@ pub mod replay_menu;
 pub mod score_screen;
 pub mod skirmish_game_options_menu;
 pub mod skirmish_map_select_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_buddy_overlay;
-#[cfg(feature = "online_ui")]
-pub mod wol_custom_score_screen;
-#[cfg(feature = "online_ui")]
-pub mod wol_game_setup_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_ladder_screen;
-#[cfg(feature = "online_ui")]
-pub mod wol_lobby_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_locale_select_popup;
-#[cfg(feature = "online_ui")]
-pub mod wol_login_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_map_select_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_message_window;
-#[cfg(feature = "online_ui")]
-pub mod wol_quick_match_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_status_menu;
-#[cfg(feature = "online_ui")]
-pub mod wol_welcome_menu;
-#[cfg(feature = "online_ui")]
-pub mod wolqm_score_screen;
 
 // Re-export main types
 pub use challenge_menu::*;
@@ -297,19 +246,8 @@ pub use lan_map_select_menu::*;
 pub use menu_callbacks::*;
 pub use message_box::*;
 pub use motd::*;
-#[cfg(feature = "online_ui")]
-pub use network_direct_connect::*;
-#[cfg(not(feature = "online_ui"))]
 pub use network_stubs::*;
 pub use popup_communicator::*;
-#[cfg(feature = "online_ui")]
-pub use popup_host_game::*;
-#[cfg(feature = "online_ui")]
-pub use popup_join_game::*;
-#[cfg(feature = "online_ui")]
-pub use popup_ladder_select::*;
-#[cfg(feature = "online_ui")]
-pub use popup_player_info::*;
 pub use popup_replay::*;
 pub use popup_save_load::*;
 pub use quit_menu::*;
@@ -318,32 +256,6 @@ pub use replay_menu::*;
 pub use score_screen::*;
 pub use skirmish_game_options_menu::*;
 pub use skirmish_map_select_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_buddy_overlay::*;
-#[cfg(feature = "online_ui")]
-pub use wol_custom_score_screen::*;
-#[cfg(feature = "online_ui")]
-pub use wol_game_setup_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_ladder_screen::*;
-#[cfg(feature = "online_ui")]
-pub use wol_lobby_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_locale_select_popup::*;
-#[cfg(feature = "online_ui")]
-pub use wol_login_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_map_select_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_message_window::*;
-#[cfg(feature = "online_ui")]
-pub use wol_quick_match_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_status_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wol_welcome_menu::*;
-#[cfg(feature = "online_ui")]
-pub use wolqm_score_screen::*;
 
 // ============================================================================
 // Menu shell flags (LAN / Skirmish) — owned on WindowManagerOwner.

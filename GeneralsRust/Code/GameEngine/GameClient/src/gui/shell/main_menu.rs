@@ -79,11 +79,7 @@ mod host_inject;
 pub(crate) use resolution_and_patches::build_window_ids;
 pub use gadget_simulation::*;
 pub use host_inject::*;
-#[cfg(feature = "online_ui")]
-#[path = "main_menu_online.rs"]
-mod main_menu_online;
 
-#[cfg(not(feature = "online_ui"))]
 mod main_menu_online {
     use super::MainMenuState;
 
@@ -101,20 +97,10 @@ mod main_menu_online {
 }
 use thiserror::Error;
 
-#[cfg(feature = "online_ui")]
-fn raise_gamespy_message_boxes() {
-    crate::gamespy_overlay::raise_gs_message_box();
-}
 
-#[cfg(not(feature = "online_ui"))]
 fn raise_gamespy_message_boxes() {}
 
-#[cfg(feature = "online_ui")]
-fn update_gamespy_overlays() {
-    crate::gamespy_overlay::update_overlays();
-}
 
-#[cfg(not(feature = "online_ui"))]
 fn update_gamespy_overlays() {}
 
 fn http_startup() {}

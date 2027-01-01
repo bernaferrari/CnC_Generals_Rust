@@ -83,10 +83,6 @@ pub mod display_string;
 pub mod display_string_manager;
 pub mod draw_group_info;
 pub mod game_text;
-#[cfg(feature = "online_ui")]
-pub mod gamespy_game;
-#[cfg(feature = "online_ui")]
-pub mod gamespy_overlay;
 pub mod global_language;
 
 // Message processing system

@@ -89,31 +89,6 @@ mod tests {
         assert!(ScriptAction::parse_from_ini("UnknownAction", "value").is_none());
     }
 
-    /// C++ FunctionLexicon.cpp gameWinSystemTable WOL block order
-    /// (lines 91-106) plus the immediately following popup names.
-    #[cfg(feature = "online_ui")]
-    const ONLINE_SYSTEM_NAMES: &[&str] = &[
-        "WOLLadderScreenSystem",
-        "WOLLoginMenuSystem",
-        "WOLLocaleSelectSystem",
-        "WOLLobbyMenuSystem",
-        "WOLGameSetupMenuSystem",
-        "WOLMapSelectMenuSystem",
-        "WOLBuddyOverlaySystem",
-        "WOLBuddyOverlayRCMenuSystem",
-        "RCGameDetailsMenuSystem",
-        "GameSpyPlayerInfoOverlaySystem",
-        "WOLMessageWindowSystem",
-        "WOLQuickMatchMenuSystem",
-        "WOLWelcomeMenuSystem",
-        "WOLStatusMenuSystem",
-        "WOLQMScoreScreenSystem",
-        "WOLCustomScoreScreenSystem",
-        "NetworkDirectConnectSystem",
-        "PopupHostGameSystem",
-        "PopupJoinGameSystem",
-        "PopupLadderSelectSystem",
-    ];
 
     #[test]
     fn main_menu_adapter_uses_legacy_gadget_message_ids() {
