@@ -37,32 +37,94 @@ const TELEPORT_DISTANCE: f32 = 120.0;
 /// not produce a blend.
 const MIN_ROOT_DETERMINANT: f32 = 1.0e-6;
 
-/// Endpoints and inverse are fixed for all renders between two logic ticks.
+/// Classify once per logic segment. Translating a fixed basis through
+/// scale/rotation decomposition can deform sheared parts even at alpha zero.
 struct MovingRoot {
     key: InterpKey,
-    previous: (Vec3, Quat, Vec3),
-    current: (Vec3, Quat, Vec3),
-    current_inverse: Mat4,
+    motion: RootMotion,
+}
+
+enum RootMotion {
+    Translation { from_end: Vec3, end_offset: Vec3 },
+    Transform {
+        previous: (Vec3, Quat, Vec3),
+        current: (Vec3, Quat, Vec3),
+        anchor_inverse: Mat4,
+    },
+}
+
+/// The CPU and indirect draws consume the same admitted displacement and lag.
+/// Retained poses are relative to an older collection and stay CPU-resolved.
+#[derive(Clone, Copy)]
+enum Correction {
+    Translation { delta: Vec3, lag: f32 },
+    Matrix(Mat4),
+}
+
+impl Correction {
+    fn matrix(self) -> Mat4 {
+        match self {
+            Self::Translation { delta, lag } => Mat4::from_translation(delta * lag),
+            Self::Matrix(matrix) => matrix,
+        }
+    }
+
+    fn apply(self, item: &mut RenderItem, original: Mat4) {
+        let matrix = self.matrix() * original;
+        if item.world_matrix != matrix {
+            item.set_world_matrix(matrix);
+        }
+        item.rigid_motion = match self {
+            Self::Translation { delta, lag } => {
+                let end = (original * item.mesh_local_transform.w_axis).truncate();
+                Some((end, delta, lag))
+            }
+            Self::Matrix(_) => None,
+        };
+    }
 }
 
 impl MovingRoot {
     fn between(key: InterpKey, prev: Mat4, curr: Mat4, anchor: Mat4) -> Option<Self> {
-        (prev != curr && roots_blendable(&prev, &curr)).then(|| Self {
-            key,
-            previous: prev.to_scale_rotation_translation(),
-            current: curr.to_scale_rotation_translation(),
-            current_inverse: anchor.inverse(),
-        })
+        if prev == curr || !roots_blendable(&prev, &curr) {
+            return None;
+        }
+        let same_basis = |m: Mat4| {
+            m.x_axis == curr.x_axis && m.y_axis == curr.y_axis && m.z_axis == curr.z_axis
+        };
+        let motion = if same_basis(prev) && same_basis(anchor) {
+            RootMotion::Translation {
+                from_end: (prev.w_axis - curr.w_axis).truncate(),
+                end_offset: (curr.w_axis - anchor.w_axis).truncate(),
+            }
+        } else {
+            RootMotion::Transform {
+                previous: prev.to_scale_rotation_translation(),
+                current: curr.to_scale_rotation_translation(),
+                anchor_inverse: anchor.inverse(),
+            }
+        };
+        Some(Self { key, motion })
     }
 
-    fn correction(&self, alpha: f32) -> Mat4 {
-        let (prev_scale, prev_rotation, prev_position) = self.previous;
-        let (curr_scale, curr_rotation, curr_position) = self.current;
-        Mat4::from_scale_rotation_translation(
-            prev_scale.lerp(curr_scale, alpha),
-            prev_rotation.slerp(curr_rotation, alpha),
-            prev_position.lerp(curr_position, alpha),
-        ) * self.current_inverse
+    fn correction(&self, lag: f32, retained: bool) -> Correction {
+        match self.motion {
+            RootMotion::Translation { from_end, end_offset } => {
+                if retained {
+                    Correction::Matrix(Mat4::from_translation(end_offset + from_end * lag))
+                } else {
+                    Correction::Translation { delta: from_end, lag }
+                }
+            }
+            RootMotion::Transform { previous, current, anchor_inverse } => {
+                let alpha = 1. - lag;
+                Correction::Matrix(Mat4::from_scale_rotation_translation(
+                    previous.0.lerp(current.0, alpha),
+                    previous.1.slerp(current.1, alpha),
+                    previous.2.lerp(current.2, alpha),
+                ) * anchor_inverse)
+            }
+        }
     }
 }
 
@@ -72,9 +134,9 @@ pub(super) struct RenderInterpolation {
     /// Alpha for the current render. `None` or >= 1.0 presents the current
     /// logic frame with no blend.
     alpha: Option<f32>,
-    /// World and tick already shown without interpolation. A change of
-    /// pacing can restart the scheduler before the next publication.
-    unblended: Option<(u64, u32)>,
+    /// A cadence restart may supply a younger phase before the next tick.
+    /// Keep the phase shared by meshes, camera and effects across that restart.
+    displayed_phase: Option<((u64, u32), f32)>,
     /// Full collection that owns the roots. Retained steps advance the tick
     /// without replacing this anchor or keeping the entire scene alive.
     anchor: Option<Arc<ScenePublication>>,
@@ -91,10 +153,10 @@ pub(super) struct RenderInterpolation {
     /// presentation logic frame.
     moving: Vec<MovingRoot>,
     // Reused indexed slots keep parallel math independent of commit order.
-    blended: Vec<Mat4>,
+    blended: Vec<Correction>,
     /// Per-render corrections for `moving`, keyed non-identity only.
     /// Recomputed each prepare since alpha changes per render.
-    corrections: FxHashMap<InterpKey, Mat4>,
+    corrections: FxHashMap<InterpKey, Correction>,
     // During a retained draw curr_roots stays at the collection pose.
     // Rotate only deviations from it, including returns to the anchor.
     held: Option<(u32, crate::platform::MonotonicInstant)>,
@@ -233,7 +295,7 @@ impl RenderInterpolation {
         // to the collection anchor. Visible omissions still mean zero delta.
         for &key in &step.effects.hidden {
             if let Some(&shown) = self.corrections.get(&key) {
-                self.displacements.insert(key, shown);
+                self.displacements.insert(key, shown.matrix());
             }
         }
         for &(key, delta) in &step.changes {
@@ -298,7 +360,7 @@ impl RenderInterpolation {
     /// draws of that publication reuse both snapshots.
     fn prepare(&mut self, frame: Option<&crate::presentation_frame::PresentationFrame>) {
         let Some(frame) = frame else {
-            self.unblended = None;
+            self.displayed_phase = None;
             self.corrections.clear();
             return;
         };
@@ -313,20 +375,19 @@ impl RenderInterpolation {
             // A new map can reuse the epoch, tick and object IDs. Never blend
             // its first observation against the previous map.
             self.curr_frame = None;
-            self.unblended = None;
+            self.displayed_phase = None;
         }
         // A retained step moves objects beyond the full scene's anchor.
         // Disabling blending must keep that displacement and visibility.
         let retained = self.retained_step_for(frame);
         let key = (epoch, retained.map_or(id, |(tick, _)| tick));
-        if !self.enabled || self.alpha.is_none() {
-            self.unblended = Some(key);
-            self.alpha = None;
-        } else if self.unblended == Some(key) {
-            self.alpha = Some(1.);
-        } else {
-            self.unblended = None;
-        }
+        let floor = self.displayed_phase
+            .filter(|&(previous, _)| previous == key)
+            .map_or(0., |(_, phase)| phase);
+        self.alpha = self.alpha.filter(|phase| self.enabled && phase.is_finite())
+            .map(|phase| phase.clamp(floor, 1.));
+        // An unpaced draw shows the endpoint, even if pacing resumes mid-tick.
+        self.displayed_phase = Some((key, self.alpha.unwrap_or(1.)));
         if retained.is_some() {
             self.refresh_corrections();
             return;
@@ -367,23 +428,24 @@ impl RenderInterpolation {
     fn refresh_corrections(&mut self) {
         self.corrections.clear();
         self.corrections
-            .extend(self.displacements.iter().map(|(&k, &m)| (k, m)));
+            .extend(self.displacements.iter().map(|(&k, &m)| (k, Correction::Matrix(m))));
         let Some(alpha) = self.alpha else {
             return;
         };
         if !(alpha < 1.0) {
             return;
         }
-        let alpha = 1. - (1. - alpha) / self.span_ticks.max(1) as f32;
+        let lag = (1. - alpha) / self.span_ticks.max(1) as f32;
+        let retained = self.held.is_some();
         let parallel = self.moving.len() >= 1024 && rayon::current_num_threads() > 1;
         if parallel {
             use rayon::prelude::*;
             self.moving.par_iter().with_min_len(384)
-                .map(|root| root.correction(alpha)).collect_into_vec(&mut self.blended);
+                .map(|root| root.correction(lag, retained)).collect_into_vec(&mut self.blended);
         }
         for (i, root) in self.moving.iter().enumerate() {
-            let correction = if parallel { self.blended[i] } else { root.correction(alpha) };
-            if correction != Mat4::IDENTITY {
+            let correction = if parallel { self.blended[i] } else { root.correction(lag, retained) };
+            if correction.matrix() != Mat4::IDENTITY {
                 self.corrections.insert(root.key, correction);
             } else {
                 self.corrections.remove(&root.key);
@@ -406,7 +468,7 @@ impl RenderInterpolation {
     /// The correction this render applies to an object root, `None` when the
     /// object is stationary, unknown, blended-out, or interpolation is off.
     pub(super) fn object_correction(&self, object_id: ObjectId) -> Option<Mat4> {
-        self.corrections.get(&InterpKey::Object(object_id)).copied()
+        self.corrections.get(&InterpKey::Object(object_id)).copied().map(Correction::matrix)
     }
 
     /// Simulation ticks shown on screen: motion solved for drawing follows
@@ -426,26 +488,6 @@ impl RenderInterpolation {
     pub(super) fn projected_shadow_world(&self, object_id: ObjectId, world: Mat4) -> Mat4 {
         self.object_correction(object_id)
             .map_or(world, |correction| correction * world)
-    }
-
-    /// Both rigid and skinned children share the root displacement. The cull
-    /// kernel can interpolate its stable endpoint before testing visibility.
-    /// Rotation and scale still use the exact CPU quaternion path above.
-    pub(super) fn rigid_motion(&self, item: &RenderItem) -> Option<(Vec3, Vec3, f32)> {
-        let index = item.interpolation_source?.get() as usize - 1;
-        let (key, original, _) = self.sources[index];
-        let alpha = self.alpha?;
-        if !self.enabled || self.held.is_some() || !(0.0..1.0).contains(&alpha) {
-            return None;
-        }
-        let curr = self.curr_roots.get(&key)?;
-        let prev = self.prev_roots.get(&key)?;
-        if curr.x_axis != prev.x_axis || curr.y_axis != prev.y_axis || curr.z_axis != prev.z_axis {
-            return None;
-        }
-        let end = (original * item.mesh_local_transform.w_axis).truncate();
-        let delta = (prev.w_axis - curr.w_axis).truncate();
-        Some((end, delta, (1. - alpha) / self.span_ticks.max(1) as f32))
     }
 
     /// Project the same point of a submitted mesh on each draw. Using the
@@ -516,14 +558,9 @@ impl RenderInterpolation {
             if let Some(index) = item.interpolation_source {
                 let (key, original, opacity) = self.sources[index.get() as usize - 1];
                 item.presentation_opacity = if self.hidden(key) { 0. } else { opacity };
-                let matrix = self
-                    .corrections
-                    .get(&key)
-                    .map_or(original, |c| *c * original);
-                if before != matrix {
-                    item.set_world_matrix(matrix);
-                }
-                item.rigid_motion = self.rigid_motion(item);
+                self.corrections.get(&key).copied()
+                    .unwrap_or(Correction::Matrix(Mat4::IDENTITY))
+                    .apply(item, original);
             } else {
                 self.apply_to_items(std::slice::from_mut(item));
             }
@@ -555,8 +592,9 @@ impl RenderInterpolation {
             self.sources.push((key, item.world_matrix, item.presentation_opacity));
             if hidden { item.presentation_opacity = 0.; }
             item.interpolation_source = std::num::NonZeroU32::new(self.sources.len() as u32);
-            if let Some(&c) = correction { item.set_world_matrix(c * item.world_matrix); }
-            item.rigid_motion = self.rigid_motion(item);
+            if let Some(&c) = correction {
+                c.apply(item, item.world_matrix);
+            }
         }
     }
 }
@@ -894,7 +932,7 @@ mod tests {
         step.changes.clear();
         interp.advance_retained(&step);
         interp.refresh_corrections();
-        assert_eq!(interp.corrections[&key].w_axis.x, 2.);
+        assert_eq!(interp.corrections[&key].matrix().w_axis.x, 2.);
         interp.finish_retained(true);
         assert_eq!(interp.prev_roots[&key], delta);
         assert_eq!(interp.prev_roots.len(), roots.len());
@@ -1014,6 +1052,26 @@ mod tests {
                 .world_matrix
                 .abs_diff_eq(Mat4::from_translation(Vec3::new(5.0, 0.0, 2.0)), 1e-4)
         );
+    }
+
+    #[test]
+    fn translation_keeps_sheared_parts_aligned_with_indirect_draws_and_shadows() {
+        let mut prev = Mat4::from_scale(Vec3::new(2., 1., 3.));
+        prev.y_axis.x = 0.5;
+        let end = Mat4::from_translation(Vec3::X * 12.) * prev;
+        let local = Mat4::from_translation(Vec3::new(2., 4., 1.));
+        let mut interp = interp_with_roots(&[(1, prev)], &[(1, end)], Some(0.25));
+        interp.span_ticks = 3;
+        interp.refresh_corrections();
+        let mut item = object_item(1, end);
+        item.set_mesh_local_transform(local);
+        interp.apply_to_items(std::slice::from_mut(&mut item));
+        let displayed = item.world_matrix * local;
+        let (at, delta, lag) = item.rigid_motion.unwrap();
+        assert_eq!(lag, 0.25);
+        assert_eq!(displayed, Mat4::from_translation(Vec3::X * 9.) * prev * local);
+        assert_eq!(displayed.w_axis.truncate(), at + delta * lag);
+        assert_eq!(displayed, interp.projected_shadow_world(ObjectId(1), end * local));
     }
 
     #[test]
@@ -1424,8 +1482,8 @@ mod tests {
             logic.timing.frame = tick;
             logic.set_fixture_object_position(id, end);
             interp.advance_retained(&WorldStep::capture(&logic, &base, Vec::new()));
-            for alpha in [0.1, 0.45, 0.75] {
-                interp.alpha = Some(alpha);
+            for (requested, alpha) in [(0.1, 0.1), (0.45, 0.45), (0., 0.45), (0.75, 0.75)] {
+                interp.alpha = Some(requested);
                 interp.prepare(Some(&base));
                 interp.refresh_retained(std::slice::from_mut(&mut hull));
                 assert!(hull.world_position.x >= previous);
@@ -1438,6 +1496,7 @@ mod tests {
             }
             if tick % 3 != 1 {
                 base = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+                interp.alpha = Some(0.25);
                 interp.prepare(Some(&base));
                 interp.sources.clear();
                 hull = object_item(id.0, Mat4::from_translation(end));
@@ -1641,20 +1700,21 @@ mod tests {
             moved.x
         );
 
-        // Same frame re-prepared: snapshots stable, correction recomputed.
+        // A cadence restart can request a younger phase for the same tick.
+        // Hold until it catches up, then advance, including at the endpoint.
         let prev_roots = interp.prev_roots.clone();
-        interp.alpha = Some(0.25);
-        interp.prepare(Some(&frame6));
-        assert_eq!(interp.prev_roots, prev_roots);
-        let moved = interp
-            .object_correction(id)
-            .unwrap()
-            .transform_point3(Vec3::new(14.0, 0.0, 8.0));
-        assert!(
-            (moved.x - 6.5).abs() < 0.1,
-            "alpha 0.25 blends 4->14 to ~6.5, got {}",
-            moved.x
-        );
+        for (requested, shown) in [(0.25, 0.5), (0.75, 0.75), (1., 1.), (0., 1.)] {
+            interp.alpha = Some(requested);
+            interp.prepare(Some(&frame6));
+            assert_eq!(interp.prev_roots, prev_roots);
+            assert_eq!(interp.alpha, Some(shown));
+            assert_eq!(interp.shown_tick(6), 5. + f64::from(shown));
+            let end = Mat4::from_translation(Vec3::new(14., 0., 8.));
+            let mut hull = object_item(id.0, end);
+            interp.apply_to_items(std::slice::from_mut(&mut hull));
+            assert!((hull.world_position.x - (4. + 10. * shown)).abs() < 0.1);
+            assert_eq!(interp.projected_shadow_world(id, end), hull.world_matrix);
+        }
     }
 
     #[test]
