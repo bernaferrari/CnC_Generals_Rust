@@ -161,7 +161,6 @@ impl AudioManager {
             system_speech_volume: 0.55,
             zoom_volume: 1.0,
 
-            silent_audio_event: AudioEventRts::new(),
             saved_values: None,
 
             speech_on: true,
@@ -169,9 +168,6 @@ impl AudioManager {
             sound_3d_on: true,
             music_on: true,
             volume_has_changed: false,
-            hardware_accel: false,
-            surround_speakers: false,
-            music_playing_from_cd: false,
             disallow_speech: false,
         }
     }

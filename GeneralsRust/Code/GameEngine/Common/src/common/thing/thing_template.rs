@@ -43,9 +43,7 @@ pub use receiving_candidate::{
     ReceivingTemplateSummary,
 };
 pub use template_sets::{ArmorTemplateSet, WeaponSetDefinition, WeaponTemplateSet};
-pub(crate) use template_sets::{
-    parse_bool_field, parse_u32_field, split_weapon_condition_tokens,
-};
+pub(crate) use template_sets::{parse_bool_field, split_weapon_condition_tokens};
 use template_sets::{
     apply_flag_tokens, collect_indexed_subblocks, collect_named_subblock_fields,
     indexed_subblock_field_order, parse_command_source_mask, parse_kindof_mask,

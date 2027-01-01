@@ -30,13 +30,7 @@ pub struct OwnedContainDeathPolicy {
     pub destroy_blocked: Option<bool>,
 }
 
-pub struct OwnedContainExitPath {
-    pub(crate) start: Coord3D,
-    pub(crate) end: Coord3D,
-    pub(crate) orientation: Real,
-    pub(crate) layer: PathfindLayerEnum,
-    pub(crate) rally: Option<Coord3D>,
-}
+pub struct OwnedContainExitPath;
 
 pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
     /// Bind the receiving world this container was assembled in, so its

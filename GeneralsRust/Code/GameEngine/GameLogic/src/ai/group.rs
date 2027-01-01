@@ -9,17 +9,12 @@ use std::sync::{Arc, RwLock};
 
 pub struct AIGroup {
     id: u32,
-    member_list: Vec<ObjectID>,
     speed: f32,
 }
 
 impl AIGroup {
     pub fn new(id: u32) -> Self {
-        Self {
-            id,
-            member_list: Vec::new(),
-            speed: 0.0,
-        }
+        Self { id, speed: 0.0 }
     }
 
     pub fn get_id(&self) -> u32 {

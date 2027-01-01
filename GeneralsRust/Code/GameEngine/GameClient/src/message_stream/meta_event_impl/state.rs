@@ -178,15 +178,6 @@ fn parse_extent_adjust_alias(name: &str) -> Option<ExtentAdjustSpec> {
     }
 }
 
-fn geometry_extent_mod_type(axis: ExtentAdjustAxis) -> GeometryExtentModType {
-    match axis {
-        ExtentAdjustAxis::Type => GeometryExtentModType::Type,
-        ExtentAdjustAxis::Major => GeometryExtentModType::Major,
-        ExtentAdjustAxis::Minor => GeometryExtentModType::Minor,
-        ExtentAdjustAxis::Height => GeometryExtentModType::Height,
-    }
-}
-
 fn geometry_extent_mod_type_code(axis: ExtentAdjustAxis) -> i32 {
     match axis {
         ExtentAdjustAxis::Type => 1,
@@ -194,14 +185,6 @@ fn geometry_extent_mod_type_code(axis: ExtentAdjustAxis) -> i32 {
         ExtentAdjustAxis::Minor => 3,
         ExtentAdjustAxis::Height => 4,
     }
-}
-
-fn apply_extent_adjust(geometry: &mut GeometryInfo, spec: ExtentAdjustSpec) {
-    geometry.tweak_extents(geometry_extent_mod_type(spec.axis), spec.amount);
-}
-
-fn format_extent_debug(geometry: &GeometryInfo) -> String {
-    geometry.get_descriptive_string()
 }
 
 fn apply_extent_adjust_to_local_selection(

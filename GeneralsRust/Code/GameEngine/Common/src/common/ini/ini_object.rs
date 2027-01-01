@@ -14,7 +14,7 @@ use crate::common::thing::thing_factory::{
     ThingFactory as RuntimeThingFactory, get_thing_factory, init_thing_factory,
 };
 use crate::common::thing::thing_template::{
-    WeaponSetDefinition, parse_bool_field, parse_u32_field, split_weapon_condition_tokens,
+    WeaponSetDefinition, parse_bool_field, split_weapon_condition_tokens,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::RwLock;

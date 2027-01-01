@@ -35,7 +35,6 @@ struct Definition {
 /// Weapon store managing all weapon templates
 #[derive(Debug)]
 pub struct WeaponStore {
-    histories: super::weapon_history::WeaponHistories,
     pub(super) projectiles: Vec<LiveProjectile>,
     pub(super) defenses: super::point_defense::Defenses,
     pub(super) streams: super::streams::Streams,
@@ -53,7 +52,6 @@ pub use super::weapon_instance_combat::WeaponDelayedDamageInfo;
 impl WeaponStore {
     pub fn new() -> Self {
         Self {
-            histories: Default::default(),
             projectiles: Vec::new(),
             defenses: Default::default(),
             streams: Default::default(),
@@ -132,7 +130,6 @@ impl WeaponStore {
 
     /// Reset the weapon store.
     pub fn reset(&mut self) -> GameLogicResult<()> {
-        self.histories = Default::default();
         self.weapon_templates.clear();
         self.template_order.clear();
         self.clear_pending_fire();

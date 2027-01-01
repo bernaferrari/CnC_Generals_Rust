@@ -84,7 +84,6 @@ enum VisionOwners<'a> {
 #[derive(Clone, Copy)]
 enum VisionClock {
     Compatibility,
-    OwningWorld,
     DrivingFrame(u32),
 }
 
@@ -177,9 +176,8 @@ impl<'a> ObjectPartitionServices<'a> {
     fn frame(&self) -> u32 {
         match &self.owners {
             VisionOwners::Borrowed { frame, .. } => *frame,
-            VisionOwners::Deferred { world, clock, .. } => match clock {
+            VisionOwners::Deferred { clock, .. } => match clock {
                 VisionClock::Compatibility => crate::helpers::TheGameLogic::get_frame(),
-                VisionClock::OwningWorld => world.logic_frame(),
                 VisionClock::DrivingFrame(frame) => *frame,
             },
         }

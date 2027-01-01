@@ -83,20 +83,13 @@ pub struct SoundManagerImpl {
 
     // Configuration
     listener_position: Coord3D,
-    view_radius: Real,
-    camera_audible_distance: Real,
 }
 
 /// Represents an actively playing sound
 #[derive(Debug, Clone)]
 pub struct ActiveSound {
     handle: AudioHandle,
-    event_name: AsciiString,
-    priority: AudioPriority,
     is_3d: Bool,
-    position: Option<Coord3D>,
-    object_id: ObjectId,
-    is_voice: Bool,
 }
 
 /// Live-path queries that C++ `SoundManager::canPlayNow` asks of `TheAudio`.
@@ -117,8 +110,6 @@ impl SoundManagerImpl {
             num_playing_3d_samples: 0,
             playing_sounds: Vec::new(),
             listener_position: Coord3D::ZERO,
-            view_radius: 1000.0,
-            camera_audible_distance: 1000.0,
         }
     }
 
@@ -306,45 +297,6 @@ impl SoundManagerImpl {
         false
     }
 
-    #[allow(dead_code)]
-    fn violates_limit(&self, event: &mut AudioEventRts) -> Bool {
-        let Some(event_info) = event.get_audio_event_info() else {
-            return false;
-        };
-
-        if event_info.limit <= 0 {
-            return false;
-        }
-        let limit = event_info.limit;
-        let interrupting = (event_info.control & AC_INTERRUPT) != 0;
-        let event_name = event.get_event_name().to_string();
-
-        let mut total_playing_count = 0;
-        for sound in &self.playing_sounds {
-            if sound.event_name == event_name {
-                if total_playing_count == 0 {
-                    event.set_handle_to_kill(sound.handle);
-                }
-                total_playing_count += 1;
-            }
-        }
-
-        if interrupting {
-            if total_playing_count < limit {
-                event.set_handle_to_kill(0);
-                return false;
-            }
-            return false;
-        }
-
-        if total_playing_count < limit {
-            event.set_handle_to_kill(0);
-            return false;
-        }
-
-        true
-    }
-
     /// Check if this is an interrupting sound
     fn is_interrupting(&self, event: &AudioEventRts) -> Bool {
         if let Some(event_info) = event.get_audio_event_info() {
@@ -378,27 +330,9 @@ impl SoundManagerImpl {
 
     /// Add a sound to our tracking list
     fn track_sound(&mut self, event: &mut AudioEventRts) {
-        let (is_voice, object_id) = if let Some(info) = event.get_audio_event_info() {
-            (
-                (info.type_field & ST_VOICE) != 0,
-                if event.get_object_id() != INVALID_OBJECT_ID {
-                    event.get_object_id()
-                } else {
-                    INVALID_OBJECT_ID
-                },
-            )
-        } else {
-            (false, INVALID_OBJECT_ID)
-        };
-
         let active_sound = ActiveSound {
             handle: event.get_playing_handle(),
-            event_name: event.get_event_name().to_string(),
-            priority: event.get_audio_priority(),
             is_3d: event.is_positional_audio(),
-            position: event.get_current_position().map(|p| *p),
-            object_id,
-            is_voice,
         };
 
         self.playing_sounds.push(active_sound);

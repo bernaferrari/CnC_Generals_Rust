@@ -44,7 +44,6 @@ enum ModelTerrainTrack {
 /// W3DModelDraw module instance
 ///
 /// Reference: W3DModelDraw in W3DModelDraw.h
-#[allow(dead_code)]
 pub struct W3DModelDraw {
     /// Module data
     data: ModuleDataHandle,

@@ -13,12 +13,3 @@ use crate::rendering::shader_system::{
 use glam::Vec2;
 use std::sync::Arc;
 
-fn offset_rect(rect: Rect, offset: Vec2) -> Rect {
-    Rect::new(
-        rect.left + offset.x,
-        rect.top + offset.y,
-        rect.right + offset.x,
-        rect.bottom + offset.y,
-    )
-}
-

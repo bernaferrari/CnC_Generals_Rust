@@ -53,12 +53,6 @@ pub fn parse_bool(value: &str) -> Result<bool, String> {
     }
 }
 
-fn parse_f32_field(field_name: &str, value: &str) -> TerrainRoadResult<f32> {
-    value.parse::<f32>().map_err(|e| {
-        TerrainRoadError::ParseError(format!("Invalid {} value '{}': {}", field_name, value, e))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -45,7 +45,13 @@ impl InGameUI {
     ) {
         self.floating.floating_texts.clear();
         // C++ never inserts when DrawIconUI is off (InGameUI.cpp:4957).
-        if !TheGameLogic::get_draw_icon_ui() {
+        let draw_icon_ui = self
+            .bound_session_port()
+            .map(|port| {
+                generals_presentation::client_ports::ClientSessionStatePort::get_draw_icon_ui(&port)
+            })
+            .unwrap_or_else(TheGameLogic::get_draw_icon_ui);
+        if !draw_icon_ui {
             return;
         }
         let current = self.clock.current_frame;

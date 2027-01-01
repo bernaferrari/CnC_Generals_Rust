@@ -541,23 +541,6 @@ pub fn get_player_template_store_mut() -> OwnedWriteGuard<PlayerTemplateStore> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::ini::ini::INI;
-    use crate::common::ini::ini_player_template::parse_player_template_definition_into;
-
-    fn parse_template_blocks(
-        ini: &mut INI,
-        store: &mut PlayerTemplateStore,
-    ) -> crate::common::ini::INIResult<()> {
-        while !ini.is_eof() {
-            ini.read_line()?;
-            let Some(block) = ini.get_first_token() else {
-                continue;
-            };
-            assert_eq!(block, "PlayerTemplate");
-            parse_player_template_definition_into(ini, store)?;
-        }
-        Ok(())
-    }
 
     #[test]
     fn get_starting_unit_bounds_empty_without_ini() {

@@ -29,13 +29,3 @@ pub enum ColorSourceType {
     Color2,
 }
 
-/// Compute CRC32 for byte data
-/// C++: CRC_Memory (realcrc.h)
-fn compute_crc(data: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFFFFFF;
-    for &byte in data {
-        crc = crc.wrapping_mul(37).wrapping_add(byte as u32);
-    }
-    crc
-}
-

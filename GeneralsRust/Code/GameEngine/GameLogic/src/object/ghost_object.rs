@@ -2,44 +2,21 @@
 //!
 //! This mirrors the original C++ GhostObject/GhostObjectManager implementation.
 
-use crate::common::{Bool, Coord3D, INVALID_ID, Int, ObjectID, Real};
+use crate::common::{Bool, INVALID_ID, Int, ObjectID};
 use crate::helpers::TheGameLogic;
 use crate::object::{Object, PartitionData};
-use game_engine::common::system::GeometryType;
 use std::sync::{Arc, RwLock};
-
-fn geometry_type_to_u32(geo: GeometryType) -> u32 {
-    match geo {
-        GeometryType::Box => 0,
-        GeometryType::Sphere => 1,
-        GeometryType::Cylinder => 2,
-    }
-}
 
 /// Lightweight proxy that mirrors a parent object's partition state.
 #[derive(Debug)]
 pub struct GhostObject {
-    parent_angle: Real,
-    parent_geometry_is_small: Bool,
-    parent_geometry_major_radius: Real,
-    parent_geometry_minor_radius: Real,
     parent_object_id: ObjectID,
-    parent_geometry_type: GeometryType,
-    parent_position: Coord3D,
-    partition_data: Option<PartitionData>,
 }
 
 impl GhostObject {
     pub fn new() -> Self {
         Self {
-            parent_angle: 0.0,
-            parent_geometry_is_small: false,
-            parent_geometry_major_radius: 0.0,
-            parent_geometry_minor_radius: 0.0,
             parent_object_id: INVALID_ID,
-            parent_geometry_type: GeometryType::Box,
-            parent_position: Coord3D::ZERO,
-            partition_data: None,
         }
     }
 
@@ -67,7 +44,6 @@ impl Default for GhostObject {
 
 /// Manager for ghost objects (used for partition and visibility tracking).
 #[derive(Debug, Default)]
-#[allow(dead_code)]
 pub struct GhostObjectManager {
     lock_ghost_objects: Bool,
     save_lock_ghost_objects: Bool,
@@ -76,7 +52,6 @@ pub struct GhostObjectManager {
 }
 
 impl GhostObjectManager {
-    #[allow(dead_code)]
     pub fn new() -> Self {
         Self {
             lock_ghost_objects: false,
@@ -93,40 +68,15 @@ impl GhostObjectManager {
     pub fn add_ghost_object(
         &mut self,
         object: &Arc<RwLock<Object>>,
-        partition_data: Option<PartitionData>,
+        _partition_data: Option<PartitionData>,
     ) -> Option<Arc<RwLock<GhostObject>>> {
         // Respect the lock flag — C++ uses this during map border resizing.
         if self.lock_ghost_objects {
             return None;
         }
 
-        let (position, angle, geometry_type, is_small, major_radius, minor_radius) = {
-            match object.read() {
-                Ok(obj) => {
-                    let geom = obj.get_geometry_info();
-                    (
-                        *obj.get_position(),
-                        obj.get_orientation(),
-                        geom.get_geometry_type(),
-                        geom.get_is_small(),
-                        geom.get_major_radius(),
-                        geom.get_minor_radius(),
-                    )
-                }
-                Err(_) => return None,
-            }
-        };
-
-        let ghost = GhostObject {
-            parent_object_id: object.read().ok().map(|o| o.get_id()).unwrap_or(INVALID_ID),
-            parent_position: position,
-            parent_angle: angle,
-            parent_geometry_type: geometry_type,
-            parent_geometry_is_small: is_small,
-            parent_geometry_major_radius: major_radius,
-            parent_geometry_minor_radius: minor_radius,
-            partition_data,
-        };
+        let parent_object_id = object.read().ok()?.get_id();
+        let ghost = GhostObject { parent_object_id };
 
         let arc = Arc::new(RwLock::new(ghost));
         self.ghost_objects.push(arc.clone());

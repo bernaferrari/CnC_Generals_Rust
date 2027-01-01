@@ -9,7 +9,7 @@ use game_engine::common::system::build_assistant::CanMakeType as BuildCanMakeTyp
 use game_engine::common::audio::AudioEventRts;
 use generals_sim::kind_of::classic::KindOf;
 use glam::Vec3 as LogicCoord3D;
-use gamelogic::helpers::{TheAudio, TheThingFactory};
+use gamelogic::helpers::TheAudio;
 use gamelogic::object::Object;
 
 /// World-space facing from a click-drag placement anchor.
@@ -27,8 +27,8 @@ pub fn placement_angle_from_world_drag(start: &Coord3D, end: &Coord3D) -> Option
 
 /// `BuildAssistant::isLineBuildTemplate` — KINDOF_LINEBUILD only.
 pub fn is_line_build_template_name(template_name: &str) -> bool {
-    TheThingFactory::find_template(template_name)
-        .map(|template| template.is_kind_of(KindOf::LineBuild))
+    game_engine::common::thing::template_lookup::find_template_or_initialize(template_name)
+        .map(|template| KindOf::LineBuild.cpp_bit().is_some_and(|bit| template.is_kind_of(bit)))
         .unwrap_or(false)
 }
 

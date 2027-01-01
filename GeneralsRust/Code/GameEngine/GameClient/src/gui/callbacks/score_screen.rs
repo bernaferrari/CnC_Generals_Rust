@@ -41,8 +41,10 @@ use game_engine::common::skirmish_battle_honors::{
 use crate::gui::skirmish_setup::{LobbySlot, SkirmishLobby, SlotState};
 use game_engine::System::CHALLENGE_MAX_SLOTS;
 use gamelogic::helpers::{TheGameLogic, TheScriptEngine, TheVictoryConditions};
-use gamelogic::player::{Player, PlayerType, ThePlayerList};
-use generals_game_domain::primitives::{GAME_INTERNET, GAME_LAN, GAME_SINGLE_PLAYER, GAME_SKIRMISH};
+use gamelogic::player::{Player, ThePlayerList};
+use generals_game_domain::primitives::{
+    GAME_INTERNET, GAME_LAN, GAME_SINGLE_PLAYER, GAME_SKIRMISH, PlayerType,
+};
 use std::cell::RefCell;
 use std::rc::Rc;
 

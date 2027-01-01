@@ -299,10 +299,6 @@ impl VideoPlayer {
             state.cancel();
         }
     }
-
-    fn provider_is_valid(&self) -> Bool {
-        self.provider_is_valid
-    }
 }
 
 impl Default for VideoPlayer {

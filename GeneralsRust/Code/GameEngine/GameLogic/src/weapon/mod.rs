@@ -29,7 +29,6 @@ mod point_defense;
 mod store;
 mod template;
 pub(crate) mod weapon_bonus;
-mod weapon_history;
 mod weapon_instance;
 mod weapon_instance_combat;
 mod shell_flight;

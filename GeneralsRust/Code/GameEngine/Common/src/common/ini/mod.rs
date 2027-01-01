@@ -1,4 +1,4 @@
-#![allow(unused_imports, unused_variables, dead_code)]
+#![allow(unused_imports, unused_variables)]
 
 use crate::common::language::Language;
 use crate::common::rts::player_template::{

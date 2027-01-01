@@ -274,7 +274,6 @@ pub struct RenderInfoClass {
     pub material_pass_emissive_override: f32,
     pub additional_material_passes: Vec<crate::material_system::MaterialPassClass>,
     pub override_flags: RenderInfoOverrideFlags,
-    override_stack: Vec<RenderInfoOverrideFlags>,
     pub fog: Option<FogSettings>,
     /// C++ D3DRS_ZBIAS consumed by extra-pass wireframe (ZBIAS 7).
     pub z_bias: i32,
@@ -296,7 +295,6 @@ impl RenderInfoClass {
             material_pass_emissive_override: 1.0,
             additional_material_passes: Vec::new(),
             override_flags: RenderInfoOverrideFlags::empty(),
-            override_stack: Vec::new(),
             fog: None,
             z_bias: 0,
             ww3d: None,
@@ -635,7 +633,6 @@ pub type MaterialPassClass = crate::material_system::MaterialPassClass;
 #[derive(Debug)]
 pub struct DecalGeneratorClass<'a> {
     material_pass: Arc<MaterialPassClass>,
-    lifetime: f32,
     apply_to_translucent_meshes: bool,
     backface_threshold: f32,
     surface_bias: f32,
@@ -658,7 +655,7 @@ impl<'a> DecalGeneratorClass<'a> {
     /// Builder that accepts a shared material pass reference up-front. This mirrors the
     /// ref-counted material ownership of the C++ implementation and enables multiple decals to
     /// reuse identical pipeline state without cloning heavy texture metadata.
-    pub fn with_material(material_pass: Arc<MaterialPassClass>, size: Vec3, lifetime: f32) -> Self {
+    pub fn with_material(material_pass: Arc<MaterialPassClass>, size: Vec3, _lifetime: f32) -> Self {
         let half_extents = Vec3::new(
             (size.x * 0.5).max(0.001),
             (size.y * 0.5).max(0.001),
@@ -672,7 +669,6 @@ impl<'a> DecalGeneratorClass<'a> {
 
         Self {
             material_pass,
-            lifetime,
             apply_to_translucent_meshes: false,
             backface_threshold: 0.0,
             surface_bias: 0.002,

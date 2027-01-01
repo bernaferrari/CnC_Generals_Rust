@@ -159,33 +159,12 @@ pub enum TerrainTreeEvent {
     Remove(u32),
 }
 
-/// C++ `W3DGameClient::notifyTerrainObjectMoved` → `unitMoved` payload.
-#[derive(Clone, Copy, Debug)]
-pub struct TerrainUnitMovedInfo {
-    pub object_id: u32,
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-    pub dir_x: f32,
-    pub dir_y: f32,
-    pub major_radius: f32,
-    pub minor_radius: f32,
-    pub is_box: bool,
-    pub crusher_level: i32,
-    pub immobile: bool,
-    pub frame: u32,
-}
+/// C++ `W3DGameClient::notifyTerrainObjectMoved` → `unitMoved` payload
+/// (hoisted to `generals_presentation::client_dto`).
+pub use generals_presentation::client_dto::{AnimationMetadata, TerrainUnitMovedInfo};
 
 pub type TerrainUnitMovedHook = Arc<dyn Fn(TerrainUnitMovedInfo) + Send + Sync>;
 pub type TerrainTreeHook = Arc<dyn Fn(TerrainTreeEvent) + Send + Sync>;
-/// W3D clip metadata mirrored from the client asset layer. `num_frames` is
-/// the real HAnimClass::Get_Num_Frames() of the clip; `duration_ms` is the
-/// natural playback duration. Both come from the same chunk header.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct AnimationMetadata {
-    pub duration_ms: Real,
-    pub num_frames: i32,
-}
 
 pub type AnimationMetadataHook = Arc<dyn Fn(&str) -> Option<AnimationMetadata> + Send + Sync>;
 

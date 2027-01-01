@@ -18,8 +18,10 @@ pub mod primitives;
 pub mod script_opcodes;
 pub mod stealth;
 pub mod terrain;
+pub mod veterancy;
 pub mod weapon;
 pub use difficulty::AIDifficulty;
+pub use veterancy::VeterancyLevel;
 
 /// Unique identifier for Main host game objects.
 #[derive(

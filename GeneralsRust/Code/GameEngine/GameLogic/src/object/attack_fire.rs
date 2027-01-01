@@ -47,6 +47,7 @@ impl AttackFireState {
     }
 
     /// A shot can switch victims. A later continue-range search can still override this ID.
+    #[cfg(test)]
     pub(crate) fn observe_shot_target(&mut self, target: Option<ObjectID>) {
         if let Some(victim) = self.current_victim
             && Some(victim) != target {

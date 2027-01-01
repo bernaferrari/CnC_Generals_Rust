@@ -860,10 +860,3 @@ fn pack_light(light: &LightClass) -> PackedLight {
 fn vec3_to_array(vec: Vec3, w: f32) -> [f32; 4] {
     [vec.x, vec.y, vec.z, w]
 }
-
-fn content_hash(bytes: &[u8]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::hash::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    hasher.finish()
-}

@@ -90,8 +90,6 @@ struct TextureCacheEntry {
     memory_usage: u64,
     /// Reference count
     ref_count: u32,
-    /// Is this texture streaming?
-    is_streaming: bool,
     /// Texture priority for eviction
     priority: TexturePriority,
 }
@@ -111,10 +109,6 @@ pub enum TexturePriority {
 
 /// Modern texture manager with advanced features
 pub struct ModernTextureManager {
-    /// WGPU device reference
-    device: Arc<Device>,
-    /// WGPU queue reference
-    queue: Arc<Queue>,
     /// Texture loader
     texture_loader: TextureLoader,
     /// Configuration
@@ -125,17 +119,8 @@ pub struct ModernTextureManager {
     stats: TextureStats,
     /// Current memory usage
     current_memory_usage: u64,
-    /// Texture samplers cache
-    samplers: HashMap<SamplerKey, Sampler>,
     /// Streaming texture queue
     streaming_queue: Vec<String>,
-}
-
-#[derive(Debug, Clone, Hash, Eq, PartialEq)]
-struct SamplerKey {
-    filter: TextureFilter,
-    wrap: TextureWrapMode,
-    anisotropy: u32,
 }
 
 impl ModernTextureManager {
@@ -145,14 +130,11 @@ impl ModernTextureManager {
         let config = TextureManagerConfig::default();
 
         Ok(Self {
-            device,
-            queue,
             texture_loader,
             config,
             texture_cache: HashMap::new(),
             stats: TextureStats::default(),
             current_memory_usage: 0,
-            samplers: HashMap::new(),
             streaming_queue: Vec::new(),
         })
     }
@@ -188,7 +170,6 @@ impl ModernTextureManager {
             last_access: Instant::now(),
             memory_usage,
             ref_count: 1,
-            is_streaming: false,
             priority: TexturePriority::Normal,
         };
 

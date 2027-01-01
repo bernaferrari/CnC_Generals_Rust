@@ -318,11 +318,23 @@ impl BasicDrawable {
     /// Ordered W3D output belongs to the gameplay Object association, not the
     /// client DrawableID.  The two IDs are allocated by separate C++ systems
     /// and routinely differ.
+    #[cfg(test)]
     pub(super) fn model_draw_states(&self) -> Vec<ModelDrawState> {
-        self.object_id
-            .and_then(|object_id| {
-                TheGameClient::get().map(|client| client.object_model_draws(object_id))
-            })
+        self.model_draw_states_via(None)
+    }
+
+    pub(super) fn model_draw_states_via(
+        &self,
+        port: Option<&dyn generals_presentation::client_ports::ClientDrawableVisualPort>,
+    ) -> Vec<ModelDrawState> {
+        let Some(object_id) = self.object_id else {
+            return Vec::new();
+        };
+        if let Some(port) = port {
+            return port.object_model_draws(object_id);
+        }
+        TheGameClient::get()
+            .map(|client| client.object_model_draws(object_id))
             .unwrap_or_default()
     }
 

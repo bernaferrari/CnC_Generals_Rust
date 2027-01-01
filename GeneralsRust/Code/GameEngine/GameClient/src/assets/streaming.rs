@@ -284,8 +284,6 @@ struct StreamingSyncState {
 
 /// Complete Streaming Management System
 pub struct StreamingManager {
-    config: AssetConfig,
-
     // THREAD: producer -> consumer handoff. Producers are `request_asset`
     // callers (main thread / any API user) and the maintenance LOD pass;
     // consumers are the asset load workers. MPMC because several workers pop
@@ -336,8 +334,6 @@ pub struct StreamingManager {
 #[derive(Debug)]
 struct PredictionModel {
     asset_correlations: HashMap<AssetHandle, Vec<(AssetHandle, f32)>>, // Asset -> Related assets + correlation
-    location_patterns: HashMap<glam::IVec3, Vec<AssetHandle>>, // Grid cell -> Assets likely to be needed
-    time_patterns: HashMap<u32, Vec<AssetHandle>>,              // Time bucket -> Assets
     confidence_threshold: f32,
 }
 
@@ -345,8 +341,6 @@ impl Default for PredictionModel {
     fn default() -> Self {
         Self {
             asset_correlations: HashMap::new(),
-            location_patterns: HashMap::new(),
-            time_patterns: HashMap::new(),
             confidence_threshold: 0.7,
         }
     }
@@ -367,7 +361,6 @@ impl StreamingManager {
         let (usage_tx, usage_rx) = unbounded();
 
         Ok(Self {
-            config: config.clone(),
             high_priority_tx,
             high_priority_rx,
             normal_priority_tx,

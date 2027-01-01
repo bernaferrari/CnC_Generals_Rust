@@ -98,7 +98,6 @@ struct AllPassFilter {
     buffer: Vec<f32>,
     read_pos: usize,
     write_pos: usize,
-    feedback: f32,
 }
 
 impl SimpleReverb {
@@ -135,7 +134,6 @@ impl SimpleReverb {
                 buffer: vec![0.0; adjusted_length.max(1)],
                 read_pos: 0,
                 write_pos: 0,
-                feedback: 0.5,
             });
         }
 

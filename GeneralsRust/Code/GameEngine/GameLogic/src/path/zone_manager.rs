@@ -13,15 +13,10 @@ const UNINITIALIZED_ZONE: ZoneStorageType = 0;
 /// PathfindZoneManager structure matching C++ PathfindZoneManager class
 #[derive(Debug)]
 pub struct PathfindZoneManager {
-    block_of_zone_blocks: Vec<ZoneBlock>,
-    zone_block_extent: ICoord2D,
     max_zone: ZoneStorageType,
-    next_frame_to_calculate_zones: u32,
-    zones_allocated: u16,
     ground_cliff_zones: Vec<ZoneStorageType>,
     ground_water_zones: Vec<ZoneStorageType>,
     ground_rubble_zones: Vec<ZoneStorageType>,
-    terrain_zones: Vec<ZoneStorageType>,
     crusher_zones: Vec<ZoneStorageType>,
     hierarchical_zones: Vec<ZoneStorageType>,
 }
@@ -36,15 +31,10 @@ impl PathfindZoneManager {
     /// Create a new PathfindZoneManager
     pub fn new() -> Self {
         Self {
-            block_of_zone_blocks: Vec::new(),
-            zone_block_extent: ICoord2D::new(0, 0),
             max_zone: 0,
-            next_frame_to_calculate_zones: 0,
-            zones_allocated: 0,
             ground_cliff_zones: Vec::new(),
             ground_water_zones: Vec::new(),
             ground_rubble_zones: Vec::new(),
-            terrain_zones: Vec::new(),
             crusher_zones: Vec::new(),
             hierarchical_zones: Vec::new(),
         }

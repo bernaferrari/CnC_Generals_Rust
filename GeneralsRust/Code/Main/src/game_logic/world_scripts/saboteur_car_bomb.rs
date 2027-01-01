@@ -187,13 +187,25 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&chute_or_rider_id) else {
             return false;
         };
-        if !obj.is_parachuting()
-            && !obj
-                .identity.template_name
+        let has_parachute_contain = obj.thing().template.transport.contain_module.kind
+            == crate::game_logic::ContainModuleKind::Parachute;
+        let authored = obj
+            .thing()
+            .template
+            .modules
+            .receiving_object_definition
+            .is_some();
+        if !obj.is_parachuting() && !has_parachute_contain {
+            if authored {
+                return false;
+            }
+            // Bare-template fallback: allow arming on AmericaParachute even before parachuting flag.
+            if !obj
+                .identity
+                .template_name
                 .eq_ignore_ascii_case(crate::game_logic::host_car_bomb::HIJACKER_PARACHUTE_NAME)
-        {
-            // Allow arming on AmericaParachute even before parachuting flag if template matches.
-            if !obj.identity.template_name.to_ascii_lowercase().contains("parachute") {
+                && !obj.identity.template_name.to_ascii_lowercase().contains("parachute")
+            {
                 return false;
             }
         }
@@ -1010,11 +1022,26 @@ impl GameLogic {
             .objects
             .registered()
             .map(|(&pid, pad)| {
-                let name = pad.identity.template_name.to_ascii_lowercase();
+                let authored = pad
+                    .thing()
+                    .template
+                    .modules
+                    .receiving_object_definition
+                    .is_some();
+                let has_authored_service = pad
+                    .thing()
+                    .template
+                    .docking
+                    .repair_dock_frames_for_full_heal
+                    .is_some()
+                    || pad.thing().template.docking.parking_place.is_some()
+                    || pad.authors_behavior_module("RepairDockUpdate")
+                    || pad.authors_behavior_module("ParkingPlaceBehavior");
                 let is_pad = pad
-                    .work.building_data
+                    .work
+                    .building_data
                     .as_ref()
-                    .map(|b| {
+                    .is_some_and(|b| {
                         matches!(
                             b.building_type,
                             BuildingType::RepairPad
@@ -1022,12 +1049,15 @@ impl GameLogic {
                                 | BuildingType::Airfield
                         )
                     })
-                    .unwrap_or(false)
-                    || name.contains("repair")
-                    || name.contains("warfactory")
-                    || name.contains("war_factory")
-                    || name.contains("airfield")
-                    || name.contains("air_field");
+                    || has_authored_service
+                    || (!authored && {
+                        let name = pad.identity.template_name.to_ascii_lowercase();
+                        name.contains("repair")
+                            || name.contains("warfactory")
+                            || name.contains("war_factory")
+                            || name.contains("airfield")
+                            || name.contains("air_field")
+                    });
                 generals_sim::target_acquisition::AcquisitionCandidate {
                     id: pid,
                     team: pad.team,

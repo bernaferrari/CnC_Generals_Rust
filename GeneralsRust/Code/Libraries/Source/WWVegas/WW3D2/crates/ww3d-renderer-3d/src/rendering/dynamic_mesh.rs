@@ -12,5 +12,3 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use std::sync::Arc;
 use ww3d_collision::bounding_volumes::sphere::SphereClass;
 
-const MAX_PASSES: usize = 4;
-

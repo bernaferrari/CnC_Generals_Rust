@@ -362,12 +362,6 @@ impl AISkirmishPlayer {
     pub fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
 }
 
-/// Wave 285: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
-
 pub enum IntegratedAiPlayer {
     Standard(AIPlayer),
     Skirmish(AISkirmishPlayer),

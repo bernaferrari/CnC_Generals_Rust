@@ -6,18 +6,8 @@ use super::ControlBarContext;
 use super::control_bar::ControlBar;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 
-/// Append beacon-only commands when the current selection is a local beacon object.
-///
-/// Host/presentation residual: when OBJECT_REGISTRY is empty, `presentation_command_set`
-/// containing "BEACON" still enables Command_BeaconDelete (Main snapshot path).
-pub(super) fn append_beacon_commands(
-    context: &mut ControlBarContext,
-    definitions: Option<&game_engine::common::ini::command_definitions::CommandDefinitions>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    append_beacon_commands_with_presentation(context, "", definitions)
-}
-
-/// Same as [`append_beacon_commands`], with optional presentation command-set residual.
+/// Append beacon-only commands when the current selection is a local beacon object,
+/// with optional presentation command-set residual.
 pub(super) fn append_beacon_commands_with_presentation(
     context: &mut ControlBarContext,
     presentation_command_set: &str,

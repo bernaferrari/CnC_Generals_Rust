@@ -486,7 +486,12 @@ pub fn skirmish_game_options_menu_update(
     _user_data: Option<&mut dyn std::any::Any>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    if TheGameLogic::get_game_mode() == GAME_SHELL && TheGameLogic::get_frame() == 1 {
+    let (game_mode, logic_frame) = if let Some(port) = effects.session_port() {
+        (port.get_game_mode(), port.logic_frame())
+    } else {
+        (TheGameLogic::get_game_mode(), TheGameLogic::get_frame())
+    };
+    if game_mode == GAME_SHELL && logic_frame == 1 {
         signal_ui_interaction(SHELL_SCRIPT_HOOK_SKIRMISH_ENTERED_FROM_GAME);
     }
 
@@ -505,7 +510,11 @@ pub fn skirmish_game_options_menu_update(
             }
         }
 
-        if state.still_needs_to_set_options && !TheGameLogic::is_loading_map() {
+        let loading_map = effects
+            .session_port()
+            .map(|port| port.is_loading_map())
+            .unwrap_or_else(TheGameLogic::is_loading_map);
+        if state.still_needs_to_set_options && !loading_map {
             effects.with_manager(|manager, effects| {
                 manager.transition_set_group("SkirmishGameOptionsMenuFade", false, None)
             });

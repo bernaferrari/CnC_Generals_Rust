@@ -120,8 +120,6 @@ pub struct CubeMap {
     pub mip_levels: u32,
     /// GPU texture handle
     gpu_texture: Option<Arc<Texture>>,
-    /// GPU texture view for sampling
-    gpu_view: Option<Arc<TextureView>>,
 }
 
 impl CubeMap {
@@ -133,7 +131,6 @@ impl CubeMap {
             faces: vec![None; 6],
             mip_levels: 1,
             gpu_texture: None,
-            gpu_view: None,
         }
     }
 

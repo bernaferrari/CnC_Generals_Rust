@@ -1,7 +1,6 @@
 #![allow(clippy::pedantic)]
 #![allow(clippy::nursery)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
-#![allow(dead_code)]
 #![allow(unused_imports)]
 #![allow(unused_variables)]
 ////////////////////////////////////////////////////////////////////////////////

@@ -583,13 +583,4 @@ impl Drawable {
         self.geometry.bounding_box.min = self.pose.world_position - half_size;
         self.geometry.bounding_box.max = self.pose.world_position + half_size;
     }
-
-    fn start_particle_system(&mut self, particle_name: &str) {
-        for particle_system in &mut self.effects.particle_systems {
-            if particle_system.name == particle_name {
-                particle_system.is_active = true;
-                break;
-            }
-        }
-    }
 }

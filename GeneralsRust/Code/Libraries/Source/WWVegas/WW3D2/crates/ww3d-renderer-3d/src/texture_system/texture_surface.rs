@@ -287,55 +287,6 @@ fn pixel_stride(format: TextureFormat) -> Option<usize> {
     }
 }
 
-fn rgb_to_hsv(rgb: Vec3) -> Vec3 {
-    let max = rgb.max_element();
-    let min = rgb.min_element();
-    let delta = max - min;
-
-    let mut hue = 0.0;
-    if delta > f32::EPSILON {
-        if (max - rgb.x).abs() < f32::EPSILON {
-            hue = (rgb.y - rgb.z) / delta;
-        } else if (max - rgb.y).abs() < f32::EPSILON {
-            hue = 2.0 + (rgb.z - rgb.x) / delta;
-        } else {
-            hue = 4.0 + (rgb.x - rgb.y) / delta;
-        }
-        hue /= 6.0;
-        if hue < 0.0 {
-            hue += 1.0;
-        }
-    }
-
-    let saturation = if max > 0.0 { delta / max } else { 0.0 };
-    Vec3::new(hue, saturation, max)
-}
-
-fn hsv_to_rgb(hsv: Vec3) -> Vec3 {
-    let h = hsv.x * 6.0;
-    let s = hsv.y;
-    let v = hsv.z;
-
-    if s <= f32::EPSILON {
-        return Vec3::splat(v);
-    }
-
-    let i = h.floor();
-    let f = h - i;
-    let p = v * (1.0 - s);
-    let q = v * (1.0 - s * f);
-    let t = v * (1.0 - s * (1.0 - f));
-
-    match i as u32 % 6 {
-        0 => Vec3::new(v, t, p),
-        1 => Vec3::new(q, v, p),
-        2 => Vec3::new(p, v, t),
-        3 => Vec3::new(p, q, v),
-        4 => Vec3::new(t, p, v),
-        _ => Vec3::new(v, p, q),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     #[allow(unused_imports)]

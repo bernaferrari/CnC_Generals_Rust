@@ -19,7 +19,9 @@ impl InGameUI {
             .map(|handle| handle.selection_port())
     }
 
-    fn bound_placement_port(&self) -> Option<gamelogic::helpers::ClientPlacementPort> {
+    fn bound_placement_port(
+        &self,
+    ) -> Option<impl generals_presentation::client_ports::ClientPlacementQueryPort + use<>> {
         self.logic_world
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
@@ -36,9 +38,18 @@ impl InGameUI {
             .map(|handle| handle.selection_port())
     }
 
+    fn bound_session_port(
+        &self,
+    ) -> Option<impl generals_presentation::client_ports::ClientSessionStatePort> {
+        self.logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+    }
+
     fn sync_selection_state_with_port(
         &mut self,
-        port: Option<&gamelogic::helpers::ClientSelectionPort>,
+        port: Option<&dyn generals_presentation::client_ports::ClientSelectionStatePort>,
     ) {
         if let Some(port) = port {
             let selected_objects = port
@@ -83,7 +94,10 @@ impl InGameUI {
                 }
             }
         }
-        self.sync_selection_state_with_port(port.as_ref());
+        self.sync_selection_state_with_port(
+            port.as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientSelectionStatePort),
+        );
         Ok(())
     }
 
@@ -128,7 +142,10 @@ impl InGameUI {
                 }
             }
         }
-        self.sync_selection_state_with_port(port.as_ref());
+        self.sync_selection_state_with_port(
+            port.as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientSelectionStatePort),
+        );
         Ok(())
     }
 
@@ -334,7 +351,10 @@ impl InGameUI {
                     }
                 }
             }
-            self.sync_selection_state_with_port(port.as_ref());
+            self.sync_selection_state_with_port(
+            port.as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientSelectionStatePort),
+        );
             return Ok(());
         }
 
@@ -428,7 +448,10 @@ impl InGameUI {
                 }
             }
         }
-        self.sync_selection_state_with_port(port.as_ref());
+        self.sync_selection_state_with_port(
+            port.as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientSelectionStatePort),
+        );
         Ok(())
     }
 
@@ -732,33 +755,6 @@ impl InGameUI {
     // ── Advanced selection methods ─────────────────────────────────────
     // C++: InGameUI.cpp:4900 (selectUnitsMatchingCurrentSelection)
     // C++: InGameUI.cpp:4850 (selectMatchingAcrossMap)
-
-    fn first_selected_is_structure(&self) -> bool {
-        self.selection.presentation_selected.first().is_some_and(|unit| {
-            unit.kind_names.iter().any(|kind| {
-                kind.eq_ignore_ascii_case("STRUCTURE") || kind.eq_ignore_ascii_case("BUILDING")
-            })
-        })
-    }
-
-    fn templates_equivalent(a: &str, b: &str) -> bool {
-        if a.eq_ignore_ascii_case(b) {
-            return true;
-        }
-        let Ok(factory_guard) = get_thing_factory() else {
-            return false;
-        };
-        let Some(factory) = factory_guard.as_ref() else {
-            return false;
-        };
-        let Some(ta) = factory.find_template(a, false) else {
-            return false;
-        };
-        let Some(tb) = factory.find_template(b, false) else {
-            return false;
-        };
-        ta.is_equivalent_to(&*tb)
-    }
 
     // ── Drawable lifecycle ─────────────────────────────────────────────
     // C++: InGameUI.cpp:3415 (disregardDrawable)

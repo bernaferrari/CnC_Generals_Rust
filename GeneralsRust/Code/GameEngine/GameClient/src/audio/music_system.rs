@@ -133,8 +133,6 @@ pub struct MusicSystem {
 
     /// Track names list (for next/prev navigation, matches C++ m_musicTracks).
     track_names: Vec<String>,
-    /// Current position in the sequential track list.
-    sequential_index: usize,
     /// Per-track play completion counts. Incremented each time a track finishes
     /// playing naturally (matches C++ audio callback tracking).
     play_counts: HashMap<String, u32>,
@@ -157,7 +155,6 @@ impl MusicSystem {
             playing: false,
             shuffle: true,
             track_names: Vec::new(),
-            sequential_index: 0,
             play_counts: HashMap::new(),
         }
     }

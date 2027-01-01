@@ -288,6 +288,7 @@ fn candidate_font_dirs() -> Vec<std::path::PathBuf> {
     .collect()
 }
 
+#[cfg(test)]
 fn candidate_font_paths(name: &str, bold: bool) -> Vec<std::path::PathBuf> {
     let name = resolved_font_family(name);
     let mut paths = Vec::new();

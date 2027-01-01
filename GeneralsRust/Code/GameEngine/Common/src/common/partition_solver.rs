@@ -311,10 +311,6 @@ impl GridCell {
     fn len(&self) -> usize {
         self.objects.len()
     }
-
-    fn iter(&self) -> impl Iterator<Item = &ObjectID> {
-        self.objects.iter()
-    }
 }
 
 /// Statistics for the partition system
@@ -332,11 +328,7 @@ pub struct PartitionStats {
 /// Main spatial partition solver with uniform grid
 pub struct PartitionSolver {
     // Grid configuration
-    width: f32,
-    height: f32,
     cell_size: f32,
-    grid_width: usize,
-    grid_height: usize,
 
     // Grid storage - sparse representation
     grid: HashMap<(i32, i32), GridCell>,
@@ -354,16 +346,9 @@ pub struct PartitionSolver {
 
 impl PartitionSolver {
     /// Create a new partition solver with specified world bounds and cell size
-    pub fn new(width: f32, height: f32, cell_size: f32) -> Self {
-        let grid_width = (width / cell_size).ceil() as usize;
-        let grid_height = (height / cell_size).ceil() as usize;
-
+    pub fn new(_width: f32, _height: f32, cell_size: f32) -> Self {
         Self {
-            width,
-            height,
             cell_size,
-            grid_width,
-            grid_height,
             grid: HashMap::new(),
             objects: HashMap::new(),
             object_cells: HashMap::new(),

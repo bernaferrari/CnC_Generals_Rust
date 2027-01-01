@@ -183,8 +183,8 @@ fn map_common_header(header: CommonReplayHeader) -> ReplayHeader {
 pub struct ReplayGameInfo {
     replay_slots: [GameSlot; MAX_SLOTS],
     map_name: String,
+    #[cfg(test)]
     game_mode: i32,
-    difficulty: i32,
 }
 
 impl ReplayGameInfo {
@@ -201,8 +201,8 @@ impl ReplayGameInfo {
                 GameSlot::new(),
             ],
             map_name: String::new(),
+            #[cfg(test)]
             game_mode: 0,
-            difficulty: 0,
         }
     }
 
@@ -487,12 +487,10 @@ pub(crate) fn copy_replay_file(source: &Path, destination: &Path) -> std::io::Re
 
 pub struct ReplayMenu {
     // Window IDs
-    parent_id: u32,
     button_load_id: u32,
     button_back_id: u32,
     button_delete_id: u32,
     button_copy_id: u32,
-    listbox_id: u32,
 
     // State
     is_shutting_down: bool,
@@ -558,12 +556,10 @@ impl ReplayMenu {
             map_cache,
         } = inputs;
         ReplayMenu {
-            parent_id: 0,
             button_load_id: 0,
             button_back_id: 0,
             button_delete_id: 0,
             button_copy_id: 0,
-            listbox_id: 0,
             is_shutting_down: false,
             just_entered: false,
             initial_gadget_delay: 2,

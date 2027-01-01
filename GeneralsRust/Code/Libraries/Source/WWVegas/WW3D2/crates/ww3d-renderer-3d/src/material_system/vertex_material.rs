@@ -117,29 +117,9 @@ pub struct VertexMaterialClass {
     /// C++ Reference: vertmaterial.h lines 151-152
     opacity: f32,
 
-    /// Ambient color source
-    /// C++ Reference: vertmaterial.h lines 179-180, 254
-    ambient_color_source: ColorSourceType,
-
-    /// Emissive color source
-    /// C++ Reference: vertmaterial.h lines 182-183, 255
-    emissive_color_source: ColorSourceType,
-
-    /// Diffuse color source
-    /// C++ Reference: vertmaterial.h lines 185-186, 256
-    diffuse_color_source: ColorSourceType,
-
     /// Whether dynamic lighting is enabled
     /// C++ Reference: vertmaterial.h lines 170-171, 263
     use_lighting: bool,
-
-    /// UV source array index for each texture stage
-    /// C++ Reference: vertmaterial.h lines 193-194, 259
-    uv_source: [u32; MAX_TEXTURE_STAGES],
-
-    /// Texture mappers for each stage
-    /// C++ Reference: vertmaterial.h lines 199-202, 258
-    mappers: [Option<Arc<TextureMapperClass>>; MAX_TEXTURE_STAGES],
 
     /// Unique ID for this material
     /// C++ Reference: vertmaterial.h line 260
@@ -171,12 +151,7 @@ impl VertexMaterialClass {
             emissive: Vec3::ZERO,
             shininess: 0.0,
             opacity: 1.0,
-            ambient_color_source: ColorSourceType::Material,
-            emissive_color_source: ColorSourceType::Material,
-            diffuse_color_source: ColorSourceType::Material,
             use_lighting: true,
-            uv_source: [0; MAX_TEXTURE_STAGES],
-            mappers: [None, None],
             unique_id,
             crc: 0,
             crc_dirty: true,

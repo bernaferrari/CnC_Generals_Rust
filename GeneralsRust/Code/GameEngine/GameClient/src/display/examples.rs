@@ -3,8 +3,6 @@
 //! This module contains comprehensive examples of how to use the display system
 //! and image management functionality.
 
-#![allow(dead_code)]
-
 use super::{Display, Image, ImageCollection, DisplaySettings, DrawImageMode, RGBColor, IRegion2D};
 use winit::event_loop::EventLoop;
 use std::path::Path;

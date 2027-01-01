@@ -171,9 +171,6 @@ pub struct INI {
     /// C++ Reference: `strtok(NULL, seps)` advancing across `m_buffer`.
     buffer_token_offset: usize,
     seps: &'static str,
-    seps_percent: &'static str,
-    seps_colon: &'static str,
-    seps_quote: &'static str,
     block_end_token: &'static str,
     end_of_file: bool,
     /// The last `read_line` returned a partial line and then hit EOF.
@@ -237,9 +234,6 @@ impl INI {
             buffer: String::with_capacity(INI_MAX_CHARS_PER_LINE),
             buffer_token_offset: 0,
             seps: " \n\r\t=",
-            seps_percent: " \n\r\t=%",
-            seps_colon: " \n\r\t=:",
-            seps_quote: "\"\n=",
             block_end_token: "END",
             end_of_file: false,
             eof_pending: false,

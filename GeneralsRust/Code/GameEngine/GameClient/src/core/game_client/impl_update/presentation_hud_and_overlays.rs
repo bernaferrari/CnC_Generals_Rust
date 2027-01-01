@@ -298,7 +298,17 @@ impl GameClient {
         for message in messages {
             let (display, defeat) = Self::localize_logic_hud_message(&message);
             guard.push_hud_message_at(display, logic_frame);
-            if defeat && gamelogic::helpers::TheVictoryConditions::is_local_defeat() {
+            let local_defeat = defeat
+                && world
+                    .clone()
+                    .map(gamelogic::helpers::ClientVisualHandle::new)
+                    .map(|handle| {
+                        generals_presentation::client_ports::ClientVictoryConditionsPort::is_local_defeat(
+                            &handle,
+                        )
+                    })
+                    .unwrap_or_else(gamelogic::helpers::TheVictoryConditions::is_local_defeat);
+            if local_defeat {
                 // C++ VictoryConditions.cpp:212-213 (one-shot latch on the
                 // local player's elimination).
                 if let Ok(mut radar) =

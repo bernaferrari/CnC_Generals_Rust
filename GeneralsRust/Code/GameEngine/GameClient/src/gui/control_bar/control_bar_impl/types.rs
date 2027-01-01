@@ -285,7 +285,6 @@ pub struct ControlBar {
     observer_mode: bool,
     /// C++ `ControlBar::m_genArrow` (`getArrowImage`/`setArrowImage`).
     gen_arrow: Option<crate::gui::game_window::Image>,
-    multi_select_mode: bool,
     ui_dirty: bool,
     /// Button clicks captured by this receiving ControlBar and replayed at its original update phase.
     pub(crate) pending_command_clicks: Vec<crate::helpers::LiveControlBarClick>,
@@ -397,7 +396,6 @@ struct CommandBarBorderColors {
 struct ButtonState {
     enabled: bool,
     visible: bool,
-    pressed: bool,
     progress: f32,
     flash_time: Option<Instant>,
     availability: CommandAvailability,

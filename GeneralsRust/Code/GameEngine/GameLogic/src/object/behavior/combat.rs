@@ -73,8 +73,6 @@ pub mod generate_minefield_behavior {
 
     impl std::error::Error for BehaviorError {}
 
-    pub(crate) trait MinefieldPlacement {}
-
     #[derive(Debug, Default, Clone, Copy)]
     pub struct GenerateMinefieldBehavior;
 
@@ -84,14 +82,6 @@ pub mod generate_minefield_behavior {
             _module_data: ModuleDataHandle,
         ) -> Result<Self, BoxErr> {
             Ok(Self)
-        }
-
-        pub(crate) fn update_upgrade_owned(
-            &mut self,
-            _owner_has_upgrade: bool,
-            _services: &mut dyn MinefieldPlacement,
-        ) -> BehaviorResult<UpdateSleepTime> {
-            Ok(UpdateSleepTime::Forever)
         }
 
         pub(crate) fn update_scheduled_owned(

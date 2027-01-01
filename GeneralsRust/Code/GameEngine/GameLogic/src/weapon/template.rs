@@ -31,7 +31,6 @@ pub struct WeaponTemplate {
     pub fire_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_detonation_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_exhaust: [Option<Arc<ParticleSystemTemplate>>; 4],
-    history_identity: Arc<()>,
     next_template: Option<Box<WeaponTemplate>>,
 }
 
@@ -56,14 +55,6 @@ impl std::ops::DerefMut for WeaponTemplate {
 }
 
 impl WeaponTemplate {
-    fn projectile_template(&self) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        let name = self.projectile_name.trim();
-        if name.is_empty() || name.eq_ignore_ascii_case("NONE") {
-            return None;
-        }
-        TheThingFactory::find_template(name)
-    }
-
     pub fn new(name: String) -> Self {
         Self::from_definition(Arc::new(WeaponDefinition::new(name)))
     }
@@ -75,7 +66,6 @@ impl WeaponTemplate {
             fire_ocl: [None, None, None, None],
             projectile_detonation_ocl: [None, None, None, None],
             projectile_exhaust: [None, None, None, None],
-            history_identity: Arc::new(()),
             next_template: None,
         }
     }
@@ -107,27 +97,6 @@ impl WeaponTemplate {
     /// Check if this template is an override
     pub fn is_override(&self) -> bool {
         self.next_template.is_some()
-    }
-
-    /// Get object position helper method
-    fn get_object_position(&self, obj_id: ObjectId) -> GameLogicResult<Coord3D> {
-        let Some(obj_arc) = TheGameLogic::find_object_by_id(obj_id) else {
-            return Err(GameLogicError::InvalidObject(obj_id));
-        };
-        let obj_guard = obj_arc
-            .read()
-            .map_err(|_| GameLogicError::Threading("Failed to lock object position".to_string()))?;
-        Ok(*obj_guard.get_position())
-    }
-
-    /// Get current game frame
-    fn get_current_frame(&self) -> u32 {
-        TheGameLogic::get_frame()
-    }
-
-    /// C++ Weapon.cpp:1169-1186 trimOldHistoricDamage — global historicDamageLimit.
-    pub(super) fn history_identity(&self) -> &Arc<()> {
-        &self.history_identity
     }
 
     /// C++ `INI::parseWeaponTemplate` for HistoricBonusWeapon.

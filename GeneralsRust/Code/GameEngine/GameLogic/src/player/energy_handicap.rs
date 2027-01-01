@@ -138,10 +138,8 @@ pub struct PlayerResources {
 /// Player handicap system (matching C++ Handicap class)
 #[derive(Debug, Clone)]
 pub struct PlayerHandicap {
-    pub(super) damage_multiplier: Real,
     pub(super) cost_multiplier: Real,
     pub(super) build_time_multiplier: Real,
-    pub(super) vision_multiplier: Real,
     pub(super) build_cost_generic: Real,
     pub(super) build_cost_buildings: Real,
     pub(super) build_time_generic: Real,
@@ -151,10 +149,8 @@ pub struct PlayerHandicap {
 impl PlayerHandicap {
     pub fn new() -> Self {
         Self {
-            damage_multiplier: 1.0,
             cost_multiplier: 1.0,
             build_time_multiplier: 1.0,
-            vision_multiplier: 1.0,
             build_cost_generic: 1.0,
             build_cost_buildings: 1.0,
             build_time_generic: 1.0,

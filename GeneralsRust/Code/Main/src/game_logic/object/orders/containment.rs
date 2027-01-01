@@ -1,10 +1,6 @@
 //! Transport admission, garrison ownership, passenger capacity and exit rules.
 use super::*;
 
-fn authored_yes(module: &crate::assets::BehaviorModuleDefinition, field: &str) -> bool {
-    module.attribute(field).is_some_and(|v| v.trim().eq_ignore_ascii_case("yes"))
-}
-
 impl Object {
     pub fn is_railed_transport(&self) -> bool {
         self.thing.template.docking.dock_kind == crate::game_logic::DockKind::RailedTransport
@@ -150,8 +146,10 @@ impl Object {
     /// Overlord first passenger / portable bunker FALSE, Helix portable
     /// FALSE, Garrison reads `IsEnclosingContainer` (Fire Base No).
     pub fn is_enclosing_container_for(&self, victim: &Object) -> bool {
-        let name = self.identity.template_name.to_ascii_lowercase();
-        if self.effects.payload.paradrop_parachute || name.contains("parachute") {
+        if self.effects.payload.paradrop_parachute
+            || self.thing.template.transport.contain_module.kind
+                == crate::game_logic::ContainModuleKind::Parachute
+        {
             return false;
         }
         if self.is_overlord_style_container()
@@ -743,34 +741,44 @@ impl Object {
         self.transit.passengers.is_listening_outpost_transport
     }
 
-    /// This unit's own TransportContain, when its definition has one.
-    fn authored_transport(&self) -> Option<&crate::assets::BehaviorModuleDefinition> {
-        ["TransportContain", "OverlordContain", "HelixContain", "RiderChangeContain"]
-            .into_iter()
-            .find_map(|class| self.get_template().module(class))
-    }
-
-    /// Seats and firing rules come from the unit's definition, whichever
-    /// built-in transport it resembles.
+    /// Seats and firing rules come from the unit's admitted TransportContain
+    /// definition, whichever built-in transport it resembles.
     pub(crate) fn adopt_authored_transport(&mut self) {
-        let Some(contain) = self.get_template().module("TransportContain") else { return };
-        let fire = authored_yes(contain, "PassengersAllowedToFire");
-        let armed = authored_yes(contain, "ArmedRidersUpgradeMyWeaponSet");
-        let slots = contain.attribute("Slots").and_then(|v| v.trim().parse().ok());
-        self.transit.passengers.passengers_allowed_to_fire = fire;
-        self.transit.passengers.armed_riders_upgrade_weapon_set = armed;
-        if let Some(slots) = slots {
+        let Some(exit) = self
+            .thing
+            .template
+            .draw
+            .receiving_client_template
+            .as_ref()
+            .and_then(|template| template.transport_contain_exit)
+        else {
+            return;
+        };
+        if !exit.is_transport_contain {
+            return;
+        }
+        self.transit.passengers.passengers_allowed_to_fire = exit.passengers_allowed_to_fire;
+        self.transit.passengers.armed_riders_upgrade_weapon_set =
+            exit.armed_riders_upgrade_weapon_set;
+        if let Some(slots) = self.thing.template.transport.contain_module.slots {
             self.transit.passengers.max_transport = slots;
         }
     }
 
     /// C++ TransportContain ExitDelay frames for this hull.
     pub fn transport_exit_delay_frames(&self) -> u32 {
-        if let Some(contain) = self.authored_transport() {
-            return contain
-                .attribute("ExitDelay")
-                .and_then(|v| v.trim().parse::<u32>().ok())
-                .map_or(0, |ms| (ms * 30).div_ceil(1000));
+        if let Some(exit) = self
+            .thing
+            .template
+            .draw
+            .receiving_client_template
+            .as_ref()
+            .and_then(|template| template.transport_contain_exit)
+        {
+            return exit.exit_delay_frames;
+        }
+        if self.thing.template.modules.receiving_object_definition.is_some() {
+            return 0;
         }
         if self.is_humvee_style_container() {
             crate::game_logic::host_humvee::HUMVEE_EXIT_DELAY_FRAMES
@@ -778,9 +786,7 @@ impl Object {
             crate::game_logic::host_battle_bus::BATTLE_BUS_EXIT_DELAY_FRAMES
         } else if self.is_troop_crawler_style_container() {
             crate::game_logic::host_troop_crawler::TROOP_CRAWLER_EXIT_DELAY_FRAMES
-        } else if self.is_combat_chinook_style_container()
-            || self.identity.template_name.to_ascii_lowercase().contains("chinook")
-        {
+        } else if self.is_combat_chinook_style_container() || self.aircraft.chinook_ai.is_some() {
             crate::game_logic::host_combat_chinook::COMBAT_CHINOOK_EXIT_DELAY_FRAMES
         } else if self.is_listening_outpost_style_container() {
             crate::game_logic::host_listening_outpost::LISTENING_OUTPOST_EXIT_DELAY_FRAMES
@@ -791,16 +797,36 @@ impl Object {
 
     /// C++ TransportContain `DelayExitInAir` — Battle Bus only.
     pub fn transport_delay_exit_in_air(&self) -> bool {
-        if let Some(contain) = self.authored_transport() {
-            return authored_yes(contain, "DelayExitInAir");
+        if let Some(exit) = self
+            .thing
+            .template
+            .draw
+            .receiving_client_template
+            .as_ref()
+            .and_then(|template| template.transport_contain_exit)
+        {
+            return exit.delay_exit_in_air;
+        }
+        if self.thing.template.modules.receiving_object_definition.is_some() {
+            return false;
         }
         self.is_battle_bus_style_container()
     }
 
     /// C++ TransportContain `GoAggressiveOnExit`.
     pub fn transport_go_aggressive_on_exit(&self) -> bool {
-        if let Some(contain) = self.authored_transport() {
-            return authored_yes(contain, "GoAggressiveOnExit");
+        if let Some(exit) = self
+            .thing
+            .template
+            .draw
+            .receiving_client_template
+            .as_ref()
+            .and_then(|template| template.transport_contain_exit)
+        {
+            return exit.go_aggressive_on_exit;
+        }
+        if self.thing.template.modules.receiving_object_definition.is_some() {
+            return false;
         }
         self.is_humvee_style_container()
             || self.is_battle_bus_style_container()
@@ -808,7 +834,7 @@ impl Object {
             || self.is_combat_chinook_style_container()
             || self.is_listening_outpost_style_container()
             || self.is_technical_style_container()
-            || self.identity.template_name.to_ascii_lowercase().contains("chinook")
+            || self.aircraft.chinook_ai.is_some()
     }
 
     /// C++ TransportContain `KeepContainerVelocityOnExit`.

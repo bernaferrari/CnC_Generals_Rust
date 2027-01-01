@@ -42,17 +42,6 @@ struct TreadObjectInfo {
     mesh_name: String,
 }
 
-impl TreadObjectInfo {
-    fn new(tread_type: TreadType) -> Self {
-        Self {
-            tread_type,
-            uv_offset: 0.0,
-            mesh_name: String::new(),
-        }
-    }
-
-}
-
 pub(super) fn tread_leaf_name(full_name: &str) -> Option<&str> {
     let leaf = full_name.rsplit_once('.').map(|(_, leaf)| leaf)?;
     if leaf.get(..6)?.eq_ignore_ascii_case("TREADS") {
@@ -712,7 +701,6 @@ impl DrawModule for W3DTankDraw {
 super::drawable_archive::delegate_model_continuation!(W3DTankDraw);
 
 /// Maximum number of treads per tank
-#[allow(dead_code)]
 const MAX_TREADS_PER_TANK: usize = 4;
 
 fn wrap_uv_offset(offset: Real) -> Real {

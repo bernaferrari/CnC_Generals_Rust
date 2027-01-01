@@ -4,7 +4,78 @@ use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
+fn anthrax_object_authors_gamma_die(def: &crate::assets::ObjectDefinition) -> bool {
+    def.behavior_modules.iter().any(|m| {
+        (m.class_name.eq_ignore_ascii_case("FireWeaponWhenDeadBehavior")
+            && m.attribute("DeathWeapon")
+                .is_some_and(|v| v.to_ascii_lowercase().contains("gamma")))
+            || (m.class_name.eq_ignore_ascii_case("CreateObjectDie")
+                && m.attribute("CreationList")
+                    .is_some_and(|v| v.to_ascii_lowercase().contains("gamma")))
+            || (m.class_name.eq_ignore_ascii_case("FXListDie")
+                && m.attribute("DeathFX")
+                    .is_some_and(|v| v.to_ascii_lowercase().contains("gamma")))
+    })
+}
+
+fn anthrax_object_has_any_die_payload_module(def: &crate::assets::ObjectDefinition) -> bool {
+    def.behavior_modules.iter().any(|m| {
+        m.class_name.eq_ignore_ascii_case("FireWeaponWhenDeadBehavior")
+            || m.class_name.eq_ignore_ascii_case("CreateObjectDie")
+            || m.class_name.eq_ignore_ascii_case("FXListDie")
+    })
+}
+
 impl GameLogic {
+    /// Whether an Anthrax Bomb payload resolves to the Gamma variant.
+    /// Admitted INI bombs follow authored die modules, ToxinGeneral role, and
+    /// owner gamma upgrades; template-name matching is restricted to bare
+    /// fixtures without `receiving_object_definition`.
+    fn anthrax_bomb_is_gamma(&self, bomb: &Object) -> bool {
+        if let Some(def) = bomb
+            .get_template()
+            .modules
+            .receiving_object_definition
+            .as_deref()
+        {
+            if anthrax_object_authors_gamma_die(def) {
+                return true;
+            }
+            if anthrax_object_has_any_die_payload_module(def) {
+                return false;
+            }
+            if let Some(producer) = bomb.work.producer_id.and_then(|pid| self.objects.get(&pid)) {
+                if producer
+                    .get_template()
+                    .modules
+                    .receiving_object_definition
+                    .is_some()
+                    && producer.plays(crate::game_logic::Role::ToxinGeneral)
+                {
+                    return true;
+                }
+                if let Some(pid) = self.player_owner_for_host_object(producer)
+                    && let Some(player) = self.roster.players.get(&pid)
+                    && player
+                        .completed_upgrades
+                        .iter()
+                        .chain(player.unlocked_sciences.iter())
+                        .any(|name| {
+                            crate::game_logic::host_toxin_tractor::is_anthrax_gamma_upgrade_name(
+                                name,
+                            )
+                        })
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        bomb.identity
+            .template_name
+            .to_ascii_lowercase()
+            .contains("gamma")
+    }
     #[cfg(test)]
     pub fn update_anthrax_bomb_flights(&mut self) -> generals_sim::GameLogicResult<()> {
         self.update_anthrax_bomb_flights_with_effects(
@@ -139,17 +210,14 @@ impl GameLogic {
                 )?;
                 // C++ FireOCL OCL_PoisonFieldAnthraxBomb / AnthraxGammaBomb.
                 let src = producer.unwrap_or(id);
-                let toxin_object = {
-                    let bomb_name = self
-                        .objects
-                        .get(&id)
-                        .map(|o| o.identity.template_name.clone())
-                        .unwrap_or_default();
-                    if bomb_name.to_ascii_lowercase().contains("gamma") {
-                        crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_OBJECT_NAME_GAMMA
-                    } else {
-                        crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_OBJECT_NAME
-                    }
+                let gamma = self
+                    .objects
+                    .get(&id)
+                    .is_some_and(|o| self.anthrax_bomb_is_gamma(o));
+                let toxin_object = if gamma {
+                    crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_OBJECT_NAME_GAMMA
+                } else {
+                    crate::game_logic::special_power_strikes::ANTHRAX_TOXIN_OBJECT_NAME
                 };
                 let _ = self.special_ops.special_power_strikes.spawn_toxin_field_with_params(
                     src,
@@ -185,7 +253,6 @@ impl GameLogic {
                     .with_priority(150),
                 );
                 self.special_ops.deliveries.anthrax_bomb.record_toxin_field();
-                let gamma = self.objects.get(&id).is_some_and(|o| o.identity.template_name.to_ascii_lowercase().contains("gamma"));
                 let _ = self.dispatch_fx_list_at_host_position_with_effects(if gamma { "FX_AnthraxGammaBomb" } else { "FX_AnthraxBomb" }, impact, presentation_effects);
                 let _ = self.weapons.combat_particles.spawn(
                     CombatParticleKind::DeathExplosion,
@@ -221,9 +288,20 @@ impl GameLogic {
             None,
             presentation_effects,
         )?;
+        let frame = self.timing.frame;
         if let Some(o) = self.objects.get_mut(&sid) {
             o.effects.area_effect.sneak_tunnel_start = true;
             o.set_orientation_with_partition_owner(placement_angle, &mut self.partition_manager);
+            if o.life.native_lifecycle.is_none()
+                && o.thing().template.modules.native_lifecycle_definitions.is_none()
+                && o.thing().template.modules.receiving_object_definition.is_none()
+                && o.life.demise.lifetime_update.is_none()
+            {
+                // Retail SneakAttackTunnelStart LifetimeUpdate is 5000 ms (150 frames @ 30 Hz).
+                o.life.demise.lifetime_update = Some(
+                    generals_sim::object::lifetime::LifetimeTimer::from_delay_frames(frame, 150),
+                );
+            }
         }
         Some(sid)
     }
@@ -1054,5 +1132,46 @@ mod emp_spark_rng_tests {
             client_logic.timing.logic_random.seed_words(),
             "EMP spark initial-delay RNG draws must not diverge between headless and client particle runs"
         );
+    }
+
+    #[test]
+    fn anthrax_gamma_detection_follows_authored_die_modules_not_name() {
+        use std::sync::Arc;
+        let admitted = |name: &str, body: &str| {
+            let mut parser = crate::assets::IniParser::new();
+            parser
+                .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "anthrax.ini")
+                .expect("parse object");
+            let mut tmpl = ThingTemplate::new(name);
+            tmpl.modules.receiving_object_definition =
+                Some(Arc::new(parser.get_definition(name).expect("def").clone()));
+            Object::new(tmpl, ObjectId(1), Team::GLA)
+        };
+        let world = GameLogic::new();
+
+        let decoy = admitted(
+            "AnthraxGammaBomb",
+            "Behavior = FireWeaponWhenDeadBehavior DieTag\n  DeathWeapon = AnthraxBombWeapon\nEnd",
+        );
+        assert!(!world.anthrax_bomb_is_gamma(&decoy));
+
+        let by_ocl = admitted(
+            "RenamedGammaPayload",
+            "Behavior = CreateObjectDie DieTag\n  CreationList = OCL_PoisonFieldAnthraxGammaBomb\nEnd",
+        );
+        assert!(world.anthrax_bomb_is_gamma(&by_ocl));
+
+        let by_fx = admitted(
+            "RenamedGammaFxPayload",
+            "Behavior = FXListDie DieTag\n  DeathFX = FX_AnthraxGammaBomb\nEnd",
+        );
+        assert!(world.anthrax_bomb_is_gamma(&by_fx));
+
+        let bare = Object::new(
+            ThingTemplate::new("AnthraxGammaBomb"),
+            ObjectId(2),
+            Team::GLA,
+        );
+        assert!(world.anthrax_bomb_is_gamma(&bare));
     }
 }

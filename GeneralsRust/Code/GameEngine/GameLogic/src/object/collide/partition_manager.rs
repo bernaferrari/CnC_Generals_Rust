@@ -31,9 +31,6 @@ const RING_SPACING: f32 = 5.0;
 /// Matches C++ `RANDOM_START_ANGLE = -99999.9f`
 pub const RANDOM_START_ANGLE: f32 = -99999.9;
 
-/// Very large distance constant. Matches C++ `HUGE_DIST` (`PartitionManager.h:45`).
-const HUGE_DIST: f32 = 1_000_000.0;
-
 // ---------------------------------------------------------------------------
 // FindPositionFlags  (C++ FindPositionFlags / FPF_*)
 // ---------------------------------------------------------------------------
@@ -209,25 +206,12 @@ impl PartitionCell {
         true
     }
 
-    #[allow(dead_code)]
-    fn contains(&self, id: ObjectId) -> bool {
-        self.objects.contains(&id)
-    }
-
     fn is_empty(&self) -> bool {
         self.objects.is_empty()
     }
 
     fn len(&self) -> usize {
         self.objects.len()
-    }
-
-    fn get_threat_value(&self, player_index: usize) -> u32 {
-        self.threat_value.get(player_index).copied().unwrap_or(0)
-    }
-
-    fn get_cash_value(&self, player_index: usize) -> u32 {
-        self.cash_value.get(player_index).copied().unwrap_or(0)
     }
 
     fn add_threat_value(&mut self, player_index: usize, amount: u32) {
@@ -259,7 +243,6 @@ impl PartitionCell {
 
 /// Object registration in partition system
 struct PartitionObject {
-    #[allow(dead_code)]
     id: ObjectId,
     position: Coord3D,
     geometry: GeometryInfo,

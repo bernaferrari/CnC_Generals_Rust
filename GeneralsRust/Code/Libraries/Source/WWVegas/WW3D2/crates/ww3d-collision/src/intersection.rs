@@ -4,9 +4,6 @@
 
 use glam::Vec3;
 
-// CRITICAL: Match C++ COINCIDENCE_EPSILON for near-coincident sphere detection
-const COINCIDENCE_EPSILON: f32 = 0.000001;
-
 /// Intersection result containing hit information
 #[derive(Clone, Debug)]
 pub struct IntersectionResult {

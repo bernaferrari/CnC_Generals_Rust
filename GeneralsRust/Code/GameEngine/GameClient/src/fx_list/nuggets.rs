@@ -133,6 +133,7 @@ impl FXNugget for SoundFXNugget {
 #[derive(Debug, Clone)]
 pub(super) struct TracerFXNugget {
     pub(super) tracer_name: String,
+    #[cfg(test)]
     pub(super) bone_name: String,
     pub(super) speed: f32,
     pub(super) decay_at: f32,
@@ -146,6 +147,7 @@ impl Default for TracerFXNugget {
     fn default() -> Self {
         Self {
             tracer_name: "GenericTracer".to_string(),
+            #[cfg(test)]
             bone_name: String::new(),
             speed: 0.0,
             decay_at: 1.0,

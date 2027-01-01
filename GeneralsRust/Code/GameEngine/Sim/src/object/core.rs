@@ -250,6 +250,33 @@ impl ObjectStatus {
         self.parachute = None;
     }
 
+    /// True when any transient status, disable, stealth, descent, or weapon flag
+    /// prevents this object from settling into the resting ground-unit set.
+    pub fn prevents_sleep(&self) -> bool {
+        self.masked
+            || self.effectively_dead
+            || self.sold
+            || self.destroyed
+            || self.disabled.held
+            || self.disabled.any_except_held()
+            || self.airborne_target
+            || self.moving
+            || self.under_construction
+            || self.selected
+            || self.stealthed
+            || self.disguised
+            || self.detected
+            || self.using_ability
+            || self.attacking
+            || self.weapon.aiming
+            || self.weapon.firing
+            || self.parachuting
+            || self.rappel.is_some()
+            || self.faerie_fire
+            || self.ejection.invulnerable
+            || self.disguise.frames > 0
+    }
+
     fn saved_rappel(&self) -> RappelState {
         self.rappel.as_deref().copied().unwrap_or_default()
     }
@@ -515,5 +542,41 @@ mod tests {
         assert!(restored.parachute.is_none());
         assert!(!restored.parachuting && !restored.airborne_target);
         assert!(status.parachute().open);
+    }
+
+    #[test]
+    fn prevents_sleep_tracks_every_active_status_flag() {
+        let base = ObjectStatus::default();
+        assert!(!base.prevents_sleep());
+
+        let cases: Vec<fn(&mut ObjectStatus)> = vec![
+            |s| s.masked = true,
+            |s| s.effectively_dead = true,
+            |s| s.sold = true,
+            |s| s.destroyed = true,
+            |s| s.disabled.held = true,
+            |s| s.disabled.emp = true,
+            |s| s.airborne_target = true,
+            |s| s.moving = true,
+            |s| s.under_construction = true,
+            |s| s.selected = true,
+            |s| s.stealthed = true,
+            |s| s.disguised = true,
+            |s| s.detected = true,
+            |s| s.using_ability = true,
+            |s| s.attacking = true,
+            |s| s.weapon.aiming = true,
+            |s| s.weapon.firing = true,
+            |s| s.parachuting = true,
+            |s| s.rappel = Some(Box::new(RappelState::default())),
+            |s| s.faerie_fire = true,
+            |s| s.ejection.invulnerable = true,
+            |s| s.disguise.frames = 1,
+        ];
+        for (i, mutate) in cases.into_iter().enumerate() {
+            let mut s = ObjectStatus::default();
+            mutate(&mut s);
+            assert!(s.prevents_sleep(), "case {i} must prevent sleep");
+        }
     }
 }

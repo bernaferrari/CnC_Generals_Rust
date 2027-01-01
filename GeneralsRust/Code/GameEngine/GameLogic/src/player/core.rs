@@ -78,7 +78,6 @@ pub struct Player {
     pub(super) is_preorder: Bool,
     pub(super) is_player_dead: Bool,
     pub(super) list_in_score_screen: Bool,
-    pub(super) units_should_hunt: Bool,
     pub(super) attacked_by: [Bool; MAX_PLAYER_COUNT],
     pub(super) attacked_frame: UnsignedInt,
 
@@ -100,9 +99,6 @@ pub struct Player {
     #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
     pub(super) demo_instant_build: Bool,
 
-    // Retaliation mode
-    pub(super) logical_retaliation_mode_enabled: Bool,
-
     // Tunnel network system (for GLA faction)
     pub(super) tunnel_tracker: Option<TunnelTracker>,
     pub(super) resource_manager: Option<ResourceGatheringManager>,
@@ -115,12 +111,9 @@ pub struct Player {
 
     // AI build list (skirmish plans)
     pub(super) build_list: Option<Box<BuildListInfo>>,
-    // Runtime-only, monotonic within this player; never part of the snapshot.
-    pub(crate) build_list_cursor_sequence: u64,
 
     // Skirmish AI tracking
     pub(super) is_skirmish_ai: Bool,
-    pub(super) current_enemy_player_index: Option<PlayerIndex>,
 }
 
 impl Player {
@@ -225,7 +218,6 @@ impl Player {
             is_preorder: false,
             is_player_dead: false,
             list_in_score_screen: true,
-            units_should_hunt: false,
             attacked_by: [false; MAX_PLAYER_COUNT],
             attacked_frame: 0,
 
@@ -243,8 +235,6 @@ impl Player {
             #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
             demo_instant_build: false,
 
-            logical_retaliation_mode_enabled: false,
-
             tunnel_tracker: None,
             resource_manager: None,
 
@@ -252,10 +242,8 @@ impl Player {
 
             owned_objects: Vec::new(),
             build_list: None,
-            build_list_cursor_sequence: 0,
 
             is_skirmish_ai: false,
-            current_enemy_player_index: None,
         };
         // C++ invariant: every player carries self->ALLIES in m_playerRelations
         // from construction onward (neutral branch Player.cpp:465; all players

@@ -1,6 +1,16 @@
 use super::*;
 use game_engine::common::thing::builder_ai_data::{DozerAIUpdateModuleData, WorkerAIUpdateModuleData};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct AuthoredTransportExit {
+    pub(crate) exit_delay_frames: u32,
+    pub(crate) delay_exit_in_air: bool,
+    pub(crate) go_aggressive_on_exit: bool,
+    pub(crate) armed_riders_upgrade_weapon_set: bool,
+    pub(crate) passengers_allowed_to_fire: bool,
+    pub(crate) is_transport_contain: bool,
+}
+
 /// An immutable typed definition admitted by this content producer. Ordinary
 /// template/frame clones retain the same definition identity. The mutable
 /// namespace remains on GameLogic, never inside this shared value.
@@ -12,6 +22,7 @@ pub(crate) struct ReceivingClientTemplate {
     crate_collides: Option<Arc<[AuthoredCrateCollide]>>,
     pub(super) sticky_bomb_offset_z: Option<f32>,
     pub(crate) open_contain_exit: Option<generals_sim::containment_exit::OpenContainExit>,
+    pub(crate) transport_contain_exit: Option<AuthoredTransportExit>,
     pub(crate) railed_dock: Option<generals_sim::railed_transport::RailedDockDefinition>,
     pub(crate) railed_contain: Option<generals_sim::railed_transport::RailedContainDefinition>,
     pub(crate) railroad: Option<Arc<generals_sim::railroad::RailroadDefinition>>,
@@ -452,6 +463,26 @@ impl ReceivingClientTemplate {
                 door_open_time: open.door_open_time,
             })
         });
+        let transport_contain_exit = template.behavior_modules().iter().find_map(|entry| {
+            use gamelogic::contain_module_overrides::ContainModuleDataKind;
+            let guard = entry.data.read();
+            let data = match ContainModuleDataKind::from_module_data(&*guard)? {
+                ContainModuleDataKind::Transport(data) => data,
+                ContainModuleDataKind::Overlord(data) => &data.base,
+                ContainModuleDataKind::Helix(data) => &data.base,
+                ContainModuleDataKind::RiderChange(data) => &data.base,
+                _ => return None,
+            };
+            let is_transport_contain = entry.name.as_str().eq_ignore_ascii_case("TransportContain");
+            Some(AuthoredTransportExit {
+                exit_delay_frames: data.exit_delay,
+                delay_exit_in_air: data.is_delay_exit_in_air,
+                go_aggressive_on_exit: data.go_aggressive_on_exit,
+                armed_riders_upgrade_weapon_set: data.armed_riders_upgrade_weapon_set,
+                passengers_allowed_to_fire: data.base.passengers_allowed_to_fire,
+                is_transport_contain,
+            })
+        });
         let railed_dock = template.behavior_modules().iter()
             .find(|entry| entry.name.as_str().eq_ignore_ascii_case("RailedTransportDockUpdate"))
             .and_then(|entry| {
@@ -581,6 +612,7 @@ impl ReceivingClientTemplate {
             crate_collides,
             sticky_bomb_offset_z,
             open_contain_exit,
+            transport_contain_exit,
             railed_dock,
             railed_contain,
             railroad,

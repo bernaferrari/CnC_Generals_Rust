@@ -7,7 +7,6 @@
 //! - Force integration
 //! - Ray casting for physics queries
 
-mod geometry;
 mod rigid_body;
 mod types;
 

@@ -438,7 +438,6 @@ pub struct ParticleRenderer {
     retail_field_textures: HashSet<String>,
 
     /// Default texture for particles without specific texture
-    default_texture: wgpu::Texture,
     default_bind_group: wgpu::BindGroup,
     /// C++ `W3DSmudgeManager::m_backgroundTexture` — COPY_SRC scene snapshot.
     sprite_sampler: wgpu::Sampler,
@@ -506,7 +505,6 @@ impl ParticleRenderer {
             texture_bind_groups: HashMap::new(),
             unavailable_textures: HashSet::new(),
             retail_field_textures: HashSet::new(),
-            default_texture,
             default_bind_group,
             sprite_sampler,
             decal_sampler,

@@ -1221,7 +1221,6 @@ fn calc_len(size: usize) -> u8 {
     (32 - ((size + 511) as u32).leading_zeros()) as u8
 }
 
-#[allow(dead_code)]
 pub struct BinkVideoDecoder {
     is_ver_b: bool,
     is_ver_i: bool,

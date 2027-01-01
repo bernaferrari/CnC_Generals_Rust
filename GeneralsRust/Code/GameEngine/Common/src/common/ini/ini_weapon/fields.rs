@@ -687,13 +687,6 @@ fn scan_real_decimal_prefix(token: &str) -> Option<f32> {
     token[..end].parse::<f32>().ok()
 }
 
-fn parse_u32_field(field_name: &str, value: &str) -> WeaponResult<u32> {
-    let token = value.split_whitespace().next().unwrap_or(value);
-    token.parse::<u32>().map_err(|e| {
-        WeaponError::ParseError(format!("Invalid {} value '{}': {}", field_name, value, e))
-    })
-}
-
 fn parse_i32_field(field_name: &str, value: &str) -> WeaponResult<i32> {
     let token = value.split_whitespace().next().unwrap_or(value);
     token.parse::<i32>().map_err(|e| {

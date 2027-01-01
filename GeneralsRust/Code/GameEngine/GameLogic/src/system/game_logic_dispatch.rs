@@ -110,21 +110,14 @@ impl Command {
 
 /// Queued command with priority metadata
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct QueuedCommand {
     command: Command,
     priority: CommandPriority,
-    /// Timestamp when command was queued (for debugging)
-    queued_at: Instant,
 }
 
 impl QueuedCommand {
     fn new(command: Command, priority: CommandPriority) -> Self {
-        Self {
-            command,
-            priority,
-            queued_at: Instant::now(),
-        }
+        Self { command, priority }
     }
 }
 
@@ -132,7 +125,6 @@ impl QueuedCommand {
 ///
 /// ## C++ Reference: RtsCommand in GameLogicDispatch.h
 #[derive(Debug, Clone, Default)]
-#[allow(dead_code)]
 pub struct RtsCommand {
     /// Command type identifier
     pub command_type: Option<String>,
@@ -144,20 +136,17 @@ pub struct RtsCommand {
     pub selected_objects: Vec<ObjectID>,
     /// Additional parameters
     pub parameters: Vec<String>,
-    /// Raw payload data
-    payload: Option<AsciiString>,
 }
 
 impl RtsCommand {
     /// Create a new RTS command
-    pub fn new(payload: Option<AsciiString>) -> Self {
+    pub fn new(_payload: Option<AsciiString>) -> Self {
         Self {
             command_type: None,
             target_id: None,
             target_position: None,
             selected_objects: Vec::new(),
             parameters: Vec::new(),
-            payload,
         }
     }
 
@@ -169,7 +158,6 @@ impl RtsCommand {
             target_position: Some(position),
             selected_objects: objects,
             parameters: Vec::new(),
-            payload: None,
         }
     }
 
@@ -181,7 +169,6 @@ impl RtsCommand {
             target_position: None,
             selected_objects: attackers,
             parameters: Vec::new(),
-            payload: None,
         }
     }
 
@@ -193,7 +180,6 @@ impl RtsCommand {
             target_position: Some((position.0, position.1, 0.0)),
             selected_objects: vec![builder],
             parameters: vec![structure_type],
-            payload: None,
         }
     }
 }

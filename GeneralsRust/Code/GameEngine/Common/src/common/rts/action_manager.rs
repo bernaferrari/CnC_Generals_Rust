@@ -918,14 +918,6 @@ impl Object {
     }
 
     #[inline]
-    fn get_team_relationship(&self, player_id: u32) -> Relationship {
-        self.with_provider(
-            |p| p.get_team_relationship(self.handle, player_id),
-            Relationship::Neutral,
-        )
-    }
-
-    #[inline]
     fn is_effectively_dead(&self) -> bool {
         self.with_provider(|p| p.is_effectively_dead(self.handle), true)
     }
@@ -1095,130 +1087,11 @@ impl Object {
     fn is_contained(&self) -> bool {
         self.with_provider(|p| p.is_contained(self.handle), false)
     }
-
-    #[inline]
-    fn is_surrendered(&self) -> bool {
-        self.with_provider(|p| p.is_surrendered(self.handle), false)
-    }
-
-    #[inline]
-    fn get_surrendered_player_index(&self) -> Option<u32> {
-        self.with_provider(|p| p.get_surrendered_player_index(self.handle), None)
-    }
-
-    #[inline]
-    fn has_contain_module(&self) -> bool {
-        self.with_provider(|p| p.has_contain_module(self.handle), false)
-    }
-
-    #[inline]
-    fn get_apparent_controlling_player(&self, viewer_player_id: u32) -> Option<u32> {
-        self.with_provider(
-            |p| p.get_apparent_controlling_player(self.handle, viewer_player_id),
-            None,
-        )
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    fn with_services<R>(f: impl FnOnce() -> R) -> R {
-        let services = std::sync::Arc::new(crate::common::common_services::CommonServices::new());
-        crate::common::common_services::with_common_services(&services, f)
-    }
-
     use super::*;
-
-    struct MockObjectDataProvider;
-
-    impl ObjectDataProvider for MockObjectDataProvider {
-        fn is_valid_object(&self, id: ObjectHandle) -> bool {
-            id.value() == 42
-        }
-        fn get_relationship(&self, _source: ObjectHandle, _target: ObjectHandle) -> Relationship {
-            Relationship::Allies
-        }
-        fn get_team_relationship(&self, _source: ObjectHandle, _player_id: u32) -> Relationship {
-            Relationship::Enemies
-        }
-        fn is_effectively_dead(&self, id: ObjectHandle) -> bool {
-            id.value() != 42
-        }
-        fn is_mobile(&self, id: ObjectHandle) -> bool {
-            id.value() == 42
-        }
-        fn test_status(&self, _id: ObjectHandle, _status_bit: u32) -> bool {
-            false
-        }
-        fn is_kind_of(&self, id: ObjectHandle, kind_of: u32) -> bool {
-            id.value() == 42 && kind_of == kind_of_bit::VEHICLE
-        }
-        fn is_above_terrain(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn get_health(&self, _id: ObjectHandle) -> f32 {
-            50.0
-        }
-        fn get_max_health(&self, _id: ObjectHandle) -> f32 {
-            200.0
-        }
-        fn get_controlling_player_id(&self, _id: ObjectHandle) -> Option<u32> {
-            Some(7)
-        }
-        fn get_controlling_player_type(&self, _id: ObjectHandle) -> PlayerType {
-            PlayerType::Computer
-        }
-        fn get_shrouded_status(
-            &self,
-            _target: ObjectHandle,
-            _viewer_player_id: u32,
-        ) -> ObjectShroudStatus {
-            ObjectShroudStatus::Fogged
-        }
-        fn has_supply_truck_ai(&self, id: ObjectHandle) -> bool {
-            id.value() == 42
-        }
-        fn is_supply_warehouse(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn is_supply_center(&self, _id: ObjectHandle) -> bool {
-            false
-        }
-        fn get_warehouse_boxes(&self, _id: ObjectHandle) -> u32 {
-            3
-        }
-        fn get_supply_boxes(&self, _id: ObjectHandle) -> u32 {
-            1
-        }
-        fn is_available_for_supplying(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn has_dock_update_interface(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn is_railed_transport_dock(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn is_contained(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn is_surrendered(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn get_surrendered_player_index(&self, _id: ObjectHandle) -> Option<u32> {
-            Some(2)
-        }
-        fn has_contain_module(&self, _id: ObjectHandle) -> bool {
-            true
-        }
-        fn get_apparent_controlling_player(
-            &self,
-            _id: ObjectHandle,
-            _viewer_player_id: u32,
-        ) -> Option<u32> {
-            Some(9)
-        }
-    }
 
     #[test]
     fn test_action_manager_creation() {

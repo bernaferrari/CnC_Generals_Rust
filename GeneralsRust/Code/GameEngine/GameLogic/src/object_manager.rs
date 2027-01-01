@@ -51,12 +51,6 @@ use crate::team::Team;
 use crate::{GameLogicError, GameLogicResult};
 use glam::Vec3;
 
-/// Wave 304: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
-
 /// Object creation flags - matches C++ object creation parameters
 #[derive(Debug, Clone, Copy)]
 pub struct ObjectCreationFlags {
@@ -658,7 +652,6 @@ impl Default for ObjectFactory {
 
 /// Spatial partitioning for efficient object queries - matches C++ PartitionManager
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct SpatialPartition {
     /// Grid cells containing object lists
     grid: HashMap<(i32, i32), Vec<ObjectID>>,
@@ -671,22 +664,15 @@ pub struct SpatialPartition {
 
     /// Grid cell size
     cell_size: Real,
-
-    /// World bounds
-    #[allow(dead_code)]
-    world_min: Coord3D,
-    world_max: Coord3D,
 }
 
 impl SpatialPartition {
-    pub fn new(cell_size: Real, world_min: Coord3D, world_max: Coord3D) -> Self {
+    pub fn new(cell_size: Real, _world_min: Coord3D, _world_max: Coord3D) -> Self {
         Self {
             grid: HashMap::new(),
             object_cells: HashMap::new(),
             object_positions: HashMap::new(),
             cell_size,
-            world_min,
-            world_max,
         }
     }
 

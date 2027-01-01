@@ -1,4 +1,4 @@
-#![allow(dead_code, unused_imports)]
+#![allow(unused_imports)]
 
 //! Slim zero-logic stub for `ai::guard`.
 //!
@@ -45,16 +45,7 @@ pub enum GuardStateType {
 
 /// Exit conditions for attack states
 #[derive(Debug, Clone)]
-pub struct ExitConditions {
-    /// Bitmask of conditions to consider
-    conditions_to_consider: u32,
-    /// Center position for radius checks
-    center: Coord3D,
-    /// Radius squared for distance checks
-    radius_sqr: f32,
-    /// Frame at which we give up attacking
-    attack_give_up_frame: u32,
-}
+pub struct ExitConditions {}
 
 /// Exit condition flags
 pub mod exit_conditions {

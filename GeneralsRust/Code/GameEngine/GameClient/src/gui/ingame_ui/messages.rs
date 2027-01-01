@@ -382,8 +382,19 @@ impl InGameUI {
     /// `audio` is the TheAudio of the engine this UI's client presents.
     fn update_military_subtitle(&mut self, audio: Option<&TheAudio>) {
         let had_subtitle = self.captions.current_military_subtitle.is_some();
+        let script_frozen = self
+            .logic_world
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+            .map(|handle| {
+                generals_presentation::client_ports::ClientScriptStatePort::is_time_frozen_script(
+                    &handle,
+                )
+            })
+            .unwrap_or_else(TheScriptEngine::is_time_frozen_script);
         if let Some(subtitle) = self.captions.current_military_subtitle.as_mut() {
-            if TheScriptEngine::is_time_frozen_script() {
+            if script_frozen {
                 subtitle.lifetime_frame = subtitle.lifetime_frame.saturating_sub(1);
                 subtitle.block_begin_frame = subtitle.block_begin_frame.saturating_sub(1);
                 subtitle.increment_on_frame = subtitle.increment_on_frame.saturating_sub(1);

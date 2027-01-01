@@ -441,7 +441,6 @@ pub struct ModuleEntry {
     interface_mask: ModuleInterfaceType,
     module_data: ModuleDataHandle,
     module: InstalledModule,
-    has_dock_update: bool,
     has_flight_deck: bool,
     has_stealth: bool,
     has_spy_vision: bool,
@@ -467,7 +466,6 @@ impl ModuleEntry {
     ) -> Result<Self, String> {
         // The concrete module type never changes after installation. This is
         // immutable interface metadata, not another mutable dock runtime.
-        let has_dock_update = module.get_dock_update_interface().is_some();
         let has_flight_deck = module.get_flight_deck_command_behavior().is_some();
         let has_stealth = module
             .as_any()
@@ -492,7 +490,6 @@ impl ModuleEntry {
             interface_mask,
             module_data,
             module,
-            has_dock_update,
             has_flight_deck,
             has_stealth,
             has_spy_vision,
@@ -538,16 +535,6 @@ impl ModuleEntry {
             InstalledModule::Physics(module) => Some(func(&mut *module.try_lock().ok()?)),
         }
     }
-
-    /// Get the module name key by querying the module instance
-    fn module_name_key(&self) -> NameKeyType {
-        self.with_module(|module| module.get_module_name_key())
-    }
-
-    /// Get the module tag name key by querying the module instance
-    fn module_tag_key(&self) -> NameKeyType {
-        self.with_module(|module| module.get_module_tag_name_key())
-    }
 }
 
 /// Installed class identity is immutable. Wake selection must not inspect a
@@ -556,7 +543,6 @@ struct InstalledUpdateRegistration {
     initial_wake_frame: UnsignedInt,
     // Stable within this Object: entries append until registrations are retired.
     module_index: Option<usize>,
-    module_name: AsciiString,
     module: UpdateModulePtr,
 }
 
@@ -776,10 +762,6 @@ impl BehaviorModuleHandle {
 
     pub fn interface_mask(&self) -> ModuleInterfaceType {
         self.entry.mask()
-    }
-
-    pub(crate) fn has_spy_vision(&self) -> bool {
-        self.entry.has_spy_vision
     }
 
     pub fn with_module<F, R>(&self, func: F) -> R
@@ -1014,7 +996,6 @@ pub(crate) enum ObjectDestroyServiceAction {
 /// a module can destroy a child object synchronously through that owner
 /// (C++ `TheGameLogic->destroyObject`) without any global world lookup.
 pub(crate) trait ObjectDeletionServices {
-    fn destroy_object(&mut self, object_id: ObjectID);
     fn refresh_destroyed_partition(&mut self, object: &mut Object);
 }
 
@@ -1042,7 +1023,6 @@ struct ObjectHelpers {
     subdual_damage: Option<Box<SubdualDamageHelper>>,
     temp_weapon_bonus: Option<Box<TempWeaponBonusHelper>>,
     firing_tracker: Option<Box<FiringTracker>>,
-    held: Option<Box<ObjectHeldHelper>>,
 }
 
 /// The last contributions this object made to the partition grid. Removal

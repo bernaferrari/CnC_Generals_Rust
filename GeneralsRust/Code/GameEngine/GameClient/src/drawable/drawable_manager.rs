@@ -128,42 +128,6 @@ struct DrawableEntry {
     distance_to_camera: f32,
     is_transparent: bool,
     last_update_frame: u32,
-    creation_frame: u32,
-}
-
-/// Sorting key for render ordering
-#[derive(Debug, PartialEq)]
-struct RenderSortKey {
-    layer: DrawLayer,
-    distance: i32, // Fixed-point distance for stable sorting
-    drawable_id: DrawableId,
-}
-
-impl Eq for RenderSortKey {}
-
-impl PartialOrd for RenderSortKey {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for RenderSortKey {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // First sort by layer
-        match self.layer.cmp(&other.layer) {
-            Ordering::Equal => {
-                // Then by distance (front-to-back for opaque, back-to-front for transparent)
-                match self.distance.cmp(&other.distance) {
-                    Ordering::Equal => {
-                        // Finally by ID for stability
-                        self.drawable_id.cmp(&other.drawable_id)
-                    }
-                    distance_order => distance_order,
-                }
-            }
-            layer_order => layer_order,
-        }
-    }
 }
 
 /// Statistics for performance monitoring
@@ -294,7 +258,6 @@ impl DrawableManager {
             distance_to_camera: 0.0,
             is_transparent: false, // Will be determined during rendering
             last_update_frame: 0,
-            creation_frame: self.current_frame,
         };
 
         self.drawables.insert(id, entry);

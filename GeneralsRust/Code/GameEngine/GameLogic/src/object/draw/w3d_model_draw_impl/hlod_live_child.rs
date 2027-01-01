@@ -5,17 +5,9 @@
 
 use std::sync::Arc;
 
-/// One HLOD child after this frame's live hierarchy walk.
-///
-/// `uv_animations_disabled` is ghost-route state only (C++ `disableUVAnimations`
-/// `MAPPER_ID_LINEAR_OFFSET` pin). It must not mutate the shared live asset.
-#[derive(Clone, Debug, PartialEq)]
-pub struct HlodLiveChildState {
-    pub name: String,
-    pub hidden: bool,
-    pub local_transform: Matrix3D,
-    pub uv_animations_disabled: bool,
-}
+/// One HLOD child after this frame's live hierarchy walk (hoisted to
+/// `generals_presentation::client_dto`).
+pub use generals_presentation::client_dto::HlodLiveChildState;
 
 /// Inputs the optional renderer-owned capture adapter needs at commit time.
 pub struct HlodLiveChildCaptureRequest<'a> {

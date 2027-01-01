@@ -301,7 +301,6 @@ impl InstalledModules {
             self.updates.push(InstalledUpdateRegistration {
                 initial_wake_frame: wake_frame,
                 module_index: Some(module_index),
-                module_name: entry.name().clone(),
                 module: proxy,
             });
         }
@@ -350,7 +349,6 @@ impl Object {
         self.get_body_module()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn set_body_module(&mut self, body: Option<Arc<Mutex<dyn BodyModuleInterface>>>) {
         self.installed.body = body;
     }
@@ -595,12 +593,6 @@ impl Object {
 
     pub fn get_behavior_modules(&self) -> Vec<BehaviorInterfaceHandle> {
         self.installed.behaviors.clone()
-    }
-
-    pub(crate) fn status_damage_helper(
-        &mut self,
-    ) -> Option<&mut crate::object::helper::StatusDamageHelper> {
-        self.installed.helpers.status_damage.as_deref_mut()
     }
 
     /// C++ Object.cpp:299-384 — helpers first on `m_behaviors`, then template modules.

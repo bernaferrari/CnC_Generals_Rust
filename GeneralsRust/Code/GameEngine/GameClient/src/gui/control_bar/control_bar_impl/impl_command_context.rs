@@ -270,7 +270,7 @@ impl ControlBar {
         command: &CommandButton,
         obj_id: u32,
         player_id: u32,
-    ) -> Option<gamelogic::helpers::ClientControlBarCommandAvailabilityResult> {
+    ) -> Option<generals_presentation::client_dto::ClientControlBarCommandAvailabilityResult> {
         let input = self.exact_control_bar_command_input(command);
         port.control_bar_command_availability(
             obj_id,
@@ -285,15 +285,15 @@ impl ControlBar {
         command: &CommandButton,
         obj_id: u32,
         player_id: u32,
-    ) -> Option<gamelogic::helpers::ClientControlBarCommandAvailabilityResult> {
+    ) -> Option<generals_presentation::client_dto::ClientControlBarCommandAvailabilityResult> {
         let port = self.control_bar_roster_port()?;
         self.exact_control_bar_command_result_with_port(&port, command, obj_id, player_id)
     }
 
     fn exact_control_bar_availability(
-        result: gamelogic::helpers::ClientControlBarCommandAvailability,
+        result: generals_presentation::client_dto::ClientControlBarCommandAvailability,
     ) -> CommandAvailability {
-        use gamelogic::helpers::ClientControlBarCommandAvailability as Exact;
+        use generals_presentation::client_dto::ClientControlBarCommandAvailability as Exact;
         match result {
             Exact::Hidden => CommandAvailability::Hidden,
             Exact::Restricted => CommandAvailability::Restricted,
@@ -1477,7 +1477,7 @@ fn leftover_buildable_hidden(
 fn leftover_player_arc_is_computer(player_arc: Option<&LogicPlayerArc>) -> bool {
     player_arc
         .and_then(|arc| arc.read().ok())
-        .is_some_and(|player| player.get_player_type() == gamelogic::player::PlayerType::Computer)
+        .is_some_and(|player| player.get_player_type() == generals_game_domain::primitives::PlayerType::Computer)
 }
 
 fn leftover_presentation_command_set_hidden(bar: &ControlBar) -> bool {

@@ -366,14 +366,6 @@ struct BombPresentation {
     bomb_timer_seconds: u32,
 }
 
-#[derive(Debug, Default)]
-struct AnimationTiming {
-    /// Animation loop duration in frames setAnimationLoopDuration)
-    loop_duration: u32,
-    /// Animation completion time in frames (matches C++ setAnimationCompletionTime)
-    completion_time: u32,
-}
-
 /// Basic drawable implementation
 #[derive(Debug)]
 pub struct BasicDrawable {
@@ -415,7 +407,6 @@ pub struct BasicDrawable {
     health: HealthPresentation,
     pips: PipPresentation,
     bomb: BombPresentation,
-    animation: AnimationTiming,
     /// 2D icon overlay data computed each frame (health bar, veterancy, construction, caption).
     /// Replaces C++ direct TheDisplay calls in drawIconUI/drawHealthBar/drawVeterancy/etc.
     pub overlay_data: DrawableOverlayData,
@@ -424,8 +415,6 @@ pub struct BasicDrawable {
     /// Team/indicator color propagated to draw modules (C++ setIndicatorColor -> replaceIndicatorColor).
     /// Stored as (r, g, b) where each component is 0-255.
     indicator_color: Option<(u8, u8, u8)>,
-    /// Static image initialization flag (C++ s_staticImagesInited).
-    static_images_inited: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -496,11 +485,9 @@ impl BasicDrawable {
             health: HealthPresentation::default(),
             pips: PipPresentation::default(),
             bomb: BombPresentation::default(),
-            animation: AnimationTiming::default(),
             overlay_data: DrawableOverlayData::default(),
             caption_text: None,
             indicator_color: None,
-            static_images_inited: false,
         }
     }
 }

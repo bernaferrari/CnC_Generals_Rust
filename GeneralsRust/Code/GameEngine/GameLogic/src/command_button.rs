@@ -125,14 +125,6 @@ impl CommandSet {
         self.catalog = Some(catalog);
     }
 
-    pub(crate) fn with_overrides(
-        mut self,
-        overrides: Option<crate::control_bar::ControlBarOverrides>,
-    ) -> Self {
-        self.overrides = overrides;
-        self
-    }
-
     /// C++ `GameLogic::findControlBarOverride` on this set's own world.
     fn slot_override(&self, slot: i32) -> SlotOverride {
         let Some(overrides) = self.overrides.as_ref() else {

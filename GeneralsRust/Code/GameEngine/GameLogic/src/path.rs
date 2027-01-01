@@ -8,7 +8,6 @@ pub mod navigation_map;
 pub mod pathfind_cell;
 pub mod pathfind_cell_info;
 pub mod pathfind_layer;
-pub mod pathfind_layer_classify;
 
 pub mod zone_block;
 pub mod zone_manager;
@@ -38,15 +37,13 @@ pub type ZoneStorageType = u16;
 /// Locomotor set representing movement capabilities
 #[derive(Debug, Clone)]
 pub struct LocomotorSet {
-    valid_surfaces: LocomotorSurfaceTypeMask,
     is_crusher: bool,
     radius: f32,
 }
 
 impl LocomotorSet {
-    pub fn new(valid_surfaces: LocomotorSurfaceTypeMask, is_crusher: bool, radius: f32) -> Self {
+    pub fn new(_valid_surfaces: LocomotorSurfaceTypeMask, is_crusher: bool, radius: f32) -> Self {
         Self {
-            valid_surfaces,
             is_crusher,
             radius,
         }

@@ -174,19 +174,6 @@ impl AudioData {
     }
 }
 
-/// Cache entry for audio assets
-#[derive(Debug)]
-struct CacheEntry {
-    /// Audio data
-    data: AudioData,
-    /// Last access time
-    last_accessed: Instant,
-    /// Reference count
-    reference_count: Arc<std::sync::atomic::AtomicUsize>,
-    /// Loading priority
-    priority: CachePriority,
-}
-
 /// Cache priority levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CachePriority {

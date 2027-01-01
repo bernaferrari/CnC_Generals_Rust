@@ -182,10 +182,12 @@ impl LobbySlot {
         self.fields.is_accepted
     }
 
+    #[cfg(any(feature = "legacy_menus", test))]
     pub(crate) fn set_accept(&mut self) {
         self.fields.is_accepted = true;
     }
 
+    #[cfg(any(feature = "legacy_menus", test))]
     pub(crate) fn un_accept(&mut self) {
         if self.is_human() {
             self.fields.is_accepted = false;
@@ -420,6 +422,7 @@ impl SkirmishLobby {
             .any(|(i, slot)| i as i32 != ignore && slot.get_start_pos() == position)
     }
 
+    #[cfg(any(feature = "legacy_menus", test))]
     pub(crate) fn reset_accepted(&mut self) {
         self.slots[0].set_accept();
         for slot in &mut self.slots[1..] {

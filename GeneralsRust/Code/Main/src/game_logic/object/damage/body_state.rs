@@ -91,13 +91,16 @@ impl Object {
     /// ParticleUplink TrailRemnant, GPSScrambler invisible marker.
     /// ImmortalBody.cpp:31-37 never lets HP drop below 1 (unlike Highlander).
     pub fn uses_immortal_body(&self) -> bool {
+        // Authored Body subclass owns the floor; admitted INI templates never
+        // fall back to template-name substring matching.
+        if let Some(kind) = self.thing.template.body.body_kind {
+            return kind == crate::game_logic::thing::BodyKind::Immortal;
+        }
         if self.effects.area_effect.firewall_segment {
             return true;
         }
-        // Authored Body subclass owns the floor; name peel is only the
-        // fallback for unbound host templates.
-        if let Some(kind) = self.thing.template.body.body_kind {
-            return kind == crate::game_logic::thing::BodyKind::Immortal;
+        if self.thing.template.modules.receiving_object_definition.is_some() {
+            return false;
         }
         let n = self.identity.template_name.to_ascii_lowercase();
         n.contains("supplywarehouse")
@@ -123,6 +126,9 @@ impl Object {
             || self.effects.area_effect.anthrax_toxin_field
         {
             return true;
+        }
+        if self.thing.template.modules.receiving_object_definition.is_some() {
+            return false;
         }
         let n = self.identity.template_name.to_ascii_lowercase();
         n.contains("firefield") || n.contains("poisonfield") || n.contains("radiationfield")

@@ -4,27 +4,6 @@
 use super::prelude::*;
 
 impl GameWindow {
-    pub(crate) fn handle_widget_input(
-        &mut self,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowMsgHandled {
-        let mut notification = None;
-        self.handle_widget_input_phase(
-            msg,
-            data1,
-            data2,
-            false,
-            false,
-            false,
-            false,
-            &mut notification,
-            effects,
-            None,
-        )
-    }
     pub(crate) fn send_input_message_with_message_sink(
         &mut self,
         msg: WindowMessage,

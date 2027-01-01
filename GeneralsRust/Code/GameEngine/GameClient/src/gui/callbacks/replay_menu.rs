@@ -34,13 +34,6 @@ pub(crate) struct ReplayMenuState {
 }
 
 impl ReplayMenuState {
-    pub(crate) fn receiving_inputs_match(
-        &self,
-        inputs: &crate::gui::shell::replay_menu::ReplayMenuInputs,
-    ) -> bool {
-        self.menu.receiving_inputs_match(inputs)
-    }
-
     pub(crate) fn refresh_receiving_policy(
         &mut self,
         inputs: &crate::gui::shell::replay_menu::ReplayMenuInputs,

@@ -924,6 +924,7 @@ impl GameClient {
         self.drawables.alloc_drawable_id()
     }
 
+    #[cfg(test)]
     fn get_drawable_id_counter(&self) -> u32 {
         self.drawables.next_drawable_id.0
     }

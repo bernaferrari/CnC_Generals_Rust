@@ -1025,7 +1025,7 @@ pub fn replay_control_input_receiving(
 fn legacy_select_next_idle_worker(
     idle_worker_ids: &[generals_game_domain::primitives::ObjectID],
     local_player: i32,
-) -> Option<gamelogic::helpers::ClientSelectionCycleTarget> {
+) -> Option<generals_presentation::client_dto::ClientSelectionCycleTarget> {
     // Ownerless compatibility harness: preserve the documented process-active
     // OBJECT_REGISTRY/get_selection_manager fallback. Bound receiving UIs never
     // enter this path, even when their exact world is empty.
@@ -1060,17 +1060,17 @@ fn legacy_select_next_idle_worker(
     let target = if let Some(container_id) = contained_by {
         registry
             .with_object(container_id, |container| {
-                gamelogic::helpers::ClientSelectionCycleTarget {
+                generals_presentation::client_dto::ClientSelectionCycleTarget {
                     object_id: container_id,
                     position: *container.get_position(),
                 }
             })
-            .unwrap_or(gamelogic::helpers::ClientSelectionCycleTarget {
+            .unwrap_or(generals_presentation::client_dto::ClientSelectionCycleTarget {
                 object_id: worker_id,
                 position: worker_position,
             })
     } else {
-        gamelogic::helpers::ClientSelectionCycleTarget {
+        generals_presentation::client_dto::ClientSelectionCycleTarget {
             object_id: worker_id,
             position: worker_position,
         }
@@ -1101,15 +1101,23 @@ pub(crate) fn select_next_idle_worker_receiving(
     let bound_world = effects.ui().logic_world();
     let target = if let Some(world) = bound_world {
         let handle = gamelogic::helpers::ClientVisualHandle::new(world);
-        let Some(player_id) = handle.player_status_port().local_player_index() else {
+        let player_status = handle.player_status_port();
+        let Some(player_id) =
+            generals_presentation::client_ports::ClientPlayerStatusQueryPort::local_player_index(
+                &player_status,
+            )
+        else {
             return false;
         };
         if player_id < 0 {
             return false;
         }
-        handle
-            .selection_port()
-            .select_next_idle_worker(player_id, &idle_worker_ids)
+        let selection = handle.selection_port();
+        generals_presentation::client_ports::ClientSelectionStatePort::select_next_idle_worker(
+            &selection,
+            player_id,
+            &idle_worker_ids,
+        )
     } else {
         let Some(local) = ThePlayerList()
             .read()
@@ -1146,9 +1154,10 @@ fn idle_worker_local_player_index(
     ui: &crate::core::subsystems::InGameUISubsystem,
 ) -> Option<PlayerIndex> {
     if let Some(world) = ui.logic_world() {
-        return gamelogic::helpers::ClientVisualHandle::new(world)
-            .player_status_port()
-            .local_player_index();
+        let port = gamelogic::helpers::ClientVisualHandle::new(world).player_status_port();
+        return generals_presentation::client_ports::ClientPlayerStatusQueryPort::local_player_index(
+            &port,
+        );
     }
     // Ownerless compatibility harness: preserve the legacy active-roster input.
     ThePlayerList()

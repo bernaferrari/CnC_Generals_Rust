@@ -3,36 +3,14 @@ use super::*;
 /// Stubbed main guard state machine preserving exact external signatures.
 /// `get_std_guard_range` remains live for `GameClient`'s guard radius cursor.
 #[derive(Debug)]
-pub struct AIGuardMachine {
-    pub(super) state_machine: StateMachine,
-    owner: Weak<RwLock<Object>>,
-    owner_id: ObjectID,
-    pub(super) target_to_guard: ObjectID,
-    area_to_guard: Option<Arc<PolygonTrigger>>,
-    position_to_guard: Coord3D,
-    nemesis_to_attack: ObjectID,
-    guard_mode: GuardMode,
-    pub(super) pending_state: Option<u32>,
-}
+pub struct AIGuardMachine {}
 
 impl AIGuardMachine {
-    pub fn new(owner: Weak<RwLock<Object>>) -> Self {
-        Self {
-            state_machine: StateMachine::empty(),
-            owner,
-            owner_id: crate::common::INVALID_ID,
-            target_to_guard: crate::common::INVALID_ID,
-            area_to_guard: None,
-            position_to_guard: Coord3D::new(0.0, 0.0, 0.0),
-            nemesis_to_attack: crate::common::INVALID_ID,
-            guard_mode: GuardMode::Normal,
-            pending_state: None,
-        }
+    pub fn new(_owner: Weak<RwLock<Object>>) -> Self {
+        Self {}
     }
 
-    pub fn set_guard_mode(&mut self, guard_mode: GuardMode) {
-        self.guard_mode = guard_mode;
-    }
+    pub fn set_guard_mode(&mut self, _guard_mode: GuardMode) {}
 
     pub fn set_state(&mut self, _state: GuardStateType) -> StateReturnType {
         StateReturnType::Continue
@@ -51,13 +29,6 @@ impl AIGuardMachine {
     }
 
     pub fn update(&mut self) -> StateReturnType {
-        StateReturnType::Continue
-    }
-
-    pub(crate) fn update_with_ai(
-        &mut self,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
         StateReturnType::Continue
     }
 

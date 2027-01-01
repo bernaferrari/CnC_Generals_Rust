@@ -683,11 +683,6 @@ impl EnvironmentMap {
     }
 }
 
-/// Helper function for vector reflection
-fn reflect(incident: Vec3, normal: Vec3) -> Vec3 {
-    incident - 2.0 * incident.dot(normal) * normal
-}
-
 /// Default implementation for LightEnvironmentClass
 impl Default for LightEnvironmentClass {
     fn default() -> Self {

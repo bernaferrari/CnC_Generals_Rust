@@ -20,16 +20,12 @@ pub enum TNGuardStateType {
 
 #[derive(Debug)]
 pub struct AITNGuardMachine {
-    position_to_guard: Coord3D,
-    nemesis_to_attack: ObjectID,
     guard_mode: GuardMode,
 }
 
 impl AITNGuardMachine {
     pub fn new(_owner: Weak<RwLock<Object>>) -> Self {
         Self {
-            position_to_guard: Coord3D::new(0.0, 0.0, 0.0),
-            nemesis_to_attack: INVALID_ID,
             guard_mode: GuardMode::default(),
         }
     }

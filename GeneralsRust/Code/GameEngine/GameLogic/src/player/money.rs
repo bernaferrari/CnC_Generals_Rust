@@ -4,8 +4,6 @@ use super::*;
 #[derive(Debug, Clone)]
 pub struct PlayerMoney {
     pub(super) amount: Int,
-    pub(super) income_rate: Real,
-    pub(super) last_update_frame: UnsignedInt,
     pub(super) player_index: PlayerIndex,
 }
 
@@ -13,8 +11,6 @@ impl PlayerMoney {
     pub fn new(player_index: PlayerIndex) -> Self {
         Self {
             amount: 0,
-            income_rate: 0.0,
-            last_update_frame: 0,
             player_index,
         }
     }

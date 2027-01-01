@@ -658,10 +658,9 @@ fn bind_behavior_metadata(
 fn apply_object_kinds(
     template: &mut ThingTemplate,
     definition: &ObjectDefinition,
-    template_name: &str,
+    _template_name: &str,
     kind_of: &str,
 ) {
-    let lower = template_name.to_ascii_lowercase();
     // Only exact tokens make an object harvestable. A SupplyTruck remains a collector.
     let is_resource = kind_of
         .split(|ch: char| ch.is_ascii_whitespace() || matches!(ch, ',' | '|'))
@@ -696,21 +695,6 @@ fn apply_object_kinds(
         template.add_kind_of(KindOf::IgnoredInGui);
     }
     GameLogic::add_faction_structure_kind_bits(template, kind_of);
-
-    if lower.contains("commandcenter") {
-        template
-            .add_kind_of(KindOf::Structure)
-            .add_kind_of(KindOf::CommandCenter);
-    }
-    // Faction drop-off buildings only — not map SupplyDock/SupplyPile sources.
-    if is_structure
-        && !is_resource
-        && (lower.contains("supplycenter")
-            || lower.contains("supplystash")
-            || lower.contains("supplydropzone"))
-    {
-        template.add_kind_of(KindOf::SupplyCenter);
-    }
 
     // Synthetic definitions may use the old bootstrap estimate, but an
     // actual Body's zero/small maximum must survive all later binding.

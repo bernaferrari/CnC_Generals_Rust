@@ -531,13 +531,7 @@ impl GameLogic {
                 let source = producer.unwrap_or(id);
                 let chem_primary = producer
                     .and_then(|pid| self.objects.get(&pid))
-                    .map(|o| {
-                        crate::game_logic::host_scud_launcher::scud_uses_anthrax_primary(
-                            &o.identity.template_name,
-                        ) || o.identity.template_name.to_ascii_lowercase().contains("chem_")
-                            && o.identity.template_name.to_ascii_lowercase().contains("scudstorm")
-                    })
-                    .unwrap_or(false);
+                    .is_some_and(scud_producer_uses_chem_primary);
                 if chem_primary {
                     // Toxin primary blast (use secondary damage as toxin splash).
                     self.apply_fuel_air_radius_damage_with_effects(
@@ -1262,6 +1256,43 @@ impl GameLogic {
     }
 }
 
+/// Whether a Scud Storm launcher fires an anthrax/toxin primary warhead.
+/// Admitted INI definitions are checked strictly via authored role/side,
+/// weapons, and OCLs; template-name matching applies only to bare fixtures.
+fn scud_producer_uses_chem_primary(producer: &Object) -> bool {
+    if let Some(def) = producer
+        .get_template()
+        .modules
+        .receiving_object_definition
+        .as_deref()
+    {
+        if producer.plays(crate::game_logic::Role::ToxinGeneral) {
+            return true;
+        }
+        let has_chem_weapon = def.weapon_sets.iter().any(|set| {
+            [&set.primary_weapon, &set.secondary_weapon, &set.tertiary_weapon]
+                .into_iter()
+                .flatten()
+                .any(|w| {
+                    let lower = w.to_ascii_lowercase();
+                    lower.contains("chem_") || lower.contains("anthrax") || lower.contains("toxin")
+                })
+        });
+        let has_chem_ocl = def.behavior_modules.iter().any(|m| {
+            m.class_name.eq_ignore_ascii_case("OCLSpecialPower")
+                && m.attribute("OCL").is_some_and(|ocl| {
+                    let lower = ocl.to_ascii_lowercase();
+                    lower.contains("chem_") || lower.contains("anthrax") || lower.contains("toxin")
+                })
+        });
+        return has_chem_weapon || has_chem_ocl;
+    }
+    let lower = producer.identity.template_name.to_ascii_lowercase();
+    crate::game_logic::host_scud_launcher::scud_uses_anthrax_primary(
+        &producer.identity.template_name,
+    ) || (lower.contains("chem_") && lower.contains("scudstorm"))
+}
+
 /// Retail DeliverPayload Payload object for this carpet-bomb faction tier
 /// (`CarpetBomb` for the USA/AirF OCLs, `ChinaCarpetBomb` for the China OCL).
 pub(crate) fn carpet_bomb_payload_object_for_tier(
@@ -1270,5 +1301,54 @@ pub(crate) fn carpet_bomb_payload_object_for_tier(
     match tier {
         crate::game_logic::special_power_strikes::CarpetBombFactionTier::China => "ChinaCarpetBomb",
         _ => crate::game_logic::special_power_strikes::CARPET_BOMB_PAYLOAD_OBJECT,
+    }
+}
+
+#[cfg(test)]
+mod scud_chem_primary_tests {
+    use super::scud_producer_uses_chem_primary;
+    use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
+    use std::sync::Arc;
+
+    fn admitted(name: &str, body: &str) -> Object {
+        let mut parser = crate::assets::IniParser::new();
+        parser
+            .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "scud.ini")
+            .expect("parse object");
+        let mut tmpl = ThingTemplate::new(name);
+        tmpl.modules.receiving_object_definition =
+            Some(Arc::new(parser.get_definition(name).expect("def").clone()));
+        Object::new(tmpl, ObjectId(1), Team::GLA)
+    }
+
+    #[test]
+    fn scud_chem_primary_uses_authored_side_weapon_or_ocl_not_name() {
+        let decoy = admitted(
+            "Chem_GLAScudStorm",
+            "Side = GLA\nWeaponSet\n  Conditions = None\n  Weapon = PRIMARY ScudStormWeapon\nEnd",
+        );
+        assert!(!scud_producer_uses_chem_primary(&decoy));
+
+        let by_side = admitted("RenamedStorm", "Side = GLAToxinGeneral");
+        assert!(scud_producer_uses_chem_primary(&by_side));
+
+        let by_weapon = admitted(
+            "WeaponChemStorm",
+            "Side = GLA\nWeaponSet\n  Conditions = None\n  Weapon = PRIMARY Chem_ScudStormWeapon\nEnd",
+        );
+        assert!(scud_producer_uses_chem_primary(&by_weapon));
+
+        let by_ocl = admitted(
+            "OclChemStorm",
+            "Side = GLA\nBehavior = OCLSpecialPower StormTag\n  OCL = SUPERWEAPON_AnthraxScudStorm\nEnd",
+        );
+        assert!(scud_producer_uses_chem_primary(&by_ocl));
+
+        let bare = Object::new(
+            ThingTemplate::new("Chem_GLAScudStorm"),
+            ObjectId(2),
+            Team::GLA,
+        );
+        assert!(scud_producer_uses_chem_primary(&bare));
     }
 }

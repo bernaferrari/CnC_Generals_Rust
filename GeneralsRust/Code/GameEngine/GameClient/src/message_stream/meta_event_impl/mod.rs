@@ -46,8 +46,7 @@ use gamelogic::common::types::GeometryInfo;
 use generals_sim::kind_of::classic::KindOf;
 use gamelogic::helpers::{ClientMetaEventPort, TheGameClient, TheGameLogic};
 use gamelogic::object::drawable::Drawable;
-use generals_game_domain::primitives::PLAYER_INDEX_INVALID;
-use gamelogic::player::PlayerType;
+use generals_game_domain::primitives::{PLAYER_INDEX_INVALID, PlayerType};
 
 // Live `meta_event` module via `#[path = "meta_event_impl/mod.rs"]`.
 // `include!` keeps one logical module so field privacy and the public API

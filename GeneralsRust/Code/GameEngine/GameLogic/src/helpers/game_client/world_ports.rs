@@ -118,6 +118,19 @@ impl ClientObjectFxPort {
     }
 }
 
+impl generals_presentation::client_ports::ClientObjectFxPosePort for ClientObjectFxPort {
+    fn host_fx_object_pose(
+        &self,
+        id: ObjectID,
+    ) -> Option<generals_presentation::fx::HostFxObjectPose> {
+        Self::host_fx_object_pose(self, id)
+    }
+
+    fn local_player_index(&self) -> crate::player::PlayerIndex {
+        Self::local_player_index(self)
+    }
+}
+
 /// Narrow build-placement resolution exposed to GameClient for one admitted
 /// logic world.
 ///
@@ -394,18 +407,9 @@ impl ClientScriptActionPort {
     }
 }
 
-/// Frozen owner inputs consumed by GameClient radius decals.
-///
-/// C++ `RadiusDecalTemplate::createRadiusDecal` reads exactly these two facts
-/// from the owning `Player*` at creation time: `getPlayerIndex()` for the
-/// visibility gate and `getPlayerColor()` when the template color is zero. It
-/// never re-reads the mutable player after creation, so the client boundary
-/// carries the frozen pair rather than lending a live `Player`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlayerOwnershipFacts {
-    pub player_index: crate::player::PlayerIndex,
-    pub player_color: Color,
-}
+/// Frozen owner inputs consumed by GameClient radius decals (hoisted to
+/// `generals_presentation::client_dto`).
+pub use generals_presentation::client_dto::PlayerOwnershipFacts;
 
 /// Narrow radius-cursor lookup input exposed to GameClient UI for one admitted
 /// logic world.
@@ -611,5 +615,161 @@ impl ClientRadiusCursorPort {
             .read()
             .find_special_power_template_by_id(power_id)
             .map(|template| template.get_radius_cursor_radius())
+    }
+}
+
+impl generals_presentation::client_ports::ClientRadiusCursorQueryPort for ClientRadiusCursorPort {
+    fn first_selected_object(&self, player_id: Int) -> Option<ObjectID> {
+        Self::first_selected_object(self, player_id)
+    }
+
+    fn most_ready_shortcut_object(&self, power_id: UnsignedInt) -> Option<ObjectID> {
+        Self::most_ready_shortcut_object(self, power_id)
+    }
+
+    fn owner_facts(&self, id: ObjectID) -> Option<PlayerOwnershipFacts> {
+        Self::owner_facts(self, id)
+    }
+
+    fn primary_damage_radius(&self, id: ObjectID) -> Option<Real> {
+        Self::primary_damage_radius(self, id)
+    }
+
+    fn scatter_radius(&self, id: ObjectID) -> Option<Real> {
+        Self::scatter_radius(self, id)
+    }
+
+    fn continue_attack_range(&self, id: ObjectID) -> Option<Real> {
+        Self::continue_attack_range(self, id)
+    }
+
+    fn guard_radius(&self, id: ObjectID) -> Option<Real> {
+        Self::guard_radius(self, id)
+    }
+
+    fn special_power_radius(&self, power_id: UnsignedInt) -> Option<Real> {
+        Self::special_power_radius(self, power_id)
+    }
+}
+
+pub(crate) fn script_is_game_ending_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    stores
+        .scripts()
+        .engine()
+        .read()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|engine| engine.is_game_ending()))
+        .unwrap_or(false)
+}
+
+pub(crate) fn script_is_time_frozen_debug_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    stores
+        .scripts()
+        .engine()
+        .read()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|engine| engine.is_time_frozen_debug()))
+        .unwrap_or(false)
+}
+
+pub(crate) fn script_is_time_frozen_script_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    stores
+        .scripts()
+        .engine()
+        .read()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|engine| engine.is_time_frozen_script()))
+        .unwrap_or(false)
+}
+
+pub(crate) fn script_is_time_frozen_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    stores
+        .scripts()
+        .engine()
+        .read()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|engine| engine.is_time_frozen()))
+        .unwrap_or(false)
+}
+
+pub(crate) fn script_global_difficulty_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> Int {
+    stores
+        .scripts()
+        .engine()
+        .read()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|engine| engine.get_global_difficulty() as Int))
+        .unwrap_or_else(|| {
+            stores
+                .session_flags()
+                .global_difficulty
+                .load(Ordering::Relaxed)
+        })
+}
+
+impl generals_presentation::client_ports::ClientPlacementQueryPort for ClientPlacementPort {
+    fn validate_placement(
+        &self,
+        position: &Coord3D,
+        template_name: &str,
+        angle: f32,
+        player_id: ObjectID,
+        builder_id: Option<ObjectID>,
+    ) -> Result<(), String> {
+        Self::validate_placement(self, position, template_name, angle, player_id, builder_id)
+    }
+}
+
+impl generals_presentation::client_ports::ClientScriptStatePort for ClientObjectDrawPort {
+    fn is_game_ending(&self) -> bool {
+        script_is_game_ending_in(&self.stores)
+    }
+
+    fn is_time_frozen_debug(&self) -> bool {
+        Self::is_time_frozen_debug(self)
+    }
+
+    fn is_time_frozen_script(&self) -> bool {
+        Self::is_time_frozen_script(self)
+    }
+
+    fn is_time_frozen(&self) -> bool {
+        script_is_time_frozen_in(&self.stores)
+    }
+
+    fn get_global_difficulty(&self) -> Int {
+        script_global_difficulty_in(&self.stores)
+    }
+}
+
+impl generals_presentation::client_ports::ClientScriptStatePort for ClientScriptActionPort {
+    fn is_game_ending(&self) -> bool {
+        script_is_game_ending_in(&self.stores)
+    }
+
+    fn is_time_frozen_debug(&self) -> bool {
+        script_is_time_frozen_debug_in(&self.stores)
+    }
+
+    fn is_time_frozen_script(&self) -> bool {
+        script_is_time_frozen_script_in(&self.stores)
+    }
+
+    fn is_time_frozen(&self) -> bool {
+        script_is_time_frozen_in(&self.stores)
+    }
+
+    fn get_global_difficulty(&self) -> Int {
+        script_global_difficulty_in(&self.stores)
     }
 }

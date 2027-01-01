@@ -122,8 +122,14 @@ fn internet_session_is_sandbox() -> bool {
     false
 }
 
-fn session_is_sandbox(owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> bool {
-    match TheGameLogic::get_game_mode() {
+fn session_is_sandbox(
+    owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
+) -> bool {
+    let game_mode = session_port
+        .map(|port| port.get_game_mode())
+        .unwrap_or_else(TheGameLogic::get_game_mode);
+    match game_mode {
         GAME_LAN => {
             let setup_handle = get_lan_setup(owner);
 
@@ -178,9 +184,18 @@ pub(crate) fn reset_quit_menu(effects: &mut WindowEventEffects<'_>) {
 fn exit_quit_menu(effects: &mut WindowEventEffects<'_>) {
     destroy_quit_menu(effects);
 
-    if TheGameLogic::is_in_multiplayer_game()
-        && !TheGameLogic::is_in_skirmish_game()
-        && !session_is_sandbox(effects.window_manager_owner)
+    let session_port = effects.session_port();
+    let (in_multiplayer, in_skirmish) = if let Some(port) = session_port.as_deref() {
+        (port.is_in_multiplayer_game(), port.is_in_skirmish_game())
+    } else {
+        (
+            TheGameLogic::is_in_multiplayer_game(),
+            TheGameLogic::is_in_skirmish_game(),
+        )
+    };
+    if in_multiplayer
+        && !in_skirmish
+        && !session_is_sandbox(effects.window_manager_owner, session_port.as_deref())
     {
         let local_player = effects.ui.as_ref().map_or(0, |ui| ui.local_player_id()) as u32;
         effects
@@ -194,8 +209,12 @@ fn exit_quit_menu(effects: &mut WindowEventEffects<'_>) {
         .emitted_messages
         .push(GameMessage::new(GameMessageType::ClearGameData));
 
-    if !TheGameLogic::is_in_multiplayer_game() {
-        TheGameLogic::set_game_paused(false, true);
+    if !in_multiplayer {
+        if let Some(port) = session_port.as_deref() {
+            port.set_game_paused(false, true);
+        } else {
+            TheGameLogic::set_game_paused(false, true);
+        }
     }
     effects.ui_mut().set_client_quiet(true);
 }
@@ -207,7 +226,11 @@ fn no_exit_quit_menu(effects: &mut WindowEventEffects<'_>) {
 fn surrender_quit_menu(effects: &mut WindowEventEffects<'_>) {
     destroy_quit_menu(effects);
 
-    if TheVictoryConditions::is_local_allied_victory() {
+    let local_allied_victory = effects
+        .session_port()
+        .map(|port| port.is_local_allied_victory())
+        .unwrap_or_else(TheVictoryConditions::is_local_allied_victory);
+    if local_allied_victory {
         return;
     }
 
@@ -224,7 +247,11 @@ fn surrender_quit_menu(effects: &mut WindowEventEffects<'_>) {
 fn restart_mission_menu(effects: &mut WindowEventEffects<'_>) {
     destroy_quit_menu(effects);
 
-    let game_mode = TheGameLogic::get_game_mode();
+    let session_port = effects.session_port();
+    let game_mode = session_port
+        .as_deref()
+        .map(|port| port.get_game_mode())
+        .unwrap_or_else(TheGameLogic::get_game_mode);
     let map_name = get_global_data()
         .map(|data| data.read().files.map_name.clone())
         .unwrap_or_default();
@@ -239,13 +266,26 @@ fn restart_mission_menu(effects: &mut WindowEventEffects<'_>) {
         }
     });
 
-    let rank_points = TheGameLogic::get_rank_points_to_add_at_game_start();
-    let diff = TheScriptEngine::get_global_difficulty();
+    let (rank_points, diff) = if let Some(port) = session_port.as_deref() {
+        (
+            port.get_rank_points_to_add_at_game_start(),
+            port.get_global_difficulty(),
+        )
+    } else {
+        (
+            TheGameLogic::get_rank_points_to_add_at_game_start(),
+            TheScriptEngine::get_global_difficulty(),
+        )
+    };
     let fps = get_game_engine()
         .map(|engine| engine.lock().get_frames_per_second_limit())
         .unwrap_or(30) as i32;
 
-    let _ = TheGameLogic::clear_game_data();
+    if let Some(port) = session_port.as_deref() {
+        let _ = port.clear_game_data();
+    } else {
+        let _ = TheGameLogic::clear_game_data();
+    }
     if let Some(engine) = get_game_engine() {
         let mut engine = engine.lock();
         engine.set_quitting(false);
@@ -322,7 +362,11 @@ pub fn hide_quit_menu(
     if let Some(window) = confirmation {
         let _ = receiving_manager.destroy_window(window);
     }
-    if !TheGameLogic::is_in_multiplayer_game() {
+    if let Some(port) = effects.session_port() {
+        if !port.is_in_multiplayer_game() {
+            port.set_game_paused(false, true);
+        }
+    } else if !TheGameLogic::is_in_multiplayer_game() {
         TheGameLogic::set_game_paused(false, true);
     }
 }
@@ -389,8 +433,12 @@ pub fn toggle_quit_menu_with_result(
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     mut selected_window: Option<&mut crate::gui::GameWindow>,
 ) -> QuitMenuToggleResult {
+    let game_ending = effects
+        .session_port()
+        .map(|port| port.is_game_ending())
+        .unwrap_or_else(TheScriptEngine::is_game_ending);
     toggle_quit_menu_receiving(
-        TheScriptEngine::is_game_ending(),
+        game_ending,
         effects,
         selected_window.as_deref_mut(),
     )
@@ -420,7 +468,16 @@ fn toggle_quit_menu_with_selected(
     effects: &mut WindowEventEffects<'_>,
     mut selected: Option<&mut GameWindow>,
 ) -> QuitMenuToggleResult {
-    if TheGameLogic::is_intro_movie_playing() || TheGameLogic::is_loading_map() || game_ending {
+    let session_port = effects.session_port();
+    let (intro_movie, loading_map) = if let Some(port) = session_port.as_deref() {
+        (port.is_intro_movie_playing(), port.is_loading_map())
+    } else {
+        (
+            TheGameLogic::is_intro_movie_playing(),
+            TheGameLogic::is_loading_map(),
+        )
+    };
+    if intro_movie || loading_map || game_ending {
         return QuitMenuToggleResult::Suppressed;
     }
 
@@ -508,7 +565,11 @@ fn toggle_quit_menu_with_selected(
                 let _ = manager.destroy_window(window);
             });
         }
-        if !TheGameLogic::is_in_multiplayer_game() {
+        if let Some(port) = session_port.as_deref() {
+            if !port.is_in_multiplayer_game() {
+                port.set_game_paused(false, true);
+            }
+        } else if !TheGameLogic::is_in_multiplayer_game() {
             TheGameLogic::set_game_paused(false, true);
         }
         if let Some(layout) = layout.as_ref() {
@@ -544,12 +605,22 @@ fn toggle_quit_menu_with_selected(
         effects.ui_mut().set_cursor_arrow();
         TheControlBar::hide_purchase_science(effects.ui_mut());
 
-        let in_multiplayer = TheGameLogic::is_in_multiplayer_game();
-        let in_replay = effects.menu_world
+        let in_multiplayer = session_port
+            .as_deref()
+            .map(|port| port.is_in_multiplayer_game())
+            .unwrap_or_else(TheGameLogic::is_in_multiplayer_game);
+        let in_replay = effects
+            .menu_world
             .filter(|facts| facts.in_game)
-            .map_or_else(TheGameLogic::is_in_replay_game, |facts| {
-                facts.game_mode == GAME_REPLAY
-            });
+            .map_or_else(
+                || {
+                    session_port
+                        .as_deref()
+                        .map(|port| port.is_in_replay_game())
+                        .unwrap_or_else(TheGameLogic::is_in_replay_game)
+                },
+                |facts| facts.game_mode == GAME_REPLAY,
+            );
         if in_multiplayer || in_replay {
             if effects.with_quit_menu(|state| state.no_save_quit_menu_layout.is_none()) {
                 let created = effects.with_manager(|manager, effects| {
@@ -638,21 +709,27 @@ fn toggle_quit_menu_with_selected(
             }
         }
 
-        if TheGameLogic::is_in_multiplayer_game() || TheGameLogic::is_in_skirmish_game() {
+        let in_skirmish = session_port
+            .as_deref()
+            .map(|port| port.is_in_skirmish_game())
+            .unwrap_or_else(TheGameLogic::is_in_skirmish_game);
+        if in_multiplayer || in_skirmish {
             if let Some(restart) = restart_button.as_ref() {
                 let _ = restart.borrow_mut().enable(true);
             }
-            if !TheGameLogic::is_in_skirmish_game() {
+            if !in_skirmish {
                 if let Some(restart) = restart_button.as_ref() {
                     let _ = restart
                         .borrow_mut()
                         .set_text(&GameText::fetch("GUI:Surrender"));
                 }
+            } else if let Some(port) = session_port.as_deref() {
+                port.set_game_paused(true, true);
             } else {
                 TheGameLogic::set_game_paused(true, true);
             }
 
-            let disable_restart = if TheGameLogic::is_in_skirmish_game() {
+            let disable_restart = if in_skirmish {
                 false
             } else {
                 let local_active = ThePlayerList()
@@ -664,7 +741,11 @@ fn toggle_quit_menu_with_selected(
                         })
                     })
                     .unwrap_or(true);
-                !local_active || TheVictoryConditions::is_local_allied_victory()
+                let local_allied_victory = session_port
+                    .as_deref()
+                    .map(|port| port.is_local_allied_victory())
+                    .unwrap_or_else(TheVictoryConditions::is_local_allied_victory);
+                !local_active || local_allied_victory
             };
 
             if disable_restart {
@@ -688,7 +769,11 @@ fn toggle_quit_menu_with_selected(
                         .set_text(&GameText::fetch("GUI:ExitMission"));
                 }
             }
-            TheGameLogic::set_game_paused(true, true);
+            if let Some(port) = session_port.as_deref() {
+                port.set_game_paused(true, true);
+            } else {
+                TheGameLogic::set_game_paused(true, true);
+            }
         }
 
         if let Some(window) = effects.with_quit_menu(|state| state.quit_confirmation_window.take())
@@ -852,7 +937,15 @@ fn quit_menu_system_with_camera_input(
             } else if control_id == button_return {
                 let game_ending = effects
                     .control_bar_callback_observation()
-                    .map_or_else(TheScriptEngine::is_game_ending, |facts| facts.game_ending);
+                    .map_or_else(
+                        || {
+                            effects
+                                .session_port()
+                                .map(|port| port.is_game_ending())
+                                .unwrap_or_else(TheScriptEngine::is_game_ending)
+                        },
+                        |facts| facts.game_ending,
+                    );
                 queue_quit_menu_toggle(game_ending, effects);
                 return WindowMsgHandled::Handled;
             } else if control_id == button_options {
@@ -880,7 +973,11 @@ fn quit_menu_system_with_camera_input(
                     effects.queue_window_operation(|manager, effects| {
                         super::message_box::restart_confirmation_in(manager, effects);
                     });
-                } else if TheGameLogic::is_in_multiplayer_game() {
+                } else if effects
+                    .session_port()
+                    .map(|port| port.is_in_multiplayer_game())
+                    .unwrap_or_else(TheGameLogic::is_in_multiplayer_game)
+                {
                     queue_quit_confirmation(
                         "GUI:SurrenderConfirmationTitle",
                         "GUI:SurrenderConfirmation",

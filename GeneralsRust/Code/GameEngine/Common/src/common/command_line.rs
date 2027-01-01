@@ -459,7 +459,7 @@ impl CommandLineParser {
     }
 
     /// Parse -preload flag
-    #[allow(dead_code)]
+    #[cfg(any(feature = "debug", feature = "internal"))]
     fn parse_preload(&mut self, _args: &[String]) -> usize {
         self.global_data.preload_assets = true;
         1
@@ -522,7 +522,7 @@ impl CommandLineParser {
     }
 
     /// Parse -nosizzle flag
-    #[cfg_attr(any(feature = "debug", feature = "internal"), allow(dead_code))]
+    #[cfg(not(any(feature = "debug", feature = "internal")))]
     fn parse_no_sizzle(&mut self, _args: &[String]) -> usize {
         self.global_data.play_sizzle = false;
         1

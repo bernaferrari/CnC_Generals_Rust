@@ -10,16 +10,12 @@ use crate::path::{
 /// ZoneBlock structure matching C++ ZoneBlock class
 #[derive(Debug)]
 pub struct ZoneBlock {
-    cell_origin: ICoord2D,
     first_zone: ZoneStorageType,
     num_zones: u16,
-    zones_allocated: u16,
     ground_cliff_zones: Vec<ZoneStorageType>,
     ground_water_zones: Vec<ZoneStorageType>,
     ground_rubble_zones: Vec<ZoneStorageType>,
     crusher_zones: Vec<ZoneStorageType>,
-    interacts_with_bridge: bool,
-    marked_passable: bool,
 }
 
 impl Default for ZoneBlock {
@@ -32,16 +28,12 @@ impl ZoneBlock {
     /// Create a new ZoneBlock
     pub fn new() -> Self {
         Self {
-            cell_origin: ICoord2D::new(0, 0),
             first_zone: 0,
             num_zones: 0,
-            zones_allocated: 0,
             ground_cliff_zones: Vec::new(),
             ground_water_zones: Vec::new(),
             ground_rubble_zones: Vec::new(),
             crusher_zones: Vec::new(),
-            interacts_with_bridge: false,
-            marked_passable: true,
         }
     }
 

@@ -159,10 +159,6 @@ pub struct PushButton {
     mouse_inside: bool,
     mouse_pressed: bool,
 
-    // Animation support
-    last_click_time: Option<Instant>,
-    double_click_threshold: Duration,
-
     // Custom user data
     user_data: Option<String>,
 }
@@ -193,9 +189,6 @@ impl PushButton {
 
             mouse_inside: false,
             mouse_pressed: false,
-
-            last_click_time: None,
-            double_click_threshold: Duration::from_millis(300),
 
             user_data: None,
         }

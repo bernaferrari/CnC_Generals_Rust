@@ -234,7 +234,8 @@ impl PlaceEventTranslator {
         let logic_world = LogicCoord3D::new(world.x, world.y, world.z);
         let placement_builder_id = if builder_id != 0 { Some(builder_id) } else { None };
         let validation = if let Some(port) = placement_port.as_ref() {
-            port.validate_placement(
+            generals_presentation::client_ports::ClientPlacementQueryPort::validate_placement(
+                port,
                 &logic_world,
                 template_name.as_str(),
                 angle,

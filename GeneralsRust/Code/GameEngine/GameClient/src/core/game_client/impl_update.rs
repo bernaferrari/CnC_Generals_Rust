@@ -203,21 +203,27 @@ impl GameClient {
 
     fn legacy_script_time_frozen_debug(&self) -> bool {
         if let Some(visual_world) = self.visual_world.as_ref() {
-            return visual_world.object_draw_port().is_time_frozen_debug();
+            return generals_presentation::client_ports::ClientScriptStatePort::is_time_frozen_debug(
+                visual_world,
+            );
         }
         TheScriptEngine::is_time_frozen_debug()
     }
 
     fn legacy_script_time_frozen_script(&self) -> bool {
         if let Some(visual_world) = self.visual_world.as_ref() {
-            return visual_world.object_draw_port().is_time_frozen_script();
+            return generals_presentation::client_ports::ClientScriptStatePort::is_time_frozen_script(
+                visual_world,
+            );
         }
         TheScriptEngine::is_time_frozen_script()
     }
 
     fn legacy_game_paused(&self) -> bool {
         if let Some(visual_world) = self.visual_world.as_ref() {
-            return visual_world.object_draw_port().is_game_paused();
+            return generals_presentation::client_ports::ClientSessionStatePort::is_game_paused(
+                visual_world,
+            );
         }
         TheGameLogic::is_game_paused()
     }

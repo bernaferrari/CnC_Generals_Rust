@@ -24,14 +24,6 @@ fn create_module(_: Arc<dyn Thing>, data: ModuleDataHandle) -> Box<dyn Module> {
     Box::new(MarkerModule { data, marker: 1 })
 }
 
-fn create_other_module(_: Arc<dyn Thing>, data: ModuleDataHandle) -> Box<dyn Module> {
-    Box::new(MarkerModule { data, marker: 2 })
-}
-
-fn create_data(_: Option<&mut INI>) -> Box<dyn ModuleData> {
-    Box::new(BaseModuleData::new())
-}
-
 fn rejected_data(ini: Option<&mut INI>) -> Result<Box<dyn ModuleData>, INIError> {
     let ini = ini.unwrap();
     ini.name_to_key("Existing");
@@ -75,17 +67,6 @@ fn rejected_module_admission_does_not_consume_owner_names_or_register_data() {
     assert_eq!(factory.module_data_list.len(), 1);
 }
 
-fn descriptor(name: &str, mask: ModuleInterfaceType) -> TemplateModuleDescriptor {
-    TemplateModuleDescriptor {
-        name: name.into(),
-        module_tag: "ModuleTag_Ownership".into(),
-        interface_mask: mask,
-        inheritable: false,
-        overrideable_by_like_kind: false,
-        copied_from_default: false,
-    }
-}
-
 #[test]
 fn constructing_factory_does_not_consume_ambient_name_keys() {
     std::thread::spawn(|| {
@@ -101,18 +82,6 @@ fn constructing_factory_does_not_consume_ambient_name_keys() {
     })
     .join()
     .unwrap();
-}
-
-fn created_marker(factory: &ModuleFactory) -> u32 {
-    factory
-        .new_module(
-            Arc::new(Owner),
-            "OwnedBehavior",
-            ModuleDataHandle::new(BaseModuleData::new()),
-            ModuleType::Behavior,
-        )
-        .unwrap()
-        .get_module_name_key()
 }
 
 // C++ ModuleFactory.cpp:705-707 leaves registered ModuleData untouched during

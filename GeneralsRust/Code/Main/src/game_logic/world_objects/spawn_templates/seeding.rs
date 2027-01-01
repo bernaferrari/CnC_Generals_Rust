@@ -1138,13 +1138,19 @@ impl GameLogic {
         let fallback_model_name = Self::resolve_spawn_model_name(asset_manager, probe)?;
         template.set_model(&fallback_model_name);
 
+        let mut has_admitted_definition = false;
         if let Some(manager_arc) = asset_manager
             && let Ok(manager) = manager_arc.lock()
-            && let Some(texture_name) = manager.get_texture_for_object(template_name)
-            && !texture_name.is_empty()
-            && !texture_name.eq_ignore_ascii_case("none")
         {
-            template.draw.texture_name = Some(texture_name);
+            has_admitted_definition = manager
+                .resolve_object_definition(template_name, None)
+                .is_some();
+            if let Some(texture_name) = manager.get_texture_for_object(template_name)
+                && !texture_name.is_empty()
+                && !texture_name.eq_ignore_ascii_case("none")
+            {
+                template.draw.texture_name = Some(texture_name);
+            }
         }
 
         // This path is visual-only: no parsed Object definition means no
@@ -1159,6 +1165,20 @@ impl GameLogic {
                 .add_kind_of(KindOf::Attackable);
         }
 
+        Self::apply_fallback_name_kind_ofs(&mut template, &lower, is_structure, has_admitted_definition);
+
+        Some(template)
+    }
+
+    fn apply_fallback_name_kind_ofs(
+        template: &mut ThingTemplate,
+        lower: &str,
+        is_structure: bool,
+        has_admitted_definition: bool,
+    ) {
+        if has_admitted_definition || template.modules.receiving_object_definition.is_some() {
+            return;
+        }
         if lower.contains("commandcenter") {
             template
                 .add_kind_of(KindOf::Structure)
@@ -1173,8 +1193,6 @@ impl GameLogic {
         {
             template.add_kind_of(KindOf::SupplyCenter);
         }
-
-        Some(template)
     }
 
     pub(in super::super::super) fn build_visual_fallback_template(
@@ -1300,4 +1318,41 @@ fn particle_sys_bone_condition_mask_conservative_without_clean_default() {
         u128::MAX,
         "no zero-mask default means zero-overlap selection is possible"
     );
+}
+
+#[test]
+fn seeding_fallback_name_kind_ofs_never_mutate_admitted_templates() {
+    let mut parser = crate::assets::IniParser::new();
+    parser
+        .parse_ini_content(
+            "Object FakeCommandCenter\n  KindOf = STRUCTURE\nEnd\n",
+            "seeding_gate.ini",
+        )
+        .unwrap();
+    let def = std::sync::Arc::new(parser.get_definition("FakeCommandCenter").unwrap().clone());
+
+    let mut admitted_tmpl = ThingTemplate::new("FakeCommandCenter");
+    admitted_tmpl.modules.receiving_object_definition = Some(def);
+    GameLogic::apply_fallback_name_kind_ofs(
+        &mut admitted_tmpl,
+        "fakecommandcenter",
+        true,
+        false,
+    );
+    assert!(!admitted_tmpl.is_kind_of(KindOf::CommandCenter));
+
+    let mut catalog_supply = ThingTemplate::new("FakeSupplyCenter");
+    GameLogic::apply_fallback_name_kind_ofs(
+        &mut catalog_supply,
+        "fakesupplycenter",
+        true,
+        true,
+    );
+    assert!(!catalog_supply.is_kind_of(KindOf::SupplyCenter));
+
+    let bare_cc = GameLogic::build_fallback_template(None, "BareCommandCenter").unwrap();
+    assert!(bare_cc.is_kind_of(KindOf::CommandCenter));
+
+    let bare_sc = GameLogic::build_fallback_template(None, "BareSupplyCenter").unwrap();
+    assert!(bare_sc.is_kind_of(KindOf::SupplyCenter));
 }

@@ -92,14 +92,6 @@ fn with_state_on_owner<R>(
     panic!("LAN options menu requires a WindowManagerOwner or live GameClient");
 }
 
-fn with_state<R>(f: impl FnOnce(&mut LanGameOptionsState) -> R, owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> R {
-    with_state_on_owner(owner, f)
-}
-
-fn with_state_ref<R>(f: impl FnOnce(&LanGameOptionsState) -> R, owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> R {
-    with_state(|state| f(state), owner)
-}
-
 fn with_lan_map_select_layout_on_owner<R>(
     owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
     f: impl FnOnce(&mut Option<Rc<RefCell<WindowLayout>>>) -> R,
@@ -109,10 +101,6 @@ fn with_lan_map_select_layout_on_owner<R>(
         return owner.with_lan_map_select_layout_mut(|layout| f.take().expect("lan layout")(layout));
     }
     f.take().expect("lan layout")(&mut None)
-}
-
-fn with_lan_map_select_layout<R>(f: impl FnOnce(&mut Option<Rc<RefCell<WindowLayout>>>) -> R, owner: Option<&crate::gui::window_manager::WindowManagerOwner>) -> R {
-    with_lan_map_select_layout_on_owner(owner, f)
 }
 
 fn name_to_id(name: &str) -> i32 {
@@ -1225,7 +1213,11 @@ fn start_lan_game(
         let _ = shell.pop(effects);
         let _ = shell.hide_shell(effects);
     });
-    TheGameLogic::prepare_new_game(GAME_LAN, 1, 0);
+    if let Some(port) = effects.session_port() {
+        port.prepare_new_game(GAME_LAN, 1, 0);
+    } else {
+        TheGameLogic::prepare_new_game(GAME_LAN, 1, 0);
+    }
 }
 
 pub fn lan_game_options_menu_init(

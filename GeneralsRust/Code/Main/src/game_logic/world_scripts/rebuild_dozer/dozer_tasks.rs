@@ -339,10 +339,17 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&worker_id) else {
             return;
         };
+        let authored = obj
+            .thing()
+            .template
+            .modules
+            .receiving_object_definition
+            .is_some();
         let eligible = obj.is_kind_of(KindOf::Worker)
             || obj.is_resource_collector()
             || obj.thing().template.docking.supply_truck_metadata.is_some()
-            || obj.identity.template_name.to_ascii_lowercase().contains("worker");
+            || (!authored
+                && obj.identity.template_name.to_ascii_lowercase().contains("worker"));
         if !eligible {
             return;
         }

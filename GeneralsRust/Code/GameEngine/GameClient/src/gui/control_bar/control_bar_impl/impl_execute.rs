@@ -129,10 +129,16 @@ impl ControlBar {
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
         {
-            return TheThingFactory::find_template_in(world.common().as_ref(), template_name)
-                .map(|template| template.get_id());
+            return world
+                .common()
+                .thing_factory
+                .lock()
+                .as_ref()
+                .and_then(|factory| factory.find_effective_template(template_name))
+                .map(|template| template.get_template_id() as u32);
         }
-        TheThingFactory::find_template(template_name).map(|template| template.get_id())
+        game_engine::common::thing::template_lookup::find_template_or_initialize(template_name)
+            .map(|template| template.get_template_id() as u32)
     }
 
     fn execute_purchase_science(
@@ -213,10 +219,11 @@ impl ControlBar {
             port.local_player_object_ids_with_template(&template_name)
                 .unwrap_or_default()
         } else {
-            let template_id = gamelogic::helpers::TheThingFactory::find_template(
-                template_name.as_str(),
-            )
-            .map(|template| template.get_id());
+            let template_id =
+                game_engine::common::thing::template_lookup::find_template_or_initialize(
+                    template_name.as_str(),
+                )
+                .map(|template| template.get_template_id() as u32);
             let Some(template_id) = template_id else {
                 return Ok(());
             };

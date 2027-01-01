@@ -6,7 +6,7 @@
 //! - Every `*_data_factory` / `*_module_factory` INI parser + stub constructor
 //! - Every externally referenced runtime struct, `*Module` wrapper, trait, const, enum, and method signature
 
-#![allow(dead_code, unused_imports, unused_variables)]
+#![allow(unused_imports, unused_variables)]
 
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};

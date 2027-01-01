@@ -122,8 +122,11 @@ criterion = {workspace = true, features = ["html_reports"]}
 # Multiplayer/network remains deferred. Keep the ordinary client build native,
 # while requiring an explicit `online_ui` or `network` opt-in.
 default = ["platform-native"]
+# GPUI replaces legacy frontend WND menus; the main game HUD remains always-on.
+# Enable `legacy_menus` to compile the original WND download/LAN/keyboard menus.
+legacy_menus = []
 network = ["dep:game_network_crate", "dep:reqwest", "dep:tokio"]
-online_ui = ["network"]
+online_ui = ["network", "legacy_menus"]
 internal = ["gamelogic/internal"]
 allow_surrender = []
 # Ownerless per-thread projected-decal manager for tests of callers (Main) that

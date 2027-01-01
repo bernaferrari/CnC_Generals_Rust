@@ -28,18 +28,11 @@ pub enum TextureLoadPriority {
     Critical,
 }
 
-#[derive(Debug, Clone)]
-struct PendingTextureLoad {
-    filename: String,
-    priority: TextureLoadPriority,
-}
-
 /// Texture loader class
 pub struct TextureLoader {
     device: Arc<Device>,
     queue: Arc<Queue>,
     loaded_textures: HashMap<String, Box<TextureBaseClass>>,
-    pending_loads: Vec<PendingTextureLoad>,
     format_manager: Arc<FormatManager>,
 }
 
@@ -52,7 +45,6 @@ impl TextureLoader {
             device,
             queue,
             loaded_textures: HashMap::new(),
-            pending_loads: Vec::new(),
             format_manager,
         })
     }
@@ -385,7 +377,7 @@ impl Default for TextureDescriptorRequest {
 
 #[cfg(test)]
 mod tests {
-    use super::{PendingTextureLoad, TextureDescriptorRequest, TextureLoadPriority, TextureLoader};
+    use super::{TextureDescriptorRequest, TextureLoadPriority, TextureLoader};
     use crate::core::WW3DFormat;
     use crate::rendering::texture_system::texture_base::TextureAddressMode;
     use ww3d_core::{W3dTextureInfoStruct, W3dTextureStruct};

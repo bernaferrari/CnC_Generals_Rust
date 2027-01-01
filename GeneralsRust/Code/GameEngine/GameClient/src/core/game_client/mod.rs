@@ -98,8 +98,9 @@ use game_engine::common::user_preferences::UserPreferences;
 // Note: gamelogic is the crate name (from Cargo.toml)
 use game_engine::common::frame_clock::FrameTiming;
 use generals_game_domain::primitives::{INVALID_ID, ObjectID, Real};
+use generals_presentation::client_dto::{TerrainUnitMovedInfo, TruckDrawLivePhysics};
 use gamelogic::helpers::{
-    TerrainTreeEvent, TerrainUnitMovedInfo, TheGameClient, TheGameLogic, TheScriptEngine,
+    TerrainTreeEvent, TheGameClient, TheGameLogic, TheScriptEngine,
     register_animation_metadata_hook, register_scorch_hook, register_terrain_tree_hook,
     register_terrain_unit_moved_hook,
 };
@@ -112,7 +113,7 @@ use game_engine::common::thing::draw_module_data::{
     W3DTruckDrawModuleData,
 };
 use gamelogic::object::draw::{
-    TruckDrawLivePhysics, W3DDebrisDraw, W3DLaserDraw, W3DModelDraw, W3DOverlordAircraftDraw,
+    W3DDebrisDraw, W3DLaserDraw, W3DModelDraw, W3DOverlordAircraftDraw,
     W3DOverlordTankDraw, W3DOverlordTruckDraw, W3DPoliceCarDraw, W3DScienceModelDraw, W3DTankDraw,
     W3DTankTruckDraw, W3DTreeDraw, W3DTruckDraw, leftover_science_model_data,
     tick_live_host_science_model_hide,

@@ -311,6 +311,22 @@ impl UnitAiState {
         }
         false
     }
+
+    /// True when the unit's retained AI state or continuation prevents settling
+    /// into the resting ground-unit set.
+    pub fn prevents_sleep(&self) -> bool {
+        let machine = self.machine();
+        machine.projected_state() != AIState::Idle
+            || machine.root_state() == AIState::Hunting
+            || self.transport_movement().pending_evacuate
+            || self.temporary_move().is_some()
+            || machine.face_active
+            || machine.idle_initialized
+            || self.panic().is_some()
+            || self.wander().is_some()
+            || self.linked_waypoint().is_some()
+            || self.is_ai_dead()
+    }
 }
 
 fn scan_due(
@@ -459,6 +475,60 @@ mod tests {
         assert!(state.guard_scan_due(20, 15, |_| 0));
         assert_eq!(state.guard_scan_deadline(), Some(35));
         assert_eq!(state.hunt_scan_deadline(), Some(27));
+    }
+
+    #[test]
+    fn prevents_sleep_tracks_every_active_ai_continuation() {
+        let base = UnitAiState::default();
+        assert!(!base.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.enter_root(AIState::Moving);
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.enter_hunt();
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.set_transport_movement(TransportMovement {
+            pending_evacuate: true,
+            ..Default::default()
+        });
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.begin_temporary_move(TemporaryAiMove {
+            deadline: 10,
+            goal: Vec3::ZERO,
+            saved_destination: None,
+            saved_path_goal: None,
+        });
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.set_face_active(true);
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.record_idle_entry_body(5, 2);
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.set_panic(Some(PanicRuntime::new(1, glam::Vec2::ZERO, 1)));
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.set_wander(Some(WanderState::InPlace(WanderInPlace::default())));
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.set_linked_waypoint(Some(3));
+        assert!(s.prevents_sleep());
+
+        let mut s = UnitAiState::default();
+        s.mark_ai_dead();
+        assert!(s.prevents_sleep());
     }
 }
 

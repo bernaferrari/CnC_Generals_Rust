@@ -467,7 +467,11 @@ fn handle_lan_event(
                         let _ = shell.hide_shell(effects);
                     },
                 );
-                TheGameLogic::prepare_new_game(GAME_LAN, 1, 0);
+                if let Some(port) = effects.session_port() {
+                    port.prepare_new_game(GAME_LAN, 1, 0);
+                } else {
+                    TheGameLogic::prepare_new_game(GAME_LAN, 1, 0);
+                }
             }
         }
         LanEvent::NetworkError(err) => {

@@ -309,7 +309,9 @@ impl ControlBar {
         gamelogic::helpers::TheGameClient
             .set_drawable_orientation(self.rally_point_drawable_id, downwind);
         let color = if let Some(port) = self.player_status_port() {
-            port.local_indicator_color(night)
+            generals_presentation::client_ports::ClientPlayerStatusQueryPort::local_indicator_color(
+                &port, night,
+            )
         } else {
             logic_player_list()
                 .read()

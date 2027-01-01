@@ -174,7 +174,6 @@ impl ChunkInputStream {
 #[derive(Debug, Clone)]
 struct InputChunk {
     id: u32,
-    version: DataChunkVersionType,
     data_size: i32,
     data_left: i32,
     _chunk_start: usize,
@@ -340,7 +339,6 @@ impl<'a> DataChunkInput<'a> {
 
         let chunk = InputChunk {
             id,
-            version,
             data_size,
             data_left: data_size,
             _chunk_start: self.stream.tell(),

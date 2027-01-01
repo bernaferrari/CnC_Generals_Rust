@@ -129,6 +129,7 @@ impl GameClient {
         !frozen && !repeated
     }
 
+    #[cfg(test)]
     fn run_native_draw_particle_phase_with_services(
         &mut self,
         particles: &mut crate::effects::particle_manager::ParticleSystemManager,
@@ -148,6 +149,7 @@ impl GameClient {
                 advance_particles,
             )
     }
+    #[cfg(test)]
     fn run_native_draw_particle_phase_with_object_lifecycle(
         &mut self,
         particles: &mut crate::effects::particle_manager::ParticleSystemManager,
@@ -170,6 +172,7 @@ impl GameClient {
             )
     }
 
+    #[cfg(test)]
     fn prepare_native_draw_particles_with_assets(
         &mut self,
         particles: &mut crate::effects::particle_manager::ParticleSystemManager,
@@ -181,6 +184,7 @@ impl GameClient {
             .prepare_native_draw_particles_with_assets(particles, assets, public_bones, frame)
     }
 
+    #[cfg(test)]
     fn prepare_native_drawable_particles_with_assets(
         &mut self,
         id: DrawableId,
@@ -199,6 +203,7 @@ impl GameClient {
             )
     }
 
+    #[cfg(test)]
     fn prepare_native_drawable_particles_with_assets_and_keys(
         &mut self,
         id: DrawableId,
@@ -306,14 +311,6 @@ impl drawable_world::DrawableState {
         Ok(())
     }
 
-    fn try_remove_for_map_attempt(
-        &mut self,
-        id: DrawableId,
-        mut particles: Option<&mut crate::effects::particle_manager::ParticleSystemManager>,
-    ) -> GameClientResult<()> {
-        self.try_remove_for_map_attempt_with_audio(id, particles, None)
-    }
-
     pub(crate) fn try_remove_for_map_attempt_with_audio(
         &mut self,
         id: DrawableId,
@@ -362,13 +359,6 @@ impl drawable_world::DrawableState {
         self.ray_effects.delete(id);
         drop(removed);
         result
-    }
-
-    fn try_clear_for_map_attempt(
-        &mut self,
-        mut particles: Option<&mut crate::effects::particle_manager::ParticleSystemManager>,
-    ) -> GameClientResult<()> {
-        self.try_clear_for_map_attempt_with_audio(particles, None)
     }
 
     fn try_clear_for_map_attempt_with_audio(

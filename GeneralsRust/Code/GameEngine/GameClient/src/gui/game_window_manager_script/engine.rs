@@ -13,9 +13,3 @@
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
-
-/// Pack RGBA components into a 32-bit color value.
-/// PARITY_NOTE: mirrors C++ `GameMakeColor(r, g, b, a)`.
-fn pack_color(rgba: [u8; 4]) -> u32 {
-    ((rgba[3] as u32) << 24) | ((rgba[0] as u32) << 16) | ((rgba[1] as u32) << 8) | (rgba[2] as u32)
-}

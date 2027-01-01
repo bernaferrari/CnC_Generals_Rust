@@ -206,7 +206,11 @@ fn handle_download_success(
                     let mut engine = engine.lock();
                     engine.set_quitting(true);
                 }
-                if TheGameLogic::is_in_game() {
+                if let Some(port) = effects.session_port() {
+                    if port.is_in_game() {
+                        let _ = port.clear_game_data();
+                    }
+                } else if TheGameLogic::is_in_game() {
                     let _ = TheGameLogic::clear_game_data();
                 }
             }

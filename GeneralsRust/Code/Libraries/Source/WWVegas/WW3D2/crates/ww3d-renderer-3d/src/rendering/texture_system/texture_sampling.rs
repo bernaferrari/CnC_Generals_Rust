@@ -154,19 +154,16 @@ impl TextureSamplingConfig {
 pub struct TextureSamplerManager {
     device: Arc<Device>,
     samplers: HashMap<TextureSamplingConfig, Arc<Sampler>>,
-    default_sampler: Arc<Sampler>,
 }
 
 impl TextureSamplerManager {
     /// Create new texture sampler manager
     pub fn new(device: Arc<Device>) -> Self {
         let default_config = TextureSamplingConfig::default();
-        let default_sampler = Arc::new(Self::create_sampler(&device, &default_config));
 
         let mut manager = Self {
             device,
             samplers: HashMap::new(),
-            default_sampler: default_sampler.clone(),
         };
 
         // Pre-create common samplers

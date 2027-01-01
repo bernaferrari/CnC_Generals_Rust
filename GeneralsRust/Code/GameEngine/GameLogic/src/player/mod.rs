@@ -20,7 +20,6 @@ pub(in crate::player) use crate::object::Object;
 pub(in crate::player) use generals_sim::battle_plan::BattlePlanBonuses;
 pub(in crate::player) use crate::object::special_power_template::SpecialPowerTemplate;
 pub(in crate::player) use crate::object_manager::get_object_manager;
-pub(in crate::player) use interfaces::{FrameCount, PlayerInterface, SpecialPowerID};
 pub(in crate::player) use crate::squad::Squad;
 pub(in crate::player) use crate::supply_system::ResourceGatheringManager;
 pub(in crate::player) use crate::team::{
@@ -47,27 +46,13 @@ pub(in crate::player) use std::collections::HashMap;
 pub(in crate::player) use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 /// Player index type (matching C++ PlayerIndex)
-pub use generals_game_domain::primitives::{PlayerIndex, PLAYER_INDEX_INVALID};
+pub use generals_game_domain::primitives::{
+    NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS, PLAYER_INDEX_INVALID, PlayerIndex, PlayerType,
+};
 
 /// Money interface (matching C++ MoneyInterface usage).
 pub trait MoneyInterface: Send + Sync {
     fn count_money(&self) -> i32;
-}
-
-/// Maximum number of hotkey squads
-pub const NUM_HOTKEY_SQUADS: usize = 10;
-
-/// Invalid hotkey squad constant
-pub const NO_HOTKEY_SQUAD: PlayerIndex = -1;
-
-/// Player types (matching C++ PlayerType: HUMAN=0, COMPUTER=1)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum PlayerType {
-    Human = 0,
-    Computer = 1,
-    Observer = 2,
-    Neutral = 3,
 }
 
 /// Game difficulty levels (matching C++ GameDifficulty: EASY=0, NORMAL=1, HARD=2)

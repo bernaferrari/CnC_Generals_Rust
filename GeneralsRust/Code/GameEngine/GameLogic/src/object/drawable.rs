@@ -350,74 +350,6 @@ impl LegacyTintEnvelope {
     }
 }
 
-#[derive(Debug, Clone)]
-struct LegacyDrawableLocoInfo {
-    pitch: Real,
-    pitch_rate: Real,
-    roll: Real,
-    roll_rate: Real,
-    yaw: Real,
-    acceleration_pitch: Real,
-    acceleration_pitch_rate: Real,
-    acceleration_roll: Real,
-    acceleration_roll_rate: Real,
-    overlap_z_vel: Real,
-    overlap_z: Real,
-    wobble: Real,
-    wheel_front_left_height_offset: Real,
-    wheel_front_right_height_offset: Real,
-    wheel_rear_left_height_offset: Real,
-    wheel_rear_right_height_offset: Real,
-    wheel_angle: Real,
-    wheel_frames_airborne_counter: i32,
-    wheel_frames_airborne: i32,
-}
-
-impl Default for LegacyDrawableLocoInfo {
-    fn default() -> Self {
-        Self {
-            pitch: 0.0,
-            pitch_rate: 0.0,
-            roll: 0.0,
-            roll_rate: 0.0,
-            yaw: 0.0,
-            acceleration_pitch: 0.0,
-            acceleration_pitch_rate: 0.0,
-            acceleration_roll: 0.0,
-            acceleration_roll_rate: 0.0,
-            overlap_z_vel: 0.0,
-            overlap_z: 0.0,
-            wobble: 0.0,
-            wheel_front_left_height_offset: 0.0,
-            wheel_front_right_height_offset: 0.0,
-            wheel_rear_left_height_offset: 0.0,
-            wheel_rear_right_height_offset: 0.0,
-            wheel_angle: 0.0,
-            wheel_frames_airborne_counter: 0,
-            wheel_frames_airborne: 0,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct LegacyAnim2DState {
-    current_frame: u16,
-    last_update_frame: u32,
-    status_bits: u8,
-    min_frame: u16,
-    max_frame: u16,
-    frames_between_updates: u32,
-    alpha: Real,
-}
-
-#[derive(Debug, Clone, Default)]
-struct LegacyDrawableIcon {
-    icon_index_name: String,
-    keep_till_frame: u32,
-    icon_template_name: String,
-    icon_state: LegacyAnim2DState,
-}
-
 /// Original Drawable constructor callbacks execute before Object association.
 pub fn create_native_draw_module_unbound(
     module: &mut dyn Module,
@@ -669,7 +601,6 @@ fn allocate_local_drawable_id(counter: &std::sync::atomic::AtomicU32) -> Drawabl
 /// Laser rendering resolves its sibling on the driving Drawable; it does not
 /// rediscover an owner through those shared references.
 #[derive(Debug)]
-#[allow(dead_code)]
 pub struct Drawable {
     /// Unique drawable identifier (matches C++ Drawable::m_id semantics).
     drawable_id: DrawableID,
@@ -679,9 +610,6 @@ pub struct Drawable {
     object_ref: Option<Weak<RwLock<crate::object::Object>>>,
     /// Weak because the visual world may retain this Drawable in its map.
     visual_owner: Option<DrawableVisualOwner>,
-    /// Drawable classification
-    #[allow(dead_code)]
-    drawable_type: DrawableType,
     pose: DrawablePose,
     visibility: DrawableVisibility,
     geometry: DrawableGeometry,
@@ -690,13 +618,8 @@ pub struct Drawable {
     tint: DrawableTint,
     drawable_status_bits: u32,
     fade: generals_presentation::fade::DrawableFade,
-    loco_info: Option<LegacyDrawableLocoInfo>,
-    shroud_status_object_id: ObjectID,
     expiration_date: u32,
-    legacy_icons: Vec<LegacyDrawableIcon>,
-    lighting: DrawableLighting,
     effects: DrawableEffects,
-    damage: DrawableDamage,
     selection: DrawableSelection,
     decal: DrawableDecal,
     /// Registered draw modules
@@ -704,7 +627,6 @@ pub struct Drawable {
     stealth: DrawableStealth,
     weather: DrawableWeather,
     audio: DrawableAudio,
-    ground: DrawableGround,
 }
 
 /// Animation blending information

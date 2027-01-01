@@ -19,12 +19,6 @@ use super::translators::CommandTranslator;
 
 use crate::input::{KeyCode, KeyModifiers, KeyboardState, MouseButton, MouseState};
 
-const KEY_STATE_UP: u32 = 0x0001;
-const KEY_STATE_DOWN: u32 = 0x0002;
-const KEY_STATE_CONTROL: u32 = 0x0004 | 0x0008;
-const KEY_STATE_SHIFT: u32 = 0x0010 | 0x0020 | 0x0400;
-const KEY_STATE_ALT: u32 = 0x0040 | 0x0080;
-
 /// Input event from hardware
 /// Port of C++ input message types
 #[derive(Debug, Clone)]

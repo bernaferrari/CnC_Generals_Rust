@@ -503,7 +503,7 @@ impl GameLogic {
 
         // Host residual: America Humvee TransportContain Slots=5 + passenger fire.
         // Fail-closed: not multi-exit-path / drone ObjectCreationUpgrade matrix.
-        if crate::game_logic::host_humvee::is_humvee_template(template_name) {
+        if object.plays(crate::game_logic::Role::Humvee) {
             object.install_humvee_transport();
         }
         object.adopt_authored_transport();

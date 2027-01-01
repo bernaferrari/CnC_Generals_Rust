@@ -32,10 +32,6 @@ impl DictValue {
             DictValue::UnicodeString(_) => DictType::UnicodeString,
         }
     }
-
-    fn copy_from(that: &DictValue) -> DictValue {
-        that.clone()
-    }
 }
 
 /// Dictionary structure keyed by name keys (NameKeyType = u32).
@@ -235,11 +231,6 @@ impl Dict {
     fn ensure_unique(&mut self, num_pairs_needed: usize) {
         self.pairs.reserve(num_pairs_needed);
         self.order.reserve(num_pairs_needed);
-    }
-
-    fn validate(&self) {
-        debug_assert!(self.order.len() == self.pairs.len());
-        debug_assert!(self.order.windows(2).all(|w| w[0] < w[1]));
     }
 
     fn insert_value(&mut self, key: u32, value: DictValue) {

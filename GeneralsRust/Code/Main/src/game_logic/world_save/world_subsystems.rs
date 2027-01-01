@@ -1308,6 +1308,11 @@ if let Ok(mut list) = __arc_bind.write() {
         if obj.is_kind_of(KindOf::BridgeTower) {
             return false;
         }
+        if obj.get_template().modules.receiving_object_definition.is_some() {
+            return obj.is_kind_of(KindOf::LandmarkBridge)
+                || obj.get_template().is_kind_of(KindOf::LandmarkBridge)
+                || obj.is_kind_of(KindOf::Bridge);
+        }
         let n = obj.identity.template_name.to_ascii_lowercase();
         if n.contains("tower")
             || n.contains("scaffold")
@@ -1687,5 +1692,32 @@ mod replay_script_file_tests {
             );
             assert_eq!(script.get_action().unwrap().get_action_type(), ScriptActionType::Victory);
         }
+    }
+
+    #[test]
+    fn host_object_is_landmark_bridge_fails_closed_on_admitted_ini() {
+        let admitted = |name: &str, body: &str| {
+            let mut parser = crate::assets::IniParser::new();
+            parser
+                .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "bridge.ini")
+                .expect("parse object");
+            let mut tmpl = ThingTemplate::new(name);
+            tmpl.modules.receiving_object_definition =
+                Some(std::sync::Arc::new(parser.get_definition(name).expect("def").clone()));
+            Object::new(tmpl, ObjectId(1), Team::Neutral)
+        };
+
+        let decoy = admitted("LandmarkDecoy", "KindOf = STRUCTURE");
+        assert!(!GameLogic::host_object_is_landmark_bridge(&decoy));
+
+        let renamed = admitted("RenamedCrossing", "IsBridge = Yes\nKindOf = STRUCTURE");
+        assert!(GameLogic::host_object_is_landmark_bridge(&renamed));
+
+        let bare = Object::new(
+            ThingTemplate::new("TestLandmark"),
+            ObjectId(2),
+            Team::Neutral,
+        );
+        assert!(GameLogic::host_object_is_landmark_bridge(&bare));
     }
 }

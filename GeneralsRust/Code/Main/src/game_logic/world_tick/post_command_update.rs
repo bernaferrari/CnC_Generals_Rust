@@ -216,170 +216,7 @@ impl GameLogic {
     pub(crate) fn settle_ground_units(&mut self) {
         let frame = self.timing.frame;
         self.objects.settle(|o| {
-            // Autonomous modules have their own deadlines and callbacks.
-            if !(o.is_kind_of(KindOf::Infantry) || o.is_kind_of(KindOf::Vehicle))
-                || o.is_kind_of(KindOf::Aircraft)
-                || o.is_kind_of(KindOf::Drone)
-                || o.has_portable_overlord_addon()
-                || o.is_kind_of(KindOf::Structure)
-                || o.is_kind_of(KindOf::Immobile)
-                || o.has_pending_passenger_orders()
-                || o.is_kind_of(KindOf::FSInternetCenter)
-                || Self::market_income_source(o)
-                || o.plays(crate::game_logic::Role::SpyVision)
-                || o.is_kind_of(KindOf::DemoTrap)
-                || o.is_kind_of(KindOf::Mine)
-                || o.effects.mine_data.is_some()
-                || o.display.appearance.camo_stealth_look != 0
-                || o.can_repair()
-                || o.transport_movement().pending_evacuate
-                || o.transit.passengers.is_battle_bus_transport
-                || o.transit.passengers.assault_transport.is_some()
-                || o.effects.payload.countermeasure_flare
-                || o.effects.payload.countermeasure_flare_expires_frame.is_some()
-                || o.squad.deploy_style.is_some()
-                || o.orders.command_button_hunt.is_some()
-                || o.sensors.disguise.shown_template.is_some()
-                || o.sensors.disguise.pending_template.is_some()
-                || o.status.masked
-                || !o.contained_unit_ids().is_empty()
-                || o.thing()
-                    .template
-                    .vision.radar_upgrade_rules
-                    .as_ref()
-                    .is_some_and(|r| !r.is_empty())
-                || !o.armament.upgrades.applied_modules.pending_radar_disabled_edges.is_empty()
-                || o.status.effectively_dead
-                || o.status.sold
-                || o.motion.loose.is_some()
-                // The surface pass reads only awake bodies. Even an otherwise
-                // idle hull can radiate heat or leave a cooling skid.
-                || o.motion.physics.crash_skid.is_some()
-                || o.display.collapse.structure_collapse_data.is_some()
-                || o.emits_surface_heat()
-                || o.display.appearance.debris_draw.is_some()
-                || o.display.collapse.topple_data.is_some()
-                || o.display.collapse.structure_topple_data.is_some()
-                || o.orders.attack_priority_set.is_some()
-            {
-                return false;
-            }
-            // Commands, transient statuses and attachment state.
-            if !o.is_alive()
-                || o.has_disabled_type()
-                || o.status.destroyed
-                || o.transit.contained_by.is_some()
-                || o.is_physics_held()
-                || o.status.airborne_target
-                || o.status.moving
-                || o.status.under_construction
-                || o.status.selected
-                || o.status.stealthed
-                || o.status.disguised
-                || o.status.detected
-                || o.status.using_ability
-                || o.status.attacking
-                || o.status.weapon.aiming
-                || o.status.weapon.firing
-            {
-                return false;
-            }
-            if o.ai_state() != AIState::Idle
-                || o.targeting.target.is_some()
-                || o.targeting.target_location.is_some()
-                || o.is_hunting()
-                || o.motion.navigation.is_attack_path
-                || o.has_temporary_ai_move()
-                || o.face_active()
-                || o.has_guard_quick_exit_overlay()
-                || o.orders.idle_mood_reset_pending
-                || o.unit_ai_runtime.machine().idle_initialized
-                || o.motion.navigation.waiting_for_path
-                || o.motion.navigation.pending_quick_path_goal
-                || o.motion.navigation.queue_for_path_frame != 0
-                // An idle hull keeps the route it last drove. Only `moving`,
-                // checked above, says that it still follows one.
-                || o.movement_goal_object().is_some()
-                || o.unit_ai_runtime.panic().is_some()
-                || o.unit_ai_runtime.wander().is_some()
-                || o.unit_ai_runtime.linked_waypoint().is_some()
-            {
-                return false;
-            }
-            // A resting contact must have no residual impulse or landing.
-            if o.movement.velocity.length_squared() > 1e-6
-                || o.motion.physics.pending_velocity_change != glam::Vec3::ZERO
-                || (o.get_position().y - o.motion.surface.ground_height).abs() > 0.01
-                || o.motion.shock.stun_frames != 0
-                || o.motion.collision.landing_bounce.audio_pending != 0
-                || o.motion.physics_motion.allow_to_fall
-                || o.motion.physics_motion.pending_ground_collide
-                || o.motion.movement_yield.move_away_frames != 0
-                || o.motion.blocking.is_blocked_and_stuck
-                || o.is_parachuting()
-                || o.status.rappel.is_some()
-                || o.motion.locomotor.min_speed > 0.
-                || o.is_above_terrain()
-                || o.motion.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
-            {
-                return false;
-            }
-            if o.active_body_ledger.health.current != o.active_body_ledger.health.maximum
-                || o.condition.damage.last_damage_source.is_some()
-                || o.condition.damage.poisoned_behavior.is_some()
-                || o.abilities.interactions.defection_helper.is_some()
-                || o.life.demise.lifetime_update.is_some()
-                || o.life.slow_death.is_some()
-                || o.abilities.powers.fire_weapon_power.is_some()
-                || o.life.death_effects.pending_death_fx.is_some()
-                || !o.life.death_effects.pending_transition_damage_fx.is_empty()
-                || o.life.native_lifecycle
-                    .as_ref()
-                    .is_some_and(|l| !l.states.is_empty())
-                || o.condition.damage.bone_fx_damage.is_some()
-                || o.ai_death_pending()
-                || o.thing().template.destruction.pilot_find_vehicle.is_some()
-                || o.can_construct()
-                || o.sensors.detector.enabled
-                || o.stealth_update_runs()
-                || !o.turret_at_rest()
-                || o.turrets.alt_turret_runtime.is_some()
-                || o.armament.weapon.is_none()
-            {
-                return false;
-            }
-            // Paused powers only resume through a write. Active reloads,
-            // delayed fire and readiness transitions must keep ticking.
-            if o.armament.firing.pending_weapon_fire_commit.is_some()
-                || o.display.sounds.fire_sound_loop_until_frame > frame
-                || o.condition.healing.sole_healing_benefactor.is_some()
-                || (0..3).any(|slot| {
-                    o.armament.slot(slot).is_some_and(|weapon| {
-                        weapon.reloading_clip || weapon.next_fire_frame > frame
-                    })
-                })
-                || o.display.appearance.prone_timer > 0.
-                || o.display.appearance.cheer_timer > 0.
-                || o.display.appearance.emoticon.frames_left > 0
-                || o.display.appearance.selection_flash.is_flashing()
-                || (o.abilities.powers.special_power_cooldown_remaining > 0.
-                    && o.abilities.special_powers.authored_special_power_timers.is_empty())
-                || o.abilities.special_powers.authored_special_power_timers
-                    .values()
-                    .any(|&(time, pauses)| time > 0. && pauses == 0)
-                || !o.abilities.special_powers.cooldowns.is_empty()
-                || o.status.faerie_fire
-                || o.status.ejection.invulnerable
-                || o.armament.bonuses.frenzy
-                || o.armament.discharge.frame_to_force_reload != 0
-                || o.armament.discharge.continuous_fire_coast_until_frame != 0
-                || (o.armament.firing.last_fire_frame != 0 && frame.wrapping_sub(o.armament.firing.last_fire_frame) < 120)
-                || o.status.disguise.frames > 0
-                || !o.condition.damage.status_damage_tracked.is_empty()
-                || o.abilities.interactions.hacker_disable_channel.is_some()
-                || o.transit.passengers.containment_door.remaining() != 0
-                || o.transit.passengers.player_who_entered.is_some()
-            {
+            if Self::market_income_source(o) || !o.can_settle_at_rest(frame) {
                 return false;
             }
             #[cfg(feature = "game_client")]
@@ -1646,5 +1483,58 @@ impl GameLogic {
         let done = self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui);
         self.carry_on("sync_host_bridge_rubble_and_scaffolds_with_effects", done)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn idle_resting_vehicle() -> Object {
+        let mut template = ThingTemplate::new("SleepTestTank");
+        template.kind_of.insert(KindOf::Vehicle);
+        let mut obj = Object::new(template, ObjectId(1), Team::USA);
+        obj.armament.weapon = Some(Weapon::default());
+        obj.orders.idle_mood_reset_pending = false;
+        obj.turrets.turret_ai.turret_enabled = false;
+        obj.turrets.alt_turret_runtime = None;
+        obj.motion.surface.ground_height = 10.0;
+        obj.set_position(glam::Vec3::new(0.0, 10.0, 0.0));
+        obj.active_body_ledger.health.current = obj.active_body_ledger.health.maximum;
+        obj
+    }
+
+    #[test]
+    fn settle_above_terrain_epsilon_window_prevents_sleep() {
+        let mut obj = idle_resting_vehicle();
+        assert!(obj.can_settle_at_rest(100));
+
+        // Critical edge case: 0.0 < y - ground_height <= 0.01 must stay awake.
+        for offset in [0.0001_f32, 0.005, 0.01] {
+            obj.set_position(glam::Vec3::new(0.0, 10.0 + offset, 0.0));
+            assert!(
+                obj.motion.prevents_sleep(obj.get_position().y, 0.0),
+                "offset {offset} must make ActorMotion prevent sleep"
+            );
+            assert!(
+                !obj.can_settle_at_rest(100),
+                "offset {offset} must prevent settling"
+            );
+        }
+
+        // Slightly below ground within epsilon still settles; past -0.01 wakes.
+        obj.set_position(glam::Vec3::new(0.0, 9.995, 0.0));
+        assert!(obj.can_settle_at_rest(100));
+
+        obj.set_position(glam::Vec3::new(0.0, 9.98, 0.0));
+        assert!(!obj.can_settle_at_rest(100));
+    }
+
+    #[test]
+    fn settle_keeps_units_with_contained_occupants_awake() {
+        let mut obj = idle_resting_vehicle();
+        assert!(obj.can_settle_at_rest(100));
+        obj.transit.occupants.push(ObjectId(99));
+        assert!(!obj.can_settle_at_rest(100));
     }
 }

@@ -75,8 +75,12 @@ pub fn run_dual_world_cpu_phases(
         movement_finished: view.is_camera_movement_finished(),
     };
     if !camera.freezes_time()
-        && !object_draws.is_time_frozen_debug()
-        && !object_draws.is_time_frozen_script()
+        && !generals_presentation::client_ports::ClientScriptStatePort::is_time_frozen_debug(
+            object_draws,
+        )
+        && !generals_presentation::client_ports::ClientScriptStatePort::is_time_frozen_script(
+            object_draws,
+        )
         && !object_draws.is_game_paused()
     {
         schedule.advance_visual_sync();

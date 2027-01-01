@@ -427,7 +427,6 @@ pub struct GameWindowTransitionsHandler {
     pending_group: Option<usize>,
     draw_group: Option<usize>,
     secondary_draw_group: Option<usize>,
-    pending_needs_init: bool,
 }
 
 impl Default for GameWindowTransitionsHandler {
@@ -445,7 +444,6 @@ impl GameWindowTransitionsHandler {
             pending_group: None,
             draw_group: None,
             secondary_draw_group: None,
-            pending_needs_init: false,
         }
     }
 

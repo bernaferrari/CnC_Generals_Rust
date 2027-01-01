@@ -200,7 +200,7 @@ fn resolve_object_for_fx(
 
 fn resolve_host_fx_object(
     id: u32,
-    object_port: Option<&gamelogic::helpers::ClientObjectFxPort>,
+    object_port: Option<&dyn generals_presentation::client_ports::ClientObjectFxPosePort>,
 ) -> Option<generals_presentation::fx::HostFxObjectPose> {
     if let Some(port) = object_port {
         return port.host_fx_object_pose(id);
@@ -259,9 +259,14 @@ pub(super) fn do_resolved_fx_obj_in_world(
         fx.do_fx_obj_in_world(None, None, world);
         return true;
     }
-    let Some(primary) =
-        primary_id.and_then(|id| resolve_host_fx_object(id, object_port.as_ref()))
-    else {
+    let Some(primary) = primary_id.and_then(|id| {
+        resolve_host_fx_object(
+            id,
+            object_port
+                .as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientObjectFxPosePort),
+        )
+    }) else {
         return false;
     };
     if !host_fx_obj_is_visible(
@@ -275,7 +280,16 @@ pub(super) fn do_resolved_fx_obj_in_world(
         .as_ref()
         .and_then(|source| source.read().ok())
         .map(|guard| leftover_object_fx_pose(&guard, fx_local_player_index_in_world(world)))
-        .or_else(|| secondary_id.and_then(|id| resolve_host_fx_object(id, object_port.as_ref())));
+        .or_else(|| {
+            secondary_id.and_then(|id| {
+                resolve_host_fx_object(
+                    id,
+                    object_port.as_ref().map(|p| {
+                        p as &dyn generals_presentation::client_ports::ClientObjectFxPosePort
+                    }),
+                )
+            })
+        });
     fx.do_fx_obj_host_in_world(&primary, secondary.as_ref(), world);
     true
 }
@@ -311,9 +325,8 @@ pub(super) fn fx_local_player_index() -> i32 {
 /// callers use the process-active roster above.
 pub(super) fn fx_local_player_index_in_world(world: Option<&Arc<WorldServices>>) -> i32 {
     world.map_or_else(fx_local_player_index, |world| {
-        gamelogic::helpers::ClientVisualHandle::new(Arc::clone(world))
-            .object_fx_port()
-            .local_player_index()
+        let port = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(world)).object_fx_port();
+        generals_presentation::client_ports::ClientObjectFxPosePort::local_player_index(&port)
     })
 }
 

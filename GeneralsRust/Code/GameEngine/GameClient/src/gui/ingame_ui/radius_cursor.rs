@@ -6,6 +6,9 @@
 use crate::radius_decal::RadiusDecalTemplate;
 use game_engine::common::ini::get_global_data;
 
+use generals_presentation::client_ports::{
+    ClientPlayerStatusQueryPort, ClientRadiusCursorQueryPort,
+};
 use gamelogic::ai::guard::AIGuardMachine;
 use generals_sim::weapon::WeaponSlotType;
 
@@ -44,17 +47,15 @@ impl InGameUI {
             .state
             .logic_world()
             .map(gamelogic::helpers::ClientVisualHandle::new);
-        let radius_port = visual_handle
+        let radius_port: Option<&dyn ClientRadiusCursorQueryPort> = visual_handle
             .as_ref()
-            .map(gamelogic::helpers::ClientVisualHandle::radius_cursor_port);
+            .map(|handle| handle as &dyn ClientRadiusCursorQueryPort);
         // A missing port is the documented ownerless-harness compatibility path
         // and keeps the legacy ambient lookups below. Production InGameUI is
         // bound to a logic world and never uses those active-world fallbacks.
-        let object_id = self.first_selected_object_for_radius_cursor(ui, radius_port.as_ref());
+        let object_id = self.first_selected_object_for_radius_cursor(ui, radius_port);
         let owner_facts = object_id.and_then(|id| {
-            radius_port
-                .as_ref()
-                .and_then(|port| port.owner_facts(id))
+            radius_port.and_then(|port| port.owner_facts(id))
         });
         let legacy_owner = if owner_facts.is_none() && radius_port.is_none() {
             object_id
@@ -77,7 +78,7 @@ impl InGameUI {
             object_id,
             radius,
             ui,
-            radius_port.as_ref(),
+            radius_port,
         );
         if resolved_radius <= 0.0 {
             return;
@@ -97,7 +98,10 @@ impl InGameUI {
         if let Some(owner_facts) = owner_facts {
             let local_index = visual_handle
                 .as_ref()
-                .and_then(|handle| handle.player_status_port().local_player_index());
+                .and_then(|handle| {
+                    let port = handle.player_status_port();
+                    ClientPlayerStatusQueryPort::local_player_index(&port)
+                });
             self.placement.radius_cursor_templates[index].create_radius_decal_with_facts(
                 &Self::radius_decal_pos(position),
                 resolved_radius,
@@ -196,7 +200,7 @@ impl InGameUI {
     fn first_selected_object_for_radius_cursor(
         &self,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
-        radius_port: Option<&gamelogic::helpers::ClientRadiusCursorPort>,
+        radius_port: Option<&dyn ClientRadiusCursorQueryPort>,
     ) -> Option<u32> {
         if let Some(pending) = ui.get_pending_special_power() {
             if self
@@ -263,7 +267,7 @@ impl InGameUI {
         obj_id: Option<u32>,
         requested: f32,
         ui: &mut crate::message_stream::ReceivingUi<'_>,
-        radius_port: Option<&gamelogic::helpers::ClientRadiusCursorPort>,
+        radius_port: Option<&dyn ClientRadiusCursorQueryPort>,
     ) -> f32 {
         if let Some(obj_id) = obj_id {
             if let Some(port) = radius_port {

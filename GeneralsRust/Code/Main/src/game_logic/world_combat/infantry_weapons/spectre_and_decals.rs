@@ -163,9 +163,7 @@ impl GameLogic {
         tier: crate::game_logic::special_power_strikes::SpectreGunshipScienceTier,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
-        use crate::game_logic::host_spectre_gunship_deployment::{
-            SPECTRE_GUNSHIP_TEMPLATE, airf_gunship_template_for_tier, default_map_extents,
-        };
+        use crate::game_logic::host_spectre_gunship_deployment::default_map_extents;
         use crate::game_logic::{KindOf, ThingTemplate};
 
         let (source_pos, team, plan) = {
@@ -174,18 +172,12 @@ impl GameLogic {
             let source_pos = obj.get_position();
             let team = obj.team;
             // C++: select the passing module's GunshipTemplateName before the
-            // spawn plan reads it. AirF hosts gate on the science tier; the
-            // vanilla CC has a single ungated module.
-            let template = {
-                let n = obj.identity.template_name.to_ascii_lowercase();
-                if n.contains("airf") || n.contains("airforce") {
-                    airf_gunship_template_for_tier(tier)
-                } else {
-                    SPECTRE_GUNSHIP_TEMPLATE
-                }
-            };
+            // spawn plan reads it. Admitted INI templates follow their
+            // authored SpectreGunshipDeploymentUpdate modules and Side;
+            // template-name matching applies only to bare fixtures.
+            let template = spectre_gunship_template_for_caster(obj, tier);
             let dep = obj.abilities.powers.spectre_gunship_deployment.as_mut()?;
-            dep.gunship_template_name = template.to_string();
+            dep.gunship_template_name = template;
             let (minx, minz, maxx, maxz) = default_map_extents();
             // Prefer live terrain extents when present.
             let (minx, minz, maxx, maxz) = if let Some(t) = self.battle.terrain.as_ref() {
@@ -423,5 +415,132 @@ impl GameLogic {
                 o.abilities.powers.spectre_gunship_update = None;
             }
         }
+    }
+}
+
+fn spectre_gunship_template_for_caster(
+    caster: &Object,
+    tier: crate::game_logic::special_power_strikes::SpectreGunshipScienceTier,
+) -> String {
+    use crate::game_logic::host_spectre_gunship_deployment::{
+        SPECTRE_GUNSHIP_TEMPLATE, airf_gunship_template_for_tier,
+    };
+    use crate::game_logic::special_power_strikes::SpectreGunshipScienceTier;
+
+    if let Some(def) = caster
+        .get_template()
+        .modules
+        .receiving_object_definition
+        .as_deref()
+    {
+        let mut ungated: Option<&str> = None;
+        for module in &def.behavior_modules {
+            if !module
+                .class_name
+                .eq_ignore_ascii_case("SpectreGunshipDeploymentUpdate")
+            {
+                continue;
+            }
+            let gunship = module
+                .attribute("GunshipTemplateName")
+                .map(str::trim)
+                .filter(|s| !s.is_empty());
+            match module
+                .attribute("RequiredScience")
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                Some(science) => {
+                    if SpectreGunshipScienceTier::from_science_name(science) == Some(tier)
+                        && let Some(name) = gunship
+                    {
+                        return name.to_string();
+                    }
+                }
+                None => {
+                    if ungated.is_none() {
+                        ungated = gunship;
+                    }
+                }
+            }
+        }
+        if let Some(name) = ungated {
+            return name.to_string();
+        }
+        let is_airforce_side = def.attributes.iter().any(|(k, v)| {
+            k.eq_ignore_ascii_case("Side")
+                && v.trim().eq_ignore_ascii_case("AmericaAirForceGeneral")
+        });
+        return if is_airforce_side {
+            airf_gunship_template_for_tier(tier).to_string()
+        } else {
+            SPECTRE_GUNSHIP_TEMPLATE.to_string()
+        };
+    }
+
+    let n = caster.identity.template_name.to_ascii_lowercase();
+    if n.contains("airf") || n.contains("airforce") {
+        airf_gunship_template_for_tier(tier).to_string()
+    } else {
+        SPECTRE_GUNSHIP_TEMPLATE.to_string()
+    }
+}
+
+#[cfg(test)]
+mod spectre_template_selection_tests {
+    use super::spectre_gunship_template_for_caster;
+    use crate::game_logic::host_spectre_gunship_deployment::{
+        SPECTRE_GUNSHIP_TEMPLATE, SPECTRE_GUNSHIP_TEMPLATE_AIRF1, SPECTRE_GUNSHIP_TEMPLATE_AIRF3,
+    };
+    use crate::game_logic::special_power_strikes::SpectreGunshipScienceTier;
+    use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};
+    use std::sync::Arc;
+
+    fn admitted(name: &str, body: &str) -> Object {
+        let mut parser = crate::assets::IniParser::new();
+        parser
+            .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "spectre.ini")
+            .expect("parse object");
+        let mut tmpl = ThingTemplate::new(name);
+        tmpl.modules.receiving_object_definition =
+            Some(Arc::new(parser.get_definition(name).expect("def").clone()));
+        Object::new(tmpl, ObjectId(1), Team::USA)
+    }
+
+    #[test]
+    fn spectre_gunship_template_follows_authored_modules_and_side_not_name() {
+        let decoy = admitted(
+            "AirForceDecoyCC",
+            "Side = America\nBehavior = SpectreGunshipDeploymentUpdate DeployTag\n  GunshipTemplateName = AmericaJetSpectreGunship\nEnd",
+        );
+        assert_eq!(
+            spectre_gunship_template_for_caster(&decoy, SpectreGunshipScienceTier::Level3),
+            SPECTRE_GUNSHIP_TEMPLATE
+        );
+
+        let modded = admitted(
+            "ModdedAirCC",
+            "Side = America\nBehavior = SpectreGunshipDeploymentUpdate Deploy1\n  RequiredScience = SCIENCE_SpectreGunship1\n  GunshipTemplateName = Mod_Gunship_Mk1\nEnd\nBehavior = SpectreGunshipDeploymentUpdate Deploy3\n  RequiredScience = SCIENCE_SpectreGunship3\n  GunshipTemplateName = Mod_Gunship_Mk3\nEnd",
+        );
+        assert_eq!(
+            spectre_gunship_template_for_caster(&modded, SpectreGunshipScienceTier::Level3),
+            "Mod_Gunship_Mk3"
+        );
+
+        let renamed_airf = admitted("RenamedVanillaCC", "Side = AmericaAirForceGeneral");
+        assert_eq!(
+            spectre_gunship_template_for_caster(&renamed_airf, SpectreGunshipScienceTier::Level1),
+            SPECTRE_GUNSHIP_TEMPLATE_AIRF1
+        );
+
+        let bare = Object::new(
+            ThingTemplate::new("AirF_AmericaCommandCenter"),
+            ObjectId(2),
+            Team::USA,
+        );
+        assert_eq!(
+            spectre_gunship_template_for_caster(&bare, SpectreGunshipScienceTier::Level3),
+            SPECTRE_GUNSHIP_TEMPLATE_AIRF3
+        );
     }
 }

@@ -355,14 +355,25 @@ impl GameLogic {
             .objects
             .get(&object_id)
             .map(|o| {
+                let authored_tech = o.authors_behavior_module("TechBuildingBehavior")
+                    || o.is_kind_of(KindOf::TechBuilding);
+                if o.thing()
+                    .template
+                    .modules
+                    .receiving_object_definition
+                    .is_some()
+                {
+                    return authored_tech;
+                }
                 let n = o.identity.template_name.to_ascii_lowercase();
-                n.starts_with("tech")
+                authored_tech
+                    || n.starts_with("tech")
                     || o.plays(crate::game_logic::Role::OilDerrick)
                     || n.contains("oilrefinery")
                     || n.contains("hospital")
                     || n.contains("artilleryplatform")
                     || n.contains("reinforcementpad")
-                    || n.contains("repairbay") && n.contains("tech")
+                    || (n.contains("repairbay") && n.contains("tech"))
             })
             .unwrap_or(false);
         if is_tech {
@@ -492,20 +503,35 @@ impl GameLogic {
         let is_overlord_helix = container.is_overlord_style_container()
             || container.transit.passengers.is_helix_transport
             || portable_id.is_some();
+        let is_authored_ini = container
+            .thing()
+            .template
+            .modules
+            .receiving_object_definition
+            .is_some();
+        let has_transport_contain = matches!(
+            container.thing().template.transport.contain_module.kind,
+            crate::game_logic::ContainModuleKind::Transport
+                | crate::game_logic::ContainModuleKind::RiderChange
+        );
         let walk_exit = !immediate
             && !is_overlord_helix
             && !unmanned
             && !is_garrison
-            && (uses_exit_busy || can_contain || {
-                let template_lc = container.identity.template_name.to_ascii_lowercase();
-                template_lc.contains("humvee")
-                    || template_lc.contains("chinook")
-                    || template_lc.contains("crawler")
-                    || template_lc.contains("battlebus")
-                    || template_lc.contains("technical")
-                    || template_lc.contains("outpost")
-                    || template_lc.contains("helix")
-            });
+            && if is_authored_ini {
+                has_transport_contain && uses_exit_busy
+            } else {
+                uses_exit_busy || can_contain || {
+                    let template_lc = container.identity.template_name.to_ascii_lowercase();
+                    template_lc.contains("humvee")
+                        || template_lc.contains("chinook")
+                        || template_lc.contains("crawler")
+                        || template_lc.contains("battlebus")
+                        || template_lc.contains("technical")
+                        || template_lc.contains("outpost")
+                        || template_lc.contains("helix")
+                }
+            };
         let mut occupants: Vec<ObjectId> = container
             .contained_unit_ids()
             .iter()

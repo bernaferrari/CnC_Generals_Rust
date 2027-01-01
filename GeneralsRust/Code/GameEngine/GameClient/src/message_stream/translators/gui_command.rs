@@ -102,9 +102,12 @@ impl GUICommandTranslator {
         } else {
             None
         };
+        let exact_selection_port = crate::gui::ingame_ui::InGameUI::selection_port(ui);
         let selection_ids = current_local_selection(
             local_player,
-            crate::gui::ingame_ui::InGameUI::selection_port(ui).as_ref(),
+            exact_selection_port
+                .as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientSelectionStatePort),
         );
         let target = pick_context_target_for_click(
             &click_region,

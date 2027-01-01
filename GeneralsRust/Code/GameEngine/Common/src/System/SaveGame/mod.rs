@@ -2,7 +2,6 @@
 // Author: Ported from C++
 // Desc: SaveGame subsystem module exports
 
-use crate::common::ini::ini_game_data::get_global_data;
 use std::path::PathBuf;
 
 mod campaign_state;
@@ -16,21 +15,6 @@ pub use game_state::{
 pub use campaign_state::{
     CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer, ChallengeSlotXfer,
 };
-pub(crate) fn default_save_directory() -> PathBuf {
-    let user_dir = get_global_data()
-        .map(|data| data.read().get_path_user_data().to_string())
-        .unwrap_or_default();
-    let mut base = if user_dir.is_empty() {
-        "UserData/".to_string()
-    } else {
-        user_dir
-    };
-    if !base.ends_with('/') && !base.ends_with('\\') {
-        base.push('/');
-    }
-    base.push_str("Save");
-    PathBuf::from(base)
-}
 
 pub fn get_game_state() -> crate::common::owned_lock::OwnedMutexGuard<GameState> {
     let services = crate::common::common_services::common_services();

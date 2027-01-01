@@ -8,8 +8,6 @@ use crate::helpers::TheControlBar;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 
 const KEY_ESC: usize = 0x1B;
-const GGM_LEFT_DRAG: u32 = 16384;
-const GBM_SELECTED: u32 = GGM_LEFT_DRAG + 8;
 
 pub fn generals_exp_points_input(
     _window: &GameWindow,

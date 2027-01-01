@@ -202,8 +202,6 @@ impl Default for BlendTileInfo {
 pub const INVERTED_MASK: u8 = 0x1;
 pub const FLIPPED_MASK: u8 = 0x2;
 
-type TextureCacheKey = (TextureId, TextureKind);
-
 type DecodedImage = Arc<image::DynamicImage>;
 
 #[derive(Default)]
@@ -381,9 +379,6 @@ pub struct TextureManager {
     /// Shared token retained by a renderer while its class lookup is current.
     lookup_revision: Arc<u64>,
 
-    /// GPU texture cache keyed by texture identifier
-    gpu_cache: HashMap<TextureCacheKey, GPUTextureEntry>,
-
     /// Decoded CPU images keyed by normalized asset path. C++ TextureClass /
     /// TerrainTextureClass keep bitmaps on the owning manager — not a process
     /// global — and reuse by name on later looks.
@@ -394,9 +389,6 @@ pub struct TextureManager {
 
     /// Performance statistics
     stats: TextureStats,
-
-    /// Optional path for writing blend debug samples
-    blend_debug_path: Option<PathBuf>,
 }
 
 /// Performance statistics for texture system
@@ -406,12 +398,6 @@ pub struct TextureStats {
     pub loaded_textures: u32,
     pub blend_operations: u64,
     pub last_update_time: std::time::Duration,
-}
-
-#[derive(Debug, Clone)]
-struct GPUTextureEntry {
-    texture: Arc<Texture>,
-    view: Arc<TextureView>,
 }
 
 impl TerrainTexture {
@@ -442,17 +428,13 @@ impl TextureManager {
 
     /// Create new texture manager
     pub fn new() -> Self {
-        let blend_debug_path = env::var("WW_TERRAIN_BLEND_DEBUG").ok().map(PathBuf::from);
-
         Self {
             textures: HashMap::new(),
             texture_path_index: HashMap::new(),
             lookup_revision: Arc::new(0),
-            gpu_cache: HashMap::new(),
             decoded_image_cache: HashMap::new(),
             next_texture_id: 1,
             stats: TextureStats::default(),
-            blend_debug_path,
         }
     }
 
@@ -461,7 +443,6 @@ impl TextureManager {
         self.textures.clear();
         self.texture_path_index.clear();
         self.invalidate_lookup_revision();
-        self.gpu_cache.clear();
         self.decoded_image_cache.clear();
         self.next_texture_id = 1;
         self.stats = TextureStats::default();
@@ -520,7 +501,6 @@ impl TextureManager {
         texture.dimensions = Some(image.dimensions());
         texture.cached_diffuse_image = Some(image.clone());
         self.decoded_image_cache.insert(key, Some(image));
-        self.gpu_cache.remove(&(id, TextureKind::Diffuse));
         id
     }
 
@@ -737,66 +717,6 @@ impl TextureManager {
             }
         }
         image
-    }
-
-    fn create_gpu_texture(
-        &mut self,
-        texture_id: TextureId,
-        kind: TextureKind,
-        device: &Device,
-        queue: &Queue,
-        fallback_color: [u8; 4],
-    ) -> TerrainResult<(Texture, TextureView)> {
-        let Some(texture_meta) = self.textures.get(&texture_id).cloned() else {
-            return Ok(create_solid_texture(device, queue, fallback_color));
-        };
-        if kind != TextureKind::Diffuse {
-            return Ok(create_solid_texture(device, queue, fallback_color));
-        }
-
-        let mut resolved_path = texture_meta.resolved_path.clone();
-        if resolved_path.is_none() && texture_meta.cached_diffuse_image.is_none() {
-            if let Some(path) = Self::resolve_texture_path_cached(&texture_meta.diffuse_path) {
-                resolved_path = Some(path);
-                if let Some(texture) = self.textures.get_mut(&texture_id) {
-                    texture.resolved_path = resolved_path.clone();
-                }
-            }
-        }
-        let requested_path = texture_meta.diffuse_path.clone();
-        let mut image = texture_meta.cached_diffuse_image.clone();
-        if image.is_none() {
-            if let Some(path) = resolved_path.as_deref().and_then(|path| path.to_str()) {
-                image = self.load_image_from_game_fs(path);
-                if let Some(img) = image.clone() {
-                    if let Some(texture) = self.textures.get_mut(&texture_id) {
-                        texture.cached_diffuse_image = Some(img);
-                    }
-                }
-            }
-        }
-
-        if let Some(image) = image {
-            let label = resolved_path
-                .as_ref()
-                .map(|path| format!("Terrain Texture {}", path.display()))
-                .unwrap_or_else(|| format!("Terrain Texture {}", requested_path));
-            let rgba = image.to_rgba8();
-            // The DX8 atlas wrapped each class with pixels from its opposite
-            // edges. Each WGPU class has its own repeating texture and the
-            // vertex UVs address its source extent directly.
-            let (texture, view) = create_gpu_texture_from_rgba(
-                device,
-                queue,
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                Some(&label),
-            );
-            return Ok((texture, view));
-        }
-
-        Ok(create_solid_texture(device, queue, fallback_color))
     }
 
     /// Load texture from file
@@ -1154,78 +1074,4 @@ mod tests {
             );
         });
     }
-}
-
-fn create_gpu_texture_from_rgba(
-    device: &Device,
-    queue: &Queue,
-    rgba: &[u8],
-    width: u32,
-    height: u32,
-    label: Option<&str>,
-) -> (Texture, TextureView) {
-    // C++ W3D textures are D3D mipmapped (TextureClass autogen chains, and
-    // GameData INI `TextureReductionFactor` biases LOD through SetLOD — the
-    // live sampler already models that bias). Upload a full CPU box-filtered
-    // chain so minified terrain tiles resolve to averaged colors instead of
-    // point-sampled shimmer noise.
-    let mip_levels = (width.max(height)).max(1).ilog2() + 1;
-    let texture_size = wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    };
-
-    let texture = device.create_texture(&TextureDescriptor {
-        label,
-        size: texture_size,
-        mip_level_count: mip_levels,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: TextureFormat::Rgba8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
-
-    let mut downsized = image::RgbaImage::from_raw(width, height, rgba.to_vec())
-        .unwrap_or_else(|| image::RgbaImage::new(width.max(1), height.max(1)));
-    let mut level_width = width;
-    let mut level_height = height;
-    for level in 0..mip_levels {
-        let bytes = downsized.as_raw();
-        queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: level,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * level_width),
-                rows_per_image: Some(level_height),
-            },
-            wgpu::Extent3d {
-                width: level_width,
-                height: level_height,
-                depth_or_array_layers: 1,
-            },
-        );
-        if level_width == 1 && level_height == 1 {
-            break;
-        }
-        level_width = (level_width / 2).max(1);
-        level_height = (level_height / 2).max(1);
-        downsized = image::imageops::thumbnail(&downsized, level_width, level_height);
-    }
-
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    (texture, view)
-}
-
-fn create_solid_texture(device: &Device, queue: &Queue, color: [u8; 4]) -> (Texture, TextureView) {
-    let solid_pixels = [color; 1];
-    let bytes: &[u8] = cast_slice(&solid_pixels);
-    create_gpu_texture_from_rgba(device, queue, bytes, 1, 1, Some("Terrain Solid Texture"))
 }

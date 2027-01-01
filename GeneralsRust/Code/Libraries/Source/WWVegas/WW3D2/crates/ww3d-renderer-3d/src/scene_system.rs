@@ -56,10 +56,6 @@ pub struct SceneManagerClass {
     fog_end: f32,
     /// Lighting environment shared across the scene
     light_environment: LightEnvironmentClass,
-    /// Depth cue settings
-    depth_cue_enabled: bool,
-    depth_cue_start: f32,
-    depth_cue_end: f32,
     /// Polygon render mode
     polygon_mode: PolyRenderType,
     /// Extra wireframe pass (C++ EXTRA_PASS_LINE / CLEAR_LINE).
@@ -90,9 +86,6 @@ impl SceneManagerClass {
             fog_color: Vec4::new(0.5, 0.5, 0.5, 1.0),
             fog_start: 100.0,
             fog_end: 1000.0,
-            depth_cue_enabled: false,
-            depth_cue_start: 50.0,
-            depth_cue_end: 500.0,
             polygon_mode: PolyRenderType::Fill,
             extra_pass: ExtraPassPolyRenderType::Disable,
             scene_id: SceneId::default(),

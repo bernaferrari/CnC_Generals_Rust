@@ -141,16 +141,6 @@ fn draw_left_hud(
     // white minimap disc where retail paints nothing.
 }
 
-/// Draw radar in the HUD area (matches C++ TheRadar->draw())
-pub(super) fn draw_radar_in_hud(
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-) {
-    draw_radar_in_hud_with_context(x, y, width, height, None, draw_context);
-}
 fn draw_radar_in_hud_with_context(
     x: i32,
     y: i32,

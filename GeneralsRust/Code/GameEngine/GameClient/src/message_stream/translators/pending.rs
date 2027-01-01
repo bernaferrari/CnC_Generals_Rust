@@ -54,7 +54,7 @@ pub(super) fn relationship_to_target(
 
 pub(super) fn is_prisoner_target(
     target_id: ObjectID,
-    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+    exact_selection_port: Option<&dyn generals_presentation::client_ports::ClientSelectionStatePort>,
 ) -> bool {
     if let Some(port) = exact_selection_port {
         return port.object_is_prisoner_target(target_id).unwrap_or(false);
@@ -93,7 +93,14 @@ pub(super) fn pending_command_target_allowed(
         return true;
     }
 
-    if needs_prisoner && is_prisoner_target(target_id, exact_selection_port.as_ref()) {
+    if needs_prisoner
+        && is_prisoner_target(
+            target_id,
+            exact_selection_port
+                .as_ref()
+                .map(|p| p as &dyn generals_presentation::client_ports::ClientSelectionStatePort),
+        )
+    {
         return true;
     }
 

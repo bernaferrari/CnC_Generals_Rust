@@ -37,7 +37,9 @@ pub struct Shell {
     /// Shell menu scheme manager
     scheme_manager: ShellMenuSchemeManager,
     /// Cached special layouts
+    #[cfg(test)]
     save_load_menu_layout: Option<Box<dyn WindowLayout>>,
+    #[cfg(test)]
     popup_replay_layout: Option<Box<dyn WindowLayout>>,
     options_layout: Option<Box<dyn WindowLayout>>,
     /// Whether the shell has been initialized
@@ -63,7 +65,9 @@ impl Shell {
             pending_score_snapshot: None,
             animate_window_manager: AnimateWindowManager::new(),
             scheme_manager: ShellMenuSchemeManager::new(),
+            #[cfg(test)]
             save_load_menu_layout: None,
+            #[cfg(test)]
             popup_replay_layout: None,
             options_layout: None,
             initialized: false,

@@ -57,29 +57,6 @@ pub use crate::common::game_engine::AudioManagerInterface;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    fn write_test_wav(path: &std::path::Path, sample_rate: u32, samples: u32) {
-        let spec = hound::WavSpec {
-            channels: 1,
-            sample_rate,
-            bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        };
-        let mut writer = hound::WavWriter::create(path, spec).expect("create wav");
-        for _ in 0..samples {
-            writer.write_sample(0i16).expect("write sample");
-        }
-        writer.finalize().expect("finalize wav");
-    }
-
-    fn unique_test_name(prefix: &str) -> String {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        format!("{}_{}.wav", prefix, now)
-    }
 
     #[test]
     fn test_audio_handles() {

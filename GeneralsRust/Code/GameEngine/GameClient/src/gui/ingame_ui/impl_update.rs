@@ -210,7 +210,13 @@ impl InGameUI {
         if !moved.is_empty() {
             return;
         }
-        if TheGameLogic::get_frame() != 0 {
+        let logic_frame = self
+            .bound_session_port()
+            .map(|port| {
+                generals_presentation::client_ports::ClientSessionStatePort::logic_frame(&port)
+            })
+            .unwrap_or_else(TheGameLogic::get_frame);
+        if logic_frame != 0 {
             return;
         }
         let Some(obj) = OBJECT_REGISTRY.get_object(object_id) else {
@@ -685,7 +691,12 @@ impl InGameUI {
         if let Ok(mut renderer) = self.renderer.write() {
             renderer.set_time(self.clock.ui_time);
         }
-        self.clock.current_frame = TheGameLogic::get_frame();
+        self.clock.current_frame = self
+            .bound_session_port()
+            .map(|port| {
+                generals_presentation::client_ports::ClientSessionStatePort::logic_frame(&port)
+            })
+            .unwrap_or_else(TheGameLogic::get_frame);
         self.expire_messages();
         self.update_military_subtitle(ui.state.the_audio().as_ref());
         self.update_floating_texts();

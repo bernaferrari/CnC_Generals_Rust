@@ -77,6 +77,7 @@ fn open_big_archives(paths: &[PathBuf]) -> Vec<io::Result<BigFile>> {
 /// Entry metadata maintained for each loaded BIG archive.
 pub(super) struct ArchiveEntry {
     name: AsciiString,
+    #[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
     pub(super) path: PathBuf,
     pub(super) big_file: BigFile,
     override_existing: bool,
@@ -455,6 +456,7 @@ impl BigFileSystem {
 
         let entry = ArchiveEntry {
             name: AsciiString::from(path.to_string_lossy().as_ref()),
+            #[cfg(any(test, all(target_arch = "wasm32", target_os = "unknown")))]
             path: path.to_path_buf(),
             big_file,
             override_existing: overwrite,

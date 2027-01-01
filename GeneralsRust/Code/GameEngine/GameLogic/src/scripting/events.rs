@@ -131,21 +131,13 @@ pub trait EventSubscriber: Send + Sync {
     fn get_name(&self) -> String;
 }
 
-/// Event history entry
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-struct EventHistoryEntry {
-    event: GameEvent,
-    processed: bool,
-}
-
 /// Mutable state protected by [`EventManager`]'s single lock.
 #[derive(Default)]
 struct EventManagerState {
     /// Event subscribers
     subscribers: Vec<Arc<dyn EventSubscriber>>,
-    /// Event history (for lookups and debugging)
-    event_history: VecDeque<EventHistoryEntry>,
+    /// Count of retained event history entries (capped at `max_history_size`)
+    event_history_count: usize,
     /// Event statistics
     statistics: EventStatistics,
 }
@@ -447,29 +439,25 @@ impl EventManager {
             .write()
             .map_err(|e| GameLogicError::Threading(format!("Failed to write event state: {}", e)))?;
 
-        let cleared_count = state.event_history.len();
-        state.event_history.clear();
+        let cleared_count = state.event_history_count;
+        state.event_history_count = 0;
 
         log::info!("Cleared {} events from history", cleared_count);
         Ok(())
     }
 
     /// Add event to history
-    fn add_to_history(&self, event: GameEvent, processed: bool) -> GameLogicResult<()> {
+    fn add_to_history(&self, _event: GameEvent, _processed: bool) -> GameLogicResult<()> {
         let mut state = self
             .state
             .write()
             .map_err(|e| GameLogicError::Threading(format!("Failed to write event state: {}", e)))?;
 
-        // Add new entry
-        state
-            .event_history
-            .push_back(EventHistoryEntry { event, processed });
-
-        // Trim history if too large
-        while state.event_history.len() > self.max_history_size {
-            state.event_history.pop_front();
-        }
+        // Track history count capped at max_history_size
+        state.event_history_count = state
+            .event_history_count
+            .saturating_add(1)
+            .min(self.max_history_size);
 
         Ok(())
     }
@@ -564,9 +552,6 @@ impl NamedObjectTrackerState {
     }
     pub(crate) fn name(&self, object_id: u32) -> Option<&str> {
         self.id_to_name.get(&object_id).map(String::as_str)
-    }
-    pub(crate) fn remove(&mut self, object_id: u32) {
-        unregister_name_maps(&mut self.name_to_id, &mut self.id_to_name, object_id);
     }
 }
 

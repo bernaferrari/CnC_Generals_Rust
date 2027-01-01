@@ -174,7 +174,7 @@ pub(super) fn pending_command_position_valid(
 
 pub(super) fn current_local_selection(
     local_player: i32,
-    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+    exact_selection_port: Option<&dyn generals_presentation::client_ports::ClientSelectionStatePort>,
 ) -> HashSet<ObjectID> {
     let mut selection_ids = HashSet::new();
     if local_player < 0 {

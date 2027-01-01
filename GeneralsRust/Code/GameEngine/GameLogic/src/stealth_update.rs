@@ -39,13 +39,6 @@ pub type StealthUpdateHandle = Arc<Mutex<StealthController>>;
 // lock, so publish one identity through an independent, short-lived borrow.
 pub(crate) type DisguiseIdentityHandle = Arc<parking_lot::RwLock<Option<DisguiseIdentity>>>;
 
-const STEALTH_NOT_WHILE_FIRING_PRIMARY: u32 = 0x00000008;
-const STEALTH_NOT_WHILE_FIRING_SECONDARY: u32 = 0x00000010;
-const STEALTH_NOT_WHILE_FIRING_TERTIARY: u32 = 0x00000020;
-const STEALTH_NOT_WHILE_FIRING_WEAPON: u32 = STEALTH_NOT_WHILE_FIRING_PRIMARY
-    | STEALTH_NOT_WHILE_FIRING_SECONDARY
-    | STEALTH_NOT_WHILE_FIRING_TERTIARY;
-
 /// Concrete stealth controller implementing the runtime interface.
 pub struct StealthController {
     owner: Option<Weak<RwLock<Object>>>,
@@ -147,15 +140,6 @@ impl StealthController {
             object.set_status(mask, set);
             Ok(())
         })
-    }
-
-    fn set_drawable_opacity(&self, pulse: Real, explicit: Option<Real>) {
-        if let Some(drawable) = OBJECT_REGISTRY
-            .with_object(self.object_id, |obj| obj.get_drawable())
-            .flatten()
-            && let Ok(mut draw) = drawable.write() {
-                draw.set_effective_opacity(pulse, explicit);
-            }
     }
 
     pub fn is_disguised(&self) -> bool {

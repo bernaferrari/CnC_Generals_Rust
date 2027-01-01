@@ -22,17 +22,3 @@ pub enum CubeFace {
     NegativeZ = 5,
 }
 
-impl CubeFace {
-    fn from_index(index: usize) -> Option<Self> {
-        match index {
-            0 => Some(Self::PositiveX),
-            1 => Some(Self::NegativeX),
-            2 => Some(Self::PositiveY),
-            3 => Some(Self::NegativeY),
-            4 => Some(Self::PositiveZ),
-            5 => Some(Self::NegativeZ),
-            _ => None,
-        }
-    }
-}
-

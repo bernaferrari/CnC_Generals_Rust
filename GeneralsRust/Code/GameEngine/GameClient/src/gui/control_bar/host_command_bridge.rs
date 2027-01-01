@@ -297,6 +297,7 @@ pub fn clear_host_control_bar_requests(ui: &mut crate::core::subsystems::InGameU
 /// This is crate-visible so the live Control Bar can enrich special-power
 /// targeting with the legacy template ID when available, while tests can
 /// verify classification without initializing global GameLogic state.
+#[cfg(test)]
 pub(crate) fn host_request_from_button(
     button: &CommandButton,
     context: &ControlBarContext,

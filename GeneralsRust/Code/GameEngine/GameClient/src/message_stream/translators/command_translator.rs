@@ -20,7 +20,6 @@ pub struct CommandTranslator {
     pub(super) force_attack_mode: bool,
     pub(super) force_move_mode: bool,
     pub(super) waypoint_mode: bool,
-    pub(super) path_build_mode: bool,
     pub(super) prefer_selection_mode: bool,
 }
 
@@ -39,7 +38,6 @@ impl CommandTranslator {
             force_attack_mode: false,
             force_move_mode: false,
             waypoint_mode: false,
-            path_build_mode: false,
             prefer_selection_mode: false,
         }
     }

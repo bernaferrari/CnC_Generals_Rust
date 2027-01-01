@@ -50,14 +50,12 @@ fn condition_truth(result: ScriptConditionResult) -> Result<bool, ScriptError> {
 /// C++ Reference: `ScriptActions::executeAction()`.
 pub struct ScriptActionDispatcher<'engine> {
     engine: &'engine ScriptEngine,
-    #[allow(dead_code)]
-    state: &'engine RefCell<ScriptContext>,
 }
 
 impl<'engine> ScriptActionDispatcher<'engine> {
     /// Dispatch synchronously on this engine using caller-owned operation state.
-    pub fn new(engine: &'engine ScriptEngine, state: &'engine RefCell<ScriptContext>) -> Self {
-        Self { engine, state }
+    pub fn new(engine: &'engine ScriptEngine, _state: &'engine RefCell<ScriptContext>) -> Self {
+        Self { engine }
     }
 
     /// Execute a script action.

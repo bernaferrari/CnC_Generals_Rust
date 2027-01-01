@@ -452,14 +452,12 @@ impl View {
         let num_frames = (ms as f32 / FRAME_LENGTH_MS) as i32;
         let num_frames = num_frames.max(1);
 
-        let (ease_in, ease_out) = ease_ratios(ms, ease_in, ease_out);
+        let (_ease_in, _ease_out) = ease_ratios(ms, ease_in, ease_out);
 
         self.rotate_camera_toward = Some(RotateCameraToward {
             num_frames,
             cur_frame: 0,
             num_hold_frames,
-            ease_in,
-            ease_out,
             track_object: true,
             target_object_id: Some(object_id),
             target_position: Point3::ZERO,
@@ -508,14 +506,12 @@ impl View {
             }
         }
 
-        let (ease_in, ease_out) = ease_ratios(ms, ease_in, ease_out);
+        let (_ease_in, _ease_out) = ease_ratios(ms, ease_in, ease_out);
 
         self.rotate_camera_toward = Some(RotateCameraToward {
             num_frames,
             cur_frame: 0,
             num_hold_frames: 0,
-            ease_in,
-            ease_out,
             track_object: false,
             target_object_id: None,
             target_position: *pos,

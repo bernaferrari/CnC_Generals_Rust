@@ -136,8 +136,6 @@ pub struct BasicWindowLayout {
     filename: String,
     state: LayoutState,
     hidden: bool,
-    bounds: WindowRect,
-    created_at: Instant,
     layout: Option<Rc<RefCell<ManagerWindowLayout>>>,
 }
 
@@ -147,8 +145,6 @@ impl BasicWindowLayout {
             filename,
             state: LayoutState::Initializing,
             hidden: true,
-            bounds: WindowRect::zero(),
-            created_at: Instant::now(),
             layout: None,
         }
     }
@@ -160,8 +156,6 @@ impl BasicWindowLayout {
             filename,
             state: LayoutState::Active,
             hidden: false,
-            bounds: WindowRect::zero(),
-            created_at: Instant::now(),
             layout: Some(layout),
         }
     }

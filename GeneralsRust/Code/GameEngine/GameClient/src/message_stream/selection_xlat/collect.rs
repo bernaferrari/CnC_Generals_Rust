@@ -284,14 +284,6 @@ impl SelectionTranslator {
         })
     }
 
-    fn world_to_screen(&self, world: &Coord3D) -> Option<(f32, f32)> {
-        let point = Point3::new(world.x, world.y, world.z);
-        with_tactical_view_ref(|view| {
-            view.world_to_screen(&point)
-                .map(|pt| (pt.x as f32, pt.y as f32))
-        })
-    }
-
     pub(super) fn current_camera_position(&self) -> Coord3D {
         with_tactical_view_ref(|view| {
             let pos = view.position();

@@ -1,15 +1,13 @@
 //! AiGroup owned fields and inert construction.
 //! Behavior remains in the parent module; public identity stays crate::ai::AiGroup.
-use super::{ObjectId, PathId, Real};
+use super::{ObjectId, Real};
 
-#[allow(dead_code)]
 #[derive(Debug)]
 pub struct AiGroup {
     pub(super) id: u32,
     pub(super) member_list: Vec<ObjectId>,
     pub(super) speed: Real,
     pub(super) dirty: bool,
-    pub(super) ground_path: Option<PathId>,
 }
 
 impl AiGroup {
@@ -19,7 +17,6 @@ impl AiGroup {
             member_list: Vec::new(),
             speed: 0.0,
             dirty: true,
-            ground_path: None,
         }
     }
 

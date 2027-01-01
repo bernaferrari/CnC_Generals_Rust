@@ -9,7 +9,8 @@ use crate::gui::game_window::{Image, WindowStatus};
 use crate::gui::{GameWindow, WindowMessage, WindowMsgHandled};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use gamelogic::helpers::{ClientVisualHandle, TheGameLogic};
-use gamelogic::player::{PlayerType, player_list as logic_player_list};
+use gamelogic::player::player_list as logic_player_list;
+use generals_game_domain::primitives::PlayerType;
 
 const MAX_OBSERVER_BUTTONS: usize = 8;
 
@@ -207,6 +208,14 @@ fn apply_enabled_image(
 
 /// C++ `ControlBar::populateObserverList`.
 pub fn populate_observer_list(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
+    populate_observer_list_with_port(receiving_manager, None);
+}
+
+/// C++ `ControlBar::populateObserverList`, preferring a bound `ClientUiCallbackPort` when supplied.
+pub fn populate_observer_list_with_port(
+    receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
+) {
     init_observer_controls(receiving_manager);
 
     hide_named(
@@ -228,7 +237,9 @@ pub fn populate_observer_list(receiving_manager: &mut crate::gui::window_manager
     );
     hide_named("ControlBar.wnd:OCLTimerWindow", true, receiving_manager);
 
-    let multiplayer = TheGameLogic::is_in_multiplayer_game();
+    let multiplayer = session_port
+        .map(|port| port.is_in_multiplayer_game())
+        .unwrap_or_else(TheGameLogic::is_in_multiplayer_game);
     let mut current_button = 0usize;
     let player_list = logic_player_list();
     let player_count = player_list
@@ -502,6 +513,7 @@ pub fn control_bar_observer_system(
                 );
                 let (exact_bound, exact_roster) =
                     exact_observer_roster_for_ui(effects.ui.as_deref());
+                let session_port = effects.session_port();
                 if exact_bound {
                     if let Some(roster) = exact_roster.as_ref() {
                         refresh_observer_windows_in_manager(receiving_manager, roster, None);
@@ -509,7 +521,7 @@ pub fn control_bar_observer_system(
                         refresh_observer_windows_empty(receiving_manager);
                     }
                 } else {
-                    populate_observer_list(receiving_manager);
+                    populate_observer_list_with_port(receiving_manager, session_port.as_deref());
                 }
                 return WindowMsgHandled::Handled;
             }
@@ -627,7 +639,7 @@ impl NativeObserverRoster {
 /// presentation roster used by native Main admission. No Player, Object,
 /// roster, or world handle crosses into GameClient.
 pub(crate) fn native_roster_from_exact_scan(
-    scan: &gamelogic::helpers::ClientControlBarObserverRosterScan,
+    scan: &generals_presentation::client_dto::ClientControlBarObserverRosterScan,
 ) -> NativeObserverRoster {
     NativeObserverRoster {
         players: scan

@@ -32,11 +32,7 @@ pub enum ResourceType {
 
 /// Represents a continuous resource production source.
 #[derive(Debug, Clone, Copy)]
-pub struct ResourceProduction {
-    resource: ResourceType,
-    rate_per_second: f32,
-    accumulated: f32,
-}
+pub struct ResourceProduction;
 
 /// Resource income source
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -206,8 +202,6 @@ pub struct EconomyManager {
     player_supply_lines: HashMap<u32, Vec<SupplyLine>>,
     /// Economic metrics by player
     player_metrics: HashMap<u32, EconomicMetrics>,
-    /// Economic event history
-    event_history: VecDeque<(Instant, EconomicEvent)>,
     /// Global economic modifiers
     global_modifiers: HashMap<String, f32>,
     /// Market prices for trading
@@ -238,7 +232,6 @@ impl EconomyManager {
             player_buildings: HashMap::new(),
             player_supply_lines: HashMap::new(),
             player_metrics: HashMap::new(),
-            event_history: VecDeque::new(),
             global_modifiers: HashMap::new(),
             market_prices: HashMap::new(),
             player_supply_managers: HashMap::new(),

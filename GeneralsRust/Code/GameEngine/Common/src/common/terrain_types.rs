@@ -104,12 +104,6 @@ pub struct TerrainType {
     name: AsciiString,
     /// Texture.tga file for terrain
     texture: AsciiString,
-    /// Whether this terrain contains custom blend edges
-    blend_edge_texture: bool,
-    /// Type classification
-    class: TerrainClass,
-    /// Do not allow construction on this terrain tile
-    restrict_construction: bool,
 }
 
 impl TerrainType {
@@ -117,9 +111,6 @@ impl TerrainType {
         Self {
             name: AsciiString::new(),
             texture: AsciiString::new(),
-            blend_edge_texture: false,
-            class: TerrainClass::None,
-            restrict_construction: false,
         }
     }
 

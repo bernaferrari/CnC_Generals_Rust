@@ -3,10 +3,8 @@ use super::*;
 pub(super) const FALLBACK_FILL: u32 = 0xFF3D4F63;
 pub(super) const FALLBACK_BORDER: u32 = 0xFF8BA3B8;
 pub(super) const FALLBACK_MENU_FILL: u32 = 0xCC2A2218;
-pub(super) const FALLBACK_HUD_FILL: u32 = 0xE01A1E24;
 pub(super) const FALLBACK_BUTTON_FILL: u32 = 0xFF4A5A3A;
 pub(super) const FALLBACK_METAL_FILL: u32 = 0xFF5A646E;
-pub(super) const FALLBACK_LABEL: u32 = 0xFFE8EEF4;
 pub(super) const FALLBACK_PULSE: u32 = 0x66D4B06A;
 
 pub(super) fn win_color_to_rgba(color: u32) -> [f32; 4] {
@@ -81,100 +79,6 @@ pub(super) fn draw_visible_fill(
         });
     }
     draw_context.note_shipped_ui_draw_commands(1 + usize::from(border.is_some()));
-}
-
-pub(super) fn draw_visible_label(
-    x: i32,
-    y: i32,
-    text: &str,
-    color: u32,
-    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-) {
-    if text.is_empty() {
-        return;
-    }
-    let _ = draw_context.with_renderer(|renderer, display_facts| {
-        let _ = renderer.draw_text_simple(
-            text,
-            glam::Vec2::new((x + 4) as f32, (y + 2) as f32),
-            12.0,
-            win_color_to_rgba(color),
-        );
-    });
-    draw_context.note_shipped_ui_draw_commands(1);
-}
-
-pub(super) fn draw_visible_line(
-    color: u32,
-    width: f32,
-    x1: i32,
-    y1: i32,
-    x2: i32,
-    y2: i32,
-    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-) {
-    let queued = draw_context.with_renderer(|renderer, display_facts| {
-        renderer.draw_line(
-            glam::Vec2::new(x1 as f32, y1 as f32),
-            glam::Vec2::new(x2 as f32, y2 as f32),
-            width,
-            win_color_to_rgba(color),
-            0.0,
-        );
-    });
-    if queued.is_none() {
-        crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-            manager.win_draw_line(color, width, x1, y1, x2, y2, draw_context);
-        });
-    }
-    draw_context.note_shipped_ui_draw_commands(1);
-}
-
-/// Image path when mapped art exists; otherwise a visible rect (never blank).
-pub(super) fn draw_named_image_or_fallback(
-    name: &str,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    fallback: u32,
-    draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-) -> bool {
-    if width <= 0 || height <= 0 {
-        return false;
-    }
-    let found =
-        crate::gui::window_draw_context::with_draw_manager(draw_context.manager, |manager| {
-            if let Some(image) = manager.win_find_image(name) {
-                manager.win_draw_image(
-                    &image,
-                    x,
-                    y,
-                    x + width,
-                    y + height,
-                    WIN_COLOR_UNDEFINED,
-                    draw_context,
-                );
-                true
-            } else {
-                false
-            }
-        });
-    if found {
-        draw_context.note_shipped_ui_draw_commands(1);
-        true
-    } else {
-        draw_visible_fill(
-            x,
-            y,
-            width,
-            height,
-            fallback,
-            Some(FALLBACK_BORDER),
-            draw_context,
-        );
-        false
-    }
 }
 
 pub(super) fn draw_window_image_or_fallback(

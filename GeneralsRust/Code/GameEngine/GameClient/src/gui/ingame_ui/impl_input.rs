@@ -101,7 +101,8 @@ impl InGameUI {
                         None
                     };
                     preview.is_legal = if let Some(port) = placement_port {
-                        port.validate_placement(
+                        generals_presentation::client_ports::ClientPlacementQueryPort::validate_placement(
+                            &port,
                             &world_pos,
                             &preview.template_name,
                             preview.rotation,
@@ -126,8 +127,15 @@ impl InGameUI {
 
             if ui.is_placement_anchored() {
                 if let Some(preview) = self.placement.placement_preview.as_ref() {
-                    if let Some(template) = TheThingFactory::find_template(&preview.template_name) {
-                        if template.is_kind_of(KindOf::Barrier) {
+                    if let Some(template) =
+                        game_engine::common::thing::template_lookup::find_template_or_initialize(
+                            &preview.template_name,
+                        )
+                    {
+                        if KindOf::Barrier
+                            .cpp_bit()
+                            .is_some_and(|bit| template.is_kind_of(bit))
+                        {
                             if let Some((start, _)) = ui.get_placement_points() {
                                 let current =
                                     MsgICoord2D::new(mouse_pos.x as i32, mouse_pos.y as i32);
@@ -153,12 +161,14 @@ impl InGameUI {
                 };
 
                 if is_legal {
-                    let template = match TheThingFactory::find_template(&template_name) {
+                    let template = match game_engine::common::thing::template_lookup::find_template_or_initialize(&template_name) {
                         Some(template) => template,
                         None => return Ok(()),
                     };
-                    let build_id = template.get_id();
-                    let is_line_build = template.is_kind_of(KindOf::LineBuild);
+                    let build_id = template.get_template_id() as u32;
+                    let is_line_build = KindOf::LineBuild
+                        .cpp_bit()
+                        .is_some_and(|bit| template.is_kind_of(bit));
 
                     if is_line_build {
                         let start = MsgICoord2D::new(mouse_pos.x as i32, mouse_pos.y as i32);
@@ -810,16 +820,6 @@ impl InGameUI {
     fn cursor_is_under_opaque_window(input: &InGameUiInputContext<'_>) -> bool {
         let (x, y) = input.mouse_position;
         Self::window_chain_blocks_world_input(input.manager.get_window_under_cursor(x, y, false))
-    }
-
-    fn pending_command_uses_context_cursor_behavior(pending: &PendingCommand) -> bool {
-        (pending.options & CMD_CONTEXTMODE_COMMAND) != 0
-            || matches!(
-                pending.command_type,
-                CommandType::SpecialPower
-                    | CommandType::DoSpecialPowerAtLocation
-                    | CommandType::DoSpecialPowerAtObject
-            )
     }
 
     /// Port of C++ InGameUI::createMouseoverHint() (InGameUI.cpp:2217-2494).

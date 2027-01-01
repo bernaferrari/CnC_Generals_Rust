@@ -14,15 +14,7 @@ pub struct AiCommandTarget<'a> {
 /// frame driver. Weak handles preserve identity without retaining either
 /// actor if a frame aborts. The handoff never crosses a frame or enters Xfer.
 #[derive(Clone)]
-pub struct OwnedDozerBuildCompletion {
-    pub(crate) builder_id: crate::common::ObjectID,
-    pub(crate) scaffold_id: crate::common::ObjectID,
-    pub(crate) builder: std::sync::Weak<std::sync::RwLock<crate::object::Object>>,
-    pub(crate) scaffold: std::sync::Weak<std::sync::RwLock<crate::object::Object>>,
-    pub(crate) frame: u32,
-    pub(crate) is_rebuild: bool,
-    pub(crate) end_dock: Option<crate::common::Coord3D>,
-}
+pub struct OwnedDozerBuildCompletion;
 
 /// AI update interface (matching C++ AIUpdateInterface)
 pub trait AIUpdateInterface: Send + Sync + std::fmt::Debug {

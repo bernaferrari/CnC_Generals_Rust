@@ -64,95 +64,39 @@ pub enum ProductionState {
 }
 
 /// Structure-specific data and behavior
-#[allow(dead_code)]
 pub struct Structure {
     /// The exact base object admitted by the creating world.
     base_object: Arc<RwLock<Object>>,
     object_id: ObjectID,
-
-    /// Structure classification
-    #[allow(dead_code)]
-    structure_type: StructureType,
-    is_faction_structure: bool,
-    is_key_structure: bool, // Losing this ends the game
 
     /// Construction and health
     construction_state: ConstructionState,
     build_cost: HashMap<ResourceType, u32>,
     build_time: Real,
     construction_progress: Real,
-    repair_rate: Real,
 
     /// Power and resources
-    power_provided: i32, // Positive for generators, negative for consumers
     power_required: i32,
     is_powered: bool,
-    resource_production: HashMap<ResourceType, ResourceProduction>,
-    resource_storage: HashMap<ResourceType, u32>,
-    resource_storage_capacity: HashMap<ResourceType, u32>,
 
     /// Production capabilities
     production_state: ProductionState,
     production_queue: VecDeque<ProductionItem>,
-    max_queue_size: usize,
     production_rate_multiplier: Real,
     can_rally_point: bool,
     rally_point: Option<Coord3D>,
 
-    /// Research and upgrades
-    available_upgrades: Vec<Arc<UpgradeTemplate>>,
-    research_queue: VecDeque<Arc<UpgradeTemplate>>,
-    upgrade_discounts: HashMap<String, Real>,
-
     /// Special powers
     special_powers: HashMap<SpecialPowerType, SpecialPowerData>,
-
-    /// Defensive capabilities
-    garrison_capacity: usize,
-    garrisoned_units: Vec<ObjectID>,
-    garrison_types_allowed: Vec<KindOf>,
-    fire_ports: Vec<FirePort>,
-    detection_range: Real,
-    reveals_stealth: bool,
-
-    /// Area effects
-    provides_healing: bool,
-    healing_range: Real,
-    healing_rate: Real,
-    provides_repairs: bool,
-    repair_range: Real,
-    aura_effects: Vec<AuraEffect>,
-
-    /// Placement and terrain
-    foundation_size: Coord2D,
-    placement_restrictions: Vec<PlacementRestriction>,
-    requires_flat_terrain: bool,
-    can_be_built_on_water: bool,
-    build_height_offset: Real,
-
-    /// Connections and dependencies
-    connected_structures: Vec<ObjectID>,
-    requires_connection: bool,
-    connection_range: Real,
 
     /// Selling and demolition
     can_be_sold: bool,
     sell_refund_percentage: Real,
-    demolition_weapon: Option<String>,
-
-    /// Visual and animation
-    construction_animations: Vec<String>,
-    idle_animations: Vec<String>,
-    active_animations: Vec<String>,
-    damage_states: Vec<DamageState>,
 
     /// Worker/Builder management
     builders: Vec<ObjectID>,
     max_builders: usize,
     build_efficiency_per_builder: Real,
-
-    /// Veterancy effects
-    veteran_bonuses: HashMap<VeterancyLevel, VeterancyBonus>,
 
     /// Capturable structures
     can_be_captured: bool,
@@ -274,8 +218,6 @@ impl Structure {
         base_object: Arc<RwLock<Object>>,
         thing_template: &dyn ThingTemplate,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let structure_type = Self::determine_structure_type(thing_template);
-        let is_faction_structure = thing_template.is_kind_of(KindOf::Structure);
         let can_be_captured = thing_template.is_kind_of(KindOf::Capturable)
             && !thing_template.is_kind_of(KindOf::ImmuneToCapture);
 
@@ -287,74 +229,29 @@ impl Structure {
         Ok(Structure {
             base_object,
             object_id,
-            structure_type,
-            is_faction_structure,
-            is_key_structure: thing_template.is_kind_of(KindOf::KeyStructure),
 
             construction_state: ConstructionState::Planning,
             build_cost: HashMap::new(),
             build_time: 0.0,
             construction_progress: 0.0,
-            repair_rate: 0.0,
 
-            power_provided: 0,
             power_required: 0,
             is_powered: true,
-            resource_production: HashMap::new(),
-            resource_storage: HashMap::new(),
-            resource_storage_capacity: HashMap::new(),
 
             production_state: ProductionState::Idle,
             production_queue: VecDeque::new(),
-            max_queue_size: 0,
             production_rate_multiplier: 1.0,
             can_rally_point: false,
             rally_point: None,
 
-            available_upgrades: Vec::new(),
-            research_queue: VecDeque::new(),
-            upgrade_discounts: HashMap::new(),
-
             special_powers: HashMap::new(),
-
-            garrison_capacity: 0,
-            garrisoned_units: Vec::new(),
-            garrison_types_allowed: Vec::new(),
-            fire_ports: Vec::new(),
-            detection_range: 0.0,
-            reveals_stealth: false,
-
-            provides_healing: false,
-            healing_range: 0.0,
-            healing_rate: 0.0,
-            provides_repairs: false,
-            repair_range: 0.0,
-            aura_effects: Vec::new(),
-
-            foundation_size: Coord2D::new(1.0, 1.0),
-            placement_restrictions: Vec::new(),
-            requires_flat_terrain: false,
-            can_be_built_on_water: false,
-            build_height_offset: 0.0,
-
-            connected_structures: Vec::new(),
-            requires_connection: false,
-            connection_range: 0.0,
 
             can_be_sold: thing_template.is_kind_of(KindOf::Structure),
             sell_refund_percentage: 0.5,
-            demolition_weapon: None,
-
-            construction_animations: Vec::new(),
-            idle_animations: Vec::new(),
-            active_animations: Vec::new(),
-            damage_states: Vec::new(),
 
             builders: Vec::new(),
             max_builders: 0,
             build_efficiency_per_builder: 1.0,
-
-            veteran_bonuses: HashMap::new(),
 
             can_be_captured,
             capture_resistance: 1.0,
@@ -507,23 +404,6 @@ impl Structure {
     }
 
     /// Private helper methods
-    fn determine_structure_type(thing_template: &dyn ThingTemplate) -> StructureType {
-        // This would analyze the template's KindOf flags to determine type
-        if thing_template.is_kind_of(KindOf::CommandCenter) {
-            StructureType::CommandCenter
-        } else if thing_template.is_kind_of(KindOf::PowerPlant) {
-            StructureType::PowerPlant
-        } else if thing_template.is_kind_of(KindOf::Refinery) {
-            StructureType::Refinery
-        } else if thing_template.is_kind_of(KindOf::Factory) {
-            StructureType::Factory
-        } else if thing_template.is_kind_of(KindOf::Defense) {
-            StructureType::Defense
-        } else {
-            StructureType::Support
-        }
-    }
-
     fn update_construction(
         &mut self,
         delta_time: Real,
@@ -698,25 +578,6 @@ impl Structure {
     fn activate_aura_effects(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Activate any aura effects this structure provides
         Ok(())
-    }
-
-    fn refund_production_cost(&mut self, item: &ProductionItem) {
-        // Calculate partial refund based on progress and return resources
-        let refund_percentage = item.progress * 0.75; // 75% refund for in-progress items
-
-        if let Some(owner) = self.get_base_object().and_then(|arc| {
-            let o = arc.read().ok()?;
-            o.get_player_id().map(|pid| pid.get())
-        }) {
-            for cost in item.build_cost.values() {
-                let refund_amount = (*cost as f32 * refund_percentage) as u32;
-                if refund_amount > 0
-                    && let Ok(lock) = crate::player::player_list().write() {
-                        let mut manager = lock;
-                        manager.modify_player_resources(owner as Int, refund_amount as Int, 0);
-                    }
-            }
-        }
     }
 
     fn spawn_produced_item(

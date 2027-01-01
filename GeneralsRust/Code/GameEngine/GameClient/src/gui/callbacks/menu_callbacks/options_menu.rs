@@ -316,14 +316,6 @@ impl OptionsMenu {
         }
     }
 
-    pub(super) fn slider_value(
-        id: i32,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> i32 {
-        Self::slider_value_opt(id, receiving_manager, effects).unwrap_or(0)
-    }
-
     /// C++ `GadgetSliderGetPosition` — `None` matches retail `-1` (missing gadget).
     pub(super) fn slider_value_opt(
         id: i32,
@@ -400,7 +392,13 @@ impl OptionsMenu {
 
     fn in_active_match(effects: &WindowEventEffects<'_>) -> bool {
         effects.menu_world.map_or_else(
-            || TheGameLogic::is_in_game() && TheGameLogic::get_game_mode() != GAME_SHELL,
+            || {
+                if let Some(port) = effects.session_port() {
+                    port.is_in_game() && port.get_game_mode() != GAME_SHELL
+                } else {
+                    TheGameLogic::is_in_game() && TheGameLogic::get_game_mode() != GAME_SHELL
+                }
+            },
             |world| world.in_game && !world.in_shell_game,
         )
     }

@@ -18,11 +18,9 @@ pub struct ChallengeMenuState {
     is_shutting_down: bool,
     just_entered: bool,
     initial_gadget_delay: i32,
-    button_pushed: bool,
 
     // General selection
     last_button_index: i32,
-    last_hilited_index: i32,
     is_auto_selecting: bool,
 
     // Button sequence animation
@@ -57,9 +55,7 @@ impl ChallengeMenuState {
             is_shutting_down: false,
             just_entered: false,
             initial_gadget_delay: 2,
-            button_pushed: false,
             last_button_index: -1,
-            last_hilited_index: -1,
             is_auto_selecting: false,
             button_sequence_step: 0,
             bio_line_1: String::new(),

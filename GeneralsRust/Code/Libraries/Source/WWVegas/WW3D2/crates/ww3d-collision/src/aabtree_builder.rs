@@ -1,10 +1,3 @@
-use glam::Vec3;
-
-const SMALL_VERTEX: f32 = -100000.0;
-const BIG_VERTEX: f32 = 100000.0;
-/// Matches C++ colmath.cpp:40 - for near-coincident sphere/feature detection
-const COINCIDENCE_EPSILON: f32 = 0.000001;
-
 /// Triangle index (matches C++ TriIndex)
 #[derive(Debug, Clone, Copy)]
 pub struct TriIndex {
@@ -47,39 +40,4 @@ impl AAPlane {
         Self { axis, dist }
     }
 
-}
-
-/// Splitting plane evaluation result
-struct SplitChoice {
-    cost: f32,
-    front_count: usize,
-    back_count: usize,
-    b_min: Vec3,
-    b_max: Vec3,
-    f_min: Vec3,
-    f_max: Vec3,
-    plane: AAPlane,
-}
-
-impl SplitChoice {
-    fn new() -> Self {
-        Self {
-            cost: f32::MAX,
-            front_count: 0,
-            back_count: 0,
-            b_min: Vec3::splat(BIG_VERTEX),
-            b_max: Vec3::splat(SMALL_VERTEX),
-            f_min: Vec3::splat(BIG_VERTEX),
-            f_max: Vec3::splat(SMALL_VERTEX),
-            plane: AAPlane::new(AAPlaneAxis::X, 0.0),
-        }
-    }
-}
-
-/// MSVC CRT `rand()` (the source C++ `AABTreeBuilderClass::Select_Splitting_Plane` uses) over an explicit
-/// `holdrand` stream that starts at 1 for each build: `holdrand = holdrand * 214013
-/// + 2531011`, result bits 16..30.
-fn c_runtime_rand(holdrand: &mut u32) -> u32 {
-    *holdrand = holdrand.wrapping_mul(214_013).wrapping_add(2_531_011);
-    (*holdrand >> 16) & 0x7fff
 }

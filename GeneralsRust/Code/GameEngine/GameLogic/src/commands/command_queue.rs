@@ -37,17 +37,9 @@ pub enum CommandExecutionState {
     TimedOut,
 }
 
-/// Command priority levels - matches C++ command system
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-#[derive(Default)]
-pub enum CommandPriority {
-    Critical = 1000, // System commands that must execute immediately
-    High = 800,      // Important commands like stop, emergency actions
-    #[default]
-    Normal = 500,    // Regular player commands
-    Low = 200,       // Background tasks, cleanup
-    Deferred = 0,    // Non-essential commands
-}
+/// Command priority levels - matches C++ command system (hoisted to
+/// `generals_game_domain::primitives`).
+pub use generals_game_domain::primitives::CommandPriority;
 
 
 /// Queued command wrapper with metadata
@@ -102,34 +94,6 @@ impl QueuedCommand {
             timeout_frames: 300, // 10 seconds at 30 FPS
             error_message: None,
             user_data: None,
-        }
-    }
-
-    /// Determine priority based on command type
-    fn determine_priority(rts_command: &RtsCommand) -> CommandPriority {
-        match rts_command.get_command_type() {
-            // Critical system commands
-            CommandType::DoStop | CommandType::DoScatter => CommandPriority::Critical,
-
-            // High priority combat and emergency commands
-            CommandType::DoAttackObject
-            | CommandType::DoForceAttackObject
-            | CommandType::DoForceAttackGround
-            | CommandType::SelfDestruct => CommandPriority::High,
-
-            // Normal gameplay commands
-            CommandType::DoMoveTo
-            | CommandType::DoAttackMoveTo
-            | CommandType::QueueUnitCreate
-            | CommandType::DozerConstruct => CommandPriority::Normal,
-
-            // Low priority interface commands
-            CommandType::CreateSelectedGroup | CommandType::AreaSelection => CommandPriority::Low,
-
-            // Deferred commands
-            CommandType::PlaceBeacon | CommandType::RemoveBeacon => CommandPriority::Deferred,
-
-            _ => CommandPriority::Normal,
         }
     }
 
@@ -201,9 +165,6 @@ pub struct PlayerCommandQueue {
     /// Recently completed commands (for debugging/undo)
     completed_commands: VecDeque<QueuedCommand>,
 
-    /// Player ID this queue belongs to
-    player_id: Int,
-
     /// Current game frame
     current_frame: UnsignedInt,
 
@@ -219,12 +180,11 @@ pub struct PlayerCommandQueue {
 
 impl PlayerCommandQueue {
     /// Create new player command queue
-    pub fn new(player_id: Int) -> Self {
+    pub fn new(_player_id: Int) -> Self {
         Self {
             pending_commands: BinaryHeap::new(),
             executing_commands: HashMap::new(),
             completed_commands: VecDeque::new(),
-            player_id,
             current_frame: 0,
             total_queued: 0,
             total_executed: 0,

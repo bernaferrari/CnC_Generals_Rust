@@ -16,12 +16,10 @@ use crate::terrain::get_terrain_logic;
 /// resolve an unbound helper's owner ID at their existing admission boundary.
 #[derive(Debug)]
 pub struct AIInternalMoveToState {
-    name: String,
     goal_position: Coord3D,
     goal_object_id: crate::common::ObjectID,
     owner_id: crate::common::ObjectID,
     owner: Option<Weak<RwLock<Object>>>,
-    goal_layer: PathfindLayerEnum,
     waiting_for_path: bool,
     path_goal_position: Coord3D,
     path_timestamp: UnsignedInt,
@@ -45,14 +43,12 @@ fn is_cliff_at(pos: &Coord3D) -> bool {
 impl AIInternalMoveToState {
     /// Construct inertly; owning guard and dock machines bind their object
     /// before invoking callbacks through the borrowed AI runtime.
-    pub fn new_with_owner_id(owner_id: crate::common::ObjectID, name: String) -> Self {
+    pub fn new_with_owner_id(owner_id: crate::common::ObjectID, _name: String) -> Self {
         Self {
-            name,
             goal_position: Coord3D::new(0.0, 0.0, 0.0),
             goal_object_id: crate::common::INVALID_ID,
             owner_id,
             owner: None,
-            goal_layer: PathfindLayerEnum::Invalid,
             waiting_for_path: false,
             path_goal_position: Coord3D::new(0.0, 0.0, 0.0),
             path_timestamp: 0,
@@ -512,10 +508,6 @@ impl AIInternalMoveToState {
         crate::helpers::TheGameLogic::find_object_by_id(id)
             .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(id))
             .ok_or_else(|| "state machine owner not set".to_string())
-    }
-
-    pub(crate) fn bind_owner(&mut self, owner: &Arc<RwLock<Object>>) {
-        self.owner = Some(Arc::downgrade(owner));
     }
 
     pub fn get_machine_goal_object_id(&self) -> Result<Option<crate::common::ObjectID>, String> {

@@ -268,19 +268,6 @@ pub(crate) fn parse_bool_field(value: &str) -> Result<bool, String> {
     }
 }
 
-pub(crate) fn parse_u32_field(value: &str) -> Result<u32, String> {
-    let v = value.trim();
-    if v.is_empty() {
-        return Err("Empty integer value".to_string());
-    }
-    if let Some(stripped) = v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
-        u32::from_str_radix(stripped, 16).map_err(|_| format!("Invalid hex value '{}'", value))
-    } else {
-        v.parse::<u32>()
-            .map_err(|_| format!("Invalid integer value '{}'", value))
-    }
-}
-
 pub(crate) fn split_weapon_condition_tokens(value: &str) -> Vec<String> {
     value
         .split(|c: char| c == '|' || c == ',' || c.is_whitespace())

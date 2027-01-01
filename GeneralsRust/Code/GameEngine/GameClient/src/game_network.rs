@@ -65,19 +65,6 @@ impl NetworkFacade {
 }
 
 
-pub mod network {
-    use super::{NetworkFacade, get_network};
-    use std::sync::Arc;
-
-    pub struct Network;
-
-    impl Network {
-        pub fn from_state(state: &super::NetworkCompatState) -> Option<Arc<NetworkFacade>> {
-            get_network(state)
-        }
-    }
-}
-
 pub fn get_favorite_side<T>(_stats: &T) -> i32 {
     0
 }

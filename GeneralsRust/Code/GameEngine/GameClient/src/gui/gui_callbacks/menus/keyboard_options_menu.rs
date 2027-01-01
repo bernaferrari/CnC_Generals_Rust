@@ -7,10 +7,6 @@
 
 use std::collections::HashMap;
 
-// Type aliases to match C++ naming
-type Bool = bool;
-type Int = i32;
-
 /// Key modifier flags
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyModifiers {

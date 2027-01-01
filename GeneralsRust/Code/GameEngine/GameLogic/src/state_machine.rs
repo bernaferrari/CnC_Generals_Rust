@@ -222,13 +222,6 @@ pub struct StateConditionInfo {
     pub test: StateTransFuncPtr,
     owner_test:
         Option<fn(&dyn StateImplementation, &StateTransitionUserData, &mut dyn Any) -> bool>,
-    ai_test: Option<
-        fn(
-            &dyn StateImplementation,
-            &StateTransitionUserData,
-            Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-        ) -> Result<bool, String>,
-    >,
     pub to_state_id: StateId,
     pub user_data: StateTransitionUserData,
     pub description: String,
@@ -244,35 +237,18 @@ impl StateConditionInfo {
         Self {
             test,
             owner_test: None,
-            ai_test: None,
             to_state_id,
             user_data,
             description: description.to_string(),
         }
     }
 
-    /// Evaluate against the same runtime loan used by this state step.
-    pub(crate) fn with_ai_test(
-        mut self,
-        test: fn(
-            &dyn StateImplementation,
-            &StateTransitionUserData,
-            Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
-        ) -> Result<bool, String>,
-    ) -> Self {
-        self.ai_test = Some(test);
-        self
-    }
-
     fn evaluate(
         &self,
         state: &dyn StateImplementation,
         owner: &mut dyn Any,
-        ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
+        _ai: Option<&mut dyn crate::modules::ai_state_runtime::AiStateRuntime>,
     ) -> Result<bool, String> {
-        if let Some(test) = self.ai_test {
-            return test(state, &self.user_data, ai);
-        }
         Ok(match self.owner_test {
             Some(test) => test(state, &self.user_data, owner),
             None => (self.test)(state, &self.user_data),
@@ -623,12 +599,7 @@ pub trait StateImplementation: Any + AsAny + std::fmt::Debug + Send + Sync {
 
 /// Transition information for internal use
 #[derive(Debug)]
-pub struct TransitionInfo {
-    test: StateTransFuncPtr,
-    to_state_id: StateId,
-    user_data: StateTransitionUserData,
-    description: String,
-}
+pub struct TransitionInfo;
 
 /// Base state implementation
 #[derive(Debug)]
@@ -695,12 +666,6 @@ impl State {
 
     pub fn set_id(&mut self, id: StateId) {
         self.id = id;
-    }
-
-    /// Bind the owner already known by the driving machine. This does not
-    /// lock or publish the Object, and does not change serialized state.
-    pub(crate) fn bind_owner(&mut self, owner: &Arc<RwLock<Object>>) {
-        self.owner = Some(Arc::downgrade(owner));
     }
 
     /// Get the machine owner object

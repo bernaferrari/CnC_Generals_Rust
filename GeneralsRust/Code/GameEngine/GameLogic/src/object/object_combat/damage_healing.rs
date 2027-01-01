@@ -61,15 +61,8 @@ impl Object {
         if self.is_effectively_dead() || self.is_destroyed() {
             return Ok(());
         }
-        self.mutate_body(|recipient, body| {
-            body.attempt_damage_with_context(
-                damage,
-                &BodyDamageContext {
-                    recipient,
-                    attacker: None,
-                    frame,
-                },
-            )
+        self.mutate_body(|_recipient, body| {
+            body.attempt_damage_with_context(damage, &BodyDamageContext { frame })
         })
     }
 

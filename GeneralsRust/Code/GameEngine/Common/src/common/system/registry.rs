@@ -157,14 +157,6 @@ impl Registry {
         self.values.borrow().keys().cloned().collect::<Vec<_>>()
     }
 
-    fn set_value(&self, key: &str, value: RegistryValue) -> Result<(), RegistryError> {
-        {
-            let mut values = self.values.borrow_mut();
-            values.insert(key.to_string(), value);
-        }
-        self.persist()
-    }
-
     fn persist(&self) -> Result<(), RegistryError> {
         let Some(path) = self.storage_path.as_ref() else {
             return Ok(());

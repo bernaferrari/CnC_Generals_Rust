@@ -1,6 +1,8 @@
 //! Receiving-map admission for the original partition footprint sampler.
-use super::{FootprintCells, FootprintSink, HostPartitionFootprint, stamp_footprint};
-use crate::game_logic::partition_manager::PARTITION_CELL_SIZE_RESIDUAL;
+use super::{
+    FootprintCells, FootprintSink, HostPartitionFootprint, PARTITION_CELL_SIZE_RESIDUAL,
+    stamp_footprint,
+};
 
 /// Saved geometry is not trusted content. This bound applies to original
 /// half-cell samples (boxes) or midpoint rows (circles), before enumeration.
@@ -8,7 +10,7 @@ use crate::game_logic::partition_manager::PARTITION_CELL_SIZE_RESIDUAL;
 /// footprints are rejected explicitly, never replaced with an approximation.
 const MAX_FOOTPRINT_SAMPLES: u64 = 1 << 20;
 
-pub(crate) fn footprint_sample_cost(fp: HostPartitionFootprint) -> Result<u64, &'static str> {
+pub fn footprint_sample_cost(fp: HostPartitionFootprint) -> Result<u64, &'static str> {
     footprint_sample_cost_at_size(fp, PARTITION_CELL_SIZE_RESIDUAL)
 }
 
@@ -83,7 +85,7 @@ pub(crate) fn cells_touched_for_footprint_clipped(
 }
 
 /// Original sampler using this receiving map's admitted grid, including bounds.
-pub(crate) fn cells_touched_for_footprint_on_grid(
+pub fn cells_touched_for_footprint_on_grid(
     origin: [f32; 2],
     dimensions: [usize; 2],
     cell_size: f32,
@@ -94,7 +96,7 @@ pub(crate) fn cells_touched_for_footprint_on_grid(
     stamp_grid_into(origin, dimensions, cell_size, x, z, fp, Vec::new())
 }
 
-pub(crate) fn stamp_grid_into(
+pub fn stamp_grid_into(
     origin: [f32; 2],
     dimensions: [usize; 2],
     cell_size: f32,

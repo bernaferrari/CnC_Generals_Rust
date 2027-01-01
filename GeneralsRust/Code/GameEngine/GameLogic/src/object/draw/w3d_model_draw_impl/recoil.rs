@@ -22,13 +22,6 @@ impl AnimationOverride {
             manual_frame: None,
         }
     }
-
-    #[allow(dead_code)]
-    fn clear(&mut self) {
-        self.duration_frames = None;
-        self.completion_frames = None;
-        self.manual_frame = None;
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

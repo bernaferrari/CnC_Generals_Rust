@@ -3,25 +3,13 @@ use super::*;
 
 impl TurretAI {
 
-    pub fn new(owner_id: ObjectID) -> Self {
+    pub fn new(_owner_id: ObjectID) -> Self {
         Self {
-            owner_id,
             current_angle: 0.0,
             current_pitch: 0.0,
-            natural_angle: 0.0,
-            natural_pitch: 0.0,
-            turn_rate: DEFAULT_TURN_RATE,
-            recenter_time: 0,
-            min_idle_scan_interval: 0,
-            max_idle_scan_interval: 0,
-            min_idle_scan_angle: 0.0,
-            max_idle_scan_angle: 0.0,
-            sleep_until: 0,
-            did_fire: false,
             turrets_linked_cached: false,
             attack_ok_cached: false,
             enabled: false,
-            inter_turret_delay: 0,
         }
     }
 

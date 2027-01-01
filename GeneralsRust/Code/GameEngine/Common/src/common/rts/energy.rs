@@ -234,9 +234,7 @@ pub trait EnergyOwnerCallbacks: Send + Sync {
 /// 2. If brownOut is false: enable radar (removes restriction, doesn't force on)
 /// 3. Iterate all player objects and call doPowerDisable on each
 ///
-/// This is commented out because it requires the Player callback system to be
-/// fully integrated into the Rust architecture.
-#[allow(dead_code)] // C++ parity: awaiting Player callback system integration
+/// Dispatches through the `EnergyOwnerCallbacks` service if registered.
 fn notify_player_brownout_change(_player: PlayerHandle, _brown_out: bool) {
     let services = crate::common::common_services::common_services();
     let slot = services.energy_owner_callbacks.lock();

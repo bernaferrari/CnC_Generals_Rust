@@ -473,7 +473,7 @@ impl ControlBar {
             self.science_state.rank_level = rank.rank_level;
             self.science_state.experience_progress = 0.0;
             self.science_state.rank_title_label = format!("SCIENCE:Rank{}", rank.rank_level);
-            let convert = |rows: Vec<gamelogic::helpers::ClientPurchaseScienceButton>| {
+            let convert = |rows: Vec<generals_presentation::client_dto::ClientPurchaseScienceButton>| {
                 rows.into_iter()
                     .map(|row| ScienceButtonState {
                         command_name: row.command_name,

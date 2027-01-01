@@ -506,6 +506,7 @@ fn is_named_audio_complete(
     completed
 }
 
+#[cfg(test)]
 const SUBTITLE_DURATION_MS: i32 = 8_000;
 const AHSV_STOP_THE_MUSIC: u32 = 0xFFFFFFF0;
 const AHSV_STOP_THE_MUSIC_FADE: u32 = 0xFFFFFFF1;
@@ -599,66 +600,6 @@ impl GameClientScriptActionHandler {
         }
     }
 
-    fn normalize_angle(mut angle: f32) -> f32 {
-        while angle < -std::f32::consts::PI {
-            angle += 2.0 * std::f32::consts::PI;
-        }
-        while angle > std::f32::consts::PI {
-            angle -= 2.0 * std::f32::consts::PI;
-        }
-        angle
-    }
-
-    fn look_toward_angle(center: Point3, target: Point3) -> Option<f32> {
-        let dx = target.x - center.x;
-        let dy = target.y - center.y;
-        if dx.abs() < f32::EPSILON && dy.abs() < f32::EPSILON {
-            return None;
-        }
-        Some(Self::normalize_angle(
-            dy.atan2(dx) - std::f32::consts::PI * 0.5,
-        ))
-    }
-
-    fn rotate_toward(
-        target: Point3,
-        seconds: f32,
-        ease_in_seconds: f32,
-        ease_out_seconds: f32,
-        reverse_rotation: bool,
-    ) {
-        let milliseconds = Self::seconds_to_ms(seconds).max(1);
-        let ease_in_ms = Self::seconds_to_ms_f32(ease_in_seconds);
-        let ease_out_ms = Self::seconds_to_ms_f32(ease_out_seconds);
-        with_tactical_view(|view| {
-            let center = Point3::new(
-                view.position().x + view.width() as f32 * 0.5,
-                view.position().y + view.height() as f32 * 0.5,
-                view.position().z,
-            );
-            let Some(mut angle) = Self::look_toward_angle(center, target) else {
-                return;
-            };
-
-            let current_angle = view.angle();
-            if reverse_rotation {
-                if current_angle < angle {
-                    angle -= 2.0 * std::f32::consts::PI;
-                } else {
-                    angle += 2.0 * std::f32::consts::PI;
-                }
-            }
-
-            let delta = angle - current_angle;
-            view.rotate_camera(
-                delta / (2.0 * std::f32::consts::PI),
-                milliseconds,
-                ease_in_ms,
-                ease_out_ms,
-            );
-        });
-    }
-
     fn map_shake_type(intensity: i32) -> CameraShakeType {
         match intensity {
             i if i <= 0 => CameraShakeType::Subtle,
@@ -676,6 +617,7 @@ impl GameClientScriptActionHandler {
         (index >= 0).then_some(index as u32)
     }
 
+    #[cfg(test)]
     fn maybe_show_speech_subtitle(
         name: &str,
         ui: &mut crate::core::subsystems::InGameUISubsystem,
@@ -697,6 +639,7 @@ impl GameClientScriptActionHandler {
         );
         ui.push_military_subtitle(&subtitle_label, SUBTITLE_DURATION_MS, logic_frame, manager);
     }
+    #[cfg(test)]
     pub(crate) fn speech_play_receiving(
         name: &str,
         allow_overlap: bool,

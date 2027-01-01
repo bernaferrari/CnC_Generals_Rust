@@ -63,6 +63,7 @@ impl WeatherSetting {
         }
     }
 
+    #[cfg(test)]
     fn apply_field(&mut self, key: &str, args: &[&str]) -> INIResult<()> {
         let mut tokens: Vec<&str> = args.iter().copied().filter(|t| *t != "=").collect();
         if tokens.is_empty() {

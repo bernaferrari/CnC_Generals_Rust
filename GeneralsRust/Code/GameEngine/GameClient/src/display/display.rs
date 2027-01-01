@@ -161,7 +161,6 @@ pub struct Display {
     shader_filter_resources: crate::display::shader_filter::ShaderFilterResources,
     fullscreen_movie: FullscreenMovie,
     video_player_slot: Option<VideoPlayerHandle>,
-    debug_display: Option<DebugDisplay>,
     debug_display_callback: Option<DebugDisplayCallback>,
     debug_display_user_data: Option<Box<dyn Any + Send + Sync>>,
     border_shroud_level: u8,
@@ -242,7 +241,6 @@ impl Display {
             ),
             fullscreen_movie: FullscreenMovie::default(),
             video_player_slot: None,
-            debug_display: None,
             debug_display_callback: None,
             debug_display_user_data: None,
             border_shroud_level: 0,
@@ -1134,7 +1132,13 @@ impl DisplayInterface for Display {
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let logic_frame = gamelogic::helpers::TheGameLogic::get_frame();
+        let logic_frame = ui
+            .and_then(|ui| ui.logic_world())
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+            .map(|handle| {
+                generals_presentation::client_ports::ClientSessionStatePort::logic_frame(&handle)
+            })
+            .unwrap_or_else(gamelogic::helpers::TheGameLogic::get_frame);
         self.draw_with_snow_state(
             None, fx, renderer, owner, ui, client_frame, logic_frame, None, None, client_fx, projected_decals,
             client_random,
@@ -1158,7 +1162,13 @@ impl DisplayInterface for Display {
         projected_decals: &crate::radius_decal::ProjectedShadowManager,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let logic_frame = gamelogic::helpers::TheGameLogic::get_frame();
+        let logic_frame = ui
+            .and_then(|ui| ui.logic_world())
+            .map(gamelogic::helpers::ClientVisualHandle::new)
+            .map(|handle| {
+                generals_presentation::client_ports::ClientSessionStatePort::logic_frame(&handle)
+            })
+            .unwrap_or_else(gamelogic::helpers::TheGameLogic::get_frame);
         self.draw_with_snow_state(
             None,
             fx,

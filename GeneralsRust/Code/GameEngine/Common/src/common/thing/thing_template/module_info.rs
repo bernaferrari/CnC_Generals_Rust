@@ -3,7 +3,6 @@ use super::*;
 
 /// Module parsing modes
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 pub(super) enum ModuleParseMode {
     Normal,
     AddRemoveReplace,

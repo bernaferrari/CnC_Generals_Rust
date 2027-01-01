@@ -99,7 +99,10 @@ impl GameLogic {
         let max_r = splash.primary_radius.max(splash.secondary_radius);
 
         let is_helix_napalm_bomb = obj.effects.payload.helix_napalm_bomb_projectile;
-        let black_napalm_bomb = obj.identity.template_name.to_ascii_lowercase().contains("black");
+        // Admitted INI templates select death weapons via native_die_declarations
+        // or authored weapon/upgrade data; never guess from the template name.
+        let black_napalm_bomb = obj.thing().template.modules.receiving_object_definition.is_none()
+            && obj.identity.template_name.to_ascii_lowercase().contains("black");
         // Weapon.cpp:1463-1475 redirects a projectile-fired weapon to the
         // ProjectileUpdateInterface launcher. In this owner the materialized
         // projectile carries that launcher as producer_id; without a launcher

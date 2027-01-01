@@ -4,6 +4,28 @@ use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::host_deliver_payload::{CargoDelivery, CargoPayload};
 use super::*;
 
+fn object_authors_death_token(def: &crate::assets::ObjectDefinition, token: &str) -> bool {
+    def.behavior_modules.iter().any(|m| {
+        (m.class_name.eq_ignore_ascii_case("FireWeaponWhenDeadBehavior")
+            && m.attribute("DeathWeapon")
+                .is_some_and(|v| v.to_ascii_lowercase().contains(token)))
+            || (m.class_name.eq_ignore_ascii_case("CreateObjectDie")
+                && m.attribute("CreationList")
+                    .is_some_and(|v| v.to_ascii_lowercase().contains(token)))
+            || (m.class_name.eq_ignore_ascii_case("FXListDie")
+                && m.attribute("DeathFX")
+                    .is_some_and(|v| v.to_ascii_lowercase().contains(token)))
+    })
+}
+
+fn object_has_any_die_payload_module(def: &crate::assets::ObjectDefinition) -> bool {
+    def.behavior_modules.iter().any(|m| {
+        m.class_name.eq_ignore_ascii_case("FireWeaponWhenDeadBehavior")
+            || m.class_name.eq_ignore_ascii_case("CreateObjectDie")
+            || m.class_name.eq_ignore_ascii_case("FXListDie")
+    })
+}
+
 impl GameLogic {
     /// C++ SUPERWEAPON_LeafletDrop AmericaJetB52 + LeafletContainer.
     pub(crate) fn spawn_leaflet_b52_flight_with_effects(
@@ -811,7 +833,7 @@ impl GameLogic {
                     continue;
                 }
                 let Some(o) = self.objects.get(&id) else { continue };
-                let is_moab = o.identity.template_name == "MOAB" || o.identity.template_name.contains("MOAB");
+                let is_moab = self.daisy_bomb_is_moab(o);
                 (p, o.work.producer_id, o.team, is_moab)
             };
             if let Some(impact) = self.struck_ground(pos) {
@@ -851,6 +873,67 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(id, None, presentation_effects)?;
         }
         Ok(())
+    }
+
+    /// Whether a dropped DaisyCutter/MOAB payload resolves to MOAB.
+    /// Admitted INI bombs follow authored death modules and producer
+    /// OCL/SpecialPower/science; template-name matching applies only when
+    /// `receiving_object_definition` is absent.
+    fn daisy_bomb_is_moab(&self, bomb: &Object) -> bool {
+        if let Some(def) = bomb
+            .get_template()
+            .modules
+            .receiving_object_definition
+            .as_deref()
+        {
+            if object_authors_death_token(def, "moab") {
+                return true;
+            }
+            if object_has_any_die_payload_module(def) {
+                return false;
+            }
+            if let Some(producer) = bomb.work.producer_id.and_then(|pid| self.objects.get(&pid)) {
+                if let Some(ocl) =
+                    self.receiving_special_power_ocl(producer, "SuperweaponDaisyCutter")
+                    && ocl.nuggets().iter().any(|nugget| {
+                        matches!(
+                            nugget,
+                            generals_sim::object_creation_list::ObjectCreationNugget::DeliverPayload(d)
+                                if d.payload.iter().any(|p| p.payload_name.to_ascii_lowercase().contains("moab"))
+                        )
+                    })
+                {
+                    return true;
+                }
+                if producer
+                    .get_template()
+                    .modules
+                    .receiving_object_definition
+                    .as_deref()
+                    .is_some_and(|pdef| {
+                        pdef.behavior_modules.iter().any(|m| {
+                            m.attribute("SpecialPowerTemplate")
+                                .is_some_and(|v| v.to_ascii_lowercase().contains("moab"))
+                                || m.attribute("OCL")
+                                    .is_some_and(|v| v.to_ascii_lowercase().contains("moab"))
+                        })
+                    })
+                {
+                    return true;
+                }
+                if let Some(pid) = self.player_owner_for_host_object(producer)
+                    && let Some(player) = self.roster.players.get(&pid)
+                    && player
+                        .unlocked_sciences
+                        .iter()
+                        .any(|s| s.eq_ignore_ascii_case("SCIENCE_MOAB"))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        bomb.identity.template_name == "MOAB" || bomb.identity.template_name.contains("MOAB")
     }
 
     /// C++ OCLSpecialPower.cpp:102-119 + Player.cpp:2729-2733: a bound source's
@@ -1025,5 +1108,54 @@ impl GameLogic {
             presentation_effects,
         );
         Some(tid)
+    }
+}
+
+#[cfg(test)]
+mod moab_payload_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn admitted_object(name: &str, body: &str) -> Object {
+        let mut parser = crate::assets::IniParser::new();
+        parser
+            .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "moab.ini")
+            .expect("parse object");
+        let mut tmpl = ThingTemplate::new(name);
+        tmpl.modules.receiving_object_definition =
+            Some(Arc::new(parser.get_definition(name).expect("def").clone()));
+        Object::new(tmpl, ObjectId(1), Team::USA)
+    }
+
+    #[test]
+    fn moab_detection_follows_authored_die_modules_and_science_not_name() {
+        let mut world = GameLogic::new();
+
+        let decoy = admitted_object(
+            "MOAB",
+            "Behavior = FireWeaponWhenDeadBehavior DieTag\n  DeathWeapon = DaisyCutterWeapon\nEnd",
+        );
+        assert!(!world.daisy_bomb_is_moab(&decoy));
+
+        let renamed = admitted_object(
+            "RenamedHeavyBomb",
+            "Behavior = FireWeaponWhenDeadBehavior DieTag\n  DeathWeapon = MOABDetonationWeapon\nEnd",
+        );
+        assert!(world.daisy_bomb_is_moab(&renamed));
+
+        let mut player = Player::new(1, Team::USA, "USA", false);
+        player.unlocked_sciences.insert("SCIENCE_MOAB".to_string());
+        world.add_player(player);
+        let mut producer = admitted_object("AmericaCommandCenter", "KindOf = COMMANDCENTER");
+        producer.id = ObjectId(10);
+        producer.owner_player_id = Some(1);
+        world.objects.insert(producer.id, producer);
+
+        let mut blank_bomb = admitted_object("BlankBomb", "KindOf = PROJECTILE");
+        blank_bomb.work.producer_id = Some(ObjectId(10));
+        assert!(world.daisy_bomb_is_moab(&blank_bomb));
+
+        let bare = Object::new(ThingTemplate::new("MOAB"), ObjectId(2), Team::USA);
+        assert!(world.daisy_bomb_is_moab(&bare));
     }
 }

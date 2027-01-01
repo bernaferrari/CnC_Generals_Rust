@@ -48,12 +48,6 @@ pub type ConstFxListPtr = Option<std::sync::Arc<dyn FXList>>;
 /// Damage FX structure for a specific damage type and veterancy level
 #[derive(Clone)]
 struct DamageFXData {
-    /// If damage done is >= this, use major fx
-    amount_for_major_fx: f32,
-    /// Major damage FX list
-    major_damage_fx_list: ConstFxListPtr,
-    /// Minor damage FX list
-    minor_damage_fx_list: ConstFxListPtr,
     /// Throttle time for damage FX
     damage_fx_throttle_time: u32,
 }
@@ -61,9 +55,6 @@ struct DamageFXData {
 impl Default for DamageFXData {
     fn default() -> Self {
         Self {
-            amount_for_major_fx: 0.0,
-            major_damage_fx_list: None,
-            minor_damage_fx_list: None,
             damage_fx_throttle_time: 0,
         }
     }
@@ -71,9 +62,6 @@ impl Default for DamageFXData {
 
 impl DamageFXData {
     fn clear(&mut self) {
-        self.amount_for_major_fx = 0.0;
-        self.major_damage_fx_list = None;
-        self.minor_damage_fx_list = None;
         self.damage_fx_throttle_time = 0;
     }
 }
@@ -118,30 +106,6 @@ impl DamageFX {
             source.map_or(VeterancyLevel::Regular, |s| s.get_veterancy_level()) as usize;
         self.dfx[damage_type][vet_level].damage_fx_throttle_time
     }
-
-    /// Get the appropriate FX list for the given damage
-    fn get_damage_fx_list(
-        &self,
-        damage_type: DamageType,
-        damage_amount: f32,
-        source: Option<&dyn Object>,
-    ) -> &ConstFxListPtr {
-        // If damage is zero, never do damage fx
-        if damage_amount == 0.0 {
-            return &None;
-        }
-
-        let vet_level =
-            source.map_or(VeterancyLevel::Regular, |s| s.get_veterancy_level()) as usize;
-        let dfx_data = &self.dfx[damage_type][vet_level];
-
-        if damage_amount >= dfx_data.amount_for_major_fx {
-            &dfx_data.major_damage_fx_list
-        } else {
-            &dfx_data.minor_damage_fx_list
-        }
-    }
-
 }
 
 /// DamageFX Store - holds all DamageFX instances
@@ -218,15 +182,4 @@ pub fn parse_veterancy_level(name: &str) -> Option<VeterancyLevel> {
         "HERO" => Some(VeterancyLevel::Hero),
         _ => None,
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct NamedFx(&'static str);
-    impl FXList for NamedFx {
-        fn do_fx_obj(&self, _victim: Option<&dyn Object>, _source: Option<&dyn Object>) {}
-    }
-
 }

@@ -318,8 +318,14 @@ fn leftover_append_presentation_can_make(
         CANMAKE_QUEUE_FULL => Some("TOOLTIP:TooltipCannotPurchaseBecauseQueueFull"),
         CANMAKE_PARKING_PLACES_FULL => Some("TOOLTIP:TooltipCannotBuildUnitBecauseParkingFull"),
         CANMAKE_MAXED_OUT_FOR_PLAYER => {
-            let is_struct = TheThingFactory::find_template(&command_button.object)
-                .is_some_and(|t| t.is_kind_of(generals_sim::kind_of::classic::KindOf::Structure));
+            let is_struct = game_engine::common::thing::template_lookup::find_template_or_initialize(
+            &command_button.object,
+        )
+        .is_some_and(|t| {
+            generals_sim::kind_of::classic::KindOf::Structure
+                .cpp_bit()
+                .is_some_and(|bit| t.is_kind_of(bit))
+        });
             Some(if is_struct {
                 "TOOLTIP:TooltipCannotBuildBuildingBecauseMaximumNumber"
             } else {
@@ -1019,14 +1025,26 @@ use crate::gui::game_window::WindowEventEffects;
                     2,
                 );
                 assert!(
-                    !TheThingFactory::find_template("OwnerHostPopupTank")
-                        .unwrap()
-                        .is_kind_of(generals_sim::kind_of::classic::KindOf::Structure)
+                    !game_engine::common::thing::template_lookup::find_template_or_initialize(
+                        "OwnerHostPopupTank"
+                    )
+                    .unwrap()
+                    .is_kind_of(
+                        generals_sim::kind_of::classic::KindOf::Structure
+                            .cpp_bit()
+                            .unwrap()
+                    )
                 );
                 assert!(
-                    TheThingFactory::find_template("OwnerHostPopupStructure")
-                        .unwrap()
-                        .is_kind_of(generals_sim::kind_of::classic::KindOf::Structure)
+                    game_engine::common::thing::template_lookup::find_template_or_initialize(
+                        "OwnerHostPopupStructure"
+                    )
+                    .unwrap()
+                    .is_kind_of(
+                        generals_sim::kind_of::classic::KindOf::Structure
+                            .cpp_bit()
+                            .unwrap()
+                    )
                 );
                 let mut owned_windows = None;
                 owner.with_manager(|wm| {

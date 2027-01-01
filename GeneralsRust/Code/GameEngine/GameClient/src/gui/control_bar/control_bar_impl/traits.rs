@@ -105,7 +105,6 @@ impl Default for ButtonState {
         Self {
             enabled: true,
             visible: true,
-            pressed: false,
             progress: 0.0,
             flash_time: None,
             availability: CommandAvailability::Available,

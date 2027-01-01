@@ -387,8 +387,6 @@ impl TabControl {
             tabs_top,
             pane_border,
             tab_edge,
-            tab_orientation,
-            tab_count,
         }
     }
 
@@ -518,8 +516,6 @@ struct TabLayout {
     tabs_top: i32,
     pane_border: i32,
     tab_edge: i32,
-    tab_orientation: i32,
-    tab_count: i32,
 }
 
 pub const TP_CENTER: i32 = 0;

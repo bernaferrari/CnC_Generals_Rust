@@ -326,10 +326,6 @@ pub struct SegLineRenderer {
     /// Rendering flags and texture mode
     /// C++ Reference: seglinerenderer.h line 178
     flags: SegLineFlags,
-
-    /// Vertex buffer (dynamically allocated)
-    /// C++ Reference: seglinerenderer.h lines 183-184
-    vertex_buffer: Vec<SegLineVertex>,
 }
 
 impl SegLineRenderer {
@@ -355,7 +351,6 @@ impl SegLineRenderer {
             current_uv_offset: Vec2::ZERO,
             uv_offset_delta_per_ms: Vec2::ZERO,
             flags: SegLineFlags::new(),
-            vertex_buffer: Vec::new(),
         }
     }
 

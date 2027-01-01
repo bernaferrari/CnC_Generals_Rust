@@ -12,11 +12,3 @@ use ww3d_assets::{
     },
 };
 
-#[derive(Debug, Clone)]
-struct MeshBounds {
-    min: Vec3,
-    max: Vec3,
-    triangles: usize,
-    vertices: usize,
-}
-

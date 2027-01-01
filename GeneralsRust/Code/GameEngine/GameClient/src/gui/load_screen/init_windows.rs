@@ -146,7 +146,7 @@ fn run_shell_game_legal_hold_with_pump(
     let mut present = || {
         windows.with_manager(|wm| wm.update(&mut runtime.effects));
         let result = pump_load_screen_presentation(presentation_pump.as_deref_mut(), runtime);
-        gamelogic::system::game_logic::set_fp_mode();
+        game_engine::common::system::set_fp_mode();
         result
     };
     present()?;

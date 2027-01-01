@@ -5,6 +5,7 @@
 // Returning Ignored allows GameWindow::handle_widget_system/input to run.
 // ---------------------------------------------------------------------------
 
+#[cfg(test)]
 fn legacy_main_menu_message(msg: WindowMessage) -> u32 {
     use crate::gui::game_window::{GBM_MOUSE_ENTERING, GBM_MOUSE_LEAVING, GBM_SELECTED};
 
@@ -44,75 +45,6 @@ fn legacy_main_menu_message(msg: WindowMessage) -> u32 {
         WindowMessage::GadgetRightClick => 0x0082,
         WindowMessage::User(value) => value,
     }
-}
-
-fn main_menu_system(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    if effects.with_main_menu_for_window(window, |menu, effects, window| {
-        menu.system_for_window(window, legacy_main_menu_message(msg), data1, data2, effects)
-    }) {
-        WindowMsgHandled::Handled
-    } else {
-        WindowMsgHandled::Ignored
-    }
-}
-
-fn control_bar_system(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    cb::receiving_control_bar_system(window, msg, data1, data2, effects)
-}
-
-fn control_bar_observer_system(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    crate::gui::control_bar::control_bar_observer::control_bar_observer_system(
-        window, msg, data1, data2, effects,
-    )
-}
-
-fn left_hud_input(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    cb::left_hud_input(window, msg, data1, data2, effects)
-}
-
-fn default_input_callback(
-    _window: &mut GameWindow,
-    _msg: WindowMessage,
-    _data1: WindowMsgData,
-    _data2: WindowMsgData,
-) -> WindowMsgHandled {
-    WindowMsgHandled::Ignored
-}
-
-fn options_menu_system(
-    window: &mut GameWindow,
-    msg: WindowMessage,
-    data1: WindowMsgData,
-    data2: WindowMsgData,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> WindowMsgHandled {
-    effects.with_options_menu(|menu, effects| {
-        menu.system_with_effects(window, msg, data1, data2, effects)
-    })
 }
 
 // ---------------------------------------------------------------------------

@@ -74,12 +74,31 @@ pub fn toggle_replay_controls_owned(
     }
 }
 
+/// Prefer a bound `ClientUiCallbackPort`, falling back to `TheGameLogic` when `None`.
+pub fn show_replay_controls_with_port(
+    receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
+) {
+    let replay = session_port
+        .map(|port| port.is_in_replay_game())
+        .unwrap_or_else(TheGameLogic::is_in_replay_game);
+    show_replay_controls_owned(receiving_manager, replay);
+}
+
+/// Prefer a bound `ClientUiCallbackPort`, falling back to `TheGameLogic` when `None`.
+pub fn toggle_replay_controls_with_port(
+    receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
+) {
+    let replay = session_port
+        .map(|port| port.is_in_replay_game())
+        .unwrap_or_else(TheGameLogic::is_in_replay_game);
+    toggle_replay_controls_owned(receiving_manager, replay);
+}
+
 /// Standalone Core adapter reads its legacy mode only at this boundary.
 pub fn show_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
-    let replay = TheGameLogic::is_in_replay_game();
-    (|manager: &mut crate::gui::window_manager::WindowManager| {
-        show_replay_controls_owned(manager, replay)
-    })(receiving_manager);
+    show_replay_controls_with_port(receiving_manager, None);
 }
 
 pub fn hide_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
@@ -89,10 +108,7 @@ pub fn hide_replay_controls(receiving_manager: &mut crate::gui::window_manager::
 }
 
 pub fn toggle_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
-    let replay = TheGameLogic::is_in_replay_game();
-    (|manager: &mut crate::gui::window_manager::WindowManager| {
-        toggle_replay_controls_owned(manager, replay)
-    })(receiving_manager);
+    toggle_replay_controls_with_port(receiving_manager, None);
 }
 
 #[cfg(test)]

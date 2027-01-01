@@ -257,6 +257,7 @@ impl GameClient {
         Ok(())
     }
 
+    #[cfg(test)]
     fn tick_mapped_drawables_with_particles(
         &mut self,
         frames: NativeParticleFrames,

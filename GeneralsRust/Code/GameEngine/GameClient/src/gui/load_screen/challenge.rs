@@ -377,33 +377,6 @@ fn activate_challenge_pieces_frame_windows(
     }
 }
 
-fn set_challenge_bio_entry_text(
-    wm: &mut WindowManager,
-    side: &str,
-    persona: &ChallengePersonaText,
-) {
-    set_window_text(
-        wm,
-        &format!("ChallengeLoadScreen.wnd:BigNameEntry{side}"),
-        &persona.big_name,
-    );
-    set_window_text(
-        wm,
-        &format!("ChallengeLoadScreen.wnd:BioNameEntry{side}"),
-        &persona.name,
-    );
-    set_window_text(
-        wm,
-        &format!("ChallengeLoadScreen.wnd:BioBirthplaceEntry{side}"),
-        &persona.rank,
-    );
-    set_window_text(
-        wm,
-        &format!("ChallengeLoadScreen.wnd:BioStrategyEntry{side}"),
-        &persona.strategy,
-    );
-}
-
 fn update_teletype_text(
     wm: &mut WindowManager,
     window_name: &str,

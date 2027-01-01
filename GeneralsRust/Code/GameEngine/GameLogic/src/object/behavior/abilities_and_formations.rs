@@ -114,14 +114,6 @@ pub mod flammable_update {
     impl_noop_damage!(FlammableUpdate);
 
     stub_factory!(FlammableUpdateFactory, FlammableUpdate);
-
-    pub(crate) fn ignite_fire_spread_target(
-        _owner: &Arc<RwLock<Object>>,
-        _random: &mut dyn game_engine::common::common_services::LogicRandom,
-        _context: &mut dyn game_engine::common::thing::update_module::UpdateScheduleContext,
-    ) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 pub mod hijacker_update {

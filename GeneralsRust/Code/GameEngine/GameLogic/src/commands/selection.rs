@@ -95,33 +95,9 @@ impl Default for SelectionCriteria {
     }
 }
 
-/// Information about current selection - matches C++ SelectionInfo
-#[derive(Debug, Clone, Default)]
-pub struct SelectionInfo {
-    // Current selection counts
-    pub current_count_enemies: Int,
-    pub current_count_civilians: Int,
-    pub current_count_mine: Int,
-    pub current_count_mine_infantry: Int,
-    pub current_count_mine_buildings: Int,
-    pub current_count_friends: Int,
-
-    // New selection counts (for preview)
-    pub new_count_enemies: Int,
-    pub new_count_civilians: Int,
-    pub new_count_mine: Int,
-    pub new_count_mine_buildings: Int,
-    pub new_count_friends: Int,
-    pub new_count_garrisonable_buildings: Int,
-    pub new_count_crates: Int,
-
-    // Selection flags
-    pub select_enemies: Bool,
-    pub select_civilians: Bool,
-    pub select_mine: Bool,
-    pub select_mine_buildings: Bool,
-    pub select_friends: Bool,
-}
+/// Information about current selection - matches C++ SelectionInfo (hoisted
+/// to `generals_game_domain::primitives`).
+pub use generals_game_domain::primitives::SelectionInfo;
 
 /// A single selected object with metadata
 #[derive(Debug, Clone)]

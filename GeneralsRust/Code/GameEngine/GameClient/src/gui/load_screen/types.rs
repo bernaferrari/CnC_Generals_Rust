@@ -15,18 +15,10 @@ const TELETYPE_UPDATE_FREQ: i32 = 2;
 pub const SHELL_GAME_LEGAL_HOLD_MILLIS: u32 = 3_000;
 #[cfg(not(target_arch = "wasm32"))]
 const SHELL_GAME_LEGAL_UPDATE_INTERVAL: Duration = Duration::from_millis(100);
-// C++ runs the campaign/Challenge prelude synchronously before map work.  Rust
-// must retain a finite escape hatch when a video backend never becomes ready;
-// otherwise this non-event-loop pump could livelock the UI thread forever.
-pub(crate) const LOAD_SCREEN_PRELUDE_MAX_PUMPS: usize = 4_096;
 #[cfg(not(test))]
 const LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL: Duration = Duration::from_millis(1);
 #[cfg(test)]
 const LOAD_SCREEN_PRELUDE_MOVIE_IDLE_INTERVAL: Duration = Duration::ZERO;
-#[cfg(not(test))]
-const LOAD_SCREEN_PRELUDE_MIN_SPEC_UPDATE_INTERVAL: Duration = Duration::from_millis(100);
-#[cfg(test)]
-const LOAD_SCREEN_PRELUDE_MIN_SPEC_UPDATE_INTERVAL: Duration = Duration::ZERO;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadScreenGameMode {

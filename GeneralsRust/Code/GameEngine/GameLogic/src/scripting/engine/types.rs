@@ -54,22 +54,10 @@ pub struct ScriptEngine {
     common: Arc<game_engine::common::common_services::CommonServices>,
     /// Exact world owner for Core named-object actions and Xfer fixups.
     object_registry: Arc<crate::object::registry::ObjectRegistry>,
-    /// Waypoints for standalone script actions belong to this engine's terrain.
-    terrain: Arc<RwLock<crate::terrain::TerrainLogic>>,
     /// Core's named object table, also read during legacy Xfer.
     named_objects: Arc<NamedObjectTracker>,
-    /// C++ GarrisonContain named evac dispositions of this engine's world.
-    named_evac: Arc<Mutex<std::collections::HashMap<String, u32>>>,
-    /// C++ TheEva of the world that built this engine (Eva.cpp setEnabled).
-    eva: Arc<Mutex<crate::helpers::EvaState>>,
     /// The world that built this engine (C++ its GameEngine's TheInGameUI).
     owner_world: std::sync::Weak<crate::system::engine_stores::WorldServices>,
-    /// The resolved ControlBar catalog slot of the world that built this engine.
-    control_bar_bridge: game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::PresentationBridgeStores,
-        Option<Arc<crate::control_bar::ControlBarBridge>>,
-    >,
-    control_bar_ui_hooks: Arc<Mutex<Option<Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     runtime: ScriptInterpreter,
 }
 

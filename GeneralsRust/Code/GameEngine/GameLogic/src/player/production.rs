@@ -273,14 +273,6 @@ impl Player {
         });
     }
 
-    /// Attack tracking
-    pub(crate) fn set_attacked_by_at(&mut self, player_index: Int, frame: u32) {
-        if player_index >= 0 && (player_index as usize) < MAX_PLAYER_COUNT {
-            self.attacked_by[player_index as usize] = true;
-            self.attacked_frame = frame;
-        }
-    }
-
     pub fn get_attacked_by(&self, player_index: Int) -> Bool {
         if player_index >= 0 && (player_index as usize) < MAX_PLAYER_COUNT {
             self.attacked_by[player_index as usize]

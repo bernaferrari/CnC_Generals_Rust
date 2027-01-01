@@ -11,7 +11,6 @@ impl Default for UiSelection {
             idle_workers: Vec::new(),
             // Selection tracking
             frame_selection_changed: 0,
-            displayed_max_warning: false,
         }
     }
 }
@@ -28,7 +27,6 @@ impl Default for UiPointer {
             scroll_amount_y: 0.0,
             moused_over_drawable_id: 0,
             hints: Vec::new(),
-            next_hint_index: 0,
             // Scroll anchors (C++ constructor: InGameUI.cpp:1022-1023)
             draw_rmb_scroll_anchor: false,
             move_rmb_scroll_anchor: false,
@@ -75,8 +73,6 @@ impl Default for UiMessages {
             messages_enabled: true,
             // C++: m_messagesOn = TRUE
             messages: Vec::new(),
-            // Popup message defaults (C++ constructor: InGameUI.cpp:925)
-            popup_message_color: 0xFFFFFFFF,
         }
     }
 }

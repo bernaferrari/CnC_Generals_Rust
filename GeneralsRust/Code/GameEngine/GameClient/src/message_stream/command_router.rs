@@ -9,12 +9,10 @@ use thiserror::Error;
 
 use gamelogic::commands::command::Command;
 use game_engine::common::message_stream::CommandType;
-use gamelogic::commands::command_queue::{
-    CommandPriority, QueuedCommand, get_command_queue_manager,
-};
+use gamelogic::commands::command_queue::{QueuedCommand, get_command_queue_manager};
 use game_engine::common::ascii_string::AsciiString;
 use generals_game_domain::primitives::{
-    Coord3D as LogicCoord3D, IRegion2D as LogicRegion2D, Int, ObjectID,
+    CommandPriority, Coord3D as LogicCoord3D, IRegion2D as LogicRegion2D, Int, ObjectID,
 };
 
 use super::game_message::{
@@ -552,19 +550,6 @@ fn single_object_command(cmd_type: CommandType, object: ObjectID, player: Int) -
     let mut command = Command::new(cmd_type);
     command.set_player_index(player);
     command.append_object_id_argument(object);
-    command
-}
-
-fn double_object_command(
-    cmd_type: CommandType,
-    first: ObjectID,
-    second: ObjectID,
-    player: Int,
-) -> Command {
-    let mut command = Command::new(cmd_type);
-    command.set_player_index(player);
-    command.append_object_id_argument(first);
-    command.append_object_id_argument(second);
     command
 }
 

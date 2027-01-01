@@ -102,7 +102,8 @@ fn power_plant_rods_extend_upgrading_then_upgraded() {
 fn supply_warehouse_create_seeds_starting_boxes() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = GameLogic::new();
-    let mut t = ThingTemplate::new("SupplyWarehouse");
+    let mut t = ThingTemplate::new("SupplyWarehouse")
+        .with_body_kind(crate::game_logic::thing::BodyKind::Immortal);
     t.set_health(1000.0);
     t.add_kind_of(KindOf::Harvestable);
     logic.definitions.templates.insert("SupplyWarehouse".into(), t);

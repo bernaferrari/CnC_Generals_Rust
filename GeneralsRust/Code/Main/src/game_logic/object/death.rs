@@ -859,6 +859,7 @@ impl Object {
     ) {
         if self.life.native_lifecycle.is_some()
             || self.thing.template.modules.native_lifecycle_definitions.is_some()
+            || self.thing.template.modules.receiving_object_definition.is_some()
             || self.life.demise.lifetime_update.is_some()
         {
             return;
@@ -872,7 +873,7 @@ impl Object {
                 |traits| traits.lifetime_msec_range,
             );
         if let Some(range) = range {
-            let is_hulk = self.identity.template_name.to_ascii_lowercase().contains("hulk");
+            let is_hulk = self.is_kind_of(KindOf::Hulk);
             let hulk_override =
                 (is_hulk && hulk_override_frames >= 0).then_some(hulk_override_frames as u32);
             self.life.demise.lifetime_update = Some(

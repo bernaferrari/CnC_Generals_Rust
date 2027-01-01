@@ -45,7 +45,7 @@ fn veterancy_overlay_for_level(level: generals_sim::object::VeterancyLevel) -> O
 }
 
 fn occupant_from_exact_scan(
-    scan: &gamelogic::helpers::ClientControlBarOccupantScan,
+    scan: &generals_presentation::client_dto::ClientControlBarOccupantScan,
 ) -> StructureInventoryOccupant {
     StructureInventoryOccupant {
         object_id: scan.object_id,
@@ -62,8 +62,8 @@ pub(super) fn do_transport_inventory_ui(
     presentation_garrisoned_count: usize,
     presentation_occupants: &[StructureInventoryOccupant],
     receiving_unmanned: Option<bool>,
-    exact_scan: Option<&gamelogic::helpers::ClientControlBarObjectScan>,
-    exact_occupants: Option<&[gamelogic::helpers::ClientControlBarOccupantScan]>,
+    exact_scan: Option<&generals_presentation::client_dto::ClientControlBarObjectScan>,
+    exact_occupants: Option<&[generals_presentation::client_dto::ClientControlBarOccupantScan]>,
     exact_owner_bound: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if context.selected_objects.len() != 1 {
@@ -243,8 +243,8 @@ pub(super) fn append_structure_inventory_commands_with_presentation(
     >,
     receiving_frame: bool,
     definitions: Option<&game_engine::common::ini::command_definitions::CommandDefinitions>,
-    exact_scan: Option<&gamelogic::helpers::ClientControlBarObjectScan>,
-    exact_occupants: Option<&[gamelogic::helpers::ClientControlBarOccupantScan]>,
+    exact_scan: Option<&generals_presentation::client_dto::ClientControlBarObjectScan>,
+    exact_occupants: Option<&[generals_presentation::client_dto::ClientControlBarOccupantScan]>,
     exact_owner_bound: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if context.selected_objects.len() != 1 {

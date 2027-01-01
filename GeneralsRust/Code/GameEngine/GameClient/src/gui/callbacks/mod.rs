@@ -13,14 +13,128 @@ pub mod challenge_menu;
 pub mod control_bar_callbacks;
 pub mod difficulty_select;
 pub mod diplomacy;
+#[cfg(feature = "legacy_menus")]
 pub mod download_menu;
+#[cfg(not(feature = "legacy_menus"))]
+pub mod download_menu {
+    use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
+
+    pub fn download_menu_init(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _receiving_manager: &mut crate::gui::window_manager::WindowManager,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn download_menu_shutdown(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
+    ) {
+    }
+
+    pub fn download_menu_update(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _receiving_manager: &mut crate::gui::window_manager::WindowManager,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn download_menu_input(
+        _window: &mut GameWindow,
+        _msg: WindowMessage,
+        _data1: WindowMsgData,
+        _data2: WindowMsgData,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        WindowMsgHandled::Ignored
+    }
+
+    pub fn download_menu_system(
+        _window: &mut GameWindow,
+        _msg: WindowMessage,
+        _data1: WindowMsgData,
+        _data2: WindowMsgData,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        WindowMsgHandled::Ignored
+    }
+}
 pub mod game_info_window;
 pub mod generals_exp_points;
 pub mod ime_candidate;
 pub mod in_game_popup_message;
 pub mod ingame_callbacks;
 pub mod keyboard_options_menu;
+#[cfg(feature = "legacy_menus")]
 pub mod lan_game_options_menu;
+#[cfg(not(feature = "legacy_menus"))]
+pub mod lan_game_options_menu {
+    use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
+
+    #[cfg(test)]
+    pub(crate) struct LanGameOptionsState {
+        setup: std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>>,
+    }
+
+    #[cfg(test)]
+    impl LanGameOptionsState {
+        pub(crate) fn for_setup(
+            setup: std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>>,
+        ) -> Self {
+            Self { setup }
+        }
+
+        pub(crate) fn setup_handle(
+            &self,
+        ) -> std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>> {
+            std::sync::Arc::clone(&self.setup)
+        }
+    }
+
+    pub fn lan_game_options_menu_init(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn lan_game_options_menu_update(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn lan_game_options_menu_shutdown(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn lan_game_options_menu_system(
+        _window: &GameWindow,
+        _msg: WindowMessage,
+        _data1: WindowMsgData,
+        _data2: WindowMsgData,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        WindowMsgHandled::Ignored
+    }
+
+    pub fn lan_game_options_menu_input(
+        _window: &GameWindow,
+        _msg: WindowMessage,
+        _data1: WindowMsgData,
+        _data2: WindowMsgData,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        WindowMsgHandled::Ignored
+    }
+}
 #[cfg(feature = "online_ui")]
 pub mod lan_lobby_menu;
 #[cfg(not(feature = "online_ui"))]
@@ -63,7 +177,53 @@ pub fn challenge_general_starts_enabled(template_name: &str) -> bool {
         .unwrap_or(true)
 }
 
+#[cfg(feature = "legacy_menus")]
 pub mod lan_map_select_menu;
+#[cfg(not(feature = "legacy_menus"))]
+pub mod lan_map_select_menu {
+    use crate::gui::{GameWindow, WindowLayout, WindowMessage, WindowMsgData, WindowMsgHandled};
+
+    pub fn lan_map_select_menu_init(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn lan_map_select_menu_update(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+    ) {
+    }
+
+    pub fn lan_map_select_menu_shutdown(
+        _layout: &WindowLayout,
+        _user_data: Option<&mut dyn std::any::Any>,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+    }
+
+    pub fn lan_map_select_menu_system(
+        _window: &GameWindow,
+        _msg: WindowMessage,
+        _data1: WindowMsgData,
+        _data2: WindowMsgData,
+        _receiving_manager: &mut crate::gui::window_manager::WindowManager,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        WindowMsgHandled::Ignored
+    }
+
+    pub fn lan_map_select_menu_input(
+        _window: &GameWindow,
+        _msg: WindowMessage,
+        _data1: WindowMsgData,
+        _data2: WindowMsgData,
+        _effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) -> WindowMsgHandled {
+        WindowMsgHandled::Ignored
+    }
+}
 pub mod menu_callbacks;
 pub mod message_box;
 pub mod motd;

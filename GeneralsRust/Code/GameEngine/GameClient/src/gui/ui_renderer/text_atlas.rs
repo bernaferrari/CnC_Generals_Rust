@@ -80,6 +80,7 @@ impl TexelRect {
         }
     }
 
+    #[cfg(test)]
     fn overlaps(self, other: TexelRect) -> bool {
         self.x < other.x + other.width
             && other.x < self.x + self.width
@@ -265,12 +266,9 @@ impl TextAtlasLayout {
         self.entries.clear();
     }
 
+    #[cfg(test)]
     pub(super) fn page_count(&self) -> usize {
         self.pages.len()
-    }
-
-    pub(super) fn entry_count(&self) -> usize {
-        self.entries.len()
     }
 }
 
@@ -410,14 +408,6 @@ impl TextAtlas {
         self.pages.clear();
         self.quads.clear();
         self.standalone.clear();
-    }
-
-    pub(super) fn page_count(&self) -> usize {
-        self.pages.len()
-    }
-
-    pub(super) fn label_count(&self) -> usize {
-        self.layout.entry_count() + self.standalone.len()
     }
 }
 

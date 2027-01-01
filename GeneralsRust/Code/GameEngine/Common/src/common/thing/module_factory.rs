@@ -492,10 +492,6 @@ impl ModuleTemplate {
             );
         }
     }
-
-    fn module_name(&self) -> &str {
-        &self.module_name
-    }
 }
 
 /// Compatibility registration on the retained factory owner. Local rules owners
@@ -1174,13 +1170,6 @@ mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
-    #[derive(Debug)]
-    struct StubThing;
-
-    impl Thing for StubThing {
-        // Uses default `Thing` methods.
-    }
-
     #[derive(Debug, Clone)]
     struct StubModuleData;
 
@@ -1241,21 +1230,6 @@ mod tests {
 
     fn override_new_module_data(_ini: Option<&mut INI>) -> Box<dyn ModuleData> {
         Box::new(StubModuleData)
-    }
-
-    fn make_descriptor(
-        name: &str,
-        tag: &str,
-        interface_mask: ModuleInterfaceType,
-    ) -> TemplateModuleDescriptor {
-        TemplateModuleDescriptor {
-            name: AsciiString::from(name),
-            module_tag: AsciiString::from(tag),
-            interface_mask,
-            inheritable: false,
-            overrideable_by_like_kind: false,
-            copied_from_default: false,
-        }
     }
 
     #[test]

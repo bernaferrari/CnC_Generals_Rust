@@ -17,14 +17,12 @@ pub use generals_sim::object::special_power_update::SpecialPowerUpdateModuleData
 
 #[derive(Debug, Clone)]
 pub struct SpecialPowerUpdateModule {
-    owner_object_id: u32,
     module_data: ModuleDataHandle,
 }
 
 impl SpecialPowerUpdateModule {
-    pub fn new(owner_object_id: u32, _object: Weak<RwLock<GameObject>>) -> Self {
+    pub fn new(_owner_object_id: u32, _object: Weak<RwLock<GameObject>>) -> Self {
         Self {
-            owner_object_id,
             module_data: ModuleDataHandle::new(SpecialPowerUpdateModuleData::default()),
         }
     }

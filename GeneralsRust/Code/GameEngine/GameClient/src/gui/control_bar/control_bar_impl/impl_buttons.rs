@@ -561,20 +561,8 @@ impl ControlBar {
         }
     }
 
-    /// C++ populateCommand NEED_SPECIAL_POWER_SCIENCE hide + copyImagesFrom rank 1/3/8.
-    fn apply_need_special_power_science(
-        &self,
-        cmd: &mut CommandButton,
-        logic_button: &gamelogic::command_button::CommandButton,
-    ) {
-        let required = logic_button
-            .get_special_power_template()
-            .map(|sp| sp.get_required_science())
-            .unwrap_or(SCIENCE_INVALID);
-        self.apply_special_power_science_required(cmd, required);
-    }
-
-    /// `apply_need_special_power_science` with the power's required science
+    /// C++ populateCommand NEED_SPECIAL_POWER_SCIENCE hide + copyImagesFrom rank 1/3/8,
+    /// with the power's required science
     /// already resolved by the caller's catalog. Everything below the
     /// resolution is one shared code path so the legacy enriched lookup and
     /// the canonical catalog lookup cannot drift apart.

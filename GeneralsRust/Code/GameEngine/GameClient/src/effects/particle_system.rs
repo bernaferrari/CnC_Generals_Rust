@@ -710,6 +710,7 @@ impl ParticleSystem {
     /// * `local_player_index` - Player index for visibility checks
     /// * `current_frame` - Current game frame for timing
     /// C++ update order: delay (return) → wind/transform → emit → particle update → lifetime.
+    #[cfg(test)]
     pub(crate) fn update(
         &mut self,
         local_player_index: i32,
@@ -824,6 +825,7 @@ impl ParticleSystem {
             drawable_pose,
             object_is_live,
             object_pose,
+            None,
         );
         self.update_transform_from_parent();
         self.apply_control_particle_origin();

@@ -407,30 +407,6 @@ impl Object {
         self.update_upgrade_modules_from_player();
     }
 
-    pub(crate) fn give_upgrade_with_loading_state(
-        &mut self,
-        upgrade: &UpgradeTemplate,
-        completed_player_upgrades: UpgradeMaskType,
-        loading_map: Option<bool>,
-        radar_grant: &mut dyn FnMut(&mut Object, bool),
-    ) {
-        self.construction
-            .upgrades
-            .insert(UpgradeMaskType::from_bits_retain(upgrade.mask().bits()));
-        if self
-            .get_status_bits()
-            .contains(ObjectStatusMaskType::UNDER_CONSTRUCTION)
-            || self.is_destroyed()
-        {
-            return;
-        }
-        self.apply_upgrade_modules_with_loading_state(
-            completed_player_upgrades | self.construction.upgrades,
-            loading_map,
-            radar_grant,
-        );
-    }
-
     /// Recheck installed modules against completed player and object upgrades.
     /// C++ samples guards and the complete key once before the authored-order
     /// loop; synchronous removals do not change the key seen by later modules.

@@ -54,7 +54,6 @@ impl Default for WaterSurfaces {
             water_rules: Default::default(),
             water_presentation: Default::default(),
             water_grid_enabled: false,
-            grid_water_handle: WaterHandle(0),
             water_grid: WaterGridCpuState::default(),
             water_plane: None,
             water_plane_inputs: None,
@@ -175,9 +174,6 @@ impl Default for PlacementGrid {
 impl Default for GroundTextures {
     fn default() -> Self {
         Self {
-            heightmap_texture: None,
-            blend_texture: None,
-            detail_textures: Vec::new(),
             quilt: None,
             ground_resources: None,
             quilt_stale: true,

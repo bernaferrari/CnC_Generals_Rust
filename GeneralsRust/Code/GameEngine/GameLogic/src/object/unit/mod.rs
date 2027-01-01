@@ -3,7 +3,7 @@
 //! All heavyweight unit AI runtime and test files were removed under the
 //! zero-conflict gutting pass while keeping `registry.rs` intact.
 
-#![allow(dead_code, unused_imports, unused_variables)]
+#![allow(unused_imports, unused_variables)]
 
 use crate::ai::CommandSourceType;
 use crate::common::{
@@ -36,7 +36,6 @@ mod identity {
     pub struct Unit {
         base_object: Arc<RwLock<Object>>,
         object_id: ObjectID,
-        pub(super) attack_target: Option<ObjectID>,
     }
 
     impl Unit {
@@ -48,7 +47,6 @@ mod identity {
             Ok(Self {
                 base_object,
                 object_id,
-                attack_target: None,
             })
         }
 
@@ -87,8 +85,6 @@ mod identity {
         pub fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
             None
         }
-
-        pub(crate) fn forward_command_to_flight_deck(&self, _params: &crate::ai::AiCommandParams) {}
     }
 
 }
@@ -112,20 +108,7 @@ mod types {
 }
 
 /// Specialized runtimes selected from one Object's authored modules.
-pub(crate) struct UnitAiComponents {
-    pub(crate) supply_truck_ai: Option<SupplyTruckAIUpdate>,
-    pub(crate) chinook_ai: Option<ChinookAIUpdate>,
-    pub(crate) jet_ai: Option<JetAIUpdate>,
-    pub(crate) worker_ai: Option<WorkerAIUpdate>,
-    pub(crate) dozer_ai: Option<DozerAIUpdate>,
-    pub(crate) railed_transport_ai: Option<RailedTransportAIUpdate>,
-    pub(crate) hack_internet_ai: Option<HackInternetAIUpdate>,
-    pub(crate) assault_transport_ai: Option<AssaultTransportAIUpdate>,
-    pub(crate) deliver_payload_ai: Option<DeliverPayloadAIUpdate>,
-    pub(crate) transport_ai: Option<TransportAIUpdate>,
-    pub(crate) deploy_style_ai: Option<DeployStyleAIUpdate>,
-    pub(crate) wander_ai: Option<WanderAIUpdate>,
-}
+pub(crate) struct UnitAiComponents {}
 
 /// Stubbed AI update interface for gutted `object/unit/`.
 #[derive(Debug)]
@@ -246,34 +229,13 @@ pub(crate) struct UnitAiStateLoan<'runtime, 'world>(
     PhantomData<(&'runtime mut (), &'world mut ())>,
 );
 
-impl UnitAiStateLoan<'_, '_> {
-    pub(crate) fn owner(&self) -> Option<Arc<RwLock<Object>>> {
-        None
-    }
-
-}
+impl UnitAiStateLoan<'_, '_> {}
 
 impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
-    fn dispatch_command_with_driver(
-        &mut self,
-        _params: &crate::ai::AiCommandParams,
-        _driver: &mut crate::ai::states::AIStateMachineDriver<'_>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
     fn set_final_position(&mut self, _position: &Coord3D) {}
-
-    fn is_idle_with_parent_state(&self, parent_is_idle: bool) -> bool {
-        parent_is_idle
-    }
 
     fn set_movement_target(&mut self, _target: &Coord3D) -> Result<(), String> {
         Ok(())
-    }
-
-    fn get_preferred_height(&self) -> Option<Real> {
-        None
     }
 
     fn with_cur_locomotor(&self, _f: &mut dyn FnMut(&crate::locomotor::Locomotor)) {}
@@ -281,10 +243,6 @@ impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
     fn with_cur_locomotor_mut(&mut self, _f: &mut dyn FnMut(&mut crate::locomotor::Locomotor)) {}
 
     fn get_path(&self) -> Option<()> {
-        None
-    }
-
-    fn get_path_destination(&self) -> Option<Coord3D> {
         None
     }
 
@@ -308,15 +266,9 @@ impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
         CommandSourceType::FromAi
     }
 
-    fn set_last_command_source(&mut self, _source: CommandSourceType) {}
-
     fn set_locomotor_goal_none(&mut self) {}
 
     fn remove_pathfinder_goal(&mut self) {}
-
-    fn set_locomotor_goal_orientation(&mut self, _angle: Real) {}
-
-    fn set_locomotor_goal_position_explicit(&mut self, _pos: Coord3D) {}
 
     fn set_locomotor_goal_position_on_path(&mut self) {}
 
@@ -328,87 +280,13 @@ impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
         false
     }
 
-    fn get_desired_speed(&self) -> Real {
-        0.0
-    }
-
     fn set_desired_speed(&mut self, _speed: Real) {}
-
-    fn is_in_rappel_state(&self) -> bool {
-        false
-    }
-
-    fn is_doing_combat_drop(&self) -> bool {
-        false
-    }
-
-    fn set_queue_for_path_time(&mut self, _frames: UnsignedInt) {}
-
-    fn is_temporarily_preventing_aim_success(&self) -> bool {
-        false
-    }
-
-    fn add_targeter(&mut self, _id: ObjectID, _add: bool) {}
-
-    fn clear_guard_target_type(&mut self) {}
-
-    fn set_turret_target_object(
-        &mut self,
-        _turret: TurretType,
-        _target_id: Option<ObjectID>,
-        _force_attacking: bool,
-    ) {
-    }
 
     fn is_weapon_slot_on_turret_and_aiming_at_target(
         &self,
         _slot: crate::weapon::WeaponSlotType,
         _target: ObjectID,
     ) -> bool {
-        false
-    }
-
-    fn get_supply_truck_ai_interface(&self) -> Option<&dyn SupplyTruckAIInterface> {
-        None
-    }
-
-    fn get_supply_truck_ai_interface_mut(&mut self) -> Option<&mut dyn SupplyTruckAIInterface> {
-        None
-    }
-
-    fn ignore_obstacle(
-        &mut self,
-        _obj_id: Option<ObjectID>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn ignore_obstacle_id(
-        &mut self,
-        _id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn set_current_goal_path_index(
-        &mut self,
-        _index: i32,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn get_current_goal_path_index(&self) -> i32 {
-        0
-    }
-
-    fn set_can_path_through_units(
-        &mut self,
-        _value: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn get_can_path_through_units(&self) -> bool {
         false
     }
 
@@ -420,86 +298,12 @@ impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
         0
     }
 
-    fn destroy_path(&mut self) {}
-
-    fn clear_move_out_of_way(&mut self) {}
-
     fn request_path(&mut self, _destination: &Coord3D, _is_final_goal: bool) -> Result<(), String> {
         Ok(())
     }
 
     fn can_compute_quick_path(&self) -> bool {
         false
-    }
-
-    fn get_crate_id(&self) -> ObjectID {
-        INVALID_ID
-    }
-
-    fn get_current_victim(&self) -> Option<ObjectID> {
-        None
-    }
-
-    fn set_current_victim(&mut self, _victim: Option<ObjectID>) {}
-
-    fn check_for_crate_to_pickup_id(&mut self) -> ObjectID {
-        INVALID_ID
-    }
-
-    fn get_next_mood_target_with_attack_state(
-        &mut self,
-        _called_by_ai: bool,
-        _called_during_idle: bool,
-        _is_attacking: bool,
-    ) -> Option<Arc<RwLock<Object>>> {
-        None
-    }
-
-    fn get_next_mood_check_time(&self) -> u32 {
-        0
-    }
-
-    fn reset_next_mood_check_time(&mut self) {}
-
-    fn get_mood_matrix_value(&self) -> u32 {
-        0
-    }
-
-    fn get_mood_matrix_action_adjustment(&mut self, _action: crate::ai::MoodMatrixAction) -> u32 {
-        0
-    }
-
-    fn set_original_victim_pos(&mut self, _pos: Option<Coord3D>) {}
-
-    fn set_prior_waypoint_id(&mut self, _waypoint_id: crate::waypoint::WaypointId) {}
-
-    fn set_current_waypoint_id(&mut self, _waypoint_id: crate::waypoint::WaypointId) {}
-
-    fn set_completed_waypoint_id(&mut self, _waypoint_id: Option<crate::waypoint::WaypointId>) {}
-
-    fn choose_locomotor_set(
-        &mut self,
-        _set: LocomotorSetType,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn set_allow_invalid_position(
-        &mut self,
-        _allow: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn set_precise_z_pos(
-        &mut self,
-        _precise: bool,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn get_speed(&self) -> f32 {
-        0.0
     }
 
     fn set_path_extra_distance(
@@ -509,24 +313,8 @@ impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
         Ok(())
     }
 
-    fn set_path_from_waypoint(
-        &mut self,
-        _waypoint: &crate::waypoint::Waypoint,
-        _group_offset: &Coord2D,
-    ) -> Result<(), String> {
-        Ok(())
-    }
-
     fn is_waiting_for_path(&self) -> bool {
         false
-    }
-
-    fn append_goal_position_to_path(&mut self, _goal: &Coord3D) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn request_safe_path(&mut self, _repulsor_id: ObjectID) -> Result<bool, String> {
-        Ok(false)
     }
 
     fn is_doing_ground_movement(&self) -> bool {
@@ -546,12 +334,6 @@ impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
     }
 
     fn snap_closest_goal_position(&mut self, _owner: &Object, _goal: &mut Coord3D) -> bool {
-        false
-    }
-
-    fn set_adjusts_destination(&mut self, _adjust: bool) {}
-
-    fn should_adjust_destination(&self, _state_adjusts: bool) -> bool {
         false
     }
 }

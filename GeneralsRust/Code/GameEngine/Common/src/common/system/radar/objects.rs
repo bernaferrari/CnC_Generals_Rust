@@ -31,14 +31,6 @@ pub trait RadarDataSink: Send + Sync {
     fn set_radar_data(&self, object_id: u32, present: bool);
 }
 
-#[inline]
-pub fn has_radar_data_sink() -> bool {
-    crate::common::common_services::common_services()
-        .system
-        .has_radar_data_sink
-        .load(std::sync::atomic::Ordering::Acquire)
-}
-
 fn data_sink() -> Option<Arc<dyn RadarDataSink>> {
     let sys = &crate::common::common_services::common_services().system;
     if !sys

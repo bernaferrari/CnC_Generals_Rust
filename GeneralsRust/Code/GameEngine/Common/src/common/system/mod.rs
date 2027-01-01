@@ -16,6 +16,7 @@ pub mod disabled_types;
 pub mod encrypt;
 pub mod file;
 pub mod file_system;
+pub mod fp_mode;
 pub mod function_lexicon;
 pub mod game_common;
 pub mod game_type;
@@ -42,6 +43,7 @@ pub mod upgrade;
 
 // Re-export commonly used types
 pub use data_chunk_io::{DataChunkInfo, DataChunkInput, DataChunkOutput, DataChunkVersionType};
+pub use fp_mode::set_fp_mode;
 pub use geometry::{BoundingBox, Coord2D, Coord3D, GeometryInfo, GeometryRegion2D, GeometryType, ICoord2D, ICoord3D, IRegion2D, Matrix3D, Point2D, Point3D, RGBColor, Rectangle, Region2D, Region3D};
 pub use radar::{RadarBridgeSample, RadarDataSink, RadarEventFeedback, RadarEventOwner, RadarMapSource, RadarObjectInsert, RadarObjectProvider, RadarTerrainPaintSource, RadarVictimInfo, RadarWindowGeom, RadarWindowSource, register_radar_event_feedback, register_radar_terrain_paint_source, resolve_radar_object_color};
 pub use registry::{get_registry_language, get_string_from_registry, get_unsigned_int_from_registry};

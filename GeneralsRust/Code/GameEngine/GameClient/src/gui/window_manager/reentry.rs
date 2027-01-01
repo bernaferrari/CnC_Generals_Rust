@@ -88,10 +88,13 @@ struct WindowManagerOwnerState {
         std::sync::Mutex<crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState>,
     >,
     /// LAN game options menu state (was process TLS).
+    #[cfg(any(feature = "legacy_menus", test))]
     lan_game_options: RefCell<crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState>,
     /// LAN map-select layout slot (was process TLS).
+    #[cfg(feature = "legacy_menus")]
     lan_map_select_layout: RefCell<Option<Rc<RefCell<crate::gui::WindowLayout>>>>,
     /// LAN map-select menu state (was process TLS).
+    #[cfg(feature = "legacy_menus")]
     lan_map_select_state: std::sync::Arc<
         std::sync::Mutex<crate::gui::callbacks::lan_map_select_menu::LanMapSelectState>,
     >,
@@ -100,6 +103,7 @@ struct WindowManagerOwnerState {
     /// GameInfoWindow state (was process TLS).
     game_info_window_state: RefCell<crate::gui::callbacks::game_info_window::GameInfoWindowState>,
     /// DownloadMenu state (was process TLS).
+    #[cfg(feature = "legacy_menus")]
     download_menu_state: Rc<RefCell<crate::gui::callbacks::download_menu::DownloadMenuState>>,
     /// LAN lobby menu state (was process TLS).
     #[cfg(feature = "online_ui")]
@@ -111,6 +115,9 @@ struct WindowManagerOwnerState {
     >,
     /// Client-owned network state (offline stub queues, or the real crate's services).
     network_compat: crate::NetworkState,
+    /// Optional inverted UI callback port bound by the driving host/client.
+    session_port:
+        RefCell<Option<Arc<dyn generals_presentation::client_ports::ClientUiCallbackPort>>>,
     /// Push-button audio hook (was process TLS BUTTON_AUDIO).
     button_audio: RefCell<Option<crate::gui::gadgets::ButtonAudioHook>>,
     /// DisplayStringManager (was process TLS DISPLAY_STRING_MANAGER).
@@ -295,13 +302,16 @@ impl WindowManagerOwner {
                 skirmish_map_select_state: std::sync::Arc::new(std::sync::Mutex::new(
                     crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState::default(),
                 )),
+                #[cfg(any(feature = "legacy_menus", test))]
                 lan_game_options: RefCell::new(
                     crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState::for_setup(
                         std::sync::Arc::clone(&lan_setup),
                     ),
                 ),
                 lan_setup,
+                #[cfg(feature = "legacy_menus")]
                 lan_map_select_layout: RefCell::new(None),
+                #[cfg(feature = "legacy_menus")]
                 lan_map_select_state: std::sync::Arc::new(std::sync::Mutex::new(
                     crate::gui::callbacks::lan_map_select_menu::LanMapSelectState::default(),
                 )),
@@ -309,6 +319,7 @@ impl WindowManagerOwner {
                 game_info_window_state: RefCell::new(
                     crate::gui::callbacks::game_info_window::GameInfoWindowState::default(),
                 ),
+                #[cfg(feature = "legacy_menus")]
                 download_menu_state: Rc::new(RefCell::new(
                     crate::gui::callbacks::download_menu::DownloadMenuState::default(),
                 )),
@@ -321,6 +332,7 @@ impl WindowManagerOwner {
                     std::collections::VecDeque::new(),
                 )),
                 network_compat: crate::NetworkState::new(),
+                session_port: RefCell::new(None),
                 button_audio: RefCell::new(None),
                 display_string_manager: RefCell::new(crate::gui::display_string::DisplayStringManager::new()),
                 #[cfg(feature = "online_ui")]
@@ -699,6 +711,7 @@ impl WindowManagerOwner {
         self.state.skirmish_map_select_state.clone()
     }
 
+    #[cfg(any(feature = "legacy_menus", test))]
     pub(crate) fn with_lan_game_options_mut<R>(
         &self,
         f: impl FnOnce(&RefCell<crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState>) -> R,
@@ -706,6 +719,7 @@ impl WindowManagerOwner {
         f(&self.state.lan_game_options)
     }
 
+    #[cfg(feature = "legacy_menus")]
     pub(crate) fn with_lan_map_select_layout_mut<R>(
         &self,
         f: impl FnOnce(&mut Option<Rc<RefCell<crate::gui::WindowLayout>>>) -> R,
@@ -713,6 +727,7 @@ impl WindowManagerOwner {
         f(&mut self.state.lan_map_select_layout.borrow_mut())
     }
 
+    #[cfg(feature = "legacy_menus")]
     pub(crate) fn lan_map_select_state_handle(
         &self,
     ) -> std::sync::Arc<
@@ -736,6 +751,7 @@ impl WindowManagerOwner {
         f(&mut self.state.game_info_window_state.borrow_mut())
     }
 
+    #[cfg(feature = "legacy_menus")]
     pub(crate) fn download_menu_state_handle(
         &self,
     ) -> Rc<RefCell<crate::gui::callbacks::download_menu::DownloadMenuState>> {
@@ -745,6 +761,21 @@ impl WindowManagerOwner {
     /// Network state owned by this client.
     pub fn network_compat(&self) -> &crate::NetworkState {
         &self.state.network_compat
+    }
+
+    /// Bind or clear this client's inverted UI callback port (`ClientUiCallbackPort`).
+    pub fn set_session_port(
+        &self,
+        port: Option<Arc<dyn generals_presentation::client_ports::ClientUiCallbackPort>>,
+    ) {
+        *self.state.session_port.borrow_mut() = port;
+    }
+
+    /// Return the bound UI callback port for this client, if any.
+    pub fn session_port(
+        &self,
+    ) -> Option<Arc<dyn generals_presentation::client_ports::ClientUiCallbackPort>> {
+        self.state.session_port.borrow().clone()
     }
 
     pub(crate) fn record_widget_tree_click_used(&self, used: bool) {
@@ -922,14 +953,6 @@ impl WindowManagerOwner {
     ) {
         self.state.residual_shell_map_action.set(action);
         self.state.residual_shell_map_on.set(shell_map_on);
-    }
-
-    pub(crate) fn residual_shell_map_action(&self) -> ResidualShellMapAction {
-        self.state.residual_shell_map_action.get()
-    }
-
-    pub(crate) fn residual_shell_map_on(&self) -> bool {
-        self.state.residual_shell_map_on.get()
     }
 
     pub(crate) fn drain_deferred_shell_pushes(&self) -> Vec<String> {

@@ -33,44 +33,18 @@ impl DestroyModuleData for KeepObjectDieModuleData {
 ///
 /// (Matches C++ KeepObjectDie)
 #[derive(Debug)]
-pub struct KeepObjectDie {
-    /// Weak reference to the owning object
-    object_id: ObjectID,
-    /// Module data
-    #[allow(dead_code)]
-    module_data: Arc<KeepObjectDieModuleData>,
-}
+pub struct KeepObjectDie;
 
 impl KeepObjectDie {
     /// Create a new KeepObjectDie module
     /// (matches C++ KeepObjectDie constructor)
-    pub fn new(object: Arc<RwLock<Object>>, module_data: Arc<KeepObjectDieModuleData>) -> Self {
-        Self {
-            object_id: object
-                .read()
-                .ok()
-                .map(|g| g.get_id())
-                .unwrap_or(crate::common::INVALID_ID),
-            module_data,
-        }
+    pub fn new(_object: Arc<RwLock<Object>>, _module_data: Arc<KeepObjectDieModuleData>) -> Self {
+        Self
     }
 
     /// Get module name
     pub fn get_module_name() -> &'static str {
         "KeepObjectDie"
-    }
-
-    /// Get the owning object if still alive
-    fn get_object_id(&self) -> crate::common::ObjectID {
-        self.object_id
-    }
-
-    fn get_object(&self) -> Option<Arc<RwLock<Object>>> {
-        let id = self.get_object_id();
-        if id == crate::common::INVALID_ID {
-            return None;
-        }
-        crate::object::registry::OBJECT_REGISTRY.get_object(id)
     }
 }
 

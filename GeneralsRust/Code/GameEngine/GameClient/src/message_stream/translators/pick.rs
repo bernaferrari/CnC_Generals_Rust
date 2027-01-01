@@ -254,7 +254,7 @@ pub(super) fn collect_selectable_objects(
 }
 
 fn selection_fact_matches_context_pick_profile(
-    fact: &gamelogic::helpers::ClientSelectionObjectFact,
+    fact: &generals_presentation::client_dto::ClientSelectionObjectFact,
     profile: ContextPickProfile,
 ) -> bool {
     if fact.destroyed || fact.effectively_dead || fact.unselectable || fact.masked {

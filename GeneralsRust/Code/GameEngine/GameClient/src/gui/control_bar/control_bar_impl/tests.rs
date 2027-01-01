@@ -1142,7 +1142,7 @@ mod tests {
     ) {
         let mut player = gamelogic::player::Player::new_for_world(1, world);
         player.set_display_name(name);
-        player.set_player_type(gamelogic::player::PlayerType::Human, false);
+        player.set_player_type(generals_game_domain::primitives::PlayerType::Human, false);
         world
             .players()
             .write()

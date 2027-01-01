@@ -50,14 +50,7 @@ use crate::object::{CrushSquishTestType, Object};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::path::PATHFIND_CELL_SIZE_F;
 use std::collections::HashMap;
-use std::f32::consts::PI;
 use std::sync::{Arc, RwLock};
-
-/// Wave 313: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
 
 /// Main collision system coordinating all collision subsystems
 pub struct CollisionSystem {
@@ -66,41 +59,9 @@ pub struct CollisionSystem {
     partition: Arc<RwLock<PartitionManager>>,
     /// Collision response handler
     response_handler: CollisionResponseHandler,
-    /// Per-object collision configuration
-    object_configs: HashMap<ObjectId, ConfiguredResponse>,
     /// Statistics
     collision_count: usize,
     frame_number: u64,
-}
-
-struct ConfiguredResponse {
-    config: CollisionResponseConfig,
-    from_birth: bool,
-}
-
-#[derive(Clone)]
-struct AiCollisionInfo {
-    id: ObjectId,
-    position: GameCoord3D,
-    direction: (f32, f32),
-    is_infantry: bool,
-    is_vehicle: bool,
-    is_dozer: bool,
-    using_ability: bool,
-    moving: bool,
-    ground: bool,
-    busy: bool,
-    can_path_through_units: bool,
-    waiting_for_path: bool,
-    dead: bool,
-    path_destination: Option<GameCoord3D>,
-    frames_blocked: u32,
-    moving_backwards: bool,
-    velocity: Vec3D,
-    formation_id: FormationID,
-    move_priority: LocomotorPriority,
-    group_id: Option<u32>,
-    ai: Arc<std::sync::Mutex<dyn crate::modules::AIUpdateInterface>>,
 }
 
 impl CollisionSystem {
@@ -114,7 +75,6 @@ impl CollisionSystem {
         Self {
             partition,
             response_handler: CollisionResponseHandler::new(),
-            object_configs: HashMap::new(),
             collision_count: 0,
             frame_number: 0,
         }
@@ -154,7 +114,6 @@ impl CollisionSystem {
     /// Unregister an object from the collision system
     pub fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
         self.pm_mut().unregister_object(id)?;
-        self.object_configs.remove(&id);
         Ok(())
     }
 
@@ -177,93 +136,7 @@ impl CollisionSystem {
     }
 
     /// Set collision response configuration for an object
-    pub fn set_collision_config(&mut self, id: ObjectId, config: CollisionResponseConfig) {
-        self.object_configs.insert(
-            id,
-            ConfiguredResponse {
-                config,
-                from_birth: false,
-            },
-        );
-    }
-
-    fn normalize_angle(angle: f32) -> f32 {
-        let mut result = angle;
-        while result > PI {
-            result -= 2.0 * PI;
-        }
-        while result < -PI {
-            result += 2.0 * PI;
-        }
-        result
-    }
-
-    fn relative_angle(facing: (f32, f32), to_target: (f32, f32)) -> f32 {
-        let facing_angle = facing.1.p_atan2(facing.0);
-        let target_angle = to_target.1.p_atan2(to_target.0);
-        Self::normalize_angle(target_angle - facing_angle)
-    }
-
-    fn calculate_max_blocked_speed(
-        a: &AiCollisionInfo,
-        b: &AiCollisionInfo,
-        cur_max: Real,
-    ) -> Option<Real> {
-        if cur_max <= 0.0 {
-            return None;
-        }
-        let vector_to_other = {
-            let mut vx = b.position.x - a.position.x;
-            let mut vy = b.position.y - a.position.y;
-            let length = (vx * vx + vy * vy).sqrt();
-            if length > 0.0 {
-                vx /= length;
-                vy /= length;
-            }
-            (vx, vy)
-        };
-
-        let dot_product = vector_to_other.0 * b.direction.0 + vector_to_other.1 * b.direction.1;
-        if dot_product < 0.0 {
-            return Some(0.0);
-        }
-
-        let mut other_speed = b.velocity.length();
-        if other_speed <= 0.0 {
-            other_speed = b.ai.get_speed() as Real;
-        }
-        let away_speed = other_speed * dot_product;
-        let towards_dot = vector_to_other.0 * a.direction.0 + vector_to_other.1 * a.direction.1;
-        if towards_dot <= 0.0 {
-            return Some(cur_max);
-        }
-
-        let mut max_speed = away_speed / towards_dot;
-        if a.formation_id != FormationID::NONE && a.formation_id == b.formation_id {
-            max_speed *= 0.55;
-        }
-        if max_speed > cur_max {
-            max_speed = cur_max;
-        }
-        Some(max_speed)
-    }
-
-    fn can_crush_or_squish(a_id: ObjectId, b_id: ObjectId) -> bool {
-        // Wave 313: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        OBJECT_REGISTRY
-            .with_object(a_id, |a_guard| {
-                OBJECT_REGISTRY
-                    .with_object(b_id, |b_guard| {
-                        a_guard.can_crush_or_squish(b_guard, CrushSquishTestType::TestCrushOrSquish)
-                    })
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false)
-    }
+    pub fn set_collision_config(&mut self, _id: ObjectId, _config: CollisionResponseConfig) {}
 
     /// Get collision statistics
     pub fn get_statistics(&self) -> CollisionSystemStatistics {
@@ -282,7 +155,6 @@ impl CollisionSystem {
     /// Clear all collision data (useful for map transitions)
     pub fn clear(&mut self) {
         self.pm_mut().clear();
-        self.object_configs.clear();
         self.collision_count = 0;
     }
 

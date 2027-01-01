@@ -140,7 +140,9 @@ fn landing_audio_does_not_wake_a_resting_peer_or_advance_an_inactive_body() {
 fn quiet_physics_keeps_clean_rows_and_still_services_yield_and_stun() {
     let mut world = GameLogic::new();
     world.rules.motion_rules = MotionRules::Enhanced;
-    let mut body = Object::new(ThingTemplate::new("Hulk"), BODY, Team::Neutral);
+    let mut template = ThingTemplate::new("Hulk");
+    template.add_kind_of(KindOf::Hulk);
+    let mut body = Object::new(template, BODY, Team::Neutral);
     body.set_position(Vec3::new(200., 0., 200.));
     body.set_loose(Vec3::ONE).rest();
     body.clear_blocked_frame_state();

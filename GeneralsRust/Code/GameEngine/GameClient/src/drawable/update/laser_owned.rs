@@ -51,9 +51,19 @@ impl LaserUpdate {
 }
 
 /// Compatibility ingress only; the canonical algorithm above also serves the
-/// explicitly supplied client backend. No native operation constructs this.
-pub(super) struct AmbientLaserExecution;
-impl LaserExecution for AmbientLaserExecution {
+/// explicitly supplied client backend. When `visual_port` is `Some`, drawable
+/// reads, positioning, and destruction route through `ClientDrawableVisualPort`.
+pub(super) struct AmbientLaserExecution<'a> {
+    pub(super) visual_port: Option<&'a dyn generals_presentation::client_ports::ClientDrawableVisualPort>,
+}
+
+impl AmbientLaserExecution<'_> {
+    pub(super) const fn ambient() -> Self {
+        Self { visual_port: None }
+    }
+}
+
+impl LaserExecution for AmbientLaserExecution<'_> {
     fn frame(&self) -> u32 {
         TheGameLogic::get_frame()
     }
@@ -62,6 +72,9 @@ impl LaserExecution for AmbientLaserExecution {
         id: DrawableId,
         bone: &str,
     ) -> Result<Option<LaserDrawableObservation>, String> {
+        if let Some(port) = self.visual_port {
+            return port.laser_drawable_observation(id, bone);
+        }
         let Some(drawable) = TheGameClient::get().and_then(|client| client.get_drawable_arc(id))
         else {
             return Ok(None);
@@ -104,6 +117,15 @@ impl LaserExecution for AmbientLaserExecution {
         Ok(())
     }
     fn position_owner(&mut self, id: ThingId, position: &Coord3D) -> Result<(), String> {
+        if let Some(port) = self.visual_port {
+            if id != 0 {
+                port.set_drawable_position(id, position);
+            }
+            if let Some(drawable_id) = port.object_drawable_id(id) {
+                port.set_drawable_position(drawable_id, position);
+            }
+            return Ok(());
+        }
         if let Some(client) = TheGameClient::get() {
             if id != 0 {
                 client.set_drawable_position(id, position);
@@ -118,7 +140,9 @@ impl LaserExecution for AmbientLaserExecution {
     }
     fn destroy_owner(&mut self, id: ThingId) -> Result<(), String> {
         if id != 0 {
-            if let Some(client) = TheGameClient::get() {
+            if let Some(port) = self.visual_port {
+                port.destroy_drawable(id);
+            } else if let Some(client) = TheGameClient::get() {
                 client.destroy_drawable(id);
             }
         }

@@ -71,10 +71,7 @@ pub enum OwnerMaxHealthChange {
 
 /// ActiveBody callbacks remaining after a scheduled heal has released the body.
 #[doc(hidden)]
-pub struct PendingBodyHealing {
-    pub(super) healed: bool,
-    pub(super) old_state: Option<BodyDamageType>,
-}
+pub struct PendingBodyHealing {}
 
 /// Interface for body module operations
 pub trait BodyModuleInterface: Send + Sync {
@@ -367,10 +364,8 @@ pub trait BodyModuleInterface: Send + Sync {
 
 /// Actor facts the body can use while the damage caller holds Object guards.
 #[derive(Clone, Copy, Debug)]
-pub struct BodyDamageContext<'a> {
+pub struct BodyDamageContext {
     pub(crate) frame: u32,
-    pub(crate) recipient: &'a crate::object::Object,
-    pub(crate) attacker: Option<&'a crate::object::Object>,
 }
 
 /// Base body module implementation

@@ -164,8 +164,6 @@ struct SubmissionMaterialTraits {
     dominant_blend: MaterialBlendMode,
     stage_hint: u16,
     z_write: bool,
-    pass_mask: FrameGraphPassMask,
-    shader_signature: u32,
     pass_count: u8,
     is_skinned: bool,
 }
@@ -175,8 +173,6 @@ impl SubmissionMaterialTraits {
         let mut dominant_blend = MaterialBlendMode::Opaque;
         let mut stage_hint: u16 = 0;
         let mut z_write = false;
-        let mut pass_mask = FrameGraphPassMask::empty();
-        let mut shader_signature: u32 = 0;
         let mut pass_count: u8 = 0;
         let mut is_skinned = false;
 
@@ -189,10 +185,8 @@ impl SubmissionMaterialTraits {
 
                 let blend = shader.blend_mode();
                 dominant_blend = select_dominant_blend(dominant_blend, blend);
-                pass_mask |= pass_mask_for_blend(blend);
 
                 stage_hint = stage_hint.max(index as u16);
-                shader_signature = shader_signature.wrapping_add(shader.id());
                 pass_count = pass_count.saturating_add(1);
             }
         }
@@ -201,8 +195,6 @@ impl SubmissionMaterialTraits {
             dominant_blend,
             stage_hint,
             z_write,
-            pass_mask,
-            shader_signature,
             pass_count,
             is_skinned,
         }
@@ -217,17 +209,6 @@ fn select_dominant_blend(
         candidate
     } else {
         current
-    }
-}
-
-fn pass_mask_for_blend(blend: MaterialBlendMode) -> FrameGraphPassMask {
-    match blend {
-        MaterialBlendMode::Opaque => FrameGraphPassMask::OPAQUE,
-        MaterialBlendMode::Alpha => FrameGraphPassMask::ALPHA,
-        MaterialBlendMode::Additive => FrameGraphPassMask::ADDITIVE,
-        MaterialBlendMode::Decal => FrameGraphPassMask::DECAL,
-        MaterialBlendMode::Multiply => FrameGraphPassMask::OPAQUE, // Darken blend
-        MaterialBlendMode::Screen => FrameGraphPassMask::ADDITIVE, // Lighten blend
     }
 }
 
@@ -246,18 +227,14 @@ fn blend_rank(blend: MaterialBlendMode) -> u8 {
 struct FrameGraphSubmission {
     mesh: Arc<MeshClass>,
     sort_level: u32,
-    #[allow(dead_code)] // C++ parity
-    pass_mask: FrameGraphPassMask,
-    #[allow(dead_code)] // C++ parity
-    pipeline_hint: PipelineHint,
+    pass_count: u8,
+    is_skinned: bool,
     sort_key: u64,
     blend_mode: MaterialBlendMode,
     stage_hint: u16,
     z_write: bool,
     tie_breaker: usize,
     bounds_center: Vec3,
-    #[allow(dead_code)] // C++ parity
-    bounds_radius: f32,
 }
 
 impl FrameGraphSubmission {
@@ -283,19 +260,14 @@ impl FrameGraphSubmission {
         FrameGraphSubmission {
             mesh,
             sort_level,
-            pass_mask: traits.pass_mask,
-            pipeline_hint: PipelineHint {
-                shader_signature: traits.shader_signature,
-                pass_count: traits.pass_count,
-                is_skinned: traits.is_skinned,
-            },
+            pass_count: traits.pass_count,
+            is_skinned: traits.is_skinned,
             sort_key,
             blend_mode: traits.dominant_blend,
             stage_hint: traits.stage_hint,
             z_write: traits.z_write,
             tie_breaker,
             bounds_center: sphere.center,
-            bounds_radius: sphere.radius,
         }
     }
 
@@ -374,8 +346,6 @@ impl NodeQueues {
 
 /// Frame-graph node that owns submissions for a single pass.
 pub struct FrameGraphNode {
-    #[allow(dead_code)] // C++ parity
-    pass: FrameGraphPass,
     context: Option<FrameGraphPassContext>,
     submissions: Vec<FrameGraphSubmission>,
     queues: NodeQueues,
@@ -383,13 +353,12 @@ pub struct FrameGraphNode {
 }
 
 impl FrameGraphNode {
-    pub fn new(pass: FrameGraphPass) -> Self {
+    pub fn new(_pass: FrameGraphPass) -> Self {
         Self {
-            pass,
             context: None,
             submissions: Vec::new(),
             queues: NodeQueues::default(),
-                    renderer_3d: None,
+            renderer_3d: None,
         }
     }
 
@@ -583,7 +552,7 @@ fn collect_meshes(indices: &[usize], submissions: &[FrameGraphSubmission]) -> Ve
 fn group_opaque_skins(indices: &mut [usize], submissions: &[FrameGraphSubmission]) {
     let eligible = |i: usize| {
         let s = &submissions[i];
-        s.pipeline_hint.is_skinned && s.pipeline_hint.pass_count == 1
+        s.is_skinned && s.pass_count == 1
             && s.sort_level == 0 && s.z_write && s.blend_mode == MaterialBlendMode::Opaque
             && s.mesh.presentation_opacity() == 1.0 && s.mesh.construction_front.is_none()
             && !s.mesh.is_decal_instance

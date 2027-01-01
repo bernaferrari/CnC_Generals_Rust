@@ -90,8 +90,6 @@ pub struct ProgressBar {
     enabled: bool,
     visible: bool,
     value: f32, // 0.0 to 1.0
-    min_value: f32,
-    max_value: f32,
     config: ProgressBarConfig,
     text: String,
     tooltip: Option<String>,
@@ -108,8 +106,6 @@ impl ProgressBar {
             enabled: true,
             visible: true,
             value: 0.0,
-            min_value: 0.0,
-            max_value: 1.0,
             config: ProgressBarConfig::default(),
             text: String::new(),
             tooltip: None,

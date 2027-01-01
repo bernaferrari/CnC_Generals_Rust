@@ -602,6 +602,7 @@ impl ThingFactory {
         self.parse_object_definition_with_factory(ini, name, reskin_from, None)
     }
 
+    #[cfg(test)]
     pub(super) fn parse_object_definition_with_module_factory(
         &mut self,
         ini: &mut INI,

@@ -96,11 +96,8 @@ impl GameClient {
                 ui_renderer: None,
                 ime: crate::gui::ime_manager::ImeManager::new(),
                 window_manager_owner,
-                prepare_background_layout: None,
                 receiving_ui_images: None,
                 draw_group_info: None,
-                header_template_manager: None,
-                font_library: None,
             },
             shell: ClientShell::default(),
             scripts: ClientScripts::default(),
@@ -121,7 +118,6 @@ impl GameClient {
             client_stores: None,
             localization: ClientLocalization {
                 game_text_store,
-                global_language_data: None,
                 language_filter: None,
             },
             tactical_view: {
@@ -339,6 +335,9 @@ impl GameClient {
             .set_observer_audio_view(crate::helpers::observer_audio_view_state(
                 &self.tactical_view,
             ));
+        self.ui
+            .window_manager_owner
+            .set_session_port(Some(std::sync::Arc::new(visual_world.clone())));
         self.visual_world = Some(visual_world);
     }
 
@@ -920,10 +919,6 @@ impl GameClient {
     /// Borrow this client's native WND identity without cloning its owner handle.
     pub fn window_manager_owner_ref(&self) -> &WindowManagerOwner {
         &self.ui.window_manager_owner
-    }
-
-    pub(crate) fn drawable_manager(&self) -> &crate::drawable::DrawableManager {
-        &self.drawable_manager
     }
 
     /// The UI owns the live value (meta-event player switches write it through

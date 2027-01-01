@@ -11,7 +11,6 @@ use super::*;
 pub(super) enum ObjectAssembly {
     Compatibility,
     Detached,
-    CoreRestore,
 }
 
 /// Constructor registrations owned by a detached compatibility harness catalog.
@@ -194,15 +193,6 @@ impl Object {
         obj.ambient_lifecycle_admitted = publish;
         match assembly {
             ObjectAssembly::Compatibility => obj.set_team(team)?,
-            ObjectAssembly::CoreRestore => {
-                let players = owner_roster
-                    .as_ref()
-                    .ok_or("restoring Object has no player roster")?;
-                let players = players
-                    .read()
-                    .map_err(|_| "restoring Object's roster is poisoned")?;
-                obj.set_team_with_player_list_and_owner_services(team, &players, None, None)?;
-            }
             ObjectAssembly::Detached => {}
         }
 
@@ -768,46 +758,6 @@ impl Object {
         self.set_or_restore_team_with_radar_services(team, restoring, None, None, None)
     }
 
-    fn set_team_with_player_list_and_owner_services(
-        &mut self,
-        team: Option<Arc<RwLock<Team>>>,
-        players: &crate::player::PlayerList,
-        radar: Option<&mut dyn crate::player::RadarEdgeServices>,
-        power: Option<&mut dyn crate::player::PowerBrownoutServices>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let (Some(services), Some(team)) = (power.as_deref(), team.as_ref()) {
-            services.validate_team(team)?;
-        }
-        let resolved = if let Some(team) = team {
-            let inactive = team
-                .read()
-                .ok()
-                .and_then(|team| team.get_controlling_player_id())
-                .and_then(|id| players.get_player(id as PlayerIndex))
-                .map(|player| {
-                    player
-                        .read()
-                        .map(|player| !player.is_player_active())
-                        .map_err(|_| "capture player poisoned")
-                })
-                .transpose()?
-                .unwrap_or(false);
-            if inactive {
-                players.get_neutral_player().and_then(|player| {
-                    player
-                        .read()
-                        .ok()
-                        .and_then(|player| player.get_default_team())
-                })
-            } else {
-                Some(team)
-            }
-        } else {
-            None
-        };
-        self.set_or_restore_team_with_radar_services(resolved, false, Some(players), radar, power)
-    }
-
     fn set_or_restore_team_with_radar_services(
         &mut self,
         team: Option<Arc<RwLock<Team>>>,
@@ -1064,10 +1014,6 @@ impl Object {
             && let Ok(mut ai_guard) = ai.lock() {
                 let _ = ai_guard.set_attitude(attitude);
             }
-    }
-
-    pub(super) fn set_id(&mut self, id: ObjectID) {
-        self.id = id;
     }
 
     /// Handle object death - called when health reaches zero

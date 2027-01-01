@@ -4,18 +4,14 @@ use super::*;
 #[derive(Debug)]
 pub struct AIGuardAttackAggressorState {
     base: GuardState,
-    exit_conditions: ExitConditions,
     is_attacking: bool,
-    pub(super) attack_state: Option<AIAttackObjectState>,
 }
 
 impl AIGuardAttackAggressorState {
     pub fn new(machine: &StateMachine) -> Self {
         Self {
             base: GuardState::new(machine, "AIGuardAttackAggressor"),
-            exit_conditions: ExitConditions::new(),
             is_attacking: false,
-            attack_state: None,
         }
     }
 

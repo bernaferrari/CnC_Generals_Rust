@@ -276,7 +276,6 @@ mod tests {
 
     // Mock functions for testing
     fn test_function_1() {}
-    fn test_function_2() {}
 
     #[test]
     fn test_table_entry_creation() {

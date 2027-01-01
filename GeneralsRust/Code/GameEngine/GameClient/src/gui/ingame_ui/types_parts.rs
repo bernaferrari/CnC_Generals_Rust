@@ -13,8 +13,6 @@ pub struct UiSelection {
     // ── Selection tracking (C++ InGameUI.h:707) ────────────────────────
     /// C++: m_frameSelectionChanged (InGameUI.h:707) — Frame when the selection last changed
     frame_selection_changed: u32,
-    /// C++: m_displayedMaxWarning
-    displayed_max_warning: bool,
 }
 
 struct PlacementTools {
@@ -84,7 +82,6 @@ struct UiPointer {
     moused_over_drawable_id: u32,
     /// C++: m_moveHint[MAX_MOVE_HINTS] + m_nextMoveHint (InGameUI.h:694-695)
     hints: Vec<HintData>,
-    next_hint_index: usize,
     // ── Scroll anchors (C++: m_drawRMBScrollAnchor, m_moveRMBScrollAnchor) ──
     draw_rmb_scroll_anchor: bool,
     move_rmb_scroll_anchor: bool,
@@ -114,7 +111,6 @@ struct NamedTimerDisplay {
 struct UiWindows {
     gui_command: Option<String>,
     quit_menu_visible: bool,
-    window_layouts: HashMap<String, bool>,
     tooltips_disabled_until: u32,
 }
 
@@ -129,8 +125,6 @@ struct UiMessages {
     delay_ms: i32,
     messages_enabled: bool,
     messages: Vec<MessageText>,
-    // ── Popup messages (C++: m_popupMessageColor) ──
-    popup_message_color: u32,
 }
 
 struct MilitaryCaptionStyle {

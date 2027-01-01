@@ -17,7 +17,6 @@ use game_engine::common::system::game_common::WhichTurretType;
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;
-use gamelogic::helpers::TheGameClient;
 use generals_presentation::draw::ModelDrawState;
 use gamelogic::object::registry::OBJECT_REGISTRY;
 use parking_lot::Mutex;
@@ -274,7 +273,7 @@ impl Drawable for BasicDrawable {
     }
 
     fn render(&mut self, view_matrix: &Matrix4, projection_matrix: &Matrix4) {
-        self.render_into_bridge(view_matrix, projection_matrix, None);
+        self.render_into_bridge(view_matrix, projection_matrix, None, None);
     }
 
     fn render_with_bridge(
@@ -283,7 +282,7 @@ impl Drawable for BasicDrawable {
         projection_matrix: &Matrix4,
         bridge: &mut crate::render_bridge::RenderBridge,
     ) {
-        self.render_into_bridge(view_matrix, projection_matrix, Some(bridge));
+        self.render_into_bridge(view_matrix, projection_matrix, Some(bridge), None);
     }
 
     fn get_bounding_sphere(&self) -> (Vector3, f32) {
@@ -399,6 +398,7 @@ impl BasicDrawable {
         view_matrix: &Matrix4,
         projection_matrix: &Matrix4,
         bridge: Option<&mut crate::render_bridge::RenderBridge>,
+        visual_port: Option<&dyn generals_presentation::client_ports::ClientDrawableVisualPort>,
     ) {
         self.advance_core_material_draw();
         if !self.visibility.visible
@@ -425,23 +425,7 @@ impl BasicDrawable {
             }
         }
 
-        if let Some(object_id) = self.object_id {
-            if let Some(wheel) = self.get_wheel_info() {
-                if let Some(client) = gamelogic::helpers::TheGameClient::get() {
-                    client.set_object_wheel_info(
-                        object_id,
-                        generals_presentation::draw::DrawWheelInfo {
-                            front_left_height_offset: wheel.front_left_height_offset,
-                            front_right_height_offset: wheel.front_right_height_offset,
-                            rear_left_height_offset: wheel.rear_left_height_offset,
-                            rear_right_height_offset: wheel.rear_right_height_offset,
-                            wheel_angle: wheel.wheel_angle,
-                            frames_airborne: wheel.frames_airborne,
-                        },
-                    );
-                }
-            }
-        }
+        self.publish_wheel_info_to_logic_via(visual_port);
 
         // C++ parity: Drawable::draw() validates position (Drawable.cpp:2634 validatePos()).
         // Skip rendering if position contains NaN or is unreasonably large.
@@ -496,7 +480,7 @@ impl BasicDrawable {
         // simple/non-W3D drawables; an explicit empty committed W3D result is
         // skipped rather than fabricating that fallback model.
         let base_world_transform = world_transform;
-        let model_draws = self.model_draw_states();
+        let model_draws = self.model_draw_states_via(visual_port);
         let mut bridge = bridge;
         let mut submit_model_draw = |model_draw: Option<&ModelDrawState>| {
             let world_transform = base_world_transform;

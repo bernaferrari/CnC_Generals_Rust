@@ -19,11 +19,6 @@ pub struct SegLineRenderer {
     color: Vec4,
     subdivision_level: u32,
     noise_amplitude: f32,
-    merge_abort_factor: f32,
-    texture_tile_factor: f32,
-    uv_offset: Vec2,
-    uv_scroll_rate: Vec2,
-    end_caps_enabled: bool,
     shader: ShaderClass,
 }
 
@@ -34,11 +29,6 @@ impl SegLineRenderer {
             color: Vec4::new(1.0, 1.0, 1.0, 1.0),
             subdivision_level: 0,
             noise_amplitude: 0.0,
-            merge_abort_factor: 1.5,
-            texture_tile_factor: 1.0,
-            uv_offset: Vec2::ZERO,
-            uv_scroll_rate: Vec2::ZERO,
-            end_caps_enabled: true,
             shader: ShaderClass::get_opaque_shader(),
         }
     }

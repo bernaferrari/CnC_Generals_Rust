@@ -1,6 +1,7 @@
 fn grab_multi_player_info(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     if let Some(players) = score_screen_roster(&state.parent) {
         grab_multi_player_info_from_snapshot(state, receiving_manager, &players);
@@ -45,7 +46,13 @@ fn grab_multi_player_info(
             if player.is_player_observer() {
                 set_observer_windows(state, &player, index as i32, receiving_manager);
             } else {
-                populate_player_info(state, &player, index as i32, receiving_manager);
+                populate_player_info(
+                    state,
+                    &player,
+                    index as i32,
+                    receiving_manager,
+                    session_port,
+                );
             }
         }
     }
@@ -393,6 +400,7 @@ fn populate_snapshot_player(
 fn grab_single_player_info(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     if let Some(players) = score_screen_roster(&state.parent) {
         grab_single_player_info_from_snapshot(
@@ -417,13 +425,13 @@ fn grab_single_player_info(
 
     let mut player_count = 0;
     if !local_player.is_player_observer() {
-        populate_player_info(state, &local_player, player_count, receiving_manager);
+        populate_player_info(state, &local_player, player_count, receiving_manager, session_port);
         player_count += 1;
     } else {
         for player_arc in list.iter() {
             if let Ok(player) = player_arc.read() {
                 if player.get_player_type() == PlayerType::Human {
-                    populate_player_info(state, &player, player_count, receiving_manager);
+                    populate_player_info(state, &player, player_count, receiving_manager, session_port);
                     player_count += 1;
                     break;
                 }
@@ -452,9 +460,11 @@ fn grab_single_player_info(
                 if player.get_player_index() == local_player.get_player_index() {
                     continue;
                 }
+                let game_mode = session_port
+                    .map(|port| port.get_game_mode())
+                    .unwrap_or_else(TheGameLogic::get_game_mode);
                 if player.get_base_side().eq_ignore_ascii_case(side)
-                    && (TheGameLogic::get_game_mode() != GAME_SINGLE_PLAYER
-                        || player.get_list_in_score_screen())
+                    && (game_mode != GAME_SINGLE_PLAYER || player.get_list_in_score_screen())
                 {
                     let relationship = player
                         .get_default_team()

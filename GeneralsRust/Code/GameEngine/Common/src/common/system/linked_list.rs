@@ -23,9 +23,3 @@ impl<T> Default for LListNode<T> {
     fn default() -> Self { Self::new() }
 }
 
-struct Entry<T> {
-    node: Box<LListNode<T>>,
-    prev: Option<usize>,
-    next: Option<usize>,
-}
-

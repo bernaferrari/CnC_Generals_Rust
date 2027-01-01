@@ -291,7 +291,7 @@ pub fn advance_load_screen_prelude_with_pump(
                 // precedes hiding the percentage and starting ambient audio.
                 pump_load_screen_presentation(presentation_pump.as_deref_mut(), runtime)?;
             }
-            gamelogic::system::game_logic::set_fp_mode();
+            game_engine::common::system::set_fp_mode();
             match kind {
                 LoadScreenKind::SinglePlayer => windows.with_manager(|wm| {
                     complete_single_player_load_screen_prelude(wm, outcome, runtime)
@@ -594,7 +594,7 @@ fn finish_load_screen_update(
         hook(runtime.effects.cursor_mouse_mut());
     }
     let result = pump_load_screen_presentation(presentation_pump.as_deref_mut(), runtime);
-    gamelogic::system::game_logic::set_fp_mode();
+    game_engine::common::system::set_fp_mode();
     result
 }
 

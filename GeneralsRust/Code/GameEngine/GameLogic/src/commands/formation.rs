@@ -59,19 +59,6 @@ pub struct FormationTemplate {
     pub min_units: usize,
 }
 
-impl FormationTemplate {
-    fn empty(name: &str, formation_type: FormationType, max_units: usize, min_units: usize) -> Self {
-        Self {
-            name: AsciiString::from(name),
-            formation_type,
-            positions: Vec::new(),
-            default_settings: FormationSettings { formation_type, ..Default::default() },
-            max_units,
-            min_units,
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormationState {
     Forming,

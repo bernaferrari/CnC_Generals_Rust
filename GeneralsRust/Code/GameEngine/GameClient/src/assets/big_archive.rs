@@ -78,7 +78,6 @@ pub struct BigArchive {
     archive_len: u64,
     file_handle: Option<Mutex<File>>,
     version: BigVersion,
-    is_compressed: bool,
     total_uncompressed_size: u64,
 }
 
@@ -227,7 +226,6 @@ impl BigArchive {
             archive_len,
             file_handle: Some(Mutex::new(file)),
             version,
-            is_compressed,
             total_uncompressed_size,
         })
     }
@@ -681,7 +679,6 @@ mod tests {
             archive_len: 0,
             file_handle: None,
             version: BigVersion::Standard,
-            is_compressed: false,
             total_uncompressed_size: 0,
         }
     }

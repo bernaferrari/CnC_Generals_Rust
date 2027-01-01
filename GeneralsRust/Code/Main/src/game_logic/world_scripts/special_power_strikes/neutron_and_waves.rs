@@ -4,6 +4,29 @@ use super::*;
 
 use crate::game_logic::object::blast::BlastLoad;
 
+fn wave_object_is_bridge_tower(obj: &Object) -> bool {
+    obj.is_kind_of(crate::game_logic::KindOf::BridgeTower)
+        || (obj.get_template().modules.receiving_object_definition.is_none()
+            && obj
+                .identity
+                .template_name
+                .to_ascii_lowercase()
+                .contains("bridgetower"))
+}
+
+fn wave_object_is_bridge_span(obj: &Object) -> bool {
+    if obj.is_kind_of(crate::game_logic::KindOf::BridgeTower) {
+        return false;
+    }
+    if obj.is_kind_of(crate::game_logic::KindOf::Bridge)
+        || obj.get_template().receiving_bridge() == Some(true)
+    {
+        return true;
+    }
+    obj.get_template().modules.receiving_object_definition.is_none()
+        && is_bridge_span_template(&obj.identity.template_name)
+}
+
 impl GameLogic {
     #[cfg(test)]
     /// C++ NeutronMissileSlowDeathBehavior multi-blast.
@@ -500,9 +523,7 @@ impl GameLogic {
                     if is_wave_guide(o) {
                         return None;
                     }
-                    if o.is_kind_of(crate::game_logic::KindOf::BridgeTower)
-                        || o.identity.template_name.to_ascii_lowercase().contains("bridgetower")
-                    {
+                    if wave_object_is_bridge_tower(o) {
                         return None;
                     }
                     if o.status.wet {
@@ -517,8 +538,7 @@ impl GameLogic {
                         return None;
                     }
                     let p = o.get_position();
-                    let is_bridge = o.is_kind_of(crate::game_logic::KindOf::Bridge)
-                        || is_bridge_span_template(&o.identity.template_name);
+                    let is_bridge = wave_object_is_bridge_span(o);
                     if p.y > preferred && !is_bridge {
                         return None;
                     }
@@ -547,8 +567,7 @@ impl GameLogic {
                 let dist = (dx * dx + dz * dz).sqrt();
                 let dmg = wave_damage_at_distance(dist);
                 obj.model_condition_bits |= 1u128 << MC_BIT_FLOODED;
-                let is_bridge = obj.is_kind_of(crate::game_logic::KindOf::Bridge)
-                    || is_bridge_span_template(&obj.identity.template_name);
+                let is_bridge = wave_object_is_bridge_span(obj);
                 // WaveGuideUpdate.cpp:622-629 calls Object::topple before water damage.
                 self.topple_with_options(
                     vid,
@@ -612,5 +631,52 @@ impl GameLogic {
             self.mark_object_for_destruction_with_effects(id, Some(team), effects)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod wave_bridge_tests {
+    use super::{wave_object_is_bridge_span, wave_object_is_bridge_tower};
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    use std::sync::Arc;
+
+    fn admitted(name: &str, body: &str, kind: Option<KindOf>) -> Object {
+        let mut parser = crate::assets::IniParser::new();
+        parser
+            .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "wave_bridge.ini")
+            .expect("parse object");
+        let mut tmpl = ThingTemplate::new(name);
+        if let Some(k) = kind {
+            tmpl.add_kind_of(k);
+        }
+        tmpl.modules.receiving_object_definition =
+            Some(Arc::new(parser.get_definition(name).expect("def").clone()));
+        Object::new(tmpl, ObjectId(1), Team::Neutral)
+    }
+
+    #[test]
+    fn wave_bridge_predicates_fail_closed_on_admitted_ini() {
+        let fake_tower = admitted("BridgeTowerLookalike", "KindOf = STRUCTURE", None);
+        assert!(!wave_object_is_bridge_tower(&fake_tower));
+
+        let real_tower = admitted("ModTower", "KindOf = BRIDGE_TOWER", Some(KindOf::BridgeTower));
+        assert!(wave_object_is_bridge_tower(&real_tower));
+        assert!(!wave_object_is_bridge_span(&real_tower));
+
+        let fake_span = admitted("GoldenGateBridge", "KindOf = STRUCTURE", None);
+        assert!(!wave_object_is_bridge_span(&fake_span));
+
+        let real_span = admitted("ModCrossing", "KindOf = BRIDGE", Some(KindOf::Bridge));
+        assert!(wave_object_is_bridge_span(&real_span));
+
+        let flag_span = admitted("ModIsBridge", "IsBridge = Yes", None);
+        assert!(wave_object_is_bridge_span(&flag_span));
+
+        let bare = Object::new(
+            ThingTemplate::new("BridgeSpan_01"),
+            ObjectId(2),
+            Team::Neutral,
+        );
+        assert!(wave_object_is_bridge_span(&bare));
     }
 }

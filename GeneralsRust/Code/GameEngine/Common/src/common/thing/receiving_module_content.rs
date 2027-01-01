@@ -40,7 +40,6 @@ impl TemplateVersion {
 /// the final override used to construct and compare its Drawable.
 #[derive(Clone)]
 pub struct ReceivingTemplateResolution {
-    base: Arc<AdmittedReceivingTemplate>,
     effective: Arc<AdmittedReceivingTemplate>,
 }
 
@@ -353,7 +352,6 @@ impl ReceivingModuleContent {
     pub fn resolve_template(&self, name: &str) -> Option<ReceivingTemplateResolution> {
         let version = self.templates.get(name)?;
         Some(ReceivingTemplateResolution {
-            base: Arc::clone(&version.master),
             effective: Arc::clone(version.current()),
         })
     }

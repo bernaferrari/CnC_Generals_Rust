@@ -41,31 +41,18 @@ pub struct ResourceContent {
 }
 
 /// Simple object-specific data and behavior
-#[allow(dead_code)]
 pub struct SimpleObject {
     /// The exact base object admitted by the creating world.
     base_object: Arc<RwLock<Object>>,
     object_id: ObjectID,
 
     /// Object classification
-    simple_object_type: SimpleObjectType,
-    is_interactive: bool,
     is_destructible: bool,
-    #[allow(dead_code)]
-    is_selectable: bool,
 
     /// Resource content (for resource nodes and crates)
     resource_contents: HashMap<ResourceType, ResourceContent>,
-    total_value: u32,
-
-    /// Collection properties
-    can_be_collected: bool,
-    collection_time: Real,        // Time required to collect/harvest
-    requires_collector: bool,     // Needs specific unit type to collect
-    collector_types: Vec<KindOf>, // What types of units can collect
 
     /// Destruction properties
-    destruction_health: Real,
     destruction_effects: Vec<String>,
     destruction_sound: Option<String>,
     leaves_debris: bool,
@@ -81,23 +68,8 @@ pub struct SimpleObject {
     /// Bridge properties
     bridge_data: Option<BridgeData>,
 
-    /// Civilian properties
-    civilian_data: Option<CivilianData>,
-
     /// Visual and animation
-    idle_animation: String,
-    damage_animations: Vec<String>,
     destruction_animation: String,
-    collection_animation: String,
-
-    /// Physics properties
-    blocks_movement: bool,
-    blocks_projectiles: bool,
-    collision_radius: Real,
-    collision_height: Real,
-
-    /// Interaction radius
-    interaction_radius: Real, // How close units need to be to interact
 
     /// Spawn properties (for objects that spawn other objects)
     spawns_objects: bool,
@@ -107,24 +79,15 @@ pub struct SimpleObject {
     max_spawned_objects: u32,
     current_spawned_count: u32,
 
-    /// Visibility and detection
-    is_always_visible: bool,
-    provides_vision: bool,
-    vision_range: Real,
-
     /// Environmental effects
-    ambient_sound: Option<String>,
-    particle_effects: Vec<String>,
     light_emission: Option<LightData>,
 
     /// Status tracking
     is_depleted: bool, // For resources
-    is_collected: bool, // For collectables
     last_interaction_time: Real,
 
     /// Special behaviors
     regenerates: bool,
-    regeneration_rate: Real,
     regeneration_delay: Real, // Time before regeneration starts
 }
 
@@ -209,7 +172,6 @@ impl SimpleObject {
         base_object: Arc<RwLock<Object>>,
         thing_template: &dyn ThingTemplate,
     ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let simple_object_type = Self::determine_simple_object_type(thing_template);
         let can_be_captured = thing_template.is_kind_of(KindOf::Capturable)
             && !thing_template.is_kind_of(KindOf::ImmuneToCapture);
         let capture_time = if can_be_captured { 1.0 } else { 0.0 };
@@ -222,20 +184,10 @@ impl SimpleObject {
         Ok(SimpleObject {
             base_object,
             object_id,
-            simple_object_type,
-            is_interactive: false,
             is_destructible: thing_template.is_kind_of(KindOf::Structure),
-            is_selectable: thing_template.is_kind_of(KindOf::Selectable),
 
             resource_contents: HashMap::new(),
-            total_value: 0,
 
-            can_be_collected: false,
-            collection_time: 0.0,
-            requires_collector: false,
-            collector_types: Vec::new(),
-
-            destruction_health: 0.0,
             destruction_effects: Vec::new(),
             destruction_sound: None,
             leaves_debris: false,
@@ -248,19 +200,8 @@ impl SimpleObject {
             capturing_team: None,
 
             bridge_data: None,
-            civilian_data: None,
 
-            idle_animation: String::new(),
-            damage_animations: Vec::new(),
             destruction_animation: String::new(),
-            collection_animation: String::new(),
-
-            blocks_movement: false,
-            blocks_projectiles: false,
-            collision_radius: 0.0,
-            collision_height: 0.0,
-
-            interaction_radius: 0.0,
 
             spawns_objects: false,
             spawn_template: None,
@@ -269,20 +210,12 @@ impl SimpleObject {
             max_spawned_objects: 0,
             current_spawned_count: 0,
 
-            is_always_visible: false,
-            provides_vision: false,
-            vision_range: thing_template.calc_vision_range(),
-
-            ambient_sound: None,
-            particle_effects: Vec::new(),
             light_emission: None,
 
             is_depleted: false,
-            is_collected: false,
             last_interaction_time: 0.0,
 
             regenerates: false,
-            regeneration_rate: 0.0,
             regeneration_delay: 0.0,
         })
     }
@@ -398,26 +331,6 @@ impl SimpleObject {
     }
 
     // Private helper methods
-
-    fn determine_simple_object_type(thing_template: &dyn ThingTemplate) -> SimpleObjectType {
-        if thing_template.is_kind_of(KindOf::ResourceNode) {
-            SimpleObjectType::ResourceNode
-        } else if thing_template.is_kind_of(KindOf::Crate) {
-            SimpleObjectType::Crate
-        } else if thing_template.is_kind_of(KindOf::TechBuilding) {
-            SimpleObjectType::TechBuilding
-        } else if thing_template.is_kind_of(KindOf::Bridge) {
-            SimpleObjectType::Bridge
-        } else if thing_template.is_kind_of(KindOf::Barrier) {
-            SimpleObjectType::Barrier
-        } else if thing_template.is_kind_of(KindOf::Civilian) {
-            SimpleObjectType::Civilian
-        } else if thing_template.is_kind_of(KindOf::Destructible) {
-            SimpleObjectType::Destructible
-        } else {
-            SimpleObjectType::Prop
-        }
-    }
 
     fn update_resource_regeneration(
         &mut self,

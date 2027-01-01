@@ -321,15 +321,12 @@ pub(super) struct VolumetricPipelines {
 
 pub(super) struct VolumetricTargets {
     pub full_size: (u32, u32),
-    pub volume_size: (u32, u32),
     pub opaque_depth_format: wgpu::TextureFormat,
     pub opaque_depth: wgpu::Texture,
     pub uniform_buffer: wgpu::Buffer,
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub half_color: wgpu::Texture,
     pub half_color_view: wgpu::TextureView,
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub half_depth: wgpu::Texture,
     pub half_depth_view: wgpu::TextureView,
     pub particle_view_bind_group: wgpu::BindGroup,
     pub downsample_bind_group: wgpu::BindGroup,
@@ -733,14 +730,6 @@ impl VolumetricPass {
         self.enabled
     }
 
-    pub(super) fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
-
-    pub(super) fn target_size(&self) -> Option<(u32, u32)> {
-        self.targets.as_ref().map(|t| t.volume_size)
-    }
-
     #[cfg(test)]
     pub(super) fn target_allocations(&self) -> usize {
         self.target_allocations
@@ -991,13 +980,12 @@ impl VolumetricPass {
         }
         self.targets = Some(VolumetricTargets {
             full_size,
-            volume_size,
             opaque_depth_format,
             opaque_depth: opaque_depth.clone(),
             uniform_buffer: uniform_buffer.clone(),
+            #[cfg(test)]
             half_color,
             half_color_view,
-            half_depth,
             shadow_bind_group: self.make_downsample_bind_group(device, &half_depth_view),
             half_depth_view,
             particle_view_bind_group,

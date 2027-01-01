@@ -143,6 +143,7 @@ impl ParticleSystem {
     }
 
     /// C++ particle loop + lifetime tick after createParticle.
+    #[cfg(test)]
     pub(crate) fn finish_frame_integrate(&mut self, current_frame: u32) {
         let mut cursor = self.begin_particle_integration(current_frame, false);
         while !matches!(

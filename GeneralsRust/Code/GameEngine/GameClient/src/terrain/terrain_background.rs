@@ -99,10 +99,6 @@ impl TerrainBackgroundBounds {
         }
     }
 
-    fn is_empty(&self) -> bool {
-        self.min[0] == f32::MAX
-    }
-
     fn add_point(&mut self, x: f32, y: f32, z: f32) {
         self.min[0] = self.min[0].min(x);
         self.min[1] = self.min[1].min(y);
@@ -578,10 +574,6 @@ impl W3DTerrainBackground {
         }
         self.flip_state[self.local_index(x, y)]
     }
-}
-
-fn square(value: f32) -> f32 {
-    value * value
 }
 
 impl Default for W3DTerrainBackground {

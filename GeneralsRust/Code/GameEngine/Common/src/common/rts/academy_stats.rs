@@ -1364,11 +1364,6 @@ impl AcademyStats {
 
 #[cfg(test)]
 mod tests {
-    fn with_services<R>(f: impl FnOnce() -> R) -> R {
-        let services = std::sync::Arc::new(crate::common::common_services::CommonServices::new());
-        crate::common::common_services::with_common_services(&services, f)
-    }
-
     use super::*;
 
     #[test]

@@ -12,7 +12,7 @@
 //! on the captured state only — shared prototypes are never mutated.
 
 use crate::render_bridge::{BoneOverride, DrawSubmission, SubObjectVisibility};
-use gamelogic::object::draw::w3d_model_draw::HlodLiveChildState;
+use generals_presentation::client_dto::HlodLiveChildState;
 use generals_sim::w3d_ghost::{Matrix3x4, RenderSubObjectSnapshot};
 use ww3d_assets::AssetManager;
 use ww3d_assets::prototypes::{HlodInstance, MeshPrototype};

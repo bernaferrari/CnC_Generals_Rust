@@ -193,11 +193,6 @@ impl TextureCacheEntry {
         self.ref_count.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn release_ref(&self) -> u32 {
-        let previous = self.ref_count.fetch_sub(1, Ordering::SeqCst);
-        previous.saturating_sub(1)
-    }
-
     fn is_unused(&self) -> bool {
         self.ref_count.load(Ordering::SeqCst) == 0
     }

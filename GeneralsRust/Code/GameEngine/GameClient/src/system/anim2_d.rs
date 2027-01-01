@@ -137,7 +137,7 @@ impl Anim2D {
         self.set_current_frame_at(frame, TheGameLogic::get_frame());
     }
 
-    fn set_current_frame_at(&mut self, frame: u16, logic_frame: u32) {
+    pub fn set_current_frame_at(&mut self, frame: u16, logic_frame: u32) {
         let template = self.template.read();
         if frame >= template.get_num_frames() {
             return;
@@ -151,7 +151,7 @@ impl Anim2D {
         self.randomize_current_frame_at(client_random, TheGameLogic::get_frame());
     }
 
-    fn randomize_current_frame_at(
+    pub fn randomize_current_frame_at(
         &mut self,
         client_random: &mut game_engine::common::random_value::RandomState,
         logic_frame: u32,
@@ -168,7 +168,7 @@ impl Anim2D {
         self.reset_at(TheGameLogic::get_frame());
     }
 
-    fn reset_at(&mut self, logic_frame: u32) {
+    pub fn reset_at(&mut self, logic_frame: u32) {
         let anim_mode = self.template.read().get_anim_mode();
         match anim_mode {
             Anim2DMode::Once | Anim2DMode::Loop | Anim2DMode::PingPong => {
@@ -334,7 +334,7 @@ impl Anim2D {
         self.try_next_frame_at(TheGameLogic::get_frame());
     }
 
-    fn try_next_frame_at(&mut self, logic_frame: u32) {
+    pub fn try_next_frame_at(&mut self, logic_frame: u32) {
         if self.frames_between_updates == 0 {
             return;
         }

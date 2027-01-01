@@ -1,84 +1,10 @@
 include!("attack_preview.rs");
 include!("voice_response.rs");
 
-/// Frozen selection-candidate facts for one object in one admitted logic world.
-///
-/// C++ selection enumerates drawables and immediately reads their backing
-/// objects (`SelectionXlat.cpp:104-189` and `453-516`; `InGameUI.cpp:95-140`
-/// and `4671-4745`). Rust keeps the
-/// object inside the logic world and crosses only the plain values those UI
-/// branches consume. `locally_controlled` and `hidden_for_player` are evaluated
-/// for the explicit player supplied by the receiving UI; no active player list,
-/// object handle, drawable handle, or template handle is consulted or exposed.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientSelectionObjectFact {
-    pub object_id: ObjectID,
-    pub position: Coord3D,
-    pub template_name: String,
-    pub controlling_player_id: Option<Int>,
-    pub locally_controlled: bool,
-    pub selectable: bool,
-    pub kind_selectable: bool,
-    pub force_attackable: bool,
-    pub always_selectable: bool,
-    pub mine: bool,
-    pub shrubbery: bool,
-    pub infantry: bool,
-    pub vehicle: bool,
-    pub aircraft: bool,
-    pub structure: bool,
-    pub crate_object: bool,
-    pub garrisonable: bool,
-    pub destroyed: bool,
-    pub effectively_dead: bool,
-    pub unselectable: bool,
-    pub masked: bool,
-    pub hidden_for_player: bool,
-    pub mobile: bool,
-    pub contained: bool,
-    pub no_select: bool,
-    pub dozer: bool,
-    pub mass_selectable: bool,
-    pub off_map: bool,
-    /// C++ `OBJECT_STATUS_IS_CARBOMB` for the `similarUnitSelection` override.
-    pub car_bomb: bool,
-}
-
-/// Plain target chosen by select-next/previous cycling in one logic world.
-///
-/// Only the object ID and frozen position cross into GameClient. The object,
-/// selection object, player, and drawable remain inside the owning world.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ClientSelectionCycleTarget {
-    pub object_id: ObjectID,
-    pub position: Coord3D,
-}
-
-/// Semantic voice command input for one exact logic world.
-///
-/// GameClient owns `GameMessageType`; GameLogic must not depend on that client
-/// type. These variants preserve the branches already present in the Rust port
-/// of C++ `pickAndPlayUnitVoiceResponse` (`CommandXlat.cpp:271-731`). Only
-/// strings and object IDs cross back into GameClient.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientVoiceCommand {
-    Supply,
-    Select,
-    Unload,
-    Repair,
-    CombatDrop,
-    Enter,
-    Move,
-    Salvage,
-    Build,
-    ForceAttackGround,
-    Attack,
-    Guard,
-    HackInternet,
-    SwitchWeapons(u32),
-    SpecialPower,
-    Unsupported,
-}
+/// Pure selection and voice DTOs hoisted to `generals_presentation::client_dto`.
+pub use generals_presentation::client_dto::{
+    ClientSelectionCycleTarget, ClientSelectionObjectFact, ClientVoiceCommand,
+};
 
 /// Narrow selection-state operations exposed to GameClient UI for one admitted
 /// logic world.
@@ -1517,5 +1443,120 @@ impl ClientSelectionPort {
             }
         }
         Some(selected.first().copied())
+    }
+}
+
+impl generals_presentation::client_ports::ClientSelectionStatePort for ClientSelectionPort {
+    fn selected_objects(&self, player_id: Int) -> Option<Vec<ObjectID>> {
+        Self::selected_objects(self, player_id)
+    }
+
+    fn initialize_player(&self, player_id: Int) -> Option<()> {
+        Self::initialize_player(self, player_id)
+    }
+
+    fn select_objects(
+        &self,
+        player_id: Int,
+        object_ids: Vec<ObjectID>,
+        selection_type: crate::commands::selection::SelectionType,
+    ) -> Option<bool> {
+        Self::select_objects(self, player_id, object_ids, selection_type)
+    }
+
+    fn select_in_region(
+        &self,
+        player_id: Int,
+        region: crate::common::IRegion2D,
+        selection_type: crate::commands::selection::SelectionType,
+    ) -> Option<bool> {
+        Self::select_in_region(self, player_id, region, selection_type)
+    }
+
+    fn clear_selection(&self, player_id: Int) -> Option<()> {
+        Self::clear_selection(self, player_id)
+    }
+
+    fn create_control_group(&self, player_id: Int, group: usize) -> Option<bool> {
+        Self::create_control_group(self, player_id, group)
+    }
+
+    fn select_control_group(&self, player_id: Int, group: usize, add: bool) -> Option<bool> {
+        Self::select_control_group(self, player_id, group, add)
+    }
+
+    fn control_group_objects(&self, player_id: Int, group: usize) -> Option<Vec<ObjectID>> {
+        Self::control_group_objects(self, player_id, group)
+    }
+
+    fn add_object_to_control_group(
+        &self,
+        player_id: Int,
+        group: usize,
+        object_id: ObjectID,
+    ) -> Option<()> {
+        Self::add_object_to_control_group(self, player_id, group, object_id)
+    }
+
+    fn logic_frame(&self) -> UnsignedInt {
+        Self::logic_frame(self)
+    }
+
+    fn create_player_hotkey_squad(
+        &self,
+        player_id: Int,
+        group: Int,
+        object_ids: &[ObjectID],
+    ) -> Option<()> {
+        Self::create_player_hotkey_squad(self, player_id, group, object_ids)
+    }
+
+    fn process_player_hotkey_squad_selection(
+        &self,
+        player_id: Int,
+        group: Int,
+        add: bool,
+    ) -> Option<()> {
+        Self::process_player_hotkey_squad_selection(self, player_id, group, add)
+    }
+
+    fn player_hotkey_squad_live_objects(
+        &self,
+        player_id: Int,
+        group: Int,
+    ) -> Option<Vec<ObjectID>> {
+        Self::player_hotkey_squad_live_objects(self, player_id, group)
+    }
+
+    fn select_next_idle_worker(
+        &self,
+        player_id: Int,
+        idle_worker_ids: &[ObjectID],
+    ) -> Option<ClientSelectionCycleTarget> {
+        Self::select_next_idle_worker(self, player_id, idle_worker_ids)
+    }
+
+    fn select_cycled_unit(&self, player_id: Int, next: bool) -> Option<ClientSelectionCycleTarget> {
+        Self::select_cycled_unit(self, player_id, next)
+    }
+
+    fn select_cycled_worker(
+        &self,
+        player_id: Int,
+        next: bool,
+    ) -> Option<ClientSelectionCycleTarget> {
+        Self::select_cycled_worker(self, player_id, next)
+    }
+
+    fn object_position(&self, object_id: ObjectID) -> Option<Coord3D> {
+        Self::object_position(self, object_id)
+    }
+
+    fn object_uses_airborne_locomotor(&self, object_id: ObjectID) -> Option<bool> {
+        Self::object_uses_airborne_locomotor(self, object_id)
+    }
+
+    fn object_is_prisoner_target(&self, object_id: ObjectID) -> Option<bool> {
+        Self::object_is_prisoner_target(self, object_id)
     }
 }

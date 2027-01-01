@@ -258,7 +258,7 @@ impl LaserUpdate {
             end_pos,
             parent_bone_name,
             size_delta_frames,
-            &mut owned::AmbientLaserExecution,
+            &mut owned::AmbientLaserExecution::ambient(),
         ) {
             log::error!("LaserUpdate init failed: {error}");
         }
@@ -285,7 +285,7 @@ impl LaserUpdate {
     }
 
     pub fn client_update(&mut self) {
-        if let Err(error) = self.client_update_with_services(&mut owned::AmbientLaserExecution) {
+        if let Err(error) = self.client_update_with_services(&mut owned::AmbientLaserExecution::ambient()) {
             log::error!("LaserUpdate tick failed: {error}");
         }
     }

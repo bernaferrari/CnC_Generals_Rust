@@ -160,20 +160,6 @@ impl TerrainLogic {
         self.update_dynamic_water_with_owner_and_legacy(None, services.as_deref(), true, frame);
     }
 
-    pub(super) fn update_dynamic_water_with_owner(
-        &mut self,
-        owner_pathfinder: Option<&Arc<RwLock<crate::ai::Pathfinder>>>,
-        services: &WorldServices,
-        frame: u32,
-    ) {
-        self.update_dynamic_water_with_owner_and_legacy(
-            owner_pathfinder,
-            Some(services),
-            false,
-            frame,
-        );
-    }
-
     fn update_dynamic_water_with_owner_and_legacy(
         &mut self,
         owner_pathfinder: Option<&Arc<RwLock<crate::ai::Pathfinder>>>,

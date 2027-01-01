@@ -458,20 +458,6 @@ pub mod dozer_ai_update {
 
         pub fn cancel_task(&mut self, _task: DozerTask) {}
 
-        pub(crate) fn cancel_task_bookkeeping_owned(
-            &mut self,
-            _task: DozerTask,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(crate) fn finish_cancelled_task_on_idle_owned(
-            &mut self,
-            _task: DozerTask,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
         pub fn on_delete(&mut self) {}
 
         pub fn set_build_task(
@@ -497,14 +483,6 @@ pub mod dozer_ai_update {
             StateReturnType::Continue
         }
 
-        pub(crate) fn update_with_ai(
-            &mut self,
-            _parent: &mut dyn AIUpdateInterface,
-            _owner: Option<&Arc<RwLock<Object>>>,
-        ) -> StateReturnType {
-            StateReturnType::Continue
-        }
-
         pub fn find_good_build_or_repair_position(
             _me: &Object,
             _target: &Object,
@@ -526,18 +504,6 @@ pub mod dozer_ai_update {
                 idle_marked: false,
                 enter_frame: None,
             }
-        }
-
-        pub(crate) fn finish_cancelled_task_with_world(
-            &mut self,
-            _task: DozerTask,
-            _world: &mut dyn crate::modules::ai_world::AiWorld,
-        ) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub(crate) fn validate_owned_snapshot(&self) -> Result<(), String> {
-            Ok(())
         }
     }
 

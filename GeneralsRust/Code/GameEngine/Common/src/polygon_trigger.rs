@@ -24,14 +24,13 @@ pub struct PolygonWaterElevations {
 /// Water handle for polygon water areas (matches C++ WaterHandle).
 #[derive(Debug, Clone, Copy)]
 pub struct WaterHandle {
-    polygon_id: PolygonTriggerId,
+    pub polygon_id: PolygonTriggerId,
 }
 
 impl WaterHandle {
     pub fn new(polygon_id: PolygonTriggerId) -> Self {
         Self { polygon_id }
     }
-
 }
 
 /// Polygon trigger structure
@@ -47,7 +46,6 @@ pub struct PolygonTrigger {
     bounds_needs_update: bool,
     axis_aligned_rectangle: bool,
     scanlines: OnceLock<Option<Arc<PolygonScanlines>>>,
-    export_with_scripts: bool,
     is_water_area: bool,
     is_river: bool,
     river_start: i32,
@@ -86,7 +84,6 @@ impl PolygonTrigger {
             bounds_needs_update: true,
             axis_aligned_rectangle: false,
             scanlines: OnceLock::new(),
-            export_with_scripts: false,
             is_water_area: false,
             is_river: false,
             river_start: 0,

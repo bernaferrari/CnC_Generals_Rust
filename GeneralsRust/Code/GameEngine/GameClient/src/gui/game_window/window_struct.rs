@@ -665,6 +665,13 @@ impl<'effects> WindowEventEffects<'effects> {
     pub fn has_ui(&self) -> bool {
         self.ui.is_some()
     }
+    /// Return the bound inverted UI callback port from the receiving `WindowManagerOwner`, if any.
+    pub fn session_port(
+        &self,
+    ) -> Option<std::sync::Arc<dyn generals_presentation::client_ports::ClientUiCallbackPort>> {
+        self.window_manager_owner
+            .and_then(|owner| owner.session_port())
+    }
     pub fn ui(&self) -> &crate::core::subsystems::InGameUISubsystem {
         self.ui
             .as_deref()

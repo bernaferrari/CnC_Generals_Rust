@@ -170,7 +170,6 @@ impl RayEffectConfig {
 pub struct RayEffect {
     id: RayEffectId,
     config: RayEffectConfig,
-    created_at: Instant,
     /// Simulated age advanced by `update(delta_time)` (game time, not wall clock).
     age_secs: f32,
     active: bool,
@@ -183,7 +182,6 @@ impl RayEffect {
         Self {
             id,
             config,
-            created_at: Instant::now(),
             age_secs: 0.0,
             active: true,
             current_alpha: 0.0,

@@ -6,9 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use crate::display::view::{Point3, with_tactical_view};
-use crate::gui::callbacks::replay_controls::{
-    hide_replay_controls, show_replay_controls, toggle_replay_controls,
-};
+use crate::gui::callbacks::replay_controls::hide_replay_controls;
 use crate::gui::control_bar::{
     ControlBar, ControlBarStage, HostMinimapInteractionRequest, HostMinimapMouseButton,
     host_control_bar_bridge_enabled, publish_host_minimap_interaction,
@@ -61,9 +59,17 @@ fn receiving_callback_observation(
                 })
         });
     let local_player_side = local_player.as_ref().map(|_| local_control_bar_player_side());
+    let (game_ending, multiplayer) = if let Some(port) = effects.session_port() {
+        (port.is_game_ending(), port.is_in_multiplayer_game())
+    } else {
+        (
+            TheScriptEngine::is_game_ending(),
+            TheGameLogic::is_in_multiplayer_game(),
+        )
+    };
     Some(ControlBarCallbackObservation {
-        game_ending: TheScriptEngine::is_game_ending(),
-        multiplayer: TheGameLogic::is_in_multiplayer_game(),
+        game_ending,
+        multiplayer,
         local_player,
         local_player_side,
         mouse: Some(ControlBarMouseObservation {
@@ -829,9 +835,13 @@ impl ControlBarCallbacks {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         ui: &mut crate::core::subsystems::InGameUISubsystem,
         local_player_side: Option<&str>,
+        session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // C++ ToggleControlBar: toggleReplayControls() then flip the bar.
-        toggle_replay_controls(receiving_manager);
+        crate::gui::callbacks::replay_controls::toggle_replay_controls_with_port(
+            receiving_manager,
+            session_port,
+        );
         if self.state.visible {
             self.hide_control_bar_window(immediate, receiving_manager, ui)?;
         } else {
@@ -863,9 +873,13 @@ impl ControlBarCallbacks {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         ui: &mut crate::core::subsystems::InGameUISubsystem,
         local_player_side: Option<&str>,
+        session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         // C++ ShowControlBar: showReplayControls() then switch DEFAULT + winHide(FALSE).
-        show_replay_controls(receiving_manager);
+        crate::gui::callbacks::replay_controls::show_replay_controls_with_port(
+            receiving_manager,
+            session_port,
+        );
         self.show_control_bar_window(
             immediate,
             receiving_manager,
@@ -1416,12 +1430,14 @@ pub fn toggle_control_bar(
         .as_ref()
         .and_then(|facts| facts.local_player_side.as_deref())
         .map(|side| if side.is_empty() { "Observer" } else { side });
+    let session_port = effects.session_port();
     let (callbacks, ui) = effects.control_bar_callbacks_and_ui_mut();
     callbacks.toggle_control_bar_with_receiving_side(
         immediate,
         receiving_manager,
         ui,
         local_player_side,
+        session_port.as_deref(),
     )
 }
 pub fn hide_control_bar(
@@ -1442,12 +1458,14 @@ pub fn show_control_bar(
         .as_ref()
         .and_then(|facts| facts.local_player_side.as_deref())
         .map(|side| if side.is_empty() { "Observer" } else { side });
+    let session_port = effects.session_port();
     let (callbacks, ui) = effects.control_bar_callbacks_and_ui_mut();
     callbacks.show_control_bar_with_receiving_side(
         immediate,
         receiving_manager,
         ui,
         local_player_side,
+        session_port.as_deref(),
     )
 }
 

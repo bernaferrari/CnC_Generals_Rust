@@ -17,6 +17,14 @@ pub use rules::{
     HordeUpdateRules, ModelConditionUpgradeRule, SubObjectsUpgradeRule, UpgradeMuxTriggers,
 };
 
+impl ThingTemplate {
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn with_body_kind(mut self, kind: BodyKind) -> Self {
+        self.body.body_kind = Some(kind);
+        self
+    }
+}
+
 include!("template_parts.rs");
 
 #[derive(Debug, Clone)]

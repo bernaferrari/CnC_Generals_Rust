@@ -52,8 +52,14 @@ fn should_skip_skirmish_honor_persist(
 
 /// C++ VictoryConditions::isLocalAlliedDefeat / hasBeenDefeated:
 /// single remaining alliance and the local player did not win.
-fn is_local_allied_defeat_like_cpp(local: &Player) -> bool {
-    if TheVictoryConditions::is_local_allied_victory() {
+fn is_local_allied_defeat_like_cpp(
+    local: &Player,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
+) -> bool {
+    let victory = session_port
+        .map(|port| port.is_local_allied_victory())
+        .unwrap_or_else(TheVictoryConditions::is_local_allied_victory);
+    if victory {
         return false;
     }
     if local.is_player_observer() {

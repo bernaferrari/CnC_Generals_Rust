@@ -11,7 +11,12 @@ impl InGameUI {
         const FRAMES_BEFORE_EXPIRE_TO_FADE: u32 = 30;
 
         let current_frame = self.clock.current_frame;
-        let paused = TheGameLogic::is_game_paused();
+        let paused = self
+            .bound_session_port()
+            .map(|port| {
+                generals_presentation::client_ports::ClientSessionStatePort::is_game_paused(&port)
+            })
+            .unwrap_or_else(TheGameLogic::is_game_paused);
 
         let local_player_index = gamelogic::player::player_list()
             .read()

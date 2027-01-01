@@ -1,6 +1,6 @@
 //! Legacy GameLogic compatibility surface and world-owned object lifecycle.
 
-#![allow(dead_code, unused_variables, unused_mut)]
+#![allow(unused_variables, unused_mut)]
 
 use crate::ai::Pathfinder;
 use crate::common::{
@@ -45,7 +45,7 @@ pub trait SubsystemInterface: Send + Sync {
     fn update(&mut self, _delta_time: f32) {}
 }
 
-pub fn set_fp_mode() {}
+pub use game_engine::common::system::set_fp_mode;
 
 pub(crate) fn send_object_created_borrowed(_object: &mut Object, _object_arc: &Arc<RwLock<Object>>) {}
 
@@ -166,7 +166,6 @@ pub struct GameLogic {
     game_mode: Int,
     game_paused: Bool,
     loading_map: Bool,
-    loading_save: Bool,
     is_scoring_enabled: Bool,
     show_behind_building_markers: Bool,
     draw_icon_ui: Bool,
@@ -203,7 +202,6 @@ impl GameLogic {
             game_mode: GAME_NONE,
             game_paused: false,
             loading_map: false,
-            loading_save: false,
             is_scoring_enabled: true,
             show_behind_building_markers: true,
             draw_icon_ui: true,
@@ -244,7 +242,6 @@ impl GameLogic {
     pub(crate) fn owned_pathfinder_handle(&self) -> Option<Arc<RwLock<Pathfinder>>> {
         self.owning_world_services()?.core_ai()?.read().ok()?.pathfinder()
     }
-    pub(crate) fn cave_system(&self) -> &CaveSystem { &self.cave_system }
     pub(crate) fn cave_system_mut(&mut self) -> &mut CaveSystem { &mut self.cave_system }
     pub(crate) fn owned_object_world(&self) -> Option<ObjectWorld> { self.owning_world_services().map(|s| ObjectWorld::of(&s)) }
     pub(crate) fn owned_player_list(&self) -> Option<Arc<RwLock<PlayerList>>> { self.owning_world_services().map(|s| Arc::clone(s.players())) }

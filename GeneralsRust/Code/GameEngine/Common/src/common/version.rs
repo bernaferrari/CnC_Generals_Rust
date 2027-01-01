@@ -16,9 +16,11 @@ use parking_lot::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 pub struct Version {
     major: i32,
     minor: i32,
+    #[cfg(any(feature = "debug", feature = "internal"))]
     build_num: i32,
+    #[cfg(any(feature = "debug", feature = "internal"))]
     local_build_num: i32,
-    build_location: String,
+    #[cfg(any(feature = "debug", feature = "internal"))]
     build_user: String,
     build_time: String,
     build_date: String,
@@ -37,10 +39,12 @@ impl Version {
         Self {
             major: 1,
             minor: 0,
+            #[cfg(any(feature = "debug", feature = "internal"))]
             build_num: 0,
+            #[cfg(any(feature = "debug", feature = "internal"))]
             local_build_num: 0,
+            #[cfg(any(feature = "debug", feature = "internal"))]
             build_user: "somebody".to_string(),
-            build_location: "somewhere".to_string(),
             build_time: String::new(),
             build_date: String::new(),
             show_full_version: cfg!(any(feature = "debug", feature = "internal")),

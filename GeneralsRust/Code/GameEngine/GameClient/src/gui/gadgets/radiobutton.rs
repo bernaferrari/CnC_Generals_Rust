@@ -135,7 +135,6 @@ pub struct RadioButton {
     animation_time: f32,
     selected_color: Color,
     unselected_color: Color,
-    dot_color: Color,
 }
 
 impl RadioButton {
@@ -159,7 +158,6 @@ impl RadioButton {
             animation_time: 0.0,
             selected_color: Color::rgb(50, 150, 250),
             unselected_color: Color::rgb(200, 200, 200),
-            dot_color: Color::WHITE,
         }
     }
 

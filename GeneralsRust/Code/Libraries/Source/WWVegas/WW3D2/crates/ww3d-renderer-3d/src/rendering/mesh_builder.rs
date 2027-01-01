@@ -332,55 +332,6 @@ impl MeshBuilderClass {
         self.verts.clear();
     }
 
-    /// Create a hash key for vertex uniqueness testing
-    /// Compute vertex normals
-    fn compute_vertex_normals(&mut self) {
-        // Reset all normals
-        for vert in &mut self.verts {
-            vert.normal = Vec3::ZERO;
-        }
-
-        // Accumulate face normals
-        for face in &self.faces[0..self.face_count] {
-            for &vert_idx in &face.vert_idx {
-                if (vert_idx as usize) < self.verts.len() {
-                    let shade_index = self.verts[vert_idx as usize].shade_index as usize;
-                    if shade_index < self.verts.len() {
-                        self.verts[shade_index].normal += face.normal;
-                    }
-                }
-            }
-        }
-
-        // Smooth with world info
-        if let Some(world) = &self.world_info {
-            if world.are_meshes_smoothed() {
-                for vert in &mut self.verts {
-                    if vert.shade_index as usize == vert.unique_index as usize {
-                        vert.normal +=
-                            world.get_shared_vertex_normal(vert.position, vert.shared_sm_group);
-                    }
-                }
-            }
-        }
-
-        // Normalize
-        for vert in &mut self.verts {
-            let length = vert.normal.length();
-            if length > EPSILON {
-                vert.normal /= length;
-            }
-        }
-
-        // Propagate normals to all verts with same shade index
-        for idx in 0..self.verts.len() {
-            let shade_index = self.verts[idx].shade_index as usize;
-            if shade_index < self.verts.len() {
-                self.verts[idx].normal = self.verts[shade_index].normal.normalize_or_zero();
-            }
-        }
-    }
-
     /// Get pass count
     pub fn get_pass_count(&self) -> usize {
         self.pass_count

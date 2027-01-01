@@ -161,8 +161,6 @@ impl CommandButton {
 /// Command button slot in the panel
 #[derive(Debug, Clone)]
 struct ButtonSlot {
-    /// Position in grid (row, col)
-    grid_pos: (usize, usize),
     /// Screen rect
     rect: UIRect,
     /// Current button (if any)
@@ -174,9 +172,8 @@ struct ButtonSlot {
 }
 
 impl ButtonSlot {
-    fn new(row: usize, col: usize, rect: UIRect) -> Self {
+    fn new(_row: usize, _col: usize, rect: UIRect) -> Self {
         Self {
-            grid_pos: (row, col),
             rect,
             button: None,
             state: CommandButtonState::Disabled,

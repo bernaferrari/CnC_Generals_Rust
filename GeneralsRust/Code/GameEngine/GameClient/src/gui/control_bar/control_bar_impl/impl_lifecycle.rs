@@ -81,8 +81,8 @@ impl ControlBar {
         obj_id: u32,
     ) -> (
         bool,
-        Option<gamelogic::helpers::ClientControlBarObjectScan>,
-        Option<Vec<gamelogic::helpers::ClientControlBarOccupantScan>>,
+        Option<generals_presentation::client_dto::ClientControlBarObjectScan>,
+        Option<Vec<generals_presentation::client_dto::ClientControlBarOccupantScan>>,
     ) {
         let Some(port) = self.control_bar_roster_port() else {
             return (false, None, None);
@@ -125,41 +125,56 @@ impl ControlBar {
             .as_ref()
             .and_then(std::sync::Weak::upgrade)
             .and_then(|world| {
-                Some(
-                    gamelogic::helpers::ClientVisualHandle::new(world)
-                        .observer_target_port()
-                        .observer_look_at(),
+                let port = gamelogic::helpers::ClientVisualHandle::new(world)
+                    .observer_target_port();
+                generals_presentation::client_ports::ClientObserverTargetStatePort::observer_look_at(
+                    &port,
                 )
             })
-            .flatten()
     }
 
     /// C++ `TheGameLogic->getFrame()` for this bar's owning world. The legacy
     /// process-active read remains only for ownerless harnesses.
     pub(crate) fn control_bar_logic_frame(&self) -> u32 {
         self.control_bar_roster_port()
-            .map(|port| port.logic_frame())
+            .map(|port| {
+                generals_presentation::client_ports::ClientControlBarRosterQueryPort::logic_frame(
+                    &port,
+                )
+            })
             .unwrap_or_else(TheGameLogic::get_frame)
     }
 
     /// C++ `TheGameLogic->getGameMode()` for this bar's owning world.
     pub(crate) fn control_bar_game_mode(&self) -> i32 {
         self.control_bar_roster_port()
-            .and_then(|port| port.game_mode())
+            .and_then(|port| {
+                generals_presentation::client_ports::ClientControlBarRosterQueryPort::game_mode(
+                    &port,
+                )
+            })
             .unwrap_or_else(TheGameLogic::get_game_mode)
     }
 
     /// C++ `TheGameLogic->isInReplayGame()` for this bar's owning world.
     pub(crate) fn control_bar_is_replay_game(&self) -> bool {
         self.control_bar_roster_port()
-            .and_then(|port| port.is_replay_game())
+            .and_then(|port| {
+                generals_presentation::client_ports::ClientControlBarRosterQueryPort::is_replay_game(
+                    &port,
+                )
+            })
             .unwrap_or_else(TheGameLogic::is_in_replay_game)
     }
 
     /// C++ `TheScriptEngine->isGameEnding()` for this bar's owning world.
     pub(crate) fn control_bar_script_game_ending(&self) -> bool {
         self.control_bar_roster_port()
-            .map(|port| port.script_is_game_ending())
+            .map(|port| {
+                generals_presentation::client_ports::ClientControlBarRosterQueryPort::script_is_game_ending(
+                    &port,
+                )
+            })
             .unwrap_or_else(gamelogic::helpers::TheScriptEngine::is_game_ending)
     }
 
@@ -193,7 +208,6 @@ impl ControlBar {
             button_states: HashMap::new(),
             observer_mode: false,
             gen_arrow: None,
-            multi_select_mode: false,
             ui_dirty: false,
             pending_command_clicks: Vec::new(),
             build_queue_data: Vec::new(),

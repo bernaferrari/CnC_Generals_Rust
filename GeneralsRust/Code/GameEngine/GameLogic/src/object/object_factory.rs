@@ -171,7 +171,6 @@ pub struct ObjectFactory {
     template_cache: HashMap<String, Arc<dyn ThingTemplate>>,
 
     /// Weapon template cache
-    #[allow(dead_code)]
     weapon_template_cache: HashMap<String, Arc<WeaponTemplate>>,
 
     /// Objects to be destroyed at end of frame
@@ -636,10 +635,6 @@ impl ObjectFactory {
                 self.total_objects_destroyed += 1;
             }
         }
-    }
-
-    pub(crate) fn instances(&self) -> impl Iterator<Item = &GameObjectInstance> {
-        self.object_registry.values()
     }
 
     /// Get statistics

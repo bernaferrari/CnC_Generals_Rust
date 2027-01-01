@@ -12,7 +12,9 @@ use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, Unsig
 use game_engine::common::thing::radius_decal_data::{
     SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_NAMES,
 };
-use gamelogic::helpers::{ClientPlayerStatusPort, PlayerOwnershipFacts, TheGameLogic};
+use generals_presentation::client_dto::PlayerOwnershipFacts;
+use generals_presentation::client_ports::ClientPlayerStatusQueryPort;
+use gamelogic::helpers::TheGameLogic;
 use gamelogic::player::{Player, ThePlayerList};
 use glam::Vec3;
 use parking_lot::Mutex;
@@ -606,7 +608,7 @@ impl RadiusDecalTemplate {
         pos: &Coord3D,
         radius: Real,
         owning_player: Option<Arc<StdRwLock<Player>>>,
-        player_port: Option<&ClientPlayerStatusPort>,
+        player_port: Option<&dyn ClientPlayerStatusQueryPort>,
         result: &mut RadiusDecal,
     ) {
         let owner_facts = owning_player
@@ -699,7 +701,7 @@ impl RadiusDecalTemplate {
 
 fn legacy_owner_facts(
     owner: &Arc<StdRwLock<Player>>,
-    player_port: Option<&ClientPlayerStatusPort>,
+    player_port: Option<&dyn ClientPlayerStatusQueryPort>,
 ) -> Option<PlayerOwnershipFacts> {
     let player = owner.read().ok()?;
     let mut color = player.get_player_color();
@@ -720,16 +722,6 @@ fn legacy_owner_facts(
         player_index: player.get_player_index(),
         player_color: color,
     })
-}
-
-fn parse_texture(
-    _ini: &mut INI,
-    template: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> INIResult<()> {
-    let token = tokens.first().ok_or(INIError::InvalidData)?;
-    template.name = AsciiString::from(&INI::parse_ascii_string(token)?);
-    Ok(())
 }
 
 fn parse_opacity_min(
@@ -762,16 +754,8 @@ fn parse_opacity_throb_time(
     Ok(())
 }
 
-fn parse_color(
-    _ini: &mut INI,
-    template: &mut RadiusDecalTemplate,
-    tokens: &[&str],
-) -> INIResult<()> {
-    template.color = parse_color_int_tokens(tokens)?;
-    Ok(())
-}
-
 /// C++ `INI::parseColorInt` / `GameMakeColor` (`R:G:B:[A:]` → ARGB).
+#[cfg(test)]
 fn parse_color_int_tokens(tokens: &[&str]) -> INIResult<u32> {
     if tokens.len() == 1 {
         if let Ok(value) = tokens[0].parse::<u32>() {

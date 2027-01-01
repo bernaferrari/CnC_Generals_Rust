@@ -69,59 +69,14 @@ pub struct ScenePointLight {
     pub fade_remaining: u32,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ScenePointLightFade {
-    total: u32,
-    ambient: [f32; 3],
-    diffuse: [f32; 3],
-    far_end: f32,
-}
-
-impl ScenePointLightFade {
-    fn start(light: &mut ScenePointLight, frames: u32) -> Self {
-        let total = frames.max(1);
-        light.fade_remaining = total;
-        Self {
-            total,
-            ambient: light.ambient,
-            diffuse: light.diffuse,
-            far_end: light.far_end,
-        }
-    }
-
-    fn advance(&self, light: &mut ScenePointLight) -> bool {
-        light.fade_remaining = light.fade_remaining.saturating_sub(1);
-        if light.fade_remaining == 0 {
-            // C++ disables and returns at zero before writing a zero-valued frame.
-            light.enabled = false;
-            return true;
-        }
-
-        let factor = light.fade_remaining as f32 / self.total as f32;
-        light.ambient = self.ambient.map(|value| value * factor);
-        light.diffuse = self.diffuse.map(|value| value * factor);
-        light.far_end = (self.far_end * factor).max(light.far_start);
-        false
-    }
-}
-
-/// Frozen tactical-view inputs consumed by gameplay audio for one world.
-///
-/// C++ `AudioManager::update` reads `TheTacticalView` directly. The receiving
-/// GameClient owns that view in Rust, so it publishes these plain values into
-/// its admitted world; no view or client object crosses the gameplay boundary.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ObserverAudioViewState {
-    pub tactical_view_position: [Real; 3],
-    pub tactical_view_angle: Real,
-    pub camera_position: [Real; 3],
-}
+/// Frozen tactical-view inputs consumed by gameplay audio for one world
+/// (hoisted to `generals_presentation::client_dto`).
+pub use generals_presentation::client_dto::ObserverAudioViewState;
 
 /// Light value and its transient fade state share the point-light map's lock.
 #[derive(Clone, Debug)]
 pub(crate) struct ScenePointLightState {
     light: ScenePointLight,
-    fade: Option<ScenePointLightFade>,
 }
 
 impl ScenePointLightState {
@@ -130,10 +85,9 @@ impl ScenePointLightState {
         // in On_Frame_Update. Do not turn that value into a one-frame removal.
         if frames == 0 {
             self.light.fade_remaining = 0;
-            self.fade = None;
             return;
         }
-        self.fade = Some(ScenePointLightFade::start(&mut self.light, frames));
+        self.light.fade_remaining = frames.max(1);
     }
 
     fn update(
@@ -151,7 +105,6 @@ impl ScenePointLightState {
         self.light.far_end = far_end;
         self.light.enabled = true;
         self.light.fade_remaining = 0;
-        self.fade = None;
     }
 
 }
@@ -201,7 +154,6 @@ pub(crate) struct ClientVisualState {
     /// Presentation FX object poses for this world/session only.
     pub(crate) host_fx_poses: parking_lot::Mutex<HostFxPoseMap>,
     pub(crate) terrain_water_receiver: parking_lot::Mutex<Option<Arc<TerrainWaterReceiver>>>,
-    pub(crate) recalc_camera_constraints: std::sync::OnceLock<fn()>,
     pub(crate) hooks: parking_lot::Mutex<DrawHooks>,
     pub(crate) terrain_visual_pending_props:
         parking_lot::Mutex<Vec<(u32, [f32; 3], f32, f32, String)>>,
@@ -253,7 +205,6 @@ impl Default for ClientVisualState {
             observer_audio_view: parking_lot::Mutex::new(None),
             host_fx_poses: parking_lot::Mutex::new(HostFxPoseMap::default()),
             terrain_water_receiver: parking_lot::Mutex::new(None),
-            recalc_camera_constraints: std::sync::OnceLock::new(),
             hooks: parking_lot::Mutex::new(DrawHooks::default()),
             terrain_visual_pending_props: parking_lot::Mutex::new(Vec::new()),
             water_velocity_impulses: parking_lot::Mutex::new(Vec::new()),

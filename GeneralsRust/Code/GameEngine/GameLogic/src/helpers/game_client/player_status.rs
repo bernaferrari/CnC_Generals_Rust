@@ -153,3 +153,60 @@ impl ClientObserverAudioViewPort {
         *self.stores.client_visuals().observer_audio_view.lock() = Some(state);
     }
 }
+
+impl generals_presentation::client_ports::ClientPlayerStatusQueryPort for ClientPlayerStatusPort {
+    fn player_money_and_power(
+        &self,
+        index: crate::player::PlayerIndex,
+    ) -> Option<(i32, i32, i32)> {
+        Self::player_money_and_power(self, index)
+    }
+
+    fn local_money_and_power(&self) -> Option<(i32, i32, i32)> {
+        Self::local_money_and_power(self)
+    }
+
+    fn local_science_purchase_points(&self) -> Option<i32> {
+        Self::local_science_purchase_points(self)
+    }
+
+    fn local_player_is_observer(&self) -> Option<bool> {
+        Self::local_player_is_observer(self)
+    }
+
+    fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
+        Self::local_player_index(self)
+    }
+
+    fn player_color(&self, index: crate::player::PlayerIndex) -> Option<Color> {
+        Self::player_color(self, index)
+    }
+
+    fn local_indicator_color(&self, night: bool) -> Option<Color> {
+        Self::local_indicator_color(self, night)
+    }
+}
+
+impl generals_presentation::client_ports::ClientObserverTargetStatePort
+    for ClientObserverTargetPort
+{
+    fn observer_look_at(&self) -> Option<i32> {
+        Self::observer_look_at(self)
+    }
+
+    fn set_observer_look_at(&self, target: Option<i32>) {
+        Self::set_observer_look_at(self, target);
+    }
+}
+
+impl generals_presentation::client_ports::ClientObserverAudioViewStatePort
+    for ClientObserverAudioViewPort
+{
+    fn observer_audio_view(&self) -> Option<ObserverAudioViewState> {
+        Self::observer_audio_view(self)
+    }
+
+    fn set_observer_audio_view(&self, state: ObserverAudioViewState) {
+        Self::set_observer_audio_view(self, state);
+    }
+}

@@ -256,6 +256,14 @@ pub struct OrderPolicy {
 }
 
 impl OrderPolicy {
+    /// True when a button hunt, attack priority override, or pending idle mood
+    /// reset prevents settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.command_button_hunt.is_some()
+            || self.attack_priority_set.is_some()
+            || self.idle_mood_reset_pending
+    }
+
     pub(super) fn new(
         worker_ai_update: bool,
         mood_attack_check_rate: u32,
@@ -372,6 +380,13 @@ pub struct GroupMembership {
     /// C++ DeployStyleAIUpdate pack/unpack.
     #[serde(default)]
     pub deploy_style: Option<crate::game_logic::host_deploy_style::HostDeployStyleData>,
+}
+
+impl GroupMembership {
+    /// True when deploy-style pack/unpack state prevents settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.deploy_style.is_some()
+    }
 }
 
 /// Stealth eligibility, update scheduling and vision spy registrations.

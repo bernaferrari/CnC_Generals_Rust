@@ -12,7 +12,6 @@ use glam::{Mat3, Vec3};
 // COLLISION_EPSILON in C++ = 0.001 (used for general collision tolerance)
 // COINCIDENCE_EPSILON in C++ = 0.000001 (used for near-coincident features)
 const EPSILON: f32 = 0.001;
-#[allow(dead_code)] // Used in collision algorithms (potential future use)
 const COINCIDENCE_EPSILON: f32 = 0.000001;
 
 /// Collision math utility functions

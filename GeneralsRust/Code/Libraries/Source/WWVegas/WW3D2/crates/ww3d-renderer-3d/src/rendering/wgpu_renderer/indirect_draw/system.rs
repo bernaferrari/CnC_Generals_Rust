@@ -1,22 +1,16 @@
 //! Persistent GPU-driven culling and indirect draw system owned per renderer.
 
-use super::{CullStats, CullUniforms, DEFAULT_INITIAL_INSTANCES, DEFAULT_INITIAL_PROTOTYPES, DrawIndexedIndirectArgs, GPU_CULL_SHADER_SOURCE, GpuMeshPrototype, GpuObjectInstance};
+use super::{CullStats, CullUniforms, DEFAULT_INITIAL_INSTANCES, DEFAULT_INITIAL_PROTOTYPES, DrawIndexedIndirectArgs, GpuMeshPrototype, GpuObjectInstance};
 use std::mem::size_of;
 use std::num::NonZeroU64;
 use std::ops::Range;
 
 /// Persistent GPU-driven culling and indirect drawing subsystem owned per renderer.
 pub struct IndirectDrawSystem {
-    prototypes: wgpu::Buffer,
-    input_instances: wgpu::Buffer,
-    visible_instance_indices: wgpu::Buffer,
     indirect_args: wgpu::Buffer,
-    cull_uniforms: wgpu::Buffer,
 
     bind_group_layout: wgpu::BindGroupLayout,
     bind_group: wgpu::BindGroup,
-    reset_pipeline: wgpu::ComputePipeline,
-    cull_pipeline: wgpu::ComputePipeline,
 
     prototype_capacity: usize,
     instance_capacity: usize,
@@ -117,45 +111,14 @@ impl IndirectDrawSystem {
             ],
         );
 
-        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("IndirectDraw Cull Pipeline Layout"),
-            bind_group_layouts: &[Some(&bind_group_layout)],
-            immediate_size: 0,
-        });
-
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("IndirectDraw GPU Cull Shader"),
-            source: wgpu::ShaderSource::Wgsl(GPU_CULL_SHADER_SOURCE.into()),
-        });
-
-        let make_pipeline = |label, entry_point| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: Some(label),
-                layout: Some(&pipeline_layout),
-                module: &shader,
-                entry_point: Some(entry_point),
-                compilation_options: Default::default(),
-                cache: None,
-            })
-        };
-        let reset_pipeline = make_pipeline("IndirectDraw Reset Counts Pipeline", "cs_reset_counts");
-        let cull_pipeline =
-            make_pipeline("IndirectDraw Cull & Compact Pipeline", "cs_cull_and_compact");
-
         let supports_multi_draw_indirect_count = device
             .features()
             .contains(wgpu::Features::MULTI_DRAW_INDIRECT_COUNT);
 
         Self {
-            prototypes,
-            input_instances,
-            visible_instance_indices,
             indirect_args,
-            cull_uniforms,
             bind_group_layout,
             bind_group,
-            reset_pipeline,
-            cull_pipeline,
             prototype_capacity,
             instance_capacity,
             visible_index_capacity,
@@ -254,20 +217,6 @@ impl IndirectDrawSystem {
 
     pub fn instance_count(&self) -> u32 {
         self.instance_count
-    }
-
-    fn rebuild_bind_group(&mut self, device: &wgpu::Device) {
-        self.bind_group = build_bind_group(
-            device,
-            &self.bind_group_layout,
-            [
-                &self.cull_uniforms,
-                &self.prototypes,
-                &self.input_instances,
-                &self.visible_instance_indices,
-                &self.indirect_args,
-            ],
-        );
     }
 }
 

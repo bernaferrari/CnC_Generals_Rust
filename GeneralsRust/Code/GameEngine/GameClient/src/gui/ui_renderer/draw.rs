@@ -191,10 +191,9 @@ impl UIFrameBuffers {
 }
 
 /// Diagnostic output is bounded independently for each receiving renderer.
+#[cfg(test)]
 #[derive(Default)]
-pub(super) struct UiDiagnosticsState {
-    empty_overlay_logs: u8,
-}
+pub(super) struct UiDiagnosticsState {}
 
 #[inline]
 fn quad_vertices(rect: UIRect, tex_rect: UIRect, color: [f32; 4], z_order: f32) -> [UIVertex; 4] {

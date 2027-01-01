@@ -440,15 +440,6 @@ pub fn parse_bool(value: &str) -> Result<bool, String> {
     }
 }
 
-fn parse_i32_field(field_name: &str, value: &str) -> ParticleSystemResult<i32> {
-    value.parse::<i32>().map_err(|e| {
-        ParticleSystemError::ParsingError(format!(
-            "Invalid {} value '{}': {}",
-            field_name, value, e
-        ))
-    })
-}
-
 fn parse_u32_field(field_name: &str, value: &str) -> ParticleSystemResult<u32> {
     value.parse::<u32>().map_err(|e| {
         ParticleSystemError::ParsingError(format!(

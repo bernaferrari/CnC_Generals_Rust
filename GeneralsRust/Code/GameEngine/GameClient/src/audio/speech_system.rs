@@ -169,9 +169,6 @@ pub struct SpeechSystem {
     max_eva_queue: usize,
     /// Maximum number of queued unit responses.
     max_unit_queue: usize,
-
-    /// Registered speech lines by name (from INI).
-    registry: HashMap<String, SpeechLine>,
 }
 
 /// Where the currently playing speech originated.
@@ -196,7 +193,6 @@ impl SpeechSystem {
             disallow_speech: false,
             max_eva_queue: 16,
             max_unit_queue: 32,
-            registry: HashMap::new(),
         }
     }
 

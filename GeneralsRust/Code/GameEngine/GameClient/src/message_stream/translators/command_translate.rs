@@ -165,7 +165,9 @@ impl CommandTranslator {
                     for msg in handle_select_next_or_prev_unit(
                         true,
                         ui.local_player_id(),
-                        exact_selection_port.as_ref(),
+                        exact_selection_port.as_ref().map(|p| {
+                            p as &dyn generals_presentation::client_ports::ClientSelectionStatePort
+                        }),
                     ) {
                         dispatch_translated_message(&msg);
                     }
@@ -179,7 +181,9 @@ impl CommandTranslator {
                     for msg in handle_select_next_or_prev_unit(
                         false,
                         ui.local_player_id(),
-                        exact_selection_port.as_ref(),
+                        exact_selection_port.as_ref().map(|p| {
+                            p as &dyn generals_presentation::client_ports::ClientSelectionStatePort
+                        }),
                     ) {
                         dispatch_translated_message(&msg);
                     }
@@ -193,7 +197,9 @@ impl CommandTranslator {
                     for msg in handle_select_next_or_prev_worker(
                         true,
                         ui.local_player_id(),
-                        exact_selection_port.as_ref(),
+                        exact_selection_port.as_ref().map(|p| {
+                            p as &dyn generals_presentation::client_ports::ClientSelectionStatePort
+                        }),
                     ) {
                         dispatch_translated_message(&msg);
                     }
@@ -207,7 +213,9 @@ impl CommandTranslator {
                     for msg in handle_select_next_or_prev_worker(
                         false,
                         ui.local_player_id(),
-                        exact_selection_port.as_ref(),
+                        exact_selection_port.as_ref().map(|p| {
+                            p as &dyn generals_presentation::client_ports::ClientSelectionStatePort
+                        }),
                     ) {
                         dispatch_translated_message(&msg);
                     }

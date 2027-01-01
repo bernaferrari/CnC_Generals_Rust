@@ -265,18 +265,12 @@ impl Default for MessageBoxCallbacks {
 /// Extended message box with additional features
 pub struct ExtendedMessageBoxCallbacks {
     base: MessageBoxCallbacks,
-    timeout: Option<u32>,
-    default_button: Option<MessageBoxButton>,
-    icon_type: String,
 }
 
 impl ExtendedMessageBoxCallbacks {
     pub fn new() -> Self {
         Self {
             base: MessageBoxCallbacks::new(),
-            timeout: None,
-            default_button: None,
-            icon_type: "info".to_string(),
         }
     }
 
@@ -301,14 +295,12 @@ impl Default for ExtendedMessageBoxCallbacks {
 /// Quit message box with special handling
 pub struct QuitMessageBoxCallbacks {
     base: MessageBoxCallbacks,
-    force_quit: bool,
 }
 
 impl QuitMessageBoxCallbacks {
     pub fn new() -> Self {
         Self {
             base: MessageBoxCallbacks::new(),
-            force_quit: false,
         }
     }
 

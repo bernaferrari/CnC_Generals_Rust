@@ -8,6 +8,7 @@ impl ParticleSystem {
         drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
         object_is_live: Option<&dyn Fn(u32) -> bool>,
         object_pose: Option<&dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>>,
+        visual_port: Option<&dyn generals_presentation::client_ports::ClientDrawableVisualPort>,
     ) {
         if self.attached_drawable_id.is_valid() {
             if let Some(resolve) = drawable_pose {
@@ -22,6 +23,30 @@ impl ParticleSystem {
                     self.attached_drawable_id = DrawableId::INVALID;
                     self.destroy();
                 }
+                return;
+            }
+            if let Some(port) = visual_port {
+                if let Some(pose) =
+                    port.drawable_attachment_pose(self.attached_drawable_id.0, local_player_index)
+                {
+                    self.last_position = self.position;
+                    if let Some(transform) = pose.transform {
+                        let (rot, trans) = affine_from_glam_cols(transform.to_cols_array());
+                        self.parent_transform = Some(rot);
+                        self.position = Vec3::from(trans);
+                    } else {
+                        self.apply_yaw_parent_pose(
+                            pose.position.x,
+                            pose.position.y,
+                            pose.position.z,
+                            pose.orientation,
+                        );
+                    }
+                    self.is_shrouded = pose.is_shrouded;
+                    return;
+                }
+                self.attached_drawable_id = DrawableId::INVALID;
+                self.destroy();
                 return;
             }
             if let Some(client) = gamelogic::helpers::TheGameClient::get() {

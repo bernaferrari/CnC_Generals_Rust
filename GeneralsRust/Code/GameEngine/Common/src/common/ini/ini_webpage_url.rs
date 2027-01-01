@@ -211,16 +211,12 @@ impl WebBrowserURL {
 #[derive(Debug)]
 pub struct WebBrowser {
     urls: HashMap<String, WebBrowserURL>,
-    default_language: AsciiString,
-    base_data_path: AsciiString,
 }
 
 impl WebBrowser {
     pub fn new() -> Self {
         Self {
             urls: HashMap::new(),
-            default_language: AsciiString::from("English"),
-            base_data_path: AsciiString::from("Data"),
         }
     }
 

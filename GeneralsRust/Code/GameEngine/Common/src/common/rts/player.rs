@@ -612,43 +612,6 @@ pub enum UpgradeStatus {
     Pending,
 }
 
-/// C++ `KindOfPercentProductionChange` entry (Player.h).
-/// Xfer format: `m_kindOf.xfer()` (BitFlags name list) + percent + ref (Player.cpp:4346-4352).
-#[derive(Debug, Clone, PartialEq)]
-struct KindOfPercentProductionChange {
-    kind_of: KindOfMask,
-    percent: f32,
-    refs: u32,
-}
-
-/// C++ `BattlePlanBonuses` (BattlePlanUpdate.h:85-96).
-/// Player::xfer writes armor, sight, bombardment, holdTheLine, searchAndDestroy, valid/invalid KindOf
-/// (Player.cpp:4497-4503) — not the struct declaration order.
-#[derive(Debug, Clone, PartialEq)]
-struct BattlePlanBonuses {
-    armor_scalar: f32,
-    sight_range_scalar: f32,
-    bombardment: i32,
-    hold_the_line: i32,
-    search_and_destroy: i32,
-    valid_kind_of: KindOfMask,
-    invalid_kind_of: KindOfMask,
-}
-
-impl Default for BattlePlanBonuses {
-    fn default() -> Self {
-        Self {
-            armor_scalar: 1.0,
-            sight_range_scalar: 1.0,
-            bombardment: 0,
-            hold_the_line: 0,
-            search_and_destroy: 0,
-            valid_kind_of: KindOfMask::empty(),
-            invalid_kind_of: KindOfMask::empty(),
-        }
-    }
-}
-
 /// Maximum number of hotkey squads (matches C++ NUM_HOTKEY_SQUADS)
 pub const NUM_HOTKEY_SQUADS: usize = 10;
 

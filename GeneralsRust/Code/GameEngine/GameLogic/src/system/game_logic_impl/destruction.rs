@@ -123,6 +123,7 @@ impl GameLogic {
         self.destruction().request(id);
     }
 
+    #[cfg(test)]
     pub(crate) fn destroy_object_with_borrowed_owner(&mut self, object: &mut Object) {
         self.destruction().request_borrowed(object);
     }
@@ -315,10 +316,6 @@ impl<'a> Destruction<'a> {
 }
 
 impl ObjectDeletionServices for Destruction<'_> {
-    fn destroy_object(&mut self, id: ObjectID) {
-        self.request(id);
-    }
-
     fn refresh_destroyed_partition(&mut self, object: &mut Object) {
         if let Some(world) = &self.world {
             object.maintain_partition_for_world_at_frame(world, world.logic_frame());

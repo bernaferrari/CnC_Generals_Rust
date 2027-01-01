@@ -63,10 +63,6 @@ pub mod instant_death_behavior {
         pub fn new(_object: Arc<RwLock<Object>>, _module_data: ModuleDataHandle) -> Self {
             Self
         }
-
-        pub(crate) fn new_for_object_id(_id: ObjectID, _data: ModuleDataHandle) -> Self {
-            Self
-        }
     }
 
     impl crate::object::die::DieModuleInterface for InstantDeathBehavior {

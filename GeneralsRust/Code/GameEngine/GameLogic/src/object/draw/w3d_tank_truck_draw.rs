@@ -221,10 +221,6 @@ impl W3DTankTruckDraw {
         self.tread_debris_active = false;
     }
 
-    fn start_move_debris(&mut self) {
-        // SHOW_TANK_DEBRIS is disabled in the shipped C++ source.
-    }
-
     fn stop_move_debris(&mut self) {
         self.tread_debris_active = false;
     }

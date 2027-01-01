@@ -105,7 +105,6 @@ struct RegisteredState {
 pub struct StateMachine {
     sleep_till: u32,
     default_state_id: StateId,
-    default_state_inited: bool,
     transition_depth: u32,
     current_state_id: StateId,
     current_state: Option<StateId>,
@@ -128,7 +127,6 @@ impl StateMachine {
         Self {
             sleep_till: 0,
             default_state_id: INVALID_STATE_ID,
-            default_state_inited: false,
             transition_depth: 0,
             current_state_id: 0,
             current_state: None,
@@ -434,47 +432,5 @@ impl StateMachine {
     pub fn is_sleeping(&self, current_frame: u32) -> bool {
         self.sleep_till > current_frame
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct SleepOnEnterState;
-    impl StateMachineState for SleepOnEnterState {
-        fn enter(&mut self) {}
-        fn exit(&mut self) {}
-        fn update(&mut self, _dt: f32) {}
-        fn handle_event(&mut self, _event: &dyn StateMachineEvent) -> Option<StateId> {
-            None
-        }
-        fn on_enter(&mut self) -> StateReturnType {
-            StateReturnType::Sleep(5)
-        }
-        fn update_state(&mut self) -> StateReturnType {
-            StateReturnType::Sleep(5)
-        }
-    }
-
-    struct ContinueState;
-    impl StateMachineState for ContinueState {
-        fn enter(&mut self) {}
-        fn exit(&mut self) {}
-        fn update(&mut self, _dt: f32) {}
-        fn handle_event(&mut self, _event: &dyn StateMachineEvent) -> Option<StateId> {
-            None
-        }
-        fn on_enter(&mut self) -> StateReturnType {
-            StateReturnType::Continue
-        }
-        fn update_state(&mut self) -> StateReturnType {
-            StateReturnType::Continue
-        }
-    }
-
-    fn always_true(_state: &dyn StateMachineState, _user_data: *mut ()) -> bool {
-        true
-    }
-
 }
 

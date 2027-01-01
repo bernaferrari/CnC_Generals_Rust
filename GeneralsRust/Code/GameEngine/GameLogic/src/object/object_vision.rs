@@ -78,33 +78,6 @@ impl Object {
         self.vision.visible[player_id as usize]
     }
 
-    pub(super) fn look(&mut self) {
-        if dual_world_registry_unavailable() {
-            return;
-        }
-        self.with_active_world_vision(|object, services| object.partition_look(services));
-    }
-
-    pub(super) fn unlook(&mut self) {
-        self.with_active_world_vision(|object, services| object.partition_unlook(services));
-    }
-
-    pub(super) fn shroud(&mut self) {
-        self.with_active_world_vision(|object, services| object.partition_shroud(services));
-    }
-
-    pub(super) fn unshroud(&mut self) {
-        self.with_active_world_vision(|object, services| object.partition_unshroud(services));
-    }
-
-    pub(super) fn add_value(&mut self) {
-        self.with_active_world_vision(|object, services| object.partition_add_value(services));
-    }
-
-    pub(super) fn add_threat(&mut self) {
-        self.with_active_world_vision(|object, services| object.partition_add_threat(services));
-    }
-
     /// Handle partition cell maintenance
     /// Called when object position/visibility changes to refresh shroud and influence maps.
     pub fn handle_partition_cell_maintenance(&mut self) {

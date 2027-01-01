@@ -90,14 +90,11 @@ impl<T: Clone> ShareBuffer<T> {
 pub struct MeshGeometry {
     // General info - C++: lines 231-235
     mesh_name: Option<String>,
-    user_text: Option<String>,
     flags: GeometryFlags,
     sort_level: i8,
-    w3d_attributes: u32,
 
     // Geometry counts - C++: lines 238-239
     poly_count: usize,
-    vertex_count: usize,
 
     // Geometry arrays - C++: lines 241-247
     // ALWAYS SHARED: connectivity is immutable
@@ -105,12 +102,8 @@ pub struct MeshGeometry {
 
     // SHARED UNTIL DEFORMED: positions can be modified for skins/deformation
     vertex: Option<ShareBuffer<Vec3>>,
-    vertex_norm: Option<ShareBuffer<Vec3>>,
-    plane_eq: Option<ShareBuffer<Vec4>>,
 
     // ALWAYS SHARED: bone attachments are immutable
-    vertex_shade_idx: Option<ShareBuffer<u32>>,
-    vertex_bone_link: Option<ShareBuffer<u16>>,
     poly_surface_type: Option<ShareBuffer<u8>>,
 
     // Bounding volumes - C++: lines 249-252
@@ -127,18 +120,11 @@ impl MeshGeometry {
     pub fn new() -> Self {
         Self {
             mesh_name: None,
-            user_text: None,
             flags: GeometryFlags::new(GeometryFlags::DIRTY_BOUNDS),
             sort_level: 0,
-            w3d_attributes: 0,
             poly_count: 0,
-            vertex_count: 0,
             poly: None,
             vertex: None,
-            vertex_norm: None,
-            plane_eq: None,
-            vertex_shade_idx: None,
-            vertex_bone_link: None,
             poly_surface_type: None,
             bound_box_min: Vec3::ZERO,
             bound_box_max: Vec3::ZERO,

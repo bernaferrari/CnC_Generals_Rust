@@ -60,10 +60,23 @@ fn world(
         }
         players.insert(slot as i32, info);
     }
+    let (input_enabled, intro_movie, loading_map) = if let Some(port) = effects.session_port() {
+        (
+            port.is_input_enabled(),
+            port.is_intro_movie_playing(),
+            port.is_loading_map(),
+        )
+    } else {
+        (
+            TheGameLogic::is_input_enabled(),
+            TheGameLogic::is_intro_movie_playing(),
+            TheGameLogic::is_loading_map(),
+        )
+    };
     Ok(DiplomacyWorldFacts {
-        input_enabled: TheGameLogic::is_input_enabled(),
-        intro_movie: TheGameLogic::is_intro_movie_playing(),
-        loading_map: TheGameLogic::is_loading_map(),
+        input_enabled,
+        intro_movie,
+        loading_map,
         multiplayer: with_recorder(|r| r.is_multiplayer())
             .ok_or_else(|| error("Core recorder unavailable"))?,
         local_slot,

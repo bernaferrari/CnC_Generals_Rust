@@ -35,10 +35,8 @@ impl Dict {
             if let Some(exists_ref) = exists {
                 *exists_ref = true;
             }
-            match value {
-                DictValue::Real(r) => *r,
-                _ => 0.0,
-            }
+            let DictValue::Real(r) = value;
+            *r
         } else {
             if let Some(exists_ref) = exists {
                 *exists_ref = false;
@@ -65,12 +63,8 @@ impl Default for Dict {
 ///
 /// Reference: C++ Dict.h lines 42-50: DataType enum
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 enum DictValue {
-    Bool(bool),
-    Int(i32),
     Real(f32),
-    AsciiString(String),
 }
 
 /// Name key generator for converting strings to keys

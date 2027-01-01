@@ -558,9 +558,7 @@ impl GameLogic {
                         if !v.is_alive() || v.status.destroyed {
                             return Ok(AttackAimResult::Failure);
                         }
-                        let raw = if host_template_is_bridge(&v.identity.template_name)
-                            || v.identity.template_name.eq_ignore_ascii_case("Bridge")
-                        {
+                        let raw = if turret_target_is_bridge(v) {
                             nearer_bridge_attack_point(unit_pos, v.get_position(), v.display.selection_radius)
                         } else {
                             v.get_position()
@@ -726,5 +724,61 @@ impl GameLogic {
                 AttackAimResult::Continue
             }
         })
+    }
+}
+
+fn turret_target_is_bridge(v: &Object) -> bool {
+    if v.is_kind_of(KindOf::BridgeTower) {
+        return false;
+    }
+    if let Some(is_bridge) = v.get_template().receiving_bridge() {
+        return is_bridge || v.is_kind_of(KindOf::Bridge);
+    }
+    v.is_kind_of(KindOf::Bridge)
+        || (v.get_template().modules.receiving_object_definition.is_none()
+            && (host_template_is_bridge(&v.identity.template_name)
+                || v.identity.template_name.eq_ignore_ascii_case("Bridge")))
+}
+
+#[cfg(test)]
+mod turret_bridge_tests {
+    use super::turret_target_is_bridge;
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    use std::sync::Arc;
+
+    fn admitted(name: &str, body: &str, kind: Option<KindOf>) -> Object {
+        let mut parser = crate::assets::IniParser::new();
+        parser
+            .parse_ini_content(&format!("Object {name}\n{body}\nEnd\n"), "turret_bridge.ini")
+            .expect("parse object");
+        let mut tmpl = ThingTemplate::new(name);
+        if let Some(k) = kind {
+            tmpl.add_kind_of(k);
+        }
+        tmpl.modules.receiving_object_definition =
+            Some(Arc::new(parser.get_definition(name).expect("def").clone()));
+        Object::new(tmpl, ObjectId(1), Team::Neutral)
+    }
+
+    #[test]
+    fn turret_bridge_check_uses_authored_flags_not_name() {
+        let decoy = admitted("Bridge", "KindOf = STRUCTURE", None);
+        assert!(!turret_target_is_bridge(&decoy));
+
+        let span = admitted("ModSpan", "KindOf = BRIDGE", Some(KindOf::Bridge));
+        assert!(turret_target_is_bridge(&span));
+
+        let is_bridge = admitted("ModCrossing", "IsBridge = Yes", None);
+        assert!(turret_target_is_bridge(&is_bridge));
+
+        let tower = admitted(
+            "ModBridgeTower",
+            "IsBridge = Yes",
+            Some(KindOf::BridgeTower),
+        );
+        assert!(!turret_target_is_bridge(&tower));
+
+        let bare = Object::new(ThingTemplate::new("Bridge"), ObjectId(2), Team::Neutral);
+        assert!(turret_target_is_bridge(&bare));
     }
 }

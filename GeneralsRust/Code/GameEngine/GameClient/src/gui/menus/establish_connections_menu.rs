@@ -47,14 +47,8 @@ pub struct EstablishConnectionsMenu {
     /// Current menu state
     menu_state: EstablishConnectionsMenuState,
 
-    /// Control names for player ready buttons
-    player_ready_control_names: [&'static str; MAX_SLOTS],
-
     /// Control names for player name displays
     player_name_control_names: [&'static str; MAX_SLOTS],
-
-    /// Control names for player status displays
-    player_status_control_names: [&'static str; MAX_SLOTS],
 
     /// Cached player display names for slots
     player_names: Vec<String>,
@@ -77,16 +71,6 @@ impl EstablishConnectionsMenu {
             player_status_controls: Vec::with_capacity(MAX_SLOTS),
             quit_button: None,
             menu_state: EstablishConnectionsMenuState::ScreenOff,
-            player_ready_control_names: [
-                "EstablishConnectionsScreen.wnd:ButtonAccept1",
-                "EstablishConnectionsScreen.wnd:ButtonAccept2",
-                "EstablishConnectionsScreen.wnd:ButtonAccept3",
-                "EstablishConnectionsScreen.wnd:ButtonAccept4",
-                "EstablishConnectionsScreen.wnd:ButtonAccept5",
-                "EstablishConnectionsScreen.wnd:ButtonAccept6",
-                "EstablishConnectionsScreen.wnd:ButtonAccept7",
-                "",
-            ],
             player_name_control_names: [
                 "EstablishConnectionsScreen.wnd:StaticPlayer1Name",
                 "EstablishConnectionsScreen.wnd:StaticPlayer2Name",
@@ -95,16 +79,6 @@ impl EstablishConnectionsMenu {
                 "EstablishConnectionsScreen.wnd:StaticPlayer5Name",
                 "EstablishConnectionsScreen.wnd:StaticPlayer6Name",
                 "EstablishConnectionsScreen.wnd:StaticPlayer7Name",
-                "",
-            ],
-            player_status_control_names: [
-                "EstablishConnectionsScreen.wnd:StaticPlayer1Status",
-                "EstablishConnectionsScreen.wnd:StaticPlayer2Status",
-                "EstablishConnectionsScreen.wnd:StaticPlayer3Status",
-                "EstablishConnectionsScreen.wnd:StaticPlayer4Status",
-                "EstablishConnectionsScreen.wnd:StaticPlayer5Status",
-                "EstablishConnectionsScreen.wnd:StaticPlayer6Status",
-                "EstablishConnectionsScreen.wnd:StaticPlayer7Status",
                 "",
             ],
             player_names: vec![String::new(); MAX_SLOTS],

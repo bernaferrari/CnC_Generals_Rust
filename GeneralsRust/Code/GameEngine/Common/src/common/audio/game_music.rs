@@ -21,7 +21,6 @@ pub type Bool = bool;
 pub type Int = i32;
 
 const AHSV_STOP_THE_MUSIC: AudioHandle = 0xFFFF_FFF0;
-const AHSV_STOP_THE_MUSIC_FADE: AudioHandle = 0xFFFF_FFF1;
 
 /// The MusicTrack struct holds all information about a music track.
 /// Place data in TrackInfo that is useful to the game code in determining

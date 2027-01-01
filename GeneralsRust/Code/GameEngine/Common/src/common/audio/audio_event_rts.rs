@@ -202,7 +202,6 @@ pub const ST_ENEMIES: u32 = 0x00000080;
 pub const ST_EVERYONE: u32 = 0x00000100;
 /// C++ `ST_GLOBAL` — uses audio-settings global min/max ranges.
 pub const ST_GLOBAL: u32 = 0x00000008;
-const ST_VOICE: u32 = 0x00000010;
 
 /// C++ `MilesAudioManager::getEffectiveVolume` positional gain.
 ///

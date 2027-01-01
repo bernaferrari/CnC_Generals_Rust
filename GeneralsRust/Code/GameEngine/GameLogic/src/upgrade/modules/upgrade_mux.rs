@@ -171,11 +171,6 @@ impl UpgradeMux {
         self.current_data().definition.is_triggered_by(upgrade)
     }
 
-    pub(crate) fn activation_masks(&self) -> (UpgradeMask, UpgradeMask) {
-        self.current_data()
-            .activation_masks_with(resolve_named_upgrade_mask)
-    }
-
     pub fn is_already_upgraded(&self) -> bool {
         self.upgrade_executed
     }

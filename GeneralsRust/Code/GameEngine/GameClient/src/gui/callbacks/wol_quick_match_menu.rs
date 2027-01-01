@@ -1043,7 +1043,11 @@ pub fn wol_quick_match_menu_init(layout: &WindowLayout, _user_data: Option<&dyn 
 
     owner.with_manager(|manager| manager.transition_set_group("WOLQuickMatchMenuFade", false));
     reset_the_nat();
-    if TheGameLogic::get_frame() == 1 {
+    let logic_frame = owner
+        .session_port()
+        .map(|port| port.logic_frame())
+        .unwrap_or_else(TheGameLogic::get_frame);
+    if logic_frame == 1 {
         signal_ui_interaction(SHELL_SCRIPT_HOOK_GENERALS_ONLINE_ENTERED_FROM_GAME);
     }
     state.is_in_init = false;

@@ -119,8 +119,6 @@ struct WaterSurfaces {
     last_water_frame: Option<u32>,
     /// Water grid enabled
     water_grid_enabled: bool,
-    /// Static water handle
-    grid_water_handle: WaterHandle,
     /// CPU water-grid state.
     water_grid: WaterGridCpuState,
     /// Global C++-style water plane rendered for the active map.
@@ -327,9 +325,6 @@ struct SnowRendering {
 
 struct GroundTextures {
     /// Terrain textures
-    heightmap_texture: Option<Texture>,
-    blend_texture: Option<Texture>,
-    detail_textures: Vec<Texture>,
     quilt: Option<GroundQuilt>,
     ground_resources: Option<GroundResources>,
     /// Map tiles, classes or their pictures changed since it was woven.

@@ -3,15 +3,6 @@
 // Split from `helpers.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-#[derive(Debug, Clone)]
-#[allow(dead_code)]
-struct FloatingTextEntry {
-    text: String,
-    position: Coord3D,
-    color: crate::common::Color,
-    created_frame: UnsignedInt,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct WorldAnimationEntry {
     pub animation_name: String,
@@ -24,17 +15,10 @@ pub struct WorldAnimationEntry {
 
 #[derive(Debug, Default)]
 pub(crate) struct InGameUIState {
-    displayed_max_warning: bool,
-    floating_texts: Vec<FloatingTextEntry>,
-    world_animations: Vec<WorldAnimationEntry>,
     messages: Vec<String>,
     idle_workers: IdleWorkerEvents,
     last_selection_frame: UnsignedInt,
     superweapons: Vec<SuperweaponEntry>,
-    /// C++ parity: InGameUI popup message clear request flag.
-    /// Set by GameLogic's ClearInGamePopupMessage command handler,
-    /// consumed by GameClient's popup message handler.
-    popup_clear_requested: bool,
     /// Pending DISABLE_INPUT / ENABLE_INPUT cinematic lock (None = no request).
     cinematic_input_lock: Option<bool>,
 }
@@ -925,10 +909,47 @@ fn leftover_players_are_allies(a: &crate::player::Player, b: &crate::player::Pla
     a.is_allied_with_player(b) && b.is_allied_with_player(a)
 }
 
+/// C++ `isLocalAlliedDefeat` evaluated directly against an explicit world.
+pub(crate) fn victory_is_local_allied_defeat_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> Bool {
+    let flags = stores.session_flags();
+    if flags.local_allied_victory.load(Ordering::Relaxed) {
+        return false;
+    }
+    if flags.victory_flags_from_live.load(Ordering::Relaxed) {
+        return flags.local_allied_defeat.load(Ordering::Relaxed);
+    }
+    player_list_is_local_allied_defeat_in(stores.players())
+}
+
+/// C++ `isLocalDefeat` evaluated directly against an explicit world.
+pub(crate) fn victory_is_local_defeat_in(
+    stores: &crate::system::engine_stores::WorldServices,
+) -> Bool {
+    if local_player_is_observer_in(stores.players()) {
+        return false;
+    }
+    if stores
+        .session_flags()
+        .local_player_defeated
+        .load(Ordering::Relaxed)
+    {
+        return true;
+    }
+    local_player_is_individually_defeated_in(stores.players())
+}
+
 /// C++ `isLocalAlliedDefeat` from leftover PlayerList `is_defeated`.
 fn leftover_player_list_is_local_allied_defeat() -> bool {
-    let __player_list_arc = crate::player::ThePlayerList();
-        let Ok(list) = __player_list_arc.read() else {
+    let player_list_arc = crate::player::ThePlayerList();
+    player_list_is_local_allied_defeat_in(&player_list_arc)
+}
+
+fn player_list_is_local_allied_defeat_in(
+    player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
+) -> bool {
+    let Ok(list) = player_list_arc.read() else {
         return false;
     };
     let Some(local_arc) = list.get_local_player().cloned() else {
@@ -980,8 +1001,14 @@ fn leftover_player_list_is_local_allied_defeat() -> bool {
 }
 
 fn leftover_local_player_is_observer() -> bool {
-    let __player_list_arc = crate::player::ThePlayerList();
-        let Ok(list) = __player_list_arc.read() else {
+    let player_list_arc = crate::player::ThePlayerList();
+    local_player_is_observer_in(&player_list_arc)
+}
+
+fn local_player_is_observer_in(
+    player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
+) -> bool {
+    let Ok(list) = player_list_arc.read() else {
         return false;
     };
     list.get_local_player()
@@ -990,8 +1017,14 @@ fn leftover_local_player_is_observer() -> bool {
 }
 
 fn leftover_local_player_is_individually_defeated() -> bool {
-    let __player_list_arc = crate::player::ThePlayerList();
-        let Ok(list) = __player_list_arc.read() else {
+    let player_list_arc = crate::player::ThePlayerList();
+    local_player_is_individually_defeated_in(&player_list_arc)
+}
+
+fn local_player_is_individually_defeated_in(
+    player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
+) -> bool {
+    let Ok(list) = player_list_arc.read() else {
         return false;
     };
     list.get_local_player()

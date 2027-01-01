@@ -30,12 +30,6 @@ fn hide_window(
     }
 }
 
-fn enable_window(win: &Option<Rc<RefCell<GameWindow>>>, enable: bool) {
-    if let Some(win) = win {
-        let _ = win.borrow_mut().enable(enable);
-    }
-}
-
 fn set_window_image(win: &Option<Rc<RefCell<GameWindow>>>, image_name: &str) {
     let Some(win) = win else {
         return;
@@ -262,6 +256,7 @@ fn init_single_player(effects: &mut WindowEventEffects<'_>) {
         let value = ScoreScreenType::SinglePlayer;
         effects.score_screen_mut().screen_type = value
     };
+    let session_port = effects.session_port();
     if let Some(snapshot) = effects.score_screen().parent.as_ref().and_then(|window| {
         window
             .borrow()
@@ -287,7 +282,11 @@ fn init_single_player(effects: &mut WindowEventEffects<'_>) {
                 if let Ok(player) = local_player.read() {
                     if let Some(manager) = effects.campaign_manager.as_deref_mut() {
                         manager.set_rank_points(player.get_skill_points());
-                        manager.set_game_difficulty(match TheScriptEngine::get_global_difficulty() {
+                        let difficulty = session_port
+                            .as_deref()
+                            .map(|port| port.get_global_difficulty())
+                            .unwrap_or_else(TheScriptEngine::get_global_difficulty);
+                        manager.set_game_difficulty(match difficulty {
                             0 => CampaignDifficulty::Easy,
                             2 => CampaignDifficulty::Hard,
                             _ => CampaignDifficulty::Normal,
@@ -297,9 +296,10 @@ fn init_single_player(effects: &mut WindowEventEffects<'_>) {
             }
         }
     }
+    let port = session_port.as_deref();
     effects.with_manager(|manager, effects| {
         let state = effects.score_screen_mut();
-        grab_single_player_info(state, manager);
+        grab_single_player_info(state, manager, port);
         // C++ initSinglePlayer covers these controls with BlankWindow; it does
         // not hide ButtonOk/ButtonContinue themselves (ScoreScreen.cpp:732-744).
     });
@@ -326,9 +326,10 @@ fn init_single_player(effects: &mut WindowEventEffects<'_>) {
 fn init_skirmish(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     state.screen_type = ScoreScreenType::Skirmish;
-    grab_multi_player_info(state, receiving_manager);
+    grab_multi_player_info(state, receiving_manager, session_port);
     hide_window(&state.text_entry_chat, true, receiving_manager);
     hide_window(&state.button_emote, true, receiving_manager);
     hide_window(&state.chat_box_border, true, receiving_manager);
@@ -341,9 +342,10 @@ fn init_skirmish(
 fn init_lan_multiplayer(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     state.screen_type = ScoreScreenType::Lan;
-    grab_multi_player_info(state, receiving_manager);
+    grab_multi_player_info(state, receiving_manager, session_port);
     if let Some(text_entry) = state.text_entry_chat.as_ref() {
         if let Some(widget) = text_entry.borrow_mut().text_entry_mut() {
             widget.set_text(String::new());
@@ -363,9 +365,10 @@ fn init_lan_multiplayer(
 fn init_internet_multiplayer(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     state.screen_type = ScoreScreenType::Internet;
-    grab_multi_player_info(state, receiving_manager);
+    grab_multi_player_info(state, receiving_manager, session_port);
     if let Some(text_entry) = state.text_entry_chat.as_ref() {
         if let Some(widget) = text_entry.borrow_mut().text_entry_mut() {
             widget.set_text(String::new());
@@ -385,9 +388,10 @@ fn init_internet_multiplayer(
 fn init_replay_multiplayer(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     state.screen_type = ScoreScreenType::Replay;
-    grab_multi_player_info(state, receiving_manager);
+    grab_multi_player_info(state, receiving_manager, session_port);
     hide_window(&state.static_text_game_saved, true, receiving_manager);
     hide_window(&state.text_entry_chat, true, receiving_manager);
     hide_window(&state.button_emote, true, receiving_manager);
@@ -402,9 +406,10 @@ fn init_replay_multiplayer(
 fn init_replay_single_player(
     state: &mut ScoreScreenState,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
 ) {
     state.screen_type = ScoreScreenType::Replay;
-    grab_single_player_info(state, receiving_manager);
+    grab_single_player_info(state, receiving_manager, session_port);
     hide_window(&state.static_text_game_saved, true, receiving_manager);
     hide_window(&state.text_entry_chat, true, receiving_manager);
     hide_window(&state.button_emote, true, receiving_manager);

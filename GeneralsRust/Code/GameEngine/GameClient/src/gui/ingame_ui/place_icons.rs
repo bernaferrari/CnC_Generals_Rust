@@ -41,7 +41,7 @@ impl InGameUI {
         );
         self.pointer.mouse_mode = MouseMode::BuildPlace;
 
-        let angle = TheThingFactory::find_template(&name)
+        let angle = game_engine::common::thing::template_lookup::find_template_or_initialize(&name)
             .map(|t| t.get_placement_view_angle())
             .unwrap_or(0.0);
         if let Some(preview) = self.placement.placement_preview.as_mut() {
@@ -341,8 +341,10 @@ impl InGameUI {
         };
 
         // C++ BuildAssistant::buildTiledLocations — majorRadius * 2.0, max 50.
-        let object_size = TheThingFactory::find_template(template_name)
-            .map(|t| t.get_template_geometry_info().get_major_radius() * 2.0)
+        let object_size = game_engine::common::thing::template_lookup::find_template_or_initialize(
+            template_name,
+        )
+            .map(|t| t.get_template_geometry_info().major_radius() * 2.0)
             .filter(|s| *s > 1.0)
             .unwrap_or(20.0);
         let dx = world_end.x - world_start.x;

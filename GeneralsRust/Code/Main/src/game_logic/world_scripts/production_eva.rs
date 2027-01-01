@@ -308,6 +308,32 @@ impl GameLogic {
         }
     }
 
+    fn resolve_superweapon_eva_kind_for_template(
+        template: &crate::game_logic::ThingTemplate,
+        fallback_name: &str,
+    ) -> Option<&'static str> {
+        if let Some(kind) = template
+            .powers
+            .special_power_modules
+            .iter()
+            .filter_map(|module| module.command_power.as_ref())
+            .find_map(Self::classify_superweapon_eva_power)
+        {
+            return Some(kind);
+        }
+        if template.modules.receiving_object_definition.is_some() {
+            return None;
+        }
+        Self::classify_superweapon_eva_kind(fallback_name)
+    }
+
+    fn resolve_superweapon_eva_kind_for_name(&self, template_name: &str) -> Option<&'static str> {
+        if let Some(template) = self.definitions.templates.get(template_name) {
+            return Self::resolve_superweapon_eva_kind_for_template(template, template_name);
+        }
+        Self::classify_superweapon_eva_kind(template_name)
+    }
+
     fn parsed_superweapon_eva_source(
         &self,
         source_id: ObjectId,
@@ -510,7 +536,7 @@ impl GameLogic {
         owner_player_id: Option<u32>,
         template_name: &str,
     ) {
-        let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
+        let Some(kind) = self.resolve_superweapon_eva_kind_for_name(template_name) else {
             return;
         };
         self.try_eva_superweapon_detected_kind(owner_player_id, kind);
@@ -743,7 +769,12 @@ impl GameLogic {
         {
             return;
         }
-        let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
+        let kind = if let Some(obj) = self.objects.get(&source_id) {
+            Self::resolve_superweapon_eva_kind_for_template(&obj.thing().template, template_name)
+        } else {
+            self.resolve_superweapon_eva_kind_for_name(template_name)
+        };
+        let Some(kind) = kind else {
             return;
         };
         if self.eva_superweapon_ready_timer_hidden(source_id) {
@@ -761,7 +792,7 @@ impl GameLogic {
         owner_player_id: u32,
         template_name: &str,
     ) {
-        let Some(kind) = Self::classify_superweapon_eva_kind(template_name) else {
+        let Some(kind) = self.resolve_superweapon_eva_kind_for_name(template_name) else {
             return;
         };
         if self.eva_player_superweapon_ready_hidden(owner_player_id, kind) {

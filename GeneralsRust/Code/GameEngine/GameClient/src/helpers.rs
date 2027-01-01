@@ -225,10 +225,10 @@ struct GameClientObserverAudioViewHooks {
 /// `TheTacticalView`: look-at position, angle, and the computed 3D camera eye.
 pub(crate) fn observer_audio_view_state(
     view: &crate::display::view::View,
-) -> gamelogic::helpers::ObserverAudioViewState {
+) -> generals_presentation::client_dto::ObserverAudioViewState {
     let position = view.position();
     let camera = view.get_3d_camera_position();
-    gamelogic::helpers::ObserverAudioViewState {
+    generals_presentation::client_dto::ObserverAudioViewState {
         tactical_view_position: [position.x, position.y, position.z],
         tactical_view_angle: view.angle(),
         camera_position: [camera.x, camera.y, camera.z],
@@ -236,11 +236,12 @@ pub(crate) fn observer_audio_view_state(
 }
 
 impl GameClientObserverAudioViewHooks {
-    fn state(&self) -> Option<gamelogic::helpers::ObserverAudioViewState> {
+    fn state(&self) -> Option<generals_presentation::client_dto::ObserverAudioViewState> {
         let world = self.world.upgrade()?;
-        ClientVisualHandle::new(world)
-            .observer_audio_view_port()
-            .observer_audio_view()
+        let port = ClientVisualHandle::new(world).observer_audio_view_port();
+        generals_presentation::client_ports::ClientObserverAudioViewStatePort::observer_audio_view(
+            &port,
+        )
     }
 }
 
@@ -498,33 +499,6 @@ impl crate::core::subsystems::InGameUISubsystem {
             "SET_RALLY_POINT" => CursorType::SetRallyPoint,
             "PARTICLE_UPLINK_CANNON" => CursorType::ParticleUplinkCannon,
             _ => CursorType::Arrow,
-        }
-    }
-    fn cursor_name(cursor: CursorType) -> &'static str {
-        match cursor {
-            CursorType::Arrow => "ARROW",
-            CursorType::Cross => "CROSS",
-            CursorType::Selecting => "SELECTING",
-            CursorType::MoveTo => "MOVETO",
-            CursorType::AttackMoveTo => "ATTACKMOVETO",
-            CursorType::Waypoint => "WAYPOINT",
-            CursorType::AttackObject => "ATTACK_OBJECT",
-            CursorType::OutRange => "OUTRANGE",
-            CursorType::ForceAttackObject => "FORCE_ATTACK_OBJECT",
-            CursorType::ForceAttackGround => "FORCE_ATTACK_GROUND",
-            CursorType::GetRepaired => "GET_REPAIRED",
-            CursorType::Dock => "DOCK",
-            CursorType::GetHealed => "GET_HEALED",
-            CursorType::DoRepair => "DO_REPAIR",
-            CursorType::ResumeConstruction => "RESUME_CONSTRUCTION",
-            CursorType::EnterFriendly => "ENTER_FRIENDLY",
-            CursorType::EnterAggressively => "ENTER_AGGRESSIVELY",
-            CursorType::Defector => "DEFECTOR",
-            CursorType::CaptureBuilding => "CAPTUREBUILDING",
-            CursorType::Hack => "HACK",
-            CursorType::GenericInvalid => "GENERIC_INVALID",
-            CursorType::SetRallyPoint => "SET_RALLY_POINT",
-            CursorType::ParticleUplinkCannon => "PARTICLE_UPLINK_CANNON",
         }
     }
     pub fn issue_stop_command(&mut self) {

@@ -103,11 +103,10 @@ impl Default for RingFlags {
 /// Triangle index for mesh geometry
 /// C++ Reference: ringobj.cpp line 1595-1597
 #[derive(Debug, Clone, Copy)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct TriIndex {
-    i: u16,
-    j: u16,
-    k: u16,
+    pub i: u16,
+    pub j: u16,
+    pub k: u16,
 }
 
 /// Shared ring mesh geometry at a specific LOD level
@@ -116,9 +115,6 @@ pub struct TriIndex {
 /// C++ Reference: ringobj.cpp lines 106-143 (RingMeshClass)
 #[derive(Clone)]
 struct RingMesh {
-    /// Radius of the unit ring
-    #[cfg_attr(not(test), allow(dead_code))]
-    radius: f32,
     /// Number of segments around the ring
     slices: usize,
     /// Number of vertices (slices * 2 + 2)
@@ -145,14 +141,13 @@ struct RingMesh {
 }
 
 impl RingMesh {
-    /// Create a new ring mesh with specified radius and segment count
+    /// Create a new ring mesh with specified segment count
     /// C++ Reference: ringobj.cpp lines 1531-1601 (RingMeshClass::Generate)
-    fn new(radius: f32, slices: usize) -> Self {
+    fn new(slices: usize) -> Self {
         let vertex_count = slices * 2 + 2;
         let face_count = slices * 2;
 
         let mut mesh = Self {
-            radius,
             slices,
             vertex_count,
             face_count,
@@ -291,7 +286,7 @@ impl RingMeshArray {
         let mut size = RING_LOWEST_LOD as f32;
 
         for _ in 0..RING_NUM_LOD {
-            let mesh = RingMesh::new(1.0, size as usize);
+            let mesh = RingMesh::new(size as usize);
             costs.push(mesh.get_num_polys() as f32);
             meshes.push(mesh);
             size += step;
@@ -962,7 +957,7 @@ mod tests {
     #[test]
     fn test_ring_mesh_generation() {
         let r3d = crate::process_state::Renderer3dState::new();
-        let mesh = RingMesh::new(1.0, 10);
+        let mesh = RingMesh::new(10);
         assert_eq!(mesh.slices, 10);
         assert_eq!(mesh.vertex_count, 22); // 10 * 2 + 2
         assert_eq!(mesh.face_count, 20); // 10 * 2
@@ -973,7 +968,7 @@ mod tests {
     #[test]
     fn test_ring_mesh_scaling() {
         let r3d = crate::process_state::Renderer3dState::new();
-        let mut mesh = RingMesh::new(1.0, 10);
+        let mut mesh = RingMesh::new(10);
 
         let inner_scale = Vec2::new(0.5, 0.5);
         let outer_scale = Vec2::new(2.0, 2.0);
@@ -990,7 +985,7 @@ mod tests {
     #[test]
     fn test_ring_mesh_tiling() {
         let r3d = crate::process_state::Renderer3dState::new();
-        let mut mesh = RingMesh::new(1.0, 10);
+        let mut mesh = RingMesh::new(10);
 
         mesh.set_tiling(10);
         assert_eq!(mesh.tile_count, 10);

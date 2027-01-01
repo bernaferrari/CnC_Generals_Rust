@@ -52,7 +52,7 @@ mod tests;
 #[cfg(test)]
 mod video_texture_reuse_tests;
 
-use self::draw::{UIFrameBuffers, UiDiagnosticsState};
+use self::draw::UIFrameBuffers;
 use self::pipelines::{
     INITIAL_INDEX_CAPACITY, INITIAL_VERTEX_CAPACITY, MAX_UI_INDICES, UiGpuResources, UiPipelines,
     grow_geometry_buffer,
@@ -226,18 +226,12 @@ pub struct UIRenderer {
 
     pub(super) pipelines: UiPipelines,
 
-    // Shader modules
-    ui_shader: ShaderModule,
-    text_shader: ShaderModule,
-
     // Bind group layouts
-    uniform_bind_group_layout: BindGroupLayout,
     pub(super) texture_bind_group_layout: BindGroupLayout,
 
     // Buffers
     pub(super) vertex_buffer: Buffer,
     pub(super) index_buffer: Buffer,
-    instance_buffer: Buffer,
     pub(super) uniform_buffer: Buffer,
     pub(super) vertex_capacity: usize,
     pub(super) index_capacity: usize,
@@ -268,7 +262,6 @@ pub struct UIRenderer {
     /// textures, views, or bind groups every frame.
     pub(super) video_textures: HashMap<u64, Arc<TextureView>>,
     pub(super) linear_sampler: Sampler,
-    nearest_sampler: Sampler,
 
     // Rendering state
     pub(super) screen_size: (u32, u32),
@@ -280,7 +273,6 @@ pub struct UIRenderer {
     pub(super) presentation: UIFrameBuffers,
     pub(super) projection: WindowProjection,
     pub(super) screen_hud: Option<Box<ScreenHud>>,
-    diagnostics: UiDiagnosticsState,
 
     // Performance statistics
     pub(super) last_frame_stats: RenderStats,
@@ -304,9 +296,6 @@ impl UIRenderer {
             device,
             queue,
             pipelines: gpu.pipelines,
-            ui_shader: gpu.ui_shader,
-            text_shader: gpu.text_shader,
-            uniform_bind_group_layout: gpu.uniform_bind_group_layout,
             texture_bind_group_layout: gpu.texture_bind_group_layout,
             font_runtime: Mutex::new(FontRuntime::new(font_system, text_buffer)),
             text_atlas: text_atlas::TextAtlas::default(),
@@ -314,7 +303,6 @@ impl UIRenderer {
             texture_bind_groups: HashMap::new(),
             vertex_buffer: gpu.vertex_buffer,
             index_buffer: gpu.index_buffer,
-            instance_buffer: gpu.instance_buffer,
             uniform_buffer: gpu.uniform_buffer,
             vertex_capacity: INITIAL_VERTEX_CAPACITY,
             index_capacity: INITIAL_INDEX_CAPACITY,
@@ -323,7 +311,6 @@ impl UIRenderer {
             default_texture_bind_group: gpu.default_texture_bind_group,
             video_textures: HashMap::new(),
             linear_sampler: gpu.linear_sampler,
-            nearest_sampler: gpu.nearest_sampler,
             screen_size: (800, 600),
             view_projection: Mat4::IDENTITY,
             current_time: 0.0,
@@ -331,7 +318,6 @@ impl UIRenderer {
             presentation: UIFrameBuffers::default(),
             projection: WindowProjection::default(),
             screen_hud: None,
-            diagnostics: UiDiagnosticsState::default(),
             last_frame_stats: RenderStats::default(),
         })
     }

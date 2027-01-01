@@ -125,14 +125,6 @@ impl FrameSchedule {
             matches!(work, FrameWork::ScopedNative(ScopedNativePass::TerrainGround)))
     }
 
-    pub(crate) fn queued(&self, phase: FramePhase) -> usize {
-        self.slots[phase.slot()].len()
-    }
-
-    pub(crate) fn is_empty(&self) -> bool {
-        self.slots.iter().all(Vec::is_empty)
-    }
-
     pub(crate) fn clear(&mut self) {
         self.slots.iter_mut().for_each(Vec::clear);
     }

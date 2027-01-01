@@ -20,12 +20,6 @@ use game_engine::common::rts::special_power::{
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-/// Wave 342: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
 pub use generals_sim::special_power_template::{AcademyClassificationType, SpecialPowerTemplate};
 
 /// Special power store - manages all special power templates

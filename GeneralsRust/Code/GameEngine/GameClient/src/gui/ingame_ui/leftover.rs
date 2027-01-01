@@ -421,15 +421,15 @@ impl InGameUI {
             None
         };
         if let Some(port) = self.bound_placement_port() {
-            return port
-                .validate_placement(
-                    pos,
-                    &preview.template_name,
-                    preview.rotation,
-                    self.player_id as ObjectID,
-                    placement_builder_id,
-                )
-                .is_ok();
+            return generals_presentation::client_ports::ClientPlacementQueryPort::validate_placement(
+                &port,
+                pos,
+                &preview.template_name,
+                preview.rotation,
+                self.player_id as ObjectID,
+                placement_builder_id,
+            )
+            .is_ok();
         }
         FoundationValidator::new_strict()
             .validate_placement(

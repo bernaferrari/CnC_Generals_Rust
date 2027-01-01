@@ -64,7 +64,7 @@ fn apply_single_selection(id: ObjectID, local_player: i32) {
 pub(super) fn handle_select_next_or_prev_unit(
     next: bool,
     local_player_id: i32,
-    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+    exact_selection_port: Option<&dyn generals_presentation::client_ports::ClientSelectionStatePort>,
 ) -> Vec<GameMessageType> {
     if let Some(port) = exact_selection_port {
         let Some(target) = port.select_cycled_unit(local_player_id, next) else {
@@ -138,7 +138,7 @@ fn collect_select_worker_candidates(require_mobile: bool) -> Vec<(ObjectID, Coor
 pub(super) fn handle_select_next_or_prev_worker(
     next: bool,
     local_player_id: i32,
-    exact_selection_port: Option<&gamelogic::helpers::ClientSelectionPort>,
+    exact_selection_port: Option<&dyn generals_presentation::client_ports::ClientSelectionStatePort>,
 ) -> Vec<GameMessageType> {
     if let Some(port) = exact_selection_port {
         let Some(target) = port.select_cycled_worker(local_player_id, next) else {

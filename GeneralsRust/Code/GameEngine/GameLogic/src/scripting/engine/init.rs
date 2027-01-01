@@ -4,29 +4,10 @@
 // Observable behavior is unchanged.
 
 impl ScriptEngine {
-    /// CPP ScriptEngine5975: THIS_OBJECT prefers the calling object, then the
-    /// condition object. Return owned identity before crossing owner callbacks.
-    pub(crate) fn script_object_id(&self) -> Option<ObjectID> {
-        self.runtime.script_object_id()
-    }
-
     const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
     /// Roster associated with this interpreter at construction.
     pub fn players(&self) -> &Arc<RwLock<crate::player::PlayerList>> {
         &self.players
-    }
-
-    /// C++ TheControlBar of the world that built this engine (its current
-    /// resolved catalog; refreshed in that world's slot).
-    pub(crate) fn control_bar_bridge(&self) -> Option<Arc<crate::control_bar::ControlBarBridge>> {
-        self.control_bar_bridge.read().clone()
-    }
-
-    /// This world's ControlBar UI hooks (C++ TheControlBar->markUIDirty).
-    pub(crate) fn control_bar_ui_hooks(
-        &self,
-    ) -> Arc<Mutex<Option<Arc<dyn crate::control_bar::ControlBarUiHooks>>>> {
-        Arc::clone(&self.control_bar_ui_hooks)
     }
 
     /// The world that built this engine, while it lives.
@@ -40,26 +21,9 @@ impl ScriptEngine {
         self.owning_world_services().map_or(0, |world| world.logic_frame())
     }
 
-    pub(crate) fn common_services(&self) -> &Arc<game_engine::common::common_services::CommonServices> {
-        &self.common
-    }
-
     /// C++ this engine's host facts: the snapshot of the world that built it.
     pub(crate) fn host_query(&self) -> crate::scripting::HostScriptQuery {
         crate::scripting::HostScriptQuery::from_world(self.owning_world_services())
-    }
-
-    pub(crate) fn standalone_object(&self, id: ObjectID) -> Option<Arc<RwLock<crate::object::Object>>> {
-        self.object_registry.get_object(id)
-    }
-
-    pub(crate) fn military_caption_disabled(&self) -> bool {
-        self.common
-            .system
-            .runtime_global_data
-            .read()
-            .writable
-            .disable_military_caption
     }
 
     /// A script engine on a fresh private world. It never adopts the world
@@ -114,13 +78,8 @@ impl ScriptEngine {
             team_factory: services.team_factory().clone(),
             common: Arc::clone(services.common()),
             object_registry: Arc::clone(services.object_registry()),
-            terrain: Arc::clone(services.terrain()),
             named_objects: Arc::clone(services.scripts().named_objects()),
-            named_evac: Arc::clone(services.named_evac_disposition()),
-            eva: Arc::clone(services.eva()),
             owner_world: Arc::downgrade(services),
-            control_bar_bridge: services.control_bar_bridge(),
-            control_bar_ui_hooks: Arc::clone(services.control_bar_ui_hooks()),
             runtime,
         }
     }

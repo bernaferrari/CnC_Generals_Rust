@@ -8,6 +8,16 @@ fn damage_percent_to_units_from_ini(obj: &Object) -> f32 {
     if let Some(percent) = obj.thing().template.transport.contain_module.damage_percent_to_units {
         return percent;
     }
+    if obj
+        .thing()
+        .template
+        .modules
+        .receiving_object_definition
+        .is_some()
+    {
+        // Fail closed on admitted INI: never infer percent from style flags or name.
+        return 0.0;
+    }
     let authored = obj
         .work.building_data
         .as_ref()

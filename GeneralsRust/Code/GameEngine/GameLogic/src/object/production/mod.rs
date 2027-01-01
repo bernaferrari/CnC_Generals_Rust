@@ -632,27 +632,6 @@ pub mod supply_warehouse_dock {
     }
 }
 
-pub(crate) mod upgrade_completion {
-    use crate::common::UpgradeMaskType;
-    use crate::object::Object;
-    use crate::upgrade::UpgradeTemplate;
-
-    pub(crate) fn grant_object_upgrade(
-        owner: &mut Object,
-        upgrade: &UpgradeTemplate,
-        completed_player_upgrades: UpgradeMaskType,
-        loading_map: Option<bool>,
-        radar_grant: &mut dyn FnMut(&mut Object, bool),
-    ) {
-        owner.give_upgrade_with_loading_state(
-            upgrade,
-            completed_player_upgrades,
-            loading_map,
-            radar_grant,
-        );
-    }
-}
-
 // Re-export main types
 pub use construction::{ConstructionManager, ConstructionProgress, ConstructionState, DozerConstructionTask, FoundationValidator};
 pub use dock_update::{

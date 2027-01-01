@@ -42,9 +42,6 @@ pub struct W3DRenderer {
 
     /// Frame state tracking
     frame_active: bool,
-
-    /// Frame clear color
-    clear_color: Color,
 }
 
 impl W3DRenderer {
@@ -62,7 +59,6 @@ impl W3DRenderer {
             camera: None,
             gpu_device,
             frame_active: false,
-            clear_color: Color::BLACK,
         }
     }
 

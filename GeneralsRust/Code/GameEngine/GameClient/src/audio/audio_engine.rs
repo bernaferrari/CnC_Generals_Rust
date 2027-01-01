@@ -291,9 +291,7 @@ struct PlayingInstance {
     info: AudioEventInfo,
     volume: f32,
     fade: Option<AudioFade>,
-    position: Option<AudioPosition>,
     category: AudioCategory,
-    sound_type_flags: u32,
 }
 
 struct AudioFade {
@@ -331,11 +329,6 @@ pub struct AudioEngine {
 
     // Volume (0.0..=1.0) -- system * user * script = effective
     master_volume: f32,
-    music_volume: f32,
-    sfx_volume: f32,
-    speech_volume: f32,
-    ambient_volume: f32,
-    sound_3d_volume: f32,
 
     script_music_volume: f32,
     script_sfx_volume: f32,
@@ -397,11 +390,6 @@ impl AudioEngine {
             listener_up: AudioPosition::new(0.0, 0.0, 1.0),
 
             master_volume: 1.0,
-            music_volume: 0.75,
-            sfx_volume: 0.75,
-            speech_volume: 0.55,
-            ambient_volume: 0.5,
-            sound_3d_volume: 0.75,
 
             script_music_volume: 1.0,
             script_sfx_volume: 1.0,
@@ -757,9 +745,7 @@ impl AudioEngine {
                 } else {
                     None
                 },
-                position,
                 category: info.category,
-                sound_type_flags: info.sound_type_flags,
             },
         );
 

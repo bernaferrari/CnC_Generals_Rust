@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 //! WW3D Collision Detection System
 //!

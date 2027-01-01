@@ -132,18 +132,6 @@ impl TerrainLogic {
         self.update_bridge_damage_states();
     }
 
-    /// Update an explicitly owned world's dynamic water against its receiving
-    /// pathfinder. Missing owner pathfinders never fall through to TheAI.
-    pub(crate) fn update_owned_water(
-        &mut self,
-        pathfinder: Option<&Arc<RwLock<crate::ai::Pathfinder>>>,
-        services: &crate::system::engine_stores::WorldServices,
-        frame: u32,
-    ) {
-        self.begin_host_bridge_frame();
-        self.update_dynamic_water_with_owner(pathfinder, services, frame);
-    }
-
     /// Load map from file
     pub fn load_map(&mut self, filename: AsciiString, _query: bool) -> bool {
         self.filename_string = filename.clone();

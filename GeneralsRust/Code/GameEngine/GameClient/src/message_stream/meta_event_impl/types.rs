@@ -48,7 +48,6 @@ pub struct CommandMapEntry {
 #[derive(Default)]
 pub struct MetaMap {
     pub(crate) records: Vec<MetaMapRec>,
-    original_bindings: std::collections::HashMap<String, (u32, u32)>,
 }
 
 impl MetaMap {

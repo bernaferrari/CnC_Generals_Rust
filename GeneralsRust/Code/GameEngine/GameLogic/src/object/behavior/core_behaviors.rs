@@ -259,10 +259,6 @@ pub mod slow_death_behavior {
         }
 
         pub(crate) fn bind_update_proxy(&mut self, _proxy: crate::modules::UpdateModulePtr) {}
-
-        pub(crate) fn update_owned(&mut self, _now: u32, _scale: f32) -> bool {
-            true
-        }
     }
 
     impl EngineModule for SlowDeathBehavior {

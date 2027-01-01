@@ -25,26 +25,6 @@ use std::f32::consts::PI;
 // CONSTANTS - Matched from C++ camerashakesystem.cpp
 // ================================================================================================
 
-/// Minimum angular frequency for camera shake (radians/second)
-/// C++ Reference: camerashakesystem.cpp line 58
-const MIN_OMEGA: f32 = 12.5 * 360.0 * PI / 180.0;
-
-/// Maximum angular frequency for camera shake (radians/second)
-/// C++ Reference: camerashakesystem.cpp line 59
-const MAX_OMEGA: f32 = 15.0 * 360.0 * PI / 180.0;
-
-/// Minimum phase shift for camera shake (radians)
-/// C++ Reference: camerashakesystem.cpp line 61
-const MIN_PHI: f32 = 0.0;
-
-/// Maximum phase shift for camera shake (radians)
-/// C++ Reference: camerashakesystem.cpp line 62
-const MAX_PHI: f32 = 360.0 * PI / 180.0;
-
-/// Maximum waypoints for camera path
-/// C++ Reference: W3DView.h line 28
-const MAX_WAYPOINTS: usize = 25;
-
 /// Default field of view in radians
 /// C++ Reference: View.cpp line 53
 const DEFAULT_FOV: f32 = 50.0 * PI / 180.0;
@@ -107,56 +87,13 @@ pub enum CameraLockType {
 /// C++ Reference: camerashakesystem.h lines 45-65
 #[derive(Debug, Clone)]
 struct CameraShaker {
-    /// World position of shake epicenter
-    position: Vec3,
-    /// Radius of effect
-    radius: f32,
     /// Duration in seconds
     duration: f32,
-    /// Shake intensity
-    intensity: f32,
     /// Elapsed time
     elapsed_time: f32,
-    /// Angular frequencies for each axis
-    omega: Vec3,
-    /// Phase shifts for each axis
-    phi: Vec3,
 }
 
 impl CameraShaker {
-    /// Create a new camera shaker
-    /// C++ Reference: camerashakesystem.cpp lines 71-93
-    fn new(
-        client_random: &mut game_engine::common::random_value::RandomState,
-        position: Vec3,
-        radius: f32,
-        duration: f32,
-        intensity: f32,
-    ) -> Self {
-        // Initialize random sinusoid values (C++ WWMath::Random_Float → client stream)
-        let omega = Vec3::new(
-            crate::GameClientRandomValueReal!(client_random, MIN_OMEGA, MAX_OMEGA),
-            crate::GameClientRandomValueReal!(client_random, MIN_OMEGA, MAX_OMEGA),
-            crate::GameClientRandomValueReal!(client_random, MIN_OMEGA, MAX_OMEGA),
-        );
-
-        let phi = Vec3::new(
-            crate::GameClientRandomValueReal!(client_random, MIN_PHI, MAX_PHI),
-            crate::GameClientRandomValueReal!(client_random, MIN_PHI, MAX_PHI),
-            crate::GameClientRandomValueReal!(client_random, MIN_PHI, MAX_PHI),
-        );
-
-        Self {
-            position,
-            radius,
-            duration,
-            intensity,
-            elapsed_time: 0.0,
-            omega,
-            phi,
-        }
-    }
-
     /// Update elapsed time
     fn timestep(&mut self, dt: f32) {
         self.elapsed_time += dt;
@@ -297,10 +234,6 @@ pub struct CameraPath {
     total_time_ms: i32,
     /// Elapsed time in milliseconds
     elapsed_time_ms: i32,
-    /// Current segment index
-    current_segment: usize,
-    /// Distance along current segment
-    current_segment_distance: f32,
     /// Shutter setting
     shutter: i32,
     /// Current shutter frame
@@ -329,8 +262,6 @@ impl CameraPath {
             total_distance: 0.0,
             total_time_ms,
             elapsed_time_ms: 0,
-            current_segment: 0,
-            current_segment_distance: 0.0,
             shutter,
             current_shutter: 0,
             rolling_average_frames: 1,

@@ -333,8 +333,10 @@ struct AudioEngineState {
     /// Currently active audio sources
     sources: HashMap<AudioHandle, AudioSource>,
     /// Audio listener parameters
+    #[cfg(feature = "audio")]
     listener: AudioListener,
     /// Master volume controls
+    #[cfg(feature = "audio")]
     master_volumes: HashMap<AudioAffect, f32>,
 }
 
@@ -385,17 +387,23 @@ impl AudioEngine {
             (Arc::clone(&device), device)
         };
 
-        let mut master_volumes = HashMap::new();
-        master_volumes.insert(AudioAffect::Music, 1.0);
-        master_volumes.insert(AudioAffect::SoundEffects, 1.0);
-        master_volumes.insert(AudioAffect::Speech, 1.0);
-        master_volumes.insert(AudioAffect::Ambient, 1.0);
+        #[cfg(feature = "audio")]
+        let master_volumes = {
+            let mut master_volumes = HashMap::new();
+            master_volumes.insert(AudioAffect::Music, 1.0);
+            master_volumes.insert(AudioAffect::SoundEffects, 1.0);
+            master_volumes.insert(AudioAffect::Speech, 1.0);
+            master_volumes.insert(AudioAffect::Ambient, 1.0);
+            master_volumes
+        };
 
         let engine = Self {
             config,
             shared: Arc::new(ParkingRwLock::new(AudioEngineState {
                 sources: HashMap::new(),
+                #[cfg(feature = "audio")]
                 listener: AudioListener::default(),
+                #[cfg(feature = "audio")]
                 master_volumes,
             })),
             next_handle: AtomicU32::new(1),
@@ -851,60 +859,6 @@ impl AudioEngine {
         }
     }
 
-    #[cfg(not(feature = "audio"))]
-    fn handle_play_command(
-        _handle: AudioHandle,
-        _file_path: String,
-        _volume: f32,
-        _pitch: f32,
-        _looping: bool,
-        _spatial_params: Option<Audio3DParams>,
-        _fade_in: Option<Duration>,
-        _shared: &ParkingRwLock<AudioEngineState>,
-        _response_sender: &Sender<AudioResponse>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        Ok(())
-    }
-
-    #[cfg(not(feature = "audio"))]
-    fn handle_stop_command(
-        _handle: AudioHandle,
-        _fade_out: Option<Duration>,
-        _shared: &ParkingRwLock<AudioEngineState>,
-        _response_sender: &Sender<AudioResponse>,
-    ) {
-    }
-
-    #[cfg(not(feature = "audio"))]
-    fn handle_pause_command(
-        _handle: AudioHandle,
-        _shared: &ParkingRwLock<AudioEngineState>,
-        _response_sender: &Sender<AudioResponse>,
-    ) {
-    }
-
-    #[cfg(not(feature = "audio"))]
-    fn handle_resume_command(
-        _handle: AudioHandle,
-        _shared: &ParkingRwLock<AudioEngineState>,
-        _response_sender: &Sender<AudioResponse>,
-    ) {
-    }
-
-    #[cfg(not(feature = "audio"))]
-    fn handle_set_volume_command(
-        _handle: AudioHandle,
-        _volume: f32,
-        _shared: &ParkingRwLock<AudioEngineState>,
-    ) {
-    }
-
-    #[cfg(not(feature = "audio"))]
-    fn cleanup_finished_sources(
-        _shared: &ParkingRwLock<AudioEngineState>,
-        _response_sender: &Sender<AudioResponse>,
-    ) {
-    }
 }
 
 impl Drop for AudioEngine {

@@ -269,7 +269,7 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
     // C++ ImmortalBody.cpp:31-37 + CivilianBuilding.ini SupplyWarehouse
     // / FireWallSegment ImmortalBody. Live host take_damage is attemptDamage.
     let mut warehouse = Object::new(
-        ThingTemplate::new("SupplyWarehouse"),
+        ThingTemplate::new("SupplyWarehouse").with_body_kind(crate::game_logic::thing::BodyKind::Immortal),
         ObjectId(31),
         Team::Neutral,
     );
@@ -300,7 +300,7 @@ fn supply_warehouse_and_firewall_use_immortal_body_floor() {
     assert!(!warehouse.status.destroyed);
 
     let mut segment = Object::new(
-        ThingTemplate::new("FireWallSegment"),
+        ThingTemplate::new("FireWallSegment").with_body_kind(crate::game_logic::thing::BodyKind::Immortal),
         ObjectId(32),
         Team::China,
     );
@@ -1047,7 +1047,7 @@ fn inactive_body_fire_field_ignores_hp_unresistable_dies_once() {
     let mut health_events = crate::game_logic::HostHealthEvents::default();
 
     let mut field = Object::new(
-        ThingTemplate::new("FireFieldSmall"),
+        ThingTemplate::new("FireFieldSmall").with_body_kind(crate::game_logic::thing::BodyKind::Inactive),
         ObjectId(73),
         Team::China,
     );
@@ -1396,4 +1396,103 @@ fn indestructible_bails_before_hp() {
         &mut health_events
     ));
     assert!((o.active_body_ledger.health.current - 90.0).abs() < 1e-3);
+}
+
+#[test]
+fn admitted_ini_body_kind_overrides_template_name() {
+    use crate::game_logic::GameLogic;
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([(
+            "custom-body.ini".into(),
+            "Object CustomSupplyPile\n  KindOf = STRUCTURE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n\
+             Object SupplyWarehouse\n  KindOf = STRUCTURE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n\
+             Object NoBodySupplyPile\n  KindOf = STRUCTURE SELECTABLE\nEnd\n\
+             Object FireFieldCustom\n  KindOf = IMMOBILE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n\
+             Object ModCommandCenter\n  KindOf = STRUCTURE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n\
+             Object ModSupplyCenter\n  KindOf = STRUCTURE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n".into(),
+        )])
+        .unwrap();
+
+    for name in ["CustomSupplyPile", "SupplyWarehouse", "NoBodySupplyPile"] {
+        let id = logic.create_object(name, Team::Neutral, glam::Vec3::ZERO).unwrap();
+        let obj = logic.host_object(id).unwrap();
+        assert!(!obj.uses_immortal_body(), "{name} must follow authored INI body, not name");
+    }
+
+    let id = logic.create_object("CustomSupplyPile", Team::Neutral, glam::Vec3::ZERO).unwrap();
+    let mut health_events = crate::game_logic::HostHealthEvents::default();
+    let died = logic
+        .host_object_mut(id)
+        .unwrap()
+        .take_damage_from_typed(500.0, None, DamageType::Unresistable, 0, &mut health_events);
+    assert!(died, "CustomSupplyPile with ActiveBody must die to lethal damage");
+
+    let ff = logic.create_object("FireFieldCustom", Team::Neutral, glam::Vec3::ZERO).unwrap();
+    assert!(!logic.host_object(ff).unwrap().is_inactive_body());
+
+    let cc = logic.create_object("ModCommandCenter", Team::USA, glam::Vec3::ZERO).unwrap();
+    assert!(!logic.host_object(cc).unwrap().is_kind_of(KindOf::CommandCenter));
+
+    let sc = logic.create_object("ModSupplyCenter", Team::USA, glam::Vec3::ZERO).unwrap();
+    assert!(!logic.host_object(sc).unwrap().is_kind_of(KindOf::SupplyCenter));
+}
+
+#[test]
+fn admitted_ini_transport_exit_fields_follow_authored_data() {
+    use crate::game_logic::GameLogic;
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([(
+            "custom-transport.ini".into(),
+            "Object CustomChinook\n  KindOf = VEHICLE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 300\n    InitialHealth = 300\n  End\n  Behavior = TransportContain ContainTag\n    Slots = 6\n    ExitDelay = 500\n    DelayExitInAir = Yes\n    GoAggressiveOnExit = No\n    ArmedRidersUpgradeMyWeaponSet = Yes\n    PassengersAllowedToFire = Yes\n  End\nEnd\n\
+             Object AmericaVehicleChinook\n  KindOf = VEHICLE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 300\n    InitialHealth = 300\n  End\n  Behavior = TransportContain ContainTag\n    Slots = 8\n    ExitDelay = 0\n    GoAggressiveOnExit = No\n  End\nEnd\n\
+             Object AmericaVehicleChinookNoContain\n  KindOf = VEHICLE SELECTABLE\n  Body = ActiveBody BodyTag\n    MaxHealth = 300\n    InitialHealth = 300\n  End\nEnd\n".into(),
+        )])
+        .unwrap();
+
+    let custom = logic.create_object("CustomChinook", Team::USA, glam::Vec3::ZERO).unwrap();
+    let custom_obj = logic.host_object(custom).unwrap();
+    assert_eq!(custom_obj.transport_exit_delay_frames(), 15);
+    assert!(custom_obj.transport_delay_exit_in_air());
+    assert!(!custom_obj.transport_go_aggressive_on_exit());
+    assert!(custom_obj.transit.passengers.armed_riders_upgrade_weapon_set);
+    assert!(custom_obj.transit.passengers.passengers_allowed_to_fire);
+
+    let chinook = logic.create_object("AmericaVehicleChinook", Team::USA, glam::Vec3::ZERO).unwrap();
+    let chinook_obj = logic.host_object(chinook).unwrap();
+    assert_eq!(chinook_obj.transport_exit_delay_frames(), 0);
+    assert!(!chinook_obj.transport_delay_exit_in_air());
+    assert!(!chinook_obj.transport_go_aggressive_on_exit());
+
+    let no_contain = logic.create_object("AmericaVehicleChinookNoContain", Team::USA, glam::Vec3::ZERO).unwrap();
+    let no_contain_obj = logic.host_object(no_contain).unwrap();
+    assert_eq!(no_contain_obj.transport_exit_delay_frames(), 0);
+    assert!(!no_contain_obj.transport_go_aggressive_on_exit());
+}
+
+#[test]
+fn admitted_ini_lifetime_never_falls_back_to_template_name() {
+    use crate::game_logic::GameLogic;
+    let mut logic = GameLogic::new();
+    logic
+        .admit_object_ini_sources([(
+            "custom-lifetime.ini".into(),
+            "Object CustomFirestorm\n  KindOf = IMMOBILE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\n  Behavior = LifetimeUpdate LifeTag\n    MinLifetime = 1000\n    MaxLifetime = 1000\n  End\nEnd\n\
+             Object FirestormNoLifetime\n  KindOf = IMMOBILE\n  Body = ActiveBody BodyTag\n    MaxHealth = 100\n    InitialHealth = 100\n  End\nEnd\n".into(),
+        )])
+        .unwrap();
+
+    let custom = logic.create_object("CustomFirestorm", Team::Neutral, glam::Vec3::ZERO).unwrap();
+    let custom_obj = logic.host_object_mut(custom).unwrap();
+    assert!(custom_obj.life.native_lifecycle.is_some());
+    assert!(custom_obj.life.demise.lifetime_update.is_none());
+
+    let no_life = logic.create_object("FirestormNoLifetime", Team::Neutral, glam::Vec3::ZERO).unwrap();
+    let no_life_obj = logic.host_object_mut(no_life).unwrap();
+    no_life_obj.ensure_lifetime_update_with_hulk_override(0, -1);
+    assert!(
+        no_life_obj.life.demise.lifetime_update.is_none(),
+        "admitted INI without LifetimeUpdate must not fall back to lifetime_msec_range_for_template"
+    );
 }

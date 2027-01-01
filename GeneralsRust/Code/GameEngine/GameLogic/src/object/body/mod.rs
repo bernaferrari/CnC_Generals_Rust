@@ -1,7 +1,7 @@
 //! Legacy body adapters. Active bodies own a simulation ledger and the last
 //! hit packet. Authored module data stays shared with the main simulation.
 
-#![allow(dead_code, unused_imports, unused_variables)]
+#![allow(unused_imports, unused_variables)]
 
 use std::collections::HashMap;
 use std::sync::Arc;

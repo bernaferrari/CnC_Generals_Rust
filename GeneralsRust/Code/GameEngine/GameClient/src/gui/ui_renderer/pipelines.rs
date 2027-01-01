@@ -18,7 +18,6 @@ use super::{UIBlendMode, UIVertex};
 
 pub(super) const INITIAL_VERTEX_CAPACITY: usize = 65536;
 pub(super) const INITIAL_INDEX_CAPACITY: usize = 98304; // 1.5x vertex count
-pub(super) const INITIAL_INSTANCE_CAPACITY: usize = 16384;
 pub(super) const MAX_UI_INDICES: usize = 1 << 21;
 
 /// Instance data for batched rendering.
@@ -55,8 +54,6 @@ pub(super) struct UiPipelines {
     textured: RenderPipeline,
     textured_additive: RenderPipeline,
     textured_grayscale: RenderPipeline,
-    #[allow(dead_code)]
-    text: RenderPipeline,
 }
 
 impl UiPipelines {
@@ -81,19 +78,14 @@ impl UiPipelines {
 /// All WGPU resources created during `UIRenderer::new`.
 pub(super) struct UiGpuResources {
     pub(super) pipelines: UiPipelines,
-    pub(super) ui_shader: ShaderModule,
-    pub(super) text_shader: ShaderModule,
-    pub(super) uniform_bind_group_layout: BindGroupLayout,
     pub(super) texture_bind_group_layout: BindGroupLayout,
     pub(super) vertex_buffer: Buffer,
     pub(super) index_buffer: Buffer,
-    pub(super) instance_buffer: Buffer,
     pub(super) uniform_buffer: Buffer,
     pub(super) uniform_bind_group: BindGroup,
     pub(super) default_texture: std::sync::Arc<TextureView>,
     pub(super) default_texture_bind_group: BindGroup,
     pub(super) linear_sampler: Sampler,
-    pub(super) nearest_sampler: Sampler,
 }
 
 impl UiGpuResources {
@@ -101,10 +93,6 @@ impl UiGpuResources {
         let ui_shader = device.create_shader_module(ShaderModuleDescriptor {
             label: Some("UI Shader"),
             source: ShaderSource::Wgsl(include_str!("../shaders/ui.wgsl").into()),
-        });
-        let text_shader = device.create_shader_module(ShaderModuleDescriptor {
-            label: Some("Text Shader"),
-            source: ShaderSource::Wgsl(include_str!("../shaders/text.wgsl").into()),
         });
 
         let uniform_bind_group_layout =
@@ -209,16 +197,6 @@ impl UiGpuResources {
                 format,
                 BlendState::ALPHA_BLENDING,
             ),
-            text: create_ui_pipeline(
-                device,
-                &pipeline_layout,
-                &vertex_layout,
-                "UI Text Pipeline",
-                &text_shader,
-                "fs_main",
-                format,
-                BlendState::ALPHA_BLENDING,
-            ),
         };
 
         let vertex_buffer = create_geometry_buffer(
@@ -232,12 +210,6 @@ impl UiGpuResources {
             "UI Index Buffer",
             (std::mem::size_of::<u32>() * INITIAL_INDEX_CAPACITY) as u64,
             BufferUsages::INDEX | BufferUsages::COPY_DST,
-        );
-        let instance_buffer = create_geometry_buffer(
-            device,
-            "UI Instance Buffer",
-            (std::mem::size_of::<UIInstance>() * INITIAL_INSTANCE_CAPACITY) as u64,
-            BufferUsages::VERTEX | BufferUsages::COPY_DST,
         );
         let uniform_buffer = create_geometry_buffer(
             device,
@@ -273,12 +245,6 @@ impl UiGpuResources {
             FilterMode::Linear,
             MipmapFilterMode::Linear,
         );
-        let nearest_sampler = create_sampler(
-            device,
-            "UI Nearest Sampler",
-            FilterMode::Nearest,
-            MipmapFilterMode::Nearest,
-        );
 
         let default_texture_bind_group = create_texture_bind_group(
             device,
@@ -290,19 +256,14 @@ impl UiGpuResources {
 
         Self {
             pipelines,
-            ui_shader,
-            text_shader,
-            uniform_bind_group_layout,
             texture_bind_group_layout,
             vertex_buffer,
             index_buffer,
-            instance_buffer,
             uniform_buffer,
             uniform_bind_group,
             default_texture,
             default_texture_bind_group,
             linear_sampler,
-            nearest_sampler,
         }
     }
 }

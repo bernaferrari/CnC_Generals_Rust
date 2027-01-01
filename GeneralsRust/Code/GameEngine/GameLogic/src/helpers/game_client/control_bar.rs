@@ -1,17 +1,12 @@
-/// C++ `CommandAvailability` reduced to plain values for the client control bar.
-///
-/// The enum order and names mirror `ControlBarCommand.cpp`; presentation maps
-/// `NotReady` plus the inverse-clock percent separately because C++ draws that
-/// clock as a side effect of availability evaluation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientControlBarCommandAvailability {
-    Hidden,
-    Restricted,
-    NotReady,
-    CantAfford,
-    Available,
-    Active,
-}
+/// Pure control-bar DTOs hoisted to `generals_presentation::client_dto`.
+pub use generals_presentation::client_dto::{
+    ClientControlBarCommandAvailability, ClientControlBarCommandAvailabilityResult,
+    ClientControlBarCommandSetScan, ClientControlBarContainScan,
+    ClientControlBarObjectScan, ClientControlBarObserverPlayerScan,
+    ClientControlBarObserverRosterScan, ClientControlBarOccupantScan,
+    ClientControlBarProductionEntry, ClientControlBarProductionScan, ClientPlayerRankExperience,
+    ClientPurchaseScienceButton, ClientPurchaseSciencePresentation,
+};
 
 /// Upgrade facts copied from the client catalog into one owner-world query.
 /// No `UpgradeTemplate` or catalog object crosses the logic/client boundary.
@@ -48,174 +43,6 @@ pub struct ClientControlBarCommandInput {
     /// `(resource name, cost)` pairs parsed from the command button. Only the
     /// positive cash/money costs are used by C++ availability.
     pub purchase_cost: Vec<(String, Int)>,
-}
-
-/// Result of one owner-world `getCommandAvailability` evaluation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClientControlBarCommandAvailabilityResult {
-    pub availability: ClientControlBarCommandAvailability,
-    /// C++ `GadgetButtonDrawInverseClock` percent for fire-weapon and
-    /// special-power `COMMAND_NOT_READY` results.
-    pub inverse_clock_percent: Option<u8>,
-}
-
-/// Production queue entry snapshot for the client control bar.
-///
-/// C++ `ControlBar::populateBuildQueue` reads `ProductionUpdateInterface`
-/// queue entries through the selected object. Only plain UI values cross the
-/// logic/client boundary; the object, module, and production queue stay in
-/// the owning world.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarProductionEntry {
-    pub template_name: String,
-    pub production_type: generals_game_domain::primitives::ProductionType,
-    pub progress: Real,
-    pub cost: Int,
-    pub build_time: UnsignedInt,
-    pub queue_index: usize,
-}
-
-/// Production-module scan for one object in one admitted logic world.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ClientControlBarProductionScan {
-    /// C++ production interface presence. This is intentionally not "queue is
-    /// nonempty": ControlBarCommand.cpp tests the interface before deciding
-    /// whether the build-queue context owns the portrait.
-    pub has_production_interface: bool,
-    pub queue_size: usize,
-    pub first_progress: Option<Real>,
-    pub entries: Vec<ClientControlBarProductionEntry>,
-}
-
-/// Contain/garrison scan for one object in one admitted logic world.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ClientControlBarContainScan {
-    pub displayed_on_control_bar: bool,
-    pub garrisonable: bool,
-    pub max_capacity: usize,
-    pub contain_max: Int,
-    pub contain_count: UnsignedInt,
-    pub pip_max: Int,
-    pub pip_full: Int,
-    pub contained_object_ids: Vec<ObjectID>,
-}
-
-/// Selected-object scan used by the exact-world control bar.
-///
-/// C++ `ControlBar::evaluateContextUI`, `setPortraitByObject`,
-/// `populateStructureInventory`, and `populateMultiSelect` inspect the same
-/// selected object through the game instance that owns the UI. This snapshot
-/// carries only the plain values those branches consume. `locally_controlled`
-/// is evaluated by comparing the object's controlling player ID with this
-/// world's local player index (Object.cpp:1667-1672), never by asking a
-/// process-active player list.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarObjectScan {
-    pub object_id: ObjectID,
-    pub template_name: String,
-    pub command_set_name: String,
-    pub controlling_player_id: Option<UnsignedInt>,
-    pub locally_controlled: bool,
-    pub neutral_to_local_player: bool,
-    pub sold: bool,
-    pub under_construction: bool,
-    pub ignored_in_gui: bool,
-    pub show_portrait_when_controlled: bool,
-    pub disabled_unmanned: bool,
-    pub veterancy_level: VeterancyLevel,
-    pub contain: Option<ClientControlBarContainScan>,
-}
-
-/// Occupant scan for structure-inventory portraits.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarOccupantScan {
-    pub object_id: ObjectID,
-    pub template_name: String,
-    pub button_image: String,
-    pub veterancy_level: VeterancyLevel,
-    pub can_rappel: bool,
-}
-
-/// Multi-select command-set scan for one selected object.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClientControlBarCommandSetScan {
-    pub object_id: ObjectID,
-    pub ignored_in_gui: bool,
-    pub sold: bool,
-    pub command_set_name: String,
-}
-
-/// Plain rank/experience facts for the client control bar. No Player,
-/// ScienceStore, CommandSet, or catalog object crosses the GameClient boundary.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClientPlayerRankExperience {
-    pub skill_points: i32,
-    pub skill_points_level_down: i32,
-    pub skill_points_level_up: i32,
-    pub rank_level: i32,
-    pub science_purchase_points: i32,
-    /// C++ `((skill - levelDown) * 100) / (levelUp - levelDown)` from
-    /// ControlBar::updateContextPurchaseScience. A degenerate empty rank
-    /// catalog reports 0 rather than dividing by zero in Rust.
-    pub progress_percent: i32,
-}
-
-/// One evaluated purchase-science command row.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClientPurchaseScienceButton {
-    pub command_name: String,
-    pub science_type: crate::common::science::ScienceType,
-    pub is_hidden: bool,
-    pub is_enabled: bool,
-    pub is_purchased: bool,
-}
-
-/// C++ `ControlBar::populatePurchaseScience` reduced to rows and scalar facts.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClientPurchaseSciencePresentation {
-    pub available_points: i32,
-    pub rank1_buttons: Vec<ClientPurchaseScienceButton>,
-    pub rank3_buttons: Vec<ClientPurchaseScienceButton>,
-    pub rank8_buttons: Vec<ClientPurchaseScienceButton>,
-}
-
-/// One observer-roster player scanned inside one admitted logic world.
-///
-/// C++ `ControlBar::populateObserverList` and
-/// `ControlBar::populateObserverInfoWindow` read Player display/template,
-/// money/energy, ScoreKeeper, and `Player::countObjects` values directly
-/// (`ControlBarObserver.cpp:186-319`). This scan keeps Player and Object
-/// access inside the owning world; only plain presentation values cross into
-/// GameClient.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarObserverPlayerScan {
-    pub index: crate::player::PlayerIndex,
-    pub observer: bool,
-    pub human: bool,
-    pub display_name: String,
-    pub color: Color,
-    pub enabled_image: String,
-    pub flag_water_mark: String,
-    pub money: Int,
-    pub power_produced: Int,
-    pub power_consumed: Int,
-    pub num_units: Int,
-    pub num_buildings: Int,
-    pub units_killed: Int,
-    pub units_lost: Int,
-}
-
-/// Observer roster/plain scalar input scanned from one admitted logic world.
-///
-/// `multiplayer` preserves the legacy Rust fallback's `GameLogic` game-mode
-/// input for ownerless/headless clients. The fully admitted native Main path
-/// separately supplies Recorder/GameInfo metadata through its receiving
-/// roster; no such metadata is invented here.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarObserverRosterScan {
-    pub players: Vec<ClientControlBarObserverPlayerScan>,
-    pub multiplayer: bool,
-    pub frame: UnsignedInt,
 }
 
 /// Narrow control-bar roster/player lookup input pinned to one admitted logic
@@ -1857,5 +1684,115 @@ impl ClientControlBarRosterPort {
             }
         }
         applied
+    }
+}
+
+impl generals_presentation::client_ports::ClientControlBarRosterQueryPort
+    for ClientControlBarRosterPort
+{
+    fn local_player_index(&self) -> Option<crate::player::PlayerIndex> {
+        Self::local_player_index(self)
+    }
+
+    fn logic_frame(&self) -> UnsignedInt {
+        Self::logic_frame(self)
+    }
+
+    fn take_cameo_flash_requests(&self) -> Vec<(String, i32)> {
+        Self::take_cameo_flash_requests(self)
+    }
+
+    fn game_mode(&self) -> Option<Int> {
+        Self::game_mode(self)
+    }
+
+    fn is_replay_game(&self) -> Option<bool> {
+        Self::is_replay_game(self)
+    }
+
+    fn is_multiplayer_game(&self) -> Option<bool> {
+        Self::is_multiplayer_game(self)
+    }
+
+    fn script_is_game_ending(&self) -> bool {
+        Self::script_is_game_ending(self)
+    }
+
+    fn local_player_is_active(&self) -> Option<bool> {
+        Self::local_player_is_active(self)
+    }
+
+    fn local_shortcut_command_set(&self) -> Option<String> {
+        Self::local_shortcut_command_set(self)
+    }
+
+    fn local_player_side_name(&self) -> Option<String> {
+        Self::local_player_side_name(self)
+    }
+
+    fn local_shortcut_layout(&self) -> Option<(usize, String)> {
+        Self::local_shortcut_layout(self)
+    }
+
+    fn local_player_rank_experience(&self) -> Option<ClientPlayerRankExperience> {
+        Self::local_player_rank_experience(self)
+    }
+
+    fn purchase_science_presentation(&self) -> Option<ClientPurchaseSciencePresentation> {
+        Self::purchase_science_presentation(self)
+    }
+
+    fn player_or_local_has_science(
+        &self,
+        player_index: crate::player::PlayerIndex,
+        science: crate::common::science::ScienceType,
+    ) -> Option<bool> {
+        Self::player_or_local_has_science(self, player_index, science)
+    }
+
+    fn local_player_has_science(
+        &self,
+        science: crate::common::science::ScienceType,
+    ) -> Option<bool> {
+        Self::local_player_has_science(self, science)
+    }
+
+    fn local_player_has_completed_upgrade_mask(&self, mask_bits: u128) -> Option<bool> {
+        Self::local_player_has_completed_upgrade_mask(self, mask_bits)
+    }
+
+    fn has_any_shortcut_special_power(&self) -> Option<bool> {
+        Self::has_any_shortcut_special_power(self)
+    }
+
+    fn local_player_has_object_template(&self, template_name: &str) -> Option<bool> {
+        Self::local_player_has_object_template(self, template_name)
+    }
+
+    fn local_player_object_ids_with_template(&self, template_name: &str) -> Option<Vec<ObjectID>> {
+        Self::local_player_object_ids_with_template(self, template_name)
+    }
+
+    fn control_bar_object_exists(&self, id: ObjectID) -> bool {
+        Self::control_bar_object_exists(self, id)
+    }
+
+    fn control_bar_command_set_scans(
+        &self,
+        object_ids: &[ObjectID],
+    ) -> Vec<ClientControlBarCommandSetScan> {
+        Self::control_bar_command_set_scans(self, object_ids)
+    }
+
+    fn control_bar_production_scan(&self, id: ObjectID) -> Option<ClientControlBarProductionScan> {
+        Self::control_bar_production_scan(self, id)
+    }
+
+    fn control_bar_cancel_production(&self, id: ObjectID, production_id: UnsignedInt) -> bool {
+        Self::control_bar_cancel_production(self, id, production_id)
+    }
+
+    fn control_bar_observer_roster_scan(&self) -> Option<ClientControlBarObserverRosterScan> {
+        Self::control_bar_observer_roster_scan(self)
     }
 }

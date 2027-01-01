@@ -50,23 +50,6 @@ pub const DOUBLE_CLICK_TIME_MS: u64 = 500;
 /// C++ SelectionXlat.cpp: `now - m_lastGroupSelTime < 20` logic frames
 const CONTROL_GROUP_DOUBLE_TAP_FRAMES: u32 = 20;
 
-/// Click tracking for double-click detection
-/// Matches C++ SelectionXlat.cpp click tracking
-#[derive(Debug, Clone)]
-struct ClickInfo {
-    position: ICoord2D,
-    timestamp: Instant,
-    button: MouseButton,
-}
-
-/// Mouse button enumeration
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MouseButton {
-    Left,
-    Right,
-    Middle,
-}
-
 /// Selection count by template (for selection feedback)
 /// Matches C++ SelectionXlat.cpp SelectCountMap
 type SelectCountMap = HashMap<String, usize>;
@@ -92,7 +75,6 @@ pub struct SelectionTranslator {
     // Click detection
     // Matches C++ SelectionXlat.h:31
     right_button_down_time_ms: u32,
-    last_click_info: Option<ClickInfo>,
 
     // Camera position for right-click detection
     // Matches C++ SelectionXlat.h:35
@@ -127,7 +109,6 @@ impl SelectionTranslator {
             select_feedback_anchor: ICoord2D::default(),
             deselect_feedback_anchor: ICoord2D::default(),
             right_button_down_time_ms: 0,
-            last_click_info: None,
             deselect_down_camera_position: Coord3D::default(),
             displayed_max_warning: false,
             select_count_map: HashMap::new(),

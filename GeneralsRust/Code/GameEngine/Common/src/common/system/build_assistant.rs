@@ -431,12 +431,6 @@ impl BuildAssistant {
         self.sell_list.clear();
     }
 
-    fn get_ground_height(&self, x: f32, y: f32) -> f32 {
-        get_build_assistant_backend()
-            .map(|backend| backend.get_ground_height(x, y))
-            .unwrap_or(0.0)
-    }
-
     /// Update the build assistant - processes selling objects
     pub fn update(&mut self, current_frame: u32) {
         let backend = get_build_assistant_backend();

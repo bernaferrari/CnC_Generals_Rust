@@ -30,17 +30,6 @@ pub struct MeshVertex {
     pub color: [f32; 4],
 }
 
-impl MeshVertex {
-    fn new(pos: [f32; 3], nrm: [f32; 3], uv: [f32; 2]) -> Self {
-        Self {
-            position: pos,
-            normal: nrm,
-            uv,
-            color: [1.0, 1.0, 1.0, 1.0],
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -169,23 +169,24 @@ pub(in crate::object) fn prepare_unit_ai(
         .filter(|data| data.is::<WanderAIUpdateModuleData>())
         .map(|_| WanderAIUpdate::new(object_id));
 
+    let _ = (
+        supply_ai,
+        chinook_ai,
+        jet_ai,
+        worker_ai,
+        dozer_ai,
+        railed_transport_ai,
+        hack_internet_ai,
+        assault_transport_ai,
+        deliver_payload_ai,
+        transport_ai,
+        deploy_style_ai,
+        wander_ai,
+    );
     let mut ai_update = UnitAIUpdate::new_for_object(
         object_id,
         base_object,
-        crate::object::unit::UnitAiComponents {
-            supply_truck_ai: supply_ai,
-            chinook_ai,
-            jet_ai,
-            worker_ai,
-            dozer_ai,
-            railed_transport_ai,
-            hack_internet_ai,
-            assault_transport_ai,
-            deliver_payload_ai,
-            transport_ai,
-            deploy_style_ai,
-            wander_ai,
-        },
+        crate::object::unit::UnitAiComponents {},
     );
 
     if let Some(data) = ai_update_module_data {

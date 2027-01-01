@@ -500,6 +500,385 @@ impl ClientVisualHandle {
     }
 }
 
+impl generals_presentation::client_ports::ClientSessionStatePort for ClientVisualHandle {
+    fn logic_frame(&self) -> UnsignedInt {
+        self.stores.logic_frame()
+    }
+
+    fn get_game_mode(&self) -> Int {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .map(|logic| logic.get_game_mode())
+            .unwrap_or(crate::system::game_logic::GAME_NONE)
+    }
+
+    fn is_in_game(&self) -> bool {
+        self.get_game_mode() != crate::system::game_logic::GAME_NONE
+    }
+
+    fn is_in_multiplayer_game(&self) -> bool {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .map(|logic| logic.is_in_multiplayer_game())
+            .unwrap_or(false)
+    }
+
+    fn is_in_replay_game(&self) -> bool {
+        self.get_game_mode() == crate::system::game_logic::GAME_REPLAY
+    }
+
+    fn is_in_skirmish_game(&self) -> bool {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .map(|logic| logic.is_in_skirmish_game())
+            .unwrap_or(false)
+    }
+
+    fn is_game_paused(&self) -> bool {
+        self.stores
+            .session_flags()
+            .game_paused
+            .load(Ordering::Relaxed)
+    }
+
+    fn set_game_paused(&self, paused: bool, pause_music: bool) {
+        crate::system::engine_stores::with_world_services(&self.stores, || {
+            TheGameLogic::set_game_paused(paused, pause_music);
+        });
+    }
+
+    fn is_loading_map(&self) -> bool {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .map(|logic| logic.is_loading_map())
+            .unwrap_or(false)
+    }
+
+    fn is_intro_movie_playing(&self) -> bool {
+        self.stores
+            .session_flags()
+            .intro_movie_playing
+            .load(Ordering::Relaxed)
+    }
+
+    fn set_intro_movie_playing(&self, playing: bool) {
+        self.stores
+            .session_flags()
+            .intro_movie_playing
+            .store(playing, Ordering::Relaxed);
+    }
+
+    fn is_input_enabled(&self) -> bool {
+        self.stores
+            .session_flags()
+            .input_enabled
+            .load(Ordering::Relaxed)
+    }
+
+    fn set_input_enabled(&self, enabled: bool) {
+        self.stores
+            .session_flags()
+            .input_enabled
+            .store(enabled, Ordering::Relaxed);
+    }
+
+    fn get_draw_icon_ui(&self) -> bool {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .map(|logic| logic.get_draw_icon_ui())
+            .unwrap_or(true)
+    }
+
+    fn set_draw_icon_ui(&self, enabled: bool) {
+        if let Ok(mut logic) = self.stores.game_logic_mutex().lock() {
+            logic.set_draw_icon_ui(enabled);
+        }
+    }
+
+    fn get_show_behind_building_markers(&self) -> bool {
+        self.stores
+            .game_logic_mutex()
+            .lock()
+            .map(|logic| logic.get_show_behind_building_markers())
+            .unwrap_or(true)
+    }
+
+    fn set_show_behind_building_markers(&self, enabled: bool) {
+        if let Ok(mut logic) = self.stores.game_logic_mutex().lock() {
+            logic.set_show_behind_building_markers(enabled);
+        }
+    }
+
+    fn get_rank_points_to_add_at_game_start(&self) -> Int {
+        self.stores
+            .session_flags()
+            .game_start_rank_points
+            .load(Ordering::Relaxed)
+    }
+
+    fn clear_game_data(&self) -> Result<(), String> {
+        crate::system::engine_stores::with_world_services(&self.stores, TheGameLogic::clear_game_data)
+    }
+
+    fn prepare_new_game(&self, game_mode: Int, difficulty: Int, rank_points: Int) {
+        crate::system::engine_stores::with_world_services(&self.stores, || {
+            TheGameLogic::prepare_new_game(game_mode, difficulty, rank_points);
+        });
+    }
+}
+
+impl generals_presentation::client_ports::ClientObserverTargetStatePort for ClientVisualHandle {
+    fn observer_look_at(&self) -> Option<i32> {
+        self.observer_target_port().observer_look_at()
+    }
+
+    fn set_observer_look_at(&self, target: Option<i32>) {
+        self.observer_target_port().set_observer_look_at(target);
+    }
+}
+
+impl generals_presentation::client_ports::ClientObserverAudioViewStatePort for ClientVisualHandle {
+    fn observer_audio_view(&self) -> Option<ObserverAudioViewState> {
+        self.observer_audio_view_port().observer_audio_view()
+    }
+
+    fn set_observer_audio_view(&self, state: ObserverAudioViewState) {
+        self.observer_audio_view_port()
+            .set_observer_audio_view(state);
+    }
+}
+
+impl generals_presentation::client_ports::ClientRadiusCursorQueryPort for ClientVisualHandle {
+    fn first_selected_object(&self, player_id: Int) -> Option<ObjectID> {
+        self.radius_cursor_port().first_selected_object(player_id)
+    }
+
+    fn most_ready_shortcut_object(&self, power_id: UnsignedInt) -> Option<ObjectID> {
+        self.radius_cursor_port()
+            .most_ready_shortcut_object(power_id)
+    }
+
+    fn owner_facts(&self, id: ObjectID) -> Option<PlayerOwnershipFacts> {
+        self.radius_cursor_port().owner_facts(id)
+    }
+
+    fn primary_damage_radius(&self, id: ObjectID) -> Option<Real> {
+        self.radius_cursor_port().primary_damage_radius(id)
+    }
+
+    fn scatter_radius(&self, id: ObjectID) -> Option<Real> {
+        self.radius_cursor_port().scatter_radius(id)
+    }
+
+    fn continue_attack_range(&self, id: ObjectID) -> Option<Real> {
+        self.radius_cursor_port().continue_attack_range(id)
+    }
+
+    fn guard_radius(&self, id: ObjectID) -> Option<Real> {
+        self.radius_cursor_port().guard_radius(id)
+    }
+
+    fn special_power_radius(&self, power_id: UnsignedInt) -> Option<Real> {
+        self.radius_cursor_port().special_power_radius(power_id)
+    }
+}
+
+impl generals_presentation::client_ports::ClientPlacementQueryPort for ClientVisualHandle {
+    fn validate_placement(
+        &self,
+        position: &Coord3D,
+        template_name: &str,
+        angle: f32,
+        player_id: ObjectID,
+        builder_id: Option<ObjectID>,
+    ) -> Result<(), String> {
+        self.placement_port()
+            .validate_placement(position, template_name, angle, player_id, builder_id)
+    }
+}
+
+impl generals_presentation::client_ports::ClientScriptStatePort for ClientVisualHandle {
+    fn is_game_ending(&self) -> bool {
+        script_is_game_ending_in(&self.stores)
+    }
+
+    fn is_time_frozen_debug(&self) -> bool {
+        script_is_time_frozen_debug_in(&self.stores)
+    }
+
+    fn is_time_frozen_script(&self) -> bool {
+        script_is_time_frozen_script_in(&self.stores)
+    }
+
+    fn is_time_frozen(&self) -> bool {
+        script_is_time_frozen_in(&self.stores)
+    }
+
+    fn get_global_difficulty(&self) -> Int {
+        script_global_difficulty_in(&self.stores)
+    }
+}
+
+impl generals_presentation::client_ports::ClientVictoryConditionsPort for ClientVisualHandle {
+    fn is_local_allied_victory(&self) -> bool {
+        self.stores
+            .session_flags()
+            .local_allied_victory
+            .load(Ordering::Relaxed)
+    }
+
+    fn is_single_alliance_remaining(&self) -> bool {
+        self.stores
+            .session_flags()
+            .single_alliance_remaining
+            .load(Ordering::Relaxed)
+    }
+
+    fn is_local_allied_defeat(&self) -> bool {
+        victory_is_local_allied_defeat_in(&self.stores)
+    }
+
+    fn is_local_defeat(&self) -> bool {
+        victory_is_local_defeat_in(&self.stores)
+    }
+}
+
+impl generals_presentation::client_ports::ClientDrawableVisualPort for ClientVisualHandle {
+    fn set_object_wheel_info(
+        &self,
+        object_id: ObjectID,
+        info: generals_presentation::draw::DrawWheelInfo,
+    ) {
+        if object_id == INVALID_ID {
+            return;
+        }
+        self.stores
+            .client_visuals()
+            .wheel_info
+            .lock()
+            .insert(object_id, info);
+    }
+
+    fn object_model_draws(
+        &self,
+        object_id: ObjectID,
+    ) -> Vec<generals_presentation::draw::ModelDrawState> {
+        if object_id == INVALID_ID {
+            return Vec::new();
+        }
+        self.stores
+            .client_visuals()
+            .model_draw_frames
+            .lock()
+            .get(&object_id)
+            .map(|frame| frame.committed.clone())
+            .unwrap_or_default()
+    }
+
+    fn drawable_attachment_pose(
+        &self,
+        id: u32,
+        local_player_index: i32,
+    ) -> Option<generals_presentation::client_dto::ClientDrawableAttachmentPose> {
+        let state = self
+            .stores
+            .client_visuals()
+            .drawables
+            .lock()
+            .get(&id)
+            .cloned()?;
+        let (transform, drawable_shrouded) = match state.drawable.as_ref().and_then(|d| d.read().ok()) {
+            Some(guard) => (
+                Some(guard.get_transform_matrix()),
+                Some(guard.fully_obscured_by_shroud()),
+            ),
+            None => (None, None),
+        };
+        let is_shrouded = match drawable_shrouded {
+            Some(flag) => flag,
+            None if state.shroud_status_object_id == 0 => false,
+            None => self
+                .stores
+                .object_registry()
+                .with_object(state.shroud_status_object_id, |guard| {
+                    (guard.get_shrouded_status(local_player_index) as u8)
+                        >= (generals_sim::object::ObjectShroudStatus::Shrouded as u8)
+                })
+                .unwrap_or(false),
+        };
+        Some(generals_presentation::client_dto::ClientDrawableAttachmentPose {
+            transform,
+            position: state.position,
+            orientation: state.orientation,
+            is_shrouded,
+        })
+    }
+
+    fn laser_drawable_observation(
+        &self,
+        id: u32,
+        bone: &str,
+    ) -> Result<Option<generals_presentation::laser_update::LaserDrawableObservation>, String> {
+        let Some(drawable) = TheGameClient::get_drawable_arc_in(&self.stores, id) else {
+            return Ok(None);
+        };
+        let drawable = drawable.read().map_err(|_| "laser drawable poisoned")?;
+        let effectively_dead = drawable
+            .get_object()
+            .and_then(|object| {
+                object
+                    .read()
+                    .ok()
+                    .map(|object| object.is_effectively_dead())
+            })
+            .unwrap_or(false);
+        let bone_position = if bone.is_empty() {
+            None
+        } else {
+            drawable
+                .get_current_worldspace_client_bone_positions(bone)
+                .map(|matrix| Coord3D::new(matrix.w_axis.x, matrix.w_axis.y, matrix.w_axis.z))
+        };
+        Ok(Some(
+            generals_presentation::laser_update::LaserDrawableObservation {
+                position: drawable.get_position(),
+                effectively_dead,
+                bone_position,
+            },
+        ))
+    }
+
+    fn set_drawable_position(&self, id: u32, position: &Coord3D) {
+        TheGameClient::set_drawable_position_in(&self.stores, id, position);
+    }
+
+    fn object_drawable_id(&self, id: ObjectID) -> Option<u32> {
+        self.stores
+            .object_registry()
+            .with_object(id, |object| object.get_drawable().map(|d| d.get_id()))
+            .flatten()
+    }
+
+    fn destroy_drawable(&self, id: u32) {
+        TheGameClient::destroy_drawable_in(&self.stores, id);
+    }
+}
+
+#[cfg(test)]
+fn _assert_client_visual_handle_ports(
+    handle: &ClientVisualHandle,
+) -> (
+    &dyn generals_presentation::client_ports::ClientUiCallbackPort,
+    &dyn generals_presentation::client_ports::ClientDrawableVisualPort,
+) {
+    (handle, handle)
+}
+
 pub fn create_scene_point_light() -> u64 {
     let stores = crate::system::engine_stores::active_services();
     let visuals = stores.client_visuals();
@@ -520,7 +899,6 @@ pub fn create_scene_point_light() -> u64 {
                 enabled: true,
                 fade_remaining: 0,
             },
-            fade: None,
         },
     );
     id

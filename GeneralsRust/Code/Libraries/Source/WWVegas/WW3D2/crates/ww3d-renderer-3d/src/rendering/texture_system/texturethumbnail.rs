@@ -137,15 +137,6 @@ impl ThumbnailManagerClass {
         );
     }
 
-    /// Get current time as Unix timestamp seconds.
-    fn get_current_time(&self) -> u32 {
-        use std::time::{SystemTime, UNIX_EPOCH};
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_secs() as u32
-    }
-
     /// Clear all thumbnails
     pub fn clear(&mut self) {
         self.thumbnails.clear();

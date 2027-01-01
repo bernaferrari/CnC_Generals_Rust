@@ -479,12 +479,6 @@ fn parse_f32_field(field_name: &str, value: &str) -> SpecialPowerResult<f32> {
     })
 }
 
-fn parse_u32_field(field_name: &str, value: &str) -> SpecialPowerResult<u32> {
-    value.parse::<u32>().map_err(|e| {
-        SpecialPowerError::ParseError(format!("Invalid {} value '{}': {}", field_name, value, e))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

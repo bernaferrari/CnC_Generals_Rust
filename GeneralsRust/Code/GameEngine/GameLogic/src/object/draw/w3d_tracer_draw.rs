@@ -21,7 +21,6 @@ pub struct W3DTracerDraw {
     /// C++ `getDrawable()->getExpirationDate()`; 0 means no decay.
     expiration_date: UnsignedInt,
     current_pos: Coord3D,
-    direction: Coord3D,
     line_start: Coord3D,
     line_end: Coord3D,
     /// C++ `Line3DClass` world transform (independent of drawable after create).
@@ -31,7 +30,6 @@ pub struct W3DTracerDraw {
     scene_line_submission: Option<std::sync::Weak<dyn SceneSubmission>>,
     hidden: bool,
     fully_obscured_by_shroud: bool,
-    shadows_enabled: bool,
 }
 
 impl W3DTracerDraw {
@@ -49,7 +47,6 @@ impl W3DTracerDraw {
             opacity: 1.0,
             expiration_date: 0,
             current_pos: Coord3D::origin(),
-            direction: Coord3D::new(1.0, 0.0, 0.0),
             line_start: Coord3D::origin(),
             line_end: Coord3D::origin(),
             line_transform: None,
@@ -58,7 +55,6 @@ impl W3DTracerDraw {
             scene_line_submission: None,
             hidden: false,
             fully_obscured_by_shroud: false,
-            shadows_enabled: true,
         }
     }
 

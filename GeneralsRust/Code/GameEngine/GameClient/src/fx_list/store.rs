@@ -385,6 +385,7 @@ pub(super) fn executable_nugget(
             probability,
         } => Box::new(TracerFXNugget {
             tracer_name: name.as_str().into(),
+            #[cfg(test)]
             bone_name: bone_name.as_str().into(),
             speed: *speed,
             decay_at: *decay_at,

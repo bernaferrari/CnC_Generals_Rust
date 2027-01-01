@@ -1287,9 +1287,21 @@ impl GameLogic {
                 .as_ref()
                 .map(|b| !matches!(b.building_type, BuildingType::Barracks))
                 .unwrap_or(true);
-        let name_ok = obj.identity.template_name.to_ascii_lowercase().contains("barracks")
-            || obj.is_kind_of(KindOf::FSBarracks);
-        if need_bd && name_ok {
+        let authored = obj
+            .thing()
+            .template
+            .modules
+            .receiving_object_definition
+            .is_some();
+        let is_barracks = obj.is_kind_of(KindOf::FSBarracks)
+            || obj
+                .work
+                .building_data
+                .as_ref()
+                .is_some_and(|b| matches!(b.building_type, BuildingType::Barracks))
+            || (!authored
+                && obj.identity.template_name.to_ascii_lowercase().contains("barracks"));
+        if need_bd && is_barracks {
             // Stamp Barracks building_data when missing/mismatched.
             obj.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
             return true;

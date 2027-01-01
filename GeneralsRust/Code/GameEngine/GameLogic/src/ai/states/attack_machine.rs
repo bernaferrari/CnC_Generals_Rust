@@ -303,7 +303,6 @@ impl AttackStateMachine {
 
 #[derive(Debug)]
 pub struct AIAttackObjectState {
-    base: State,
     attack: AttackStateMachine,
 }
 
@@ -317,10 +316,7 @@ impl AIAttackObjectState {
             force_attack,
         );
         attack.set_goal_object(Some(machine.get_goal_object_id()));
-        Self {
-            base: State::new(machine, "AIAttackObject"),
-            attack,
-        }
+        Self { attack }
     }
 }
 
@@ -346,25 +342,6 @@ impl StateImplementation for AIAttackObjectState {
     }
     fn on_exit(&mut self, _: StateExitType) {
         self.attack.leave_fire();
-    }
-}
-
-impl CppState for AIAttackObjectState {
-    fn base_state(&self) -> &State {
-        &self.base
-    }
-    fn base_state_mut(&mut self) -> &mut State {
-        &mut self.base
-    }
-    fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
-        Ok(self.on_enter())
-    }
-    fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
-        Ok(self.update())
-    }
-    fn cpp_on_exit(&mut self, exit: StateExitType) -> Result<(), String> {
-        self.on_exit(exit);
-        Ok(())
     }
 }
 

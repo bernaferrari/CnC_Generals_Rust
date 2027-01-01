@@ -668,8 +668,6 @@ struct RotateCameraToward {
     num_frames: i32,
     cur_frame: i32,
     num_hold_frames: i32,
-    ease_in: f32,
-    ease_out: f32,
     track_object: bool,
     target_object_id: Option<u32>,
     target_position: Point3,

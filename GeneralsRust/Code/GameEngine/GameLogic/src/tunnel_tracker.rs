@@ -272,20 +272,3 @@ fn find_object_by_id(id: ObjectID) -> GameResult<Option<Arc<RwLock<Object>>>> {
         Err("Failed to lock game logic".into())
     }
 }
-
-/// Helper function to destroy an object
-/// Matches C++ TunnelTracker::destroyObject (TunnelTracker.cpp:215-221)
-fn destroy_object_by_id(object_id: ObjectID) -> GameResult<()> {
-    if object_id == INVALID_ID {
-        return Ok(());
-    }
-    if let Ok(mut logic_mutex) = get_game_logic().lock() {
-        logic_mutex.destroy_object(object_id);
-    }
-    Ok(())
-}
-
-fn destroy_object(obj: Arc<RwLock<Object>>) -> GameResult<()> {
-    let object_id = obj.read().map_err(|_| "Object lock poisoned")?.get_id();
-    destroy_object_by_id(object_id)
-}

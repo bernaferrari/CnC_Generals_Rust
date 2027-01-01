@@ -101,15 +101,6 @@ impl ExperienceTracker {
         self.experience_sink = sink;
     }
 
-    fn level_from_index(level_index: usize) -> VeterancyLevel {
-        match level_index {
-            1 => VeterancyLevel::Veteran,
-            2 => VeterancyLevel::Elite,
-            3 => VeterancyLevel::Heroic,
-            _ => VeterancyLevel::Regular,
-        }
-    }
-
     fn get_owner_template_experience_required(&self, level_index: usize) -> Option<i32> {
         // Wave 420: empty dual-world → None.
         if dual_world_registry_unavailable() {

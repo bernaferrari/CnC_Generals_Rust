@@ -2,7 +2,7 @@
 // Split from `core/game_client.rs` dump. Included by `game_client/mod.rs`
 // so this stays one logical `game_client` module (public API identical).
 
-use gamelogic::helpers::AnimationMetadata;
+use generals_presentation::client_dto::AnimationMetadata;
 
 struct AnimationDurationResolver {
     asset_manager: Arc<AssetManager>,

@@ -58,9 +58,6 @@ pub struct Command {
     /// Unique command ID for tracking
     id: UnsignedInt,
 
-    /// Timestamp when command was created
-    timestamp: SystemTime,
-
     /// Execution frame (for network synchronization)
     execution_frame: UnsignedInt,
 
@@ -76,7 +73,6 @@ impl Command {
             arguments: Vec::new(),
             player_index: -1,
             id: Self::generate_id(),
-            timestamp: SystemTime::now(),
             execution_frame: 0,
             priority: 0,
         }

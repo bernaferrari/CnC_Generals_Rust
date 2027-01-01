@@ -20,14 +20,12 @@ pub struct StateMachineControl {
     pub(super) guard_mode_raw: i32,
     pub(super) goal_position: Coord3D,
     pub(super) locked: bool,
-    pub(super) default_state_inited: bool,
-    pub(super) name: String,
     pub(super) transition_depth: u32,
     pub(super) sleep_transition_depth: u32,
 }
 
 impl StateMachineControl {
-    pub(super) fn new(owner_id: crate::common::ObjectID, name: &str) -> Self {
+    pub(super) fn new(owner_id: crate::common::ObjectID, _name: &str) -> Self {
         Self {
             owner_id,
             owner: None,
@@ -41,8 +39,6 @@ impl StateMachineControl {
             guard_mode_raw: 0,
             goal_position: Coord3D::origin(),
             locked: false,
-            default_state_inited: false,
-            name: name.to_string(),
             transition_depth: 0,
             sleep_transition_depth: 0,
         }

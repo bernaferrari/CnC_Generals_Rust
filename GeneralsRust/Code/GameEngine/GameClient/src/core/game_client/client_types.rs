@@ -27,8 +27,6 @@ impl ClientInputAuthority {
 pub struct ClientStoreDefs {
     mapped_image_collection: crate::display::image::ImageCollection,
     weather_setting: Option<crate::snow::WeatherSetting>,
-    translator_presentation_residual:
-        crate::presentation_translator_residual::TranslatorPresentationResidual,
 }
 
 impl Default for ClientStoreDefs {
@@ -36,8 +34,6 @@ impl Default for ClientStoreDefs {
         Self {
             mapped_image_collection: crate::display::image::ImageCollection::new(),
             weather_setting: None,
-            translator_presentation_residual:
-                crate::presentation_translator_residual::TranslatorPresentationResidual::default(),
         }
     }
 }
@@ -48,15 +44,9 @@ pub(crate) struct ClientUi {
     pub(crate) ime: crate::gui::ime_manager::ImeManager,
     /// The single native WND tree owned for this client's lifetime.
     window_manager_owner: crate::gui::window_manager::WindowManagerOwner,
-    pub(crate) prepare_background_layout:
-        Option<std::rc::Rc<std::cell::RefCell<crate::gui::WindowLayout>>>,
     receiving_ui_images: Option<crate::display::image::ImageCollection>,
     draw_group_info:
         Option<std::sync::Arc<std::sync::RwLock<crate::draw_group_info::DrawGroupInfo>>>,
-    header_template_manager: Option<
-        std::sync::Arc<std::sync::Mutex<crate::gui::header_template::HeaderTemplateManager>>,
-    >,
-    font_library: Option<std::sync::Arc<std::sync::Mutex<crate::gui::font::FontLibrary>>>,
 }
 
 pub(crate) struct ClientShell {
@@ -67,7 +57,6 @@ pub(crate) struct ClientShell {
     /// C++ shell-game load-screen first-load latch for this receiving client.
     shell_game_first_load: bool,
     host_startup_notice: Option<(String, Instant)>,
-    startup_shell_image_reported: std::collections::HashSet<String>,
     // Immutable lifetime identity, retained by an outstanding cross-crate continuation.
     shell_owner: std::sync::Arc<()>,
     shell_generation: u64,
@@ -83,7 +72,6 @@ impl Default for ClientShell {
             menu_manager: crate::gui::callbacks::menu_callbacks::MenuManager::new(),
             shell_game_first_load: true,
             host_startup_notice: None,
-            startup_shell_image_reported: std::collections::HashSet::new(),
             shell_owner: std::sync::Arc::new(()),
             shell_generation: 0,
             startup_sizzle_pending: false,
@@ -144,7 +132,6 @@ impl Default for ClientEnvironment {
 struct ClientEffects {
     command_hints: crate::gui::command_hints::CommandHintState,
     owned_world_animations: OwnedWorldAnimations,
-    snow_manager: Option<std::sync::Arc<std::sync::Mutex<crate::snow::SnowManager>>>,
     smudge_manager: Option<std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>>,
     snow: crate::snow::SnowManager,
     snow_definition: crate::snow::WeatherSetting,
@@ -153,8 +140,6 @@ struct ClientEffects {
 
 struct ClientLocalization {
     game_text_store: std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>>,
-    global_language_data:
-        Option<std::sync::Arc<std::sync::RwLock<crate::global_language::GlobalLanguageData>>>,
     language_filter:
         Option<std::sync::Arc<std::sync::RwLock<crate::language_filter::LanguageFilter>>>,
 }
@@ -164,10 +149,6 @@ pub(crate) struct ClientRendering {
     pub(crate) terrain_visual_gpu: std::sync::Arc<
         parking_lot::Mutex<Option<crate::terrain::terrain_visual::TerrainVisualImpl>>,
     >,
-    render_bridge_next_line_id: std::sync::atomic::AtomicU64,
-    asset_id_counter: std::sync::atomic::AtomicU64,
-    supply_and_tech_images:
-        Option<std::sync::Arc<std::sync::Mutex<crate::map_util::TechAndSupplyImages>>>,
     /// DrawIconUI admitted from the driving Main session before native draw.
     receiving_draw_icon_ui: bool,
     drawable_icon_camera: Option<crate::drawable::drawable::DrawableIconCamera>,
@@ -186,9 +167,6 @@ impl Default for ClientRendering {
     fn default() -> Self {
         Self {
             terrain_visual_gpu: std::sync::Arc::new(parking_lot::Mutex::new(None)),
-            render_bridge_next_line_id: std::sync::atomic::AtomicU64::new(1),
-            asset_id_counter: std::sync::atomic::AtomicU64::new(1),
-            supply_and_tech_images: None,
             receiving_draw_icon_ui: true,
             drawable_icon_camera: None,
             last_visual_time_frame: u32::MAX,

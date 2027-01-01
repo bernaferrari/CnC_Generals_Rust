@@ -26,8 +26,6 @@ impl ActivePath {
 pub struct Locomotor {
     pub template: Arc<LocomotorTemplate>,
     max_speed: Real,
-    max_turn_rate: Real,
-    max_accel: Real,
     max_lift: Real,
     max_braking: Real,
     pub preferred_height: Real,
@@ -49,8 +47,6 @@ impl Locomotor {
     pub fn new(template: Arc<LocomotorTemplate>) -> Self {
         Self {
             max_speed: template.max_speed,
-            max_turn_rate: template.max_turn_rate,
-            max_accel: template.acceleration,
             max_lift: template.lift,
             max_braking: LOCO_BIGNUM,
             preferred_height: template.preferred_height,

@@ -202,7 +202,86 @@ pub struct ActorCondition {
     pub healing: HealingSources,
 }
 
+impl ActorLifecycle {
+    /// True when any lifetime, slow-death, pending FX, or native lifecycle
+    /// state requires the object to keep ticking.
+    pub fn prevents_sleep(&self) -> bool {
+        self.demise.lifetime_update.is_some()
+            || self.slow_death.is_some()
+            || self.death_effects.pending_death_fx.is_some()
+            || !self.death_effects.pending_transition_damage_fx.is_empty()
+            || self
+                .native_lifecycle
+                .as_ref()
+                .is_some_and(|l| !l.states.is_empty())
+    }
+}
+
+impl ActorTransport {
+    /// True when containment, battle-bus/assault transport behavior, door
+    /// motion, or an entry pulse prevents settling. Callers must also check
+    /// `Object::contained_unit_ids()` so garrisoned structures stay awake.
+    pub fn prevents_sleep(&self) -> bool {
+        self.contained_by.is_some()
+            || self.passengers.is_battle_bus_transport
+            || self.passengers.assault_transport.is_some()
+            || self.passengers.containment_door.remaining() != 0
+            || self.passengers.player_who_entered.is_some()
+    }
+}
+
+impl ActorMotion {
+    /// True when physics, terrain height, pathfinding, blocking, shock, yield,
+    /// or locomotor state prevents settling. Checks both
+    /// `(position_y - ground_height).abs() > 0.01` and `position_y > ground_height`
+    /// so `(0.0, 0.01]` above terrain keeps the unit awake.
+    pub fn prevents_sleep(&self, position_y: f32, velocity_sq: f32) -> bool {
+        velocity_sq > 1e-6
+            || self.physics.pending_velocity_change != glam::Vec3::ZERO
+            || (position_y - self.surface.ground_height).abs() > 0.01
+            || position_y > self.surface.ground_height
+            || self.loose.is_some()
+            || self.physics.crash_skid.is_some()
+            || self.navigation.is_attack_path
+            || self.navigation.waiting_for_path
+            || self.navigation.pending_quick_path_goal
+            || self.navigation.queue_for_path_frame != 0
+            || self.navigation.movement_goal_object.is_some()
+            || self.shock.stun_frames != 0
+            || self.collision.landing_bounce.audio_pending != 0
+            || self.physics_motion.allow_to_fall
+            || self.physics_motion.pending_ground_collide
+            || self.movement_yield.move_away_frames != 0
+            || self.blocking.is_blocked_and_stuck
+            || self.locomotor.min_speed > 0.
+            || self.pathfind_layer != generals_sim::pathfinding::PathfindLayerEnum::Ground as u8
+    }
+}
+
 impl ActorArmament {
+    /// True when missing primary weapon, pending radar-upgrade edges, active
+    /// reloads, delayed fire, frenzy, discharge timers, or recent shots prevent
+    /// settling.
+    pub fn prevents_sleep(&self, frame: u32) -> bool {
+        self.weapon.is_none()
+            || !self
+                .upgrades
+                .applied_modules
+                .pending_radar_disabled_edges
+                .is_empty()
+            || self.firing.pending_weapon_fire_commit.is_some()
+            || (0..3).any(|slot| {
+                self.slot(slot).is_some_and(|weapon| {
+                    weapon.reloading_clip || weapon.next_fire_frame > frame
+                })
+            })
+            || self.bonuses.frenzy
+            || self.discharge.frame_to_force_reload != 0
+            || self.discharge.continuous_fire_coast_until_frame != 0
+            || (self.firing.last_fire_frame != 0
+                && frame.wrapping_sub(self.firing.last_fire_frame) < 120)
+    }
+
     /// First concrete WeaponSet slot currently bound on this object.
     pub fn first_available_slot(&self) -> Option<u8> {
         [0u8, 1u8, 2u8]
@@ -241,7 +320,105 @@ impl ActorArmament {
     }
 }
 
+impl TargetOrders {
+    /// True when an active object or ground target prevents settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.target.is_some() || self.target_location.is_some()
+    }
+}
+
+impl ActorDisplay {
+    /// True when visual timers, looping weapon audio, camo look, debris, or
+    /// collapse/topple updates prevent settling.
+    pub fn prevents_sleep(&self, frame: u32) -> bool {
+        self.appearance.camo_stealth_look != 0
+            || self.collapse.structure_collapse_data.is_some()
+            || self.appearance.debris_draw.is_some()
+            || self.collapse.topple_data.is_some()
+            || self.collapse.structure_topple_data.is_some()
+            || self.sounds.fire_sound_loop_until_frame > frame
+            || self.appearance.prone_timer > 0.
+            || self.appearance.cheer_timer > 0.
+            || self.appearance.emoticon.frames_left > 0
+            || self.appearance.selection_flash.is_flashing()
+    }
+}
+
+impl ActorAbilities {
+    /// True when active interactions, fire-weapon power requests, or unpaused
+    /// special-power cooldowns prevent settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.interactions.defection_helper.is_some()
+            || self.interactions.hacker_disable_channel.is_some()
+            || self.powers.fire_weapon_power.is_some()
+            || (self.powers.special_power_cooldown_remaining > 0.
+                && self.special_powers.authored_special_power_timers.is_empty())
+            || self
+                .special_powers
+                .authored_special_power_timers
+                .values()
+                .any(|&(time, pauses)| time > 0. && pauses == 0)
+            || !self.special_powers.cooldowns.is_empty()
+    }
+}
+
+impl ActorEffects {
+    /// True when mine behavior or active countermeasure flares prevent settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.mine_data.is_some()
+            || self.payload.countermeasure_flare
+            || self.payload.countermeasure_flare_expires_frame.is_some()
+    }
+}
+
+impl ActorSensors {
+    /// True when disguise templates, stealth detection, or an awake stealth
+    /// update prevents settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.disguise.shown_template.is_some()
+            || self.disguise.pending_template.is_some()
+            || self.detector.enabled
+            || (self.stealth_update.enabled && self.concealment.stealth_update_awake)
+    }
+}
+
+impl ActorCondition {
+    /// True when damage tracking, poison, bone FX, or healing benefactors
+    /// prevent settling.
+    pub fn prevents_sleep(&self) -> bool {
+        self.damage.last_damage_source.is_some()
+            || self.damage.poisoned_behavior.is_some()
+            || self.damage.bone_fx_damage.is_some()
+            || !self.damage.status_damage_tracked.is_empty()
+            || self.healing.sole_healing_benefactor.is_some()
+    }
+}
+
 impl ActorTurrets {
+    /// No turret, or one that only waits for its next look at the field.
+    pub fn at_rest(&self) -> bool {
+        let (ai, runtime) = (&self.turret_ai, &self.turret_runtime);
+        if !ai.turret_enabled {
+            return ai.turret_substate != TurretSubState::Recenter;
+        }
+        ai.turret_substate == TurretSubState::Idle
+            && ai.turret_target_id.is_none()
+            && runtime.target_pos.is_none()
+            && !ai.turret_rotating
+            && !ai.turret_mood_target
+            && !runtime.did_fire
+            && !runtime.move_loop_playing
+            // A turret authored to look about never stands still.
+            && runtime.min_idle_scan_angle == 0.
+            && runtime.max_idle_scan_angle == 0.
+            && ai.turret_idle_scan_next_frame == 0
+    }
+
+    /// True when the primary turret is active or an alt turret is installed.
+    pub fn prevents_sleep(&self) -> bool {
+        !self.at_rest() || self.alt_turret_runtime.is_some()
+    }
+
     pub(super) fn from_template(template: &ThingTemplate) -> Self {
         use super::turret_ai_state::TurretAiState;
         use super::turret_runtime::HostTurretExtra;

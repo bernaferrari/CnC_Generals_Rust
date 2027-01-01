@@ -3,9 +3,7 @@ use super::*;
 #[derive(Debug, Clone)]
 pub struct AcademyStats {
     pub(super) units_built: HashMap<String, Int>,
-    pub(super) units_killed: HashMap<String, Int>,
     pub(super) buildings_built: HashMap<String, Int>,
-    pub(super) buildings_destroyed: HashMap<String, Int>,
     /// Track total units that have entered tunnel network
     pub(super) tunnel_entries: Int,
     /// Total generals points spent on sciences.
@@ -16,14 +14,11 @@ pub struct AcademyStats {
     pub(super) salvage_collected: Int,
     pub(super) special_powers_used: Int,
     pub(super) vehicles_sniped: Int,
-    /// C++ AcademyStats::m_vehiclesDisguised
-    pub(super) vehicles_disguised: Int,
     /// C++ AcademyStats::m_lastIncomeFrame (AcademyStats.h; reset to 0).
     pub(super) last_income_frame: UnsignedInt,
     /// C++ AcademyStats::m_maxFramesBetweenIncome (reset to 0).
     pub(super) max_frames_between_income: UnsignedInt,
     pub(super) mines: Int,
-    pub(super) mines_cleared: Int,
     /// C++ AcademyStats::m_choseAStrategyForCenter
     pub(super) chose_a_strategy_for_center: Bool,
     /// C++ AcademyStats::m_doubleClickAttackMoveOrdersGiven
@@ -36,9 +31,7 @@ impl AcademyStats {
     pub fn new() -> Self {
         Self {
             units_built: HashMap::new(),
-            units_killed: HashMap::new(),
             buildings_built: HashMap::new(),
-            buildings_destroyed: HashMap::new(),
             tunnel_entries: 0,
             generals_points_spent: 0,
             researched_radar: false,
@@ -47,11 +40,9 @@ impl AcademyStats {
             salvage_collected: 0,
             special_powers_used: 0,
             vehicles_sniped: 0,
-            vehicles_disguised: 0,
             last_income_frame: 0,
             max_frames_between_income: 0,
             mines: 0,
-            mines_cleared: 0,
             chose_a_strategy_for_center: false,
             double_click_attack_move_orders_given: 0,
             structures_garrisoned: 0,
@@ -218,24 +209,18 @@ impl Default for AcademyStats {
 #[derive(Debug, Clone)]
 pub struct ScoreKeeper {
     pub(super) units_built: Int,
-    pub(super) units_killed: Int,
     pub(super) units_lost: Int,
     pub(super) buildings_built: Int,
-    pub(super) buildings_destroyed: Int,
     pub(super) buildings_lost: Int,
     pub(super) units_destroyed_by_player: [Int; MAX_PLAYER_COUNT],
     pub(super) buildings_destroyed_by_player: [Int; MAX_PLAYER_COUNT],
     pub(super) objects_built: HashMap<String, Int>,
-    pub(super) objects_destroyed: [HashMap<String, Int>; MAX_PLAYER_COUNT],
-    pub(super) objects_lost: HashMap<String, Int>,
     pub(super) objects_captured: HashMap<String, Int>,
     pub(super) tech_buildings_captured: Int,
     pub(super) faction_buildings_captured: Int,
-    pub(super) current_score: Int,
     pub(super) my_player_idx: PlayerIndex,
     pub(super) supplies_collected: Int,
     pub(super) supplies_spent: Int,
-    pub(super) experience_points: Int,
 }
 
 impl ScoreKeeper {
@@ -246,31 +231,18 @@ impl ScoreKeeper {
     pub fn new_for_player(player_index: PlayerIndex) -> Self {
         Self {
             units_built: 0,
-            units_killed: 0,
             units_lost: 0,
             buildings_built: 0,
-            buildings_destroyed: 0,
             buildings_lost: 0,
             units_destroyed_by_player: [0; MAX_PLAYER_COUNT],
             buildings_destroyed_by_player: [0; MAX_PLAYER_COUNT],
             objects_built: HashMap::new(),
-            objects_destroyed: [(); MAX_PLAYER_COUNT].map(|_| HashMap::new()),
-            objects_lost: HashMap::new(),
             objects_captured: HashMap::new(),
             tech_buildings_captured: 0,
             faction_buildings_captured: 0,
-            current_score: 0,
             my_player_idx: player_index,
             supplies_collected: 0,
             supplies_spent: 0,
-            experience_points: 0,
-        }
-    }
-
-    pub(super) fn player_slot(player_index: Option<Int>) -> usize {
-        match player_index {
-            Some(index) if index >= 0 && (index as usize) < MAX_PLAYER_COUNT => index as usize,
-            _ => 0,
         }
     }
 
@@ -405,25 +377,6 @@ impl ScoreKeeper {
             }
         }
         true
-    }
-
-    pub(super) fn score_mask_from_retail_bits(bits: u64) -> ScoreKindOfMaskType {
-        let mut mask = ScoreKindOfMaskType::new();
-        const KINDS: [ScoreKindOf; 7] = [
-            ScoreKindOf::Structure,
-            ScoreKindOf::Score,
-            ScoreKindOf::ScoreCreate,
-            ScoreKindOf::ScoreDestroy,
-            ScoreKindOf::Infantry,
-            ScoreKindOf::Vehicle,
-            ScoreKindOf::Aircraft,
-        ];
-        for kind in KINDS {
-            if bits & (1u64 << Self::score_kindof_retail_bit(kind)) != 0 {
-                mask.set(kind);
-            }
-        }
-        mask
     }
 
     pub fn get_total_money_earned(&self) -> Int {

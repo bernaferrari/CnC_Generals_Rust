@@ -18,7 +18,6 @@ pub use generals_sim::object::upgrade_module_data::StealthUpgradeModuleData;
 pub struct StealthUpgrade {
     module_name_key: NameKeyType,
     data: game_engine::common::thing::module::ModuleDataView<StealthUpgradeModuleData>,
-    object_id: ObjectID,
     mux: UpgradeMux,
 }
 
@@ -32,13 +31,12 @@ impl StealthUpgrade {
     pub fn try_new(
         module_name_key: NameKeyType,
         data: game_engine::common::thing::module::ModuleDataHandle,
-        object_id: ObjectID,
+        _object_id: ObjectID,
     ) -> Result<Self, String> {
         let (data, mux) = super::upgrade_mux::checked_definition::<StealthUpgradeModuleData>(data)?;
         Ok(Self {
             module_name_key,
             data,
-            object_id,
             mux,
         })
     }

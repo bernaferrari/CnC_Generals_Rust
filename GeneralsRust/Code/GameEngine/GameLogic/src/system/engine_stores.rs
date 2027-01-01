@@ -193,7 +193,6 @@ pub struct WorldServices {
     terrain_decal_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>>,
     terrain_track_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>>,
     object_registry: std::sync::Arc<crate::object::registry::ObjectRegistry>,
-    unit_registry: std::sync::Arc<std::sync::RwLock<crate::object::unit::UnitRegistry>>,
     legacy_object_registry: std::sync::Arc<crate::ai::object_registry::LegacyObjectRegistryFacade>,
     locomotor_store: std::sync::Arc<crate::locomotor::LocomotorStore>,
     /// Core and presentation share one GameLogic for this world. The logic
@@ -202,23 +201,15 @@ pub struct WorldServices {
     /// Headless GameClient ImageCollection when no live client is registered
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
-    damage_over_time_next_id: AtomicU32,
     host_script_query: Mutex<crate::scripting::conditions::HostScriptQuerySnapshot>,
-    cur_update_module: Mutex<Option<crate::modules::UpdateModulePtr>>,
     selection: Arc<RwLock<crate::commands::selection::SelectionManager>>,
-    physics: Arc<RwLock<crate::physics::PhysicsEngine>>,
     sides: Arc<RwLock<generals_sim::sides::SidesList>>,
-    rts_actions: Arc<RwLock<game_engine::common::rts::ActionManager>>,
     ghosts: Arc<ParkingRwLock<GhostObjectStores>>,
-    taxi_to_takeoff: Mutex<Vec<crate::common::ObjectID>>,
-    transport_statuses: Mutex<Vec<(u32, u32, i32)>>,
     pending_team_script_events: Mutex<Vec<crate::team::PendingTeamScriptEvent>>,
-    named_evac_disposition: Arc<Mutex<std::collections::HashMap<String, u32>>>,
     /// C++ `TheTeamFactory` of this world (Main's GameLogic shares this handle).
     team_factory: crate::team::TeamFactoryHandle,
     def_stores: Arc<ParkingRwLock<WorldDefStores>>,
     /// Lazy default-load attempts belong to this world, including failures.
-    armor_defaults_initialized: OnceLock<()>,
     ocl_defaults_initialized: OnceLock<()>,
     presentation_bridge: Arc<ParkingRwLock<PresentationBridgeStores>>,
     committed_live_states: Mutex<std::collections::HashMap<crate::common::ObjectID, Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>>>,
@@ -324,29 +315,17 @@ impl WorldServices {
             terrain_decal_client: parking_lot::Mutex::new(None),
             terrain_track_client: parking_lot::Mutex::new(None),
             object_registry,
-            unit_registry: crate::object::unit::new_unit_registry(),
             legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
             game_logic: OnceLock::new(),
             client_image_collection: Mutex::new(None),
-            damage_over_time_next_id: AtomicU32::new(50000),
             host_script_query: Mutex::new(Default::default()),
-            cur_update_module: Mutex::new(None),
             selection,
-            physics: Arc::new(RwLock::new(crate::physics::PhysicsEngine::new())),
             sides: Arc::new(RwLock::new(generals_sim::sides::SidesList::new())),
-            rts_actions: {
-                let mut manager = game_engine::common::rts::ActionManager::new();
-                crate::action_manager::GameLogicActionExecutor::install(&mut manager);
-                Arc::new(RwLock::new(manager))
-            },
             ghosts: Arc::new(ParkingRwLock::new(GhostObjectStores {
                 ghost_objects: crate::object::ghost_object::GhostObjectManager::new(),
                 w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager::new(),
             })),
-            taxi_to_takeoff: Mutex::new(Vec::new()),
-            transport_statuses: Mutex::new(Vec::new()),
             pending_team_script_events: Mutex::new(Vec::new()),
-            named_evac_disposition: Arc::new(Mutex::new(std::collections::HashMap::new())),
             team_factory,
             def_stores: Arc::new(ParkingRwLock::new(WorldDefStores {
                 weapon_store: None,
@@ -357,7 +336,6 @@ impl WorldServices {
                 map_string_overlay: std::collections::HashMap::new(),
                 armor_definitions: generals_sim::armor::ArmorDefinitions::default(),
             })),
-            armor_defaults_initialized: OnceLock::new(),
             ocl_defaults_initialized: OnceLock::new(),
             presentation_bridge: Arc::new(ParkingRwLock::new(PresentationBridgeStores::default())),
             committed_live_states: Mutex::new(std::collections::HashMap::new()),
@@ -597,11 +575,6 @@ impl WorldServices {
     ) -> &std::sync::Arc<crate::object::registry::ObjectRegistry> {
         &self.object_registry
     }
-    pub(crate) fn unit_registry(
-        &self,
-    ) -> &std::sync::Arc<std::sync::RwLock<crate::object::unit::UnitRegistry>> {
-        &self.unit_registry
-    }
     pub(crate) fn legacy_object_registry(
         &self,
     ) -> &std::sync::Arc<crate::ai::object_registry::LegacyObjectRegistryFacade> {
@@ -642,18 +615,10 @@ impl WorldServices {
             |stores| &mut stores.control_bar_bridge,
         )
     }
-    pub(crate) fn damage_over_time_next_id(&self) -> &AtomicU32 {
-        &self.damage_over_time_next_id
-    }
     pub(crate) fn host_script_query(
         &self,
     ) -> &Mutex<crate::scripting::conditions::HostScriptQuerySnapshot> {
         &self.host_script_query
-    }
-    pub(crate) fn cur_update_module(
-        &self,
-    ) -> &Mutex<Option<crate::modules::UpdateModulePtr>> {
-        &self.cur_update_module
     }
     /// This world's script engine slot and script side tables.
     pub fn scripts(&self) -> &crate::scripting::engine::WorldScriptState {
@@ -662,26 +627,8 @@ impl WorldServices {
     pub(crate) fn selection(&self) -> &Arc<RwLock<crate::commands::selection::SelectionManager>> {
         &self.selection
     }
-    pub(crate) fn physics(&self) -> &Arc<RwLock<crate::physics::PhysicsEngine>> {
-        &self.physics
-    }
     pub fn sides(&self) -> &Arc<RwLock<generals_sim::sides::SidesList>> {
         &self.sides
-    }
-    pub(crate) fn rts_actions(&self) -> &Arc<RwLock<game_engine::common::rts::ActionManager>> {
-        &self.rts_actions
-    }
-    pub(crate) fn ghosts(&self) -> &Arc<ParkingRwLock<GhostObjectStores>> {
-        &self.ghosts
-    }
-    pub(crate) fn ghost_objects(
-        &self,
-    ) -> ProjectedRwLock<GhostObjectStores, crate::object::ghost_object::GhostObjectManager> {
-        ProjectedRwLock::new(
-            Arc::clone(&self.ghosts),
-            |stores| &stores.ghost_objects,
-            |stores| &mut stores.ghost_objects,
-        )
     }
     pub(crate) fn w3d_ghost_objects(
         &self,
@@ -692,21 +639,10 @@ impl WorldServices {
             |stores| &mut stores.w3d_ghost_objects,
         )
     }
-    pub(crate) fn taxi_to_takeoff(&self) -> &Mutex<Vec<crate::common::ObjectID>> {
-        &self.taxi_to_takeoff
-    }
-    pub(crate) fn transport_statuses(&self) -> &Mutex<Vec<(u32, u32, i32)>> {
-        &self.transport_statuses
-    }
     pub(crate) fn pending_team_script_events(
         &self,
     ) -> &Mutex<Vec<crate::team::PendingTeamScriptEvent>> {
         &self.pending_team_script_events
-    }
-    pub(crate) fn named_evac_disposition(
-        &self,
-    ) -> &Arc<Mutex<std::collections::HashMap<String, u32>>> {
-        &self.named_evac_disposition
     }
     /// C++ `TheTeamFactory` owned by this world.
     pub fn team_factory(&self) -> &crate::team::TeamFactoryHandle {
@@ -743,9 +679,6 @@ impl WorldServices {
             |stores| &mut stores.armor_definitions,
         )
     }
-    pub(crate) fn armor_defaults_initialized(&self) -> &OnceLock<()> {
-        &self.armor_defaults_initialized
-    }
     pub(crate) fn ocl_defaults_initialized(&self) -> &OnceLock<()> {
         &self.ocl_defaults_initialized
     }
@@ -756,15 +689,6 @@ impl WorldServices {
             Arc::clone(&self.def_stores),
             |stores| &stores.special_power_store,
             |stores| &mut stores.special_power_store,
-        )
-    }
-    pub(crate) fn tech_tree(
-        &self,
-    ) -> ProjectedRwLock<WorldDefStores, crate::upgrade::prerequisites::TechTree> {
-        ProjectedRwLock::new(
-            Arc::clone(&self.def_stores),
-            |stores| &stores.tech_tree,
-            |stores| &mut stores.tech_tree,
         )
     }
     /// Rank definitions owned by this world.
@@ -949,9 +873,6 @@ impl EngineStores {
     pub fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
         &self.ai_data
     }
-    pub(crate) fn client_visuals(&self) -> &ClientVisualState {
-        self.services.client_visuals()
-    }
 }
 /// Published ambient owner (Core AI runtime or Main world services).
 #[derive(Clone)]
@@ -1039,6 +960,7 @@ fn stack_prior_core_ai_data() -> Option<Arc<RwLock<AIDataStore>>> {
         })
     })
 }
+#[cfg(test)]
 fn stack_depth() -> usize {
     SCOPED_ACTIVE.with(|stack| stack.borrow().iter().len())
 }

@@ -11,20 +11,17 @@ impl Drawable {
         drawable_id: DrawableID,
         object_id: ObjectID,
         model_name: String,
-        drawable_type: DrawableType,
+        _drawable_type: DrawableType,
     ) -> Self {
         Drawable {
             drawable_id: normalize_drawable_id(drawable_id),
             object_id,
             object_ref: None,
             visual_owner: None,
-            drawable_type,
             pose: DrawablePose::default(),
             visibility: DrawableVisibility::default(),
             geometry: DrawableGeometry {
                 model_name,
-                submesh_names: Vec::new(),
-                materials: Vec::new(),
                 bounding_box: BoundingBox {
                     min: Coord3D::new(-1.0, -1.0, -1.0),
                     max: Coord3D::new(1.0, 1.0, 1.0),
@@ -39,20 +36,14 @@ impl Drawable {
             tint: DrawableTint::default(),
             drawable_status_bits: 0x00000002, // DRAWABLE_STATUS_SHADOWS
             fade: Default::default(),
-            loco_info: None,
-            shroud_status_object_id: object_id,
             expiration_date: 0,
-            legacy_icons: Vec::new(),
-            lighting: DrawableLighting::default(),
             effects: DrawableEffects::default(),
-            damage: DrawableDamage::default(),
             selection: DrawableSelection::default(),
             decal: DrawableDecal::default(),
             modules: Vec::new(),
             stealth: DrawableStealth::default(),
             weather: DrawableWeather::default(),
             audio: DrawableAudio::default(),
-            ground: DrawableGround::default(),
         }
     }
 

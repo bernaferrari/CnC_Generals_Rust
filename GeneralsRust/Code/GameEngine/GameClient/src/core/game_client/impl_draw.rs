@@ -51,7 +51,7 @@ impl GameClient {
     fn draw_logic_frame_snapshot(&self) -> u32 {
         self.visual_world
             .as_ref()
-            .map(|visual| visual.world_services().logic_frame())
+            .map(generals_presentation::client_ports::ClientSessionStatePort::logic_frame)
             .unwrap_or_else(|| TheGameLogic::get_frame())
     }
 

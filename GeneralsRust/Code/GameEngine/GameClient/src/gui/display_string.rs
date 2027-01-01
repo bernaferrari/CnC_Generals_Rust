@@ -339,6 +339,30 @@ impl DisplayString {
         x_drop: i32,
         y_drop: i32,
     ) {
+        self.draw_with_renderer_at_frame(
+            renderer,
+            x,
+            y,
+            color,
+            drop_color,
+            x_drop,
+            y_drop,
+            TheGameLogic::get_frame(),
+        );
+    }
+
+    /// Explicit frame-accepting draw path that avoids querying `TheGameLogic::get_frame()`.
+    pub fn draw_with_renderer_at_frame(
+        &mut self,
+        renderer: &mut UIRenderer,
+        x: i32,
+        y: i32,
+        color: u32,
+        drop_color: u32,
+        x_drop: i32,
+        y_drop: i32,
+        frame: u32,
+    ) {
         let registered_font = match self.font.as_ref() {
             Some(font) => renderer.registered_font(&font.desc),
             None => renderer.registered_font(&FontDesc::new(
@@ -487,7 +511,7 @@ impl DisplayString {
         // C++ W3DDisplayString::draw stamps resource use on every render
         // (W3DDisplayString.cpp:205-207) so the manager's LRU can reclaim
         // render data from strings that stop being drawn.
-        self.using_resources(TheGameLogic::get_frame());
+        self.using_resources(frame);
     }
 
     fn resolve_font(&self) -> Arc<GameFont> {

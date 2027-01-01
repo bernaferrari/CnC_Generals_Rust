@@ -48,17 +48,11 @@ impl AttackExitConditionsInterface for GuardRetaliateExitConditions {
 }
 
 #[derive(Debug)]
-pub struct AIGuardRetaliateMachine {
-    position_to_guard: Coord3D,
-    nemesis_to_attack: ObjectID,
-}
+pub struct AIGuardRetaliateMachine;
 
 impl AIGuardRetaliateMachine {
     pub fn new(_owner: Weak<RwLock<Object>>) -> Self {
-        Self {
-            position_to_guard: Coord3D::new(0.0, 0.0, 0.0),
-            nemesis_to_attack: INVALID_ID,
-        }
+        Self
     }
 
     pub fn is_idle(&self) -> bool {
@@ -78,13 +72,6 @@ impl AIGuardRetaliateMachine {
     }
 
     pub fn update(&mut self) -> StateReturnType {
-        StateReturnType::Failure
-    }
-
-    pub(crate) fn update_with_ai(
-        &mut self,
-        _ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
-    ) -> StateReturnType {
         StateReturnType::Failure
     }
 

@@ -211,20 +211,7 @@ pub struct EvaSideSounds {
     sound_names: Vec<String>,
 }
 
-impl EvaSideSounds {
-    fn field_parse() -> &'static [FieldParse<EvaSideSounds>] {
-        &[
-            FieldParse {
-                token: "Side",
-                parse: parse_side,
-            },
-            FieldParse {
-                token: "Sounds",
-                parse: parse_sounds,
-            },
-        ]
-    }
-}
+impl EvaSideSounds {}
 
 fn parse_side(_ini: &mut INI, target: &mut EvaSideSounds, tokens: &[&str]) -> INIResult<()> {
     let Some(token) = tokens.first() else {
@@ -263,27 +250,6 @@ impl EvaCheckInfo {
             frames_to_expire: 150,
             eva_side_sounds: Vec::new(),
         }
-    }
-
-    fn field_parse() -> &'static [FieldParse<EvaCheckInfo>] {
-        &[
-            FieldParse {
-                token: "Priority",
-                parse: parse_priority,
-            },
-            FieldParse {
-                token: "TimeBetweenChecksMS",
-                parse: parse_time_between_checks,
-            },
-            FieldParse {
-                token: "ExpirationTimeMS",
-                parse: parse_expiration_time,
-            },
-            FieldParse {
-                token: "SideSounds",
-                parse: parse_side_sounds_list,
-            },
-        ]
     }
 
     pub fn message(&self) -> EvaMessage {
@@ -809,6 +775,7 @@ impl Eva {
         !self.checks.iter().any(|check| check.eva_info == message)
     }
 
+    #[cfg(test)]
     fn message_should_play_with_local_player(
         &mut self,
         message: EvaMessage,
@@ -825,6 +792,7 @@ impl Eva {
         }
     }
 
+    #[cfg(test)]
     fn should_play_low_power(&self) -> bool {
         // C++ Eva.cpp:408-422 polls the owning engine's local Energy. The
         // owner supplies it (host power or its world's roster snapshot).

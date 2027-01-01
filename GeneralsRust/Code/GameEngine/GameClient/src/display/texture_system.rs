@@ -56,7 +56,6 @@ impl Default for TextureDescriptor {
 }
 
 struct StoredTexture {
-    texture: wgpu::Texture,
     view: Arc<wgpu::TextureView>,
 }
 
@@ -66,18 +65,16 @@ pub struct TextureManager {
     textures: Mutex<HashMap<TextureHandle, Arc<StoredTexture>>>, // store texture + view
     label_index: Mutex<HashMap<String, TextureHandle>>,
     next_handle: AtomicU64,
-    memory_budget: u64,
     memory_used: AtomicU64,
 }
 
 impl TextureManager {
-    pub fn new(context: GraphicsContext, memory_budget: u64) -> Result<Self, TextureError> {
+    pub fn new(context: GraphicsContext, _memory_budget: u64) -> Result<Self, TextureError> {
         Ok(Self {
             context,
             textures: Mutex::new(HashMap::new()),
             label_index: Mutex::new(HashMap::new()),
             next_handle: AtomicU64::new(1),
-            memory_budget,
             memory_used: AtomicU64::new(0),
         })
     }
@@ -150,7 +147,6 @@ impl TextureManager {
         let view = Arc::new(texture.create_view(&wgpu::TextureViewDescriptor::default()));
         let handle = self.alloc_handle();
         let stored = Arc::new(StoredTexture {
-            texture,
             view: Arc::clone(&view),
         });
         self.textures.lock().insert(handle, stored);

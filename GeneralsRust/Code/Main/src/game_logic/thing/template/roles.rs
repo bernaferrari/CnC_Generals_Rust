@@ -7,7 +7,7 @@
 //! Only bare templates built in code, with no definition, are judged by name.
 
 use super::ThingTemplate;
-use crate::assets::{BehaviorModuleDefinition, ObjectDefinition};
+use crate::assets::ObjectDefinition;
 use crate::game_logic::{self as gl, KindOf};
 
 fn holds(text: &str, part: &str) -> bool {
@@ -78,6 +78,19 @@ impl Authored<'_> {
                     .is_some_and(|v| v > 0.)
         })
     }
+
+    fn humvee_transport(&self) -> bool {
+        self.definition.behavior_modules.iter().any(|m| {
+            m.class_name.eq_ignore_ascii_case("TransportContain")
+                && m.attribute("Slots")
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    == Some(gl::host_humvee::HUMVEE_TRANSPORT_SLOTS)
+                && m.attribute("PassengersAllowedToFire")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("Yes"))
+        }) && !self.has("AssaultTransportAIUpdate")
+            && !self.has("BattleBusSlowDeathBehavior")
+            && !self.has("ChinookAIUpdate")
+    }
 }
 
 macro_rules! roles {
@@ -120,6 +133,7 @@ roles! {
     ListeningOutpost: |u| u.kind(KindOf::RevealsEnemyPaths), gl::host_listening_outpost::is_listening_outpost_template;
     TroopCrawler: |u| u.has("AssaultTransportAIUpdate") && !u.kind(KindOf::RevealsEnemyPaths)
         || u.weapon("Infa_ChinaVehicleTroopCrawlerDummyWeapon"), gl::host_troop_crawler::is_troop_crawler_template;
+    Humvee: |u| u.humvee_transport(), gl::host_humvee::is_humvee_template;
     MicrowaveTank: |u| u.weapon("MicrowaveTankBuildingClearer"), gl::host_microwave::is_microwave_tank;
     PointDefense: |u| u.has("PointDefenseLaserUpdate"), gl::host_point_defense::is_point_defense_carrier;
     Pilot: |u| u.has("PilotFindVehicleUpdate"), gl::host_usa_pilot::is_pilot_template;
@@ -169,19 +183,66 @@ impl ThingTemplate {
         let set = if known == source { set } else { judge() };
         set & (1 << role as u32) != 0
     }
-
-    /// The first authored module of this class.
-    pub(crate) fn module(&self, class: &str) -> Option<&BehaviorModuleDefinition> {
-        self.modules.receiving_object_definition
-            .as_deref()?
-            .behavior_modules
-            .iter()
-            .find(|m| m.class_name.eq_ignore_ascii_case(class))
-    }
 }
 
 impl gl::Object {
     pub(crate) fn plays(&self, role: Role) -> bool {
         self.get_template().plays(role)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::ini_parser::BehaviorModuleDefinition;
+    use std::sync::Arc;
+
+    fn admitted_template(name: &str, modules: Vec<BehaviorModuleDefinition>) -> ThingTemplate {
+        let mut def = ObjectDefinition::new(name.to_string());
+        def.behavior_modules = modules;
+        let mut template = ThingTemplate::new(name);
+        template.modules.receiving_object_definition = Some(Arc::new(def));
+        template
+    }
+
+    fn module(class_name: &str, attrs: &[(&str, &str)]) -> BehaviorModuleDefinition {
+        let attributes = attrs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        BehaviorModuleDefinition {
+            class_name: class_name.to_string(),
+            module_tag: Some("ModuleTag_Test".to_string()),
+            attributes,
+        }
+    }
+
+    #[test]
+    fn renamed_admitted_humvee_transport_matches_role_humvee() {
+        let transport = module(
+            "TransportContain",
+            &[("Slots", "5"), ("PassengersAllowedToFire", "Yes")],
+        );
+        let custom = admitted_template("CustomScoutCar", vec![transport.clone()]);
+        assert!(custom.plays(Role::Humvee));
+
+        // Other transports sharing Slots=5 / PassengersAllowedToFire must not match.
+        for excluded in [
+            "AssaultTransportAIUpdate",
+            "BattleBusSlowDeathBehavior",
+            "ChinookAIUpdate",
+        ] {
+            let other = admitted_template(
+                "CustomOtherTransport",
+                vec![transport.clone(), module(excluded, &[])],
+            );
+            assert!(!other.plays(Role::Humvee), "{excluded} must not match Role::Humvee");
+        }
+    }
+
+    #[test]
+    fn renamed_admitted_modded_humvee_without_transport_does_not_match_role_humvee() {
+        let modded = admitted_template("ModdedHumvee", vec![]);
+        assert!(!modded.plays(Role::Humvee));
     }
 }

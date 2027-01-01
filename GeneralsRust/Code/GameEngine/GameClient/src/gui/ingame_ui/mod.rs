@@ -52,7 +52,7 @@ use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;
 use glam::IVec2 as ICoord2D;
 use game_engine::common::game_common::Relationship;
-use gamelogic::helpers::{TheAudio, TheGameLogic, TheScriptEngine, TheThingFactory};
+use gamelogic::helpers::{TheAudio, TheGameLogic, TheScriptEngine};
 use gamelogic::object::Object;
 use gamelogic::object::production::construction::FoundationValidator;
 use gamelogic::object::registry::OBJECT_REGISTRY;

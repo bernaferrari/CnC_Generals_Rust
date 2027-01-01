@@ -160,7 +160,11 @@ impl MapSelectMenu {
     }
 
     pub(super) fn do_game_start(&mut self, effects: &mut WindowEventEffects<'_>) {
-        if TheGameLogic::is_in_game() {
+        if let Some(port) = effects.session_port() {
+            if port.is_in_game() {
+                let _ = port.clear_game_data();
+            }
+        } else if TheGameLogic::is_in_game() {
             let _ = TheGameLogic::clear_game_data();
         }
 
@@ -299,7 +303,10 @@ impl MenuCallbacks for MapSelectMenu {
         let _ = pref.load("Options.ini");
         self.use_system_maps = pref.get_bool_or("UseSystemMapDir", true);
 
-        let difficulty = gamelogic::helpers::TheScriptEngine::get_global_difficulty();
+        let difficulty = effects
+            .session_port()
+            .map(|port| port.get_global_difficulty())
+            .unwrap_or_else(gamelogic::helpers::TheScriptEngine::get_global_difficulty);
         self.difficulty = difficulty;
 
         Self::set_radio_selected(

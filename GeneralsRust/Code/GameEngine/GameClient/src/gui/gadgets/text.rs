@@ -553,7 +553,6 @@ pub struct TextEntry {
 
     // Scrolling for long text
     scroll_offset: usize,
-    visible_from_end: bool, // Show end of text when true
 
     // Event callbacks
     change_callback: Option<TextEntryCallback>,
@@ -608,7 +607,6 @@ impl TextEntry {
             selection_color: Color::rgba(0, 120, 215, 128),
 
             scroll_offset: 0,
-            visible_from_end: false,
 
             change_callback: None,
             submit_callback: None,
@@ -964,22 +962,6 @@ impl TextEntry {
         self.update_displayed_text();
         self.add_to_history();
         self.trigger_change_callback();
-    }
-
-    /// Insert a single character
-    fn insert_char(&mut self, ch: char) {
-        if self.text.len() >= self.max_typed_len() {
-            return;
-        }
-
-        let ch_str = ch.to_string();
-        if self.validate_text(&ch_str) == ch_str {
-            self.text.insert(self.cursor_position, ch);
-            self.cursor_position += 1;
-            self.update_displayed_text();
-            self.add_to_history();
-            self.trigger_change_callback();
-        }
     }
 
     /// Delete selected text

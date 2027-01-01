@@ -55,4 +55,66 @@ pub struct Object {
     pub squad: GroupMembership,
 }
 
+impl Object {
+    /// True when this ground unit is completely idle and may enter the resting
+    /// set after a simulation tick. Delegates subsystem checks to each owning
+    /// component while keeping template, KindOf, health, heat, and
+    /// `contained_unit_ids()` gates here.
+    pub(crate) fn can_settle_at_rest(&self, frame: u32) -> bool {
+        if !(self.is_kind_of(KindOf::Infantry) || self.is_kind_of(KindOf::Vehicle))
+            || self.is_kind_of(KindOf::Aircraft)
+            || self.is_kind_of(KindOf::Drone)
+            || self.is_kind_of(KindOf::Structure)
+            || self.is_kind_of(KindOf::Immobile)
+            || self.is_kind_of(KindOf::FSInternetCenter)
+            || self.is_kind_of(KindOf::DemoTrap)
+            || self.is_kind_of(KindOf::Mine)
+            || self.status.prevents_sleep()
+            || self.unit_ai_runtime.prevents_sleep()
+            || self.targeting.prevents_sleep()
+            || self.orders.prevents_sleep()
+            || self.squad.prevents_sleep()
+            || self.motion.prevents_sleep(
+                self.get_position().y,
+                self.movement.velocity.length_squared(),
+            )
+            || self.transit.prevents_sleep()
+            || !self.contained_unit_ids().is_empty()
+            || self.effects.prevents_sleep()
+            || self.sensors.prevents_sleep()
+            || self.has_portable_overlord_addon()
+            || self.has_pending_passenger_orders()
+            || self.plays(crate::game_logic::Role::SpyVision)
+            || self.can_repair()
+            || self.can_construct()
+            || self.has_guard_quick_exit_overlay()
+            || !self.is_alive()
+            || self.active_body_ledger.health.current != self.active_body_ledger.health.maximum
+            || self.emits_surface_heat()
+            || self
+                .thing()
+                .template
+                .vision
+                .radar_upgrade_rules
+                .as_ref()
+                .is_some_and(|r| !r.is_empty())
+            || self
+                .thing()
+                .template
+                .destruction
+                .pilot_find_vehicle
+                .is_some()
+            || self.condition.prevents_sleep()
+            || self.abilities.prevents_sleep()
+            || self.life.prevents_sleep()
+            || self.turrets.prevents_sleep()
+            || self.armament.prevents_sleep(frame)
+            || self.display.prevents_sleep(frame)
+        {
+            return false;
+        }
+        true
+    }
+}
+
 include!("entity_archive.rs");

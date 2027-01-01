@@ -157,8 +157,8 @@ pub(super) fn pick_and_play_unit_voice_response(
     audio.add_audio_event(&event);
 }
 
-fn client_voice_command(msg: &GameMessageType) -> gamelogic::helpers::ClientVoiceCommand {
-    use gamelogic::helpers::ClientVoiceCommand as Voice;
+fn client_voice_command(msg: &GameMessageType) -> generals_presentation::client_dto::ClientVoiceCommand {
+    use generals_presentation::client_dto::ClientVoiceCommand as Voice;
     match msg {
         GameMessageType::Dock(_) => Voice::Supply,
         GameMessageType::CreateSelectedGroup(_, _) | GameMessageType::SelectTeamSlot(_) => {

@@ -450,7 +450,14 @@ impl GameClient {
 
             let _ = (object_id, is_effectively_dead);
         })?;
-        if let Some(client) = TheGameClient::get() {
+        if let Some(visual_world) = self.visual_world.as_ref() {
+            for id in expired_logic_drawables {
+                generals_presentation::client_ports::ClientDrawableVisualPort::destroy_drawable(
+                    visual_world,
+                    id,
+                );
+            }
+        } else if let Some(client) = TheGameClient::get() {
             for id in expired_logic_drawables {
                 client.destroy_drawable(id);
             }
@@ -535,7 +542,7 @@ impl GameClient {
     fn should_skip_visual_updates_for_no_draw(&self) -> bool {
         #[cfg(any(debug_assertions, feature = "internal"))]
         {
-            let logic_frame = TheGameLogic::get_frame();
+            let logic_frame = self.draw_logic_frame_snapshot();
             if logic_frame == 0 {
                 return false;
             }

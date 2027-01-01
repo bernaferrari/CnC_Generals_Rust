@@ -240,35 +240,6 @@ impl BasicDrawable {
         }
     }
 
-    pub(crate) fn prepare_native_state_particles(
-        &mut self,
-        particles: &mut ParticleSystemManager,
-        assets: Option<&ww3d_assets::AssetManager>,
-        public_bones: &[String],
-        creation_frame: u32,
-    ) -> Result<Vec<(usize, NativeStateParticlePreparation)>, String> {
-        self.prepare_native_state_particles_with_keys(
-            particles,
-            assets,
-            public_bones,
-            creation_frame,
-            None,
-        )
-    }
-
-    pub(crate) fn prepare_native_state_particles_with_keys(
-        &mut self,
-        particles: &mut ParticleSystemManager,
-        assets: Option<&ww3d_assets::AssetManager>,
-        public_bones: &[String],
-        creation_frame: u32,
-        keys: Option<&mut game_engine::common::name_key_generator::NameKeyNamespace>,
-    ) -> Result<Vec<(usize, NativeStateParticlePreparation)>, String> {
-        self.prepare_native_state_particles_for_draw(
-            particles, assets, public_bones, creation_frame, keys, None,
-        )
-    }
-
     pub(crate) fn prepare_native_state_particles_for_draw(
         &mut self,
         particles: &mut ParticleSystemManager,

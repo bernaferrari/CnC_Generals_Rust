@@ -1,4 +1,5 @@
 use glam::{Mat3, Mat4, Vec3};
+#[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::types::Quaternion;
@@ -7,6 +8,7 @@ use super::types::Quaternion;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PhysicsBodyId(pub(super) u64);
 
+#[cfg(test)]
 impl PhysicsBodyId {
     pub(super) fn next(counter: &AtomicU64) -> Self {
         Self(counter.fetch_add(1, Ordering::SeqCst))
@@ -93,6 +95,7 @@ pub struct RigidBody {
 }
 
 impl RigidBody {
+    #[cfg(test)]
     pub(super) fn new(desc: RigidBodyDesc, id: PhysicsBodyId) -> Self {
         let inv_mass = if desc.mass > 0.0 {
             1.0 / desc.mass
@@ -132,6 +135,7 @@ impl RigidBody {
         }
     }
 
+    #[cfg(test)]
     fn calculate_inertia(shape: &CollisionShape, mass: f32) -> Mat3 {
         if mass <= 0.0 {
             return Mat3::ZERO;
@@ -170,6 +174,7 @@ impl RigidBody {
         }
     }
 
+    #[cfg(test)]
     fn invert_inertia_tensor(inertia: Mat3) -> Mat3 {
         // For diagonal tensors, inversion is simple
         let diag = Vec3::new(inertia.x_axis.x, inertia.y_axis.y, inertia.z_axis.z);

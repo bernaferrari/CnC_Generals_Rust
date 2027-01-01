@@ -20,7 +20,6 @@ struct ShaderFilterGpu {
     scene_view: wgpu::TextureView,
     prev_tex: wgpu::Texture,
     prev_view: wgpu::TextureView,
-    mask_tex: wgpu::Texture,
     mask_view: wgpu::TextureView,
     sampler: wgpu::Sampler,
     params: wgpu::Buffer,
@@ -188,7 +187,7 @@ impl ShaderFilterGpu {
             make_color_target(device, "W3D filter scene RTT", width, height, format);
         let (prev_tex, prev_view) =
             make_color_target(device, "W3D filter previous scene", width, height, format);
-        let (mask_tex, mask_view) = try_load_fade_mask(device, queue);
+        let (_mask_tex, mask_view) = try_load_fade_mask(device, queue);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("W3D filter sampler"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -301,7 +300,6 @@ impl ShaderFilterGpu {
             scene_view,
             prev_tex,
             prev_view,
-            mask_tex,
             mask_view,
             sampler,
             params,

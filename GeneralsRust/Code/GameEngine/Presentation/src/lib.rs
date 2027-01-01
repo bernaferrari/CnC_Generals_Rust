@@ -5,6 +5,8 @@
 
 #![cfg_attr(not(test), deny(dead_code, clippy::unwrap_used))]
 
+pub mod client_dto;
+pub mod client_ports;
 pub mod combat;
 pub mod command;
 pub mod draw;

@@ -1003,10 +1003,6 @@ impl GameWindow {
         self.combobox_links = Some(links);
     }
 
-    pub(crate) fn combobox_links(&self) -> Option<ComboBoxLinks> {
-        self.combobox_links
-    }
-
     pub(crate) fn set_listbox_links(&mut self, links: ListBoxLinks) {
         self.listbox_links = Some(links);
     }
@@ -1017,10 +1013,6 @@ impl GameWindow {
 
     pub(crate) fn set_slider_thumb(&mut self, thumb: WindowId) {
         self.slider_thumb = Some(thumb);
-    }
-
-    pub(crate) fn slider_thumb(&self) -> Option<WindowId> {
-        self.slider_thumb
     }
 
     pub fn static_text_mut(&mut self) -> Option<&mut StaticText> {

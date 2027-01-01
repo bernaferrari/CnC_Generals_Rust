@@ -720,6 +720,7 @@ fn apply_immobile_collide_bounce_scrubs_and_pushes() {
     // Dead wreck still stiffness-bounces (C++ effectivelyDead hulks stay in world).
     let mut wt = ThingTemplate::new("DeadHulk");
     wt.add_kind_of(KindOf::Vehicle);
+    wt.add_kind_of(KindOf::Hulk);
     let wid = ObjectId(84);
     let mut w = Object::new(wt, wid, Team::USA);
     w.set_position(Vec3::new(0.0, 1.0, 0.0));

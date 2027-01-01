@@ -72,6 +72,7 @@ impl SelectionTranslator {
 
     /// Check if mouse click was within drag tolerance
     /// Port of C++ Mouse::isClick() from Mouse.cpp:372-388
+    #[cfg(test)]
     pub(super) fn is_click(
         &self,
         anchor: &ICoord2D,

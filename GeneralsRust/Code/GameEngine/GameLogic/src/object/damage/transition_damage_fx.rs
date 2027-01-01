@@ -203,10 +203,6 @@ impl TransitionDamageFX {
         Ok(())
     }
 
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-
     fn on_object_created(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
     }

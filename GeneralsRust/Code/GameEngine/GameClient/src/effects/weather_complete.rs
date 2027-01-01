@@ -10,10 +10,6 @@ use super::particle_system::*;
 use glam::Vec3;
 use std::collections::VecDeque;
 
-fn client_real(rng: &mut game_engine::common::random_value::RandomState, lo: f32, hi: f32) -> f32 {
-    crate::GameClientRandomValueReal!(rng, lo, hi)
-}
-
 /// Optional environmental particle types; not the retail SnowManager enum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeatherType {

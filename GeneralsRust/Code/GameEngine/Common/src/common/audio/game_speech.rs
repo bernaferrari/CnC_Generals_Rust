@@ -434,7 +434,6 @@ pub struct SpeechManager {
     speakers: Vec<Speaker>,
     speeches: HashMap<String, Speech>,
     speech_names: Vec<AsciiString>,
-    temporary_speeches: Vec<Speech>,
 }
 
 impl SpeechManager {
@@ -447,7 +446,6 @@ impl SpeechManager {
             speakers: Vec::new(),
             speeches: HashMap::new(),
             speech_names: Vec::new(),
-            temporary_speeches: Vec::new(),
         }
     }
 

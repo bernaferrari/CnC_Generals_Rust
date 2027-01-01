@@ -613,3 +613,63 @@ pub enum UpgradeStatus {
 /// Maximum command buttons per command set (from `command_button.rs`; C++ caps
 /// the button array at 18 slots)
 pub const MAX_COMMANDS_PER_SET: usize = 18;
+
+// ---------------------------------------------------------------------------
+// Player, selection, and command-queue value types (hoisted from `gamelogic`
+// for GameClient decoupling).
+// ---------------------------------------------------------------------------
+
+/// Maximum number of hotkey squads (from `gamelogic::player`).
+pub const NUM_HOTKEY_SQUADS: usize = 10;
+
+/// Invalid hotkey squad constant (from `gamelogic::player`).
+pub const NO_HOTKEY_SQUAD: PlayerIndex = -1;
+
+/// Player types (matching C++ PlayerType: HUMAN=0, COMPUTER=1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PlayerType {
+    Human = 0,
+    Computer = 1,
+    Observer = 2,
+    Neutral = 3,
+}
+
+/// Information about current selection - matches C++ SelectionInfo.
+#[derive(Debug, Clone, Default)]
+pub struct SelectionInfo {
+    // Current selection counts
+    pub current_count_enemies: Int,
+    pub current_count_civilians: Int,
+    pub current_count_mine: Int,
+    pub current_count_mine_infantry: Int,
+    pub current_count_mine_buildings: Int,
+    pub current_count_friends: Int,
+
+    // New selection counts (for preview)
+    pub new_count_enemies: Int,
+    pub new_count_civilians: Int,
+    pub new_count_mine: Int,
+    pub new_count_mine_buildings: Int,
+    pub new_count_friends: Int,
+    pub new_count_garrisonable_buildings: Int,
+    pub new_count_crates: Int,
+
+    // Selection flags
+    pub select_enemies: Bool,
+    pub select_civilians: Bool,
+    pub select_mine: Bool,
+    pub select_mine_buildings: Bool,
+    pub select_friends: Bool,
+}
+
+/// Command priority levels - matches C++ command system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum CommandPriority {
+    Critical = 1000, // System commands that must execute immediately
+    High = 800,      // Important commands like stop, emergency actions
+    #[default]
+    Normal = 500,    // Regular player commands
+    Low = 200,       // Background tasks, cleanup
+    Deferred = 0,    // Non-essential commands
+}

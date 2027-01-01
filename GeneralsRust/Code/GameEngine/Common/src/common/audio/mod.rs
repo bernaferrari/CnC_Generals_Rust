@@ -1,4 +1,4 @@
-#![allow(unused_imports, unused_variables, dead_code)]
+#![allow(unused_imports, unused_variables)]
 
 //! Audio system module ported from C++ GeneralsMD/Code/GameEngine/Source/Common/Audio/
 //!

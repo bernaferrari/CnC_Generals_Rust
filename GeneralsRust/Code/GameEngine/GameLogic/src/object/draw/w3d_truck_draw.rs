@@ -11,19 +11,9 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-/// C++ `W3DTruckDraw.cpp:380-614` emitter/audio inputs.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct TruckDrawLivePhysics {
-    pub speed: Real,
-    pub vel_x: Real,
-    pub vel_y: Real,
-    pub accel_x: Real,
-    pub accel_y: Real,
-    pub is_motive: bool,
-    pub airborne: bool,
-    pub frames_airborne: i32,
-    pub turning: Real,
-}
+/// C++ `W3DTruckDraw.cpp:380-614` emitter/audio inputs (hoisted to
+/// `generals_presentation::client_dto`).
+pub use generals_presentation::client_dto::TruckDrawLivePhysics;
 
 pub use game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData;
 

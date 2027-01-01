@@ -59,10 +59,5 @@ pub enum PlayerStatus {
     Error,
 }
 
-// Constants for HRESULT values (simplified)
-const S_OK: HResult = 0;
-const E_FAIL: HResult = -1;
-const E_INVALIDARG: HResult = -3;
-
 // Utility functions to match the original C++ interface
 

@@ -42,14 +42,11 @@ pub fn format_gui_add_cash(
 
 /// Player's money account retained for `crate::economy::EconomyManager`.
 #[derive(Debug)]
-pub struct Money {
-    money: u32,
-    player_index: PlayerIndex,
-}
+pub struct Money;
 
 impl Money {
-    pub fn new(player_index: PlayerIndex, starting_money: u32) -> Self {
-        Self { money: starting_money, player_index }
+    pub fn new(_player_index: PlayerIndex, _starting_money: u32) -> Self {
+        Self
     }
 }
 

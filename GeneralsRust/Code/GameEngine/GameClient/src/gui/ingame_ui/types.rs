@@ -7,7 +7,6 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-const CMD_CONTEXTMODE_COMMAND: u32 = 0x0000_0200;
 // C++ ControlBar.h COMMAND_OPTION_NEED_TARGET (enemy|neutral|ally|pos|context).
 const COMMAND_OPTION_NEED_TARGET: u32 =
     0x0000_0001 | 0x0000_0002 | 0x0000_0004 | 0x0000_0020 | 0x0000_0200;

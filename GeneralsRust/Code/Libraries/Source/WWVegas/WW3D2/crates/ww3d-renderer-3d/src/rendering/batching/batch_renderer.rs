@@ -229,10 +229,6 @@ pub struct BatchRenderer {
     dynamic_batches: HashMap<MaterialKey, DynamicBatch>,
     /// Instanced batches by material
     instanced_batches: HashMap<MaterialKey, Vec<InstancedBatch>>,
-    /// Maximum vertices per batch
-    max_vertices_per_batch: usize,
-    /// Maximum instances per batch
-    max_instances_per_batch: usize,
 }
 
 impl BatchRenderer {
@@ -242,8 +238,6 @@ impl BatchRenderer {
             static_batches: HashMap::new(),
             dynamic_batches: HashMap::new(),
             instanced_batches: HashMap::new(),
-            max_vertices_per_batch: 65536,
-            max_instances_per_batch: 1024,
         }
     }
 

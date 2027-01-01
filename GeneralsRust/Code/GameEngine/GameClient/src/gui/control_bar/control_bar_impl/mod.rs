@@ -34,13 +34,13 @@ use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, WeaponSlotType, get
 use game_engine::common::system::upgrade::{UpgradeCenter, UpgradeTemplate, UpgradeType};
 use game_engine::common::ini::ini_command_button::map_gui_command_to_command_type;
 use game_engine::common::message_stream::CommandType;
-use gamelogic::commands::{Command, CommandPriority, QueuedCommand, get_command_queue_manager};
+use gamelogic::commands::{Command, QueuedCommand, get_command_queue_manager};
 use gamelogic::common::GameError;
 use generals_sim::kind_of::classic::KindOf;
 use generals_sim::object::ObjectStatusTypes;
 use gamelogic::helpers::{TheGameLogic, TheThingFactory};
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use generals_game_domain::primitives::{MAX_COMMANDS_PER_SET, PlayerIndex};
+use generals_game_domain::primitives::{CommandPriority, MAX_COMMANDS_PER_SET, PlayerIndex};
 use gamelogic::player::player_list as logic_player_list;
 use gamelogic::system::beacon_manager::snapshot_beacons;
 use gamelogic::upgrade::center::with_upgrade_center;

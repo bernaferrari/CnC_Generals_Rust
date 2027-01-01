@@ -319,7 +319,6 @@ pub trait AudioViewResolver: Send + Sync {
 include!("game_audio_view.rs");
 
 // Audio system constants
-const MAX_HW_PROVIDERS: usize = 4;
 const NUM_VOLUME_TYPES: usize = 4;
 use super::audio_event_rts::{ST_ALLIES, ST_ENEMIES, ST_EVERYONE, ST_PLAYER, ST_UI, ST_WORLD};
 
@@ -440,7 +439,6 @@ pub struct AudioManager {
     system_speech_volume: Real,
     zoom_volume: Real,
 
-    silent_audio_event: AudioEventRts,
     saved_values: Option<[Real; NUM_VOLUME_TYPES]>,
 
     // State flags
@@ -449,9 +447,6 @@ pub struct AudioManager {
     sound_3d_on: Bool,
     music_on: Bool,
     volume_has_changed: Bool,
-    hardware_accel: Bool,
-    surround_speakers: Bool,
-    music_playing_from_cd: Bool,
     disallow_speech: Bool,
 }
 

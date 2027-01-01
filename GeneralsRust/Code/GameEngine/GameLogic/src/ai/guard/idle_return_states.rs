@@ -44,17 +44,12 @@ impl StateImplementation for AIGuardIdleState {
 #[derive(Debug)]
 pub struct AIGuardReturnState {
     base: GuardState,
-    pub(super) move_helper: AIInternalMoveToState,
 }
 
 impl AIGuardReturnState {
     pub fn new(machine: &StateMachine) -> Self {
         Self {
             base: GuardState::new(machine, "AIGuardReturn"),
-            move_helper: AIInternalMoveToState::new_with_owner_id(
-                machine.get_owner_id(),
-                "AIGuardReturn".to_string(),
-            ),
         }
     }
 }

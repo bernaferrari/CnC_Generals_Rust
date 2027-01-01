@@ -24,7 +24,7 @@ use gamelogic::scripting::get_script_engine;
 use generals_sim::scripting::frame::TFade;
 
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use gamelogic::player::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS};
+use generals_game_domain::primitives::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS};
 use parking_lot::Mutex;
 use std::error::Error;
 use std::sync::Arc;

@@ -4,15 +4,13 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 struct TestTranslator {
-    id: String,
     call_count: AtomicUsize,
     should_destroy: bool,
 }
 
 impl TestTranslator {
-    fn new(id: &str, should_destroy: bool) -> Self {
+    fn new(should_destroy: bool) -> Self {
         Self {
-            id: id.to_string(),
             call_count: AtomicUsize::new(0),
             should_destroy,
         }
@@ -38,8 +36,8 @@ impl GameMessageTranslator for TestTranslator {
 fn test_message_propagation() {
     let mut stream = MessageStream::new();
 
-    let translator1 = Arc::new(RwLock::new(TestTranslator::new("keeper", false)));
-    let translator2 = Arc::new(RwLock::new(TestTranslator::new("destroyer", true)));
+    let translator1 = Arc::new(RwLock::new(TestTranslator::new(false)));
+    let translator2 = Arc::new(RwLock::new(TestTranslator::new(true)));
 
     // Attach in reverse priority order to test sorting
     stream.attach_translator(translator2.clone(), 20); // Higher priority, runs later
@@ -66,8 +64,8 @@ fn test_message_propagation() {
 fn test_message_propagation_keep() {
     let mut stream = MessageStream::new();
 
-    let translator1 = Arc::new(RwLock::new(TestTranslator::new("keeper1", false)));
-    let translator2 = Arc::new(RwLock::new(TestTranslator::new("keeper2", false)));
+    let translator1 = Arc::new(RwLock::new(TestTranslator::new(false)));
+    let translator2 = Arc::new(RwLock::new(TestTranslator::new(false)));
 
     stream.attach_translator(translator1.clone(), 10);
     stream.attach_translator(translator2.clone(), 20);
@@ -119,9 +117,9 @@ fn meta_demo_instant_quit_appends_to_stream_like_winmain() {
 fn test_priority_ordering() {
     let mut stream = MessageStream::new();
 
-    let high_priority = Arc::new(RwLock::new(TestTranslator::new("high", false)));
-    let low_priority = Arc::new(RwLock::new(TestTranslator::new("low", false)));
-    let medium_priority = Arc::new(RwLock::new(TestTranslator::new("medium", false)));
+    let high_priority = Arc::new(RwLock::new(TestTranslator::new(false)));
+    let low_priority = Arc::new(RwLock::new(TestTranslator::new(false)));
+    let medium_priority = Arc::new(RwLock::new(TestTranslator::new(false)));
 
     // Attach in random order
     stream.attach_translator(medium_priority.clone(), 50);
@@ -171,7 +169,7 @@ impl GameMessageTranslator for EmittingTranslator {
 #[test]
 fn detaching_stale_registrations_preserves_other_owners_across_reset() {
     let mut stream = MessageStream::new();
-    let handler = || Arc::new(RwLock::new(TestTranslator::new("handler", false)));
+    let handler = || Arc::new(RwLock::new(TestTranslator::new(false)));
     let old = stream.attach_translator(handler(), 10);
     stream.reset().unwrap();
     stream.attach_translator(handler(), 10);

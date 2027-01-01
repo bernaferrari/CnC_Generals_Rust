@@ -255,23 +255,33 @@ pub fn score_screen_init(
             .get_user_data::<ScoreScreenAcademySnapshot>()
             .and_then(|snapshot| snapshot.is_skirmish)
     });
+    let session_port = effects.session_port();
     let replay_multiplayer = effects.score_screen().parent.as_ref().and_then(|window| {
         window.borrow().get_user_data::<ScoreScreenAcademySnapshot>()
             .map(|snapshot| snapshot.replay_multiplayer)
     }).unwrap_or_else(|| {
-        TheGameLogic::is_in_replay_game().then(|| {
+        let in_replay = session_port
+            .as_deref()
+            .map(|port| port.is_in_replay_game())
+            .unwrap_or_else(TheGameLogic::is_in_replay_game);
+        in_replay.then(|| {
             get_recorder().lock().is_ok_and(|recorder| recorder.is_multiplayer())
         })
     });
+    let game_mode = session_port
+        .as_deref()
+        .map(|port| port.get_game_mode())
+        .unwrap_or_else(TheGameLogic::get_game_mode);
     if let Some(multiplayer) = replay_multiplayer {
+        let port = session_port.as_deref();
         effects.with_manager(|manager, effects| {
             let state = effects.score_screen_mut();
             hide_window(&state.button_save_replay, true, manager);
             if multiplayer {
-                init_replay_multiplayer(state, manager);
+                init_replay_multiplayer(state, manager, port);
             } else {
                 state.override_player_display_name = true;
-                init_replay_single_player(state, manager);
+                init_replay_single_player(state, manager, port);
             }
             manager.transition_set_group("ScoreScreenShow", false, None);
         });
@@ -290,23 +300,31 @@ pub fn score_screen_init(
             }
         }
     } else if receiving_skirmish == Some(true) {
-        effects.with_manager(|manager, effects| init_skirmish(effects.score_screen_mut(), manager));
-    } else if TheGameLogic::get_game_mode() == GAME_INTERNET {
+        let port = session_port.as_deref();
         effects.with_manager(|manager, effects| {
-            init_internet_multiplayer(effects.score_screen_mut(), manager)
+            init_skirmish(effects.score_screen_mut(), manager, port)
+        });
+    } else if game_mode == GAME_INTERNET {
+        let port = session_port.as_deref();
+        effects.with_manager(|manager, effects| {
+            init_internet_multiplayer(effects.score_screen_mut(), manager, port)
         });
         effects.with_manager(|manager, effects| {
             manager.transition_set_group("ScoreScreenShow", false, None)
         });
-    } else if TheGameLogic::get_game_mode() == GAME_LAN {
+    } else if game_mode == GAME_LAN {
+        let port = session_port.as_deref();
         effects.with_manager(|manager, effects| {
-            init_lan_multiplayer(effects.score_screen_mut(), manager)
+            init_lan_multiplayer(effects.score_screen_mut(), manager, port)
         });
         effects.with_manager(|manager, effects| {
             manager.transition_set_group("ScoreScreenShow", false, None)
         });
-    } else if TheGameLogic::get_game_mode() == GAME_SKIRMISH {
-        effects.with_manager(|manager, effects| init_skirmish(effects.score_screen_mut(), manager));
+    } else if game_mode == GAME_SKIRMISH {
+        let port = session_port.as_deref();
+        effects.with_manager(|manager, effects| {
+            init_skirmish(effects.score_screen_mut(), manager, port)
+        });
         effects.with_manager(|manager, effects| {
             manager.transition_set_group("ScoreScreenShow", false, None)
         });

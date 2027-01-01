@@ -94,7 +94,9 @@ pub use control_bar_print_positions::*;
 #[cfg(test)]
 pub(crate) use host_command_bridge::acquire_host_control_bar_bridge_test_guard;
 pub use host_command_bridge::{HostControlBarInputProvenance, HostControlBarPublishedRequest, HostControlBarRequest, HostControlBarTarget, HostControlBarTransport, HostMinimapInteraction, HostMinimapMouseButton, clear_host_control_bar_requests, host_control_bar_bridge_enabled, take_host_control_bar_published_requests, take_host_control_bar_requests, take_host_minimap_interactions};
-pub(crate) use host_command_bridge::{HostMinimapInteractionRequest, host_request_from_button, host_request_from_button_with_weapon_slot, publish_host_cancel_structure_placement, publish_host_control_bar_request, publish_host_minimap_interaction, publish_host_queue_cancel, publish_host_select_next_idle_worker};
+#[cfg(test)]
+pub(crate) use host_command_bridge::host_request_from_button;
+pub(crate) use host_command_bridge::{HostMinimapInteractionRequest, host_request_from_button_with_weapon_slot, publish_host_cancel_structure_placement, publish_host_control_bar_request, publish_host_minimap_interaction, publish_host_queue_cancel, publish_host_select_next_idle_worker};
 pub use observer::*;
 pub use resizer::*;
 pub use structure_inventory::*;

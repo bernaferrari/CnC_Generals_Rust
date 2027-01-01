@@ -144,19 +144,6 @@ impl MetaMap {
             })
             .collect()
     }
-
-    pub(crate) fn rebind(&mut self, name: &str, key: u32, mod_state: u32) -> bool {
-        let Some(record) = self.records.iter_mut().find(|record| record.name == name) else {
-            return false;
-        };
-        self.original_bindings
-            .entry(record.name.clone())
-            .or_insert((record.key, record.mod_state));
-        record.key = key;
-        record.mod_state = mod_state;
-        true
-    }
-
 }
 
 pub fn get_command_map_entries() -> Vec<CommandMapEntry> {

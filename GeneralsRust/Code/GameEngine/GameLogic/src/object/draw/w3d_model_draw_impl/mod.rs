@@ -18,7 +18,6 @@
 
 #![allow(
     unused_imports,
-    dead_code,
     unused_variables,
     unused_mut,
     unused_assignments,
