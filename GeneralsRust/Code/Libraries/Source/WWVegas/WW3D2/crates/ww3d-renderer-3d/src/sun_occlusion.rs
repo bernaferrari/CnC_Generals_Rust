@@ -1,7 +1,13 @@
 //! Optional Enhanced sun occlusion. The renderer owns scene attachments,
 //! silhouette fallback, map tint and draw order. An implementation owns only
 //! its device-local resources and returns coverage for the current frame.
+#[cfg(not(target_arch = "wasm32"))]
+mod acceleration;
 mod geometry;
+#[cfg(not(target_arch = "wasm32"))]
+mod hardware;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod receiver;
 pub use crate::SceneViewport;
 use crate::rendering::mesh_system::sun_shadow::SunShadowScene;
 pub use crate::shadow_receivers::SunShadowReceivers;

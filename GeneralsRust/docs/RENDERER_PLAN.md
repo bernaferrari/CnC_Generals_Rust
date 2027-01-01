@@ -640,12 +640,29 @@ after the main queue drains. Classic and Enhanced consume the same
 The [CPU ray test](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/mesh_system_impl/sun_shadow/tests.rs)
 shows how to consume it without a device or a game world.
 
-For a first ray-traced effect, implement [`SunOcclusion`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion.rs)
-and install it with `Renderer::set_sun_occlusion`. The [native compute test](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_tests.rs)
-and its [compute shader](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_test.wgsl)
-trace a sun ray against a moving rigid triangle without ray hardware.
-Run `cargo test -p ww3d-renderer-3d --lib sun_occlusion_tests -- --ignored`
-on a native adapter. No provider is installed by default.
+Native Enhanced views have an opt-in [hardware provider](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion/hardware.rs).
+On a host device created with ray queries enabled, call
+`renderer.try_enable_ray_shadows()` once. A false result leaves the current
+provider untouched. Call `renderer.set_sun_occlusion(None)` to disable it.
+No provider is installed by default. The game requests no experimental features.
+
+The [GPU tests](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_tests.rs)
+exercise the same camera, blocker, readback and fallback with two backends.
+Run these separately from GeneralsRust. The second command explicitly opts
+a dedicated test device into experimental wgpu APIs and requires a compatible
+native adapter.
+
+```sh
+cargo test -p ww3d-renderer-3d --lib enhanced_mask_samples_depth -- --ignored
+cargo test -p ww3d-renderer-3d --lib hardware_ray_shadows -- --ignored
+```
+
+Both use [ReceiverPass](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion/receiver.rs)
+for depth reconstruction, scissor, dispatch and mask lifetime. To try another
+intersection technique, supply binding 3 and a WGSL
+`blocked(origin: vec3f, toward_sun: vec3f) -> bool`. For a different pass
+layout, implement [SunOcclusion](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion.rs)
+and install it with `Renderer::set_sun_occlusion`.
 
 Enhanced calls the provider after opaque draws and before blended geometry.
 It closes the scene pass before lending out the encoder. Record builds and
@@ -662,39 +679,26 @@ the same multiply and map tint. Return `None` if any resources are missing.
 A declined or incorrectly sized mask falls back to Enhanced stencil in that
 draw. Classic bypasses the provider entirely.
 
-Keep an [`OpaqueCasterCache<T>`](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion/geometry.rs)
-in the provider. The compute test uses CPU geometry as `T`. A hardware
-implementation can store a bottom-level acceleration structure (BLAS) and
-its buffers. In `record`, call `cache.prepare(frame.scene, |geometry| ...)?`.
-The callback receives local Float32x3 positions (12-byte stride) and Uint32
-triangle triples once per model revision. Upload both with `BLAS_INPUT` and
-record the build on the frame encoder. Returning `None` declines the whole
-draw and retries that model next time. Dead models retire on the next prepare.
+[SunAcceleration](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion/acceleration.rs)
+caches a bottom-level acceleration structure (BLAS) per rigid model revision.
+The cache supplies local Float32x3 positions and Uint32 triangle triples.
+Each draw rebuilds the top-level acceleration structure (TLAS) from the
+current presentation transforms, clearing any unused tail slots. The
+[query shader](../Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/sun_occlusion/hardware.wgsl)
+stops at the first opaque hit. Empty inputs, unsupported sizes and incompatible
+per-model sun directions decline the draw. Failed model builds can retry.
 
 Each solid face appears once even with multiple material passes. Glass and
 alpha-tested cards can share a model with a solid hull. For material-specific
 hit tests use `caster.geometry.triangles()` and `materials()` instead. Face IDs
 address the original polygons. Classic retains whole-model silhouettes.
 
-Build the top-level structure (TLAS) from the returned instances each draw.
-Pass `instance.transform_rows()` to `wgpu::TlasInstance::new`. The transform
-already includes presentation interpolation. Clear any unused tail slots
-when reusing a larger TLAS. Queue position is not persistent identity.
-Use `instance.toward_sun` for the original model's shadow-length clamp.
-If directions differ, group the queries by direction or decline the draw.
-
-Hardware support is a separate device decision. The current build requests
-no experimental features. With wgpu 30, negotiate `EXPERIMENTAL_RAY_QUERY`
-and nonzero acceleration structure limits in `ww3d-gpu` at device creation.
-Check actual device features and limits before installing a provider,
-including on shared host devices. Drop the provider and its cache on device
-replacement. Keep the existing raster path available on every adapter.
-
-Compare the two techniques with a fixed camera and a moving rigid caster.
-Check the same blocker as the CPU ray test, a caster outside the color view,
-a hidden enemy, and a fractional viewport. On a forced capability miss or
-an incomplete build, compare against the original stencil frame pixel for
-pixel. Repeat after dropping the model and after recreating the device.
+A future game setting must negotiate `EXPERIMENTAL_RAY_QUERY` and
+acceleration structure limits at device creation. Preserve existing device
+requirements, including terrain's 17 fragment textures. Keep that choice at
+the device owner, including for shared hosts. Reinstall the provider after
+device replacement. Before enabling it in the game, check retail scenes for
+depth bias, off-camera shadows, hidden enemies and device recreation.
 
 The queue includes off-camera rigid casters selected by presentation. It
 does not describe every object a reflection might hit. Terrain, foliage and

@@ -1,6 +1,7 @@
-//! Trace a sun ray from real depth against a single submitted triangle.
-//! No acceleration structure support or game assets are required.
+//! Exercise the same depth and moving triangle on baseline compute and
+//! native ray queries. Neither test requires game assets.
 use super::*;
+use crate::sun_occlusion::receiver::ReceiverPass;
 use crate::sun_occlusion::{
     OpaqueCasterCache, OpaqueGeometry, SunOcclusion, SunOcclusionFrame, SunShadowMask,
 };
@@ -10,8 +11,7 @@ use wgpu::util::DeviceExt;
 #[derive(Default)]
 struct TriangleRay {
     geometry: OpaqueCasterCache<OpaqueGeometry>,
-    mask: Option<SunShadowMask>,
-    pipeline: Option<wgpu::ComputePipeline>,
+    pass: Option<ReceiverPass>,
     decline: bool,
 }
 
@@ -27,20 +27,6 @@ impl SunOcclusion for TriangleRay {
             return None;
         }
         let device = input.device;
-        if self
-            .mask
-            .as_ref()
-            .is_some_and(|mask| !mask.matches(input.depth))
-        {
-            self.mask = None;
-        }
-        let mask = self
-            .mask
-            .get_or_insert_with(|| SunShadowMask::new(device, input.depth));
-        let depth = input.depth.create_view(&wgpu::TextureViewDescriptor {
-            aspect: wgpu::TextureAspect::DepthOnly,
-            ..Default::default()
-        });
         let instances = self.geometry.prepare(input.scene, Some)?;
         let [instance] = instances.as_slice() else {
             return None;
@@ -54,66 +40,84 @@ impl SunOcclusion for TriangleRay {
             let dot = |start| glam::Vec4::from_slice(&rows[start..start + 4]).dot(point);
             [dot(0), dot(4), dot(8), 1.]
         });
-        let mut data = input.receivers.world_from_clip.to_cols_array_2d().to_vec();
-        data.push(input.receivers.viewport.rect);
-        data.push(instance.toward_sun.extend(0.).to_array());
-        data.extend(vertices);
-        let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let blockers = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("test_sun_triangle"),
-            contents: bytemuck::cast_slice(&data),
+            contents: bytemuck::cast_slice(&vertices),
             usage: wgpu::BufferUsages::UNIFORM,
         });
-        let pipeline = self.pipeline.get_or_insert_with(|| {
-            let shader =
-                device.create_shader_module(wgpu::include_wgsl!("sun_occlusion_test.wgsl"));
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                label: None,
-                layout: None,
-                module: &shader,
-                entry_point: None,
-                compilation_options: Default::default(),
-                cache: None,
-            })
+        let pass = self.pass.get_or_insert_with(|| {
+            ReceiverPass::new(device, include_str!("sun_occlusion_test.wgsl"))
         });
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&depth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(mask.view()),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: uniforms.as_entire_binding(),
-                },
-            ],
-        });
-        let mut pass = encoder.begin_compute_pass(&Default::default());
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(
-            input.depth.width().div_ceil(8),
-            input.depth.height().div_ceil(8),
-            1,
-        );
-        Some(mask)
+        Some(pass.record(
+            &input,
+            encoder,
+            instance.toward_sun,
+            blockers.as_entire_binding(),
+        ))
     }
 }
 
 #[test]
 #[ignore = "requires a native GPU"]
 fn enhanced_mask_samples_depth_and_falls_back_without_stale_coverage() {
+    exercise_shadows(None);
+}
+
+#[test]
+#[ignore = "requires a native GPU supporting experimental wgpu ray queries"]
+#[expect(
+    unsafe_code,
+    reason = "wgpu requires explicit opt-in on this isolated test device"
+)]
+fn hardware_ray_shadows_track_the_same_moving_blocker() {
+    let instance = Arc::new(wgpu::Instance::default());
+    let required_features = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+    let adapter = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()))
+        .into_iter()
+        .find(|adapter| {
+            adapter.features().contains(required_features)
+                && adapter.limits().max_sampled_textures_per_shader_stage >= 17
+        })
+        .expect("requires a ray-query adapter supporting the terrain layout");
+    let (device, queue) = pollster::block_on(
+        adapter.request_device(&wgpu::DeviceDescriptor {
+            required_features,
+            required_limits: adapter
+                .limits()
+                .using_minimum_supported_acceleration_structure_values(),
+            // SAFETY: This explicit hardware test opts into wgpu's experimental
+            // implementation risk only on a dedicated test device. Report any
+            // unsoundness upstream. Production never requests experimental APIs.
+            experimental_features: unsafe { wgpu::ExperimentalFeatures::enabled() },
+            ..Default::default()
+        }),
+    )
+    .unwrap();
+    exercise_shadows(Some(ww3d_engine::HostGpu {
+        instance,
+        adapter,
+        device: Arc::new(device),
+        queue: Arc::new(queue),
+    }));
+}
+
+enum Provider {
+    Keep,
+    Install,
+    Decline,
+}
+
+fn exercise_shadows(host: Option<ww3d_engine::HostGpu>) {
     use crate::rendering::shader_system::shader::ShaderClass;
-    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+    let config = ww3d_engine::EngineConfig {
         width: 16,
         height: 16,
         ..Default::default()
-    })
+    };
+    let engine = match &host {
+        Some(host) => ww3d_engine::init_headless_on(config, host),
+        None => ww3d_engine::init_headless_blocking(config),
+    }
     .unwrap();
     let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
     let mut mesh = frame_sort_mesh("shadow-only", false);
@@ -123,12 +127,7 @@ fn enhanced_mask_samples_depth_and_falls_back_without_stale_coverage() {
     model.material_passes[0].shader = ShaderClass::get_opaque_shader();
     // With the fractional viewport the center of pixel (8,8) reconstructs
     // to (1/10.5, -1/10.5, -2). The blocker is smaller than one pixel.
-    let mut draw = |enhanced: bool, depth: f32, provider: Option<TriangleRay>, offset: Vec3| {
-        let mut caster = MeshClass::new();
-        caster.model = mesh.model.clone();
-        caster.transform = Mat4::from_translation(offset + Vec3::new(1. / 10.5, -1. / 10.5, 0.5))
-            * Mat4::from_scale(Vec3::new(0.04, 0.04, 1.));
-
+    let mut draw = |enhanced: bool, depth: f32, provider: Provider, offsets: &[Vec3]| {
         renderer.begin_frame().unwrap();
         let handle = renderer.renderer_handle();
         {
@@ -145,10 +144,28 @@ fn enhanced_mask_samples_depth_and_falls_back_without_stale_coverage() {
                 .push(LightClass::directional(Vec3::Z, Vec3::ONE, 1.));
             scene.set_light_environment(Some(lights));
             scene.set_shadow_color_argb(0xff404040);
-            if let Some(provider) = provider {
-                scene.set_sun_occlusion(Some(Box::new(provider)));
+            match provider {
+                Provider::Keep => {}
+                Provider::Install if host.is_some() => assert!(scene.try_enable_ray_shadows()),
+                Provider::Install => {
+                    scene.set_sun_occlusion(Some(Box::new(TriangleRay::default())));
+                    // A failed opt-in must leave the existing provider intact.
+                    assert!(!scene.try_enable_ray_shadows());
+                }
+                Provider::Decline => scene.set_sun_occlusion(Some(Box::new(TriangleRay {
+                    decline: true,
+                    ..Default::default()
+                }))),
             }
-            scene.queue_shadow_caster(Arc::new(caster));
+            for &offset in offsets {
+                let mut caster = MeshClass::new();
+                caster.model = mesh.model.clone();
+                caster.transform =
+                    Mat4::from_translation(offset + Vec3::new(1. / 10.5, -1. / 10.5, 0.5))
+                        * Mat4::from_scale(Vec3::new(0.04, 0.04, 1.));
+
+                scene.queue_shadow_caster(Arc::new(caster));
+            }
         }
         renderer.enqueue_frame_work(FramePhase::Terrain, move |frame| {
             frame.clear_scene_pass(ww3d_gpu::scene_pass::SceneClear {
@@ -166,35 +183,31 @@ fn enhanced_mask_samples_depth_and_falls_back_without_stale_coverage() {
             .last_shadow_volume_quads();
         (mapped_static_sort_pixel(&renderer, &pixel), quads)
     };
-    let classic = draw(false, 0.5, None, Vec3::ZERO);
-    let stencil = draw(true, 0.5, None, Vec3::ZERO);
+    let classic = draw(false, 0.5, Provider::Keep, &[Vec3::ZERO]);
+    let stencil = draw(true, 0.5, Provider::Keep, &[Vec3::ZERO]);
     assert_eq!(classic.1, 3);
     assert_eq!(stencil.1, 3);
-    let (covered, quads) = draw(true, 0.5, Some(TriangleRay::default()), Vec3::ZERO);
+    let (covered, quads) = draw(true, 0.5, Provider::Install, &[Vec3::ZERO]);
     assert_eq!(quads, 0);
     assert!(
         covered[0] < stencil.0[0],
         "mask {covered:?}, stencil {stencil:?}"
     );
+    if host.is_some() {
+        // Only the second instance hits. Removing it must clear the tail of
+        // the reused TLAS, even when slot zero keeps the very same model.
+        assert_eq!(
+            draw(true, 0.5, Provider::Keep, &[Vec3::X, Vec3::ZERO]),
+            (covered, 0)
+        );
+        assert_eq!(draw(true, 0.5, Provider::Keep, &[Vec3::X]), ([255; 4], 0));
+        assert_eq!(draw(true, 0.5, Provider::Keep, &[Vec3::ZERO]), (covered, 0));
+    }
     // Reuse the same mask. A lateral move, crossing the receiver, or clear depth must
     // remove the previous hit. No stencil contribution on any success.
     for (depth, offset) in [(0.5, Vec3::X), (0.5, Vec3::Z), (1., Vec3::ZERO)] {
-        assert_eq!(draw(true, depth, None, offset), ([255; 4], 0));
+        assert_eq!(draw(true, depth, Provider::Keep, &[offset]), ([255; 4], 0));
     }
-    assert_eq!(
-        draw(
-            true,
-            0.5,
-            Some(TriangleRay {
-                decline: true,
-                ..Default::default()
-            }),
-            Vec3::ZERO
-        ),
-        stencil
-    );
-    assert_eq!(
-        draw(false, 0.5, Some(TriangleRay::default()), Vec3::ZERO),
-        classic
-    );
+    assert_eq!(draw(true, 0.5, Provider::Decline, &[Vec3::ZERO]), stencil);
+    assert_eq!(draw(false, 0.5, Provider::Install, &[Vec3::ZERO]), classic);
 }

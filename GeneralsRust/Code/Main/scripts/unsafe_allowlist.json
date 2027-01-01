@@ -68,6 +68,10 @@
       "constructs": 1,
       "undocumented": 0
     },
+    "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-renderer-3d/src/rendering/sun_occlusion_tests.rs": {
+      "constructs": 1,
+      "undocumented": 0
+    },
     "Code/Main/src/assets/manager.rs": {
       "constructs": 1,
       "undocumented": 0
