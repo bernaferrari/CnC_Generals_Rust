@@ -348,7 +348,7 @@ class WorkloadsTest(unittest.TestCase):
         self.assertFalse(pan_ready(reader, 2))
 
     def test_pan_latency_counts_each_matching_draw_by_output_and_subtracts_queue(self):
-        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        from presentation_trace import PAN_STEPS, pan_latency_report
         lines = [f"trace pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
                  for x in PAN_STEPS]
         lines[-1] = f"pan_draw x={PAN_STEPS[-1]} epoch=7 output=OcclusionFallback queue_us=1250 total_us=4000"
@@ -370,7 +370,7 @@ class WorkloadsTest(unittest.TestCase):
                 pan_latency_report(invalid)
 
     def test_pan_draws_allow_commanded_turns_but_reject_an_intermediate_rollback(self):
-        from sample_world_presentation import check_pan_draws
+        from presentation_trace import check_pan_draws
 
         def scene(draw, x):
             return f"[TRACE presentation_clock] scene draw={draw} epoch=7 eye={x},{draw},2"
@@ -389,7 +389,7 @@ class WorkloadsTest(unittest.TestCase):
             check_pan_draws(first + [scene(4, 3), "pan_draw x=921 epoch=8"])
 
     def test_pan_focus_loss_only_interrupts_an_active_drag(self):
-        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        from presentation_trace import PAN_STEPS, pan_latency_report
         lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
                  for x in PAN_STEPS]
         lost = "WM_KILLFOCUS: resetting keyboard state, releasing mouse focus"
@@ -399,7 +399,7 @@ class WorkloadsTest(unittest.TestCase):
             pan_latency_report([down, *lines[:2], lost])
 
     def test_pan_preview_uses_first_output_without_changing_delivery_statistics(self):
-        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        from presentation_trace import PAN_STEPS, pan_latency_report
         lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
                  for x in PAN_STEPS]
         delivery = pan_latency_report(lines)["Surface"]
@@ -424,7 +424,7 @@ class WorkloadsTest(unittest.TestCase):
         self.assertEqual(fallback["preview_error"]["max"], 0.00012)
 
     def test_pan_latency_rejects_incomplete_or_invalid_preview_measurements(self):
-        from sample_world_presentation import PAN_STEPS, pan_latency_report
+        from presentation_trace import PAN_STEPS, pan_latency_report
         lines = [f"pan_draw x={x} epoch=7 output=Surface queue_us=250 total_us=2250"
                  for x in PAN_STEPS]
         fields = " preview_us=125 preview_output=Surface preview_error=0.00012 preview_target_error=0"
@@ -514,7 +514,8 @@ class WorkloadsTest(unittest.TestCase):
 
 class PresentationClockTest(unittest.TestCase):
     def test_projected_follow_catches_backsteps_with_monotone_eye_and_clock(self):
-        from sample_world_presentation import check_presentation, parse_args
+        from presentation_trace import check_presentation
+        from sample_world_presentation import parse_args
 
         def trace(points, start=40):
             return [
@@ -564,7 +565,7 @@ class PresentationClockTest(unittest.TestCase):
         self.assertEqual(args.warmup, 40)
 
     def test_checked_follow_requires_valid_projection_evidence(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
         for fields in ("", "tracked_id=none tracked_ndc=none", "tracked_id=7",
                        "tracked_id=none tracked_ndc=0,0", "tracked_id=7 tracked_ndc=nan,0",
                        "tracked_id=a tracked_ndc=0,0", "tracked_id=7 tracked_ndc=0,0,0"):
@@ -574,7 +575,7 @@ class PresentationClockTest(unittest.TestCase):
                 check_presentation(rows, 40, check_motion=True, render_size="1920x1080")
 
     def test_follow_checks_subtick_travel_even_when_every_pose_advances(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
 
         def trace(positions, start=40):
             return [
@@ -607,7 +608,7 @@ class PresentationClockTest(unittest.TestCase):
         check_presentation(trace([0] * 60, 600), 600, check_motion=True)
 
     def test_flip_order_is_independent_of_worker_dispatch_and_occlusion(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
         def scene(i, surface="true"):
             return (f"[TRACE presentation_clock] scene draw={i} epoch=1 tick={i} worker=false "
                     f"frame={i} surface={surface} scheduled=1 blend=1")
@@ -625,14 +626,14 @@ class PresentationClockTest(unittest.TestCase):
                 check_presentation([scene(40), scene(41), scene(42, "false"), scene(43), *bad], 40)
 
     def test_rollback_below_warmup_cannot_disappear_from_the_trace(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
         rows = [f"[TRACE presentation_clock] scene draw={i} epoch=1 tick={tick} "
                 "worker=false scheduled=1 blend=1" for i, tick in enumerate([39, 40, 39, 41])]
         with self.assertRaisesRegex(RuntimeError, "backward"):
             check_presentation(rows, 40)
 
     def test_deadline_wrap_is_allowed_but_reversing_the_same_pose_fails(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
         rows = [
             f"[TRACE presentation_clock] scene draw={i} epoch=3 tick=8 worker=true scheduled={s} blend={b}"
             for i, (s, b) in enumerate([(0.75, 0.5), (0.0, 0.75), (0.25, 1.0)])
@@ -644,7 +645,7 @@ class PresentationClockTest(unittest.TestCase):
         check_presentation(rows + [rows[0].replace("epoch=3", "epoch=4")], 8)
 
     def test_monotone_clock_can_hide_a_reversing_camera(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
         rows = [
             f"[TRACE presentation_clock] scene draw={i} epoch=3 tick=8 worker=true "
             f"scheduled=0 blend={phase} eye={x},0,0"
@@ -656,8 +657,55 @@ class PresentationClockTest(unittest.TestCase):
         rows[2] = rows[2].replace("epoch=3", "epoch=4")
         self.assertEqual(check_presentation(rows, 8)["camera_reversals"], 0)
 
+    def test_mesh_backstep_with_monotone_draw_clock_and_a_held_pose(self):
+        from presentation_trace import check_presentation
+
+        def sample(positions):
+            rows = [f"[TRACE presentation_clock] scene draw={i} epoch=3 tick={i // 2} "
+                    f"worker=true scheduled=0 blend={i % 2 / 2} mesh_view=fixed "
+                    f"mesh_ndc=7,{x / 100},{y / 50};8,{i / 100},0;"
+                    for i, (x, y) in enumerate(positions)]
+            return check_presentation(rows, 0, render_size="200x100")["mesh_motion"]
+
+        result = sample([(0, 0), (2, 2), (2, 2), (1, 1), (3, 3)])
+        self.assertEqual(result["fixed_view_pairs"], 8)
+        self.assertEqual(result["backsteps"], 1)
+        self.assertEqual(result["same_tick_backsteps"], 0)
+        self.assertEqual(result["worst"]["actor"], 7)
+        self.assertEqual(result["worst"]["positions_px"][1], [102, 48])
+        self.assertEqual(result["worst"]["draws"], [0, 1, 3, 4])
+        self.assertAlmostEqual(result["worst"]["distance_px"], 2 ** 0.5)
+        for path in [[(0, 0), (1, 0), (0, 0), (-1, 0)],
+                     [(0, 0), (1, 0), (1, 1), (0, 1)],
+                     [(0, 0), (1, 0), (0.9, 0), (2, 0)],
+                     [(0, 0)] + [(2, 0)] * 5 + [(1, 0), (3, 0)]]:
+            self.assertEqual(sample(path)["backsteps"], 0)
+
+    def test_mesh_view_gaps_and_invalid_samples(self):
+        from presentation_trace import check_presentation
+        rows = [f"[TRACE presentation_clock] scene draw={i} epoch=3 tick={i} "
+                f"worker=true scheduled=0 blend=1 mesh_view=fixed mesh_ndc=7,{x},0;"
+                for i, x in enumerate([0, 0.2, 0.1, 0.3])]
+
+        def observe(lines):
+            return check_presentation(lines, 0, render_size="200x100")["mesh_motion"]
+
+        self.assertEqual(observe(rows)["backsteps"], 1)
+        grouped = observe([r.replace(f"tick={i}", "tick=2") + r.split("mesh_ndc=")[1].replace("7,", "8,")
+                           for i, r in enumerate(rows)])
+        self.assertEqual(grouped["same_tick_backsteps"], 2)
+        self.assertEqual(grouped["max_recoveries_per_draw"], 2)
+        for before, after in [("fixed", "zoom"), ("epoch=3", "epoch=4"), ("draw=1", "draw=8"),
+                              ("7,0.2,0;", ""), ("7,", "8,"), ("mesh_ndc=", "old=")]:
+            changed = [rows[0], rows[1].replace(before, after), *rows[2:]]
+            self.assertEqual(observe(changed)["moving_windows"], 0)
+        self.assertIsNone(observe([r.split("mesh_view=")[0] for r in rows]))
+        for bad in ("7,nan,0;", "7,inf,1;", "7,0,0;7,0,0;", "7,0;", "7,0,-2;"):
+            with self.assertRaisesRegex(RuntimeError, "Invalid mesh projection"):
+                observe([rows[0].replace("7,0,0;", bad), *rows[1:]])
+
     def test_visible_owner_and_terrain_holes_in_stationary_views(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
 
         def scene(i, owners="7,12", terrain=42, eligible="7,12", epoch=1):
             return (f"[TRACE presentation_clock] scene draw={i} epoch={epoch} tick={i} "
@@ -670,11 +718,11 @@ class PresentationClockTest(unittest.TestCase):
         # A legitimate visibility change, camera move or reset breaks continuity.
         for changed in [scene(2, owners="12", eligible="12"),
                         scene(2, owners="12").replace("eye=1", "eye=9"),
-                        scene(2, terrain=0, epoch=2)]:
+                        scene(2, terrain=0, epoch=2), scene(2, terrain=0).replace("draw=2", "draw=7")]:
             check_presentation([scene(1), changed, scene(3)], 1)
 
     def test_follow_detects_group_button_or_radar_column_flashing(self):
-        from sample_world_presentation import check_presentation
+        from presentation_trace import check_presentation
         rows = ["scene draw=0 epoch=3 tick=9 worker=false scheduled=0 blend=0",
                 "scene draw=1 epoch=3 tick=9 worker=true scheduled=0.5 blend=0.5",
                 "dock tick=9 keys=4", "groups tick=9 actions=1", "hud tick=9 shortcuts=1"]
@@ -790,7 +838,7 @@ class GpuTimingTest(unittest.TestCase):
 
 class CameraDragTest(unittest.TestCase):
     def test_worker_must_display_the_drag_between_simulation_ticks(self):
-        from sample_world_presentation import camera_motion, check_drag_motion
+        from presentation_trace import camera_motion, check_drag_motion
 
         def measure(xs):
             return camera_motion([(frame, (x, 0., 1.)) for frame, x in enumerate(xs)])

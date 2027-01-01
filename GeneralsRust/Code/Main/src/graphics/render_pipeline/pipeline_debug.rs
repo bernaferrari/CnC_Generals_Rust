@@ -74,23 +74,27 @@ impl RenderPipeline {
         }).take(128) {
             eligible.insert(o.id.0);
         }
-        let mut tracked_ndc = None;
+        // One submitted part per eligible actor. The probe undoes its local
+        // offset so changing draw order does not look like a unit jumping.
+        let mut projected = std::collections::BTreeMap::new();
+        let view = self.forward_pass.camera.get_cached_view_projection_matrix();
+        let viewport = self.forward_pass.tactical_viewport.normalized_bounds();
         let mut owners = std::collections::BTreeSet::new();
         for item in &self.render_items {
             if let RenderItemOwner::Object(id) = item.owner
                 && item.presentation_opacity > 0.
                 && matches!(item.render_pass, RenderPass::ForwardOpaque | RenderPass::ForwardTransparent)
                 && eligible.contains(&id.0)
+                && !item.shadow_only && !item.is_relic() && item.ruin.is_none()
             {
                 owners.insert(id.0);
-                if tracked == Some(id) && tracked_ndc.is_none()
-                    && !item.shadow_only && !item.is_relic() && item.ruin.is_none()
+                if let std::collections::btree_map::Entry::Vacant(entry) = projected.entry(id.0)
                     && let Some(row) = frame.objects.by_id(id)
+                    && let Some(point) = self.interpolation.trace_mesh_ndc(
+                        item, row.position, view, viewport,
+                    )
                 {
-                    tracked_ndc = self.interpolation.trace_mesh_ndc(
-                        item, row.position, self.forward_pass.camera.get_cached_view_projection_matrix(),
-                        self.forward_pass.tactical_viewport.normalized_bounds(),
-                    );
+                    entry.insert(point);
                 }
             }
         }
@@ -103,10 +107,23 @@ impl RenderPipeline {
         } else {
             trace.push_str(" tracked_id=none");
         }
-        if let Some(point) = tracked_ndc {
+        if let Some(point) = tracked.and_then(|id| projected.get(&id.0)) {
             let _ = write!(trace, " tracked_ndc={:.7},{:.7}", point.x, point.y);
         } else {
             trace.push_str(" tracked_ndc=none");
+        }
+        // Eye position alone misses zoom, rotation and viewport changes.
+        trace.push_str(" mesh_view=");
+        for component in view.to_cols_array().into_iter()
+            .chain(viewport.0.to_array()).chain(viewport.1.to_array())
+        {
+            let _ = write!(trace, "{:08x}", component.to_bits());
+        }
+        trace.push_str(" mesh_ndc=");
+        for (id, point) in projected {
+            if point.abs().max_element() <= 1. {
+                let _ = write!(trace, "{id},{:.7},{:.7};", point.x, point.y);
+            }
         }
         trace
     }
