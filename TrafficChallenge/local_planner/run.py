@@ -77,17 +77,36 @@ def game_metrics(line):
     return values
 
 
-def regressions(course, old, new):
+def checked_fields(old):
     # Once units miss their destination, settling in the wrong place is
     # meaningless. Compare the remainder directly on incomplete runs.
     fields = ["missed", "overlaps", "moving"]
     if not old["missed"] and not old["moving"]:
         fields.extend(["settled", "turn"])
+    return fields
+
+
+def regressions(course, old, new):
     return [
         f"{course} {k} increased from {old[k]} to {new[k]}"
-        for k in fields
+        for k in checked_fields(old)
         if new[k] > old[k]
     ]
+
+
+def movement_summary(pairs):
+    improved = tied = 0
+    for course, old, new in pairs:
+        if regressions(course, old, new):
+            continue
+        if any(new[k] < old[k] for k in checked_fields(old)):
+            improved += 1
+        else:
+            tied += 1
+    return (
+        f"Movement on {len(pairs)} paired runs — {improved} improved, "
+        f"{tied} tied, {len(pairs) - improved - tied} regressed"
+    )
 
 
 def replace_hook(file, old, new):
@@ -243,6 +262,7 @@ def game(args, build):
         target / "play" / ("traffic_lab.exe" if os.name == "nt" else "traffic_lab")
     )
     controls = {}
+    pairs = []
     failures = []
     for trial in ["control", "candidate"]:
         if trial == "candidate":
@@ -281,8 +301,8 @@ def game(args, build):
             )
             print(checked.stdout, flush=True)
             checked.check_returncode()
-            if "10 passed;" not in checked.stdout:
-                raise SystemExit("Expected ten local planner regression tests")
+            if "13 passed;" not in checked.stdout:
+                raise SystemExit("Expected thirteen local planner regression tests")
         for course in courses:
             print(f"{trial} {course}", flush=True)
             before = os.times()
@@ -316,7 +336,10 @@ def game(args, build):
                 if trial == "control":
                     controls[course] = stats
                 elif course in controls:
+                    pairs.append((course, controls[course], stats))
                     failures.extend(regressions(course, controls[course], stats))
+    if pairs:
+        print(movement_summary(pairs), flush=True)
     if failures:
         raise SystemExit("\n".join(failures))
 

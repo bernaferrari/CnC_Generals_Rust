@@ -47,35 +47,40 @@ For a nearly aligned approach the adapter also suppresses split-grip yaw and cor
 
 ### Vehicle recovery and contacts
 
-Some orders start inside blocked terrain. Rejecting every steering suggestion whose endpoint is blocked can prevent a vehicle from ever getting out. Fleet advice is checked by the host sweep. Columns with many blocked starts use a higher minimum speed for nonzero requests and can stop after a stall close to the assigned post. Short convoys defer escape turns and use a shorter following time. Vehicles with opposing direct orders take passing arcs. Each driver leaves the arc five vehicle lengths from its own post so it can approach without crossing the neighboring ranks. If most local vehicles are parked, the controller looks farther ahead to steer around them.
+Some orders start inside blocked terrain. Rejecting every steering suggestion whose endpoint is blocked can prevent a vehicle from ever getting out. Fleet advice is checked by the host sweep. Columns with many blocked starts use a higher minimum speed for nonzero requests and can stop after a stall close to the assigned post. When a route still points sharply away from a nearby post, the controller can favor the post once the center line clears the terrain. It checks up to 64 grid cells and keeps the existing route if the check runs out of budget. This correction applies between one and six hull lengths from the post and excludes gate maneuvers. The host still checks the full swept hull. Short convoys defer escape turns and use a shorter following time. Vehicles with opposing direct orders take passing arcs. Each driver leaves the arc five vehicle lengths from its own post so it can approach without crossing the neighboring ranks. If most local vehicles are parked, the controller looks farther ahead to steer around them.
 
-Large columns with nearly parallel orders use a common heading on the long approach. Each member retains a quarter of its own route direction and resumes individual steering within five half-lengths of the assigned post. The controller skips the neighbor search when every moving unit is following the column. A changed order invalidates the group decision. This helps formation travel on clear ground. It does not solve unreachable posts or replace terrain routing.
+Large columns with nearly parallel orders use a common heading on the long approach. The initial direction combines three parts common heading with one part individual route. During a sharp turn the current hull direction contributes 45% of the request, so the front of the column can start turning without repeatedly stopping the vehicles behind it. Individual steering takes over within five half-lengths of each post. As the column opens up, vehicles still on intermediate legs blend 40% of the direction to their post into the waypoint direction between one and three hull lengths out. This blend cannot trigger parking. The controller skips the neighbor search when every moving unit is following the column. A changed order invalidates the group decision. This helps formation travel on clear ground. It does not solve unreachable posts or replace terrain routing.
 
 Above 256 bodies the game adapter follows pedestrian routes directly. It clears walker intent only in the fleet input, preserving walker position, dimensions and velocity for vehicle avoidance. This saves a neighbor search per moving pedestrian and changes how vehicles predict their motion. When all active orders are on foot, the controller skips building a neighbor grid. When no walkers are moving, it passes the existing snapshot directly to the fleet. Each world owns its buffers. For large groups a nonzero cruising request retains at least 45% of march speed. After three stalled frames this falls to 15%. Zero requests remain stops. Small groups separate hostile pedestrians from the avoidance layer only when every active driver may ram them under the game's own rules. A short parallel column driving directly through these targets keeps its common heading until it clears the group or reaches the final approach.
 
-The focused tests cover both gate orientations, removed walls, speed limits, final approaches, column redirects, passing clearance, nearby crush targets, braking after stalls, pedestrian visibility in large groups, Classic rules and stale routes. `--check` compares missed arrivals, remaining motion and final overlap counts in every scenario. When the control finishes all orders it also compares last settling time and turning. Incomplete reports and regressions are errors. The runner collects failures across courses. Check transient overlaps, route waits and tick costs separately. The process CPU time on POSIX includes startup, data loading and reporting. Tick timings cover simulation only.
+The focused tests cover blocked corners, changes to assigned posts, turning into a column, both gate orientations, removed walls, speed limits, final approaches, column redirects, passing clearance, nearby crush targets, braking after stalls, pedestrian visibility in large groups, Classic rules and stale routes. `--check` compares missed arrivals, remaining motion and final overlap counts in every scenario. When the control finishes all orders it also compares last settling time and turning. Incomplete reports and regressions are errors. The runner collects failures across courses. The summary counts a run as improved if at least one checked value falls and none rise. A tie means all checked values match. A single increase counts as a regression. Check transient overlaps, route waits and tick costs separately. The process CPU time on POSIX includes startup, data loading and reporting. Tick timings cover simulation only.
 
 The translated return control keeps the group size and relative order but starts on clearer terrain. Outbound and return controls separate the two streams. The staggered version delays the return order. These are diagnostic runs. The full mixed cases retain simultaneous orders and their original deadlines.
 
 ## Measured limits
 
-The table compares the same game export at `a9c064436a` and kit `d949ad6` with two revisions of this consumer. The previous revision was `2d6fc79173`. The candidate passed the game's ordinary movement and tick budgets on 14 of 14 courses. The engine exceeded the deadline on `through`. The candidate matched or improved every checked movement metric in 19 of 21 relative comparisons, up from 15. Ties count as passes. Transient contact, enemies remaining and CPU time are separate measurements.
+The optimized game comparisons use the same export at `a9c064436a` and local kit `d949ad6`. The previous consumer was `a1c554e105`. Against the engine, the new consumer improved at least one checked metric with no regressions on 20 courses. The lone vehicle tied on all checks. The previous consumer passed 19 of 21 comparisons. The new one also passed the separate time and movement budgets on all 14 ordinary courses. The engine exceeded the movement budget on `through`.
 
 | Game measurement | Engine | Previous consumer | New consumer |
 |---|---:|---:|---:|
-| Last arrival, opposing columns | 8.0 s | 8.3 s | 7.8 s |
+| Last arrival, opposing columns | 8.0 s | 7.8 s | 7.8 s |
 | Last arrival, mixed gate | 19.4 s | 16.5 s | 16.5 s |
 | Temporary contact, mixed gate | 2.5 pair-s | 9.0 pair-s | 9.0 pair-s |
-| Average turn, two-vehicle gate | 187° | 217° | 165° |
-| Last arrival under fire | 6.3 s | 6.4 s | 6.3 s |
-| Last arrival, translated return | 13.5 s | 14.6 s | 14.6 s |
-| Missed orders across simultaneous crossings | 2,149 | 1,690 | 1,680 |
-| Overlapping pairs at cutoff | 388 | 242 | 266 |
-| Moving at cutoff | 1,669 | 1,613 | 1,582 |
+| Average turn, two-vehicle gate | 187° | 165° | 165° |
+| Last arrival, translated return | 13.5 s | 14.6 s | 13.1 s |
+| Temporary contact, translated return | 5.2 pair-s | 8.4 pair-s | 5.7 pair-s |
+| Missed orders, rough return | 66 | 65 | 65 |
+| Still moving, rough return | 67 | 70 | 67 |
+| Temporary contact, rough return | 104.2 pair-s | 296.7 pair-s | 296.0 pair-s |
+| Missed orders across simultaneous crossings | 2,149 | 1,680 | 1,680 |
+| Overlapping pairs at cutoff | 388 | 266 | 266 |
+| Moving at cutoff | 1,669 | 1,582 | 1,582 |
 
-The last three rows combine the simultaneous 1,000, 1,200 and 2,000 unit crossings. The new braking policy helped the two larger groups. At 1,000 units misses increased from 346 to 360. All three sizes still miss many orders. The two relative failures were a 1.1 second delay on the clear return and 70 moving vehicles versus 67 on the rough return. The latter had 65 misses versus the engine's 66 and both ended without overlapping pairs.
+The last three rows combine the simultaneous 1,000, 1,200 and 2,000 unit crossings. Their controller path is unchanged. Those three sizes still miss 360, 478 and 842 orders respectively. Transient contact, enemy counts, CPU cost and tick latency are outside the relative movement checks. Both returns informed the tuning. Changing how sharply the vehicles turn can change the order in which they reach a queue, so the timing gains need verification on other maps.
 
-On the standalone referee at `e576502`, the 30 courses have 4,952 orders in total. The control scores come from the previous run on the same seeds and referee. Consumer `2d6fc79173` used the same kit without the wall recovery maneuver.
+Two optimized runs of the three simultaneous crossings took 90.09 and 89.17 process CPU seconds for the engine versus 56.98 and 48.75 for the kit. That saves 36.7% and 45.3% respectively. CPU savings did not ensure a 30 Hz update. With a test build running, the kit's 2,000-unit p95 tick was 149.84 ms. After that build finished it was 35.00 ms, still above the 33.33 ms budget. Engine p95 was 44.57 and 97.27 ms. Other processes were active throughout, so these timings give a range on one machine.
+
+On the standalone referee at `e576502`, the 30 courses have 4,952 orders in total. The table below is the earlier standalone comparison between `2d6fc79173` and `a1c554e105`. The latter added the wall recovery maneuver. The game changes above leave that separate solver unchanged.
 
 | Seed | Previous arrivals | New arrivals | Higher score than Starter | Higher score than both references |
 |---|---:|---:|---:|---:|

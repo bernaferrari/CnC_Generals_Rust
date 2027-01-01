@@ -163,11 +163,18 @@ impl Controller {
                     > (5. * a.half_length).powi(2)
         };
         let aligned = |a: &Unit| {
-            (Vec2::from_array(a.direction)
+            let course = Vec2::from_array(a.direction)
                 .lerp(heading, 0.75)
-                .normalize_or_zero()
-                * a.speed)
-                .to_array()
+                .normalize_or_zero();
+            let forward = Vec2::from_array(a.forward);
+            // Turn into the formation before requesting the full change in
+            // heading. Keep the course dominant even when facing backwards.
+            let aim = if !self.column_orders.is_empty() && course.dot(forward) < 0.7 {
+                course.lerp(forward, 0.45).normalize_or_zero()
+            } else {
+                course
+            };
+            (aim * a.speed).to_array()
         };
         // While the entire column is cruising no one uses individual advice.
         if !self.column_orders.is_empty()
@@ -256,6 +263,34 @@ impl Controller {
                 } else {
                     Vec2::from_array(follow_at(a, advice[i].velocity, floor))
                 };
+                // Round intermediate bends as the ranks open. In a column,
+                // keep the waypoint dominant. On rough ground only cut a
+                // sharp detour when the line to the post is clear. Neither
+                // case changes the route, the hull sweep or permission to park.
+                let opening_ranks = !self.column_orders.is_empty();
+                if (opening_ranks || rough)
+                    && gate.is_none()
+                    && !a.walker
+                    && !a.distance.is_finite()
+                {
+                    let delta = goal - p;
+                    let distance = delta.length();
+                    let reach = if opening_ranks { 6. } else { 12. };
+                    if distance > 2. * a.half_length && distance < reach * a.half_length {
+                        let toward = delta.normalize_or_zero();
+                        if opening_ranks {
+                            v = f.lerp(toward, 0.4).normalize_or_zero() * a.speed;
+                        } else if f.dot(toward) < 0.7
+                            && clear_line(
+                                (p - Vec2::from_array(origin)) / cell,
+                                delta / cell,
+                                solid,
+                            )
+                        {
+                            v = f.lerp(toward, 0.75).normalize_or_zero() * a.speed;
+                        }
+                    }
+                }
                 if crossing
                     && self.turning.get(&a.id) == Some(&goals[i])
                     && a.distance > 2. * a.half_length
@@ -379,6 +414,33 @@ impl Controller {
             }));
         &self.commands
     }
+}
+
+// Traverse the short center line in grid coordinates. Sampling at fixed
+// intervals can skip a thin corner of a blocked tile. Bound the work even
+// when the caller uses a much finer grid than the vehicle footprint.
+fn clear_line(start: Vec2, delta: Vec2, solid: &dyn Fn(i32, i32) -> bool) -> bool {
+    let mut tile = start.floor();
+    let end = (start + delta).floor();
+    let step = delta.signum();
+    let edge = tile + step.max(Vec2::ZERO);
+    let mut gap = (edge - start).abs();
+    let span = delta.abs();
+    for _ in 0..64 {
+        if solid(tile.x as i32, tile.y as i32) {
+            return false;
+        }
+        if tile == end {
+            return true;
+        }
+        // Compare the times to the next grid lines without dividing by
+        // zero on horizontal or vertical legs.
+        let axis =
+            usize::from(tile.x == end.x || (tile.y != end.y && gap.y * span.x < gap.x * span.y));
+        tile[axis] += step[axis];
+        gap[axis] += 1.;
+    }
+    false
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -734,6 +796,85 @@ mod tests {
         assert!(crawling > 0. && crawling < rolling && rolling < car.speed);
         cars[0].direction = [0.; 2];
         assert_eq!(controller.plan_large(&cars)[0].velocity, [0.; 2]);
+    }
+
+    #[test]
+    fn rough_approach_rechecks_the_post_and_terrain_without_parking_at_a_bend() {
+        let car = Unit {
+            id: 1,
+            position: [5., 5.],
+            direction: [0., 1.],
+            forward: [0., 1.],
+            half_length: 15.,
+            half_width: 10.,
+            speed: 60.,
+            distance: f32::INFINITY,
+            ..Unit::default()
+        };
+        let parked = Unit {
+            id: 2,
+            position: [505., 505.],
+            speed: 0.,
+            ..car
+        };
+        let mut controller = Controller::default();
+        let mut drive = |tick, car, x, blocked| {
+            controller.plan(
+                tick,
+                &[car, parked],
+                &[[x, 5.], parked.position],
+                [0.; 2],
+                10.,
+                &|i, j| (i, j) == (50, 50) || (blocked && (i, j) == (5, 0)),
+            )[0]
+        };
+        let turn = drive(1, car, 105., false);
+        assert!(turn.velocity[0] > 50. && turn.velocity[1] > 0. && !turn.park);
+        assert_eq!(drive(2, car, 105., true).velocity, [0., 60.]);
+        assert!(drive(3, car, -95., false).velocity[0] < -50.);
+        let near = drive(4, car, 7., false);
+        assert_eq!(near.velocity, [0., 60.]);
+        assert!(!near.park);
+    }
+
+    #[test]
+    fn post_visibility_checks_short_corner_crossings_in_both_directions() {
+        let a = Vec2::new(0.25, 0.25);
+        let b = Vec2::new(3.25, 2.75);
+        let wall = |x, y| (x, y) == (1, 0);
+        assert!(!clear_line(a, b - a, &wall));
+        assert!(!clear_line(b, a - b, &wall));
+        assert!(clear_line(a, Vec2::Y * 5., &wall));
+        assert!(!clear_line(a, Vec2::X, &wall));
+        assert!(!clear_line(a, Vec2::X * 100., &|_, _| false));
+    }
+
+    #[test]
+    fn turning_into_a_column_keeps_forward_motion_and_rounds_the_last_bend() {
+        let mut units: Vec<_> = (0..72)
+            .map(|id| Unit {
+                id,
+                position: [100., 50. * id as f32],
+                direction: [1., 0.],
+                forward: [0., 1.],
+                half_length: 15.,
+                half_width: 10.,
+                speed: 60.,
+                distance: 600.,
+                ..Unit::default()
+            })
+            .collect();
+        let goals: Vec<_> = units.iter().map(|u| [700., u.position[1]]).collect();
+        let mut controller = Controller::default();
+        let launch = controller.plan(1, &units, &goals, [0.; 2], 10., &|_, _| false);
+        let v = Vec2::from_array(launch[0].velocity);
+        assert!(v.x > v.y && v.y > 0. && (v.length() - 60.).abs() < 0.001);
+        units[0].position = [640., 0.];
+        units[0].direction = [0., 1.];
+        units[0].distance = f32::INFINITY;
+        let bend = controller.plan(2, &units, &goals, [0.; 2], 10., &|_, _| false);
+        let [x, y] = bend[0].velocity;
+        assert!(y > x && x > 0. && !bend[0].park);
     }
 
     #[test]
