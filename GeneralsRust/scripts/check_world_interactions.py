@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-MAIN_FEATURES = "gpui-menu"
+MAIN_FEATURES = None
 
 
 def run(package, features, filters, *, include_ignored=False):

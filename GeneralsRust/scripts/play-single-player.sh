@@ -14,5 +14,5 @@ case "${1:-gpui}" in
     *) echo "Expected gpui, classic or wnd. See --help." >&2; exit 2 ;;
 esac
 if [ "$#" -gt 0 ]; then shift; fi
-exec cargo run --locked --release -p generals_main --no-default-features \
-    --features gpui-menu --bin generals -- -menu_backend "$backend" "$@"
+exec cargo run --locked --release -p generals_main \
+    --bin generals -- -menu_backend "$backend" "$@"

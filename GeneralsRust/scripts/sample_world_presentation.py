@@ -3,7 +3,7 @@
 Run from GeneralsRust. For comparable optimized runs with symbols on macOS,
 use the play profile and the same simulation window for each build.
 
-    cargo build --profile play --locked -p generals_main --bin generals --features gpui-menu,network
+    cargo build --profile play --locked -p generals_main --bin generals --features network
     python3 scripts/sample_world_presentation.py --binary target/play/generals --direct --heartland-shield --extreme-crowd --crowd-4k --no-vsync --gpu-timings --end-tick 300 --repeats 2 --verify-digest --require-visible
 
 Direct skirmishes reuse the game process. Each build gets a private profile.

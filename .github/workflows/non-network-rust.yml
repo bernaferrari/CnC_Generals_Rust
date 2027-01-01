@@ -171,6 +171,9 @@ jobs:
             libxrandr-dev \
             libxcursor-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libfontconfig1-dev \
+            libfreetype-dev \
             libwayland-dev \
             libgl-dev \
             libglx-dev \
@@ -341,6 +344,9 @@ jobs:
             libxrandr-dev \
             libxcursor-dev \
             libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libfontconfig1-dev \
+            libfreetype-dev \
             libwayland-dev \
             libgl-dev \
             libglx-dev \
@@ -452,7 +458,7 @@ jobs:
       - name: Check GPUI Kit consumers
         run: >-
           cargo check --locked -p generals_main -p ui_framework -p image_packer
-          --features generals_main/gpui-menu,ui_framework/gpui,image_packer/ui
+          --features ui_framework/gpui,image_packer/ui
 
       - name: Check optional offscreen battle host
         if: runner.os == 'macOS'

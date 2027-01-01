@@ -509,7 +509,7 @@ impl CnCGameEngine {
             && host_control_bar_bridge_is_offline_product_mode(self.match_view.game_mode)
     }
 
-    #[cfg(feature = "gpui-menu")]
+    #[cfg(gpui_menu_native)]
     pub(super) fn cancel_builder_site(&mut self, builder: ObjectId, site: ObjectId) {
         let player = self.local_player_id_for_ui();
         if !self.host_effective_input_enabled()

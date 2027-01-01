@@ -46,7 +46,7 @@ Ordinary play populates the library on demand. To convert the mounted game befor
 ```sh
 export GENERALS_MODEL_LIBRARY="$HOME/GeneralsModels"
 cargo run --locked -p generals_main --bin model_library
-GENERALS_MODEL_SOURCE=glb cargo run --locked -p generals_main --features gpui-menu --bin generals -- --ui gpui
+GENERALS_MODEL_SOURCE=glb cargo run --locked -p generals_main --bin generals -- --ui gpui
 ```
 
 The converter accepts explicit BIG files or directories containing BIG files after `--`. With no arguments it uses the default archive search. Check the conversion summary for unresolved assets. A library populated by ordinary play covers only the assets already requested. Run conversion again for changed content before using read-only mode.

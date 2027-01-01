@@ -3,7 +3,7 @@
 The opt-in WGPU path draws models from horizontal pixel slices. The normal launcher keeps its existing behavior. Both paths currently require a configured game installation. Run these commands from GeneralsRust with the usual local data paths set.
 
 ```bash
-cargo build --locked -p generals_main --features gpui-menu,network --bin generals --bin pack_sprite_stack
+cargo build --locked -p generals_main --features network --bin generals --bin pack_sprite_stack
 scripts/run_sprite_lite.sh
 ```
 

@@ -3,7 +3,7 @@
 New games use Enhanced rules by default. To run a desktop game with Classic rules, use Rust 1.100 or newer for the desktop menu. From `GeneralsRust`, run
 
 ```sh
-cargo +1.100.0 run --locked --profile play -p generals_main --bin generals --features gpui-menu,original-rules
+cargo +1.100.0 run --locked --profile play -p generals_main --bin generals --features original-rules
 ```
 
 Classic selects the original behavior where the port has two implementations. It skips the extra small-arms scatter, damage and firing cadence rolls and the extra skirmish AI spending and army orders. The pathfinder uses the original saved-goal adjustment for wide units. This setting does not imply that every subsystem has been verified against C++.

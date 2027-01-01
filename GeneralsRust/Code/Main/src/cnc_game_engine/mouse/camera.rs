@@ -1653,7 +1653,7 @@ impl CnCGameEngine {
     }
     /// Discard both drag and tap state without resetting the camera pose
     /// or interrupting a simultaneous right-button pan.
-    #[cfg(feature = "gpui-menu")]
+    #[cfg(gpui_menu_native)]
     pub(in crate::cnc_game_engine) fn cancel_mmb_lookat_rotate(&mut self) {
         self.pointer.is_mmb_rotating = false;
         self.pointer.mmb_anchor = None;

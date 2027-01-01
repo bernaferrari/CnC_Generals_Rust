@@ -612,7 +612,7 @@ impl CommandLineArgs {
             match backend.as_deref() {
                 Some("wnd") => {}
                 Some("gpui") if cfg!(gpui_menu_native) => {}
-                Some("gpui") => anyhow::bail!("The GPUI menu requires a desktop build with the gpui-menu feature (Linux, macOS, or Windows)"),
+                Some("gpui") => anyhow::bail!("The GPUI menu requires a desktop build (Linux, macOS, or Windows)"),
                 _ => anyhow::bail!("-menu_backend requires wnd or gpui"),
             }
         }

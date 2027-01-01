@@ -10,7 +10,7 @@ Start with contacts and movement, then environmental response and destruction. P
 
 Run `python3 scripts/check_world_interactions.py --retail-shell --gpu` from GeneralsRust with the installation paths described in the script. The automated checks cover only part of the review. Inspect motion at normal speed and the same moments paused.
 
-For a one-minute timing sample, build the native app with `cargo build --locked -p generals_main --bin generals --features gpui-menu,network`. Run `python3 scripts/sample_world_presentation.py --limit 60` and repeat at 120 and 144. Use `--surface 0 --particles 0` for the original settings. The tool uses a private profile. Report the returned pixel dimensions and achieved rates. A menu run cannot substitute for a crowded skirmish.
+For a one-minute timing sample, build the native app with `cargo build --locked -p generals_main --bin generals --features network`. Run `python3 scripts/sample_world_presentation.py --limit 60` and repeat at 120 and 144. Use `--surface 0 --particles 0` for the original settings. The tool uses a private profile. Report the returned pixel dimensions and achieved rates. A menu run cannot substitute for a crowded skirmish.
 
 For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-eagle.png` with a fresh output path. The camera follows the starting USA vehicle toward the center. Compare the reported camera targets and ticks before comparing frames. Capture starts after timing ends.
 

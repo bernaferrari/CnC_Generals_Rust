@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise the actual GPUI child with macOS keyboard events.
 
-Run from GeneralsRust with the path to a gpui-menu build. Only the spawned
+Run from GeneralsRust with the path to a desktop build. Only the spawned
 process receives input. This exercises menu dispatch, not engine gameplay.
 """
 import argparse

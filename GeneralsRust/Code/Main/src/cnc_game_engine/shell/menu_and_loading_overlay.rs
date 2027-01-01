@@ -765,7 +765,7 @@ impl CnCGameEngine {
     /// it resolves retail assets, validates them, and attempts a window load when
     /// the client GUI is available. Missing assets are logged honestly.
     pub(super) fn ensure_gameplay_layouts(&mut self) {
-        #[cfg(feature = "gpui-menu")]
+        #[cfg(gpui_menu_native)]
         if self.control.control_bar.native_hud() {
             // Bind the receiving world and command bridge without loading a layout.
             self.show_owned_control_bar(true);

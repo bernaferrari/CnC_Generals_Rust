@@ -80,7 +80,7 @@ CARGO_TARGET_DIR = { value = "target", relative = true }
 # (features × bins × tests × examples) and is how this tree hit ~70 GB.
 [alias]
 # Play the game: the modern interface, with networking, at full speed.
-play = ["run", "--locked", "--profile", "play", "-p", "generals_main", "--features", "gpui-menu,network", "--bin", "generals", "--"]
+play = ["run", "--locked", "--profile", "play", "-p", "generals_main", "--features", "network", "--bin", "generals", "--"]
 check-main = "check -p generals_main --all-targets"
 check-logic = "check -p gamelogic --all-targets"
 check-all = "check --workspace --all-targets"
@@ -101,4 +101,4 @@ clean-dev = "clean --profile dev"
 
 # Profile Metal submission without objc2's per-message method signature checks.
 # Ordinary dev builds and tests retain them. WGPU validation stays enabled.
-build-metal-battle = ["build", "--config", "profile.dev.package.generals-sim.opt-level=2", "--config", "profile.dev.package.objc2.debug-assertions=false", "-p", "generals_main", "--features", "gpui-menu,network", "--bin", "generals"]
+build-metal-battle = ["build", "--config", "profile.dev.package.generals-sim.opt-level=2", "--config", "profile.dev.package.objc2.debug-assertions=false", "-p", "generals_main", "--features", "network", "--bin", "generals"]

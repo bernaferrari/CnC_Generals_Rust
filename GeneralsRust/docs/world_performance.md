@@ -25,7 +25,7 @@ Legacy camera controls retain the chosen text, captions, team contrast, health b
 Run from GeneralsRust with the game data installed. The sampler uses a private profile and defaults to Balanced at native resolution for repeatability. For the shipping scale, pass `--world-scale 0`. Fixed percentages are 70, 75, 85 and 100. The fixed 4K crowd option requires 100.
 
 ```sh
-cargo +1.100.0 build --locked --profile play -p generals_main --bin generals --features gpui-menu,network
+cargo +1.100.0 build --locked --profile play -p generals_main --bin generals --features network
 python3 scripts/benchmark_world.py --fresh-30 --gpu-timings > /tmp/world-before.jsonl
 ```
 
@@ -96,7 +96,7 @@ The inspector shows time spent moving, acquiring targets and fighting, resolving
 The scenes above contain no real opponent, so they cannot show a slow or idle computer player. `match_lab` plays whole skirmishes between computer players without a window, three pairings at once, and prints one row per player per minute: cash, buildings, units, losses and milliseconds per tick.
 
 ```sh
-cargo +1.100.0 run --locked --profile play -p generals_main --bin match_lab --features gpui-menu,network -- 12
+cargo +1.100.0 run --locked --profile play -p generals_main --bin match_lab --features network -- 12
 ```
 
 The arguments are minutes, seeds and map. Set `LAB_PLANS=1` to also see what each base is waiting for and every large deposit. Healthy matches keep cash low, keep building units, lose some of them, and end. Savings that only climb mean the opponent has stalled.

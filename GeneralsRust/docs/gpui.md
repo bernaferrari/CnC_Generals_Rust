@@ -3,7 +3,7 @@
 From `GeneralsRust`, build the desktop binary with your retail assets configured. The default feature set includes the game client. This command also enables GPUI and networking.
 
 ```sh
-cargo +1.100.0 build --locked -p generals_main --bin generals --features gpui-menu,network
+cargo +1.100.0 build --locked -p generals_main --bin generals --features network
 ```
 
 To play, run `cargo play`.
@@ -193,7 +193,7 @@ Each computer needs its own LAN IPv4 address. The lobby uses UDP 8086, discovery
 
 **Direct 1v1** also supports manual setup without the lobby. Enter the other computer’s address on each machine, choose the same map, and compare the eight-digit codes before both pressing **Start game**. Player 1 has the lower IPv4 address. Both use random factions and a shared deterministic seed. The code compares setup choices, including the map CRC when available. It does not confirm that the peer has connected.
 
-For an offline build use `--no-default-features --features gpui-menu`. The Multiplayer page explains why LAN play is unavailable.
+For an offline build, drop `--features network`. The Multiplayer page explains why LAN play is unavailable.
 
 ## Offline presentation coverage
 
@@ -261,7 +261,7 @@ Add `--json` to inspect map names, script branches, action parameters and unreso
 To classify every layout in the installed Zero Hour archive and inspect the offline widget trees, run this from `GeneralsRust` on a desktop host.
 
 ```sh
-GENERALS_RETAIL_CONTENT_ROOT="$GENERALS_RETAIL_DIR" cargo test --locked -p generals_main --no-default-features --features gpui-menu --lib gpui_menu_host::layout_inventory:: --include-ignored --nocapture --test-threads=1
+GENERALS_RETAIL_CONTENT_ROOT="$GENERALS_RETAIL_DIR" cargo test --locked -p generals_main --lib gpui_menu_host::layout_inventory:: --include-ignored --nocapture --test-threads=1
 ```
 
 The English retail archive contains 80 layouts. The test parses 921 authored windows across 37 offline layouts. Forty network layouts, two Windows IME overlays and an unused marketing screen are classified separately.

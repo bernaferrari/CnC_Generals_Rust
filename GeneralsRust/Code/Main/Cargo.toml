@@ -23,9 +23,17 @@ renderer = [
     "dep:raw-window-handle",
 ]
 # Only the desktop/client composition owns playback. Match hosts still dispatch audio events.
-game_client = ["renderer", "dep:game_client", "dep:rodio", "game_engine/audio"]
-gpui-menu = ["game_client", "dep:gpui-kit", "gpui-kit/component", "gpui-kit/assets"]
-virtual-host = ["gpui-menu", "dep:gpui-virtual"]
+# GPUI draws its interface on desktop targets.
+game_client = [
+    "renderer",
+    "dep:game_client",
+    "dep:rodio",
+    "game_engine/audio",
+    "dep:gpui-kit",
+    "gpui-kit/component",
+    "gpui-kit/assets",
+]
+virtual-host = ["game_client", "dep:gpui-virtual"]
 network = ["dep:game_network", "dep:tokio", "game_client?/network"]
 
 # Development tools and debugging

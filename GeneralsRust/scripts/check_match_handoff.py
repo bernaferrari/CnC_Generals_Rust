@@ -1,6 +1,6 @@
 """Drive native GPUI input, pause and save/restore in a private Lone Eagle match.
 
-Run from GeneralsRust with installed retail content and a gpui-menu binary
+Run from GeneralsRust with installed retail content and a desktop binary
 that supports GPUI control-file input.
 Use --terrain for three same-map restores on a normal play build. That mode
 reports CPU terrain update times, including command submission, not GPU time.
