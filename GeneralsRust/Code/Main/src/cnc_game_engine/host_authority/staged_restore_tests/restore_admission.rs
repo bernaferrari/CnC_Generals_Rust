@@ -227,9 +227,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             let save_result = {
                 let mut client =
                     game_client::core::game_client::GameClient::new().expect("source client");
-                client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                    &source.services.world_services,
-                )));
+                client.bind_logic_world(&source.services.world_services);
                 client.set_frame(41);
                 let info = save_info("valid_map", map_name.clone());
                 saves.save(

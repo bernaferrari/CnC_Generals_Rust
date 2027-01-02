@@ -215,7 +215,7 @@ pub struct GameClient {
     pub(crate) audio: ClientAudio,
     /// Presentation companion for the driving GameLogic instance. Bound by
     /// the engine only when a world becomes active, never by construction.
-    visual_world: Option<gamelogic::helpers::ClientVisualHandle>,
+    logic_world: Option<Arc<WorldServices>>,
     captions: ClientCaptions,
     /// Drawable inventory for this receiving GameClient. The process-global
     /// manager remains only for standalone compatibility callers.

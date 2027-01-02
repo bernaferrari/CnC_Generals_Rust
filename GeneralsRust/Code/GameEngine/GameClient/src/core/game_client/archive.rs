@@ -32,7 +32,6 @@ impl GameClient {
         &mut self,
         owned: &[NativeAuxiliaryReceipt],
     ) -> Result<GameClientArchive, String> {
-        self.import_objectless_from_logic_client();
         let save_entries = self.collect_saveable_drawables_excluding_owned(owned)?;
         let mut drawables = Vec::with_capacity(save_entries.len());
         for (drawable_id, template_name) in save_entries {
@@ -154,7 +153,6 @@ impl GameClient {
             ui.live_hud.named_timer_flash = flash;
         }
         self.pending_drawable_post_process_order = Some(decoded_drawable_order);
-        self.export_objectless_to_logic_client();
         Ok(())
     }
 

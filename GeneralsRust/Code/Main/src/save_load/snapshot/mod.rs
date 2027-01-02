@@ -168,7 +168,7 @@ pub use client_drawable::*;
 #[cfg(feature = "game_client")]
 pub(crate) use game_client_save::capture_game_client_archive_excluding_owned;
 pub use game_client_save::{
-    GameClientArchive, restore_objectless_from_client_drawables, validate_game_client_archive,
+    GameClientArchive, validate_game_client_archive,
 };
 #[cfg(test)]
 pub use game_client_save::{capture_game_client_archive, restore_game_client_from_archive};

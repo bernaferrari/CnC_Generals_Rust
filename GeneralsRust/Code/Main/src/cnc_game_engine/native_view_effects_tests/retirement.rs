@@ -598,10 +598,6 @@ fn actual_client_reset_retires_renderer_receipts_before_logic_reset_and_preserve
     pipeline
         .retire_native_drawables_after_client_reset(&client_drawables)
         .unwrap();
-    gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-        &world.services.world_services,
-    ))
-    .clear_visual_state_for_reset();
     assert!(!pipeline
         .borrow_native_installed_poses()
         .has_drawable_lifetime(id.0));

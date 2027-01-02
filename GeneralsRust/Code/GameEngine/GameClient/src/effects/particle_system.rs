@@ -474,19 +474,6 @@ fn affine_from_glam_cols(cols: [f32; 16]) -> (Mat3, Vec3) {
     (rot, trans)
 }
 
-/// C++ drawable attach uses `getFullyObscuredByShroud()` (black shroud),
-/// not the object-attach Fogged test.
-fn drawable_state_is_shrouded(
-    state: &gamelogic::helpers::DrawableState,
-) -> bool {
-    if let Some(draw) = state.drawable.as_ref() {
-        if let Ok(guard) = draw.read() {
-            return guard.fully_obscured_by_shroud();
-        }
-    }
-    false
-}
-
 /// Borrowed receiving Drawable observation for one native particle phase.
 #[derive(Clone, Copy)]
 pub(crate) struct DrawableParticlePose {

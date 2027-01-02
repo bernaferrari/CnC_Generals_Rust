@@ -49,35 +49,6 @@ impl ParticleSystem {
                 self.destroy();
                 return;
             }
-            if let Some(client) = gamelogic::helpers::TheGameClient::get() {
-                if let Some(state) = client.find_drawable_by_id(self.attached_drawable_id.0) {
-                    self.last_position = self.position;
-                    if let Some(draw) = state.drawable.as_ref() {
-                        if let Ok(guard) = draw.read() {
-                            let (rot, trans) =
-                                affine_from_glam_cols(guard.get_transform_matrix().to_cols_array());
-                            self.parent_transform = Some(rot);
-                            self.position = Vec3::from(trans);
-                        } else {
-                            self.apply_yaw_parent_pose(
-                                state.position.x,
-                                state.position.y,
-                                state.position.z,
-                                state.orientation,
-                            );
-                        }
-                    } else {
-                        self.apply_yaw_parent_pose(
-                            state.position.x,
-                            state.position.y,
-                            state.position.z,
-                            state.orientation,
-                        );
-                    }
-                    self.is_shrouded = drawable_state_is_shrouded(&state);
-                    return;
-                }
-            }
             self.attached_drawable_id = DrawableId::INVALID;
             self.destroy();
             return;

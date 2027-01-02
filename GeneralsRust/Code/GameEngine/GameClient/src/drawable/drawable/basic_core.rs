@@ -56,35 +56,6 @@ impl BasicDrawable {
         self.loco_info.as_ref().map(|loco| &loco.wheel_info)
     }
 
-    pub fn publish_wheel_info_to_logic(&self) {
-        self.publish_wheel_info_to_logic_via(None);
-    }
-
-    pub fn publish_wheel_info_to_logic_via(
-        &self,
-        port: Option<&dyn generals_presentation::client_ports::ClientDrawableVisualPort>,
-    ) {
-        let Some(object_id) = self.object_id else {
-            return;
-        };
-        let Some(wheel) = self.get_wheel_info() else {
-            return;
-        };
-        let info = generals_presentation::draw::DrawWheelInfo {
-            front_left_height_offset: wheel.front_left_height_offset,
-            front_right_height_offset: wheel.front_right_height_offset,
-            rear_left_height_offset: wheel.rear_left_height_offset,
-            rear_right_height_offset: wheel.rear_right_height_offset,
-            wheel_angle: wheel.wheel_angle,
-            frames_airborne: wheel.frames_airborne,
-        };
-        if let Some(port) = port {
-            port.set_object_wheel_info(object_id, info);
-        } else if let Some(client) = gamelogic::helpers::TheGameClient::get() {
-            client.set_object_wheel_info(object_id, info);
-        }
-    }
-
     /// C++ `Drawable::stopAmbientSound`.
     pub fn stop_ambient_sound(&mut self) {
         if let Some(event) = self.ambient.event.take() {

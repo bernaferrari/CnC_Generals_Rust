@@ -217,9 +217,7 @@ End
                             .is_empty()
                     );
                     let mut client = game_client::core::game_client::GameClient::new().unwrap();
-                    client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
-                        Arc::clone(&source.services.world_services),
-                    ));
+                    client.bind_logic_world(&source.services.world_services);
                     let info = save_info("owned_services", map_name.clone());
                     saves
                         .save(

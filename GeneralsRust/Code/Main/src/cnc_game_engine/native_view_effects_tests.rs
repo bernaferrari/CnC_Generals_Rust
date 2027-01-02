@@ -411,7 +411,6 @@ End
     let mut modes = super::mouse::LookAtHostModes::default();
     let active = 1u128 << crate::game_logic::host_enum_table_residual::partially_constructed_model_bit();
     let mut installed_emitter = None;
-    let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&world.services.world_services));
     for (clock, bits) in [
         (0, 0), (10, active), (1010, active), (2010, active), (3010, active),
         (3011, active), (3012, active), (4000, active), (5000, active),
@@ -495,7 +494,7 @@ End
         receiver.view.finish(&mut world.view.session_view);
         let active_systems: Vec<_> = receiver.drawables.as_mut().unwrap().particle_systems().draw_particle_systems()
             .into_iter().filter(|system| !system.is_destroyed()).collect();
-        let saved = pipeline.capture_client_drawable_snapshot(&visual_world);
+        let saved = pipeline.capture_client_drawable_snapshot();
         let scaffold = saved.drawables.iter().find(|row| row.draw_module_index == 1);
         use crate::save_load::snapshot::ClientDrawableAnimationMode;
         let animation = scaffold.and_then(|row| row.animation.as_ref());

@@ -245,7 +245,6 @@ impl BasicDrawable {
             icon_info.update(logic_frame);
         }
 
-        self.publish_wheel_info_to_logic();
         if let Some((ambient, audio_device, instance)) = ambient {
             ambient.update_after_client_modules(self, audio_device, instance)?;
         } else {

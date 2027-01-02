@@ -981,10 +981,6 @@ impl SnapshotBuilder {
         // CHUNK_GameClient belongs to the presentation client. The host keeps
         // its bytes staged until the candidate GameLogic commits; applying
         // them here would mutate the still-playable client's drawables.
-        let visual_world = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-            &game_logic.services.world_services,
-        ));
-        restore_objectless_from_client_drawables(&visual_world, &snapshot.client_drawables);
         // The logical builder has no native presentation owner. Its caller
         // restores CHUNK_ParticleSystem into the detached native candidate after
         // reconstructing that candidate's saved Drawables, before terrain admit.

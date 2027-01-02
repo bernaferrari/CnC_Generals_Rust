@@ -155,13 +155,6 @@ impl CnCGameEngine {
                 )));
             }
         }
-        // Clear the presentation bridge belonging to this engine's world even
-        // if a save/load candidate is temporarily the ambient active world.
-        gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-            &self.host_game_logic().services.world_services,
-        ))
-        .clear_visual_state_for_reset();
-
         if delete_network {
             // C++ GameEngine.cpp:699-704 `delete TheNetwork`.
             crate::network::clear_active_network_interface();

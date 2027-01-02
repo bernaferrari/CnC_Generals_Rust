@@ -42,36 +42,3 @@ pub fn restore_game_client_from_archive(
         .restore_from_archive(archive)
         .map_err(SaveLoadError::Serialization)
 }
-
-pub fn restore_objectless_from_client_drawables(
-    visual_world: &gamelogic::helpers::ClientVisualHandle,
-    snapshot: &super::ClientDrawableWorldSnapshot,
-) {
-    for drawable in &snapshot.drawables {
-        if drawable.object_id != 0 {
-            continue;
-        }
-        let template = drawable.source_template_name.trim();
-        if template.is_empty() || drawable.draw_module_index == 0 {
-            continue;
-        }
-        visual_world.restore_objectless_drawable(
-            drawable.draw_module_index,
-            &gamelogic::helpers::DrawableState {
-                template_name: template.to_string(),
-                indicator_color: generals_game_domain::primitives::Color::default(),
-                position: glam::Vec3::ZERO,
-                orientation: 0.0,
-                shroud_status_object_id: generals_game_domain::primitives::INVALID_ID,
-                beam_start: None,
-                beam_end: None,
-                beam_width: None,
-                laser_growth_frames: None,
-                laser_growth_start_frame: None,
-                projectile_stream: None,
-                drawable: None,
-                expiration_frame: None,
-            },
-        );
-    }
-}

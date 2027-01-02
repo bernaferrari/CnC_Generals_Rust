@@ -99,9 +99,7 @@ impl CnCGameEngine {
         self.host_admit_snow_for_world();
         self.commit_native_world_epoch(epoch);
         self.control.game_client
-            .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                &self.game_logic.services.world_services,
-            )));
+            .bind_logic_world(&self.game_logic.services.world_services);
 
         self.invalidate_presentation_terrain_cache();
         self.render.draw_module_name_cache.borrow_mut().clear();
@@ -350,9 +348,7 @@ impl CnCGameEngine {
         }
         self.host_admit_snow_for_world();
         self.control.game_client
-            .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                &self.game_logic.services.world_services,
-            )));
+            .bind_logic_world(&self.game_logic.services.world_services);
         Ok(())
     }
 

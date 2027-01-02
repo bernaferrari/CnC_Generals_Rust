@@ -574,7 +574,6 @@ impl GameClient {
         // before this sync created the receiving Drawable. Apply the exact
         // bound world's persistent states after admission, preserving the C++
         // constructor-time property before any subsequent render.
-        self.apply_receives_dynamic_light_states();
 
         Ok((created, updated, pruned))
     }

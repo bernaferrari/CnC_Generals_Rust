@@ -254,9 +254,7 @@ impl CnCGameEngine {
 
         self.control
             .game_client
-            .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                &self.game_logic.services.world_services,
-            )));
+            .bind_logic_world(&self.game_logic.services.world_services);
 
         // CampaignManager.cpp:226 resolves one file through the application's
         // local and BIG archive mounts.

@@ -96,9 +96,7 @@ fn save(m: &mut SaveFileManager, slot: &str, w: &GameLogic) {
     };
     {
         let mut client = game_client::core::game_client::GameClient::new().unwrap();
-        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-            &w.services.world_services,
-        )));
+        client.bind_logic_world(&w.services.world_services);
         client.set_frame(23);
         m.save(crate::save_load::SaveRequest::new(slot, w, &info).with_client(&mut client))
             .unwrap();

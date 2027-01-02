@@ -61,7 +61,7 @@ impl GameClient {
                 native_audio_device: None,
                 native_audio_instance: Default::default(),
             },
-            visual_world: None,
+            logic_world: None,
             captions: ClientCaptions::default(),
             host_contained_flash_queue: Vec::new(),
             client_random: game_engine::common::random_value::RandomState::default(),
@@ -198,26 +198,15 @@ impl GameClient {
         self.initialized = true;
     }
 
-    /// Command ingress for the world admitted to this client, when bound.
-    /// Ownerless compatibility callers use the legacy active-world queue.
-    pub(crate) fn command_ingress_port(
-        &self,
-    ) -> Option<gamelogic::helpers::ClientCommandIngressPort> {
-        self.visual_world
-            .as_ref()
-            .map(|visual_world| visual_world.command_ingress_port())
-    }
 
     /// Bind the committed logic world's presentation queues to this client.
     /// A staged candidate does not call this until its world is installed.
-    pub fn bind_visual_world(&mut self, visual_world: gamelogic::helpers::ClientVisualHandle) {
+    pub fn bind_logic_world(&mut self, world: &Arc<WorldServices>) {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            ui.bind_logic_world(visual_world.world_services());
+            ui.bind_logic_world(world);
         }
-        crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
-            visual_world.world_services(),
-        );
-        self.visual_world = Some(visual_world);
+        crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(world);
+        self.logic_world = Some(Arc::clone(world));
     }
 
     /// Discard presentation-owned Drawable state after a successful world
@@ -348,10 +337,7 @@ impl GameClient {
         self.subsystem_manager.reset_all()?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
         // (GameClient.cpp:450).
-        let world = self
-            .visual_world
-            .as_ref()
-            .map(|handle| std::sync::Arc::clone(handle.world_services()));
+        let world = self.logic_world.clone();
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
             match world.as_deref() {
                 Some(world) => crate::eva::reset_eva_system_for_world(&mut ui.eva, world),
@@ -589,7 +575,7 @@ impl GameClient {
             .lock()
             .get_or_insert_with(crate::terrain::terrain_visual::TerrainVisualImpl::new)
             .init()?;
-        crate::terrain::terrain_visual::connect_terrain_visual();
+        crate::terrain::terrain_visual::register_overlay_rebuild_hooks();
         Ok(())
     }
 
@@ -623,7 +609,7 @@ impl GameClient {
         self.shell.menu_manager.init_challenge_generals();
 
         // Observer-locality and tactical-view audio hooks are installed by
-        // bind_visual_world into the exact admitted world; installing them
+        // bind_logic_world into the exact admitted world; installing them
         // here would select whatever world happened to be active during
         // client initialization.
 
@@ -782,8 +768,8 @@ impl GameClient {
         self.ensure_receiving_in_game_ui();
         let ui = self.subsystem_manager.in_game_ui.as_mut().expect("receiving UI");
         ui.init()?;
-        if let Some(handle) = self.visual_world.as_ref() {
-            ui.bind_logic_world(handle.world_services());
+        if let Some(world) = self.logic_world.as_ref() {
+            ui.bind_logic_world(world);
         }
         // InGameUI.cpp creates the transport eagerly. Native presentation
         // binds directly to this client's recorder, including during seeks.

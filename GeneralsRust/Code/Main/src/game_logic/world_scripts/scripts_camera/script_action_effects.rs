@@ -531,11 +531,6 @@ impl GameLogic {
             if let Some(native_ui) = ui.ui.as_deref_mut() {
                 native_ui.cameo_flash(&flash.command_button_name, flash.flash_count);
             }
-            let script_actions = gamelogic::helpers::ClientVisualHandle::new(
-                std::sync::Arc::clone(&self.services.world_services),
-            )
-            .script_action_port();
-            script_actions.queue_cameo_flash(&flash.command_button_name, flash.flash_count);
             self.mission
                 .script_hud
                 .script_cameo_flash_count

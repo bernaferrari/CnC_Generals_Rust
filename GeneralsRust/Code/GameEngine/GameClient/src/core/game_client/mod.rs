@@ -18,6 +18,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use gamelogic::system::engine_stores::WorldServices;
 use std::thread;
 use std::time::Duration;
 use crate::ClientInstant as Instant;

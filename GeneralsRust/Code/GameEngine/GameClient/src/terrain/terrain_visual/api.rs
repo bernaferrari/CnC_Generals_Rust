@@ -45,36 +45,8 @@ pub fn init_terrain_visual() -> TerrainResult<()> {
         let arc = std::sync::Arc::new(parking_lot::Mutex::new(Some(TerrainVisualImpl::new())));
         publish_terrain_visual(arc);
     }
-    connect_terrain_visual();
-    Ok(())
-}
-
-/// Let the detail settings and the world's water reach the published terrain
-/// visual. Safe to call more than once.
-pub(crate) fn connect_terrain_visual() {
     register_overlay_rebuild_hooks();
-    if let Some(world) = gamelogic::system::engine_stores::try_active_services() {
-        register_terrain_water_receiver(world);
-    }
-}
-
-fn register_terrain_water_receiver(
-    world: std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
-) {
-    use gamelogic::helpers::{ClientVisualHandle, TerrainWaterUpdate};
-
-    let common = std::sync::Arc::downgrade(world.common());
-    ClientVisualHandle::new(world).set_terrain_water_receiver(std::sync::Arc::new(move |update| {
-        let Some(terrain) = common.upgrade().and_then(|owner| terrain_visual_in(&owner)) else {
-            return;
-        };
-        if let Some(visual) = terrain.lock().as_mut() {
-            match update {
-                TerrainWaterUpdate::Map(state) => visual.admit_map_water_configuration(state),
-                TerrainWaterUpdate::Simulation(state) => visual.admit_water_state(state),
-            }
-        }
-    }));
+    Ok(())
 }
 
 fn rebuild_shoreline_hook() {
@@ -93,7 +65,9 @@ fn rebuild_tank_tracks_hook() {
     }
 }
 
-fn register_overlay_rebuild_hooks() {
+/// Let the detail settings reach the published terrain visual. Safe to call
+/// more than once.
+pub(crate) fn register_overlay_rebuild_hooks() {
     game_engine::common::game_lod::register_rebuild_shoreline(rebuild_shoreline_hook);
     game_engine::common::game_lod::register_rebuild_tank_tracks(rebuild_tank_tracks_hook);
 }

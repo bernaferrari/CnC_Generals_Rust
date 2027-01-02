@@ -421,8 +421,7 @@ fn real_receiver_owns_constructor_dirty_setters_and_peer_reset_lifetimes_before_
             .x,
         13.
     );
-    let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&a.services.world_services));
-    let saved = pipeline.capture_client_drawable_snapshot(&visual_world);
+    let saved = pipeline.capture_client_drawable_snapshot();
     assert_eq!(saved.drawables.len(), 1);
     assert_eq!(saved.drawables[0].animation.as_ref().unwrap().frame, 1.);
     a.objects.get_mut(&ID).unwrap().status.moving = true;

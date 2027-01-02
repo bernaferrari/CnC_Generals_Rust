@@ -527,32 +527,6 @@ impl PresentationFrame {
 
     /// ControlBar::showRallyPoint creates a client-only drawable.
     pub(crate) fn rally_point_marker_inputs(&self) -> Vec<UnitRenderInput> {
-        #[cfg(feature = "game_client")]
-        {
-            let leftovers = gamelogic::helpers::TheGameClient
-                .leftover_drawables_named(UnitRenderInput::RALLY_POINT_MARKER);
-            if !leftovers.is_empty() {
-                let Some(base) = self.objects.iter()
-                    .find(|o| o.selected && o.production.rally_point.is_some())
-                    .or_else(|| self.objects.iter().find(|o| o.production.rally_point.is_some()))
-                else {
-                    return Vec::new();
-                };
-                return leftovers.into_iter().map(|(draw_id, state)| {
-                    let position = glam::Vec3::new(state.position.x, state.position.y, state.position.z);
-                    let mut input = UnitRenderInput::rally_point_marker(self, base, draw_id, position);
-                    input.orientation = state.orientation;
-                    input.team_color = [
-                        state.indicator_color.r as f32 / 255.0,
-                        state.indicator_color.g as f32 / 255.0,
-                        state.indicator_color.b as f32 / 255.0,
-                        1.0,
-                    ];
-                    input
-                }).collect();
-            }
-        }
-
         self.objects.iter().filter_map(|object| {
             let point = object.production.rally_point?;
             if object.destroyed || !object.selected

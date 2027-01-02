@@ -340,13 +340,7 @@ impl GameClient {
         drawable_id: DrawableId,
         object_id: ObjectID,
     ) -> GameClientResult<()> {
-        let result = self
-            .drawables
-            .bind_drawable_to_object(drawable_id, object_id);
-        if result.is_ok() {
-            self.apply_receives_dynamic_light_states();
-        }
-        result
+        self.drawables.bind_drawable_to_object(drawable_id, object_id)
     }
 
     pub fn get_drawable_for_object(&self, object_id: ObjectID) -> Option<DrawableId> {
@@ -492,10 +486,10 @@ impl GameClient {
             y: pos.y,
             z: pos.z,
         };
-        let Some(visual_world) = self.visual_world.as_ref() else {
+        let Some(world) = self.logic_world.as_ref() else {
             return ShroudStatus::Shrouded;
         };
-        let Ok(state) = visual_world
+        let Ok(state) = world
             .shroud_visibility()
             .cell_state(player_index as u32, &position)
         else {
@@ -535,76 +529,6 @@ impl GameClient {
 
     fn set_drawable_id_counter(&mut self, next_drawable_id: u32) {
         self.drawables.next_drawable_id = DrawableId(next_drawable_id);
-    }
-
-    /// Pull this world's DRAWABLE_STATE objectless rows into this archive so
-    /// leftover `GameClient::xfer` writes them with `objectID == INVALID_ID`.
-    pub fn import_objectless_from_logic_client(&mut self) {
-        let Some(visual_world) = self.visual_world.as_ref() else {
-            return;
-        };
-        for (id, state) in visual_world.snapshot_objectless_drawables() {
-            if id == 0 || state.template_name.trim().is_empty() {
-                continue;
-            }
-            let drawable_id = DrawableId(id);
-            if self.drawables.drawable_map.contains_key(&drawable_id) {
-                continue;
-            }
-            let mut drawable = BasicDrawable::new(drawable_id);
-            drawable.set_id(drawable_id);
-            drawable.set_template_name(Some(state.template_name));
-            drawable.set_position(Vector3::new(
-                state.position.x,
-                state.position.y,
-                state.position.z,
-            ));
-            self.drawables
-                .admit_native_drawable(drawable_id, Box::new(drawable));
-            if id >= self.drawables.next_drawable_id.0 {
-                self.drawables.next_drawable_id = DrawableId(id.saturating_add(1).max(1));
-                self.set_drawable_id_counter(self.drawables.next_drawable_id.0);
-            }
-        }
-    }
-
-    /// Push leftover objectless drawables back into this world's visual store so PUC /
-    /// lock-on / rope IDs rematch after load.
-    pub fn export_objectless_to_logic_client(&self) {
-        let Some(visual_world) = self.visual_world.as_ref() else {
-            return;
-        };
-        visual_world.clear_objectless_drawables();
-        for (id, drawable) in &self.drawables.drawable_map {
-            if drawable.get_object_id().is_some() {
-                continue;
-            }
-            let Some(template_name) = drawable.get_template_name() else {
-                continue;
-            };
-            if template_name.is_empty() {
-                continue;
-            }
-            let position = drawable.get_position();
-            visual_world.restore_objectless_drawable(
-                id.0,
-                &gamelogic::helpers::DrawableState {
-                    template_name: template_name.to_string(),
-                    indicator_color: generals_game_domain::primitives::Color::default(),
-                    position: glam::Vec3::new(position.x, position.y, position.z),
-                    orientation: 0.0,
-                    shroud_status_object_id: INVALID_ID,
-                    beam_start: None,
-                    beam_end: None,
-                    beam_width: None,
-                    laser_growth_frames: None,
-                    laser_growth_start_frame: None,
-                    projectile_stream: None,
-                    drawable: None,
-                    expiration_frame: None,
-                },
-            );
-        }
     }
 }
 

@@ -76,12 +76,9 @@ impl CnCGameEngine {
             camera_continuation: Some(self.capture_native_camera_continuation()?),
             control_groups: None,
         };
-        let visual_world = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-            &self.game_logic.services.world_services,
-        ));
         let client_drawables = self
             .render.render_pipeline
-            .capture_client_drawable_snapshot(&visual_world);
+            .capture_client_drawable_snapshot();
         let request = crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
             .with_client_drawables(client_drawables)
             .with_session_state(client_save);

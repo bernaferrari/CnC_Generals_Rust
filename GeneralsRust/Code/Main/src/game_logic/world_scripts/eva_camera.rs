@@ -982,13 +982,7 @@ impl GameLogic {
 
     #[cfg(test)]
     pub fn set_script_cameo_flash(&mut self, button: impl Into<String>, flash_count: i32) {
-        let button = button.into();
-        let script_actions = gamelogic::helpers::ClientVisualHandle::new(std::sync::Arc::clone(
-            &self.services.world_services,
-        ))
-        .script_action_port();
-        script_actions.queue_cameo_flash(&button, flash_count);
-        self.mission.script_hud.script_cameo_flash_count.insert(button, flash_count);
+        self.mission.script_hud.script_cameo_flash_count.insert(button.into(), flash_count);
     }
 
     pub fn peek_pending_camera_focus(&self) -> Option<Vec3> {

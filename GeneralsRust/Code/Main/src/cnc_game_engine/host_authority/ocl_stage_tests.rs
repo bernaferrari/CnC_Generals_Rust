@@ -411,9 +411,7 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             {
                 let mut client =
                     Box::new(game_client::core::game_client::GameClient::new().unwrap());
-                client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
-                    &source.services.world_services,
-                )));
+                client.bind_logic_world(&source.services.world_services);
                 let save_info = info();
                 saves
                     .save(
