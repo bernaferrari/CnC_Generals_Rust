@@ -26,7 +26,7 @@ pub(super) fn classic(
         })
         .or_else(|| {
             frame
-                .alive_selectable_friendly_unfinished_ids(frame.local_team())
+                .own_selectable_ids(|o| o.construction.under_construction)
                 .into_iter()
                 .next()
         })?;
@@ -37,13 +37,20 @@ pub(super) fn classic(
             frame
                 .objects
                 .matching(id, |o| {
-                    local(o) && PresentationFrame::presentation_is_worker_like(o)
+                    local(o) && o.is_builder()
                 })
                 .is_some()
         })
         .collect();
     if builders.is_empty() {
-        builders = frame.alive_selectable_friendly_idle_worker_ids(frame.local_team());
+        builders = frame.own_selectable_ids(|o| {
+            o.is_builder()
+                && !o.selection.idle_worker_removed
+                && o.orders.move_destination.is_none()
+                && o.orders.attack_target.is_none()
+                && !o.construction.under_construction
+                && o.orders.ai_state_ordinal == 0
+        });
     }
     (!builders.is_empty()).then_some((target, builders))
 }
@@ -69,7 +76,7 @@ pub(super) fn modern(
     let player = frame.local.player_id;
     let is_site = |o: &RenderableObject| o.is_structure && o.construction.under_construction;
     let is_builder =
-        |o: &RenderableObject| o.is_mobile && PresentationFrame::object_has_kind(o, KindOf::Dozer);
+        |o: &RenderableObject| o.is_mobile && o.has_kind(KindOf::Dozer);
     let usable = |o: &RenderableObject| {
         modern_local_focus_target(frame, o) && can_edit_actor(world, Some(frame), player, o.id)
     };

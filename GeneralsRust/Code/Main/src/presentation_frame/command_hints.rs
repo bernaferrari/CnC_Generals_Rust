@@ -28,11 +28,11 @@ impl PresentationFrame {
             // C++ construction/structure repair authority is `KINDOF_DOZER`.
             // Preserve it in the frozen input instead of classifying a unit
             // by its UI name (a harvester/worker is not necessarily a dozer).
-            let is_worker = Self::object_has_kind(o, KindOf::Dozer);
+            let is_worker = o.has_kind(KindOf::Dozer);
             // Gather authorization is an authored capability, not a template
             // naming convention.  C++ marks Chinooks, Supply Trucks, and GLA
             // Workers with KINDOF_HARVESTER.
-            let is_resource_collector = Self::object_has_kind(o, KindOf::Harvester);
+            let is_resource_collector = o.has_kind(KindOf::Harvester);
             let can_attack = o.weapon.present;
             let can_move = o.is_mobile;
             let capture_power = o.capture.capture_power;
@@ -41,9 +41,9 @@ impl PresentationFrame {
                 capture_power != crate::game_logic::CapturePowerKind::None && capture_power_ready;
             let can_repair = is_worker;
             let is_damaged = o.health_max > 0.0 && o.health_current + 0.01 < o.health_max;
-            let is_vehicle = Self::object_has_kind(o, KindOf::Vehicle);
-            let is_aircraft = Self::object_has_kind(o, KindOf::Aircraft);
-            let is_infantry = Self::object_has_kind(o, KindOf::Infantry);
+            let is_vehicle = o.has_kind(KindOf::Vehicle);
+            let is_aircraft = o.has_kind(KindOf::Aircraft);
+            let is_infantry = o.has_kind(KindOf::Infantry);
             let is_above_terrain = o.orders.airborne_target
                 || (o.terrain.ground_height_from_terrain && o.position.y > o.terrain.ground_height + 0.01);
             out.push(PresentationSelectedUnitHint {
@@ -57,7 +57,7 @@ impl PresentationFrame {
                 can_capture,
                 template_name: o.template_name.clone(),
                 pilot_promotion_source_owner: o.experience.pilot_promotion_source_owner,
-                reject_unmanned: Self::object_has_kind(o, KindOf::RejectUnmanned),
+                reject_unmanned: o.has_kind(KindOf::RejectUnmanned),
                 can_repair,
                 is_damaged,
                 is_vehicle,
@@ -71,7 +71,7 @@ impl PresentationFrame {
                 authors_hijacked_vehicle_crate_collide: o.capture.authors_hijacked_vehicle_crate_collide,
                 capture_power,
                 capture_power_ready,
-                is_salvager: Self::object_has_kind(o, KindOf::Salvager),
+                is_salvager: o.has_kind(KindOf::Salvager),
                 can_override_special_power_destination: o
                     .special_power.override_destination
                     .is_some(),
@@ -89,9 +89,9 @@ impl PresentationFrame {
         let is_enemy = self.is_enemy_of_local(o);
         let is_structure = o.commands.object_type
             == crate::presentation_frame::PresentationObjectType::Building
-            || Self::object_has_kind(o, KindOf::Structure);
-        let is_resource = Self::object_has_kind(o, KindOf::Harvestable)
-            || Self::object_has_kind(o, KindOf::Resource);
+            || o.has_kind(KindOf::Structure);
+        let is_resource = o.has_kind(KindOf::Harvestable)
+            || o.has_kind(KindOf::Resource);
         let enter_available_capacity = self
             .normal_enter_available_capacity_for_local(o)
             .unwrap_or(0);
@@ -100,9 +100,9 @@ impl PresentationFrame {
         let is_friendly = !is_neutral && self.is_allied_with_local(o);
         // Freeze exact Object INI KindOf service tags.  The executor repeats
         // these pairings against live authority when consuming the command.
-        let provides_heal = Self::object_has_kind(o, KindOf::HealPad);
-        let provides_aircraft_repair = Self::object_has_kind(o, KindOf::FSAirfield);
-        let provides_vehicle_repair = Self::object_has_kind(o, KindOf::RepairPad);
+        let provides_heal = o.has_kind(KindOf::HealPad);
+        let provides_aircraft_repair = o.has_kind(KindOf::FSAirfield);
+        let provides_vehicle_repair = o.has_kind(KindOf::RepairPad);
         // C++ treats a non-stealthed occupant as a GarrisonContain gate, but
         // checks friendly contained occupants separately for every target.
         // Freeze both, including stale references which must fail closed.
@@ -165,15 +165,15 @@ impl PresentationFrame {
             capture_target_effectively_stealthed: o.stealth.effectively_stealthed,
             is_crate: o.selection.is_crate,
             is_salvage_crate: o.selection.is_salvage_crate,
-            is_vehicle: Self::object_has_kind(o, KindOf::Vehicle),
-            is_aircraft: Self::object_has_kind(o, KindOf::Aircraft),
-            is_drone: Self::object_has_kind(o, KindOf::Drone),
+            is_vehicle: o.has_kind(KindOf::Vehicle),
+            is_aircraft: o.has_kind(KindOf::Aircraft),
+            is_drone: o.has_kind(KindOf::Drone),
             is_carbomb: o.explosives.is_carbomb,
             authors_carbomb_weapon_set: o.weapon.set.authors_carbomb_weapon_set,
             is_unmanned: o.disables.unmanned,
             is_mine: o.explosives.has_mine
-                || Self::object_has_kind(o, KindOf::Mine)
-                || Self::object_has_kind(o, KindOf::DemoTrap),
+                || o.has_kind(KindOf::Mine)
+                || o.has_kind(KindOf::DemoTrap),
         })
     }
 }

@@ -51,7 +51,6 @@ pub mod ai_decisions;
 pub mod command_executor;
 pub mod command_system;
 pub mod config;
-pub mod input_system;
 pub mod live_multiplayer;
 #[cfg(feature = "network")]
 pub mod network;
@@ -111,7 +110,6 @@ pub mod network {
 }
 pub mod pick_ray;
 pub mod save_load;
-pub mod unit_control;
 pub mod visual_dispatch;
 
 // Playability integration
@@ -163,10 +161,8 @@ pub use win_main::*;
 pub use ai::*;
 pub use ai_decisions::*;
 pub use config::*;
-pub use input_system::*;
 pub use network::*;
 pub use save_load::*;
-pub use unit_control::*;
 
 // Re-export new modules
 pub use command_line::*;

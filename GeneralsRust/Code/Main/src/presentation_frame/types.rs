@@ -383,6 +383,54 @@ impl RenderCommands {
 }
 
 impl RenderableObject {
+    pub fn has_kind(&self, kind: KindOf) -> bool {
+        match kind {
+            KindOf::ForceAttackable => self.selection.is_force_attackable,
+            KindOf::AlwaysSelectable => self.selection.always_selectable,
+            KindOf::RejectUnmanned => self.capture.reject_unmanned,
+            _ => self.kind_of.contains(&kind),
+        }
+    }
+
+    /// Whether a click or a command may select this object (C++ SelectionXlat.cpp:113,
+    /// Object.cpp:3011). Disabled units stay selectable.
+    pub fn is_selectable(&self) -> bool {
+        // The C++ status bits win over KINDOF_ALWAYS_SELECTABLE, which in turn wins over death.
+        !self.drawable_hidden
+            && !self.construction.sold
+            && !self.selection.unselectable
+            && !self.stealth.masked
+            && self.occupants.contained_by.is_none()
+            && (self.selection.always_selectable || !self.destroyed && self.selection.selectable)
+    }
+
+    /// Whether this object constructs buildings. GLA workers carry `DOZER` too.
+    pub fn is_builder(&self) -> bool {
+        self.has_kind(KindOf::Dozer)
+    }
+
+    /// Selectable together with others. Buildings are not (C++ Object.cpp:3024).
+    pub fn is_mass_selectable(&self) -> bool {
+        self.is_selectable()
+            && !self.is_structure
+            && !self.has_kind(KindOf::Structure)
+            && self.commands.object_type != PresentationObjectType::Building
+    }
+
+    /// Whether the cursor passes over this object because it is dead.
+    pub fn is_dead_to_picks(&self) -> bool {
+        self.destroyed && !self.selection.always_selectable
+    }
+
+    /// Whether a weapon may be ordered onto this object (C++ WeaponSet::getAbleToAttackSpecificObject).
+    pub fn is_attackable(&self) -> bool {
+        !self.destroyed
+            && !self.construction.sold
+            && !self.stealth.masked
+            && !self.selection.unattackable
+            && self.has_kind(KindOf::Attackable)
+    }
+
     /// The HUD keeps disabled structures visible for Sell, Stop and Cancel.
     /// Picking has additional rules for hidden and always-selectable objects.
     pub(super) fn eligible_for_selection_ui(&self) -> bool {

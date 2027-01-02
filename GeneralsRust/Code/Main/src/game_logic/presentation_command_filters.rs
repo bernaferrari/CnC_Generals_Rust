@@ -20,14 +20,8 @@ pub fn presentation_selected_sellable_structure_ids(
                 o.id == *id
                     && o.team == team
                     && !o.destroyed
-                    && (crate::presentation_frame::PresentationFrame::object_has_kind(
-                        o,
-                        KindOf::Structure,
-                    ) || o.commands.object_type == PresentationObjectType::Building)
-                    && !crate::presentation_frame::PresentationFrame::object_has_kind(
-                        o,
-                        KindOf::CommandCenter,
-                    )
+                    && (o.has_kind(KindOf::Structure) || o.commands.object_type == PresentationObjectType::Building)
+                    && !o.has_kind(KindOf::CommandCenter)
                     && o.production.building_type != Some(PresentationBuildingType::CommandCenter)
             })
         })

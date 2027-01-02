@@ -162,7 +162,6 @@ fn receiving_roster_preserves_real_actor_ids_model_and_command_order() {
 fn receiving_presentation_retains_unattackable_weaponset_override() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
-    use crate::unit_control::UnitControlSystem;
 
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("OverlayUnattackable");
@@ -184,7 +183,7 @@ fn receiving_presentation_retains_unattackable_weaponset_override() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let object = frame.objects.iter().find(|object| object.id == id).unwrap();
     assert!(object.selection.unattackable);
-    assert!(!UnitControlSystem::presentation_is_attackable(object));
+    assert!(!object.is_attackable());
 }
 
 #[test]
@@ -245,7 +244,6 @@ fn native_frames_keep_receiving_player_facts() {
 #[test]
 fn hidden_actor_stays_in_the_receiving_roster_without_a_drawable() {
     use crate::game_logic::Object;
-    use crate::unit_control::UnitControlSystem;
 
     let mut template = ThingTemplate::new("RosterInfantry");
     template.set_health(100.0);
@@ -284,16 +282,10 @@ fn hidden_actor_stays_in_the_receiving_roster_without_a_drawable() {
         assert!(row.drawable_hidden);
         assert_eq!(row.position, position);
         assert_eq!(row.health_current, 100.0);
-        assert!(!UnitControlSystem::presentation_is_selectable(row));
+        assert!(!row.is_selectable());
         assert!(frame.poses.direct_host_drawables.iter().all(|draw| draw.object.id != id));
         assert!(frame.unit_render_inputs().iter().all(|input| input.id != id));
         assert!(!frame.renderable_object_ids().contains(&id));
-        assert_eq!(
-            UnitControlSystem::pick_object_id_at_world_from_presentation(
-                &frame, position, Some(Team::USA), true, 2.0,
-            ),
-            None
-        );
         assert_eq!(
             crate::pick_ray::pick_object_id_along_camera_ray(
                 &frame,

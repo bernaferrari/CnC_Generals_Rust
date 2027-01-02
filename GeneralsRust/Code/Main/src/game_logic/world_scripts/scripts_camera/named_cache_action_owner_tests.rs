@@ -232,7 +232,6 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
 #[test]
 fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     use crate::presentation_frame::PresentationFrame;
-    use crate::unit_control::UnitControlSystem;
     use generals_sim::scripting::program::THIS_TEAM;
 
     let (mut receiving, id) = world();
@@ -263,7 +262,7 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
         let frame = PresentationFrame::try_build_from_logic(world, 1).unwrap();
         let drawable = frame.objects.iter().find(|object| object.id == id).unwrap();
         assert_eq!(
-            UnitControlSystem::presentation_is_selectable(drawable),
+            drawable.is_selectable(),
             expected
         );
         assert_eq!(

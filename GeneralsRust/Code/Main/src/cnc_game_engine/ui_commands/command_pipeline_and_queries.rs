@@ -455,7 +455,7 @@ impl CnCGameEngine {
                 && !o.construction.sold
                 && !o.disables.disabled
                 && o.health_current > 0.0
-                && object_is_construct_builder(o)
+                && o.is_builder()
         })
     }
 

@@ -83,11 +83,6 @@ impl PresentationFloatingText {
         logic_frame.saturating_sub(self.spawn_frame)
     }
 
-    /// C++ draw residual lift: `frameCount * m_floatingTextMoveUpSpeed`.
-    pub fn lift_y_at(&self, logic_frame: u32) -> f32 {
-        self.age_frames_at(logic_frame) as f32 * PRESENTATION_FLOATING_TEXT_MOVE_UP_SPEED
-    }
-
     /// Vanish-rate alpha (1.0 while active; decays after timeout).
     ///
     /// C++: after timeout, alpha pulls toward 0 by `m_floatingTextMoveVanishRate`
@@ -123,11 +118,6 @@ impl PresentationFloatingText {
         if next < 0 { 0 } else { next as u8 }
     }
 
-    /// Apply vanish-rate residual to a frozen color_rgba (RGB preserved, A decays).
-    pub fn color_with_vanish_alpha_at(&self, logic_frame: u32) -> (u8, u8, u8, u8) {
-        let (r, g, b, a) = self.color_rgba;
-        (r, g, b, self.vanish_color_alpha_u8_at(logic_frame, a))
-    }
 }
 
 /// Snapshot-owned InGameUI::addWorldAnimation (MoneyPickUp Anim2D family).
@@ -189,24 +179,6 @@ impl PresentationWorldAnim {
             self.display_time_seconds,
         )
         .is_some_and(|expiry| logic_frame < expiry)
-    }
-    /// WORLD_ANIM_FADE_ON_EXPIRE fades during the final second, before expiry.
-    pub fn fade_alpha_at(&self, logic_frame: u32) -> f32 {
-        let Some(expiry) = game_engine::common::world_animation::expiry_frame(
-            self.spawn_frame,
-            self.display_time_seconds,
-        ) else {
-            return 0.0;
-        };
-        if logic_frame >= expiry {
-            return 0.0;
-        }
-        let remaining = expiry - logic_frame;
-        if self.fades && remaining < 30 {
-            remaining as f32 / 30.0
-        } else {
-            1.0
-        }
     }
 }
 

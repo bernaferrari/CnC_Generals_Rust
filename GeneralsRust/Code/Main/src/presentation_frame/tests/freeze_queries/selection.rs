@@ -153,61 +153,6 @@ fn local_team_frozen_from_host_player() {
 }
 
 #[test]
-fn centroid_of_ids_from_presentation() {
-    use crate::game_logic::{KindOf, Team, ThingTemplate};
-    let mut logic = crate::game_logic::GameLogic::new();
-    let mut t = ThingTemplate::new("Ranger");
-    t.set_health(100.0);
-    t.add_kind_of(KindOf::Infantry);
-    t.add_kind_of(KindOf::Selectable);
-    logic.definitions.templates.insert("Ranger".into(), t);
-    let a = logic
-        .create_object("Ranger", Team::USA, glam::Vec3::new(0.0, 0.0, 0.0))
-        .unwrap();
-    let b = logic
-        .create_object("Ranger", Team::USA, glam::Vec3::new(10.0, 0.0, 6.0))
-        .unwrap();
-    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let c = frame.centroid_of_ids(&[a, b]).expect("c");
-    assert!((c.x - 5.0).abs() < 0.01);
-    assert!((c.z - 3.0).abs() < 0.01);
-    assert!(frame.centroid_of_ids(&[]).is_none());
-    assert!(frame.centroid_of_ids(&[ObjectId(99999)]).is_none());
-}
-
-#[test]
-fn first_alive_position_for_template_from_presentation() {
-    use crate::game_logic::{KindOf, Team, ThingTemplate};
-    let mut logic = crate::game_logic::GameLogic::new();
-    let mut t = ThingTemplate::new("HeroJet");
-    t.set_health(200.0);
-    t.add_kind_of(KindOf::Aircraft);
-    t.add_kind_of(KindOf::Selectable);
-    logic.definitions.templates.insert("HeroJet".into(), t);
-    let id = logic
-        .create_object("HeroJet", Team::USA, glam::Vec3::new(42.0, 5.0, -7.0))
-        .unwrap();
-    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let pos = frame
-        .first_alive_position_for_template("herojet")
-        .expect("pos");
-    assert!((pos.x - 42.0).abs() < 0.01);
-    assert!((pos.z + 7.0).abs() < 0.01);
-    // Move live after snapshot — presentation still returns frozen pose.
-    if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.set_position_with_partition_owner(
-            glam::Vec3::new(900.0, 0.0, 900.0),
-            0,
-            &mut Default::default(),
-            fixture_partition,
-        );
-    }
-    let pos2 = frame.first_alive_position_for_template("HeroJet").unwrap();
-    assert!((pos2.x - 42.0).abs() < 0.01);
-    assert!(frame.first_alive_position_for_template("Missing").is_none());
-}
-
-#[test]
 fn hotkey_selection_helpers_from_presentation() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
     let mut logic = crate::game_logic::GameLogic::new();
@@ -227,21 +172,19 @@ fn hotkey_selection_helpers_from_presentation() {
         .unwrap();
     // Destroy b on host after snapshot? Filter uses snapshot destroyed flag.
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let all = frame.alive_selectable_friendly_ids(Team::USA);
+    let all = frame.own_selectable_ids(|_| true);
     assert_eq!(all, {
         let mut v = vec![a, b];
         v.sort_by_key(|id| id.0);
         v
     });
-    let filtered = frame.filter_alive_selectable_ids(&[a, b, enemy, ObjectId(99999)], Team::USA);
-    assert!(filtered.contains(&a) && filtered.contains(&b));
-    assert!(!filtered.contains(&enemy));
+    assert!(!all.contains(&enemy));
     // Mark destroyed in a rebuilt frame.
     if let Some(o) = logic.host_object_mut(b) {
         o.status.destroyed = true;
     }
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let filtered2 = frame2.filter_alive_selectable_ids(&[a, b], Team::USA);
+    let filtered2 = frame2.own_selectable_ids(|_| true);
     assert_eq!(filtered2, vec![a]);
 }
 
@@ -281,7 +224,7 @@ fn control_group_recall_drops_enclosed_unselectable_and_keeps_live_non_local_lik
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let stored = [local, garrisoned, captured];
-    let click = frame.filter_alive_selectable_ids(&stored, Team::USA);
+    let click = frame.own_selectable_ids(|unit| stored.contains(&unit.id));
     assert_eq!(click, vec![local], "click path still peels contained");
     let enclosed = frame
         .objects
@@ -466,7 +409,7 @@ fn unit_render_inputs_keep_distinct_source_draw_modules() {
 }
 
 #[test]
-fn alive_selectable_friendly_aircraft_ids_residual() {
+fn select_all_aircraft_skips_ground_units() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
@@ -494,7 +437,7 @@ fn alive_selectable_friendly_aircraft_ids_residual() {
         )
         .expect("raptor");
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let ids = frame.alive_selectable_friendly_aircraft_ids(Team::USA);
+    let ids = frame.select_all_ids(true);
     assert_eq!(ids, vec![a], "only aircraft selectable: {:?}", ids);
 }
 
@@ -536,8 +479,6 @@ fn similar_unit_ids_from_presentation() {
     expect.sort_by_key(|id| id.0);
     assert_eq!(ids, expect);
     assert!(!ids.contains(&d));
-    assert!(frame.is_enemy_attackable(d, Team::USA));
-    assert!(!frame.is_enemy_attackable(a, Team::USA));
 }
 
 #[test]
@@ -789,7 +730,7 @@ fn select_all_uses_locally_controlled_not_faction_team() {
         .create_object_for_player("Ranger", 1, glam::Vec3::new(10.0, 0.0, 0.0))
         .expect("ally");
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let ids = frame.alive_select_all_unit_ids(Team::USA, false);
+    let ids = frame.select_all_ids(false);
     assert_eq!(
         ids,
         vec![mine],

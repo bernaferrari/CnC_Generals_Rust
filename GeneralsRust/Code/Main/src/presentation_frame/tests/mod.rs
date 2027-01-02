@@ -11,6 +11,7 @@ mod client_updates;
 mod dual_tick_registry;
 mod fow_own_team;
 mod legacy_volley;
+mod picking;
 mod freeze_queries;
 mod render_overlay;
 mod runtime_heightmap;

@@ -557,7 +557,7 @@ impl PresentationFrame {
             let point = object.production.rally_point?;
             if object.destroyed || !object.selected
                 || !(object.is_structure
-                    || Self::object_has_kind(object, crate::game_logic::KindOf::AutoRallypoint))
+                    || object.has_kind(crate::game_logic::KindOf::AutoRallypoint))
             {
                 return None;
             }
@@ -606,164 +606,6 @@ impl PresentationFrame {
         self.objects.filter_standalone_projectiles(self.projectile_render_inputs())
     }
 
-    /// Structures with a non-empty production queue (ControlBar residual feed).
-    pub fn structures_with_production(&self) -> Vec<&RenderableObject> {
-        // Fail-closed on sold/disabled production-queue residual feed.
-        self.objects
-            .iter()
-            .filter(|o| {
-                o.is_structure
-                    && !o.destroyed
-                    && !o.construction.sold
-                    && !o.disables.disabled
-                    && !o.production.queue.is_empty()
-            })
-            .collect()
-    }
-
-    /// Structures currently holding garrisoned units (contain residual feed).
-    pub fn garrisoned_structures(&self) -> Vec<&RenderableObject> {
-        // Fail-closed on sold garrison residual feed.
-        self.objects
-            .iter()
-            .filter(|o| o.is_structure && !o.destroyed && !o.construction.sold && !o.occupants.garrisoned_units.is_empty())
-            .collect()
-    }
-
-    /// Count presentation objects with host turret idle-scan.
-    pub fn turret_idle_scan_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.weapon.turret.idle_scanning && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    pub fn detector_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.stealth.is_detector && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    /// Count presentation objects with non-empty command_set_override.
-    pub fn command_set_override_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| !o.commands.command_set_override.is_empty() && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    /// Count presentation objects with host innate_stealth.
-    pub fn innate_stealth_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.stealth.innate_stealth && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    /// Count presentation objects with non-zero detection_rate_frames.
-    pub fn timed_detector_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.stealth.detection_rate_frames > 0 && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    pub fn humvee_transport_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.transport.is_humvee_transport && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    /// Count presentation objects with continuous-fire residual > 0.
-    pub fn continuous_fire_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.weapon.bonuses.continuous_fire_level > 0 && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    pub fn battle_plan_bonus_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed
-                    && !o.construction.sold
-                    && (o.weapon.bonuses.battle_plan_bombardment
-                        || o.weapon.bonuses.battle_plan_hold_the_line
-                        || o.weapon.bonuses.battle_plan_search_and_destroy)
-            })
-            .count()
-    }
-
-    pub fn horde_bonus_object_count(&self) -> usize {
-        // Residual counts exclude sold.
-        self.objects
-            .iter()
-            .filter(|o| o.weapon.bonuses.horde && !o.destroyed && !o.construction.sold)
-            .count()
-    }
-
-    pub fn net_power_from_objects(&self) -> i32 {
-        // Power residual excludes sold structures (sell removes
-        // power contribution from the residual power bar feed).
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold)
-            .map(|o| o.power.provided - o.power.consumed)
-            .sum()
-    }
-
-    /// Objects still under construction (dozer / structure residual).
-    pub fn under_construction_objects(&self) -> Vec<&RenderableObject> {
-        // UC residual excludes sold.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && o.construction.under_construction)
-            .collect()
-    }
-
-    /// Units at Veteran or higher (chevron residual feed).
-    pub fn veteran_or_higher_units(&self) -> Vec<&RenderableObject> {
-        // Veterancy residual excludes sold.
-        self.objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed
-                    && !o.construction.sold
-                    && o.is_unit
-                    && !matches!(o.experience.veterancy, PresentationVeterancy::Rookie)
-            })
-            .collect()
-    }
-
-    /// Units currently attacking (status residual).
-    pub fn attacking_units(&self) -> Vec<&RenderableObject> {
-        // Attacking residual excludes sold.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && o.weapon.attacking)
-            .collect()
-    }
-
-    /// Effectively stealthed units (hidden from non-allied targeting residual).
-    pub fn effectively_stealthed_units(&self) -> Vec<&RenderableObject> {
-        // Stealth residual excludes sold.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && o.stealth.effectively_stealthed)
-            .collect()
-    }
-
     /// Contained (garrisoned/transported) units.
     pub fn contained_units(&self) -> Vec<&RenderableObject> {
         // Contained residual excludes sold containers/occupants.
@@ -776,12 +618,6 @@ impl PresentationFrame {
     /// True when local player has any radar provider and radar is not disabled.
     pub fn local_radar_active(&self) -> bool {
         self.local.radar_count > 0 && !self.local.radar_disabled
-    }
-
-    /// Energy ratio (produced / max(consumed,1)) for power bar UI.
-    pub fn local_energy_ratio(&self) -> f32 {
-        let demand = self.local.power_consumed.max(1) as f32;
-        self.local.power_produced as f32 / demand
     }
 
     /// Whether a science name is unlocked for the local player residual.
@@ -811,67 +647,6 @@ impl PresentationFrame {
 
     pub fn superweapon_timers(&self) -> &[PresentationSuperweaponTimer] {
         &self.indicators.superweapon_timers
-    }
-
-    /// Objects with a ready special power (UI / command button feed).
-    pub fn special_power_ready_objects(&self) -> Vec<&RenderableObject> {
-        // Fail-closed on sold/disabled SP-ready residual feed.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && !o.disables.disabled && o.special_power.ready)
-            .collect()
-    }
-
-    /// Special-power cooldown fraction remaining in 0..1 (0 = ready).
-    pub fn special_power_cooldown_fraction(obj: &RenderableObject) -> f32 {
-        if obj.special_power.cooldown <= 0.0 {
-            return 0.0;
-        }
-        (obj.special_power.cooldown_remaining / obj.special_power.cooldown).clamp(0.0, 1.0)
-    }
-
-    /// Objects that have applied at least one upgrade residual.
-    pub fn upgraded_objects(&self) -> Vec<&RenderableObject> {
-        // Upgrade residual feed excludes sold.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && !o.applied_upgrades.is_empty())
-            .collect()
-    }
-
-    /// Whether `upgrade` is applied on the object residual.
-    pub fn object_has_upgrade(obj: &RenderableObject, upgrade: &str) -> bool {
-        obj.applied_upgrades.iter().any(|u| u == upgrade)
-    }
-
-    /// Live mine / demo-trap presentation.
-    pub fn mine_objects(&self) -> Vec<&RenderableObject> {
-        // Mine residual feed excludes sold.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && o.explosives.has_mine)
-            .collect()
-    }
-
-    /// True when snapshot object carries `kind` residual.
-    pub fn object_has_kind(obj: &RenderableObject, kind: crate::game_logic::KindOf) -> bool {
-        match kind {
-            crate::game_logic::KindOf::ForceAttackable => obj.selection.is_force_attackable,
-            crate::game_logic::KindOf::AlwaysSelectable => obj.selection.always_selectable,
-            crate::game_logic::KindOf::RejectUnmanned => obj.capture.reject_unmanned,
-            _ => obj.kind_of.contains(&kind),
-        }
-    }
-
-    /// C++ `Object::isMassSelectable` (`Object.cpp:3024`): selectable and not a structure.
-    /// Double-click type-select refuses buildings (`SelectionXlat.cpp:475`).
-    pub fn presentation_is_mass_selectable(obj: &RenderableObject) -> bool {
-        use crate::game_logic::KindOf;
-        use crate::unit_control::UnitControlSystem;
-        UnitControlSystem::presentation_is_selectable(obj)
-            && !obj.is_structure
-            && !Self::object_has_kind(obj, KindOf::Structure)
-            && obj.commands.object_type != PresentationObjectType::Building
     }
 
     /// Same-template locally-owned mass-selectables (`similarUnitSelection`, InGameUI.cpp:150).
@@ -910,7 +685,7 @@ impl PresentationFrame {
         };
         if clicked.occupants.contained_by.is_some()
             || !self.is_owned_by_local(clicked)
-            || !Self::presentation_is_mass_selectable(clicked)
+            || !clicked.is_mass_selectable()
         {
             return Vec::new();
         }
@@ -921,7 +696,7 @@ impl PresentationFrame {
             .filter(|o| {
                 o.occupants.contained_by.is_none()
                     && self.is_owned_by_local(o)
-                    && Self::presentation_is_mass_selectable(o)
+                    && o.is_mass_selectable()
                     && !self.presentation_is_off_map(o)
                     && in_scope(clicked, o)
                     && (Self::templates_equivalent_for_type_select(
@@ -1006,43 +781,17 @@ impl PresentationFrame {
         }
     }
 
-    /// Right-click residual: enemy attackable under cursor id from snapshot.
-    pub fn is_enemy_attackable(
-        &self,
-        target_id: ObjectId,
-        player_team: crate::game_logic::Team,
-    ) -> bool {
-        use crate::unit_control::UnitControlSystem;
-        let _ = player_team;
-        // Fail-closed on non-local FOW unless Clear (pick parity).
-        self.objects.by_id(target_id)
-            .map(|o| {
-                self.is_enemy_of_local(o)
-                    && o.vision.fow_visibility.visibility_alpha >= 0.95
-                    && UnitControlSystem::presentation_is_attackable(o)
-            })
-            .unwrap_or(false)
-    }
-
-    /// Drag-box residual: friendly selectable units whose XZ pose is inside the rect.
-    ///
-    /// Prefer non-structures when any unit is in the box (C++ InGameUI drag residual).
-    /// If only structures are hit, keep a single structure when exactly one is present.
-    /// Filter stored ids to alive selectable friendlies (control-group recall residual).
-    /// Script camera-slave: first non-destroyed object matching template (case-insensitive).
-    /// Control-group double-tap: average XZ pose of listed alive objects.
     /// Runtime-host residual: first alive mobile friendly (select_local_unit).
     pub fn first_mobile_friendly_id(
         &self,
         player_team: crate::game_logic::Team,
     ) -> Option<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
         self.objects
             .iter()
             .find(|o| {
                 o.team == player_team
                     && o.is_mobile
-                    && UnitControlSystem::presentation_is_selectable(o)
+                    && o.is_selectable()
             })
             .map(|o| o.id)
     }
@@ -1074,81 +823,10 @@ impl PresentationFrame {
             .map(|o| o.id)
     }
 
-    /// Structures that can produce units (ControlBar factory residual feed).
-    pub fn unit_producer_structures(&self) -> Vec<&RenderableObject> {
-        // Fail-closed on sold/UC/disabled factory residual feed.
-        self.objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed
-                    && !o.construction.sold
-                    && !o.construction.under_construction
-                    && !o.disables.disabled
-                    && o.production.can_produce
-                    && o.production.building_type
-                        .map(PresentationBuildingType::is_unit_producer)
-                        .unwrap_or(false)
-            })
-            .collect()
-    }
-
-    /// Non-empty live model keys in first-use order. The primary key is a
-    /// fallback for older snapshots without an authored draw list.
-    pub fn unique_model_keys(&self) -> Vec<String> {
-        let mut seen = std::collections::HashSet::new();
-        self.objects
-            .iter()
-            .filter(|object| !object.destroyed)
-            .flat_map(|object| {
-                let models = &object.visual.draw_models;
-                let fallback = object.visual.model_key.as_deref().filter(|_| models.is_empty());
-                fallback.into_iter().chain(models.iter().map(|m| m.model_key.as_str()))
-            })
-            .filter(|&key| !key.is_empty() && seen.insert(key))
-            .map(str::to_owned)
-            .collect()
-    }
-
-    /// Structures holding supply crates (ControlBar / gather UI).
-    pub fn supply_storage_structures(&self) -> Vec<&RenderableObject> {
-        // Fail-closed on sold supply-storage residual feed.
-        self.objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed
-                    && !o.construction.sold
-                    && (o.supply.authored_warehouse_boxes > 0 || o.supply.stored_supplies > 0)
-                    && (o.is_structure
-                        || o.production.building_type.is_some()
-                        || o.commands.object_type == PresentationObjectType::Building
-                        || o.commands.object_type == PresentationObjectType::Supply)
-            })
-            .collect()
-    }
-
-    /// Friendly workers (dozer / worker command feed by team).
-    pub fn friendly_workers(&self, player_team: crate::game_logic::Team) -> Vec<&RenderableObject> {
-        use crate::game_logic::KindOf;
-        let _ = player_team;
-        // Fail-closed on sold/disabled worker residual feed.
-        self.objects
-            .iter()
-            .filter(|o| {
-                self.is_owned_by_local(o)
-                    && !o.destroyed
-                    && !o.construction.sold
-                    && !o.disables.disabled
-                    && (Self::object_has_kind(o, KindOf::Worker)
-                        || Self::object_has_kind(o, KindOf::Dozer))
-            })
-            .collect()
-    }
-
     pub fn first_enemy_attackable_id(
         &self,
         player_team: crate::game_logic::Team,
     ) -> Option<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
         let _ = player_team;
         // Fail-closed on non-local FOW unless Clear (is_enemy_attackable parity).
         self.objects
@@ -1156,7 +834,7 @@ impl PresentationFrame {
             .find(|o| {
                 self.is_enemy_of_local(o)
                     && o.vision.fow_visibility.visibility_alpha >= 0.95
-                    && UnitControlSystem::presentation_is_attackable(o)
+                    && o.is_attackable()
             })
             .map(|o| o.id)
     }
@@ -1177,7 +855,6 @@ impl PresentationFrame {
         player_team: crate::game_logic::Team,
     ) -> Option<ObjectId> {
         use crate::game_logic::KindOf;
-        use crate::unit_control::UnitControlSystem;
         let _ = player_team;
         // Fail-closed on non-local FOW unless Clear (is_enemy_attackable /
         // first_enemy_attackable_id parity). Force-attack object residual must not
@@ -1185,11 +862,11 @@ impl PresentationFrame {
         let visible_enemy = |o: &&RenderableObject| {
             self.is_enemy_of_local(o)
                 && o.vision.fow_visibility.visibility_alpha >= 0.95
-                && UnitControlSystem::presentation_is_attackable(o)
+                && o.is_attackable()
         };
         let mobile = self.objects.iter().find(|o| {
             visible_enemy(o)
-                && !Self::object_has_kind(o, KindOf::Structure)
+                && !o.has_kind(KindOf::Structure)
                 && o.commands.object_type != PresentationObjectType::Building
         });
         mobile

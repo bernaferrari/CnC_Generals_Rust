@@ -9,7 +9,6 @@ use generals_sim::target_acquisition::{
 };
 use crate::game_logic::{ObjectId, Team};
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
-use crate::unit_control::UnitControlSystem;
 use glam::Vec3;
 
 /// Host logic rate — the `GameLogic` fixed step (`LOGICFRAMES_PER_SECOND`).
@@ -269,7 +268,7 @@ pub(crate) fn pick_with_hits(
         .objects
         .iter()
         .filter_map(|object| {
-            if UnitControlSystem::presentation_pick_skips_dead(object) {
+            if object.is_dead_to_picks() {
                 return None;
             }
             // C++ CanSelectDrawable / SelectionInfo: fogged or undetected
@@ -278,8 +277,8 @@ pub(crate) fn pick_with_hits(
                 return None;
             }
             let t = hit(object)?;
-            let selectable = UnitControlSystem::presentation_is_selectable(object);
-            let attackable = UnitControlSystem::presentation_is_attackable(object);
+            let selectable = object.is_selectable();
+            let attackable = object.is_attackable();
             let priority = if prioritize_enemy_targets {
                 match player_team {
                     Some(_) if frame.is_enemy_of_local(object) && attackable => Some(0),

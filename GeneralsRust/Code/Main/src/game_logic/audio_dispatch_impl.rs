@@ -552,6 +552,7 @@ impl AdmittedAudioRequest {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn into_request(self) -> crate::game_logic::AudioEventRequest {
         self.request
     }
@@ -795,6 +796,7 @@ pub fn owning_player_for_audio_object(
 }
 
 /// True when this request may enter the live SFX drain.
+#[cfg(test)]
 pub(crate) fn admit_audio_request(
     event: crate::game_logic::AudioEventRequest,
     locality: Option<&LiveAudioLocality>,

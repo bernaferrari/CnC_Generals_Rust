@@ -117,7 +117,7 @@ impl CnCGameEngine {
         let builder = frame.objects.iter().find(|o| o.id == id)?;
         let actor = self.game_logic.host_object(id)?;
         if !frame.is_owned_by_local(builder)
-            || !super::ui_commands::object_is_construct_builder(builder)
+            || !builder.is_builder()
             || !actor.can_move()
             || actor.dozer_task_build_target().is_some()
             || actor.dozer_task_repair_target().is_some()

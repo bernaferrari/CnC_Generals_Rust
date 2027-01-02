@@ -804,7 +804,7 @@ impl GeneralsGpuiHostView {
                 && frame.selected.iter().any(|id| {
                     engine.presentation_ro(*id).is_some_and(|obj| {
                         frame.is_owned_by_local(obj)
-                            && super::super::ui_commands::object_is_construct_builder(obj)
+                            && obj.is_builder()
                     })
                 }))
         {

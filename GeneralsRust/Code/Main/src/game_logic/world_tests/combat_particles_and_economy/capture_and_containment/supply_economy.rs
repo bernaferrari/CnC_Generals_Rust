@@ -833,7 +833,7 @@ fn retail_harvesters_parse_and_accept_gather_through_live_command_authority() {
             .find(|object| object.id == collector_id)
             .expect("local collector in presentation frame");
         assert!(
-            PresentationFrame::object_has_kind(collector, KindOf::Harvester),
+            collector.has_kind(KindOf::Harvester),
             "{object_name} HARVESTER must reach the presentation freeze"
         );
 

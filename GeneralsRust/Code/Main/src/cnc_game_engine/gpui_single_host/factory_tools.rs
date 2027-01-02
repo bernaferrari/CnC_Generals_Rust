@@ -48,7 +48,7 @@ fn local_building(frame: &PresentationFrame, o: &RenderableObject) -> bool {
 }
 
 fn auto_rally(o: &RenderableObject) -> bool {
-    PresentationFrame::object_has_kind(o, KindOf::AutoRallypoint)
+    o.has_kind(KindOf::AutoRallypoint)
 }
 
 fn factory(frame: &PresentationFrame, o: &RenderableObject) -> bool {

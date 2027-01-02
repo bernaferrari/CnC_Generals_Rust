@@ -2,7 +2,7 @@ use super::{
     ActionManagerSubsystem, AudioManagerSubsystem, BuildAssistantSubsystem, CDManagerSubsystem,
     FXListSubsystem, FileSystemSubsystem, GameClientSubsystem, GameLogicSubsystem,
     GameResultsQueueSubsystem, GameStateMapSubsystem, GameStateSubsystem, GlobalDataSubsystem,
-    GlobalLanguageSubsystem, InputSystemSubsystem, LocomotorSubsystem, MessageStreamSubsystem,
+    GlobalLanguageSubsystem, LocomotorSubsystem, MessageStreamSubsystem,
     MetaMapSubsystem, NativeMessagePhase, ObjectCreationListSubsystem, PlayerTemplateSubsystem,
     RadarSubsystem, RankInfoStoreSubsystem, ScienceStoreSubsystem, SubsystemInterface,
     TerrainRoadsSubsystem, TerrainTypesSubsystem,
@@ -331,7 +331,6 @@ impl SubsystemManager {
             "ObjectCreationListStore", // OCL bootstrap
             "BuildAssistant",          // Build assistant backend
             "GameClient",              // Game client (drawables, effects)
-            "InputSystem",             // Input handling
             "GameLogic",               // Game logic
             "Radar",                   // Radar/minimap is initialized after gameplay systems
             "MetaMap",                 // Command map / hotkey bootstrap
@@ -1021,30 +1020,12 @@ impl SubsystemManager {
         }
     }
 
-    /// Reset only the input subsystem (e.g. on WM_SETFOCUS / WM_KILLFOCUS)
-    /// without broadcasting a spurious inactive focus transition.
-    pub fn reset_input_system(&mut self) -> Result<()> {
-        if let Some(input_system) = self.get_mut::<InputSystemSubsystem>()
-            && let Err(err) = input_system.reset()
-        {
-            warn!("Failed to reset input system during focus change: {}", err);
-        }
-        Ok(())
-    }
-
     /// Notify all subsystems of focus change (for graphics device reset equivalent)
     pub fn notify_focus_change(&mut self, active: bool) -> Result<()> {
         info!(
             "📡 Notifying all subsystems of focus change: {}",
             if active { "active" } else { "inactive" }
         );
-
-        if !active
-            && let Some(input_system) = self.get_mut::<InputSystemSubsystem>()
-            && let Err(err) = input_system.reset()
-        {
-            warn!("Failed to reset input system during focus loss: {}", err);
-        }
 
         Ok(())
     }
@@ -1128,7 +1109,6 @@ impl SubsystemManager {
         let _ = self.add_subsystem(ObjectCreationListSubsystem::new());
         let _ = self.add_subsystem(BuildAssistantSubsystem::new());
         let _ = self.add_subsystem(GameClientSubsystem::new());
-        let _ = self.add_subsystem(InputSystemSubsystem::new());
         let _ = self.add_subsystem(GameLogicSubsystem::new());
         let _ = self.add_subsystem(RadarSubsystem::new());
         let _ = self.add_subsystem(MetaMapSubsystem::new());

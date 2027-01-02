@@ -696,17 +696,11 @@ fn current_selection_box_counts(
         };
         if frame.is_owned_by_local(object) {
             if object.is_structure
-                || crate::presentation_frame::PresentationFrame::object_has_kind(
-                    object,
-                    KindOf::Structure,
-                )
+                || object.has_kind(KindOf::Structure)
             {
                 has_local_structure = true;
             }
-            if crate::presentation_frame::PresentationFrame::object_has_kind(
-                object,
-                KindOf::Infantry,
-            ) {
+            if object.has_kind(KindOf::Infantry) {
                 has_local_infantry = true;
             }
         } else if frame.is_enemy_of_local(object) {
@@ -981,7 +975,7 @@ fn presentation_object_can_force_attack(
     use crate::presentation_frame::PresentationFrame;
 
     let spawns_are_weapons =
-        PresentationFrame::object_has_kind(attacker, KindOf::SpawnsAreTheWeapons);
+        attacker.has_kind(KindOf::SpawnsAreTheWeapons);
     if let Some(victim_id) = victim {
         let Some(target) = frame.objects.iter().find(|o| o.id == victim_id) else {
             return false;
@@ -1012,7 +1006,7 @@ fn presentation_object_can_force_attack(
     }
 
     let mut test = attacker;
-    if PresentationFrame::object_has_kind(attacker, KindOf::Immobile) || spawns_are_weapons {
+    if attacker.has_kind(KindOf::Immobile) || spawns_are_weapons {
         // An admitted roster answers for the interface even when empty; only a
         // missing SpawnBehavior falls back to a contained rider.
         if let Some(children) = attacker.occupants.spawn_children.as_deref() {

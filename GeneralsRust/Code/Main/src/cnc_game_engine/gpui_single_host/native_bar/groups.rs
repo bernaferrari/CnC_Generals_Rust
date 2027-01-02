@@ -87,7 +87,7 @@ fn visit_nearby(
                 .iter()
                 .any(|k| matches!(k, KindOf::Dozer | KindOf::Worker | KindOf::Harvester))
             && frame.is_owned_by_local(o)
-            && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+            && o.is_selectable()
     };
     let air = |o: &RenderableObject| {
         o.commands.object_type == PresentationObjectType::Aircraft || o.kind_of.contains(&KindOf::Aircraft)

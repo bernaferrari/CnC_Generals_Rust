@@ -462,7 +462,7 @@ impl GeneralsGpuiHostView {
                 let Some(factory) = e.presentation_ro(id).filter(|o| {
                     active_producer(frame, o)
                         && o.position.is_finite()
-                        && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+                        && o.is_selectable()
                 }) else {
                     return;
                 };

@@ -680,7 +680,7 @@ impl CnCGameEngine {
             frame.objects.iter().any(|o| {
                 o.id == object_id
                     && frame.is_owned_by_local(o)
-                    && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+                    && o.is_selectable()
             })
         })
     }
@@ -691,7 +691,7 @@ impl CnCGameEngine {
         self.last_presentation_frame.as_ref().is_some_and(|frame| {
             frame.objects.iter().any(|o| {
                 o.id == object_id
-                    && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+                    && o.is_selectable()
                     && !frame.box_pick_hides_non_local(o)
             })
         })
@@ -709,7 +709,7 @@ impl CnCGameEngine {
             .map(|o| {
                 frame.is_owned_by_local(o)
                     && !o.destroyed
-                    && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+                    && o.is_selectable()
             })
             .unwrap_or(false);
         if !is_friendly_selectable {
@@ -1026,9 +1026,7 @@ impl CnCGameEngine {
             frame.objects.iter().any(|o| {
                 o.id == object_id
                     && frame.is_owned_by_local(o)
-                    && crate::presentation_frame::PresentationFrame::presentation_is_mass_selectable(
-                        o,
-                    )
+                    && o.is_mass_selectable()
             })
         })
     }

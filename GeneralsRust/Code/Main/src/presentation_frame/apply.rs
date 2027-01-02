@@ -275,31 +275,6 @@ impl PresentationFrame {
         })
     }
 
-    /// Drive VictoryScreen visibility/type from snapshot residual (no live GameLogic).
-    ///
-    /// Fail-closed: does not rebuild full VictorySummary statistics tables.
-    pub fn apply_to_victory_screen(&self, screen: &mut crate::ui::VictoryScreen) {
-        if !self.match_info.match_over {
-            return;
-        }
-        match self.victory_winner_id() {
-            Some(id) if id == self.local.player_id => screen.set_victory(id),
-            Some(_) => screen.set_defeat(),
-            None => {
-                let label = self
-                    .match_info.victory_label
-                    .as_deref()
-                    .unwrap_or("")
-                    .to_ascii_lowercase();
-                if label.contains("defeat") || label.contains("lost") {
-                    screen.set_defeat();
-                } else {
-                    screen.set_draw();
-                }
-            }
-        }
-    }
-
     /// C++ `W3DControlBar::drawPower`: bar ratio = produced-consumed over produced
     /// (credits, power, max_power for GameHud::update_resources).
     pub fn hud_resource_triple(&self) -> (i32, i32, i32) {
@@ -334,29 +309,6 @@ impl PresentationFrame {
                 let point = map.world_to_minimap(o.position);
                 (o.id, point.x, point.y, team_idx)
             })
-    }
-
-    /// Feed InGameUI PublicTimer residual into ConstructionPanel superweapon timers.
-    pub fn apply_superweapon_timers_to_panel(
-        &self,
-        panel: &mut crate::ui::construction_panel::ConstructionPanel,
-    ) {
-        use crate::ui::construction_panel::SuperweaponTimer;
-        for t in &self.indicators.superweapon_timers {
-            if !t.unlocked {
-                continue;
-            }
-            let mut timer = SuperweaponTimer::new(
-                t.name.clone(),
-                t.template_name.clone(),
-                t.icon.clone(),
-                t.recharge_time,
-            );
-            timer.remaining = t.remaining;
-            timer.unlocked = t.unlocked;
-            panel.add_superweapon_timer(timer);
-        }
-        self.apply_can_make_cameos_to_panel(panel);
     }
 
     pub fn apply_to_game_hud(&self, hud: &mut crate::ui::GameHUD) {
@@ -683,24 +635,6 @@ impl PresentationFrame {
             }
         }
         snap
-    }
-
-    /// Legacy dual-write (tests may still call). Prefer `dispatch_audio_events_direct`.
-    pub fn apply_events_to_audio(&self, logic: &mut GameLogic) -> usize {
-        let events = self.collect_audio_events();
-        let locality = self.receiving_audio_locality(logic, None, &events);
-        let n = events.len();
-        for req in events {
-            let Some(req) = crate::game_logic::audio_dispatch_impl::admit_audio_request(
-                req,
-                Some(&locality),
-                &mut |player, position| logic.receiving_audio_cell_shroud_clear(player, position),
-            ) else {
-                continue;
-            };
-            logic.queue_audio_event(req.into_request());
-        }
-        n
     }
 
     /// Preserve explicit player IDs, including holes and repetitions. Only a

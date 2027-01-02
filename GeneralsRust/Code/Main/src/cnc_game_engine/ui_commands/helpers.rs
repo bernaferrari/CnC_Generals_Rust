@@ -94,24 +94,6 @@ fn play_host_illegal_place_feedback(
     engine.play_receiving_ui_cue("NoCanDoSound", None);
 }
 
-/// Shared construct-builder identity predicate (audit-7 S-3): mirrors
-/// `PresentationFrame::alive_construct_builder_ids` — `KindOf::Dozer` or
-/// `KindOf::Worker`, or a template named *dozer/worker/crane/construction*.
-/// The arm pick, place confirm, and nearest fallback all share this.
-pub(super) fn object_is_construct_builder(o: &crate::presentation_frame::RenderableObject) -> bool {
-    use crate::game_logic::KindOf;
-    if crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::Dozer)
-        || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::Worker)
-    {
-        return true;
-    }
-    let name = o.template_name.to_ascii_lowercase();
-    name.contains("dozer")
-        || name.contains("worker")
-        || name.contains("crane")
-        || name.contains("construction")
-}
-
 fn resolve_voice_no_build(template_name: &str) -> Option<String> {
     let guard = game_engine::common::thing::thing_factory::try_get_thing_factory()?;
     let factory = guard.as_ref()?;

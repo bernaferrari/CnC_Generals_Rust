@@ -47,7 +47,7 @@ impl CnCGameEngine {
             GROUP
         } else if unit.is_structure && unit.production.can_produce {
             TRAIN
-        } else if super::ui_commands::object_is_construct_builder(unit) {
+        } else if unit.is_builder() {
             COPY
         } else if unit.is_mobile {
             ROUTE

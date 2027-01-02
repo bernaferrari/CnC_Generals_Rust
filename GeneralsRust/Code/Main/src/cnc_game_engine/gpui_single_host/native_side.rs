@@ -176,7 +176,7 @@ fn quick_candidates(frame: &PresentationFrame) -> impl Iterator<Item = (usize, &
             || o.destroyed
             || o.health_current <= 0.
             || !frame.is_owned_by_local(o)
-            || !crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+            || !o.is_selectable()
         {
             return None;
         }

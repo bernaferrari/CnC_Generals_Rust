@@ -63,16 +63,16 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
     assert!(a.weapon.set.authors_carbomb_weapon_set);
     assert!(!b.weapon.set.authors_carbomb_weapon_set);
     assert!(
-        crate::presentation_frame::PresentationFrame::object_has_kind(a, KindOf::ForceAttackable)
+        a.has_kind(KindOf::ForceAttackable)
     );
     assert!(
-        !crate::presentation_frame::PresentationFrame::object_has_kind(b, KindOf::ForceAttackable)
+        !b.has_kind(KindOf::ForceAttackable)
     );
     assert!(
-        crate::presentation_frame::PresentationFrame::object_has_kind(a, KindOf::AlwaysSelectable)
+        a.has_kind(KindOf::AlwaysSelectable)
     );
     assert!(
-        !crate::presentation_frame::PresentationFrame::object_has_kind(b, KindOf::AlwaysSelectable)
+        !b.has_kind(KindOf::AlwaysSelectable)
     );
     assert!(
         owner
@@ -80,8 +80,8 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
             .unwrap()
             .is_kind_of(KindOf::CliffJumper)
     );
-    assert!(crate::presentation_frame::PresentationFrame::object_has_kind(a, KindOf::CliffJumper));
-    assert!(!crate::presentation_frame::PresentationFrame::object_has_kind(b, KindOf::CliffJumper));
+    assert!(a.has_kind(KindOf::CliffJumper));
+    assert!(!b.has_kind(KindOf::CliffJumper));
     owner
         .clear_all_objects_with_effects_checked(&mut Default::default())
         .unwrap();
@@ -112,7 +112,7 @@ fn same_name_same_id_car_capability_and_kind_are_owned_and_frozen_without_catalo
         KindOf::AlwaysSelectable,
         KindOf::CliffJumper,
     ] {
-        assert!(PresentationFrame::object_has_kind(row, kind));
+        assert!(row.has_kind(kind));
     }
     assert!(!peer.host_object(pid).unwrap().authors_carbomb_weapon_set());
     assert!(
@@ -260,16 +260,10 @@ fn authored_reject_unmanned_controls_live_recrew_frozen_facts_and_native_restore
     assert!(frozen.capture.reject_unmanned);
     assert!(!peer_frozen.capture.reject_unmanned);
     assert!(
-        crate::presentation_frame::PresentationFrame::object_has_kind(
-            frozen,
-            KindOf::RejectUnmanned
-        )
+        frozen.has_kind(KindOf::RejectUnmanned)
     );
     assert!(
-        !crate::presentation_frame::PresentationFrame::object_has_kind(
-            peer_frozen,
-            KindOf::RejectUnmanned
-        )
+        !peer_frozen.has_kind(KindOf::RejectUnmanned)
     );
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
     let saved = builder.create_world_snapshot(&owner).unwrap();

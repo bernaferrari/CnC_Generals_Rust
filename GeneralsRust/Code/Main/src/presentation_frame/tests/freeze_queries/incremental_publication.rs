@@ -193,21 +193,15 @@ fn group_shortcuts_follow_player_ownership_even_in_a_mirror_match() {
         }
     }
     let owned = vec![mine, captured];
-    assert_eq!(frame.alive_selectable_friendly_ids(Team::USA), owned);
-    assert_eq!(frame.alive_selectable_friendly_near(Team::USA, Vec3::ZERO, 25.), owned);
-    assert_eq!(frame.alive_selectable_friendly_aircraft_ids(Team::USA), owned);
-    assert_eq!(frame.alive_selectable_friendly_damaged_unit_ids(Team::USA), owned);
-    assert_eq!(frame.alive_friendly_stoppable_ids(Team::USA), owned);
+    assert_eq!(frame.own_selectable_ids(|_| true), owned);
+    assert_eq!(frame.select_all_ids(true), owned);
+    assert_eq!(frame.group_ids(UnitGroup::DamagedUnits), owned);
     assert_eq!(frame.similar_unit_ids(mine, Team::USA), owned);
     assert!(frame.similar_unit_ids(unknown, Team::USA).is_empty());
     assert!(frame.similar_unit_ids(other, Team::USA).is_empty());
     let duplicate = frame.objects.by_id(mine).unwrap().clone();
     frame.objects.push(duplicate);
-    assert_eq!(frame.alive_selectable_friendly_ids(Team::USA), owned);
-    assert_eq!(
-        frame.filter_alive_selectable_ids(&[other, mine, captured, unknown], Team::USA),
-        owned,
-    );
+    assert_eq!(frame.own_selectable_ids(|_| true), owned);
 }
 
 #[test]

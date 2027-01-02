@@ -89,7 +89,7 @@ fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
     let mut world = GameLogic::new();
     world.add_player(Player::new(0, Team::USA, "Local", true));
     for (name, kind) in [
-        ("Courier", KindOf::Worker),
+        ("Courier", KindOf::Harvester),
         ("SupplyCenter", KindOf::Structure),
     ] {
         let mut unit = ThingTemplate::new(name);
@@ -107,41 +107,17 @@ fn worker_shortcuts_use_actual_tasks_instead_of_paths_and_template_names() {
     let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
     let index = frame.objects.iter().position(|o| o.id == id).unwrap();
     frame.objects[index].motion.path_len = 4;
-    assert!(
-        frame
-            .alive_selectable_friendly_moving_ids(Team::USA)
-            .is_empty()
-    );
-    assert_eq!(
-        frame.alive_selectable_friendly_harvester_ids(Team::USA),
-        [id]
-    );
-    assert_eq!(
-        frame.alive_selectable_friendly_idle_harvester_ids(Team::USA),
-        [id]
-    );
+    assert!(frame.group_ids(UnitGroup::Moving).is_empty());
+    assert_eq!(frame.group_ids(UnitGroup::Collectors), [id]);
+    assert_eq!(frame.group_ids(UnitGroup::IdleCollectors), [id]);
     frame.objects[index].orders.move_destination = Some(Vec3::Z);
-    assert_eq!(frame.alive_selectable_friendly_moving_ids(Team::USA), [id]);
-    assert!(
-        frame
-            .alive_selectable_friendly_idle_harvester_ids(Team::USA)
-            .is_empty()
-    );
-    assert!(
-        frame
-            .alive_selectable_friendly_constructing_worker_ids(Team::USA)
-            .is_empty()
-    );
-    frame.objects[index].orders.ai_state_ordinal = AIState::Constructing.to_ordinal();
-    assert_eq!(
-        frame.alive_selectable_friendly_constructing_worker_ids(Team::USA),
-        [id]
-    );
+    assert_eq!(frame.group_ids(UnitGroup::Moving), [id]);
+    assert!(frame.group_ids(UnitGroup::IdleCollectors).is_empty());
     frame.objects[index].orders.ai_state_ordinal = AIState::ReturningResources.to_ordinal();
-    assert_eq!(
-        frame.alive_selectable_friendly_gathering_ids(Team::USA),
-        [id]
-    );
+    assert_eq!(frame.group_ids(UnitGroup::Gathering), [id]);
+    assert!(frame.group_ids(UnitGroup::Constructing).is_empty());
+    frame.objects[index].orders.ai_state_ordinal = AIState::Constructing.to_ordinal();
+    assert_eq!(frame.group_ids(UnitGroup::Constructing), [id]);
 }
 
 #[test]
@@ -306,7 +282,7 @@ fn modern_combat_shortcuts_agree_on_roles_and_leave_busy_units_out_of_idle_selec
     rows[4].weapon.present = false;
     rows[5].weapon.present = false;
     rows[5].weapon.armed = true;
-    std::sync::Arc::make_mut(&mut rows[6].kind_of).push(KindOf::Worker);
+    std::sync::Arc::make_mut(&mut rows[6].kind_of).push(KindOf::Dozer);
     std::sync::Arc::make_mut(&mut rows[7].kind_of).push(KindOf::Harvester);
     rows[8].owner_player_id = Some(1);
     rows[9].occupants.contained_by = Some(ObjectId(14));
@@ -314,13 +290,11 @@ fn modern_combat_shortcuts_agree_on_roles_and_leave_busy_units_out_of_idle_selec
     rows.reverse();
     frame.objects = rows.into();
 
-    let combat =
-        frame.alive_selectable_friendly_filtered_ids(frame.local_team(), modern_combat_unit);
+    let combat = frame.group_ids(UnitGroup::Combat);
     assert_eq!(combat, [10, 11, 12, 13, 15].map(ObjectId));
-    let idle =
-        frame.alive_selectable_friendly_filtered_ids(frame.local_team(), modern_idle_combat_unit);
+    let idle = frame.group_ids(UnitGroup::IdleCombat);
     assert_eq!(idle, [ObjectId(10), ObjectId(15)]);
-    let cycle = modern_cycle_candidates(&frame, modern_idle_combat_unit);
+    let cycle = modern_cycle_candidates(&frame, |unit| UnitGroup::IdleCombat.contains(unit));
     assert_eq!(
         cycle.iter().map(|t| t.selection_id).collect::<Vec<_>>(),
         idle
@@ -390,6 +364,7 @@ fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle
     let mut template = ThingTemplate::new("Dozer");
     template.add_kind_of(KindOf::Selectable);
     template.add_kind_of(KindOf::Vehicle);
+    template.add_kind_of(KindOf::Dozer);
     template.set_health(80.);
     logic.definitions.templates.insert("Dozer".into(), template);
     let id = logic
@@ -409,7 +384,8 @@ fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle
     busy.construction.is_dozer_task_pending = true;
     busy.id = ObjectId(23);
     let mut supply = keeper.clone();
-    supply.template_name = "SupplyTruck".into();
+    std::sync::Arc::make_mut(&mut supply.kind_of).retain(|kind| *kind != KindOf::Dozer);
+    std::sync::Arc::make_mut(&mut supply.kind_of).push(KindOf::Harvester);
     supply.id = ObjectId(24);
     keeper.selected = false;
     let mut passenger = keeper.clone();
@@ -426,7 +402,7 @@ fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle
     // hidden one, a passenger and a same-faction rival never do.
     frame.objects.reverse();
     let builders = modern_cycle_candidates(&frame, |o| {
-        o.is_mobile && super::super::ui_commands::object_is_construct_builder(o)
+        o.is_mobile && o.is_builder()
     });
     assert_eq!(
         builders.iter().map(|o| o.cycle_id).collect::<Vec<_>>(),
@@ -676,8 +652,8 @@ fn force_attack_pick_hits_forceattackable_only_fence() {
         stamped.selection.is_force_attackable,
         "presentation must freeze KINDOF_FORCEATTACKABLE"
     );
-    assert!(!crate::unit_control::UnitControlSystem::presentation_is_selectable(stamped));
-    assert!(!crate::unit_control::UnitControlSystem::presentation_is_attackable(stamped));
+    assert!(!stamped.is_selectable());
+    assert!(!stamped.is_attackable());
     let armed = host_context_pick_profile(true, None, false);
     assert_eq!(
         pick_widened_context_target(&frame, glam::Vec3::ZERO, Some(Team::USA), 20.0, armed),

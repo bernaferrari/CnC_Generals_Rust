@@ -1175,9 +1175,7 @@ impl CnCGameEngine {
                             // Cursor Select residual uses full presentation
                             // selectable legality (sold/unselectable/masked/disabled).
                             frame.is_owned_by_local(o)
-                                && crate::unit_control::UnitControlSystem::presentation_is_selectable(
-                                    o,
-                                )
+                                && o.is_selectable()
                         })
                         .unwrap_or(false)
                 } else {
@@ -1366,7 +1364,7 @@ impl CnCGameEngine {
         };
         let object = hover.and_then(|id| frame.objects.iter().find(|o| o.id == id));
         let draw_selectable = object.is_some_and(|o| {
-            !o.destroyed && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+            !o.destroyed && o.is_selectable()
         });
         if !draw_selectable {
             let selected = self.ui_selected_ids(self.current_player_id);
@@ -1376,10 +1374,7 @@ impl CnCGameEngine {
                         o.id == *src
                             && frame.is_owned_by_local(o)
                             && (o.is_structure
-                                || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                    o,
-                                    crate::game_logic::KindOf::Structure,
-                                ))
+                                || o.has_kind(crate::game_logic::KindOf::Structure))
                     })
                 });
             return if src_is_local_structure {
@@ -1392,10 +1387,7 @@ impl CnCGameEngine {
         // C++ `obj->isKindOf(KINDOF_MINE)` — own mines keep the move cursor.
         let obj_is_mine = object.is_some_and(|o| {
             o.explosives.has_mine
-                || crate::presentation_frame::PresentationFrame::object_has_kind(
-                    o,
-                    crate::game_logic::KindOf::Mine,
-                )
+                || o.has_kind(crate::game_logic::KindOf::Mine)
         });
         if obj_locally_controlled && !obj_is_mine {
             MoveToHintCursorClass::Selecting

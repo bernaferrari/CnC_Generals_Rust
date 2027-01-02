@@ -23,8 +23,6 @@ fn presentation_freezes_detector_stealth_timing() {
         obj.armament.upgrades.battle_plan_sight_scalar_applied = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.innate_stealth_object_count(), 1);
-    assert_eq!(frame.timed_detector_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert!((ro.stealth.detection_range - 250.0).abs() < 0.01);
     assert_eq!(ro.stealth.detection_rate_frames, 15);
@@ -66,7 +64,6 @@ fn presentation_freezes_transport_kind_damage() {
         obj.condition.damage.last_damage_source = Some(src_id);
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.humvee_transport_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert!(ro.transport.is_humvee_transport && ro.transport.is_helix_transport);
     assert_eq!(ro.transport.overlord_bunker_capacity, 4);
@@ -96,7 +93,6 @@ fn presentation_freezes_continuous_fire_and_camo() {
         obj.display.appearance.cheer_timer = 1.25;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.continuous_fire_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.weapon.bonuses.continuous_fire_level, 2);
     assert_eq!(ro.weapon.bonuses.faerie_fire_until_frame, 77);
@@ -124,7 +120,6 @@ fn presentation_freezes_battle_plan_weapon_bonus() {
         obj.armament.bonuses.battle_plan_search_and_destroy = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.battle_plan_bonus_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert!(ro.weapon.bonuses.battle_plan_bombardment);
     assert!(ro.weapon.bonuses.battle_plan_hold_the_line);
@@ -173,8 +168,6 @@ fn presentation_freezes_command_set_detector() {
         obj.orders.guard_radius = 175.0;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.detector_object_count(), 1);
-    assert_eq!(frame.command_set_override_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert_eq!(ro.commands.command_set_override, "Command_AmericaDozer");
     assert!(ro.stealth.is_detector);
@@ -208,8 +201,6 @@ fn presentation_freezes_turret_and_weapon_bonus() {
         obj.armament.bonuses.subliminal = true;
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(frame.turret_idle_scan_count(), 1);
-    assert_eq!(frame.horde_bonus_object_count(), 1);
     let ro = frame.objects.iter().find(|o| o.id == id).expect("ro");
     assert!((ro.weapon.turret.angle_deg - 33.0).abs() < 0.01);
     assert!((ro.weapon.turret.pitch_deg - 12.0).abs() < 0.01);
@@ -353,10 +344,6 @@ fn apply_events_queues_authored_fire_audio_without_inventing_attack_or_death_sou
         .expect("owned audio source");
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
 
-    // These pre-existing residual drains are outside this fixture's frozen
-    // events. Clear their per-thread test leftovers before asserting exact
-    // projection counts; neither one carries attack/death sound policy.
-
     frame.events = vec![
         PresentationEvent::AttackTargeted {
             attacker: source,
@@ -373,8 +360,6 @@ fn apply_events_queues_authored_fire_audio_without_inventing_attack_or_death_sou
     // FXList.cpp:74-99 plays its Sound nuggets. Neither observation invents
     // a generic attack or death sound in this presentation event projection.
     assert!(frame.collect_audio_events().is_empty());
-    assert_eq!(frame.apply_events_to_audio(&mut logic), 0);
-    assert!(logic.queued_audio_events.is_empty());
 
     // C++ FiringTracker.cpp:138-155 attaches the weapon's concrete FireSound
     // to its object; loop refresh is a distinct event from an attack order.
@@ -385,9 +370,9 @@ fn apply_events_queues_authored_fire_audio_without_inventing_attack_or_death_sou
     });
     logic.set_fixture_object_position(source, glam::Vec3::new(91.0, 2.0, 13.0));
 
-    assert_eq!(frame.apply_events_to_audio(&mut logic), 1);
-    assert_eq!(logic.queued_audio_events.len(), 1);
-    let queued = &logic.queued_audio_events[0];
+    let requests = frame.collect_audio_events();
+    assert_eq!(requests.len(), 1);
+    let queued = &requests[0];
     assert_eq!(queued.event_type, AUTHORED_FIRE_SOUND);
     assert_eq!(queued.object_id, Some(source));
     assert_eq!(queued.position, Some(frozen_position));
@@ -481,12 +466,6 @@ fn supply_and_model_keys_freeze_from_host() {
     assert_eq!(s.visual.model_key.as_deref(), Some("SCModel"));
     let d = frame.objects.iter().find(|o| o.id == dz).unwrap();
     assert_eq!(d.visual.model_key.as_deref(), Some("DozerModel"));
-    assert_eq!(frame.supply_storage_structures().len(), 1);
-    assert_eq!(frame.friendly_workers(Team::USA).len(), 1);
-    let keys = frame.unique_model_keys();
-    assert!(keys.iter().any(|k| k == "SCModel"));
-    assert!(keys.iter().any(|k| k == "DozerModel"));
-    assert_eq!(keys.len(), 2);
 }
 
 #[test]
@@ -534,7 +513,6 @@ fn building_type_freeze_from_host() {
     assert!(!c.production.building_type.unwrap().is_unit_producer());
     // Prefer war factory over command center for unit production.
     assert_eq!(frame.first_constructed_producer_id(Team::USA), Some(wf));
-    assert_eq!(frame.unit_producer_structures().len(), 1);
 }
 
 #[test]

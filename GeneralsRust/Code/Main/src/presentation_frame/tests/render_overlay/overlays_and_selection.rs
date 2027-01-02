@@ -295,10 +295,6 @@ fn presentation_freezes_public_timer_superweapons() {
         puc_t.remaining
     );
     assert!(!puc_t.ready);
-    // Apply to construction panel.
-    let mut panel = crate::ui::construction_panel::ConstructionPanel::new(0, 0);
-    frame.apply_superweapon_timers_to_panel(&mut panel);
-    assert!(!panel.superweapon_timers().is_empty());
 }
 
 #[test]

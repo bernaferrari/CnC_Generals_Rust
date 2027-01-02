@@ -391,34 +391,11 @@ impl PresentationFrame {
             .then_some(&self.visibility.projected_shroud)
     }
 
-    /// R8 terrain FOW texture from the snapshot only (no live shroud lock).
-    ///
-    /// Returns `None` when the grid is inactive (fail-open: skip overlay upload)
-    /// or when shell bypass already forces fully visible cells that need no darkening.
-    /// Callers that always want bytes can use `fow_grid().to_r8_texture()` directly.
-    pub fn terrain_fow_r8(&self) -> Option<Vec<u8>> {
-        if !self.visibility.fow_grid.active {
-            return None;
-        }
-        let r8 = self.visibility.fow_grid.to_r8_texture();
-        if r8.is_empty() { None } else { Some(r8) }
-    }
-
     /// True when terrain FOW overlay should darken from the presentation grid.
     ///
     /// Shell bypass and inactive grids are fail-open (no overlay).
     pub fn terrain_fow_overlay_active(&self) -> bool {
         self.visibility.fow_grid.active && !self.fow_shell_bypass
-    }
-
-    /// Active combat particle systems on this frame (host registry snapshot).
-    pub fn active_particle_systems(&self) -> impl Iterator<Item = &PresentationParticleSystem> {
-        self.effects.particle_systems.iter().filter(|p| p.active)
-    }
-
-    /// True when at least one combat particle system is registered and active.
-    pub fn has_active_particles(&self) -> bool {
-        self.effects.particle_systems.iter().any(|p| p.active)
     }
 
     /// Laser beams frozen on this frame.
@@ -431,27 +408,9 @@ impl PresentationFrame {
         &self.effects.floating_texts
     }
 
-    /// Floating texts still visible at the requested logic frame.
-    pub fn active_floating_texts_at(&self, logic_frame: u32) -> Vec<&PresentationFloatingText> {
-        self.effects.floating_texts
-            .iter()
-            .filter(|t| t.is_active_at(logic_frame))
-            .collect()
-    }
-
-    /// True when at least one floating text is frozen on this frame.
-    pub fn has_floating_texts(&self) -> bool {
-        !self.effects.floating_texts.is_empty()
-    }
-
     /// World animations frozen on this frame.
     pub fn world_anims(&self) -> &[PresentationWorldAnim] {
         &self.effects.world_anims
-    }
-
-    /// True when at least one world anim is frozen on this frame.
-    pub fn has_world_anims(&self) -> bool {
-        !self.effects.world_anims.is_empty()
     }
 
 }

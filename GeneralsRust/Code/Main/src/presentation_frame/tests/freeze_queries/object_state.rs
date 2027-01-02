@@ -23,9 +23,9 @@ fn kind_of_freeze_from_host() {
         .expect("r");
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let d = frame.objects.iter().find(|o| o.id == did).expect("dozer");
-    assert!(PresentationFrame::object_has_kind(d, KindOf::Worker));
-    assert!(PresentationFrame::object_has_kind(d, KindOf::Vehicle));
-    assert!(PresentationFrame::object_has_kind(d, KindOf::Selectable));
+    assert!(d.has_kind(KindOf::Worker));
+    assert!(d.has_kind(KindOf::Vehicle));
+    assert!(d.has_kind(KindOf::Selectable));
     // declaration-order residual: Vehicle before Worker before Selectable
     assert!(d.kind_of.windows(2).all(|w| {
         use crate::game_logic::KindOf::*;
@@ -45,9 +45,7 @@ fn kind_of_freeze_from_host() {
         rank(w[0]) <= rank(w[1])
     }));
     let r = frame.objects.iter().find(|o| o.id == rid).expect("res");
-    assert!(PresentationFrame::object_has_kind(r, KindOf::Harvestable));
-    assert_eq!(frame.worker_objects().len(), 1);
-    assert_eq!(frame.harvestable_objects().len(), 1);
+    assert!(r.has_kind(KindOf::Harvestable));
 }
 
 #[test]
@@ -83,18 +81,12 @@ fn upgrades_object_type_freeze_from_host() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let o = frame.objects.iter().find(|r| r.id == id).expect("o");
     assert_eq!(o.commands.object_type, PresentationObjectType::Vehicle);
-    assert!(PresentationFrame::object_has_upgrade(
-        o,
-        "Upgrade_ChinaChainGuns"
-    ));
     assert!(o.applied_upgrades.contains(&"Upgrade_Nationalism".into()));
     assert!(o.applied_upgrades.windows(2).all(|w| w[0] <= w[1]));
     assert!(o.weapon.set.has_secondary_weapon);
     assert!((o.weapon.set.secondary_weapon_range - 150.0).abs() < 0.01);
     assert!((o.weapon.set.secondary_weapon_damage - 8.0).abs() < 0.01);
     assert!(o.explosives.has_mine);
-    assert_eq!(frame.upgraded_objects().len(), 1);
-    assert_eq!(frame.mine_objects().len(), 1);
 }
 
 #[test]
@@ -118,9 +110,6 @@ fn special_power_freeze_from_host() {
     assert!(!o.special_power.ready);
     assert!((o.special_power.cooldown - 180.0).abs() < 0.01);
     assert!((o.special_power.cooldown_remaining - 45.0).abs() < 0.01);
-    let frac = PresentationFrame::special_power_cooldown_fraction(o);
-    assert!((frac - 0.25).abs() < 0.01);
-    assert!(frame.special_power_ready_objects().is_empty());
     if let Some(obj) = logic.host_object_mut(id) {
         obj.abilities.powers.special_power_ready = true;
         obj.abilities.powers.special_power_cooldown_remaining = 0.0;
@@ -128,8 +117,6 @@ fn special_power_freeze_from_host() {
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     let o2 = frame2.objects.iter().find(|r| r.id == id).expect("o2");
     assert!(o2.special_power.ready);
-    assert_eq!(frame2.special_power_ready_objects().len(), 1);
-    assert_eq!(PresentationFrame::special_power_cooldown_fraction(o2), 0.0);
 }
 
 #[test]
@@ -182,8 +169,6 @@ fn local_player_freeze_from_host() {
             .contains(&"Upgrade_AmericaAdvancedTraining".into())
     );
     assert_eq!(frame.local.color_rgb, (10, 20, 30));
-    let ratio = frame.local_energy_ratio();
-    assert!((ratio - (100.0 / 55.0)).abs() < 0.01);
 }
 
 #[test]
@@ -274,7 +259,6 @@ fn weapon_and_stealth_freeze_from_host() {
         Team::China.get_color(),
         "enemy view uses disguise color"
     );
-    assert_eq!(frame.attacking_units().len(), 1);
     assert_eq!(frame.contained_units().len(), 1);
     // pure stealth unit without disguise
     if let Some(obj) = logic.host_object_mut(uid) {
@@ -285,7 +269,6 @@ fn weapon_and_stealth_freeze_from_host() {
     let frame2 = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     let u2 = frame2.objects.iter().find(|o| o.id == uid).expect("u2");
     assert!(u2.stealth.effectively_stealthed);
-    assert_eq!(frame2.effectively_stealthed_units().len(), 1);
 }
 
 #[test]
@@ -324,8 +307,6 @@ fn construction_and_veterancy_freeze_from_host() {
     let b = frame.objects.iter().find(|o| o.id == bid).expect("b");
     assert!(b.construction.under_construction);
     assert!((b.construction.construction_percent - 0.55).abs() < 0.01);
-    assert_eq!(frame.under_construction_objects().len(), 1);
-    assert_eq!(frame.veteran_or_higher_units().len(), 1);
     let next = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
     assert_eq!(next.objects.iter().find(|o| o.id == uid).unwrap().construction.dozer_build_target, None);
 }
@@ -356,8 +337,6 @@ fn garrison_and_power_freeze_from_host() {
     assert_eq!(ro.occupants.max_garrison, 5);
     assert_eq!(ro.power.provided, 10);
     assert_eq!(ro.power.consumed, 3);
-    assert_eq!(frame.garrisoned_structures().len(), 1);
-    assert_eq!(frame.net_power_from_objects(), 7);
 }
 
 #[test]
@@ -517,7 +496,6 @@ fn production_queue_freezes_from_building_data() {
     assert!((ro.production.queue[0].progress_ratio - 0.04).abs() < 0.001);
     assert_eq!(ro.production.rally_point, Some(glam::Vec3::new(12.0, 0.0, 3.0)));
     assert_eq!(ro.orders.guard_position, Some(glam::Vec3::new(1.0, 0.0, 1.0)));
-    assert_eq!(frame.structures_with_production().len(), 1);
 
     let mut frame = frame;
     frame.objects.iter_mut().find(|object| object.id == id).unwrap().selected = true;

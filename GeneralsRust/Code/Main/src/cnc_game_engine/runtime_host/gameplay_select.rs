@@ -1,4 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
+use crate::presentation_frame::UnitGroup;
 use super::*;
 
 impl CnCGameEngine {
@@ -143,7 +144,7 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "select_all_combat_fail_not_ingame".into();
         } else {
-            self.select_all_friendly_combat();
+            self.select_group(UnitGroup::Combat);
             let n = self.selection.selected_objects.len();
             self.host.last_gameplay_cmd = format!("select_all_combat_ok:{}", n);
         }
@@ -371,7 +372,7 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "select_idle_fail_not_ingame".into();
         } else {
-            self.select_idle_harvesters();
+            self.select_group(UnitGroup::IdleCollectors);
             let n = self.selection.selected_objects.len();
             self.host.last_gameplay_cmd = format!("select_idle_ok:{}", n);
         }
@@ -381,7 +382,7 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "select_structures_fail_not_ingame".into();
         } else {
-            self.select_all_friendly_structures();
+            self.select_group(UnitGroup::Structures);
             let n = self.selection.selected_objects.len();
             self.host.last_gameplay_cmd = format!("select_structures_ok:{}", n);
         }
@@ -391,7 +392,7 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "select_moving_fail_not_ingame".into();
         } else {
-            self.select_all_friendly_moving();
+            self.select_group(UnitGroup::Moving);
             let n = self.selection.selected_objects.len();
             self.host.last_gameplay_cmd = format!("select_moving_ok:{}", n);
         }

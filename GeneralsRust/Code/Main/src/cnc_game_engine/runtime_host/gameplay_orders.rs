@@ -1,4 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
+use crate::presentation_frame::UnitGroup;
 use super::*;
 
 impl CnCGameEngine {
@@ -29,10 +30,7 @@ impl CnCGameEngine {
                                 && o.team == team
                                 && !o.destroyed
                                 && !o.construction.under_construction
-                                && (crate::presentation_frame::PresentationFrame::object_has_kind(
-                                    o,
-                                    crate::game_logic::KindOf::Structure,
-                                ) || o.commands.object_type
+                                && (o.has_kind(crate::game_logic::KindOf::Structure) || o.commands.object_type
                                     == crate::presentation_frame::PresentationObjectType::Building
                                     || o.production.can_produce
                                     || o.production.building_type.is_some())
@@ -150,7 +148,7 @@ impl CnCGameEngine {
             if self.selection.selected_objects.is_empty() && auto_target(args)
                 && let Some(frame) = self.last_presentation_frame.as_ref()
             {
-                let mut ids = frame.alive_selectable_friendly_mobile_ids(frame.local_team());
+                let mut ids = frame.own_selectable_ids(|unit| unit.is_mobile);
                 ids.truncate(12);
                 if !ids.is_empty() {
                     self.host_set_selection(self.current_player_id, ids);
@@ -234,7 +232,7 @@ impl CnCGameEngine {
                 && let Some(team) = team
             {
                 mobile_sel = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                    let mut ids = frame.alive_selectable_friendly_mobile_ids(team);
+                    let mut ids = frame.own_selectable_ids(|unit| unit.is_mobile);
                     ids.truncate(8);
                     ids
                 } else {
@@ -334,7 +332,7 @@ impl CnCGameEngine {
         } else {
             if self.selection.selected_objects.is_empty() && auto_target(args) {
                 let ids = self.last_presentation_frame.as_ref()
-                    .map(|frame| frame.alive_selectable_friendly_harvester_ids(frame.local_team()))
+                    .map(|frame| frame.group_ids(UnitGroup::Collectors))
                     .unwrap_or_default();
                 if ids.is_empty() {
                     self.ensure_host_mobile_selection();

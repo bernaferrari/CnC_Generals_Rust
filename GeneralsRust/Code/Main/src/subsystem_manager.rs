@@ -1,7 +1,6 @@
 use crate::assets::archive::ArchiveImage;
 use crate::config::GlobalData;
 use crate::game_results_queue;
-use crate::input_system::InputSystem;
 use anyhow::{Result, anyhow};
 use game_engine::common::message_stream::{
     GameMessageType as MessageStreamGameMessageType, get_message_stream,
@@ -1162,59 +1161,3 @@ pub enum GameMessageArgument {
     Position(f32, f32, f32),
 }
 
-/// Input System subsystem - keyboard and mouse handling
-pub struct InputSystemSubsystem {
-    input_system: Option<InputSystem>,
-}
-
-impl Default for InputSystemSubsystem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl InputSystemSubsystem {
-    pub fn new() -> Self {
-        Self { input_system: None }
-    }
-}
-
-impl SubsystemInterface for InputSystemSubsystem {
-    fn name(&self) -> &'static str {
-        "InputSystem"
-    }
-
-    fn init(&mut self) -> Result<()> {
-        info!("Initializing InputSystem subsystem");
-        self.input_system = Some(InputSystem::new());
-        Ok(())
-    }
-
-    fn reset(&mut self) -> Result<()> {
-        info!("Resetting InputSystem subsystem");
-        if let Some(input_system) = &mut self.input_system {
-            input_system.reset();
-        }
-        Ok(())
-    }
-
-    fn update(&mut self, dt: f32) -> Result<()> {
-        if let Some(input_system) = &mut self.input_system {
-            input_system.update(dt);
-        }
-        Ok(())
-    }
-
-    fn update_with_timing(&mut self, timing: &FrameTiming) -> Result<()> {
-        if let Some(input_system) = &mut self.input_system {
-            input_system.update_with_timing(timing);
-        }
-        Ok(())
-    }
-
-    fn shutdown(&mut self) -> Result<()> {
-        info!("Shutting down InputSystem subsystem");
-        self.input_system = None;
-        Ok(())
-    }
-}

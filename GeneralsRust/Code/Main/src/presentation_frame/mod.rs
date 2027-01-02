@@ -68,6 +68,8 @@ mod render_memo;
 pub(crate) mod render_worker;
 mod command_bar;
 mod science_purchase;
+mod unit_group;
+pub use unit_group::UnitGroup;
 mod shortcuts;
 #[cfg(feature = "game_client")]
 mod selected_portrait;

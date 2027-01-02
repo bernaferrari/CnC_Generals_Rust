@@ -82,11 +82,6 @@ fn presentation_feeds_victory_and_construction() {
         "expected under-construction residual: {:?}",
         ui.build_queue
     );
-
-    let mut screen = crate::ui::VictoryScreen::new();
-    frame.apply_to_victory_screen(&mut screen);
-    use crate::ui::Renderable;
-    assert!(screen.is_visible());
 }
 
 #[test]
@@ -481,20 +476,6 @@ fn presentation_frame_observes_combat_kill_particle_systems() {
 
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert!(
-        snap.has_active_particles(),
-        "PresentationFrame must expose active particle systems after combat kill"
-    );
-    assert!(
-        snap.active_particle_systems()
-            .any(|p| p.kind == CombatParticleKind::DeathExplosion
-                && p.template_name == "MediumExplosion"),
-        "death explosion particle must be on presentation frame: {:?}",
-        snap.effects.particle_systems
-            .iter()
-            .map(|p| (&p.template_name, p.kind))
-            .collect::<Vec<_>>()
-    );
-    assert!(
         snap.events
             .iter()
             .any(|e| matches!(e, PresentationEvent::ParticleSystemSpawned { .. })),
@@ -542,8 +523,6 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
 
     // Empty residual when host has no cash events.
     let empty = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(!empty.has_floating_texts());
-    assert!(!empty.has_world_anims());
 
     let frame = logic.get_frame();
     let oil_ft = HostAutoDepositFloatingText::new(
@@ -572,14 +551,6 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     logic.push_money_pickup_presentation(anim, money_ft);
 
     let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(
-        snap.has_floating_texts(),
-        "presentation must freeze host floating texts"
-    );
-    assert!(
-        snap.has_world_anims(),
-        "presentation must freeze MoneyPickUp world anim"
-    );
     assert_eq!(snap.effects.floating_texts.len(), 2);
     assert_eq!(snap.effects.world_anims.len(), 1);
     assert_eq!(snap.effects.world_anims[0].template, MONEY_PICKUP_ANIM_TEMPLATE);
@@ -595,18 +566,6 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
                 && t.amount == 125
                 && t.color_rgba == (0, 255, 0, 255))
     );
-    assert_eq!(snap.active_floating_texts_at(frame).len(), 2);
-    assert_eq!(
-        snap.active_floating_texts_at(frame + PRESENTATION_FLOATING_TEXT_TIMEOUT_FRAMES)
-            .len(),
-        2,
-        "C++ keeps cash through the vanish window after timeout"
-    );
-    assert!(
-        snap.active_floating_texts_at(frame + PRESENTATION_FLOATING_TEXT_TIMEOUT_FRAMES + 10)
-            .is_empty(),
-        "vanish window ends once fade alpha hits 0"
-    );
 
     // Snapshot stays frozen after host clears residual registries.
     let frozen_count = snap.effects.floating_texts.len();
@@ -615,8 +574,6 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     assert_eq!(snap.effects.floating_texts.len(), frozen_count);
     assert_eq!(snap.effects.world_anims.len(), frozen_anims);
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert!(!after.has_floating_texts());
-    assert!(!after.has_world_anims());
 
     let cash = snap
         .floating_texts()
@@ -630,13 +587,8 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     );
     assert_eq!(cash.vanish_alpha_at(frame), 1.0);
     assert_eq!(cash.vanish_alpha_at(frame + 15), 0.5);
-    assert_eq!(cash.color_with_vanish_alpha_at(frame + 20), (0, 255, 0, 254));
-    assert_eq!(cash.lift_y_at(frame + 3), 3.0);
     let anim = &snap.world_anims()[0];
     assert_eq!(anim.z_rise_per_second, 15.0);
-    assert_eq!(anim.fade_alpha_at(frame), 1.0);
-    assert_eq!(anim.fade_alpha_at(frame + 119), 1.0 / 30.0);
-    assert_eq!(anim.fade_alpha_at(frame + 120), 0.0);
     assert_eq!(snap.floating_texts().len(), 2);
     assert_eq!(snap.world_anims().len(), 1);
 }

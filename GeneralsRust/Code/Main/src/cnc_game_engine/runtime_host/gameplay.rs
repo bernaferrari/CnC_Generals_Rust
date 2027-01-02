@@ -1,4 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
+use crate::presentation_frame::UnitGroup;
 use super::*;
 use crate::cnc_game_engine::gpui_menu_host::native_shell::ShellAction;
 
@@ -182,10 +183,7 @@ impl CnCGameEngine {
                                                 .contains("barracks")
                                             || o.production.can_produce
                                             || o.production.building_type.is_some()
-                                            || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                                o,
-                                                crate::game_logic::KindOf::FSBarracks,
-                                            ))
+                                            || o.has_kind(crate::game_logic::KindOf::FSBarracks))
                                 })
                                 .map(|o| o.id)
                                 .collect()
@@ -240,10 +238,7 @@ impl CnCGameEngine {
                                         || o.template_name
                                             .to_ascii_lowercase()
                                             .contains("barracks")
-                                        || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                            o,
-                                            crate::game_logic::KindOf::FSBarracks,
-                                        );
+                                        || o.has_kind(crate::game_logic::KindOf::FSBarracks);
                                     let is_producer = o.production.can_produce
                                         || is_barracks
                                         || matches!(
@@ -254,14 +249,8 @@ impl CnCGameEngine {
                                                     | crate::presentation_frame::PresentationBuildingType::Barracks
                                             )
                                         )
-                                        || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                            o,
-                                            crate::game_logic::KindOf::FSWarFactory,
-                                        )
-                                        || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                            o,
-                                            crate::game_logic::KindOf::FSAirfield,
-                                        );
+                                        || o.has_kind(crate::game_logic::KindOf::FSWarFactory)
+                                        || o.has_kind(crate::game_logic::KindOf::FSAirfield);
                                     if !is_producer {
                                         return None;
                                     }
@@ -285,10 +274,7 @@ impl CnCGameEngine {
                         let is_barracks = o.production.building_type
                             == Some(crate::presentation_frame::PresentationBuildingType::Barracks)
                             || o.template_name.to_ascii_lowercase().contains("barracks")
-                            || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                o,
-                                crate::game_logic::KindOf::FSBarracks,
-                            );
+                            || o.has_kind(crate::game_logic::KindOf::FSBarracks);
                         let is_producer = o.production.can_produce
                                     || is_barracks
                                     || matches!(
@@ -299,14 +285,8 @@ impl CnCGameEngine {
                                                 | crate::presentation_frame::PresentationBuildingType::Barracks
                                         )
                                     )
-                                    || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                        o,
-                                        crate::game_logic::KindOf::FSWarFactory,
-                                    )
-                                    || crate::presentation_frame::PresentationFrame::object_has_kind(
-                                        o,
-                                        crate::game_logic::KindOf::FSAirfield,
-                                    );
+                                    || o.has_kind(crate::game_logic::KindOf::FSWarFactory)
+                                    || o.has_kind(crate::game_logic::KindOf::FSAirfield);
                         if !is_producer {
                             continue;
                         }
@@ -668,7 +648,7 @@ impl CnCGameEngine {
                     .collect();
                 if attackers.is_empty() {
                     attackers = if let Some(frame) = self.last_presentation_frame.as_ref() {
-                        let mut ids = frame.alive_selectable_friendly_combat_ids(team);
+                        let mut ids = frame.group_ids(UnitGroup::Combat);
                         ids.truncate(8);
                         ids
                     } else {
@@ -818,7 +798,7 @@ impl CnCGameEngine {
                 self.host_command_stop(self.current_player_id);
                 self.host.last_gameplay_cmd = format!("stop_ok:selected:{n}");
             } else {
-                self.stop_all_friendly_units();
+                self.host_stop_all_friendly_units();
                 self.host.last_gameplay_cmd = "stop_ok:all".into();
             }
         }

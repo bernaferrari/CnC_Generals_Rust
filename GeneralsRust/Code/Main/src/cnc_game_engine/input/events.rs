@@ -215,8 +215,6 @@ impl CnCGameEngine {
             let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.services.world_services);
             let _ = self.application.subsystem_manager.notify_audio_focus_change(active, &audio);
         }
-        // The original input-focus callback resets keys on both gain and loss.
-        let _ = self.application.subsystem_manager.reset_input_system();
     }
 
     pub(super) fn cancel_world_left_press(&mut self) {

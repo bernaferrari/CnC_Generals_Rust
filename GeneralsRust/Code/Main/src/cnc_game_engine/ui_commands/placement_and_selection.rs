@@ -315,10 +315,10 @@ impl CnCGameEngine {
                 if o.destroyed || o.construction.sold || o.disables.disabled || o.team != team {
                     return None;
                 }
-                if !object_is_construct_builder(o) {
+                if !o.is_builder() {
                     return None;
                 }
-                if !crate::unit_control::UnitControlSystem::presentation_is_selectable(o) {
+                if !o.is_selectable() {
                     return None;
                 }
                 Some(
@@ -369,10 +369,7 @@ impl CnCGameEngine {
                 .map(|o| {
                     !o.destroyed
                         && frame.is_owned_by_local(o)
-                        && crate::presentation_frame::PresentationFrame::object_has_kind(
-                            o,
-                            crate::game_logic::KindOf::AutoRallypoint,
-                        )
+                        && o.has_kind(crate::game_logic::KindOf::AutoRallypoint)
                 })
                 .unwrap_or(false)
         })

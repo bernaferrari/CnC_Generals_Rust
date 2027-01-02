@@ -24,52 +24,15 @@ enum ViewerRelation {
 }
 
 impl PresentationFrame {
-    /// Hotkey residual: idle selectable friendly workers/dozers/chinooks/supply/hack.
-    pub fn alive_selectable_friendly_idle_worker_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.selection.idle_worker_removed
-                && Self::presentation_is_worker_like(o)
-                && o.orders.move_destination.is_none()
-                && o.orders.attack_target.is_none()
-                && !o.construction.under_construction
-                && o.orders.ai_state_ordinal == 0
-        })
-    }
-
-    /// Hotkey residual: unfinished (under construction, not sold) friendly selectables.
-    pub fn alive_selectable_friendly_unfinished_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.construction.under_construction)
-    }
-
-    pub fn presentation_is_worker_like(o: &RenderableObject) -> bool {
-        use crate::game_logic::KindOf;
-        if Self::object_has_kind(o, KindOf::Worker) {
-            return true;
-        }
-        let n = o.template_name.to_ascii_lowercase();
-        n.contains("dozer")
-            || n.contains("worker")
-            || n.contains("chinook")
-            || n.contains("supply")
-            || n.contains("hack")
-            || n.contains("crane")
-    }
 
     pub(crate) fn friendly_roster(&self, team: Team) -> FriendlyRoster {
-        use crate::unit_control::UnitControlSystem;
 
         let mut roster = FriendlyRoster::default();
         for object in &self.objects {
             let friendly = object.team == team;
             if friendly
                 && (object.is_mobile || object.selected)
-                && UnitControlSystem::presentation_is_selectable(object)
+                && object.is_selectable()
             {
                 roster.mobile += u32::from(object.is_mobile);
                 roster.selected += u32::from(object.selected);
@@ -100,57 +63,12 @@ impl PresentationFrame {
         roster
     }
 
-    pub fn centroid_of_ids(&self, ids: &[ObjectId]) -> Option<glam::Vec3> {
-        // camera/group centroid residual fail-closed on sold.
-        let mut sum = glam::Vec3::ZERO;
-        let mut n = 0u32;
-        for id in ids {
-            if let Some(o) = self.objects.by_id(*id) {
-                if o.destroyed || o.construction.sold {
-                    continue;
-                }
-                sum += o.position;
-                n += 1;
-            }
-        }
-        if n == 0 { None } else { Some(sum / n as f32) }
-    }
-
-    pub fn first_alive_position_for_template(&self, template_name: &str) -> Option<glam::Vec3> {
-        // Template pose residual fail-closed on sold.
-        self.objects
-            .iter()
-            .find(|o| {
-                !o.destroyed && !o.construction.sold && o.template_name.eq_ignore_ascii_case(template_name)
-            })
-            .map(|o| o.position)
-    }
-
-    pub fn filter_alive_selectable_ids(
-        &self,
-        ids: &[ObjectId],
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        use crate::unit_control::UnitControlSystem;
-        let _ = player_team;
-        let mut out = Vec::new();
-        for id in ids {
-            if let Some(o) = self.objects.by_id(*id)
-                && self.is_owned_by_local(o)
-                && UnitControlSystem::presentation_is_selectable(o)
-            {
-                out.push(*id);
-            }
-        }
-        out
-    }
-
     /// C++ `Object::isSelectable` (`Object.cpp:3001-3020`) used by
     /// `Squad::getLiveObjects`. Control-group recall calls `selectDrawable`
     /// on these members — it does **not** use `CanSelectDrawable`, so contained
     /// (garrison/transport/FireBase) and MASKED members stay live.
     pub fn presentation_is_squad_live(o: &RenderableObject) -> bool {
-        if crate::unit_control::UnitControlSystem::presentation_is_always_selectable(o) {
+        if o.selection.always_selectable {
             return true;
         }
         !o.destroyed && !o.selection.unselectable && o.selection.selectable
@@ -315,81 +233,12 @@ impl PresentationFrame {
         self.player_info(id).map(|p| p.team)
     }
 
-    /// Select friendlies inside a world-XZ radius of a center (on-screen residual).
-    pub fn alive_selectable_friendly_near(
-        &self,
-        player_team: crate::game_logic::Team,
-        center: glam::Vec3,
-        radius: f32,
-    ) -> Vec<ObjectId> {
-        let r2 = radius * radius;
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            let dx = o.position.x - center.x;
-            let dz = o.position.z - center.z;
-            dx * dx + dz * dz <= r2
-        })
-    }
-
-    pub fn alive_selectable_friendly_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |_| true)
-    }
-
-    fn selectable_local_objects(&self) -> impl Iterator<Item = &RenderableObject> {
-        self.objects.iter().filter(|o| {
-            self.is_owned_by_local(o)
-                && !o.destroyed
-                && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
-        })
-    }
-
-    /// All group shortcuts use local player ownership, including in a mirror
-    /// match. Imported frames may contain several rows for a single actor.
-    pub fn alive_selectable_friendly_filtered_ids(
-        &self,
-        _player_team: crate::game_logic::Team,
-        mut pred: impl FnMut(&RenderableObject) -> bool,
-    ) -> Vec<ObjectId> {
-        let mut ids: Vec<ObjectId> = self
-            .selectable_local_objects()
-            .filter(|o| pred(o))
-            .map(|o| o.id)
-            .collect();
-        ids.sort_by_key(|id| id.0);
-        ids.dedup();
-        ids
-    }
-
-    /// C++ `kindOfUnitSelection` / CommandXlat SELECT_ALL filters.
-    pub fn is_select_all_disqualified(obj: &RenderableObject) -> bool {
-        use crate::game_logic::KindOf;
-        Self::object_has_kind(obj, KindOf::Dozer)
-            || Self::object_has_kind(obj, KindOf::Harvester)
-            || Self::object_has_kind(obj, KindOf::IgnoresSelectAll)
-            || obj.is_structure
-            || Self::object_has_kind(obj, KindOf::Structure)
-    }
-
-    /// Mass-selectable locally-owned units eligible for SELECT_ALL / SELECT_ALL_AIRCRAFT.
-    pub fn alive_select_all_unit_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-        aircraft_only: bool,
-    ) -> Vec<ObjectId> {
-        use crate::game_logic::KindOf;
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            if o.occupants.contained_by.is_some() || !Self::presentation_is_mass_selectable(o) {
-                return false;
-            }
-            if Self::is_select_all_disqualified(o) {
-                return false;
-            }
-            if aircraft_only && !Self::object_has_kind(o, KindOf::Aircraft) {
-                return false;
-            }
-            true
+    /// The own units that "select all" takes (C++ CommandXlat SELECT_ALL and SELECT_ALL_AIRCRAFT).
+    pub fn select_all_ids(&self, aircraft_only: bool) -> Vec<ObjectId> {
+        self.own_selectable_ids(|unit| {
+            unit.is_mass_selectable()
+                && !unit.ignores_select_all()
+                && (!aircraft_only || unit.has_kind(KindOf::Aircraft))
         })
     }
 
@@ -428,23 +277,6 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Combat units (mobile non-structure, not pure dozer/supply).
-    pub fn alive_selectable_friendly_combat_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            if o.is_structure {
-                return false;
-            }
-            let n = o.template_name.to_ascii_lowercase();
-            if n.contains("dozer") || n.contains("worker") || n.contains("supply") {
-                return false;
-            }
-            o.is_mobile || o.weapon.present || o.is_unit
-        })
-    }
-
     /// Runtime host commands query faction rather than controller ownership.
     /// Keep repeated IDs, unlike the selection hotkeys.
     fn live_team_objects(&self, team: Team) -> impl Iterator<Item = &RenderableObject> {
@@ -473,9 +305,9 @@ impl PresentationFrame {
                 || o.commands.object_type == PresentationObjectType::Building;
             !o.construction.under_construction
                 && (building
-                    || (Self::object_has_kind(o, KindOf::Structure)
-                        && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)))
-                && !Self::object_has_kind(o, KindOf::CommandCenter)
+                    || (o.has_kind(KindOf::Structure)
+                        && o.is_selectable()))
+                && !o.has_kind(KindOf::CommandCenter)
                 && o.production.building_type != Some(PresentationBuildingType::CommandCenter)
         })
     }
@@ -483,7 +315,7 @@ impl PresentationFrame {
     fn can_offer_upgrade(o: &RenderableObject) -> bool {
         !o.disables.disabled
             && !o.construction.under_construction
-            && (Self::object_has_kind(o, KindOf::Structure)
+            && (o.has_kind(KindOf::Structure)
                 || o.commands.object_type == PresentationObjectType::Building
                 || o.production.can_produce
                 || o.production.building_type.is_some())
@@ -502,273 +334,7 @@ impl PresentationFrame {
 
     pub fn alive_construct_builder_ids(&self, team: Team) -> Vec<ObjectId> {
         self.live_team_ids(team, |o| {
-            if o.disables.disabled {
-                return false;
-            }
-            if Self::object_has_kind(o, KindOf::Worker) {
-                return true;
-            }
-            let name = o.template_name.to_ascii_lowercase();
-            name.contains("dozer")
-                || name.contains("worker")
-                || name.contains("crane")
-                || name.contains("construction")
-        })
-    }
-
-    pub fn alive_selectable_friendly_moving_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.is_structure
-                && (o.motion.moving
-                    || o.orders.move_destination.is_some()
-                    // A resting unit retains the last path it followed.
-                    || o.motion.velocity.length_squared() > 1e-6)
-        })
-    }
-
-    pub fn alive_selectable_friendly_attacking_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.is_structure
-                && (o.weapon.attacking
-                    || o.orders.attack_target.is_some()
-                    || o.weapon.is_firing_weapon
-                    || o.weapon.is_aiming_weapon)
-        })
-    }
-
-    pub fn alive_selectable_friendly_guarding_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.orders.guard_position.is_some()
-                || o.orders.guard_target.is_some()
-                || matches!(
-                    AIState::from_ordinal(o.orders.ai_state_ordinal),
-                    AIState::GuardingArea | AIState::GuardingObject | AIState::GuardRetaliating
-                )
-        })
-    }
-
-    pub fn alive_selectable_friendly_patrolling_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.orders.ai_state_ordinal == AIState::Patrolling.to_ordinal()
-        })
-    }
-
-    fn gathering(o: &RenderableObject) -> bool {
-        matches!(
-            AIState::from_ordinal(o.orders.ai_state_ordinal),
-            AIState::Gathering | AIState::ReturningResources
-        )
-    }
-
-    pub fn alive_selectable_friendly_gathering_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, Self::gathering)
-    }
-
-    pub fn alive_selectable_friendly_stealthed_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.stealth.effectively_stealthed)
-    }
-
-    pub fn alive_selectable_friendly_veteran_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.is_structure && !matches!(o.experience.veterancy, PresentationVeterancy::Rookie)
-        })
-    }
-
-    fn supply_collector(o: &RenderableObject) -> bool {
-        use crate::game_logic::KindOf;
-        !o.is_structure
-            && (Self::object_has_kind(o, KindOf::Harvester)
-                || Self::object_has_kind(o, KindOf::Worker)
-                || Self::gathering(o))
-    }
-
-    pub fn alive_selectable_friendly_harvester_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, Self::supply_collector)
-    }
-
-    pub fn alive_selectable_friendly_idle_harvester_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            Self::supply_collector(o)
-                && o.orders.ai_state_ordinal == AIState::Idle.to_ordinal()
-                && !o.motion.moving
-                && !o.disables.disabled
-                && !o.construction.is_dozer_task_pending
-                && o.orders.move_destination.is_none()
-                && o.orders.attack_target.is_none()
-                && o.orders.guard_target.is_none()
-                && o.orders.guard_position.is_none()
-        })
-    }
-
-    pub fn alive_selectable_friendly_occupied_transport_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.is_structure
-                && o.occupants.occupant_count > 0
-                && (o.transport.max_transport > 0
-                    || o.transport.is_humvee_transport
-                    || o.transport.is_troop_crawler_transport
-                    || o.transport.is_combat_chinook_transport
-                    || o.transport.is_helix_transport
-                    || o.transport.is_battle_bus_transport
-                    || o.transport.is_technical_transport
-                    || o.transport.is_combat_cycle_transport)
-        })
-    }
-
-    pub fn alive_selectable_friendly_docked_aircraft_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            (o.commands.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target)
-                && o.orders.ai_state_ordinal == AIState::Docked.to_ordinal()
-        })
-    }
-
-    pub fn alive_selectable_friendly_repairing_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            matches!(AIState::from_ordinal(o.orders.ai_state_ordinal), AIState::Repairing | AIState::SeekingRepair)
-        })
-    }
-
-    pub fn alive_selectable_friendly_constructing_worker_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            !o.is_structure
-                && (o.orders.ai_state_ordinal == AIState::Constructing.to_ordinal()
-                    || o.construction.dozer_build_target.is_some())
-        })
-    }
-
-    pub fn alive_selectable_friendly_idle_military_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            if o.is_structure {
-                return false;
-            }
-            let n = o.template_name.to_ascii_lowercase();
-            if n.contains("dozer") || n.contains("supply") || n.contains("harvester") {
-                return false;
-            }
-            let combat = o.is_mobile || o.weapon.present || o.is_unit;
-            combat
-                && o.orders.ai_state_ordinal == 0
-                && !o.motion.moving
-                && !o.weapon.attacking
-                && o.orders.attack_target.is_none()
-        })
-    }
-
-    /// The same lowest ID as the sorted multi-select list, without allocating it.
-    pub(crate) fn first_selectable_local_mobile(&self) -> Option<ObjectId> {
-        self.selectable_local_objects()
-            .filter(|object| object.is_mobile)
-            .map(|object| object.id)
-            .min_by_key(|id| id.0)
-    }
-
-    pub fn alive_selectable_friendly_mobile_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| o.is_mobile)
-    }
-
-    /// Rank by remaining health fraction, then stable identity for ties.
-    fn damaged_ids(&self, accept: impl Fn(&RenderableObject) -> bool) -> Vec<ObjectId> {
-        let mut pairs: Vec<_> = self
-            .selectable_local_objects()
-            .filter(|o| accept(o) && o.health_max > 0.0 && o.health_current + 1e-3 < o.health_max)
-            .map(|o| (o.id, o.health_current / o.health_max.max(1e-3)))
-            .collect();
-        pairs.sort_by(|a, b| {
-            a.1.partial_cmp(&b.1)
-                .unwrap_or(std::cmp::Ordering::Equal)
-                .then(a.0.0.cmp(&b.0.0))
-        });
-        pairs.into_iter().map(|(id, _)| id).collect()
-    }
-
-    pub fn alive_selectable_friendly_damaged_unit_ids(&self, _player_team: Team) -> Vec<ObjectId> {
-        self.damaged_ids(|o| !o.is_structure && o.is_mobile)
-    }
-
-    pub fn alive_selectable_friendly_damaged_structure_ids(
-        &self,
-        _player_team: Team,
-    ) -> Vec<ObjectId> {
-        self.damaged_ids(|o| o.is_structure && !o.construction.under_construction)
-    }
-
-    pub fn alive_selectable_friendly_busy_producer_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.is_structure && !o.production.queue.is_empty()
-        })
-    }
-
-    pub fn alive_selectable_friendly_ready_special_power_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.is_structure && o.special_power.ready
-        })
-    }
-
-    /// Stop-all residual: friendly mobile (non-structure) units.
-    pub fn alive_friendly_stoppable_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| !o.is_structure && o.is_mobile)
-    }
-
-    pub fn alive_selectable_friendly_aircraft_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.commands.object_type == PresentationObjectType::Aircraft || o.orders.airborne_target
+            !o.disables.disabled && o.is_builder()
         })
     }
 
@@ -926,7 +492,7 @@ impl PresentationFrame {
         }
         let is_structure = Self::presentation_is_structure(object)
             || object.capture.capture_garrisonable
-            || Self::object_has_kind(object, KindOf::GarrisonableUntilDestroyed);
+            || object.has_kind(KindOf::GarrisonableUntilDestroyed);
         if !is_structure {
             return false;
         }
@@ -946,11 +512,10 @@ impl PresentationFrame {
         &'a self,
         object: &'a RenderableObject,
     ) -> Option<&'a RenderableObject> {
-        use crate::unit_control::UnitControlSystem;
         if object.drawable_hidden {
             return None;
         }
-        if UnitControlSystem::presentation_is_selectable(object) && object.occupants.contained_by.is_none() {
+        if object.is_selectable() && object.occupants.contained_by.is_none() {
             if self.box_pick_hides_non_local(object) {
                 return None;
             }
@@ -985,14 +550,13 @@ impl PresentationFrame {
     fn presentation_is_structure(object: &RenderableObject) -> bool {
         use crate::game_logic::KindOf;
         object.is_structure
-            || Self::object_has_kind(object, KindOf::Structure)
+            || object.has_kind(KindOf::Structure)
             || object.commands.object_type == PresentationObjectType::Building
     }
 
     /// C++ `SelectionXlat.cpp:628-693` then the `761-795` emit filter.
     fn finalize_box_selection(&self, candidates: Vec<&RenderableObject>) -> Vec<ObjectId> {
         use crate::game_logic::Team;
-        use crate::unit_control::UnitControlSystem;
 
         let mut unique = candidates;
         let mut seen = std::collections::HashSet::with_capacity(unique.len());
@@ -1037,7 +601,7 @@ impl PresentationFrame {
                             Some(id) if id != object.id => only_one_building_selectable = false,
                             _ => {}
                         }
-                    } else if UnitControlSystem::presentation_is_selectable(object) {
+                    } else if object.is_selectable() {
                         only_one_building_selectable = false;
                     }
                     if !only_one_building_selectable {
@@ -1091,27 +655,6 @@ impl PresentationFrame {
             .collect()
     }
 
-    /// Harvestable resource objects.
-    pub fn harvestable_objects(&self) -> Vec<&RenderableObject> {
-        use crate::game_logic::KindOf;
-        // Fail-closed on sold harvestable residual feed.
-        self.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold && Self::object_has_kind(o, KindOf::Harvestable))
-            .collect()
-    }
-
-    /// Worker units (dozer / worker command feed).
-    pub fn worker_objects(&self) -> Vec<&RenderableObject> {
-        use crate::game_logic::KindOf;
-        // Fail-closed on sold/disabled worker residual feed.
-        self.objects
-            .iter()
-            .filter(|o| {
-                !o.destroyed && !o.construction.sold && !o.disables.disabled && Self::object_has_kind(o, KindOf::Worker)
-            })
-            .collect()
-    }
 }
 
 pub(super) fn project_position_to_screen(

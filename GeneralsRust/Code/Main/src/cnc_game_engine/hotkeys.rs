@@ -1,4 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
+use crate::presentation_frame::UnitGroup;
 use super::*;
 use super::input::KeyRelease;
 use crate::command_system::ModifierKeys;
@@ -807,12 +808,10 @@ impl CnCGameEngine {
             NamedKey::F7 => self.handle_camera_view_hotkey(6),
             NamedKey::F8 => self.handle_camera_view_hotkey(7),
             NamedKey::ArrowRight if mods.ctrl && mods.alt => {
-                // Damaged structure cycle (Ctrl+Alt+Right).
-                self.cycle_damaged_structure_selection(1);
+                self.cycle_group(UnitGroup::DamagedStructures, 1);
             }
             NamedKey::ArrowLeft if mods.ctrl && mods.alt => {
-                // Damaged structure cycle (Ctrl+Alt+Left).
-                self.cycle_damaged_structure_selection(-1);
+                self.cycle_group(UnitGroup::DamagedStructures, -1);
             }
             NamedKey::ArrowRight if mods.ctrl => {
                 // Retail SELECT_NEXT_UNIT Ctrl+Right.
@@ -823,12 +822,10 @@ impl CnCGameEngine {
                 self.cycle_friendly_selection(-1);
             }
             NamedKey::ArrowUp if mods.ctrl && mods.alt => {
-                // Damaged unit cycle (Ctrl+Alt+Up).
-                self.cycle_damaged_unit_selection(1);
+                self.cycle_group(UnitGroup::DamagedUnits, 1);
             }
             NamedKey::ArrowDown if mods.ctrl && mods.alt => {
-                // Damaged unit cycle (Ctrl+Alt+Down).
-                self.cycle_damaged_unit_selection(-1);
+                self.cycle_group(UnitGroup::DamagedUnits, -1);
             }
             NamedKey::ArrowUp if mods.ctrl => {
                 // Retail SELECT_NEXT_WORKER Ctrl+Up.
@@ -891,25 +888,32 @@ impl CnCGameEngine {
 
     /// Ctrl+Alt roster shortcuts take precedence over broader Ctrl commands.
     fn select_by_category_shortcut(&mut self, key: char) -> bool {
-        match key {
-            'a' => self.select_all_friendly_on_screen(),
-            'b' => self.select_all_constructing_workers(),
-            'e' => self.select_all_friendly_veterans(),
-            'g' => self.select_all_friendly_guarding(),
-            'i' => self.select_idle_harvesters(),
-            'j' => self.select_all_occupied_transports(),
-            'k' => self.select_all_friendly_stealthed(),
-            'm' => self.select_all_friendly_moving(),
-            'p' => self.cycle_busy_producer_selection(1),
-            'q' => self.select_all_friendly_combat(),
-            'r' => self.select_all_repairing_units(),
-            's' => self.select_all_friendly_structures(),
-            'u' => self.select_all_garrisoned_structures(),
-            'v' => self.cycle_ready_special_power_structure(1),
-            'w' => self.select_all_docked_aircraft(),
-            'y' => self.select_all_friendly_patrolling(),
+        let group = match key {
+            'a' => {
+                self.select_all_friendly_on_screen();
+                return true;
+            }
+            'p' | 'v' => {
+                let group = if key == 'p' { UnitGroup::BusyProducers } else { UnitGroup::ReadyPowers };
+                self.cycle_group(group, 1);
+                return true;
+            }
+            'b' => UnitGroup::Constructing,
+            'e' => UnitGroup::Veterans,
+            'g' => UnitGroup::Guarding,
+            'i' => UnitGroup::IdleCollectors,
+            'j' => UnitGroup::OccupiedTransports,
+            'k' => UnitGroup::Stealthed,
+            'm' => UnitGroup::Moving,
+            'q' => UnitGroup::Combat,
+            'r' => UnitGroup::Repairing,
+            's' => UnitGroup::Structures,
+            'u' => UnitGroup::Garrisoned,
+            'w' => UnitGroup::DockedAircraft,
+            'y' => UnitGroup::Patrolling,
             _ => return false,
-        }
+        };
+        self.select_group(group);
         true
     }
 
@@ -942,8 +946,8 @@ impl CnCGameEngine {
         if alt && let Some(action) = alt_shortcut(key, ctrl, shift) {
             match action {
                 AltShortcut::HealthBars => self.toggle_health_bars_hotkey(),
-                AltShortcut::Gathering => self.select_all_friendly_gathering(),
-                AltShortcut::Attacking => self.select_all_friendly_attacking(),
+                AltShortcut::Gathering => self.select_group(UnitGroup::Gathering),
+                AltShortcut::Attacking => self.select_group(UnitGroup::Attacking),
                 AltShortcut::ClearWaypoints => self.clear_selected_path_waypoints(),
                 AltShortcut::TrackSelection => {
                     if !self.command_map_binds_host("TOGGLE_CAMERA_TRACKING_DRAWABLE") {
@@ -982,15 +986,15 @@ impl CnCGameEngine {
             'g' if alt && !ctrl => self.try_purchase_next_generals_science(),
             'e' if alt && !ctrl => self.resume_selected_construction(),
             'f' if alt && !ctrl => self.toggle_camera_follow_selection(),
-            'i' if ctrl && shift => self.select_all_harvesters(),
-            'i' if ctrl => self.select_all_idle_military(),
+            'i' if ctrl && shift => self.select_group(UnitGroup::Collectors),
+            'i' if ctrl => self.select_group(UnitGroup::IdleCombat),
             '[' | '{' if alt => self.adjust_selected_guard_radius(-15.0),
             ']' | '}' if alt => self.adjust_selected_guard_radius(15.0),
             '[' | '{' => self.cycle_construction_tab(-1),
             ']' | '}' => self.cycle_construction_tab(1),
-            '.' | '>' if ctrl && shift => self.stop_all_friendly_units(),
-            '.' | '>' if ctrl && alt => self.cycle_idle_military_selection(1),
-            ',' | '<' if ctrl && alt => self.cycle_idle_military_selection(-1),
+            '.' | '>' if ctrl && shift => self.host_stop_all_friendly_units(),
+            '.' | '>' if ctrl && alt => self.cycle_group(UnitGroup::IdleCombat, 1),
+            ',' | '<' if ctrl && alt => self.cycle_group(UnitGroup::IdleCombat, -1),
             '.' | '>' if !ctrl => self.host_select_next_idle_worker_from_control_bar(),
             ',' | '<' => self.host_cycle_idle_worker(true),
             's' if ctrl && shift => self.issue_named_command_from_ui("Command_Sell"),

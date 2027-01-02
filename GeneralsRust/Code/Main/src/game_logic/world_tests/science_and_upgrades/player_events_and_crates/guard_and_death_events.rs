@@ -271,12 +271,7 @@ fn death_start_idle_worker_removal_updates_presentation_membership() {
         .create_object("AmericaWorkerDeathTest", Team::USA, glam::Vec3::ZERO)
         .expect("worker");
     let before = PresentationFrame::try_build_from_logic(&mut logic, 0).expect("frame before");
-    assert!(
-        before
-            .alive_selectable_friendly_idle_worker_ids(Team::USA)
-            .contains(&id),
-        "worker-like object fixture must start in the derived idle list"
-    );
+    assert!(!before.objects.by_id(id).unwrap().selection.idle_worker_removed);
 
     logic
         .mark_object_for_destruction(id, None)
@@ -284,9 +279,7 @@ fn death_start_idle_worker_removal_updates_presentation_membership() {
     assert!(logic.objects[&id].status.death.idle_worker_removed);
     let after = PresentationFrame::try_build_from_logic(&mut logic, 0).expect("frame after");
     assert!(
-        !after
-            .alive_selectable_friendly_idle_worker_ids(Team::USA)
-            .contains(&id),
-        "Object::onDie removeIdleWorker receipt must subtract this birth before physical retirement"
+        after.objects.by_id(id).is_none_or(|worker| worker.selection.idle_worker_removed),
+        "Object::onDie removes the worker from the idle list before it is physically retired"
     );
 }

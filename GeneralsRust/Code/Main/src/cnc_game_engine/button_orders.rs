@@ -9,7 +9,6 @@ use crate::command_system::{
     ButtonPower, CommandType, PowerTarget, SpecialPowerType, WeaponSlot, WeaponTarget,
 };
 use crate::game_logic::{GuardMode, ObjectId};
-use crate::unit_control::UnitControlSystem;
 use game_client::gui::control_bar::{ButtonPress, CommandButton, NativeCommand};
 use game_engine::common::rts::WeaponSlotType;
 use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
@@ -459,7 +458,7 @@ impl CnCGameEngine {
             .filter(|object| {
                 object.team == team
                     && object.template_name.eq_ignore_ascii_case(template)
-                    && UnitControlSystem::presentation_is_selectable(object)
+                    && object.is_selectable()
             })
             .map(|object| object.id)
             .collect();
@@ -572,7 +571,7 @@ fn selectable_units(
             frame
                 .objects
                 .matching(id, |row| {
-                    row.team == team && UnitControlSystem::presentation_is_selectable(row)
+                    row.team == team && row.is_selectable()
                 })
                 .is_some()
         })

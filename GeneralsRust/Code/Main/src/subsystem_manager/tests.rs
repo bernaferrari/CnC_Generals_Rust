@@ -406,7 +406,6 @@ fn test_subsystem_initialization_order_includes_bootstrap_milestones() {
         "ObjectCreationListStore",
         "BuildAssistant",
         "GameClient",
-        "InputSystem",
         "GameLogic",
         "Radar",
         "MetaMap",

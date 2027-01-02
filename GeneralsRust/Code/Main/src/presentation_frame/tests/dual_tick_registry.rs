@@ -701,11 +701,6 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
         "active non-shell frame must expose only its frozen shroud projection"
     );
 
-    // R8 payload length matches grid; encoding is deterministic.
-    let r8 = snap.terrain_fow_r8().expect("active grid has r8");
-    assert_eq!(r8.len(), snap.visibility.fow_grid.cell_count());
-    assert_eq!(r8, snap.visibility.fow_grid.to_r8_texture());
-
     // Dual-build consistency.
     let snap2 = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(
