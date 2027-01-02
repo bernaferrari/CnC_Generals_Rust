@@ -1,6 +1,5 @@
 //! Collision Response System (stubbed to match external signatures).
 
-
 /// Minimal no-op collision response handler matching the external surface.
 pub(crate) struct CollisionResponseHandler;
 
@@ -15,4 +14,3 @@ impl Default for CollisionResponseHandler {
         Self::new()
     }
 }
-

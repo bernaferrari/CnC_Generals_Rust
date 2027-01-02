@@ -41,7 +41,6 @@ pub struct WeaponStore {
     host_bootstrap_admission: HostBootstrapAdmission,
 }
 
-
 impl WeaponStore {
     pub(crate) fn new() -> Self {
         Self {

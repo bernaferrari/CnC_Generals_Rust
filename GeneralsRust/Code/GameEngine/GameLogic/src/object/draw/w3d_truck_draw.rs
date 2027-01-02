@@ -1,9 +1,7 @@
-use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::helpers::{
-    BoneOverrideState, DrawWheelInfo, TheAudio, TheGameLogic,
+use crate::helpers::{ TheAudio,
     TheParticleSystemManager,
 };
 use game_engine::common::name_key_generator::NameKeyGenerator;
@@ -33,12 +31,6 @@ pub struct W3DTruckDraw {
     effects_initialized: bool,
     was_airborne: bool,
     is_powersliding: bool,
-    front_wheel_rotation: Real,
-    rear_wheel_rotation: Real,
-    mid_front_wheel_rotation: Real,
-    mid_rear_wheel_rotation: Real,
-    cur_cab_rotation: Real,
-    cur_trailer_rotation: Real,
     landing_sound: Option<game_engine::common::audio::AudioEventRts>,
     powerslide_sound: Option<game_engine::common::audio::AudioEventRts>,
     powerslide_handle: u32,
@@ -46,7 +38,6 @@ pub struct W3DTruckDraw {
 }
 
 impl W3DTruckDraw {
-
     pub fn new(data: W3DTruckDrawModuleData) -> Self {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
@@ -60,12 +51,6 @@ impl W3DTruckDraw {
             effects_initialized: false,
             was_airborne: false,
             is_powersliding: false,
-            front_wheel_rotation: 0.0,
-            rear_wheel_rotation: 0.0,
-            mid_front_wheel_rotation: 0.0,
-            mid_rear_wheel_rotation: 0.0,
-            cur_cab_rotation: 0.0,
-            cur_trailer_rotation: 0.0,
             landing_sound: None,
             powerslide_sound: None,
             powerslide_handle: 0,
@@ -452,27 +437,7 @@ impl DrawModule for W3DTruckDraw {
         self.base.retire_native_state_particles(receiver);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
-        let handled = self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable);
-        self.create_emitters();
-        handled
-    }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         let changed = self.base.fully_obscured_by_shroud() != fully_obscured;
         self.base.set_fully_obscured_by_shroud(fully_obscured);
@@ -502,9 +467,6 @@ impl DrawModule for W3DTruckDraw {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
-    fn react_to_geometry_change(&mut self) {
-        // C++ W3DTruckDraw overrides this as a no-op.
-    }
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(&self.base)
     }
@@ -514,4 +476,3 @@ impl DrawModule for W3DTruckDraw {
 }
 
 super::drawable_archive::delegate_model_continuation!(W3DTruckDraw);
-

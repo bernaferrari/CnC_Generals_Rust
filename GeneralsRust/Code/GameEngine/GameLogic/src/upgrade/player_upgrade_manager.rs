@@ -7,15 +7,11 @@ use crate::common::*;
 
 #[derive(Debug, Clone)]
 pub(crate) struct PlayerUpgradeManager {
-    active_upgrades: UpgradeMask,
-    completed_upgrades: HashSet<NameKeyType>,
 }
 
 impl PlayerUpgradeManager {
     pub(crate) fn new(_player_id: u32) -> Self {
         Self {
-            active_upgrades: UpgradeMask::none(),
-            completed_upgrades: HashSet::new(),
         }
     }
 }

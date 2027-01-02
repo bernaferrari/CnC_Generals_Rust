@@ -21,8 +21,6 @@ pub struct ScriptEngine {
     players: Arc<RwLock<crate::player::PlayerList>>,
     team_factory: crate::team::TeamFactoryHandle,
     common: Arc<game_engine::common::common_services::CommonServices>,
-    /// Core's named object table, also read during legacy Xfer.
-    named_objects: Arc<NamedObjectTracker>,
     /// The world that built this engine (C++ its GameEngine's TheInGameUI).
     owner_world: std::sync::Weak<crate::system::engine_stores::WorldServices>,
     runtime: ScriptInterpreter,
@@ -54,7 +52,6 @@ pub struct ScriptEngineHandle {
 }
 
 impl ScriptEngineHandle {
-
     pub(crate) fn write(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
         self.inner.lock()
     }
@@ -65,7 +62,6 @@ impl ScriptEngineHandle {
 }
 
 impl ScriptEngineHandle {
-
     /// An empty slot: C++ `TheScriptEngine` before `init()`.
     pub(crate) fn empty() -> Self {
         Self {
@@ -81,18 +77,14 @@ impl ScriptEngineHandle {
 /// its own, so two worlds never observe each other's scripts or names.
 pub struct WorldScriptState {
     engine: ScriptEngineHandle,
-    events: Arc<EventManager>,
     named_objects: Arc<NamedObjectTracker>,
-    areas: Arc<AreaTracker>,
 }
 
 impl Default for WorldScriptState {
     fn default() -> Self {
         Self {
             engine: ScriptEngineHandle::empty(),
-            events: Arc::new(EventManager::new()),
             named_objects: Arc::new(NamedObjectTracker::new()),
-            areas: Arc::new(AreaTracker::new()),
         }
     }
 }
@@ -197,4 +189,3 @@ pub fn get_script_engine() -> ScriptEngineHandle {
         .map(|services| services.scripts().engine().clone())
         .unwrap_or_else(ScriptEngineHandle::empty)
 }
-

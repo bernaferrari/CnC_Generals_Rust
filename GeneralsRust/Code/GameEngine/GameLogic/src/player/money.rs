@@ -4,14 +4,12 @@ use super::*;
 #[derive(Debug, Clone)]
 pub struct PlayerMoney {
     pub(super) amount: Int,
-    pub(super) player_index: PlayerIndex,
 }
 
 impl PlayerMoney {
     pub(crate) fn new(player_index: PlayerIndex) -> Self {
         Self {
             amount: 0,
-            player_index,
         }
     }
 
@@ -25,18 +23,12 @@ impl PlayerMoney {
 /// This borrow cannot escape as mutable cash storage or rediscover its owner.
 pub struct PlayerMoneyMut<'a> {
     player: &'a mut Player,
-    locality: Option<game_engine::common::audio::AudioSubmissionLocality>,
-    /// Driving match's logic frame for AcademyStats::recordIncome; when absent
-    /// the classic adapter reads the current logic frame at deposit time.
-    frame: Option<UnsignedInt>,
 }
 
 impl<'a> PlayerMoneyMut<'a> {
     pub(super) fn new(player: &'a mut Player) -> Self {
         Self {
             player,
-            locality: None,
-            frame: None,
         }
     }
 

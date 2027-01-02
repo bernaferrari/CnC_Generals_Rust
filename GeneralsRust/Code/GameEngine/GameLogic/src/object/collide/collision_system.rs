@@ -35,19 +35,10 @@
 
 use super::collision_response::{ CollisionResponseHandler};
 use super::partition_manager::PartitionManager;
-use super::{CollisionError, ObjectId,};
 use std::sync::{Arc, RwLock};
 
 /// Main collision system coordinating all collision subsystems
 pub(crate) struct CollisionSystem {
-    /// C++ `ThePartitionManager`: the world's single manager, shared with
-    /// `WorldLogicManagers::partition` (never a private copy).
-    partition: Arc<RwLock<PartitionManager>>,
-    /// Collision response handler
-    response_handler: CollisionResponseHandler,
-    /// Statistics
-    collision_count: usize,
-    frame_number: u64,
 }
 
 impl CollisionSystem {
@@ -59,10 +50,6 @@ impl CollisionSystem {
     /// Build over the world's partition manager.
     pub(crate) fn with_partition(partition: Arc<RwLock<PartitionManager>>) -> Self {
         Self {
-            partition,
-            response_handler: CollisionResponseHandler::new(),
-            collision_count: 0,
-            frame_number: 0,
         }
     }
 }
@@ -72,4 +59,3 @@ impl Default for CollisionSystem {
         Self::new()
     }
 }
-

@@ -1,8 +1,3 @@
-// Weapon bonus, weapon-set, upgrade, and player masks
-//
-// Split from `types.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 bitflags! {
     /// Weapon bonus condition flags (matching C++ WeaponBonusConditionFlags)
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -38,7 +33,6 @@ bitflags! {
 }
 
 impl WeaponBonusConditionFlags {
-
     // The object CRC mask reserves bit 8. The simulation's enum is dense.
 }
 
@@ -96,7 +90,3 @@ bitflags! {
         const PLAYER_8 = 1 << 7;
     }
 }
-
-impl PlayerMaskType {
-}
-

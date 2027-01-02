@@ -7,6 +7,4 @@
 //!
 //! Original C++ Author: Colin Day, March 2002
 
-
 pub(crate) use game_engine::common::system::upgrade::UpgradeTemplate;
-

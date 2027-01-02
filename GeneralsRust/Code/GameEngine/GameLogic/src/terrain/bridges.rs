@@ -3,7 +3,6 @@
 use super::*;
 
 impl TerrainLogic {
-
     /// Visit every live bridge (C++ TerrainLogic bridge list walk).
     pub fn for_each_bridge<F: FnMut(&Bridge)>(&self, f: F) {
         self.map.geometry.bridges.iter().for_each(f);

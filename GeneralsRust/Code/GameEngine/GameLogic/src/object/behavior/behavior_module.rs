@@ -10,4 +10,3 @@
 
 /// BehaviorModuleData - Configuration data for behavior modules
 pub(crate) type BehaviorModuleData = game_engine::common::thing::module::BaseModuleData;
-

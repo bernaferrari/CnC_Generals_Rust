@@ -9,19 +9,6 @@ use std::sync::Arc;
 /// `generals_presentation::client_dto`).
 pub(crate) use generals_presentation::client_dto::HlodLiveChildState;
 
-/// Inputs the optional renderer-owned capture adapter needs at commit time.
-pub(crate) struct HlodLiveChildCaptureRequest<'a> {
-    pub(crate) object_id: ObjectID,
-    pub(crate) model_name: &'a str,
-    pub(crate) bone_overrides: &'a [BoneOverrideState],
-    pub(crate) sub_object_visibility: &'a [SubObjectVisibilityState],
-    pub(crate) animation_name: Option<&'a str>,
-    pub(crate) animation_time: f32,
-}
-
-pub(crate) type HlodLiveChildCaptureHook =
-    Arc<dyn Fn(&HlodLiveChildCaptureRequest<'_>) -> Option<Vec<HlodLiveChildState>> + Send + Sync>;
-
 pub(crate) fn peek_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,

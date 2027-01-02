@@ -1,7 +1,6 @@
 use super::*;
 
 impl Player {
-
     /// Get relationship between this player and a team
     /// Checks team override first, then player override, then neutral
     /// Matches C++ Player.cpp:542-572 Player::getRelationship(const Team*)

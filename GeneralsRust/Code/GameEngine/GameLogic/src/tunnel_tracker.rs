@@ -12,16 +12,6 @@ use crate::common::{ObjectID, INVALID_ID};
 /// This system allows units to move between tunnel entrances across the map.
 #[derive(Debug, Clone)]
 pub(crate) struct TunnelTracker {
-    /// List of tunnel entrance object IDs
-    tunnel_ids: Vec<ObjectID>,
-    /// Number of active tunnels
-    tunnel_count: u32,
-    /// Objects currently in the tunnel network (stable IDs; resolve for op duration).
-    contained_ids: Vec<ObjectID>,
-    /// Current nemesis (enemy unit being tracked)
-    cur_nemesis_id: ObjectID,
-    /// Frame when nemesis was last updated (expires after 4 seconds)
-    nemesis_timestamp: u32,
 }
 
 impl TunnelTracker {
@@ -29,11 +19,6 @@ impl TunnelTracker {
     /// Matches C++ TunnelTracker::TunnelTracker()
     pub(crate) fn new() -> Self {
         Self {
-            tunnel_ids: Vec::new(),
-            tunnel_count: 0,
-            contained_ids: Vec::new(),
-            cur_nemesis_id: INVALID_ID,
-            nemesis_timestamp: 0,
         }
     }
 }
@@ -43,4 +28,3 @@ impl Default for TunnelTracker {
         Self::new()
     }
 }
-

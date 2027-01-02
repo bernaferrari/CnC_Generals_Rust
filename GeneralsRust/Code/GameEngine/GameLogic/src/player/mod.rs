@@ -11,12 +11,9 @@
 // Restricted re-exports so impl submodules can `use super::*;`
 // without dumping the parent crate surface through `pub use`.
 pub(in crate::player) use crate::build_list_info::BuildListInfo;
-pub(in crate::player) use crate::common::ThingTemplate;
 pub(in crate::player) use crate::common::*;
 pub(in crate::player) use crate::helpers::TheGameLogic;
 pub(in crate::player) use generals_sim::battle_plan::BattlePlanBonuses;
-pub(in crate::player) use crate::object::special_power_template::SpecialPowerTemplate;
-pub(in crate::player) use crate::squad::Squad;
 pub(in crate::player) use crate::supply_system::ResourceGatheringManager;
 pub(in crate::player) use crate::team::{
     Team, TeamPrototype, TeamRelationMap,
@@ -32,7 +29,6 @@ pub(in crate::player) use game_engine::common::rts::player_template::{
     MAX_MP_STARTING_UNITS, get_player_template_store,
 };
 pub(in crate::player) use game_engine::common::rts::science::get_science_store;
-pub(in crate::player) use game_engine::common::rts::score_keeper::KindOf as ScoreKindOf;
 pub(in crate::player) use game_engine::common::rts::{
     Money, SCIENCE_INVALID, ScienceAccess, ScienceType,
 };
@@ -74,7 +70,6 @@ impl From<GameDifficulty> for generals_sim::scripting::frame::AIDifficulty {
     }
 }
 
-
 /// Science vector type
 pub(crate) type ScienceVec = Vec<ScienceType>;
 
@@ -92,10 +87,7 @@ pub use template::*;
 mod core;
 pub use core::*;
 mod objects;
-mod roster;
-pub use roster::*;
 mod economy;
-mod power;
 mod radar;
 mod production;
 mod relations;

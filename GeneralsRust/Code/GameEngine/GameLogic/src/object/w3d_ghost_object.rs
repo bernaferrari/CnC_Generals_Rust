@@ -19,13 +19,6 @@ pub use generals_sim::w3d_ghost::*;
 /// color, or sub-object transform from an asset name.
 #[derive(Debug, Clone)]
 pub(crate) struct W3DGhostSnapshotCaptureSource {
-    pub(crate) object_id: u32,
-    pub(crate) drawable_id: u32,
-    pub(crate) drawable_effectively_hidden: bool,
-    pub(crate) drawable_transform: Matrix3x4,
-    pub(crate) drawable_scale: [f32; 3],
-    pub(crate) model_draws: Vec<generals_presentation::draw::ModelDrawState>,
-    pub(crate) geometry: ParentGeometrySnapshot,
 }
 
 pub(crate) type W3DGhostSnapshotCaptureSourceHook =
@@ -33,4 +26,3 @@ pub(crate) type W3DGhostSnapshotCaptureSourceHook =
 
 pub(crate) type W3DGhostSnapshotCaptureHook =
     Arc<dyn Fn(u32) -> Option<W3DGhostSnapshotCapture> + Send + Sync>;
-

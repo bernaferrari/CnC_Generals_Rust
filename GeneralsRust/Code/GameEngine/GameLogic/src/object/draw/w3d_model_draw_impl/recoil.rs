@@ -1,4 +1,3 @@
-
 /// Animation override settings
 ///
 /// Used to override animation behavior (duration, frame, etc.)

@@ -192,8 +192,6 @@ impl Default for RankInfo {
 pub(crate) enum RankDefinitionMode {
     /// Create a brand new rank (load type `INI_LOAD_NORMAL` in the original code).
     Create,
-    /// Override an existing rank definition (`INI_LOAD_CREATE_OVERRIDES`).
-    Override,
 }
 
 /// Data produced by INI parsing for a single rank definition.
@@ -207,14 +205,10 @@ pub(crate) struct RankDefinition {
     pub(crate) mode: RankDefinitionMode,
 }
 
-impl RankDefinition {
-}
-
 /// Rank subsystem responsible for storing all defined ranks.
 #[derive(Debug)]
 pub struct RankInfoStore {
     rank_infos: Vec<RankInfo>,
-    state: SubsystemState,
 }
 
 impl RankInfoStore {
@@ -222,7 +216,6 @@ impl RankInfoStore {
     pub(crate) fn new() -> Self {
         Self {
             rank_infos: Vec::new(),
-            state: SubsystemState::Uninitialized,
         }
     }
 
@@ -247,7 +240,6 @@ impl RankInfoStore {
     pub(crate) fn apply_rank_definition(&mut self, definition: RankDefinition) -> Result<(), String> {
         match definition.mode {
             RankDefinitionMode::Create => self.apply_new_rank(definition),
-            RankDefinitionMode::Override => self.apply_override(definition),
         }
     }
 
@@ -301,4 +293,3 @@ impl Default for RankInfoStore {
         Self::new()
     }
 }
-

@@ -12,18 +12,8 @@ use std::sync::{Arc, Mutex, RwLock};
 
 /// Bundle of GameLogic subsystem managers owned by one world/session.
 pub(crate) struct WorldLogicManagers {
-    pub(crate) beacon: Arc<Mutex<BeaconManager>>,
-    pub(crate) command_queue: Arc<Mutex<CommandQueueManager>>,
-    /// C++ `TheCrateSystem` runtime templates.
-    pub(crate) crates: Arc<RwLock<crate::object::crate_system::CrateSystem>>,
-    /// Collision broadphase for this world's objects.
-    pub(crate) collision: Arc<RwLock<crate::object::collide::CollisionSystem>>,
-    /// Skirmish AI player integration (C++ `TheAI` player list side).
-    pub(crate) ai_integration: Arc<RwLock<Option<crate::ai::integration::AiIntegrationManager>>>,
     /// C++ `ThePartitionManager` cell grid for this world.
     pub(crate) partition: Arc<RwLock<crate::object::collide::partition_manager::PartitionManager>>,
-    /// Collide-module dispatch table for this world's objects.
-    pub(crate) collision_manager: Arc<crate::object::collide::CollisionManager>,
 }
 
 impl WorldLogicManagers {
@@ -33,17 +23,7 @@ impl WorldLogicManagers {
             crate::object::collide::partition_manager::PartitionManager::new(),
         ));
         Self {
-            beacon: Arc::new(Mutex::new(BeaconManager::new())),
-            command_queue: Arc::new(Mutex::new(CommandQueueManager::new(
-                MAX_PLAYER_COUNT as Int,
-            ))),
-            crates: Arc::new(RwLock::new(crate::object::crate_system::CrateSystem::new())),
-            collision: Arc::new(RwLock::new(
-                crate::object::collide::CollisionSystem::with_partition(Arc::clone(&partition)),
-            )),
-            ai_integration: Arc::new(RwLock::new(None)),
             partition,
-            collision_manager: Arc::new(crate::object::collide::CollisionManager::new()),
         }
     }
 }
@@ -51,47 +31,5 @@ impl WorldLogicManagers {
 impl Default for WorldLogicManagers {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::system::engine_stores::new_world_services;
-
-    /// Factory, construction, crate and AI-integration state belongs to the
-    /// published world rather than a process singleton.
-    #[test]
-    fn published_worlds_resolve_their_own_factory_crate_and_ai_slots() {
-        use crate::system::engine_stores::with_world_services;
-        let a = new_world_services();
-        let b = new_world_services();
-        let pick = |s: &Arc<crate::system::engine_stores::WorldServices>| {
-            with_world_services(s, || {
-                (
-                    crate::object::object_factory::get_object_factory(),
-                    s.logic_managers().construction.read().unwrap().active_tasks().len(),
-                    crate::object::crate_system::get_crate_system(),
-                )
-            })
-        };
-        let (fa, ca, ka) = pick(&a);
-        let (fb, cb, kb) = pick(&b);
-        assert!(!Arc::ptr_eq(&fa, &fb));
-        assert_eq!((ca, cb), (0, 0));
-        a.logic_managers().construction.write().unwrap()
-            .start_construction(1, 2, 100.0, 4, false).unwrap();
-        assert_eq!(pick(&a).1, 1);
-        assert_eq!(pick(&b).1, 0);
-        assert!(!Arc::ptr_eq(&ka, &kb));
-        with_world_services(&a, || {
-            *a.logic_managers().ai_integration.write().unwrap() =
-                Some(crate::ai::integration::AiIntegrationManager::new());
-        });
-        let has_ai = |s: &Arc<crate::system::engine_stores::WorldServices>| {
-            with_world_services(s, || crate::ai::integration::with_ai_integration(|_| ()).is_some())
-        };
-        assert!(has_ai(&a));
-        assert!(!has_ai(&b));
     }
 }

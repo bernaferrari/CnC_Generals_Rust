@@ -3,13 +3,8 @@
 //! Runtime bodies were removed while keeping INI `*ModuleData` types,
 //! `SpecialPowerDataParseFromIni` parsing, and zero-sized stubs for callers.
 
-use std::any::Any;
-use std::sync::{Arc, RwLock};
-
 use crate::object::special_power_module::SpecialPowerDataParseFromIni;
-use crate::player::Player;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Parses `UnpauseSpecialPowerUpgradeModuleData` using `GameLogic`'s canonical
 /// `SpecialPowerStore` so `Arc<SpecialPowerTemplate>` pointer identity is preserved.
@@ -29,92 +24,6 @@ impl SpecialPowerDataParseFromIni
     fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         parse_unpause_special_power_upgrade_from_ini(self, ini)
     }
-}
-
-pub mod upgrade_module {
-    
-}
-
-pub mod active_shroud_upgrade {
-    
-}
-
-pub mod armor_upgrade {
-    
-    
-}
-
-pub mod command_set_upgrade {
-    
-}
-
-pub mod cost_modifier_upgrade {
-}
-
-pub mod experience_scalar_upgrade {
-    
-    
-}
-
-pub mod grant_science_upgrade {
-    
-}
-
-pub mod locomotor_set_upgrade {
-}
-
-pub mod max_health_upgrade {
-    
-    
-}
-
-pub mod model_condition_upgrade {
-    
-}
-
-pub mod object_creation_upgrade {
-}
-
-pub mod passengers_fire_upgrade {
-    
-}
-
-pub mod power_plant_upgrade {
-}
-
-pub mod radar_upgrade {
-    
-}
-
-pub mod replace_object_upgrade {
-    
-}
-
-pub mod status_bits_upgrade {
-    
-    
-}
-
-pub mod stealth_upgrade {
-    
-}
-
-pub mod subobjects_upgrade {
-}
-
-pub mod unpause_special_power_upgrade {
-    
-    
-    
-}
-
-pub mod weapon_bonus_upgrade {
-    
-    
-}
-
-pub mod weapon_set_upgrade {
-    
 }
 
 // Re-export commonly used types

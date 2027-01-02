@@ -3,11 +3,7 @@
 //! Runtime bodies were removed while keeping INI `*ModuleData` re-exports,
 //! `SpecialPowerDataParseFromIni` implementations, and zero-sized stubs for callers.
 
-use std::any::Any;
-use std::sync::Arc;
-
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, NameKeyType};
 
 use crate::object::special_power_module::{
     SPECIAL_POWER_MODULE_FIELDS, SpecialPowerDataParseFromIni,
@@ -23,7 +19,6 @@ pub(crate) use generals_sim::object::special_power_data::FireWeaponPowerModuleDa
 pub(crate) use generals_sim::object::special_power_data::OclSpecialPowerModuleData;
 pub(crate) use generals_sim::object::special_power_data::SpecialAbilityModuleData;
 pub(crate) use generals_sim::object::special_power_data::SpyVisionSpecialPowerModuleData;
-
 
 macro_rules! impl_special_power_data_parse {
     ($fn_name:ident, $data_ty:ty, $fields:expr) => {
@@ -94,8 +89,3 @@ impl_special_power_data_parse!(
     SpyVisionSpecialPowerModuleData,
     generals_sim::object::special_power_data::SPY_VISION_SPECIAL_POWER_FIELDS
 );
-
-/// Compatibility re-export for `object_creation_list::advanced_nuggets` tests (untouched).
-pub mod ocl_special_power {
-    
-}

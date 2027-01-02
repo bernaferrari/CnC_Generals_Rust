@@ -33,7 +33,6 @@ pub struct W3DTracerDraw {
 }
 
 impl W3DTracerDraw {
-
     pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
         Self {
             _data: data,
@@ -208,12 +207,6 @@ impl Module for W3DTracerDraw {
 }
 
 impl DrawModule for W3DTracerDraw {
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        let _ = enable;
-    }
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
     fn set_hidden(&mut self, hidden: bool) {
         let _ = hidden;
     }
@@ -235,13 +228,7 @@ impl DrawModule for W3DTracerDraw {
         }
     }
 
-    fn react_to_geometry_change(&mut self) {
-        self.sync_scene_visibility(!self.hidden && !self.fully_obscured_by_shroud);
-    }
 
-    fn get_tracer_draw_interface(&self) -> Option<&dyn TracerDrawInterface> {
-        Some(self)
-    }
 
     fn get_tracer_draw_interface_mut(&mut self) -> Option<&mut dyn TracerDrawInterface> {
         Some(self)

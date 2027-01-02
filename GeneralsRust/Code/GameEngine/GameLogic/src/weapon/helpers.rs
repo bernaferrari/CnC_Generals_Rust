@@ -1,7 +1,5 @@
 //! Shared leftover helpers extracted from weapon/mod.rs.
 
-use super::masks_enums::WeaponBonusConditionFlags;
-
 #[test]
 fn bonus_masks_preserve_each_named_condition_across_the_reserved_crc_bit() {
     use super::{WEAPON_BONUS_NAMES, WeaponBonusConditionType};

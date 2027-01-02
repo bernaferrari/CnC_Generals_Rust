@@ -1,6 +1,5 @@
 //! Upgrade Prerequisites System (minimal stub; `TechTree` held on `EngineStores`).
 
-
 #[derive(Default)]
 pub(crate) struct TechTree;
 

@@ -20,5 +20,3 @@ use crate::object::special_power_types::SpecialPowerType;
 use crate::weapon::{DamageType, WeaponSlotType};
 #[cfg(test)]
 use std::sync::{Arc, RwLock};
-
-

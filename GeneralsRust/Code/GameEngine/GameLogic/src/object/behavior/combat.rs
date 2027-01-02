@@ -3,25 +3,20 @@
 // ============================================================================
 
 pub mod countermeasures_behavior {
-    
     pub(crate) use generals_sim::object::countermeasures_behavior::CountermeasuresBehaviorModuleData;
 }
 
 pub mod flight_deck_behavior {
-    
     pub(crate) use generals_sim::object::flight_deck_behavior::FlightDeckBehaviorModuleData;
 }
 
 pub mod generate_minefield_behavior {
     use super::*;
-    
+
     pub(crate) use generals_sim::object::generate_minefield_behavior::GenerateMinefieldBehaviorModuleData;
 
     #[derive(Debug, Default, Clone, Copy)]
     pub(crate) struct GenerateMinefieldBehavior;
-
-    impl GenerateMinefieldBehavior {
-    }
 
     impl UpdateModuleInterface for GenerateMinefieldBehavior {
     }
@@ -36,9 +31,6 @@ pub mod minefield_behavior {
     #[derive(Debug, Default, Clone, Copy)]
     pub(crate) struct MinefieldBehavior;
 
-    impl MinefieldBehavior {
-    }
-
     impl UpdateModuleInterface for MinefieldBehavior {
     }
 
@@ -46,6 +38,5 @@ pub mod minefield_behavior {
 }
 
 pub mod rebuild_hole_behavior {
-    
     pub(crate) use generals_sim::object::rebuild_hole_behavior::RebuildHoleBehaviorModuleData;
 }

@@ -1,5 +1,3 @@
-
-
 impl W3DModelDraw {
     fn current_natural_duration_ms(&self) -> Real {
         let Some(state) = self.current_state() else {

@@ -1,21 +1,10 @@
-
 #[derive(Debug, Clone)]
 pub(crate) struct LocomotorSet {
-    locomotors: HashMap<String, Locomotor>,
-    locomotor_order: Vec<String>,
-    active_locomotor: Option<String>,
-    valid_surfaces: LocomotorSurfaceTypeMask,
-    downhill_only: bool,
 }
 
 impl LocomotorSet {
     pub(crate) fn new() -> Self {
         Self {
-            locomotors: HashMap::new(),
-            locomotor_order: Vec::new(),
-            active_locomotor: None,
-            valid_surfaces: 0,
-            downhill_only: false,
         }
     }
 }

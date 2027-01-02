@@ -1,7 +1,7 @@
 use super::draw_module::*;
 use super::w3d_truck_draw::*;
 use crate::common::*;
-use crate::helpers::{MeshUvOverrideState, TheParticleSystemManager};
+use crate::helpers::{ TheParticleSystemManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
@@ -13,12 +13,9 @@ pub struct W3DTankTruckDraw {
     base: W3DTruckDraw,
     tread_uv_offsets: Vec<Real>,
     tread_mesh_names: Vec<String>,
-    last_direction: Coord3D,
     tread_debris_left: Option<u32>,
     tread_debris_right: Option<u32>,
     tread_debris_active: bool,
-    current_velocity: Real,
-    max_velocity: Real,
 }
 
 impl W3DTankTruckDraw {
@@ -28,12 +25,9 @@ impl W3DTankTruckDraw {
             data,
             tread_uv_offsets: Vec::new(),
             tread_mesh_names: Vec::new(),
-            last_direction: Coord3D::new(1.0, 0.0, 0.0),
             tread_debris_left: None,
             tread_debris_right: None,
             tread_debris_active: false,
-            current_velocity: 0.0,
-            max_velocity: 1.0,
         }
     }
     pub(crate) fn fx_bone_name_for_shot(
@@ -215,25 +209,13 @@ impl DrawModule for W3DTankTruckDraw {
         W3DTankTruckDraw::set_animation_loop_duration(self, num_frames);
     }
 
-    fn set_animation_completion_time(&mut self, num_frames: u32) {
-        W3DTankTruckDraw::set_animation_completion_time(self, num_frames);
-    }
 
-    fn set_animation_frame(&mut self, frame: i32) {
-        W3DTankTruckDraw::set_animation_frame(self, frame);
-    }
 
-    fn show_sub_object(&mut self, name: &str, show: bool) {
-        W3DTankTruckDraw::show_sub_object(self, name, show);
-    }
 
     fn update_sub_objects(&mut self) {
         W3DTankTruckDraw::update_sub_objects(self);
     }
 
-    fn fx_bone_name_for_shot(&self, weapon_slot: usize, barrel_index: i32) -> Option<String> {
-        W3DTankTruckDraw::fx_bone_name_for_shot(self, weapon_slot, barrel_index)
-    }
 
     fn native_state_particle_count(&self) -> usize {
         DrawModule::native_state_particle_count(&self.base)
@@ -257,28 +239,7 @@ impl DrawModule for W3DTankTruckDraw {
         DrawModule::retire_native_state_particles(&mut self.base, receiver);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
-        let handled = self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable);
-        self.create_tread_emitters();
-        self.update_tread_objects();
-        handled
-    }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if self.base.fully_obscured_by_shroud() != fully_obscured {
             if fully_obscured {
@@ -310,9 +271,6 @@ impl DrawModule for W3DTankTruckDraw {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
-    fn react_to_geometry_change(&mut self) {
-        // C++ W3DTankTruckDraw overrides this as a no-op.
-    }
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         self.base.get_object_draw_interface()
     }
@@ -322,4 +280,3 @@ impl DrawModule for W3DTankTruckDraw {
 }
 
 super::drawable_archive::delegate_model_continuation!(W3DTankTruckDraw);
-

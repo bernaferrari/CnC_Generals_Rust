@@ -1,12 +1,5 @@
 //! A concrete WeaponSet slot. Template data is shared, while the clip,
 //! firing clock and barrel sequence belong to this particular weapon.
-use std::sync::Arc;
-
-use super::masks_enums::{
-    WeaponBonus, WeaponBonusConditionFlags, WeaponSlotType, WeaponStatus,
-};
-use super::template::WeaponTemplate;
-use generals_sim::weapon::WeaponInstanceState;
 
 #[cfg(test)]
 mod tests {

@@ -1,10 +1,4 @@
-// Counters, flags, timers, named reveals, and named object trackers
-//
-// Split from `scripting/engine.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 impl ScriptEngine {
-
     fn destroy_standalone_win_lose_window(&self) -> GameLogicResult<()> {
         if let Some(handler) = self.action_handler() {
             self.with_active(|| handler.destroy_win_lose_window())

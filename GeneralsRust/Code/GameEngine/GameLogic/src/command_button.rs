@@ -14,7 +14,6 @@ use game_engine::common::rts::ScienceType;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Maximum commands per command set
 // Moved to generals_game_domain::primitives under hq-z1ahpj.1; re-exported so
 // `gamelogic::command_button::MAX_COMMANDS_PER_SET` keeps resolving.
 pub(crate) use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
@@ -27,8 +26,6 @@ pub(crate) use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 #[derive(Debug, Clone)]
 pub struct CommandButton {
     pub(crate) name: String,
-    pub(crate) tooltip: String,
-    pub(crate) cost: Money,
     command_type: crate::commands::command::CommandType,
     /// C++ `CommandButton::m_command` (`PLAYER_UPGRADE` / `OBJECT_UPGRADE`).
     /// Mapped `command_type` stays `QueueUpgrade` for MSG_QUEUE_UPGRADE.
@@ -52,7 +49,6 @@ pub struct CommandButton {
 /// Command set - collection of command buttons.
 #[derive(Debug, Clone)]
 pub(crate) struct CommandSet {
-    pub(crate) name: String,
     /// Authored INI slots (C++ `CommandSet::m_command`). Runtime script slot
     /// overrides never mutate this array; they live only in GameLogic's table.
     pub(crate) buttons: Vec<Option<CommandButton>>,
@@ -68,7 +64,6 @@ pub(crate) struct CommandSet {
 impl CommandSet {
     pub(crate) fn new(name: String) -> Self {
         Self {
-            name,
             buttons: vec![None; MAX_COMMANDS_PER_SET],
             catalog: None,
             overrides: None,
@@ -92,8 +87,6 @@ impl CommandButton {
     pub(crate) fn new(name: String, tooltip: String, cost: Money) -> Self {
         Self {
             name,
-            tooltip,
-            cost,
             command_type: crate::commands::command::CommandType::Invalid,
             gui_command: String::new(),
             weapon_slot: crate::weapon::WeaponSlotType::Primary,

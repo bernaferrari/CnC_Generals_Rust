@@ -1,7 +1,7 @@
 use generals_presentation::draw::TerrainPropAddRequest;
 use super::draw_module::*;
 use crate::common::*;
-use crate::helpers::{TheGameLogic, TheTerrainVisual};
+use crate::helpers::{ TheTerrainVisual};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -110,9 +110,6 @@ impl DrawModule for W3DPropDraw {
         W3DPropDraw::bind_owner_id(self, owner_id);
     }
 
-    fn set_shadows_enabled(&mut self, _enable: bool) {}
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         let _ = fully_obscured;
     }
@@ -133,5 +130,4 @@ impl DrawModule for W3DPropDraw {
             .unwrap_or((*_old_pos, _old_angle, 1.0));
         self.react_to_current_transform(position, orientation, scale);
     }
-    fn react_to_geometry_change(&mut self) {}
 }

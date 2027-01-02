@@ -1,8 +1,3 @@
-// UpdateContext and subsystem interface traits
-//
-// Split from `types.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 // Missing types that are referenced in various modules
 pub(crate) type DrawableID = u32;
 
@@ -117,4 +112,3 @@ pub(crate) trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
 /// Manages special effects execution
 pub(crate) trait FXListManagerInterface: std::fmt::Debug + Send + Sync {
 }
-

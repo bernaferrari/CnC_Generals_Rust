@@ -5,14 +5,11 @@
 //!
 //! Matches C++ PartitionManager.cpp spatial partitioning system
 
-use super::collision_geometry::{
-    CollideInfo, CollideLocAndNormal, GeometryInfo, collide_test_dispatch,
+use super::collision_geometry::{ GeometryInfo,
 };
-use super::{CollisionError, Coord3D, ObjectId};
-use game_engine::common::discrete_circle::DiscreteCircle;
+use super::{ Coord3D, ObjectId};
 use game_engine::common::fast_hash::FxHashSet;
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
 
 // ---------------------------------------------------------------------------
 // Constants matching C++ PartitionManager.cpp
@@ -82,75 +79,31 @@ pub(crate) struct CellCoord {
     pub(crate) y: i32,
 }
 
-impl CellCoord {
-}
-
 /// Partition cell containing objects and per-player threat/cash values.
 /// Matches C++ `PartitionManager::PartitionCell`.
 #[derive(Debug)]
 struct PartitionCell {
-    objects: Vec<ObjectId>,
-    dirty: bool,
-    threat_value: [u32; MAX_PLAYER_COUNT],
-    cash_value: [u32; MAX_PLAYER_COUNT],
-}
-
-impl PartitionCell {
 }
 
 /// Object registration in partition system
 struct PartitionObject {
-    id: ObjectId,
-    position: Coord3D,
-    geometry: GeometryInfo,
-    cell: CellCoord,
-    cells: Vec<CellCoord>,
-    angle: f32,
-    /// C++ `PartitionData::m_lastCell` (PartitionManager.cpp:2054-2062):
-    /// center cell at the previous `friend_updateCellsTouched`. `None` until
-    /// the first update, mirroring the C++ NULL initial value — so the first
-    /// position sync fires `onPartitionCellChange` (the map-start initial
-    /// look) just like C++.
-    shroud_last_cell: Option<CellCoord>,
 }
 
 /// Spatial partition manager
 /// Matches C++ PartitionManager in PartitionManager.cpp
 pub(crate) struct PartitionManager {
-    /// Spatial grid of cells
-    cells: HashMap<CellCoord, PartitionCell>,
-    /// Object registry mapping ID to partition data
-    objects: HashMap<ObjectId, PartitionObject>,
-    /// Full shape replacements have no COIs until the next partition update.
-    dirty_geometry: Vec<PartitionObject>,
-    /// Contact list for collision detection
-    contact_list: Vec<(ObjectId, ObjectId)>,
-    /// Reused membership scratch for pairs that can share several cells.
-    contact_pairs_seen: FxHashSet<(ObjectId, ObjectId)>,
     /// C++ storeFoggedCells keyed by `(player_index, store_to_fog)`.
     /// C++ PartitionCell shroud levels on the 40wu grid.
     pub(crate) shroud: super::partition_shroud::PartitionShroudGrid,
     /// C++ `m_updatedSinceLastReset`.
     updated_since_last_reset: bool,
-    /// Objects whose center partition cell changed since the last drain.
-    /// C++ fires `obj->onPartitionCellChange()` inline from
-    /// `PartitionData::friend_updateCellsTouched`
-    /// (PartitionManager.cpp:2052-2062); here the caller drains and runs
-    /// `handle_partition_cell_maintenance` without object guards held.
-    cell_changed_events: Vec<ObjectId>,
 }
 
 impl PartitionManager {
     pub(crate) fn new() -> Self {
         Self {
-            cells: HashMap::new(),
-            objects: HashMap::new(),
-            dirty_geometry: Vec::new(),
-            contact_list: Vec::new(),
-            contact_pairs_seen: FxHashSet::default(),
             shroud: super::partition_shroud::PartitionShroudGrid::new(),
             updated_since_last_reset: false,
-            cell_changed_events: Vec::new(),
         }
     }
 
@@ -223,5 +176,3 @@ impl Default for PartitionManager {
     }
 }
 
-#[path = "partition_search.rs"]
-mod partition_search;

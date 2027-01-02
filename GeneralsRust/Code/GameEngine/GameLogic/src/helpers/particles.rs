@@ -1,10 +1,3 @@
-// FX list, particle systems, scorch/tree/animation hooks
-//
-// Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
-
-pub(crate) use generals_presentation::fx::HostFxObjectPose;
-
 /// Particle system manager bridge to the client-side implementation.
 pub(crate) struct TheParticleSystemManager;
 
@@ -17,18 +10,10 @@ pub(crate) type ScorchHook = Arc<dyn Fn(&Coord3D, Real, i32) + Send + Sync>;
 
 #[derive(Clone, Debug)]
 pub(crate) struct TerrainTreeRegistration {
-    pub(crate) drawable_id: u32,
-    pub(crate) location: Coord3D,
-    pub(crate) scale: Real,
-    pub(crate) angle: Real,
-    pub(crate) random_scale_amount: Real,
-    pub(crate) module_data: W3DTreeDrawModuleData,
 }
 
 #[derive(Clone, Debug)]
 pub(crate) enum TerrainTreeEvent {
-    Add(TerrainTreeRegistration),
-    Remove(u32),
 }
 
 /// C++ `W3DGameClient::notifyTerrainObjectMoved` → `unitMoved` payload
@@ -125,4 +110,3 @@ impl TheParticleSystemManager {
         }
     }
 }
-

@@ -19,36 +19,27 @@
 
 // Public modules
 pub mod action_manager;
-pub mod ai;
 pub mod error;
 pub mod helpers;
 pub mod system;
 
 pub mod contain_module_overrides;
-pub mod game_logic;
 pub mod modules;
 pub mod object;
 pub mod scripting;
 pub mod weapon;
 
-pub mod attack;
 pub mod build_list_info;
 pub mod command_button;
 pub mod commands;
 pub mod control_bar;
 pub mod damage;
-pub mod drawable;
-pub mod economy;
 pub mod effects;
-pub mod experience;
 pub mod locomotor;
 pub mod path;
-pub mod physics;
 pub mod player;
 pub mod polygon_trigger;
 pub mod resource;
-pub mod special_power;
-pub mod squad;
 pub mod supply_system;
 pub mod waypoint;
 pub mod object_creation_list;
@@ -56,7 +47,6 @@ pub mod state_machine;
 pub mod team;
 pub mod terrain;
 
-pub mod thing_template;
 pub mod tunnel_tracker;
 pub mod upgrade;
 
@@ -75,19 +65,15 @@ pub(crate) use game_engine::common::system::critical_section::write_or_recover;
 
 // Re-export commonly used types from the AI module
 
-
-
 pub use weapon::WeaponStore;
 pub use weapon::WeaponTemplate;
 pub use weapon::initialize_weapon_store;
 pub use weapon::with_weapon_store;
 pub use weapon::with_weapon_store_mut;
 
-
 pub use player::player_list;
 
 pub use scripting::get_script_engine;
-
 
 // Re-export singleton stubs from helpers for gameplay systems
 

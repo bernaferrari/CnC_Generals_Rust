@@ -16,10 +16,6 @@
 
 pub mod advanced_nuggets {
     use super::nuggets::ObjectCreationNugget;
-        
-    
-    
-    
 
     pub(crate) use generals_sim::object_creation_list::ApplyRandomForceNugget;
 pub(crate) use generals_sim::object_creation_list::AttackNugget;
@@ -31,11 +27,6 @@ pub(crate) use generals_sim::object_creation_list::FireWeaponNugget;
     macro_rules! noop_nugget {
         ($ty:ty) => {
             impl ObjectCreationNugget for $ty {
-
-
-
-
-
             }
         };
     }
@@ -49,5 +40,3 @@ pub mod nuggets;
 pub mod store;
 
 pub use store::ObjectCreationList;
-
-

@@ -18,7 +18,6 @@ pub struct W3DProjectileStreamDraw {
 }
 
 impl W3DProjectileStreamDraw {
-
     pub fn new_with_module_data(
         data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Self {
@@ -37,8 +36,6 @@ impl W3DProjectileStreamDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-
-        
     }
 }
 
@@ -72,11 +69,6 @@ impl DrawModule for W3DProjectileStreamDraw {
         W3DProjectileStreamDraw::bind_owner_id(self, owner_id);
     }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        let _ = enable;
-    }
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
     fn set_hidden(&mut self, hidden: bool) {
         let _ = hidden;
     }
@@ -94,5 +86,4 @@ impl DrawModule for W3DProjectileStreamDraw {
         _old_angle: Real,
     ) {
     }
-    fn react_to_geometry_change(&mut self) {}
 }

@@ -9,16 +9,12 @@ pub(crate) use game_engine::common::thing::draw_module_data::W3DSupplyDrawModule
 pub struct W3DSupplyDraw {
     data: ModuleDataHandle,
     base: W3DModelDraw,
-    total_bones: i32,
-    last_number_shown: i32,
 }
 impl W3DSupplyDraw {
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
             data,
-            total_bones: -1,
-            last_number_shown: 0,
         }
     }
     pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
@@ -68,27 +64,7 @@ impl DrawModule for W3DSupplyDraw {
         W3DSupplyDraw::bind_owner_id(self, owner_id);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
 
-        self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable)
-    }
-
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         self.base.set_fully_obscured_by_shroud(fully_obscured);
     }
@@ -107,7 +83,6 @@ impl DrawModule for W3DSupplyDraw {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
-    fn react_to_geometry_change(&mut self) {}
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(self)
     }
@@ -147,9 +122,5 @@ impl ObjectDrawInterface for W3DSupplyDraw {
     ) -> bool {
         self.base.update_particle_bones_with_receiver(receiver)
     }
-
-
-
-
 }
 super::drawable_archive::delegate_model_continuation!(W3DSupplyDraw);

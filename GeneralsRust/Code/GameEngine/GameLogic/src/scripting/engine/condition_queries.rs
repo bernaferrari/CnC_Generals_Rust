@@ -4,7 +4,6 @@ use crate::scripting::executor::{ScriptConditionEvaluator};
 use generals_sim::scripting::context::ScriptContext;
 
 impl ScriptEngine {
-
     pub(crate) fn evaluate_standalone_conditions_checked(
         &self,
         script: &mut Script,

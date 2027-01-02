@@ -76,56 +76,18 @@ impl DrawModule for W3DModelDraw {
         W3DModelDraw::set_animation_loop_duration(self, num_frames);
     }
 
-    fn set_animation_completion_time(&mut self, num_frames: u32) {
-        W3DModelDraw::set_animation_completion_time(self, num_frames);
-    }
 
-    fn set_animation_frame(&mut self, frame: i32) {
-        W3DModelDraw::set_animation_frame(self, frame);
-    }
 
-    fn show_sub_object(&mut self, name: &str, show: bool) {
-        W3DModelDraw::show_sub_object(self, name, show);
-    }
 
     fn update_sub_objects(&mut self) {
         W3DModelDraw::update_sub_objects(self);
     }
 
-    fn fx_bone_name_for_shot(&self, weapon_slot: usize, barrel_index: i32) -> Option<String> {
-        W3DModelDraw::fx_bone_name_for_shot(self, weapon_slot, barrel_index)
-    }
 
 
 
-    fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
-        W3DModelDraw::terrain_decal_attachment_query(self)
-    }
 
 
-
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
-        self.on_bound_with_context(binding, drawable);
-        true
-    }
-
-
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.apply_shadows_enabled(enable);
-    }
-
-    fn release_shadows(&mut self) {
-        self.release_template_shadow();
-    }
-
-    fn allocate_shadows(&mut self) {
-        self.allocate_template_shadow();
-    }
 
     fn set_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         self.apply_terrain_decal(decal_type);
@@ -157,11 +119,6 @@ impl DrawModule for W3DModelDraw {
     fn set_hidden(&mut self, hidden: bool) {
         self.apply_hidden_shadow_and_decal(hidden);
     }
-
-    fn update_bones_for_client_particle_systems(&mut self) -> bool {
-        W3DModelDraw::update_bones_for_client_particle_systems(self)
-    }
-
 
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
@@ -195,9 +152,6 @@ impl DrawModule for W3DModelDraw {
         self.sync_terrain_decal_pose();
     }
 
-    fn react_to_geometry_change(&mut self) {
-        // C++ W3DModelDraw declares reactToGeometryChange() as a no-op.
-    }
 
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(self)
@@ -263,23 +217,4 @@ impl ObjectDrawInterface for W3DModelDraw {
     ) -> bool {
         W3DModelDraw::update_particle_bones_with_receiver(self, receiver)
     }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 }

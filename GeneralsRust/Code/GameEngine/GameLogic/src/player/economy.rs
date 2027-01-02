@@ -1,7 +1,6 @@
 use super::*;
 
 impl Player {
-
     pub fn apply_handicap_from_dict(&mut self, dict: &crate::common::Dict) {
         self.handicap.read_from_dict(dict);
     }

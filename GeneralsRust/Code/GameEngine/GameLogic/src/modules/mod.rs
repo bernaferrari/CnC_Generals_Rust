@@ -7,15 +7,5 @@
 
 include!("core.rs");
 include!("behavior.rs");
-include!("contain.rs");
-include!("ai_update.rs");
 
-pub mod ai_native_world;
-include!("ai_update_ext.rs");
-include!("specialized_ai.rs");
-include!("physics.rs");
 include!("lifecycle.rs");
-include!("update_sleep.rs");
-include!("specialized_behavior.rs");
-include!("special_power.rs");
-include!("extension_traits.rs");

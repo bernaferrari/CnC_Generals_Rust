@@ -1,8 +1,3 @@
-// ScriptEngine construction, templates, script lists, and reset
-//
-// Split from `scripting/engine.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 impl ScriptEngine {
     const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
 
@@ -66,7 +61,6 @@ impl ScriptEngine {
             players: Arc::clone(services.players()),
             team_factory: services.team_factory().clone(),
             common: Arc::clone(services.common()),
-            named_objects: Arc::clone(services.scripts().named_objects()),
             owner_world: Arc::downgrade(services),
             runtime,
         }

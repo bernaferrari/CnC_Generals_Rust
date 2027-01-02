@@ -1,8 +1,6 @@
 //! Effects system - FX and OCL helpers wired to game logic stores.
 
-use crate::common::types::FXListManagerInterface;
-use crate::common::{AsciiString, Coord3D, FXListId, NameKeyGenerator};
-use std::io;
+use crate::common::{AsciiString,};
 
 pub use crate::object_creation_list::store::ObjectCreationList;
 
@@ -10,11 +8,4 @@ pub use crate::object_creation_list::store::ObjectCreationList;
 /// owns this value; its copy-on-write name needs no additional Arc wrapper.
 #[derive(Debug, Clone)]
 pub(crate) struct FXList {
-    name: AsciiString,
-}
-
-impl FXList {
-}
-
-impl ObjectCreationList {
 }

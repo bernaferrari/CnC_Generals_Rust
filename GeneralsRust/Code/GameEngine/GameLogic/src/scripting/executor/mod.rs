@@ -23,8 +23,6 @@ pub(crate) enum ScriptConditionResult {
     True,
     /// Condition is false.
     False,
-    /// Condition evaluation error.
-    Error(String),
 }
 
 fn bool_result(value: bool) -> ScriptConditionResult {
@@ -39,21 +37,19 @@ fn condition_truth(result: ScriptConditionResult) -> Result<bool, ScriptError> {
     match result {
         ScriptConditionResult::True => Ok(true),
         ScriptConditionResult::False => Ok(false),
-        ScriptConditionResult::Error(message) => Err(ScriptError::EvaluationFailed(message)),
     }
 }
 
 /// Script action dispatcher compatibility stub.
 ///
 /// C++ Reference: `ScriptActions::executeAction()`.
-pub(crate) struct ScriptActionDispatcher<'engine> {
-    engine: &'engine ScriptEngine,
+pub(crate) struct ScriptActionDispatcher {
 }
 
-impl<'engine> ScriptActionDispatcher<'engine> {
+impl ScriptActionDispatcher {
     /// Dispatch synchronously on this engine using caller-owned operation state.
-    pub(crate) fn new(engine: &'engine ScriptEngine, _state: &'engine RefCell<ScriptContext>) -> Self {
-        Self { engine }
+    pub(crate) fn new() -> Self {
+        Self {}
     }
 
     pub(crate) fn execute_legacy_action_with_driver(

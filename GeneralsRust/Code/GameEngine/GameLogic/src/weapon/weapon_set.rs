@@ -3,21 +3,6 @@
 //! This module provides weapon set management functionality matching the C++ implementation,
 //! including weapon selection, locking, bonus coordination, and multi-weapon targeting logic.
 
-use super::{ WeaponSlotType, WeaponStatus, WeaponTemplate,
-};
-use crate::common::WEAPONSLOT_COUNT;
-use game_engine::common::system::kind_of::KindOfMask;
-use std::cmp::Reverse;
-use std::sync::Arc;
-
-#[path = "weapon_selection.rs"]
-mod weapon_selection;
-#[path = "weapon_set_able.rs"]
-mod weapon_set_able;
-
-pub(crate) use generals_sim::weapon::WeaponLockType;
-pub(crate) use generals_sim::weapon::WeaponSetFlags;
-pub(crate) use generals_sim::weapon::WeaponSetType;
 
 #[cfg(test)]
 mod tests {

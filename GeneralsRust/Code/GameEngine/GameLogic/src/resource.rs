@@ -12,8 +12,6 @@
 //! resolve the object's controlling player and mutate that player's manager.
 //! There is no process-wide resource service.
 
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

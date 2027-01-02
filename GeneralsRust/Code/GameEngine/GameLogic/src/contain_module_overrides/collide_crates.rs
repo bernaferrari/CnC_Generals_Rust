@@ -13,4 +13,3 @@ where
 {
     Box::new(CrateCollideDataAdapter::new(data))
 }
-

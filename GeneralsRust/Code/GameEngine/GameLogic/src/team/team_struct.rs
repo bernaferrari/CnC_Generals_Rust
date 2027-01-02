@@ -1,8 +1,3 @@
-// Team struct fields
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 // A Rust-owned admission continuation, not the gameplay onCreate latch or wire data.
 #[derive(Debug, Default)]
 enum TeamCreationPhase {
@@ -61,5 +56,4 @@ pub struct Team {
     factory_has_relationship_overrides: Option<Arc<std::sync::atomic::AtomicBool>>,
 
     // Singleton flag (from TeamPrototype at creation time)
-    is_singleton: Bool,
 }

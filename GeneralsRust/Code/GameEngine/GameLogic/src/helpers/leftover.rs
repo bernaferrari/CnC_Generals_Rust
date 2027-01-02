@@ -1,27 +1,9 @@
-// UI, radar, EVA, script-engine, and victory leftover helpers
-//
-// Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 #[derive(Debug, Default)]
 pub(crate) struct InGameUIState {
-    messages: Vec<String>,
-    idle_workers: IdleWorkerEvents,
-    last_selection_frame: UnsignedInt,
-    superweapons: Vec<SuperweaponEntry>,
-    /// Pending DISABLE_INPUT / ENABLE_INPUT cinematic lock (None = no request).
-    cinematic_input_lock: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
 struct SuperweaponEntry {
-    player_index: Int,
-    power_name: String,
-    object_id: ObjectID,
-    template_id: u32,
-    /// C++ `SuperweaponInfo` countdown source: the owning module's ready
-    /// frame at attach, or frame + ReloadTime for a fresh full recharge.
-    ready_frame: UnsignedInt,
 }
 
 pub(crate) struct TheRadar;
@@ -169,7 +151,6 @@ impl EvaState {
 pub struct TheEva;
 
 impl TheEva {
-
     /// C++ `Eva::setEnabled` (Eva.cpp:371-377) on `world`'s Eva.
     pub fn set_enabled_in(
         world: &crate::system::engine_stores::WorldServices,
@@ -212,7 +193,6 @@ impl TheEva {
 pub struct TheScriptEngine;
 
 impl TheScriptEngine {
-
     pub fn signal_ui_interact(hook_name: &str) {
         let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
             engine.signal_ui_interact(hook_name);
@@ -224,4 +204,3 @@ impl TheScriptEngine {
             .unwrap_or(false)
     }
 }
-

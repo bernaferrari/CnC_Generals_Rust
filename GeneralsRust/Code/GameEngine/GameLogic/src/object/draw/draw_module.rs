@@ -8,8 +8,6 @@ use crate::effects::FXList;
 
 #[path = "client_particle_bones.rs"]
 mod client_particle_bones;
-#[path = "projectile_launch.rs"]
-mod projectile_launch;
 // `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1.
 pub(crate) use generals_presentation::draw::RGBColor;
 pub(crate) use generals_presentation::draw::TracerVisualInput;
@@ -46,14 +44,6 @@ pub(super) fn validate_draw_data<T: ModuleData>(
 /// Terrain decal types for ground effects
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TerrainDecalType {
-    Demoralized,
-    Horde,
-    HordeWithNationalismUpgrade,
-    HordeVehicle,
-    HordeWithNationalismUpgradeVehicle,
-    Crate,
-    HordeWithFanaticismUpgrade,
-    ChemSuit,
     None,
     ShadowTexture,
 }
@@ -62,13 +52,7 @@ pub(crate) enum TerrainDecalType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ShadowType {
     None,
-    Volume, // 3D shadow volume
-    Decal,  // Projected shadow decal
-    Blob,   // Simple blob shadow
-    Hybrid, // Combination approach
 }
-
-/// Base trait for all DrawModule data
 
 /// Values borrowed from the driving Drawable for one synchronous callback.
 /// They are never retained by a draw module and do not mirror its runtime.
@@ -90,9 +74,6 @@ pub(crate) struct DrawModuleBindingContext {
     pub(crate) visual_owner: Option<crate::helpers::DrawableVisualOwner>,
 }
 
-impl DrawModuleBindingContext {
-}
-
 /// Base trait for all Draw Modules
 ///
 /// Draw modules handle the visual representation of game objects.
@@ -100,27 +81,9 @@ impl DrawModuleBindingContext {
 ///
 /// Reference: DrawModule in /GeneralsMD/Code/GameEngine/Include/Common/DrawModule.h
 pub trait DrawModule: Module {
-    /// Handle exact-owner binding without reacquiring Object or Drawable.
-    /// False keeps the existing non-model binding and Module callback path.
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        _binding: &DrawModuleBindingContext,
-        _drawable: &ModelDrawContext,
-    ) -> bool {
-        false
-    }
 
-    /// Enable or disable shadow casting
-    ///
-    /// # Arguments
-    /// * `enable` - True to enable shadows, false to disable
-    fn set_shadows_enabled(&mut self, enable: bool);
 
-    /// Release shadow resources (for Options screen)
-    fn release_shadows(&mut self);
 
-    /// Allocate shadow resources (for Options screen)
-    fn allocate_shadows(&mut self);
 
     /// Set terrain decal type
     ///
@@ -181,15 +144,7 @@ pub trait DrawModule: Module {
     /// * `old_angle` - Previous rotation angle
     fn react_to_transform_change(&mut self, old_mtx: &Matrix3D, old_pos: &Coord3D, old_angle: Real);
 
-    /// React to geometry change
-    ///
-    /// Called when the object's geometry (model, mesh, etc.) changes.
-    fn react_to_geometry_change(&mut self);
 
-    /// Update particle systems that are attached to animated bones.
-    fn update_bones_for_client_particle_systems(&mut self) -> bool {
-        false
-    }
 
     /// Update against the particle manager and pose of the receiving Drawable.
     /// No object registry or active-world lookup is permitted by this operation.
@@ -232,40 +187,16 @@ pub trait DrawModule: Module {
         None
     }
 
-    /// Get DebrisDrawInterface if this module supports it
-    fn get_debris_draw_interface(&self) -> Option<&dyn DebrisDrawInterface> {
-        None
-    }
 
-    /// Get mutable DebrisDrawInterface if this module supports it
-    fn get_debris_draw_interface_mut(&mut self) -> Option<&mut dyn DebrisDrawInterface> {
-        None
-    }
 
-    /// Get TracerDrawInterface if this module supports it
-    fn get_tracer_draw_interface(&self) -> Option<&dyn TracerDrawInterface> {
-        None
-    }
 
     /// Get mutable TracerDrawInterface if this module supports it
     fn get_tracer_draw_interface_mut(&mut self) -> Option<&mut dyn TracerDrawInterface> {
         None
     }
 
-    /// Get RopeDrawInterface if this module supports it
-    fn get_rope_draw_interface(&self) -> Option<&dyn RopeDrawInterface> {
-        None
-    }
 
-    /// Get mutable RopeDrawInterface if this module supports it
-    fn get_rope_draw_interface_mut(&mut self) -> Option<&mut dyn RopeDrawInterface> {
-        None
-    }
 
-    /// Get LaserDrawInterface if this module supports it
-    fn get_laser_draw_interface(&self) -> Option<&dyn LaserDrawInterface> {
-        None
-    }
 
     /// Get mutable LaserDrawInterface if this module supports it
     fn get_laser_draw_interface_mut(&mut self) -> Option<&mut dyn LaserDrawInterface> {
@@ -289,27 +220,13 @@ pub trait DrawModule: Module {
     /// Set animation to loop in N frames (C++ Drawable::setAnimationLoopDuration).
     fn set_animation_loop_duration(&mut self, _num_frames: u32) {}
 
-    /// Set animation completion time (C++ Drawable::setAnimationCompletionTime).
-    fn set_animation_completion_time(&mut self, _num_frames: u32) {}
 
-    /// Manually set the current animation to a specific frame.
-    fn set_animation_frame(&mut self, _frame: i32) {}
 
-    /// Show or hide a named sub-object (C++ Drawable::showSubObject).
-    fn show_sub_object(&mut self, _name: &str, _show: bool) {}
 
     /// Apply pending sub-object visibility changes (C++ Drawable::updateSubObjects).
     fn update_sub_objects(&mut self) {}
 
-    /// Resolve the firing FX bone for a shot, if this module tracks weapon barrels.
-    fn fx_bone_name_for_shot(&self, _weapon_slot: usize, _barrel_index: i32) -> Option<String> {
-        None
-    }
 
-    /// Missing attach-cache query needed by the driving Drawable.
-    fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
-        None
-    }
 }
 
 /// Interface for full object drawing with model conditions
@@ -454,11 +371,6 @@ pub(crate) trait RopeDrawInterface {
 ///
 /// Reference: LaserDrawInterface in DrawModule.h
 pub trait LaserDrawInterface {
-    /// Get laser template width
-    ///
-    /// # Returns
-    /// Width of laser beam from template
-    fn get_laser_template_width(&self) -> Option<Real>;
 
     /// Whether the laser geometry cache needs a fresh update input.
     fn is_self_dirty(&self) -> bool {
@@ -534,4 +446,3 @@ pub fn as_draw_module_mut(module: &mut dyn Module) -> Option<&mut dyn DrawModule
 
 // `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1
 // (re-exported at the top of this file).
-

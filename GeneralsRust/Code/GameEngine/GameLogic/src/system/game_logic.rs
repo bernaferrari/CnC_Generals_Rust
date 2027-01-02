@@ -12,7 +12,6 @@ pub use generals_game_domain::primitives::GAME_SKIRMISH;
 
 #[derive(Debug, Clone)]
 pub struct RadarUpdate {
-    pub(crate) player_id: Int,
     pub position: (f32, f32),
     pub event_type: RadarEventType,
 }

@@ -8,10 +8,6 @@ pub struct PlayerList {
     // index is constructor-only, so admission is the only time it is read.
     players: [Option<Arc<RwLock<Player>>>; MAX_PLAYER_COUNT],
     pub(super) local_player_index: PlayerIndex,
-    /// C++ `GameLogic::m_rankLevelLimit` for the world owning this roster.
-    /// Held beside the Players so every rank/skill mutation reads the cap
-    /// from the same owner that lent it the Player; never mirrored elsewhere.
-    rank_level_limit: Int,
 }
 
 pub(crate) use generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT;
@@ -21,7 +17,6 @@ impl PlayerList {
         Self {
             players: std::array::from_fn(|_| None),
             local_player_index: PLAYER_INDEX_INVALID,
-            rank_level_limit: DEFAULT_RANK_LEVEL_LIMIT,
         }
     }
 
@@ -145,6 +140,3 @@ pub(crate) fn try_player_list() -> Option<std::sync::Arc<RwLock<PlayerList>>> {
 
 /// Convenience alias for C++ compatibility
 pub use player_list as ThePlayerList;
-
-impl Player {
-}

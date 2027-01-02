@@ -1,8 +1,3 @@
-// Team identity, control, recruitable, script hooks
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 impl Team {
     /// Create a new team with the given ID and name
     pub(crate) fn new(name: AsciiString, id: TeamID) -> Self {
@@ -28,7 +23,6 @@ impl Team {
             team_relations: None,
             player_relations: None,
             factory_has_relationship_overrides: None,
-            is_singleton: false,
         }
     }
 

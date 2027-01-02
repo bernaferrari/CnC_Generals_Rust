@@ -3,13 +3,7 @@
 // ============================================================================
 
 pub mod grant_stealth_behavior {
-    
     pub(crate) use generals_sim::object::grant_stealth_behavior::GrantStealthBehaviorModuleData;
-}
-
-pub mod stealth_detector_update {
-    
-    
 }
 
 // ============================================================================
@@ -17,16 +11,10 @@ pub mod stealth_detector_update {
 // ============================================================================
 
 pub mod base_regenerate_update {
-    
     pub(crate) use generals_sim::object::base_regenerate_update::BaseRegenerateUpdateModuleData;
 }
 
-pub mod base_renerate_update {
-    
-}
-
 pub mod bunker_buster_behavior {
-    
     pub(crate) use generals_sim::object::bunker_buster_behavior::BunkerBusterBehaviorModuleData;
 
     pub const BUNKER_BUSTER_HARM_AND_FORCE_EXIT_AMOUNT: f32 = 100.0;
@@ -34,60 +22,41 @@ pub mod bunker_buster_behavior {
 }
 
 pub mod default_production_exit_behavior {
-    
     pub(crate) use generals_sim::object::production_exit::DefaultProductionExitModuleData;
 }
 
 pub mod overcharge_behavior {
-    use super::*;
     pub(crate) use generals_sim::object::overcharge_behavior::OverchargeBehaviorModuleData;
 }
 
 pub mod parking_place_behavior {
-    
     pub(crate) use generals_sim::object::parking_place_behavior::ParkingPlaceBehaviorModuleData;
 }
 
 pub mod power_plant_update {
-    
     pub(crate) use generals_sim::object::power_plant_rods::PowerPlantUpdateModuleData;
 }
 
-pub mod production_update {
-    
-    
-}
-
-pub mod production_update_behavior {
-    
-}
-
 pub mod queue_production_exit_behavior {
-    
     pub(crate) use generals_sim::object::production_exit::QueueProductionExitModuleData;
 }
 
 pub mod radar_update {
     use super::*;
-    
+
     pub(crate) use generals_sim::object::radar_extension::RadarUpdateModuleData;
 
     #[derive(Debug, Default, Clone, Copy)]
     pub struct RadarUpdate;
-
-    impl RadarUpdate {
-    }
 
     impl UpdateModuleInterface for RadarUpdate {
     }
 }
 
 pub mod spawn_point_production_exit_behavior {
-    
     pub(crate) use generals_sim::object::spawn_point_production_exit::SpawnPointProductionExitModuleData;
 }
 
 pub mod supply_center_production_exit_behavior {
-    
     pub(crate) use generals_sim::object::production_exit::SupplyCenterProductionExitModuleData;
 }

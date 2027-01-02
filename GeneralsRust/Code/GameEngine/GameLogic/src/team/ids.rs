@@ -1,8 +1,3 @@
-// Team IDs, attitude, pending scripts, CreateUnitsInfo, relations
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 #[derive(Debug, Clone)]
 pub(crate) struct PendingTeamScriptEvent {
     team_id: TeamID,
@@ -63,4 +58,3 @@ pub(crate) fn dispatch_pending_team_script_events(
         }
     });
 }
-

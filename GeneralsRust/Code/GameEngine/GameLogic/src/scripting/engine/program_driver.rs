@@ -42,7 +42,7 @@ impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
     ) -> GameLogicResult<ScriptActionResult> {
         self.engine
             .with_active(|| {
-                ScriptActionDispatcher::new(self.engine, &self.context)
+                ScriptActionDispatcher::new()
                     .execute_legacy_action_with_driver(action, world)
             })
             .map_err(|e| GameLogicError::Configuration(format!("Script action error: {e}")))
@@ -54,14 +54,14 @@ impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
         world: &mut dyn ScriptExecutionDriver,
     ) -> Result<ScriptActionResult, ScriptError> {
         self.engine.with_active(|| {
-            ScriptActionDispatcher::new(self.engine, &self.context)
+            ScriptActionDispatcher::new()
                 .execute_standalone_player_action(action, world)
         })
     }
 
     fn execute_object_action(&self, action: ObjectAction<'_>) -> ScriptActionResult {
         self.engine.with_active(|| {
-            ScriptActionDispatcher::new(self.engine, &self.context)
+            ScriptActionDispatcher::new()
                 .execute_standalone_object_action(action)
         })
     }
@@ -146,7 +146,6 @@ impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
         }
         Ok(())
     }
-
 }
 
 impl ScriptConditionFallback for ScriptEngine {

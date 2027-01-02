@@ -15,7 +15,6 @@ pub struct WeaponTemplate {
     pub fire_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_detonation_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_exhaust: [Option<Arc<ParticleSystemTemplate>>; 4],
-    next_template: Option<Box<WeaponTemplate>>,
 }
 
 impl From<WeaponDefinition> for WeaponTemplate {
@@ -50,7 +49,6 @@ impl WeaponTemplate {
             fire_ocl: [None, None, None, None],
             projectile_detonation_ocl: [None, None, None, None],
             projectile_exhaust: [None, None, None, None],
-            next_template: None,
         }
     }
 
@@ -68,4 +66,3 @@ impl WeaponTemplate {
         }
     }
 }
-

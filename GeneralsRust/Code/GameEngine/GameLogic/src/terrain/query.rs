@@ -5,4 +5,3 @@ use super::*;
 impl TerrainLogic {
     // Private helper methods
 }
-

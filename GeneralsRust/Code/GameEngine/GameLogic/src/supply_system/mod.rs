@@ -5,9 +5,6 @@
 //! keeps the re-exports and minimal no-op stubs required by sealed
 //! `crate::resource` and sibling `GameLogic` callers.
 
-
-
-
 pub(crate) use generals_sim::resource_gathering::ResourceGatheringManager;
 
 /// Test observation snapshot retained for `WorkerAIUpdateInterface`.
@@ -21,4 +18,3 @@ pub(crate) struct WorkerBuildOrderObservation {
     pub(crate) moving_to_dock: bool,
     pub(crate) build_sub_task: crate::object::update::ai_update::dozer_ai_update::DozerBuildSubTask,
 }
-

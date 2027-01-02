@@ -1,8 +1,6 @@
 //! Module-override installation / registration.
 //! Split from `contain_module_overrides.rs`. Registered factory names stay identical.
 
-
-
 // Registration order determines the numeric name keys that rules and saves use.
 // Keep each constructor next to the parser for the same module.
 
@@ -17,4 +15,3 @@ pub fn register_native_module_data_catalog(
     super::strict_module_data::register_native_data_parsers(factory);
     Ok(())
 }
-

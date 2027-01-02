@@ -1,8 +1,3 @@
-// C++ compatibility IDs, RandomVariable, leftover traits
-//
-// Split from `types.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 // ============================================================================
 // Additional Type Aliases for C++ Compatibility
 // ============================================================================
@@ -14,8 +9,6 @@
 // `pub use` in `primitives.rs`). There is no CommandButtonId alias: C++
 // identifies command buttons by pointer within one ControlBar session and
 // by name across boundaries, never by a numeric id.
-
-pub(crate) use generals_game_domain::weapon::TurretType;
 
 // Command Options - bitflags for command execution options
 bitflags! {
@@ -33,4 +26,3 @@ bitflags! {
         const OPTION_THREE = 0x00008000;
     }
 }
-

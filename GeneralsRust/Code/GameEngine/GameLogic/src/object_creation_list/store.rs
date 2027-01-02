@@ -59,13 +59,7 @@ impl Default for ObjectCreationList {
 /// - Provides lookup by name
 /// - Is a singleton (TheObjectCreationListStore)
 pub(crate) struct ObjectCreationListStore {
-    /// Exact authored names own catalog identity. Numeric name keys are allocated
-    /// per thread in this port and cannot identify entries in a moved catalog.
-    ocls: HashMap<String, Arc<ObjectCreationList>>,
 
-    /// All nuggets owned by the store
-    /// OCLs hold Arc references to these
-    nuggets: Vec<Arc<dyn ObjectCreationNugget>>,
 }
 
 impl ObjectCreationListStore {
@@ -73,8 +67,6 @@ impl ObjectCreationListStore {
     /// Matches C++ ObjectCreationListStore::ObjectCreationListStore (ObjectCreationList.cpp:1558-1560)
     pub(crate) fn new() -> Self {
         Self {
-            ocls: HashMap::new(),
-            nuggets: Vec::new(),
         }
     }
 }
@@ -84,4 +76,3 @@ impl Default for ObjectCreationListStore {
         Self::new()
     }
 }
-

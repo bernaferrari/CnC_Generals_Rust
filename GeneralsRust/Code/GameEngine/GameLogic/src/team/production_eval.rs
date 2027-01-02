@@ -4,10 +4,8 @@
 // small explicit seam: sim code receives it instead of resolving script and
 // player services itself.
 
-
 /// Legacy script-engine loader surface for simulation-owned generic script leases.
 pub(crate) trait TeamPrototypeGenericRuntimeExt {
-
     fn take_or_load_generic_script_runtime_checked(
         &self,
         index: usize,
@@ -16,7 +14,6 @@ pub(crate) trait TeamPrototypeGenericRuntimeExt {
 }
 
 impl TeamPrototypeGenericRuntimeExt for TeamPrototype {
-
     fn take_or_load_generic_script_runtime_checked(
         &self,
         index: usize,

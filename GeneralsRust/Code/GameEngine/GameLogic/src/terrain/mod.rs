@@ -13,7 +13,6 @@
 
 use crate::common::*;
 use crate::path::PathfindLayerEnum;
-use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
 #[cfg(test)]
 use crate::system::map_loader::MapWaypoint;
@@ -36,12 +35,6 @@ pub struct TerrainLogic {
     map: TerrainMap,
     /// Filename for terrain data
     filename_string: AsciiString,
-    /// Query-mode map load marker.
-    ///
-    /// When `load_map(..., true)` is used we still populate logical terrain state,
-    /// but we suppress the follow-up `new_map` finalization so probe-only loads do
-    /// not trigger the client-facing side effects that C++ skips in query mode.
-    query_load_pending: bool,
 }
 
 // Terrain behavior is divided by C++ subsystem responsibility. Each child module extends
@@ -66,4 +59,3 @@ mod waypoint;
 pub(crate) fn get_terrain_logic() -> Arc<RwLock<TerrainLogic>> {
     Arc::clone(crate::system::engine_stores::active_services().terrain())
 }
-

@@ -29,9 +29,6 @@ pub(crate) struct CrateSystem {
     /// Map of template name -> template (fast lookup).
     templates: HashMap<String, CrateTemplate>,
 
-    /// Ordered list of template names, mirroring C++ `m_crateTemplateVector`.
-    /// Used for iteration in the same order templates were registered.
-    template_order: Vec<String>,
 }
 
 impl CrateSystem {
@@ -40,7 +37,6 @@ impl CrateSystem {
     pub(crate) fn new() -> Self {
         Self {
             templates: HashMap::new(),
-            template_order: Vec::new(),
         }
     }
 

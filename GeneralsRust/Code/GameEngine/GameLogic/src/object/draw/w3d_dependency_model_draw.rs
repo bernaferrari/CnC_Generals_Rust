@@ -1,10 +1,8 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::helpers::TheGameLogic;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
-use std::sync::{Arc, RwLock};
 
 pub(crate) use game_engine::common::thing::draw_module_data::W3DDependencyModelDrawModuleData;
 
@@ -70,26 +68,7 @@ impl DrawModule for W3DDependencyModelDraw {
         W3DDependencyModelDraw::bind_owner_id(self, owner_id);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
 
-        self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable)
-    }
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         self.base.set_fully_obscured_by_shroud(fully_obscured);
     }
@@ -107,9 +86,6 @@ impl DrawModule for W3DDependencyModelDraw {
     ) {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
-    }
-    fn react_to_geometry_change(&mut self) {
-        self.base.react_to_geometry_change();
     }
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(&self.base)
@@ -151,8 +127,6 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
     ) -> bool {
         self.base.update_particle_bones_with_receiver(receiver)
     }
-
-
 }
 use super::drawable_archive::DrawableContinuation;
 use generals_presentation::drawable_state::DrawableModuleState;

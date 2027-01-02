@@ -12,7 +12,7 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::helpers::{MeshUvOverrideState, TheParticleSystemManager};
+use crate::helpers::{ TheParticleSystemManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
@@ -31,8 +31,6 @@ pub(crate) enum TreadType {
 /// Information about a single tread sub-object
 #[derive(Debug, Clone)]
 struct TreadObjectInfo {
-    /// Type of this tread
-    tread_type: TreadType,
 
     /// Current UV scroll offset
     uv_offset: Real,
@@ -80,8 +78,6 @@ pub struct W3DTankDraw {
     /// Tread sub-objects (up to MAX_TREADS_PER_TANK)
     treads: Vec<TreadObjectInfo>,
 
-    /// Last direction vector (for calculating rotation)
-    last_direction: Coord3D,
 
     /// Particle system IDs for tread debris
     tread_debris_left: Option<u32>,
@@ -90,15 +86,10 @@ pub struct W3DTankDraw {
     /// Whether debris emitters are active
     debris_active: bool,
 
-    /// Current velocity (for tread animation)
-    current_velocity: Real,
 
-    /// Maximum velocity (for speed fraction calculations)
-    max_velocity: Real,
 }
 
 impl W3DTankDraw {
-
     pub fn new(data: W3DTankDrawModuleData) -> Self {
         Self::new_with_module_data(ModuleDataHandle::new(data))
     }
@@ -110,12 +101,9 @@ impl W3DTankDraw {
             data,
             base,
             treads: Vec::new(),
-            last_direction: Coord3D::new(1.0, 0.0, 0.0),
             tread_debris_left: None,
             tread_debris_right: None,
             debris_active: false,
-            current_velocity: 0.0,
-            max_velocity: 1.0,
         }
     }
     pub(crate) fn fx_bone_name_for_shot(
@@ -337,7 +325,6 @@ impl W3DTankDraw {
                 .map(|tread| tread.uv_offset)
                 .unwrap_or(0.0);
             self.treads.push(TreadObjectInfo {
-                tread_type: classify_tread_leaf(leaf),
                 uv_offset,
                 mesh_name: leaf.to_string(),
             });
@@ -410,25 +397,13 @@ impl DrawModule for W3DTankDraw {
         W3DTankDraw::set_animation_loop_duration(self, num_frames);
     }
 
-    fn set_animation_completion_time(&mut self, num_frames: u32) {
-        W3DTankDraw::set_animation_completion_time(self, num_frames);
-    }
 
-    fn set_animation_frame(&mut self, frame: i32) {
-        W3DTankDraw::set_animation_frame(self, frame);
-    }
 
-    fn show_sub_object(&mut self, name: &str, show: bool) {
-        W3DTankDraw::show_sub_object(self, name, show);
-    }
 
     fn update_sub_objects(&mut self) {
         W3DTankDraw::update_sub_objects(self);
     }
 
-    fn fx_bone_name_for_shot(&self, weapon_slot: usize, barrel_index: i32) -> Option<String> {
-        W3DTankDraw::fx_bone_name_for_shot(self, weapon_slot, barrel_index)
-    }
 
     fn native_state_particle_count(&self) -> usize {
         self.base.native_state_particle_count()
@@ -452,30 +427,9 @@ impl DrawModule for W3DTankDraw {
         self.base.retire_native_state_particles(receiver);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
-        let handled = self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable);
-        self.create_emitters();
-        self.update_tread_objects();
-        handled
-    }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
 
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
 
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if fully_obscured && self.base.fully_obscured_by_shroud() != fully_obscured {
@@ -505,12 +459,6 @@ impl DrawModule for W3DTankDraw {
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
 
-    fn react_to_geometry_change(&mut self) {
-        self.base.react_to_geometry_change();
-
-        // Model changed, re-find tread sub-objects
-        self.update_tread_objects();
-    }
 
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(&self.base as &dyn ObjectDrawInterface)
@@ -525,4 +473,3 @@ super::drawable_archive::delegate_model_continuation!(W3DTankDraw);
 
 /// Maximum number of treads per tank
 const MAX_TREADS_PER_TANK: usize = 4;
-

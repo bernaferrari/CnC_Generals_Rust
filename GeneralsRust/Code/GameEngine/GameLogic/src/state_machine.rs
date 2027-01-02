@@ -5,10 +5,5 @@
 //!
 //! Author: Converted from C++ by Claude, original by Michael S. Booth, January 2002
 
-
 // Implement From traits to support the ? operator
-
-
-#[path = "state_machine_control.rs"]
-mod control;
 

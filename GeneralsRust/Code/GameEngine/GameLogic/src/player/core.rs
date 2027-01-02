@@ -26,9 +26,6 @@ pub struct Player {
     pub(super) sciences: ScienceVec,
     pub(super) sciences_disabled: ScienceVec,
     pub(super) sciences_hidden: ScienceVec,
-    pub(super) upgrade_list: Vec<Upgrade>,
-    pub(super) upgrades_in_progress: UpgradeMaskType,
-    pub(super) upgrades_completed: UpgradeMaskType,
 
     // Experience and ranking
     pub(super) rank_level: Int,
@@ -36,7 +33,6 @@ pub struct Player {
     pub(super) level_down: Int,
     pub(super) skill_points: Int,
     pub(super) science_purchase_points: Int,
-    pub(super) skill_points_modifier: Real,
     pub(super) general_name: String,
     /// C++ `TheRankInfoStore` of the world that created this Player.
     pub(super) rank_catalog: crate::system::rank_info::RankCatalog,
@@ -51,7 +47,6 @@ pub struct Player {
     pub(super) team_relations: Option<TeamRelationMap>,
 
     // Production cost modifiers
-    pub(super) kind_of_percent_production_change_list: Vec<KindOfPercentProductionChange>,
 
     // Radar and intelligence
     pub(super) radar_count: Int,
@@ -65,19 +60,12 @@ pub struct Player {
     pub(super) battle_plan_bonuses: Option<BattlePlanBonuses>,
 
     // Special powers
-    pub(super) special_power_ready_timers: Vec<SpecialPowerReadyTimer>,
 
     // Statistics and tracking
-    pub(super) academy_stats: AcademyStats,
-    pub(super) score_keeper: ScoreKeeper,
 
     // Control and AI
-    pub(super) can_build_units: Bool,
-    pub(super) can_build_base: Bool,
     pub(super) is_observer: Bool,
-    pub(super) is_preorder: Bool,
     pub(super) is_player_dead: Bool,
-    pub(super) list_in_score_screen: Bool,
     pub(super) attacked_by: [Bool; MAX_PLAYER_COUNT],
     pub(super) attacked_frame: UnsignedInt,
 
@@ -85,32 +73,19 @@ pub struct Player {
     pub(super) mp_start_index: Int,
 
     // Special properties
-    pub(super) cash_bounty_percent: Real,
 
-    // Hotkey squads
-    pub(super) squads: [Option<Squad>; NUM_HOTKEY_SQUADS],
-    pub(super) current_selection: Option<Squad>,
 
     // Cheats and debug
-    #[cfg(any(debug_assertions, feature = "internal"))]
-    pub(super) demo_ignore_prereqs: Bool,
-    #[cfg(any(debug_assertions, feature = "internal"))]
-    pub(super) demo_free_build: Bool,
-    #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
-    pub(super) demo_instant_build: Bool,
 
     // Tunnel network system (for GLA faction)
     pub(super) tunnel_tracker: Option<TunnelTracker>,
     pub(super) resource_manager: Option<ResourceGatheringManager>,
 
     // Player upgrade manager
-    pub(super) upgrade_manager: PlayerUpgradeManager,
 
     // Objects owned by this player
-    pub(super) owned_objects: Vec<ObjectID>,
 
     // AI build list (skirmish plans)
-    pub(super) build_list: Option<Box<BuildListInfo>>,
 
     // Skirmish AI tracking
     pub(super) is_skirmish_ai: Bool,
@@ -179,16 +154,12 @@ impl Player {
             sciences: Vec::new(),
             sciences_disabled: Vec::new(),
             sciences_hidden: Vec::new(),
-            upgrade_list: Vec::new(),
-            upgrades_in_progress: UpgradeMaskType::none(),
-            upgrades_completed: UpgradeMaskType::none(),
 
             rank_level: 0,
             level_up: Int::MAX,
             level_down: 0,
             skill_points: 0,
             science_purchase_points: 0,
-            skill_points_modifier: 1.0,
             general_name: String::new(),
 
             default_team: None,
@@ -196,7 +167,6 @@ impl Player {
             player_relations: PlayerRelationMap::new(),
             team_relations: None,
 
-            kind_of_percent_production_change_list: Vec::new(),
 
             radar_count: 0,
             disable_proof_radar_count: 0,
@@ -207,41 +177,25 @@ impl Player {
             search_and_destroy_battle_plans: 0,
             battle_plan_bonuses: None,
 
-            special_power_ready_timers: Vec::new(),
 
-            academy_stats: AcademyStats::new(),
-            score_keeper: ScoreKeeper::new_for_player(player_index),
 
-            can_build_units: true,
-            can_build_base: true,
             is_observer: false,
-            is_preorder: false,
             is_player_dead: false,
-            list_in_score_screen: true,
             attacked_by: [false; MAX_PLAYER_COUNT],
             attacked_frame: 0,
 
             mp_start_index: 0,
 
-            cash_bounty_percent: 0.0,
 
-            squads: std::array::from_fn(|_| Some(Squad::new())),
-            current_selection: None,
 
             #[cfg(any(debug_assertions, feature = "internal"))]
-            demo_ignore_prereqs: false,
             #[cfg(any(debug_assertions, feature = "internal"))]
-            demo_free_build: false,
             #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
-            demo_instant_build: false,
 
             tunnel_tracker: None,
             resource_manager: None,
 
-            upgrade_manager: PlayerUpgradeManager::new(player_index as u32),
 
-            owned_objects: Vec::new(),
-            build_list: None,
 
             is_skirmish_ai: false,
         };
@@ -347,10 +301,6 @@ impl Player {
     }
 
     pub fn init_from_dict_defaults(&mut self) {
-        for slot in &mut self.squads {
-            *slot = Some(Squad::new());
-        }
-        self.current_selection = Some(Squad::new());
         self.tunnel_tracker = Some(TunnelTracker::new());
         self.resource_manager = Some(ResourceGatheringManager::new());
         self.player_relations.map.clear();

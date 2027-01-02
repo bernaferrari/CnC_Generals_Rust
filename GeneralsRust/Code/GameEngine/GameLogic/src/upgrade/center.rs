@@ -2,7 +2,6 @@
 
 use std::sync::{Arc, RwLock};
 
-
 pub(crate) use game_engine::common::system::upgrade::UpgradeCenter;
 
 /// C++ `TheUpgradeCenter`: the active world's center (EngineStores).
@@ -18,4 +17,3 @@ where
     let center = crate::read_or_recover(&center);
     f(&center)
 }
-

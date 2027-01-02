@@ -7,7 +7,6 @@ impl TerrainLogic {
         Self {
             map: TerrainMap::default(),
             filename_string: String::new().into(),
-            query_load_pending: false,
         }
     }
 

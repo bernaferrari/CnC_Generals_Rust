@@ -5,10 +5,9 @@
 //!
 //! C++ parity note: rope segment state is runtime-only and is rebuilt after load.
 
-use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use crate::common::*;
-use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
+use game_engine::common::system::{ SceneLineId, SceneSubmission};
 use game_engine::common::thing::module::{Module,};
 use std::any::Any;
 
@@ -16,10 +15,6 @@ pub(crate) use game_engine::common::thing::draw_module_data::W3DRopeDrawModuleDa
 
 #[derive(Debug, Clone)]
 struct RopeSegment {
-    start: Coord3D,
-    end: Coord3D,
-    wobble_axis_x: Real,
-    wobble_axis_y: Real,
 }
 
 pub struct W3DRopeDraw {
@@ -42,7 +37,6 @@ pub struct W3DRopeDraw {
 }
 
 impl W3DRopeDraw {
-
     pub fn new_with_module_data(
         data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Self {
@@ -109,12 +103,6 @@ impl Module for W3DRopeDraw {
 }
 
 impl DrawModule for W3DRopeDraw {
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        let _ = enable;
-    }
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
     fn set_hidden(&mut self, hidden: bool) {
         let _ = hidden;
     }
@@ -128,15 +116,8 @@ impl DrawModule for W3DRopeDraw {
         _old_angle: Real,
     ) {
     }
-    fn react_to_geometry_change(&mut self) {}
 
-    fn get_rope_draw_interface(&self) -> Option<&dyn RopeDrawInterface> {
-        Some(self)
-    }
 
-    fn get_rope_draw_interface_mut(&mut self) -> Option<&mut dyn RopeDrawInterface> {
-        Some(self)
-    }
 }
 
 impl RopeDrawInterface for W3DRopeDraw {

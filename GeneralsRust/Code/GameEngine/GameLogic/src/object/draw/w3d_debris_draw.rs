@@ -5,17 +5,14 @@
 //!
 //! Renders flying debris from explosions and destruction
 
-use generals_game_domain::math::PortableMath as _;
 use super::draw_module::{
     DebrisDrawInterface, DrawModule, DrawModuleBindingContext, ModelDrawContext,
     ShadowType,
 };
 use crate::common::*;
 use crate::effects::FXList;
-use crate::helpers::{ TheGameLogic};
-use generals_presentation::draw::{ModelDrawState, TerrainDecalDesc};
+use generals_presentation::draw::{ TerrainDecalDesc};
 use game_engine::common::thing::module::{Module,};
-use log::debug;
 use std::any::Any;
 
 pub(crate) use game_engine::common::thing::draw_module_data::W3DDebrisDrawModuleData;
@@ -62,9 +59,6 @@ fn shadow_type_to_bits(shadow_type: ShadowType) -> u32 {
     const SHADOW_VOLUME: u32 = 0x0000_0002;
     match shadow_type {
         ShadowType::None => 0,
-        ShadowType::Decal | ShadowType::Blob => SHADOW_DECAL,
-        ShadowType::Volume => SHADOW_VOLUME,
-        ShadowType::Hybrid => SHADOW_DECAL | SHADOW_VOLUME,
     }
 }
 
@@ -92,7 +86,6 @@ pub struct W3DDebrisDraw {
 }
 
 impl W3DDebrisDraw {
-
     pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
         Self {
             _data: data,
@@ -213,36 +206,13 @@ impl Module for W3DDebrisDraw {
 }
 
 impl DrawModule for W3DDebrisDraw {
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        _drawable: &ModelDrawContext,
-    ) -> bool {
-        self.visual_owner = binding.visual_owner.clone();
-        self.bind_owner_id(binding.owner_id);
-        true
-    }
 
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DDebrisDraw::bind_owner_id(self, owner_id);
     }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.shadow_enabled = enable;
-        if self.shadow_allocated
-            && let Some(owner_id) = self.owner_id
-                && let Some(visual_hooks) = self.visual_hook_port() {
-                    visual_hooks.set_terrain_blob_render(owner_id, enable && !self.hidden);
-                }
-    }
 
-    fn release_shadows(&mut self) {
-        self.release_debris_shadow();
-    }
 
-    fn allocate_shadows(&mut self) {
-        self.allocate_debris_shadow();
-    }
 
     fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
@@ -274,15 +244,8 @@ impl DrawModule for W3DDebrisDraw {
             return;
         };
     }
-    fn react_to_geometry_change(&mut self) {}
 
-    fn get_debris_draw_interface(&self) -> Option<&dyn DebrisDrawInterface> {
-        Some(self)
-    }
 
-    fn get_debris_draw_interface_mut(&mut self) -> Option<&mut dyn DebrisDrawInterface> {
-        Some(self)
-    }
 }
 
 impl DebrisDrawInterface for W3DDebrisDraw {

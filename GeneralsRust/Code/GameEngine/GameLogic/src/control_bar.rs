@@ -168,8 +168,6 @@ pub(crate) fn mark_ui_dirty_in(
 /// `gamelogic::control_bar::ControlBarUiHooks` keeps resolving).
 pub(crate) use generals_presentation::hooks::ControlBarUiHooks;
 
-
-
 /// `world`'s ControlBar; without an owning world there is nothing to mark.
 pub(crate) fn mark_ui_dirty_from(
     world: Option<&Arc<crate::system::engine_stores::WorldServices>>,
@@ -178,4 +176,3 @@ pub(crate) fn mark_ui_dirty_from(
         mark_ui_dirty_in(world.control_bar_ui_hooks());
     }
 }
-

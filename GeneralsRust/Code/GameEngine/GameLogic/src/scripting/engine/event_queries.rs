@@ -1,7 +1,6 @@
 // Route legacy ScriptEngine event entry points through the simulation owner.
 
 impl ScriptEngine {
-
     pub(crate) fn notify_of_acquired_science(&self, player: usize, science: ScienceType) {
         self.runtime.events().record_science(player, science);
     }

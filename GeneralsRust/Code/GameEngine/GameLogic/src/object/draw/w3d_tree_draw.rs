@@ -71,7 +71,6 @@ impl W3DTreeDraw {
         {
             return;
         }
-        
     }
 
     pub(crate) fn is_tree_added(&self) -> bool {
@@ -141,12 +140,6 @@ impl Module for W3DTreeDraw {
 }
 
 impl DrawModule for W3DTreeDraw {
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        let _ = enable;
-    }
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
     fn set_hidden(&mut self, hidden: bool) {
         let _ = hidden;
     }
@@ -163,5 +156,4 @@ impl DrawModule for W3DTreeDraw {
         // `TheTerrainRenderObject->addTree` (W3DTreeDraw.cpp:107-129).
         self.register_from_current_drawable();
     }
-    fn react_to_geometry_change(&mut self) {}
 }

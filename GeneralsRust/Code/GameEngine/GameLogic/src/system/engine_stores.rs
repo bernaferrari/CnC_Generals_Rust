@@ -23,28 +23,12 @@ use std::sync::{Arc, Mutex, RwLock, OnceLock};
 pub struct SessionLogicFlags {
     pub(crate) game_paused: AtomicBool,
     pub(crate) game_pause_music: AtomicBool,
-    pub(crate) intro_movie_playing: AtomicBool,
-    pub(crate) start_new_game_requested: AtomicBool,
-    pub(crate) game_start_rank_points: AtomicI32,
-    pub(crate) global_difficulty: AtomicI32,
-    pub(crate) local_allied_victory: AtomicBool,
-    pub(crate) local_allied_defeat: AtomicBool,
-    pub(crate) single_alliance_remaining: AtomicBool,
-    pub(crate) victory_flags_from_live: AtomicBool,
-    pub(crate) local_player_defeated: AtomicBool,
-    pub(crate) hulk_max_lifetime_override: AtomicI32,
-    pub(crate) input_enabled: AtomicBool,
     pub(crate) radar_attack_glow: AtomicBool,
-    pub(crate) script_temp_group_id: AtomicU32,
     /// C++ ScriptGroup default-name counter (was process SCRIPT_GROUP_ID).
     pub(crate) script_group_name_id: AtomicU32,
     /// 0 = not inside GameLogic::update; else frame.saturating_add(1).
     pub(crate) in_update_frame_plus_one: AtomicU32,
-    pub(crate) rogue_eva_disable_warned: AtomicBool,
-    pub(crate) next_formation_id: AtomicU32,
     pub next_command_id: AtomicU32,
-    pub(crate) object_manager_reset_count: AtomicUsize,
-    pub(crate) next_drawable_id: AtomicU32,
 }
 
 impl Default for SessionLogicFlags {
@@ -52,26 +36,10 @@ impl Default for SessionLogicFlags {
         Self {
             game_paused: AtomicBool::new(false),
             game_pause_music: AtomicBool::new(false),
-            intro_movie_playing: AtomicBool::new(false),
-            start_new_game_requested: AtomicBool::new(false),
-            game_start_rank_points: AtomicI32::new(0),
-            global_difficulty: AtomicI32::new(0),
-            local_allied_victory: AtomicBool::new(false),
-            local_allied_defeat: AtomicBool::new(false),
-            single_alliance_remaining: AtomicBool::new(false),
-            victory_flags_from_live: AtomicBool::new(false),
-            local_player_defeated: AtomicBool::new(false),
-            hulk_max_lifetime_override: AtomicI32::new(-1),
-            input_enabled: AtomicBool::new(true),
             radar_attack_glow: AtomicBool::new(false),
-            script_temp_group_id: AtomicU32::new(1),
             script_group_name_id: AtomicU32::new(0),
             in_update_frame_plus_one: AtomicU32::new(0),
-            rogue_eva_disable_warned: AtomicBool::new(false),
-            next_formation_id: AtomicU32::new(1),
             next_command_id: AtomicU32::new(1),
-            object_manager_reset_count: AtomicUsize::new(0),
-            next_drawable_id: AtomicU32::new(1),
         }
     }
 }
@@ -101,20 +69,14 @@ pub(crate) struct PendingReplayCamera {
 /// is always dropped before any callback executes or drops.
 #[derive(Default)]
 struct EngineHooks {
-    hlod_live_child_capture: Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook>,
     model_obj_bounds: Option<crate::object::draw::w3d_model_draw::ModelBoundsHook>,
     pristine_bone_lookup: Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook>,
     sub_object_name: Option<crate::object::draw::w3d_model_draw::SubObjectNameHook>,
-    w3d_ghost_snapshot_capture: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook>,
-    w3d_ghost_snapshot_capture_source:
-        Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>,
 }
 
 /// Ghost object managers consolidated under one lock (2 -> 1).
 /// `map_boundary.rs` locks both together via [`WorldServices::ghosts`].
 pub(crate) struct GhostObjectStores {
-    pub(crate) ghost_objects: crate::object::ghost_object::GhostObjectManager,
-    pub(crate) w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager,
 }
 
 /// Per-world definition & overlay stores consolidated under one lock (7 -> 1).
@@ -122,12 +84,9 @@ pub(crate) struct GhostObjectStores {
 /// (e.g., `parse_object_creation_lists_from_str` runs before locking `ocl_store`).
 pub struct WorldDefStores {
     pub(crate) weapon_store: Option<crate::weapon::WeaponStore>,
-    pub(crate) ocl_store: Option<crate::object_creation_list::store::ObjectCreationListStore>,
     pub(crate) special_power_store: crate::object::special_power_template::SpecialPowerStore,
-    pub(crate) tech_tree: crate::upgrade::prerequisites::TechTree,
     pub(crate) rank_info_store: crate::system::rank_info::RankInfoStore,
     pub(crate) map_string_overlay: std::collections::HashMap<String, String>,
-    pub(crate) armor_definitions: generals_sim::armor::ArmorDefinitions,
 }
 
 /// Presentation UI bridge state and visual hooks consolidated under one lock (3 -> 1).
@@ -135,14 +94,12 @@ pub struct WorldDefStores {
 /// callback execution or old-`Arc` drop.
 #[derive(Default)]
 pub(crate) struct PresentationBridgeStores {
-    in_game_ui: InGameUIState,
     control_bar_bridge: Option<std::sync::Arc<crate::control_bar::ControlBarBridge>>,
     hooks: EngineHooks,
 }
 
 /// Service values shared by Main and the standalone Core runtime. No Core AI.
 pub struct WorldServices {
-    pub(super) object_ids: Arc<ObjectIds>,
     // Standalone hosts supply their own AI. Core objects can reach theirs
     // without retaining the whole engine or selecting the published world.
     shroud: Arc<Mutex<ShroudManager>>,
@@ -154,8 +111,6 @@ pub struct WorldServices {
     session_flags: SessionLogicFlags,
     /// Per-world Common TheXxx bag (RNG, ThingFactory, CRC flags).
     common: Arc<CommonServices>,
-    /// Immutable match definitions, also available while the logic driver is borrowed.
-    weapon_bonuses: crate::weapon::WeaponBonusSet,
     // Shared with this world's driver. An object can fire while that driver
     // is already mutably borrowed, so reading time must not re-lock it.
     pub(super) logic_clock: Arc<AtomicU32>,
@@ -171,15 +126,7 @@ pub struct WorldServices {
     game_pause_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>>,
     observer_audio_locality_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>>,
     observer_audio_view_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>>,
-    /// Validated replay-camera pose published by the logic-side command
-    /// dispatch, drained by the receiving client (C++ GameLogicDispatch.cpp:1801-1825).
-    pending_replay_camera: parking_lot::Mutex<Option<PendingReplayCamera>>,
-    scene_submission: Mutex<Option<std::sync::Arc<dyn game_engine::common::system::scene_submission::SceneSubmission>>>,
-    fx_list_manager: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>>,
     particle_system_manager: Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>>,
-    scorch_hook: parking_lot::Mutex<Option<crate::helpers::ScorchHook>>,
-    terrain_unit_moved_hook: parking_lot::Mutex<Option<crate::helpers::TerrainUnitMovedHook>>,
-    terrain_tree_hook: parking_lot::Mutex<Option<crate::helpers::TerrainTreeHook>>,
     animation_metadata_hook: parking_lot::Mutex<Option<crate::helpers::AnimationMetadataHook>>,
     terrain_decal_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>>,
     terrain_track_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>>,
@@ -188,24 +135,17 @@ pub struct WorldServices {
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
     host_script_query: Mutex<crate::scripting::conditions::HostScriptQuerySnapshot>,
-    selection: Arc<RwLock<crate::commands::selection::SelectionManager>>,
     sides: Arc<RwLock<generals_sim::sides::SidesList>>,
-    ghosts: Arc<ParkingRwLock<GhostObjectStores>>,
     pending_team_script_events: Mutex<Vec<crate::team::PendingTeamScriptEvent>>,
     /// C++ `TheTeamFactory` of this world (Main's GameLogic shares this handle).
     team_factory: crate::team::TeamFactoryHandle,
     def_stores: Arc<ParkingRwLock<WorldDefStores>>,
-    /// Lazy default-load attempts belong to this world, including failures.
-    ocl_defaults_initialized: OnceLock<()>,
     presentation_bridge: Arc<ParkingRwLock<PresentationBridgeStores>>,
     committed_live_states: Mutex<std::collections::HashMap<crate::common::ObjectID, Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>>>,
 
     /// C++ `TheScriptEngine` and its named-object/area/event side tables for
     /// this world (formerly process statics in `scripting::engine::types`).
     scripts: crate::scripting::engine::WorldScriptState,
-    /// Snapshot of the locomotor set whose owner is mid-chain in this world,
-    /// used when `findPositionAround` reenters while the source AI mutex is held.
-    reentrant_locomotor_snapshot: parking_lot::Mutex<Option<crate::locomotor::LocomotorSet>>,
 }
 #[cfg(any(test, feature = "test-ambient-services"))]
 thread_local! {
@@ -258,8 +198,6 @@ impl WorldServices {
             terrain: Arc::new(RwLock::new(crate::terrain::TerrainLogic::new())),
             radar_updates: Mutex::new(VecDeque::new()),
             session_flags: SessionLogicFlags::default(),
-            weapon_bonuses: crate::weapon::WeaponBonusSet::new(),
-            object_ids: Arc::default(),
             logic_clock: Arc::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
@@ -272,40 +210,24 @@ impl WorldServices {
             game_pause_hooks: parking_lot::Mutex::new(None),
             observer_audio_locality_hooks: parking_lot::Mutex::new(None),
             observer_audio_view_hooks: parking_lot::Mutex::new(None),
-            pending_replay_camera: parking_lot::Mutex::new(None),
-            scene_submission: Mutex::new(None),
-            fx_list_manager: parking_lot::Mutex::new(None),
             particle_system_manager: Mutex::new(None),
-            scorch_hook: parking_lot::Mutex::new(None),
-            terrain_unit_moved_hook: parking_lot::Mutex::new(None),
-            terrain_tree_hook: parking_lot::Mutex::new(None),
             animation_metadata_hook: parking_lot::Mutex::new(None),
             terrain_decal_client: parking_lot::Mutex::new(None),
             terrain_track_client: parking_lot::Mutex::new(None),
             client_image_collection: Mutex::new(None),
             host_script_query: Mutex::new(Default::default()),
-            selection,
             sides: Arc::new(RwLock::new(generals_sim::sides::SidesList::new())),
-            ghosts: Arc::new(ParkingRwLock::new(GhostObjectStores {
-                ghost_objects: crate::object::ghost_object::GhostObjectManager::new(),
-                w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager::new(),
-            })),
             pending_team_script_events: Mutex::new(Vec::new()),
             team_factory,
             def_stores: Arc::new(ParkingRwLock::new(WorldDefStores {
                 weapon_store: None,
-                ocl_store: None,
                 special_power_store: crate::object::special_power_template::SpecialPowerStore::new(),
-                tech_tree: crate::upgrade::prerequisites::TechTree::new(),
                 rank_info_store: crate::system::rank_info::RankInfoStore::default(),
                 map_string_overlay: std::collections::HashMap::new(),
-                armor_definitions: generals_sim::armor::ArmorDefinitions::default(),
             })),
-            ocl_defaults_initialized: OnceLock::new(),
             presentation_bridge: Arc::new(ParkingRwLock::new(PresentationBridgeStores::default())),
             committed_live_states: Mutex::new(std::collections::HashMap::new()),
             scripts: crate::scripting::engine::WorldScriptState::default(),
-            reentrant_locomotor_snapshot: parking_lot::Mutex::new(None),
         }
     }
     pub fn terrain(&self) -> &Arc<RwLock<crate::terrain::TerrainLogic>> {
@@ -882,7 +804,4 @@ pub(super) struct ObjectIds(AtomicU32);
 
 impl Default for ObjectIds {
     fn default() -> Self { Self(AtomicU32::new(1)) }
-}
-
-impl ObjectIds {
 }

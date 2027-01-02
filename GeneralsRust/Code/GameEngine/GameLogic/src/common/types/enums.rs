@@ -1,20 +1,4 @@
-// ObjectStatus, DisabledType, weapons, and KindOf enums
-//
-// Split from `types.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 // Enumeration types matching C++ definitions
-
-pub(crate) use generals_sim::object::ObjectStatusTypes;
-
-/// Disabled types (matching C++ DisabledType order).
-///
-/// Definition hoisted into `Common` (`common::thing::update_module`) alongside
-/// `DisabledMaskType`, which its helpers take as an argument. Re-exported here
-/// so the `crate::common::DisabledType` path stays stable.
-pub(crate) use game_engine::common::thing::update_module::DisabledType;
-
-pub(crate) use generals_sim::weapon::WeaponSlotType;
 
 bitflags! {
     /// Script-driven status overrides (`ObjectScriptStatusBit` in C++).
@@ -28,16 +12,9 @@ bitflags! {
     }
 }
 
-pub(crate) use generals_sim::object::ObjectShroudStatus;
-
 // Re-export canonical CommandSourceType from Common (matches C++ with #[repr(u32)])
-pub(crate) use game_engine::common::game_common::CommandSourceType;
-
 
 // Re-export AbleToAttackType helpers from Common (C++ bitmask semantics)
-
-
-pub(crate) use generals_sim::weapon::WeaponBonusConditionType;
 
 /// Pathfind layer enum (matching C++ PathfindLayerEnum)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,5 +80,3 @@ pub(crate) use generals_sim::object::VeterancyLevel;
 pub(crate) use game_engine::common::game_common::Relationship;
 
 // Re-export canonical DamageType/DeathType from damage_system (38/21 C++-correct variants)
-
-pub(crate) use generals_sim::kind_of::classic::KindOf;

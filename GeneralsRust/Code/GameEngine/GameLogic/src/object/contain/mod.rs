@@ -6,141 +6,54 @@
 //! stubs implementing `ContainModuleInterface` and `ContainerInterface`.
 
 pub mod open_contain {
-    
-
-    
-    
-    
-    
-    
-
-    
 pub(crate) use generals_sim::object::open_contain::OpenContainModuleData;
 }
 
 pub mod transport_contain {
-    
-
-    
-    use crate::locomotor::SURFACE_AIR;
-    
-    
-
-    
 pub(crate) use generals_sim::object::transport_contain_data::TransportContainModuleData;
 }
 
 pub mod garrison_contain {
-    
-    
-
-    
-    
-    
-    
-
     pub(crate) use generals_sim::object::contain_data::GarrisonContainModuleData;
 }
 
 pub mod cave_contain {
-    
-
-    
-    
-    
-    
-
     pub(crate) use generals_sim::object::contain_data::CaveContainModuleData;
 }
 
 pub mod heal_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::contain_data::HealContainModuleData;
 }
 
 pub mod helix_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::transport_contain_data::HelixContainModuleData;
 }
 
 pub mod internet_hack_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::transport_contain_data::InternetHackContainModuleData;
 }
 
 pub mod mob_nexus_contain {
-    
-
-    
-    
-    
-
-    
 pub(crate) use generals_sim::object::contain_data::MobNexusContainModuleData;
 }
 
 pub mod overlord_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::transport_contain_data::OverlordContainModuleData;
 }
 
 pub mod parachute_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::contain_data::ParachuteContainModuleData;
 }
 
 pub mod railed_transport_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::transport_contain_data::RailedTransportContainModuleData;
 }
 
 pub mod rider_change_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::transport_contain_data::RiderChangeContainModuleData;
 }
 
 pub mod tunnel_contain {
-    
-
-    
-    
-    
-
     pub(crate) use generals_sim::object::contain_data::TunnelContainModuleData;
 }
 

@@ -1,8 +1,3 @@
-// Terrain height, LOS, extent, and waypoint math helpers
-//
-// Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 /// Terrain logic bridge for gameplay queries (matching C++ TheTerrainLogic).
 /// Nested queries must `try_read`: C++ `TheTerrainLogic` is a raw pointer
 /// (`TerrainLogic.cpp:1230` loadMap / `addBridgeToLogic`). A blocking

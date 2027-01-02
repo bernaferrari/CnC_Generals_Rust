@@ -1,7 +1,3 @@
-// Primitive aliases, coordinates, ModuleData, and Color
-//
-// Split from `types.rs` for module-size parity.
-// Observable behavior is unchanged.
 //
 // Pure leaf primitives (Coord3D/Real/ObjectID/Color/consts, region and
 // team/player id types, particle/FX id aliases, EmissionVolumeType) moved to
@@ -13,13 +9,6 @@ pub use generals_game_domain::primitives::*;
 
 #[derive(Clone)]
 pub(crate) struct TemplateModuleInfo {
-    pub(crate) name: AsciiString,
-    pub(crate) module_tag: AsciiString,
-    pub(crate) data: game_engine::common::thing::module::ModuleDataHandle,
-    pub(crate) interface_mask: ModuleInterfaceType,
-}
-
-impl TemplateModuleInfo {
 }
 
 /// Helper trait to enable downcasting from trait objects.
@@ -28,4 +17,3 @@ pub(crate) trait AsAny {
 
 impl<T: std::any::Any> AsAny for T {
 }
-

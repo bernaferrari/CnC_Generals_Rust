@@ -1,5 +1,3 @@
-
-
 /// Narrow HLOD live-child capture/store access pinned to one admitted logic world.
 ///
 /// The port carries only frozen child records and primitive capture inputs. It
@@ -250,7 +248,6 @@ pub(crate) fn create_scene_point_light() -> u64 {
         id,
         ScenePointLightState {
             light: ScenePointLight {
-                id,
                 pos: [0.0; 3],
                 ambient: [0.0; 3],
                 diffuse: [0.0; 3],
@@ -288,4 +285,3 @@ pub(crate) fn fade_scene_point_light(id: u64, frames: u32) {
         light.begin_fade(frames);
     }
 }
-

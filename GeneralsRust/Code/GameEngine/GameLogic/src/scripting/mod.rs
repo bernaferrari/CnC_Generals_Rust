@@ -10,7 +10,6 @@ pub mod core;
 pub mod engine;
 pub mod events;
 pub mod executor;
-pub mod host_script_garrison;
 
 pub use conditions::*;
 pub(crate) use conditions::HostScriptQueryObject;
@@ -20,21 +19,10 @@ pub use conditions::host_object_did_enter;
 pub use conditions::host_object_did_exit;
 pub use core::*;
 pub use engine::*;
-pub use events::*;
 
 /// Script execution priority levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ScriptPriority {
-    /// Background/ambient scripts
-    Low = 0,
-    /// Normal event scripts
-    Normal = 1,
-    /// Important gameplay scripts
-    High = 2,
-    /// Critical system scripts
-    Critical = 3,
-    /// Emergency/debug scripts
-    Emergency = 4,
 }
 
 /// Script value types
@@ -46,7 +34,7 @@ pub(crate) enum ScriptValue {
     Bool(bool),
     /// Integer value
     Int(i64),
-    /// Float value  
+    /// Float value
     Float(f64),
     /// String value
     String(String),
@@ -62,9 +50,6 @@ pub(crate) enum ScriptValue {
     Array(Vec<ScriptValue>),
     /// Object/map of values
     Object(HashMap<String, ScriptValue>),
-}
-
-impl ScriptValue {
 }
 
 impl fmt::Display for ScriptValue {
@@ -102,4 +87,3 @@ impl fmt::Display for ScriptValue {
         }
     }
 }
-

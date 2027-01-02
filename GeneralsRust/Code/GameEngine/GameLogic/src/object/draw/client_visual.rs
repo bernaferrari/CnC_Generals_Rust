@@ -5,9 +5,7 @@
 //! GameClient drawable crate installs the live implementations at startup.
 
 use crate::common::*;
-use crate::object::ObjectScriptStatusBit;
 use crate::object::draw::TerrainDecalType;
-use generals_presentation::draw::DrawAnimationStatus;
 use std::sync::Arc;
 
 // TerrainDecalDesc, TerrainDecalClient, TerrainTrackClient, and
@@ -23,15 +21,7 @@ pub(crate) use generals_presentation::draw::TerrainTrackClient;
 pub(crate) fn terrain_decal_texture_name(decal_type: TerrainDecalType) -> &'static str {
     match decal_type {
         // `ALLOW_DEMORALIZE` is not defined in this build, so slot 0 is the
-        // obsolete placeholder, not `DM_RING`.
-        TerrainDecalType::Demoralized => "TERRAIN_DECAL_DEMORALIZED_OBSOLETE",
-        TerrainDecalType::Horde => "EXHorde",
-        TerrainDecalType::HordeWithNationalismUpgrade => "EXHorde_UP",
-        TerrainDecalType::HordeVehicle => "EXHordeB",
-        TerrainDecalType::HordeWithNationalismUpgradeVehicle => "EXHordeB_UP",
-        TerrainDecalType::Crate => "EXJunkCrate",
-        TerrainDecalType::HordeWithFanaticismUpgrade => "EXHordeC_UP",
-        TerrainDecalType::ChemSuit => "EXChemSuit",
+        // obsolete placeholder, 
         TerrainDecalType::None | TerrainDecalType::ShadowTexture => "",
     }
 }
@@ -80,4 +70,3 @@ pub fn register_preload_asset_hook_in(
         .lock()
         .preload_asset_hook = Some(hook);
 }
-

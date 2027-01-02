@@ -1,4 +1,3 @@
-
 fn muzzle_flash_sub_object_name(prefix: &str, barrel_index: usize) -> String {
     // C++ hides `Get_Sub_Object_On_Bone(muzzleFlashBone)` only. The numbered
     // mesh is that child. The bare prefix is a different sub-object.
@@ -6,7 +5,6 @@ fn muzzle_flash_sub_object_name(prefix: &str, barrel_index: usize) -> String {
 }
 
 impl W3DModelDraw {
-
     fn note_muzzle_flash(&mut self, name: &str, show: bool) {
         let key = name.to_ascii_lowercase();
         if key.is_empty() {

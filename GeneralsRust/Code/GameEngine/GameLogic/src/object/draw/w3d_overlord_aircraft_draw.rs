@@ -69,27 +69,7 @@ impl DrawModule for W3DOverlordAircraftDraw {
         W3DOverlordAircraftDraw::bind_owner_id(self, owner_id);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
-        self.owner_id = Some(binding.owner_id);
 
-        self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable)
-    }
-
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         self.base.set_fully_obscured_by_shroud(fully_obscured);
     }
@@ -108,9 +88,6 @@ impl DrawModule for W3DOverlordAircraftDraw {
     ) {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
-    }
-    fn react_to_geometry_change(&mut self) {
-        self.base.react_to_geometry_change();
     }
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(&self.base)

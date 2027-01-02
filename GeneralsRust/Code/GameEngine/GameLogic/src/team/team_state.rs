@@ -1,8 +1,3 @@
-// Sighted state, update_state, and relationship overrides
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 fn host_hook_member_ids(q: &crate::scripting::HostScriptQuery, team_name: &str) -> Vec<u32> {
     q.host_script_team_member_ids(team_name)
 }

@@ -1,8 +1,3 @@
-// TeamFactory prototype/instance management
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 /// Team factory for managing team prototypes and instances (matching C++ TeamFactory)
 #[derive(Debug)]
 pub struct TeamFactory {
@@ -25,7 +20,6 @@ pub struct TeamFactory {
 pub struct HostTeamDeletion {
     id: TeamID,
     name: String,
-    members: Vec<ObjectID>,
     identity: Arc<RwLock<Team>>,
 }
 
@@ -651,39 +645,6 @@ impl TeamFactory {
         self.host_pre_team_destroy
             .push((team_id, team_name.as_deref().unwrap_or("").to_string()));
 
-        if let Some(team_arc) = &team_arc {
-            let __player_list_arc = player_list();
-        if let Ok(list) = __player_list_arc.read() {
-                for player_arc in list.iter() {
-                    let player_id = player_arc
-                        .read()
-                        .ok()
-                        .map(|player| player.get_player_index() as u32);
-                    let Some(player_id) = player_id else {
-                        continue;
-                    };
-                    let _ = crate::ai::integration::with_ai_integration_mut(|manager| {
-                        manager.with_ai_player_mut(player_id, |ai| match ai {
-                            crate::ai::integration::IntegratedAiPlayer::Standard(player) => {
-                                player.ai_pre_team_destroy(team_arc);
-                            }
-                            crate::ai::integration::IntegratedAiPlayer::Skirmish(player) => {
-                                player.ai_pre_team_destroy(team_arc);
-                            }
-                        })
-                    });
-                }
-            }
-
-            let members = team_arc
-                .read()
-                .ok()
-                .map(|team| team.get_members().to_vec())
-                .unwrap_or_default();
-            for object_id in members {
-            }
-        }
-
         self.remove_team_instance(team_id);
     }
 
@@ -702,7 +663,6 @@ impl TeamFactory {
         Some(HostTeamDeletion {
             id: team_id,
             name,
-            members,
             identity,
         })
     }

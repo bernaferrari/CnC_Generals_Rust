@@ -5,4 +5,3 @@
 //! convenience helpers bound to it.
 
 pub use generals_sim::beacon::*;
-

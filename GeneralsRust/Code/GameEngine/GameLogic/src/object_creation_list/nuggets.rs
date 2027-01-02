@@ -21,16 +21,10 @@
 
 pub(crate) use generals_sim::object_creation_list::GenericObjectCreationNugget;
 
-
 /// Base trait for all object creation nuggets
 /// Matches C++ ObjectCreationNugget abstract base class
 pub(crate) trait ObjectCreationNugget: Send + Sync {
 }
 
 impl ObjectCreationNugget for GenericObjectCreationNugget {
-
-
-
-
-
 }

@@ -4,15 +4,7 @@
 // Desc: Special power module interface and base implementation
 
 use crate::common::AsciiString;
-pub(crate) use crate::common::ObjectID as ObjectId;
-use crate::common::{KindOf, ObjectStatusMaskType};
-use crate::helpers::{TheGameLogic,};
-use crate::object::special_power_template::SpecialPowerTemplate;
-use crate::object::special_power_template::find_or_create_special_power_template;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{ModuleData, ModuleDataRead};
-use std::fmt;
-use std::sync::Arc;
 
 /// Module data for special power modules (owned by `generals_sim`).
 pub(crate) use generals_sim::object::special_power_data::SpecialPowerModuleData;
@@ -71,4 +63,3 @@ pub(crate) const SPECIAL_POWER_MODULE_FIELDS: &[FieldParse<SpecialPowerModuleDat
         parse: generals_sim::object::special_power_data::parse_scripted_special_power_only,
     },
 ];
-

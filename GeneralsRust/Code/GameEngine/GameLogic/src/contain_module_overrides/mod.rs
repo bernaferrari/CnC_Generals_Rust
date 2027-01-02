@@ -4,8 +4,7 @@
 use std::any::Any;
 
 use game_engine::common::thing::module::{
-    BaseModuleData, DeletionLifetimeInterface,
-    Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleType, NameKeyType,
+    BaseModuleData, ModuleData, ModuleType, NameKeyType,
 };
 use generals_sim::fire_spread::{FireSpreadUpdateModuleData, FlammableUpdateModuleData};
 use generals_sim::object::animation_steering::AnimationSteeringUpdateModuleData;
@@ -208,15 +207,10 @@ use generals_sim::object::upgrade_module_data::ObjectCreationUpgradeModuleData;
 
 use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 
-#[macro_use]
-mod helpers;
 mod body;
 pub(crate) mod collide_crates;
 mod contain;
-mod death;
-mod draw_client;
 mod install;
-mod leftover;
 mod receiving_registration_keys;
 mod strict_module_data;
 
@@ -224,5 +218,3 @@ mod strict_module_data;
 pub(crate) use body::with_active as with_active_body_binding_for_test;
 pub use contain::ContainModuleDataKind;
 pub use install::register_native_module_data_catalog;
-
-

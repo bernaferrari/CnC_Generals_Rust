@@ -1,8 +1,3 @@
-// TeamFactoryGuard, singleton, and TeamArcExt
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 pub type TeamFactoryGuard<'a> =
     generals_sim::team_factory_access::TeamFactoryGuard<'a, TeamFactory>;
 pub(crate) type TeamFactoryMutex = generals_sim::team_factory_access::TeamFactoryMutex<TeamFactory>;
@@ -334,7 +329,6 @@ pub(crate) fn get_team_factory() -> Arc<TeamFactoryMutex> {
             .inner,
     )
 }
-
 
 impl generals_sim::scripting::context::TeamTriggerEdges for TeamFactoryHandle {
     fn mark_team_trigger_edge(&self, team_id: TeamID) {

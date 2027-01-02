@@ -4,17 +4,10 @@
 //! (`GameData.ini PartitionCellSize = 40`). Missing cells are shrouded.
 
 use super::partition_manager::{PARTITION_CELL_SIZE, PartitionManager};
-use crate::common::Coord3D;
-use game_engine::common::discrete_circle::DiscreteCircle;
-use game_engine::common::system::radar::CellShroudStatus;
 use std::collections::HashMap;
 use std::collections::VecDeque;
 
 const MAX_PLAYER_COUNT: usize = 16;
-
-/// C++ `PartitionData::getShroudedStatus` counts cells before applying object rules.
-/// Owned by `generals_sim::shroud`; re-exported here for existing callers.
-pub(crate) use generals_sim::shroud::PartitionCellShroudCounts;
 
 /// C++ `PartitionCell::ShroudLevel::m_currentShroud`:
 /// `1` = shrouded, `0` = fogged, `<0` = lookers present (clear).
@@ -32,10 +25,6 @@ pub struct PendingUndoShroudReveal {
 
 #[derive(Debug, Clone)]
 pub(crate) struct PartitionShroudGrid {
-    cell_size: f32,
-    levels: HashMap<(i32, i32), [i16; MAX_PLAYER_COUNT]>,
-    /// C++ `m_activeShroudLevel`, separate from `m_currentShroud`.
-    active_shroud: HashMap<(i32, i32), [u16; MAX_PLAYER_COUNT]>,
     pending_undo_reveals: VecDeque<PendingUndoShroudReveal>,
 }
 
@@ -48,9 +37,6 @@ impl Default for PartitionShroudGrid {
 impl PartitionShroudGrid {
     pub(crate) fn new() -> Self {
         Self {
-            cell_size: PARTITION_CELL_SIZE,
-            levels: HashMap::new(),
-            active_shroud: HashMap::new(),
             pending_undo_reveals: VecDeque::new(),
         }
     }
@@ -86,7 +72,6 @@ impl PartitionShroudGrid {
 }
 
 impl PartitionManager {
-
     /// C++ `PartitionManager::xfer` version 2: capture the pending undo queue
     /// front-to-back for save serialization.
     pub(crate) fn snapshot_pending_undo_shroud_reveals(&self) -> Vec<PendingUndoShroudReveal> {

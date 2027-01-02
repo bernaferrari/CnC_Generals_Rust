@@ -21,7 +21,6 @@ pub struct W3DOverlordTankDraw {
 }
 
 impl W3DOverlordTankDraw {
-
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         let base = W3DTankDraw::new_with_module_data(data.clone());
 
@@ -109,29 +108,9 @@ impl DrawModule for W3DOverlordTankDraw {
         DrawModule::retire_native_state_particles(&mut self.base, receiver);
     }
 
-    fn on_drawable_bound_to_object_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) -> bool {
-        self.owner_id = Some(binding.owner_id);
 
-        self
-            .base
-            .on_drawable_bound_to_object_with_context(binding, drawable)
-    }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        self.base.set_shadows_enabled(enable);
-    }
 
-    fn release_shadows(&mut self) {
-        self.base.release_shadows();
-    }
-
-    fn allocate_shadows(&mut self) {
-        self.base.allocate_shadows();
-    }
 
     fn set_hidden(&mut self, hidden: bool) {
         self.base.set_hidden(hidden);
@@ -155,9 +134,6 @@ impl DrawModule for W3DOverlordTankDraw {
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
 
-    fn react_to_geometry_change(&mut self) {
-        self.base.react_to_geometry_change();
-    }
 
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         self.base.get_object_draw_interface()

@@ -1,8 +1,3 @@
-// TheGameLogic singleton bridge
-//
-// Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 /// TheGameLogic singleton bridge - global game state access (matching C++ TheGameLogic)
 pub struct TheGameLogic;
 

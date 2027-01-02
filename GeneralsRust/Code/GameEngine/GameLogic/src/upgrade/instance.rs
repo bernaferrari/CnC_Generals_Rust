@@ -8,10 +8,4 @@ pub(crate) use generals_game_domain::primitives::UpgradeStatus;
 
 #[derive(Debug, Clone)]
 pub(crate) struct Upgrade {
-    template: Arc<UpgradeTemplate>,
-    status: UpgradeStatus,
-    progress: Real,
-}
-
-impl Upgrade {
 }

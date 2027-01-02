@@ -17,17 +17,11 @@ use std::path::Path;
 /// Matches C++ difficulty levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum GameDifficulty {
-    Easy,
-    Normal,
-    Hard,
 }
 
 impl From<GameDifficulty> for Difficulty {
     fn from(diff: GameDifficulty) -> Self {
         match diff {
-            GameDifficulty::Easy => Difficulty::Easy,
-            GameDifficulty::Normal => Difficulty::Normal,
-            GameDifficulty::Hard => Difficulty::Hard,
         }
     }
 }
@@ -221,4 +215,3 @@ fn count_map_ini_blocks(contents: &str, block_names: &[&str]) -> usize {
         })
         .count()
 }
-

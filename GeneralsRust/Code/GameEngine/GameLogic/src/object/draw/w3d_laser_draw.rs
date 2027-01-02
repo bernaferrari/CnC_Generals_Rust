@@ -31,7 +31,6 @@ pub struct W3DLaserDraw {
 }
 
 impl W3DLaserDraw {
-
     pub fn new_with_module_data(
         data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> Self {
@@ -316,11 +315,6 @@ impl DrawModule for W3DLaserDraw {
         W3DLaserDraw::bind_owner_id(self, owner_id);
     }
 
-    fn set_shadows_enabled(&mut self, enable: bool) {
-        let _ = enable;
-    }
-    fn release_shadows(&mut self) {}
-    fn allocate_shadows(&mut self) {}
     fn set_hidden(&mut self, hidden: bool) {
         let _ = hidden;
     }
@@ -334,14 +328,10 @@ impl DrawModule for W3DLaserDraw {
         _old_angle: Real,
     ) {
     }
-    fn react_to_geometry_change(&mut self) {}
     fn is_laser(&self) -> bool {
         true
     }
 
-    fn get_laser_draw_interface(&self) -> Option<&dyn LaserDrawInterface> {
-        Some(self)
-    }
 
     fn get_laser_draw_interface_mut(&mut self) -> Option<&mut dyn LaserDrawInterface> {
         Some(self)
@@ -349,9 +339,6 @@ impl DrawModule for W3DLaserDraw {
 }
 
 impl LaserDrawInterface for W3DLaserDraw {
-    fn get_laser_template_width(&self) -> Option<Real> {
-        W3DLaserDraw::get_laser_template_width(self)
-    }
 
     fn is_self_dirty(&self) -> bool {
         W3DLaserDraw::is_self_dirty(self)

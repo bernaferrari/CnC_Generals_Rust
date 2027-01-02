@@ -11,7 +11,7 @@
 //! Matches C++ SelectionInfo and ContextSensitiveTranslator functionality.
 
 use std::collections::HashMap;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc,};
 
 use crate::common::{
     Coord3D, DrawableID, IRegion2D, Int, ObjectID, UnsignedInt,
@@ -26,108 +26,48 @@ pub(crate) const MAX_CONTROL_GROUPS: usize = 10;
 /// Object categories for selection filtering - matches C++ KindOf system
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ObjectKind {
-    Infantry,
-    Vehicle,
-    Aircraft,
-    Building,
-    Structure,
-    Civilian,
-    Resource,
-    Crate,
-    Neutral,
-    Enemy,
-    Ally,
-    Mine,
 }
 
 /// A single selected object with metadata
 #[derive(Debug, Clone)]
 pub(crate) struct SelectedObject {
-    pub(crate) object_id: ObjectID,
-    pub(crate) drawable_id: Option<DrawableID>,
-    pub(crate) object_kind: ObjectKind,
-    pub(crate) owner_id: Int,
-    pub(crate) position: Coord3D,
-    pub(crate) is_alive: bool,
-    pub(crate) is_controllable: bool,
-    pub(crate) selection_time: UnsignedInt, // Frame when selected
 }
 
 /// Control group (hotkey group) for quick selection
 #[derive(Debug, Clone)]
 #[derive(Default)]
 pub(crate) struct ControlGroup {
-    /// Objects in this group
-    pub(crate) objects: Vec<ObjectID>,
 
-    /// When group was last updated
-    pub(crate) last_update_frame: UnsignedInt,
 
-    /// Whether to maintain formation when selecting group
-    pub(crate) maintain_formation: bool,
 
-    /// Group center position (for camera focusing)
-    pub(crate) center_position: Option<Coord3D>,
 }
 
 /// Main selection manager for a single player
 pub(crate) struct PlayerSelection {
-    /// Player ID this selection belongs to
-    player_id: Int,
 
-    /// Currently selected objects
-    selected_objects: HashMap<ObjectID, SelectedObject>,
 
-    /// Control groups (0-9)
-    control_groups: [ControlGroup; MAX_CONTROL_GROUPS],
 
-    /// Selection history for undo/redo
-    selection_history: Vec<Vec<ObjectID>>,
-    max_history_size: usize,
 
-    /// Current frame number
-    current_frame: UnsignedInt,
 
-    /// Selection bounds for UI display
-    selection_bounds: Option<IRegion2D>,
 
-    /// Last selection change time
-    last_selection_change: UnsignedInt,
 
-    /// Object lookup interface
-    object_lookup: Option<Arc<dyn ObjectLookup>>,
 }
 
 /// Trait for object lookup and information
 pub(crate) trait ObjectLookup: Send + Sync {
 }
 
-impl PlayerSelection {
-}
-
 /// Global selection manager - manages selection for all players
 pub(crate) struct SelectionManager {
-    /// Player selections
-    player_selections: HashMap<Int, PlayerSelection>,
 
-    /// Global object lookup
-    object_lookup: Option<Arc<dyn ObjectLookup>>,
 
-    /// Current frame
-    current_frame: UnsignedInt,
 
-    /// Frame when selection last changed (matches C++ InGameUI->getFrameSelectionChanged)
-    last_selection_change: UnsignedInt,
 }
 
 impl SelectionManager {
     /// Create new selection manager
     pub(crate) fn new() -> Self {
         Self {
-            player_selections: HashMap::new(),
-            object_lookup: None,
-            current_frame: 0,
-            last_selection_change: 0,
         }
     }
 }
@@ -137,4 +77,3 @@ impl Default for SelectionManager {
         Self::new()
     }
 }
-

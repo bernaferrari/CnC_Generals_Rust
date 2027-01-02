@@ -21,10 +21,9 @@
 use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::{
-    BoneOverrideState, DrawableVisualOwner, MeshUvOverrideState,
-    SubObjectVisibilityState, TheGameLogic, TheParticleSystemManager,
+    BoneOverrideState, DrawableVisualOwner,
+    SubObjectVisibilityState, TheParticleSystemManager,
     };
-use generals_presentation::draw::{ModelDrawState, ModelDrawWeaponBoneBindings};
 use crate::object::draw::client_visual::{
     TerrainDecalDesc, terrain_decal_texture_name,
 };
@@ -50,5 +49,4 @@ include!("shadow_bind.rs");
 include!("projectile.rs");
 include!("trait_impl.rs");
 include!("snapshot.rs");
-include!("parse.rs");
 include!("constants.rs");

@@ -5,9 +5,6 @@
 //!
 //! Original C++ Authors: Johnson, Day, Smallwood, September 2002
 
-
-
-
 #[cfg(test)]
 mod tests {
     use super::*;

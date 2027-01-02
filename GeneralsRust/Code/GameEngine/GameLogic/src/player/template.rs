@@ -25,15 +25,11 @@ impl Default for PlayerRelationMap {
 /// Special power ready timer (matching C++ SpecialPowerReadyTimerType)
 #[derive(Debug, Clone)]
 pub(crate) struct SpecialPowerReadyTimer {
-    pub(super) template_id: UnsignedInt,
-    pub(super) ready_frame: UnsignedInt,
 }
 
 impl SpecialPowerReadyTimer {
     pub(crate) fn new() -> Self {
         Self {
-            template_id: INVALID_ID,
-            ready_frame: 0xffffffff,
         }
     }
 }
@@ -270,7 +266,4 @@ impl PlayerTemplate {
 
 #[derive(Debug, Clone)]
 pub(super) struct KindOfPercentProductionChange {
-    pub(super) kind_of: KindOfMaskType,
-    pub(super) percent: Real,
-    pub(super) refs: u32,
 }

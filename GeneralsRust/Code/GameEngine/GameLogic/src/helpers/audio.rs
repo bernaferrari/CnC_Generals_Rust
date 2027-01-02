@@ -1,8 +1,3 @@
-// Audio globals, resolvers, and TheAudio facade
-//
-// Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 use game_engine::common::audio::{
     AudioEventInfo, AudioHandle, AudioSubmissionLocality,
 };
@@ -10,39 +5,13 @@ use game_engine::common::audio::{
 /// Minimal misc-audio descriptor providing stable handles for crate events.
 #[derive(Clone)]
 pub struct MiscAudioEvents {
-    pub(crate) crate_heal: AudioEventRts,
-    pub(crate) crate_shroud: AudioEventRts,
-    pub(crate) crate_salvage: AudioEventRts,
-    pub(crate) crate_free_unit: AudioEventRts,
-    pub(crate) crate_money: AudioEventRts,
-    pub(crate) battle_cry_sound: AudioEventRts,
     pub all_cheer_sound: AudioEventRts,
-    pub(crate) money_deposit: AudioEventRts,
-    pub(crate) money_withdraw: AudioEventRts,
-    pub(crate) sabotage_shut_down_building: AudioEventRts,
-    pub(crate) sabotage_reset_timer_building: AudioEventRts,
-    pub(crate) unit_promoted: AudioEventRts,
 }
 
 impl Default for MiscAudioEvents {
     fn default() -> Self {
         Self {
-            crate_heal: AudioEventRts::with_event_name("crate_heal"),
-            crate_shroud: AudioEventRts::with_event_name("crate_shroud"),
-            crate_salvage: AudioEventRts::with_event_name("crate_salvage"),
-            crate_free_unit: AudioEventRts::with_event_name("crate_free_unit"),
-            crate_money: AudioEventRts::with_event_name("crate_money"),
-            battle_cry_sound: AudioEventRts::with_event_name("battle_cry_sound"),
             all_cheer_sound: AudioEventRts::with_event_name("UI_AllCheerSound"),
-            money_deposit: AudioEventRts::with_event_name("money_deposit"),
-            money_withdraw: AudioEventRts::with_event_name("money_withdraw"),
-            sabotage_shut_down_building: AudioEventRts::with_event_name(
-                "sabotage_shut_down_building",
-            ),
-            sabotage_reset_timer_building: AudioEventRts::with_event_name(
-                "sabotage_reset_timer_building",
-            ),
-            unit_promoted: AudioEventRts::with_event_name("UnitPromoted"),
         }
     }
 }
@@ -77,11 +46,6 @@ pub(crate) trait LogicAudioCatalog {
 /// concrete manager; callers only see this trait.
 pub(crate) trait LogicAudioSink: LogicAudioCatalog {
     fn add_audio_event(&mut self, event: &AudioEventRts) -> AudioHandle;
-    fn add_audio_event_for_player(
-        &mut self,
-        event: &AudioEventRts,
-        owner_player_index: Int,
-    ) -> AudioHandle;
     fn add_audio_event_with_locality(
         &mut self,
         event: &AudioEventRts,
@@ -110,17 +74,6 @@ impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
         game_engine::common::audio::game_audio::AudioManager::add_audio_event(self, event)
     }
 
-    fn add_audio_event_for_player(
-        &mut self,
-        event: &AudioEventRts,
-        owner_player_index: Int,
-    ) -> AudioHandle {
-        game_engine::common::audio::game_audio::AudioManager::add_audio_event_for_player(
-            self,
-            event,
-            owner_player_index,
-        )
-    }
 
     fn add_audio_event_with_locality(
         &mut self,
@@ -178,7 +131,7 @@ struct GameLogicAudioResolver {
 impl AudioEventOwnerResolver for GameLogicAudioResolver {
     fn resolve_object_position(&self, object_id: ObjectID) -> Option<EngineCoord3D> {
         let world = self.world.upgrade()?;
-        
+
         // Live host objects are not in leftover TheGameLogic. Host snapshot is
         // Y-up (x, y_height, z_ground); C++ AudioEventRTS is Z-up (x, y_ground, z_height).
         crate::scripting::HostScriptQuery::of(&world)
@@ -330,11 +283,6 @@ impl AudioLocalityResolver for GameLogicAudioResolver {
             Relationship::Neutral => AudioLocalityRelationship::Neutral,
         }
     }
-}
-
-enum LogicAudioSubmission<'a> {
-    Ambient(Option<Int>),
-    Explicit(&'a AudioSubmissionLocality),
 }
 
 /// Resolver that provides camera/terrain view information for 3D audio positioning.
@@ -518,54 +466,13 @@ impl TheAudio {
         let asset_defs = self.common.ini.asset_defs.read();
         let misc_audio = &asset_defs.misc_audio;
         MiscAudioEvents {
-            crate_heal: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.crate_heal,
-            )),
-            crate_shroud: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.crate_shroud,
-            )),
-            crate_salvage: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.crate_salvage,
-            )),
-            crate_free_unit: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.crate_free_unit,
-            )),
-            crate_money: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.crate_money,
-            )),
-            battle_cry_sound: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.battle_cry_sound,
-            )),
             all_cheer_sound: AudioEventRts::with_event_name(leftover_misc_event_name(
                 &misc_audio.all_cheer_sound,
-            )),
-            money_deposit: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.money_deposit_sound,
-            )),
-            money_withdraw: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.money_withdraw_sound,
-            )),
-            sabotage_shut_down_building: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.sabotage_shut_down_building,
-            )),
-            sabotage_reset_timer_building: AudioEventRts::with_event_name(
-                leftover_misc_event_name(&misc_audio.sabotage_reset_timer_building),
-            ),
-            unit_promoted: AudioEventRts::with_event_name(leftover_misc_event_name(
-                &misc_audio.unit_promoted,
             )),
         }
     }
 
     pub fn add_audio_event(&self, event: &AudioEventRts) -> u32 {
-        self.add_audio_event_with_submission(event, LogicAudioSubmission::Ambient(None))
-    }
-
-    fn add_audio_event_with_submission(
-        &self,
-        event: &AudioEventRts,
-        submission: LogicAudioSubmission<'_>,
-    ) -> u32 {
         let mut engine_event = event.clone();
 
         self.with_sink(0, |sink| {
@@ -576,15 +483,7 @@ impl TheAudio {
             // when the name is missing. Do not invent a blank SoundEffect via newAudioEventInfo.
             // generatePlayInfo does not overwrite a caller setVolume (default -1 uses INI).
 
-            match submission {
-                LogicAudioSubmission::Ambient(Some(index)) => {
-                    sink.add_audio_event_for_player(&engine_event, index)
-                }
-                LogicAudioSubmission::Ambient(None) => sink.add_audio_event(&engine_event),
-                LogicAudioSubmission::Explicit(locality) => {
-                    sink.add_audio_event_with_locality(&engine_event, locality)
-                }
-            }
+            sink.add_audio_event(&engine_event)
         })
     }
 

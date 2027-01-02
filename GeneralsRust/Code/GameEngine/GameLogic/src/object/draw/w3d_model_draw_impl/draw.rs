@@ -88,8 +88,6 @@ pub struct W3DModelDraw {
     /// Whether animation is paused
     pause_animation: bool,
 
-    /// HLOD-mirror animation mode saved before a pause (C++ m_animationMode).
-    animation_mode: AnimMode,
 
     /// HLOD-mirror animation mode currently in force. Scrubbing
     /// (setAnimationFrame) and pausing switch this to MANUAL, exactly like
@@ -154,7 +152,6 @@ pub struct W3DModelDraw {
 }
 
 impl W3DModelDraw {
-
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         let weapon_recoil_info = vec![Vec::new(); WEAPONSLOT_COUNT];
 
@@ -174,7 +171,6 @@ impl W3DModelDraw {
             shadow_enabled: true,
             hide_headlights: false,
             pause_animation: false,
-            animation_mode: AnimMode::Loop,
             current_anim_mode: AnimMode::Manual,
             current_anim_frame: 0,
             current_anim_num_frames: DEFAULT_ANIMATION_FRAMES,

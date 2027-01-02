@@ -1,10 +1,4 @@
-// Transfer, kill, membership, and vision sharing
-//
-// Split from `team.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 impl Team {
-
     fn is_default_team_for_controller(&self) -> bool {
         let Some(controller_id) = self.controlling_player_id else {
             return false;

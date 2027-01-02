@@ -1,20 +1,11 @@
-// Drawable state, camera view bridge, and TheGameClient
-//
-// Split from `helpers.rs` for module-size parity.
-// Observable behavior is unchanged.
-
 // Frozen draw records moved to `generals_presentation::draw` under hq-z1ahpj.1;
 // re-exported so `gamelogic::helpers::X` keeps resolving for logic-side users.
 pub(crate) use generals_presentation::draw::BoneOverrideState;
-pub(crate) use generals_presentation::draw::DrawWheelInfo;
-pub(crate) use generals_presentation::draw::MeshUvOverrideState;
 pub(crate) use generals_presentation::draw::SubObjectVisibilityState;
-use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState};
 
 /// Persistent point light (C++ `W3DDynamicLight` used by police cars).
 #[derive(Clone, Debug)]
 pub(crate) struct ScenePointLight {
-    pub(crate) id: u64,
     pub(crate) pos: [f32; 3],
     pub(crate) ambient: [f32; 3],
     pub(crate) diffuse: [f32; 3],
@@ -57,21 +48,17 @@ impl ScenePointLightState {
         self.light.enabled = true;
         self.light.fade_remaining = 0;
     }
-
 }
 
-use crate::{lock_or_recover, read_or_recover};
+use crate::{lock_or_recover,};
 
 /// Function-pointer visual bridge hooks registered for one world.
 /// Callers copy the desired `fn` pointer out and drop the guard before calling it.
 #[derive(Default)]
 pub(crate) struct DrawHooks {
-    pub(crate) terrain_visual_raw_height: Option<fn(i32, i32, i32)>,
-    pub(crate) terrain_visual_lighting_changed: Option<fn()>,
     pub(crate) terrain_visual_add_prop: Option<fn(u32, [f32; 3], f32, f32, &str)>,
     pub(crate) texture_aspect_hook: Option<fn(&str) -> Option<Real>>,
     pub(crate) preload_asset_hook: Option<fn(&str)>,
-    pub(crate) receives_dynamic_lights_hook: Option<fn(ObjectID, bool)>,
 }
 
 /// Presentation data associated with one GameLogic world. C++ stores its

@@ -3,7 +3,6 @@
 //! This module manages game events that can trigger scripts and conditions.
 
 use super::{ScriptPriority, ScriptValue};
-use crate::{GameLogicError, GameLogicResult};
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -84,22 +83,6 @@ pub(crate) enum GameEventType {
 /// Game event data
 #[derive(Debug, Clone)]
 pub(crate) struct GameEvent {
-    /// Event type
-    pub(crate) event_type: GameEventType,
-    /// Event parameters
-    pub(crate) parameters: HashMap<String, ScriptValue>,
-    /// Timestamp when event occurred
-    pub(crate) timestamp: Instant,
-    /// Event priority
-    pub(crate) priority: ScriptPriority,
-    /// Source object (if applicable)
-    pub(crate) source_object: Option<u32>,
-    /// Target object (if applicable)
-    pub(crate) target_object: Option<u32>,
-    /// Player involved (if applicable)
-    pub(crate) player_id: Option<u32>,
-    /// Event description
-    pub(crate) description: String,
 }
 
 /// Event subscriber trait
@@ -109,51 +92,21 @@ pub(crate) trait EventSubscriber: Send + Sync {
 /// Mutable state protected by [`EventManager`]'s single lock.
 #[derive(Default)]
 struct EventManagerState {
-    /// Event subscribers
-    subscribers: Vec<Arc<dyn EventSubscriber>>,
-    /// Count of retained event history entries (capped at `max_history_size`)
-    event_history_count: usize,
-    /// Event statistics
-    statistics: EventStatistics,
 }
 
 /// Game event manager
 pub(crate) struct EventManager {
-    /// Event queue
-    event_queue: Arc<Mutex<VecDeque<GameEvent>>>,
-    /// Subscribers, history, and statistics guarded by a single lock
-    state: Arc<RwLock<EventManagerState>>,
-    /// Maximum history size
-    max_history_size: usize,
 }
 
 /// Event processing statistics
 #[derive(Debug, Clone, Default)]
 pub(crate) struct EventStatistics {
-    /// Total events processed
-    pub(crate) total_events: u64,
-    /// Events processed by type
-    pub(crate) events_by_type: HashMap<GameEventType, u64>,
-    /// Average processing time per event
-    pub(crate) avg_processing_time_ms: f64,
-    /// Events in queue
-    pub(crate) queued_events: u32,
-    /// Active subscribers
-    pub(crate) active_subscribers: u32,
-    /// Failed events
-    pub(crate) failed_events: u64,
-}
-
-impl GameEvent {
 }
 
 impl EventManager {
     /// Create a new event manager
     pub(crate) fn new() -> Self {
         Self {
-            event_queue: Arc::new(Mutex::new(VecDeque::new())),
-            state: Arc::new(RwLock::new(EventManagerState::default())),
-            max_history_size: 10000,
         }
     }
 }
@@ -166,8 +119,6 @@ impl Default for EventManager {
 
 /// Named object tracker for script system
 pub(crate) struct NamedObjectTracker {
-    /// Name/ID maps and existence history guarded by a single lock
-    state: Arc<RwLock<NamedObjectTrackerState>>,
 }
 
 /// Owned mutable state of [`NamedObjectTracker`] used only by a whole-world
@@ -176,19 +127,12 @@ pub(crate) struct NamedObjectTracker {
 /// itself would leave stale aliases in the active world.
 #[derive(Default)]
 pub(crate) struct NamedObjectTrackerState {
-    name_to_id: HashMap<String, u32>,
-    id_to_name: HashMap<u32, String>,
-    name_history: HashSet<String>,
-}
-
-impl NamedObjectTrackerState {
 }
 
 impl NamedObjectTracker {
     /// Create a new named object tracker
     pub(crate) fn new() -> Self {
         Self {
-            state: Arc::new(RwLock::new(NamedObjectTrackerState::default())),
         }
     }
 }
@@ -196,49 +140,21 @@ impl NamedObjectTracker {
 /// Area definition for trigger regions
 #[derive(Debug, Clone)]
 pub(crate) struct TriggerArea {
-    /// Area name
-    pub(crate) name: String,
-    /// Center position
-    pub(crate) center: [f32; 3],
-    /// Radius for circular areas
-    pub(crate) radius: Option<f32>,
-    /// Rectangular bounds (min_x, min_y, max_x, max_y)
-    pub(crate) bounds: Option<[f32; 4]>,
-    /// Is area active
-    pub(crate) active: bool,
-    /// Player filter (None = all players)
-    pub(crate) player_filter: Option<u32>,
-    /// Polygon trigger name for terrain-backed areas
-    pub(crate) polygon_name: Option<String>,
-}
-
-impl TriggerArea {
 }
 
 /// Mutable state protected by [`AreaTracker`]'s single lock.
 #[derive(Default)]
 struct AreaTrackerState {
-    /// Registered trigger areas
-    areas: HashMap<String, TriggerArea>,
-    /// Objects in each area (area_name -> set of object IDs)
-    objects_in_areas: HashMap<String, HashSet<u32>>,
-    /// Last frame when an object entered an area (C++ Object::didEnter equivalent support)
-    last_enter_frame: HashMap<(String, u32), u32>,
-    /// Last frame when an object exited an area (C++ Object::didExit equivalent support)
-    last_exit_frame: HashMap<(String, u32), u32>,
 }
 
 /// Area tracker for enter/exit events
 pub(crate) struct AreaTracker {
-    /// Areas, occupancy sets, and enter/exit frames guarded by a single lock
-    state: Arc<RwLock<AreaTrackerState>>,
 }
 
 impl AreaTracker {
     /// Create a new area tracker
     pub(crate) fn new() -> Self {
         Self {
-            state: Arc::new(RwLock::new(AreaTrackerState::default())),
         }
     }
 }

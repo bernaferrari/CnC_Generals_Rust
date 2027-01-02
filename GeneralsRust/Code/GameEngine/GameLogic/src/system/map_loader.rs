@@ -7,8 +7,4 @@
 //!
 //! This module implements the complete map initialization flow from the C++ codebase.
 
-
-
-
 pub use crate::common::Coord3D;
-
