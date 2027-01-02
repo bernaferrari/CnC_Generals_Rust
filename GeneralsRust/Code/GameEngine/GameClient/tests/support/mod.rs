@@ -1,7 +1,7 @@
 //! Shared scoped owners for integration tests that exercise legacy free-function bridges.
 #![allow(dead_code)]
 
-use gamelogic::system::engine_stores::{EngineStores, WorldServices, install_active, install_services, new_for_world, new_world_services, uninstall_services};
+use gamelogic::system::engine_stores::{WorldServices, install_services, new_world_services, retire_services};
 use std::sync::Arc;
 
 /// RAII publication of one receiving WorldServices owner.
@@ -23,20 +23,20 @@ impl WorldServicesScope {
 
 impl Drop for WorldServicesScope {
     fn drop(&mut self) {
-        uninstall_services(&self.services);
+        retire_services(&self.services);
     }
 }
 
 /// RAII publication of one legacy Core engine owner for tests that deliberately
 /// exercise pre-Main object-registry/module compatibility paths.
 pub struct EngineStoresScope {
-    stores: Arc<EngineStores>,
+    stores: Arc<WorldServices>,
 }
 
 impl EngineStoresScope {
     pub fn new() -> Self {
-        let stores = new_for_world();
-        install_active(Arc::clone(&stores));
+        let stores = new_world_services();
+        install_services(Arc::clone(&stores));
         Self { stores }
     }
 }

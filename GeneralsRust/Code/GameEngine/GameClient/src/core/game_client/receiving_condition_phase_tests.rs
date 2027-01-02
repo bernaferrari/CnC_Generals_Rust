@@ -1,4 +1,5 @@
 //! C++ updateDrawable applies Draw conditions for decals; draw applies them later.
+use game_engine::common::thing::draw_module_data::W3DModelDrawModuleData;
 use super::*;
 use crate::drawable::drawable::{
     BasicDrawableArchive, DrawableIconTemplates, DrawModule as ClientDrawModule, TerrainDecalType,

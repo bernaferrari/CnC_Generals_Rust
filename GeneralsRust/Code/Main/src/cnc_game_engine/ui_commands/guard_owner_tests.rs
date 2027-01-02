@@ -58,9 +58,9 @@ fn guard_cursor_uses_authored_driving_controller_with_foreign_same_id_core_ai_he
                 gamelogic::object::Object::new_for_xfer_load(id.0, 100.0),
             ));
             gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign_object);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let _held = foreign.ai().write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 // Same faction, remote human: local-view flag and sleep attitude
                 // do not choose the computer modifier or create a mood bit.
                 assert_eq!(owned_radius_cursor_guard_range(&a, Some(id)), 200.0);

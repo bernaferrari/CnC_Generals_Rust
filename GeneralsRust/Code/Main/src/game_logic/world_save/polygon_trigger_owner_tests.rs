@@ -128,8 +128,8 @@ fn actual_map_polygon_admission_preserves_duplicates_and_same_id_receiving_owner
         || {
             crate::skirmish_config::lobby_definition_tests::admit_slot_definitions();
             let temp = tempfile::tempdir().unwrap();
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            let mut foreign_terrain = foreign.services().terrain().write().unwrap();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            let mut foreign_terrain = foreign.terrain().write().unwrap();
             foreign_terrain.add_trigger_area(game_engine::polygon_trigger::PolygonTrigger::new(
                 99,
                 "Foreign".into(),
@@ -141,7 +141,7 @@ fn actual_map_polygon_admission_preserves_duplicates_and_same_id_receiving_owner
                 ],
             ));
             let foreign_before = observed(&foreign_terrain);
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let mut a = GameLogic::new();
                 let mut b = GameLogic::new();
                 assert_eq!(

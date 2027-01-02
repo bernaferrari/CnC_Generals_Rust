@@ -1,4 +1,5 @@
 // Original CU access is inert; only the actual Draw phase flushes conditions.
+use game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData;
 use super::*;
 use crate::drawable::drawable::DrawModule as ClientDrawModule;
 use crate::effects::particle_manager::ParticleSystemManager;

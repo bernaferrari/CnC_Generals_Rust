@@ -69,11 +69,11 @@ fn actual_ocl_plan_uses_receiving_active_extent_with_foreign_terrain_locked() {
             let aid = caster(&mut a);
             let bid = caster(&mut b);
             assert_eq!(aid, bid);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            let foreign_owner = foreign.services().terrain();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            let foreign_owner = foreign.terrain();
             let mut held = foreign_owner.write().unwrap();
             held.load_map_geometry(map(80, (70., 80.), (1000., 80.)));
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let target = Vec3::new(100., 0., 100.);
                 let ap = a
                     .plan_ocl_special_power("SuperweaponDaisyCutter", aid, target)
@@ -130,14 +130,14 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
             let aid = wave(&mut a);
             let bid = wave(&mut b);
             assert_eq!(aid, bid);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            let foreign_owner = foreign.services().terrain();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            let foreign_owner = foreign.terrain();
             foreign_owner
                 .write()
                 .unwrap()
                 .load_map_geometry(map(80, (70., 80.), (1000., 80.)));
             let held = foreign_owner.read().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let _ = a.update_wave_guides();
                 let _ = b.update_wave_guides();
                 let ap = a.objects.get(&aid).unwrap();

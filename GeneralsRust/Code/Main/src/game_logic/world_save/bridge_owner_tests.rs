@@ -182,7 +182,7 @@ fn invalid_native_bridge_bindings_leave_the_receiving_world_intact() {
             saves.quick_save(&source).unwrap();
             let mut receiving = load(&path);
             let peer = load(&path);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let _foreign_ai = foreign.ai().write().unwrap();
             let original_bridges = bridges(&receiving);
             assert_eq!(original_bridges.len(), 2);
@@ -223,7 +223,7 @@ fn invalid_native_bridge_bindings_leave_the_receiving_world_intact() {
                         .unwrap()
                         .display.visual_draw_identity_token,
                 );
-                let result = gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+                let result = gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     saves.restore_game_snapshot(&snapshot, &mut receiving)
                 });
                 assert!(
@@ -442,10 +442,10 @@ fn native_map_and_save_use_owned_model_bounds_and_sampled_bridge_heights() {
 
             let mut peer = prepare("peer", 9.0, 1.0, true);
             assert!(peer.load_map(path.to_str().unwrap()));
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let _foreign_ai = foreign.ai().write().unwrap();
             let mut source = prepare("source", 3.0, 2.0, true);
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 assert!(source.load_map(path.to_str().unwrap()));
             });
             let identities = check(&source);
@@ -502,7 +502,7 @@ fn native_map_and_save_use_owned_model_bounds_and_sampled_bridge_heights() {
             std::fs::remove_file(&path).unwrap();
             let decoded = saves.load_game_snapshot("quicksave").unwrap();
             let mut restored = prepare("restored", 3.0, 2.0, true);
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 assert!(restored.load_map(&decoded.save_info.map_name));
                 saves
                     .restore_game_snapshot(&decoded.snapshot, &mut restored)
@@ -554,10 +554,10 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
             let second_path = temp.path().join("Second.map");
             std::fs::write(&first_path, map_bytes(50.0, &[21.0, 55.0])).unwrap();
             std::fs::write(&second_path, map_bytes(120.0, &[9.0, 43.0])).unwrap();
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let ai = foreign.ai();
             let held = ai.write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let mut first = load(&first_path);
                 let first_rows = bridges(&first);
                 assert_eq!(
@@ -661,10 +661,10 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                 gamelogic::object::Object::new_for_xfer_load(id.0, 917.0),
             ));
             gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign_object);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let ai = foreign.ai();
             let held = ai.write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 world.objects.get_mut(&id).unwrap().active_body_ledger.health.current = 0.0;
                 world.refresh_owned_bridge_pathfinder_states();
                 let pos = world
@@ -901,10 +901,10 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                 )
                 .unwrap();
             std::fs::remove_file(&path).unwrap();
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let ai = foreign.ai();
             let held = ai.write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let crate::save_load::DecodedGameSave {
                     snapshot,
                     save_info: info,
@@ -1234,9 +1234,9 @@ fn placed_landmark_identity_survives_coincident_spans_and_changed_object_ids() {
                 .collect();
             assert_eq!(reconstructed.len(), RESERVED_SPANS + 3);
             assert_ne!(reconstructed, source_ids);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let _foreign_ai = foreign.ai().write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 SnapshotBuilder::new()
                     .restore_from_snapshot(&decoded.snapshot, &mut restored)
                     .unwrap();

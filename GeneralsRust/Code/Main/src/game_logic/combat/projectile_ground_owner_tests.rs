@@ -143,14 +143,14 @@ fn actual_receiving_projectile_initialization_and_retarget_ignore_locked_foreign
         || {
             let mut a = world(16);
             let mut b = world(80);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            let mut foreign_terrain = foreign.services().terrain().write().unwrap();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            let mut foreign_terrain = foreign.terrain().write().unwrap();
             let mut map = game_engine::map_data::MapData::new();
             map.width = 32;
             map.height = 32;
             map.heightmap = vec![240; 1024];
             foreign_terrain.try_load_map_geometry(map).unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let aid = initialize(&mut a);
                 let bid = initialize(&mut b);
                 assert_eq!(aid, bid);

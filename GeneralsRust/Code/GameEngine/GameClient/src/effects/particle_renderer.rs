@@ -156,8 +156,6 @@ impl Default for ParticleUniforms {
 }
 
 // Only particle draws use the light tail. Decals and heat retain the camera ABI.
-#[cfg(test)]
-use crate::terrain::terrain_visual::ScatterLight;
 use crate::terrain::terrain_visual::SurfacePulses;
 #[cfg(test)]
 use image::DynamicImage;

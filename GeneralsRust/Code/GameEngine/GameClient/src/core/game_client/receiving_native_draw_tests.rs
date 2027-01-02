@@ -1,3 +1,4 @@
+use game_engine::common::thing::draw_module_data::W3DModelDrawModuleData;
 use super::*;
 use crate::effects::particle_manager::{
     ParticlePriorityType, ParticleSystemManager, ParticleSystemTemplate,

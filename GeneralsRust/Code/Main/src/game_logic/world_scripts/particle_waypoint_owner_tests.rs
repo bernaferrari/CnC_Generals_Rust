@@ -81,11 +81,11 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
             let aid = caster(&mut a);
             let bid = caster(&mut b);
             assert_eq!(aid, bid);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            let foreign_owner = foreign.services().terrain();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            let foreign_owner = foreign.terrain();
             let mut held = foreign_owner.write().unwrap();
             held.load_map_geometry(map(false, (250., 250.)));
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let astrike = queue(&mut a, aid, 1);
                 let bstrike = queue(&mut b, bid, 1);
                 assert_eq!(

@@ -229,9 +229,9 @@ fn float_update_uses_receiving_water_when_foreign_core_services_are_published() 
             let (mut low, low_id) = water_fixture(&low_map);
             assert_eq!(high_id, low_id, "same-ID worlds are required");
 
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             {
-                let terrain_owner = foreign.services().terrain();
+                let terrain_owner = foreign.terrain();
                 let mut terrain = terrain_owner.write().unwrap();
                 let mut water = game_engine::polygon_trigger::PolygonTrigger::new(
                     99,
@@ -250,7 +250,7 @@ fn float_update_uses_receiving_water_when_foreign_core_services_are_published() 
             // If FloatUpdate used `active_services()`, it would snap both
             // objects to this foreign 120-unit water surface. The receiving
             // Core TerrainLogic owners instead dictate 80 and 30 respectively.
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 high.update_float_update();
                 assert!((observed_y(&high, high_id) - 80.0).abs() < 0.01);
                 assert_eq!(observed_y(&low, low_id), 0.0);

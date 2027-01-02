@@ -4,7 +4,7 @@ use std::sync::{Arc, RwLock};
 
 pub(crate) use game_engine::common::system::upgrade::UpgradeCenter;
 
-/// C++ `TheUpgradeCenter`: the active world's center (EngineStores).
+/// C++ `TheUpgradeCenter`: the active world's center (WorldServices).
 pub(crate) fn get_upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
     game_engine::common::system::upgrade::get_upgrade_center()
 }

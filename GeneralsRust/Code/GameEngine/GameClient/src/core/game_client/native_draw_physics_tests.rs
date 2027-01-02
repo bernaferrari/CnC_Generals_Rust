@@ -1,4 +1,5 @@
 //! Native Drawable pose on the receiving view, binding, and particle owners.
+use game_engine::common::thing::draw_module_data::W3DModelDrawModuleData;
 use super::*;
 
 #[test]

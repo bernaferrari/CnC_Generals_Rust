@@ -14,6 +14,8 @@ mod tests {
         include!("owned_laser_tests.rs");
     }
     include!("specialized_draw_owner_tests.rs");
+    use generals_game_domain::primitives::SECONDS_PER_LOGICFRAME_REAL;
+    use game_engine::common::thing::draw_module_data::{W3DDebrisDrawModuleData, W3DLaserDrawModuleData, W3DTankDrawModuleData, W3DTreeDrawModuleData};
     use super::*;
     use crate::drawable::Drawable;
 use crate::message_stream::game_message::GameMessageType;
@@ -28,7 +30,6 @@ use crate::message_stream::game_message::GameMessageType;
         recorder::Recorder,
     };
     use generals_sim::object::{ObjectShroudStatus, ObjectStatusMaskType};
-    use gamelogic::thing_template::DefaultThingTemplate as LogicDefaultThingTemplate;
     use std::path::{Path, PathBuf};
     use std::sync::Arc;
 

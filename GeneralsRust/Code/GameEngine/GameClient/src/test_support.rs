@@ -22,35 +22,35 @@ pub fn park_live_game_client() -> crate::core::game_client::GameClient {
 #[cfg(test)]
 mod ambient_host {
     use game_engine::common::common_services::{self, CommonServices};
-    use gamelogic::system::engine_stores::{install_active, is_active, new_for_world, EngineStores};
+    use gamelogic::system::engine_stores::{install_services, is_services_active, new_world_services, WorldServices};
     use std::cell::RefCell;
     use std::sync::Arc;
 
     thread_local! {
-        static DEFAULT_CORE: RefCell<Option<Arc<EngineStores>>> = const { RefCell::new(None) };
+        static DEFAULT_CORE: RefCell<Option<Arc<WorldServices>>> = const { RefCell::new(None) };
     }
 
     /// Seed a per-thread default Core world when none is published.
     ///
     /// Ambient hooks were deleted; the transitional stack lives in
     /// `gamelogic::system::engine_stores`. Prefer
-    /// [`gamelogic::system::engine_stores::with_active_stores`] for new tests.
+    /// [`gamelogic::system::engine_stores::with_world_services`] for new tests.
     ///
-    /// `EngineStores::new_for_world` clones the process UpgradeCenter, whose
+    /// `WorldServices::new_for_world` clones the process UpgradeCenter, whose
     /// LazyLock init needs an active CommonServices (NameKey lookups). Bootstrap
     /// a scratch Common bind before constructing the Core, then let
-    /// `install_active` publish the world's Common on top.
+    /// `install_services` publish the world's Common on top.
     pub fn ensure_ambient_host() {
         DEFAULT_CORE.with(|slot| {
             if let Some(core) = slot.borrow().as_ref() {
-                if is_active(core) {
+                if is_services_active(core) {
                     return;
                 }
             }
             let bootstrap = Arc::new(CommonServices::new());
             let _ = common_services::install_common_services(bootstrap);
-            let core = new_for_world();
-            install_active(Arc::clone(&core));
+            let core = new_world_services();
+            install_services(Arc::clone(&core));
             *slot.borrow_mut() = Some(core);
         });
     }

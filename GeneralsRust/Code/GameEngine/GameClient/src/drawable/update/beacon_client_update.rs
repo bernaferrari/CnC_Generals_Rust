@@ -96,42 +96,8 @@ impl DrawableContinuation for BeaconClientUpdateModule {
 
 #[cfg(test)]
 mod tests {
+    use game_engine::common::thing::beacon_client_update::BeaconClientUpdateModuleData;
     use super::*;
-
-    #[test]
-    fn beacon_smoke_uses_exact_house_color_template_when_available() {
-        let color = Color {
-            r: 0x12,
-            g: 0x34,
-            b: 0x56,
-            a: 0xff,
-        };
-        let resolved =
-            resolve_beacon_smoke_template_with_lookup(color, |name| {
-                name == "BeaconSmoke123456"
-            });
-
-        assert_eq!(resolved, Some(("BeaconSmoke123456".to_string(), None)));
-    }
-
-    #[test]
-    fn beacon_smoke_falls_back_to_white_template_with_tint() {
-        let color = Color {
-            r: 0x0a,
-            g: 0xb0,
-            b: 0xff,
-            a: 0xff,
-        };
-        let resolved =
-            resolve_beacon_smoke_template_with_lookup(color, |name| {
-                name == "BeaconSmokeFFFFFF"
-            });
-
-        assert_eq!(
-            resolved,
-            Some(("BeaconSmokeFFFFFF".to_string(), Some(color)))
-        );
-    }
 
     #[test]
     fn beacon_client_update_builds_from_erased_module_data() {

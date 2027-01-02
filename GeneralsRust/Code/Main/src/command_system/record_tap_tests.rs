@@ -540,7 +540,7 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
         "main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held",
         || {
             use crate::game_logic::{Player, ThingTemplate};
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let mut foreign_ai = foreign.ai().write().unwrap();
             let group = foreign_ai.create_group();
             let group_id = group.read().unwrap().get_id();
@@ -569,7 +569,7 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
                 first_crc, second_crc,
                 "CRC sees canonical owner state, not an empty Core registry"
             );
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let first_services = first.services.world_services.clone();
                 gamelogic::system::engine_stores::with_world_services(&first_services, || {
                     first.process_commands();

@@ -132,9 +132,9 @@ fn real_projectile_bridge_impact_uses_same_id_world_deck_with_foreign_core_ai_he
                 assert_eq!(id, second_id);
                 assert_eq!(id, reference_id);
                 impact(&mut reference, id, 35.0, &reference_fx);
-                let foreign = gamelogic::system::engine_stores::new_for_world();
+                let foreign = gamelogic::system::engine_stores::new_world_services();
                 let held = foreign.ai().write().unwrap();
-                gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+                gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     impact(&mut second, id, 55.0, &second_fx);
                     assert_eq!(
                         first.weapons.combat_system.projectile_count(),

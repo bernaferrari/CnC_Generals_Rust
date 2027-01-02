@@ -3,8 +3,6 @@
 use game_engine::common::ini::{ INI, INIError, INIResult,
 };
 use game_engine::common::audio::AudioEventRts;
-use gamelogic::helpers::{TheAudio, TheEva as LogicEva};
-use generals_sim::eva::EvaEvent as LogicEvaEvent;
 
 const EVA_MESSAGE_NAMES: [&str; 53] = [
     "LOWPOWER",
@@ -444,18 +442,6 @@ pub trait EvaPlayback {
     fn play_speech(&mut self, event: &AudioEventRts) -> u32;
 }
 
-/// C++ `TheAudio` of the engine this client's Eva speaks for.
-struct CoreEvaPlayback(TheAudio);
-impl EvaPlayback for CoreEvaPlayback {
-    fn is_playing(&mut self, handle: u32) -> bool {
-        self.0.is_currently_playing(handle)
-    }
-
-    fn play_speech(&mut self, event: &AudioEventRts) -> u32 {
-        self.0.add_audio_event(event)
-    }
-}
-
 #[derive(Debug)]
 pub struct Eva {
     checks: Vec<EvaCheck>,
@@ -594,70 +580,6 @@ impl Eva {
         }
         self.process_playing_messages_with_context(current_frame, context, playback, random);
         self.should_play.fill(false);
-    }
-
-    /// C++ `Eva::update` (Eva.cpp:265-300) for the client bound to `world`:
-    /// the enabled flag, pending logic events and the local player all come
-    /// from that world, never from whichever world is published.
-    pub fn update_for_world(
-        &mut self,
-        world: &gamelogic::system::engine_stores::WorldServices,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) {
-        if let Ok(enabled) = LogicEva::is_enabled_in(world) {
-            if self.enabled != enabled {
-                self.set_enabled(enabled);
-            }
-        }
-        let context = self.frame_context_for_world(world);
-        if self.enabled && context.frame >= 2 {
-            if let Ok(events) = LogicEva::drain_events_in(world) {
-                for event in events {
-                    if let Some(message) = map_logic_event(event) {
-                        self.set_should_play(message);
-                    }
-                }
-            }
-        }
-        let mut playback = CoreEvaPlayback(TheAudio::of_services(world));
-        self.update_with_playback(&context, &mut playback, &mut |lo, hi| {
-            client_random.next_int(lo, hi)
-        });
-    }
-
-    /// Frame context whose local player is `world`'s roster local player
-    /// (C++ Eva.cpp:270 `ThePlayerList->getLocalPlayer()` of that engine).
-    pub fn frame_context_for_world(
-        &self,
-        world: &gamelogic::system::engine_stores::WorldServices,
-    ) -> EvaFrameContext {
-        let roster_local = world
-            .players()
-            .read()
-            .ok()
-            .and_then(|list| list.get_local_player().cloned())
-            .and_then(|player| {
-                player.read().ok().map(|player| EvaLocalPlayerContext {
-                    side: player.get_side().to_string(),
-                    index: player.get_player_index() as u32,
-                    sufficient_power: player.get_energy().has_sufficient_power(),
-                })
-            });
-        let local_player = match (self.host_local_player.clone(), roster_local) {
-            (Some((side, index)), roster) => Some(EvaLocalPlayerContext {
-                side,
-                index,
-                sufficient_power: self
-                    .host_sufficient_power
-                    .or(roster.map(|local| local.sufficient_power))
-                    .unwrap_or(true),
-            }),
-            (None, roster) => roster,
-        };
-        EvaFrameContext {
-            frame: self.logic_frame(),
-            local_player,
-        }
     }
 
     pub fn set_host_frame(&mut self, frame: u32) {
@@ -868,116 +790,6 @@ impl Eva {
     }
 }
 
-fn map_logic_event(event: LogicEvaEvent) -> Option<EvaMessage> {
-    match event {
-        LogicEvaEvent::LowPower => Some(EvaMessage::LowPower),
-        LogicEvaEvent::InsufficientFunds => Some(EvaMessage::InsufficientFunds),
-        LogicEvaEvent::SuperweaponDetectedOwnParticleCannon => {
-            Some(EvaMessage::SuperweaponDetectedOwnParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponDetectedOwnNuke => Some(EvaMessage::SuperweaponDetectedOwnNuke),
-        LogicEvaEvent::SuperweaponDetectedOwnScudStorm => {
-            Some(EvaMessage::SuperweaponDetectedOwnScudStorm)
-        }
-        LogicEvaEvent::SuperweaponDetectedAllyParticleCannon => {
-            Some(EvaMessage::SuperweaponDetectedAllyParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponDetectedAllyNuke => Some(EvaMessage::SuperweaponDetectedAllyNuke),
-        LogicEvaEvent::SuperweaponDetectedAllyScudStorm => {
-            Some(EvaMessage::SuperweaponDetectedAllyScudStorm)
-        }
-        LogicEvaEvent::SuperweaponDetectedEnemyParticleCannon => {
-            Some(EvaMessage::SuperweaponDetectedEnemyParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponDetectedEnemyNuke => {
-            Some(EvaMessage::SuperweaponDetectedEnemyNuke)
-        }
-        LogicEvaEvent::SuperweaponDetectedEnemyScudStorm => {
-            Some(EvaMessage::SuperweaponDetectedEnemyScudStorm)
-        }
-        LogicEvaEvent::SuperweaponLaunchedOwnParticleCannon => {
-            Some(EvaMessage::SuperweaponLaunchedOwnParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponLaunchedOwnNuke => Some(EvaMessage::SuperweaponLaunchedOwnNuke),
-        LogicEvaEvent::SuperweaponLaunchedOwnScudStorm => {
-            Some(EvaMessage::SuperweaponLaunchedOwnScudStorm)
-        }
-        LogicEvaEvent::SuperweaponLaunchedAllyParticleCannon => {
-            Some(EvaMessage::SuperweaponLaunchedAllyParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponLaunchedAllyNuke => Some(EvaMessage::SuperweaponLaunchedAllyNuke),
-        LogicEvaEvent::SuperweaponLaunchedAllyScudStorm => {
-            Some(EvaMessage::SuperweaponLaunchedAllyScudStorm)
-        }
-        LogicEvaEvent::SuperweaponLaunchedEnemyParticleCannon => {
-            Some(EvaMessage::SuperweaponLaunchedEnemyParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponLaunchedEnemyNuke => {
-            Some(EvaMessage::SuperweaponLaunchedEnemyNuke)
-        }
-        LogicEvaEvent::SuperweaponLaunchedEnemyScudStorm => {
-            Some(EvaMessage::SuperweaponLaunchedEnemyScudStorm)
-        }
-        LogicEvaEvent::SuperweaponReadyOwnParticleCannon => {
-            Some(EvaMessage::SuperweaponReadyOwnParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponReadyOwnNuke => Some(EvaMessage::SuperweaponReadyOwnNuke),
-        LogicEvaEvent::SuperweaponReadyOwnScudStorm => {
-            Some(EvaMessage::SuperweaponReadyOwnScudStorm)
-        }
-        LogicEvaEvent::SuperweaponReadyAllyParticleCannon => {
-            Some(EvaMessage::SuperweaponReadyAllyParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponReadyAllyNuke => Some(EvaMessage::SuperweaponReadyAllyNuke),
-        LogicEvaEvent::SuperweaponReadyAllyScudStorm => {
-            Some(EvaMessage::SuperweaponReadyAllyScudStorm)
-        }
-        LogicEvaEvent::SuperweaponReadyEnemyParticleCannon => {
-            Some(EvaMessage::SuperweaponReadyEnemyParticleCannon)
-        }
-        LogicEvaEvent::SuperweaponReadyEnemyNuke => Some(EvaMessage::SuperweaponReadyEnemyNuke),
-        LogicEvaEvent::SuperweaponReadyEnemyScudStorm => {
-            Some(EvaMessage::SuperweaponReadyEnemyScudStorm)
-        }
-        LogicEvaEvent::BuildingLost => Some(EvaMessage::BuildingLost),
-        LogicEvaEvent::BaseUnderAttack => Some(EvaMessage::BaseUnderAttack),
-        LogicEvaEvent::AllyUnderAttack => Some(EvaMessage::AllyUnderAttack),
-        LogicEvaEvent::BeaconDetected => Some(EvaMessage::BeaconDetected),
-        LogicEvaEvent::EnemyBlackLotusDetected => Some(EvaMessage::EnemyBlackLotusDetected),
-        LogicEvaEvent::EnemyJarmenKellDetected => Some(EvaMessage::EnemyJarmenKellDetected),
-        LogicEvaEvent::EnemyColonelBurtonDetected => Some(EvaMessage::EnemyColonelBurtonDetected),
-        LogicEvaEvent::OwnBlackLotusDetected => Some(EvaMessage::OwnBlackLotusDetected),
-        LogicEvaEvent::OwnJarmenKellDetected => Some(EvaMessage::OwnJarmenKellDetected),
-        LogicEvaEvent::OwnColonelBurtonDetected => Some(EvaMessage::OwnColonelBurtonDetected),
-        LogicEvaEvent::UnitLost => Some(EvaMessage::UnitLost),
-        LogicEvaEvent::GeneralLevelUp => Some(EvaMessage::GeneralLevelUp),
-        LogicEvaEvent::VehicleStolen => Some(EvaMessage::VehicleStolen),
-        LogicEvaEvent::BuildingStolen => Some(EvaMessage::BuildingStolen),
-        LogicEvaEvent::CashStolen => Some(EvaMessage::CashStolen),
-        LogicEvaEvent::UpgradeComplete => Some(EvaMessage::UpgradeComplete),
-        LogicEvaEvent::BuildingBeingStolen => Some(EvaMessage::BuildingBeingStolen),
-        LogicEvaEvent::BuildingSabotaged => Some(EvaMessage::BuildingSabotaged),
-        LogicEvaEvent::SuperweaponLaunchedOwnGpsScrambler => {
-            Some(EvaMessage::SuperweaponLaunchedOwnGpsScrambler)
-        }
-        LogicEvaEvent::SuperweaponLaunchedAllyGpsScrambler => {
-            Some(EvaMessage::SuperweaponLaunchedAllyGpsScrambler)
-        }
-        LogicEvaEvent::SuperweaponLaunchedEnemyGpsScrambler => {
-            Some(EvaMessage::SuperweaponLaunchedEnemyGpsScrambler)
-        }
-        LogicEvaEvent::SuperweaponLaunchedOwnSneakAttack => {
-            Some(EvaMessage::SuperweaponLaunchedOwnSneakAttack)
-        }
-        LogicEvaEvent::SuperweaponLaunchedAllySneakAttack => {
-            Some(EvaMessage::SuperweaponLaunchedAllySneakAttack)
-        }
-        LogicEvaEvent::SuperweaponLaunchedEnemySneakAttack => {
-            Some(EvaMessage::SuperweaponLaunchedEnemySneakAttack)
-        }
-    }
-}
-
 fn parse_eva_event_into(ini: &mut INI, eva: &mut Eva) -> INIResult<()> {
     let tokens = ini.get_line_tokens();
     // Own the event name: `tokens` borrows the INI buffer, and the parse arms
@@ -1003,24 +815,10 @@ pub fn initialize_eva_system(eva: &mut Eva) -> INIResult<()> {
     eva.load_default_ini()
 }
 
-/// Advance `eva` against the world its client is bound to.
-pub fn update_eva_system_for_world(
-    eva: &mut Eva,
-    world: &gamelogic::system::engine_stores::WorldServices,
-    client_random: &mut game_engine::common::random_value::RandomState,
-) {
-    eva.update_for_world(world, client_random);
-}
-
-/// C++ GameClient::reset → Eva::reset (Eva.cpp:245-263) re-arms the Eva of
-/// the client's own world, not a published peer's.
-pub fn reset_eva_system_for_world(
-    eva: &mut Eva,
-    world: &gamelogic::system::engine_stores::WorldServices,
-) {
+/// C++ GameClient::reset → Eva::reset (Eva.cpp:245-263).
+pub fn reset_eva_system(eva: &mut Eva) {
     eva.set_host_frame(0);
     eva.clear_host_sufficient_power();
-    let _ = LogicEva::set_enabled_in(world, true);
     eva.reset();
 }
 
@@ -1154,69 +952,6 @@ mod tests {
         assert_eq!(count, 49);
         assert!(has_gps);
         assert!(has_sneak);
-    }
-
-    #[test]
-    fn two_client_evas_read_only_their_own_world() {
-        use gamelogic::system::engine_stores::{new_world_services, with_world_services};
-        let a = new_world_services();
-        let b = new_world_services();
-        LogicEva::set_should_play_in(&a, LogicEvaEvent::UnitLost).unwrap();
-        LogicEva::set_should_play_in(&b, LogicEvaEvent::BuildingLost).unwrap();
-        let mut eva_a = Eva::new();
-        let mut eva_b = Eva::new();
-        eva_a.set_host_frame(5);
-        eva_b.set_host_frame(5);
-
-        // Interleave with the peer published: the explicit world still wins.
-        with_world_services(&b, || eva_a.update_for_world(&a, &mut Default::default()));
-        assert!(LogicEva::drain_events_in(&a).unwrap().is_empty(), "a's client drained a");
-        assert_eq!(
-            LogicEva::drain_events_in(&b).unwrap(),
-            vec![LogicEvaEvent::BuildingLost],
-            "a's client must not consume b's EVA events"
-        );
-
-        // Script EVA_SET_ENABLED_DISABLED(false) in b silences only b's client.
-        LogicEva::set_enabled_in(&b, false).unwrap();
-        with_world_services(&a, || eva_b.update_for_world(&b, &mut Default::default()));
-        eva_a.update_for_world(&a, &mut Default::default());
-        assert!(!eva_b.is_enabled());
-        assert!(eva_a.is_enabled());
-
-        // Reset re-arms only the client's own world.
-        reset_eva_system_for_world(&mut eva_b, &b);
-        assert!(LogicEva::is_enabled_in(&b).unwrap());
-        LogicEva::set_enabled_in(&a, false).unwrap();
-        reset_eva_system_for_world(&mut eva_b, &b);
-        assert!(!LogicEva::is_enabled_in(&a).unwrap());
-    }
-
-    #[test]
-    fn eva_enabled_and_frame_gate_come_from_the_owning_world() {
-        use gamelogic::system::engine_stores::new_world_services;
-        // C++ Eva.cpp:275 returns before probing when frame < 2; the frame is
-        // the owner's, and EVA_SET_ENABLED_DISABLED is the owning world's.
-        let world = new_world_services();
-        let mut eva = Eva::new();
-        eva.set_should_play(EvaMessage::BuildingLost);
-        eva.update_for_world(&world, &mut Default::default());
-        assert!(
-            eva.should_play[EvaMessage::BuildingLost.as_index()],
-            "frame 0 must skip Eva.cpp:275 and leave shouldPlay latched"
-        );
-        eva.set_host_frame(5);
-        eva.update_for_world(&world, &mut Default::default());
-        assert!(
-            !eva.should_play[EvaMessage::BuildingLost.as_index()],
-            "owner frame >= 2 runs Eva::update and clears unprobed flags"
-        );
-        LogicEva::set_enabled_in(&world, false).unwrap();
-        eva.update_for_world(&world, &mut Default::default());
-        assert!(!eva.is_enabled());
-        LogicEva::set_enabled_in(&world, true).unwrap();
-        eva.update_for_world(&world, &mut Default::default());
-        assert!(eva.is_enabled());
     }
 
     #[test]

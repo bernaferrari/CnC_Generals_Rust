@@ -697,7 +697,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     // must not import its lock-on cursor; the receiving native Drawable roster
     // supplies the actual auxiliary independently.
     let foreign_services =
-        std::sync::Arc::new(gamelogic::system::engine_stores::WorldServices::new_for_world());
+        gamelogic::system::engine_stores::new_world_services();
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
         let template = gamelogic::common::DefaultThingTemplate::new("LockonCursor".into());
         let foreign_drawable = gamelogic::helpers::TheGameClient.create_drawable(&template);

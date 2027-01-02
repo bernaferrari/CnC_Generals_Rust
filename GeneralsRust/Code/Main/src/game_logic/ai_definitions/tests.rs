@@ -114,7 +114,7 @@ fn same_id_world_rules_ignore_foreign_common_and_held_core_ai() {
     assert_eq!(a_id, b_id);
     barrier(&mut a);
     barrier(&mut b);
-    let foreign = gamelogic::system::engine_stores::new_for_world();
+    let foreign = gamelogic::system::engine_stores::new_world_services();
     {
         let mut common = foreign.ai_data().write().unwrap();
         common.ensure_base();
@@ -123,7 +123,7 @@ fn same_id_world_rules_ignore_foreign_common_and_held_core_ai() {
     }
     let default_base = AiDefinitions::from_base(AIData::default());
     let core_guard = foreign.ai().write().unwrap();
-    gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
         assert_eq!(a.host_guard_enemy_scan_rate(), 15);
         assert_eq!(b.host_guard_enemy_scan_rate(), 45);
         assert_eq!(a.host_guard_chase_unit_frames(), 60);
@@ -211,13 +211,13 @@ fn authored_map_then_solo_override_only_their_world_and_reset_to_base() {
         "AIData\n WallHeight = 65\n End\n",
         "AIData\n AttackUsesLineOfSight = Yes\n End\n",
     );
-    let foreign = gamelogic::system::engine_stores::new_for_world();
+    let foreign = gamelogic::system::engine_stores::new_world_services();
     {
         let mut catalog = foreign.ai_data().write().unwrap();
         catalog.ensure_base();
         catalog.get_active_mut().unwrap().wall_height = 999.0;
     }
-    gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
         a_map.admit(&mut a);
         b_map.admit(&mut b);
         assert_eq!(a.host_guard_enemy_scan_rate(), 105);

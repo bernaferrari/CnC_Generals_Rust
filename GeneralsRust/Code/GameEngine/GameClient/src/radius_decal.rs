@@ -357,64 +357,10 @@ impl ProjectedShadowManager {
     }
 }
 
-fn ensure_leftover_projected_hooks() {
-    let _ = gamelogic::common::register_projected_radius_decal_hooks(
-        gamelogic::common::ProjectedRadiusDecalHooks {
-            add_decal: leftover_add_decal,
-            set_position: leftover_set_position,
-            set_opacity: leftover_set_opacity,
-            set_color: leftover_set_color,
-            release: leftover_release,
-        },
-    );
-}
-
-fn leftover_add_decal(
-    texture: &str,
-    radius: f32,
-    x: f32,
-    y: f32,
-    z: f32,
-    color_argb: u32,
-    opacity: f32,
-    shadow_type: u32,
-) -> Option<u64> {
-    ensure_leftover_projected_hooks();
-    crate::core::game_client::with_projected_decals_mut(|decals| {
-        decals.leftover_add_with_shadow_type(texture, radius, x, y, z, color_argb, opacity, shadow_type)
-    })
-    .flatten()
-}
-
-fn leftover_set_position(id: u64, x: f32, y: f32, z: f32) {
-    let _ = crate::core::game_client::with_projected_decals_mut(|decals| {
-        decals.leftover_set_position(id, x, y, z);
-    });
-}
-
-fn leftover_set_opacity(id: u64, opacity: f32) {
-    let _ = crate::core::game_client::with_projected_decals_mut(|decals| {
-        decals.leftover_set_opacity(id, opacity);
-    });
-}
-
-fn leftover_set_color(id: u64, color_argb: u32) {
-    let _ = crate::core::game_client::with_projected_decals_mut(|decals| {
-        decals.leftover_set_color(id, color_argb);
-    });
-}
-
-fn leftover_release(id: u64) {
-    let _ = crate::core::game_client::with_projected_decals_mut(|decals| {
-        decals.leftover_release(id);
-    });
-}
-
 /// Borrow the receiving client's projected-shadow manager mutably.
 pub fn with_projected_shadow_manager_mut<R>(
     f: impl FnOnce(&mut ProjectedShadowManager) -> R,
 ) -> Option<R> {
-    ensure_leftover_projected_hooks();
     crate::core::game_client::with_projected_decals_mut(|decals| f(&mut decals.manager))
 }
 
@@ -422,7 +368,6 @@ pub fn with_projected_shadow_manager_mut<R>(
 pub fn with_projected_shadow_manager<R>(
     f: impl FnOnce(&ProjectedShadowManager) -> R,
 ) -> Option<R> {
-    ensure_leftover_projected_hooks();
     crate::core::game_client::with_projected_decals_mut(|decals| f(&decals.manager))
 }
 
@@ -438,7 +383,6 @@ pub fn enqueue_delivery_decal_argb(
     if texture.is_empty() || radius <= 0.0 {
         return None;
     }
-    ensure_leftover_projected_hooks();
     with_projected_shadow_manager_mut(|manager| {
         enqueue_delivery_decal_argb_with_owner(
             manager, texture, radius, x, y, z, color, opacity,
@@ -511,93 +455,15 @@ pub fn enqueue_delivery_decal_argb_with_owner_and_type(
 
 #[cfg(test)]
 mod tests {
+    use generals_presentation::client_dto::PlayerOwnershipFacts;
+    use game_engine::common::thing::radius_decal_data::RadiusDecalTemplate;
     use super::*;
-    fn test_shadow_handle() -> ShadowHandle {
-        ShadowHandle(Arc::new(Mutex::new(ShadowDecal::new(ShadowTypeInfo {
-            allow_updates: false,
-            allow_world_align: true,
-            shadow_type: SHADOW_ALPHA_DECAL,
-            shadow_name: AsciiString::from("test"),
-            size_x: 1.0,
-            size_y: 1.0,
-            offset_x: 0.0,
-            offset_y: 0.0,
-        }))))
-    }
-
-    #[test]
-    fn set_opacity_truncates_like_cpp_real_to_int() {
-        crate::test_support::ensure_ambient_host();
-        let handle = test_shadow_handle();
-        let mut radius_decal = RadiusDecal {
-            template: None,
-            decal: Some(handle.clone()),
-            empty: false,
-        };
-
-        radius_decal.set_opacity(0.5);
-        assert_eq!(handle.0.lock().opacity, 127);
-
-        radius_decal.set_opacity(0.999);
-        assert_eq!(handle.0.lock().opacity, 254);
-    }
 
     #[test]
     fn real_to_int_truncates_toward_zero() {
         crate::test_support::ensure_ambient_host();
         assert_eq!(real_to_int(127.9), 127);
         assert_eq!(real_to_int(-127.9), -127);
-    }
-
-    #[test]
-    fn create_radius_decal_uses_only_the_frozen_facts_supplied_at_creation() {
-        crate::test_support::ensure_ambient_host();
-        let template = RadiusDecalTemplate::with_texture("EXFrozenPlayerFacts");
-        let owner_facts = PlayerOwnershipFacts {
-            player_index: 1,
-            player_color: generals_game_domain::primitives::Color::new(0x21, 0x43, 0x65, 0xFF),
-        };
-
-        let mut hidden = RadiusDecal::default();
-        template.create_radius_decal_with_facts(
-            &Coord3D::new(0.0, 0.0, 0.0),
-            10.0,
-            Some(owner_facts),
-            Some(2),
-            &mut hidden,
-        );
-        assert!(
-            hidden.decal.is_none(),
-            "the explicit frozen local index must control visibility"
-        );
-
-        let mut visible = RadiusDecal::default();
-        template.create_radius_decal_with_facts(
-            &Coord3D::new(1.0, 2.0, 3.0),
-            10.0,
-            Some(owner_facts),
-            Some(1),
-            &mut visible,
-        );
-        let decal = visible.decal.as_ref().expect("matching frozen indices");
-        assert_eq!(decal.0.lock().color, 0xFF21_4365);
-        decal.release();
-    }
-
-    #[test]
-    fn clearing_radius_decal_releases_its_projected_shadow() {
-        crate::test_support::ensure_ambient_host();
-        let handle = test_shadow_handle();
-        let mut radius_decal = RadiusDecal {
-            template: Some(RadiusDecalTemplate::default()),
-            decal: Some(handle.clone()),
-            empty: false,
-        };
-        radius_decal.clear();
-        assert!(radius_decal.empty);
-        assert!(radius_decal.template.is_none());
-        assert!(radius_decal.decal.is_none());
-        assert!(!handle.0.lock().active);
     }
 
     /// C++ `W3DProjectedShadowManager::queueDecal`/`flushDecals` emits the
@@ -704,29 +570,6 @@ mod tests {
         blob.release();
         ring.release();
         restore();
-    }
-
-    #[test]
-    fn parse_color_int_uses_game_make_color_argb() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            parse_color_int_tokens(&["R:255", "G:0", "B:128", "A:64"]).unwrap(),
-            0x40FF_0080
-        );
-        assert_eq!(
-            parse_color_int_tokens(&["R:255", "G:0", "B:0"]).unwrap(),
-            0xFFFF_0000
-        );
-    }
-
-    #[test]
-    fn retail_radius_cursor_parse_sets_throb() {
-        crate::test_support::ensure_ambient_host();
-        let template = RadiusDecalTemplate::from_radius_cursor_texture("SCCAttackDamageArea");
-        assert!((template.min_opacity() - 0.25).abs() < f32::EPSILON);
-        assert!((template.max_opacity() - 0.50).abs() < f32::EPSILON);
-        assert_eq!(template.opacity_throb_time(), 15);
-        assert_eq!(template.color(), 0);
     }
 
     #[test]

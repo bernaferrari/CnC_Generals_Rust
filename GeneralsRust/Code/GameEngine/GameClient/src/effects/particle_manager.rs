@@ -1763,9 +1763,6 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-#[path = "particle_draw_owner_tests.rs"]
-mod particle_draw_owner_tests;
 
 #[path = "particle_manager/slave_factory.rs"]
 mod slave_factory;

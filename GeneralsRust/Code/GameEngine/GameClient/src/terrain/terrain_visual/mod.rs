@@ -57,7 +57,7 @@ include!("visual_struct.rs");
 include!("impl_core.rs");
 include!("impl_roads.rs");
 include!("impl_lighting.rs");
-mod flow_grid;
+pub(crate) mod flow_grid;
 pub(crate) use flow_grid::{ SurfacePulses};
 pub use flow_grid::SurfaceView;
 mod airflow;

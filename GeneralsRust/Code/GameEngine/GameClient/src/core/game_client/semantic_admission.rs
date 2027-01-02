@@ -1037,6 +1037,7 @@ impl NativeDrawableOwner<'_> {
 
 #[cfg(test)]
 mod semantic_admission_tests {
+    use game_engine::common::thing::draw_module_data::W3DTankDrawModuleData;
     use super::*;
     use game_engine::common::ini::INILoadType;
     use game_engine::common::name_key_generator::NameKeyNamespace;

@@ -439,8 +439,8 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
                     ..Default::default()
                 });
 
-            let core = gamelogic::system::engine_stores::new_for_world();
-            gamelogic::system::engine_stores::with_active_stores(&core, || {
+            let core = gamelogic::system::engine_stores::new_world_services();
+            gamelogic::system::engine_stores::with_world_services(&core, || {
                 let foreign = Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
                     Arc::new(gamelogic::common::DefaultThingTemplate::new(
                         "CoreTransitionPeer".into(),

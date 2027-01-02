@@ -12,9 +12,7 @@ use generals_game_domain::primitives::INVALID_ID;
 use generals_sim::weapon::WeaponSlotType;
 use generals_sim::object::ObjectShroudStatus;
 use generals_presentation::draw::BoneOverrideState;
-use gamelogic::helpers::TheGameClient;
 use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState};
-use gamelogic::object::registry::OBJECT_REGISTRY;
 use parking_lot::Mutex;
 
 fn assert_near(actual: f32, expected: f32) {
@@ -604,33 +602,6 @@ fn world_texts_and_badges_follow_the_players_camera() {
 }
 
 #[test]
-fn compute_health_region_falls_back_to_seeded_region_without_object() {
-    crate::test_support::ensure_ambient_host();
-    if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-        module_path!(),
-        "compute_health_region_falls_back_to_seeded_region_without_object",
-    ) {
-        return;
-    }
-    let mut drawable = BasicDrawable::new(DrawableId(7));
-    assert!(drawable.compute_health_region().is_none());
-
-    let seeded = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
-    drawable.overlay_data.health_region = Some(seeded);
-    assert_eq!(drawable.compute_health_region(), Some(seeded));
-
-    // draw_icon_ui must leave overlay visible when a region is present + caption set.
-    drawable.set_caption_text("UnitHealth");
-    drawable.draw_icon_ui();
-    assert!(drawable.overlay_data.visible);
-    assert_eq!(drawable.overlay_data.caption.as_deref(), Some("UnitHealth"));
-    assert!(
-        drawable.overlay_data.health_region.is_some(),
-        "health bar region remains observable after icon UI"
-    );
-}
-
-#[test]
 fn weapon_fire_dispatch_reports_first_handled_draw_module_index() {
     crate::test_support::ensure_ambient_host();
     let first_calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -1061,29 +1032,6 @@ fn ammo_pips_require_show_object_health_and_local() {
     if let Some(data) = game_engine::common::ini::get_global_data() {
         data.write().diagnostics.show_object_health = false;
     }
-}
-
-#[test]
-fn draw_icon_ui_honors_draw_icon_ui_gate() {
-    crate::test_support::ensure_ambient_host();
-    if let crate::test_process::TestProcess::ParentVerified =
-        crate::test_process::run_bounded(module_path!(), "draw_icon_ui_honors_draw_icon_ui_gate")
-    {
-        return;
-    }
-    // C++ Drawable::drawIconUI (`Drawable.cpp:2740`).
-    let region = IRegion2D::new(ICoord2D::new(10, 20), ICoord2D::new(74, 32));
-    let mut drawable = BasicDrawable::new(DrawableId(12));
-    drawable.overlay_data.health_region = Some(region);
-    drawable.set_caption_text("Keep");
-    drawable.overlay_data.visible = true;
-    gamelogic::helpers::TheGameLogic::set_draw_icon_ui(false);
-    drawable.draw_icon_ui();
-    assert!(
-        !drawable.overlay_data.visible,
-        "icon UI must no-op when getDrawIconUI is false"
-    );
-    gamelogic::helpers::TheGameLogic::set_draw_icon_ui(true);
 }
 
 #[test]

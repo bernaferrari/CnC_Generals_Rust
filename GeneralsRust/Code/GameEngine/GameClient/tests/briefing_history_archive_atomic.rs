@@ -10,8 +10,8 @@ fn add_briefing(client: &mut GameClient, text: &str) {
 /// builds its View/menus against the receiving services (no process bag).
 fn bind_world() -> game_engine::common::common_services::CommonServicesScope {
     let scope = game_engine::common::common_services::CommonServicesScope::new();
-    let core = gamelogic::system::engine_stores::new_for_world();
-    gamelogic::system::engine_stores::install_active(core);
+    let core = gamelogic::system::engine_stores::new_world_services();
+    gamelogic::system::engine_stores::install_services(core);
     scope
 }
 

@@ -599,19 +599,17 @@ mod tests {
     #[test]
     fn owner_aware_logic_draw_hook_installer_targets_explicit_world_while_foreign_active() {
         crate::test_support::ensure_ambient_host();
-        let foreign_engine = gamelogic::system::engine_stores::new_for_world();
-        gamelogic::system::engine_stores::install_active(std::sync::Arc::clone(&foreign_engine));
-        let owner_world = std::sync::Arc::new(
-            gamelogic::system::engine_stores::WorldServices::new_for_world(),
-        );
+        let foreign_engine = gamelogic::system::engine_stores::new_world_services();
+        gamelogic::system::engine_stores::install_services(std::sync::Arc::clone(&foreign_engine));
+        let owner_world = gamelogic::system::engine_stores::new_world_services();
 
         assert!(!terrain_visual_clients_registered_in(&owner_world));
-        assert!(!terrain_visual_clients_registered_in(foreign_engine.services()));
+        assert!(!terrain_visual_clients_registered_in(&foreign_engine));
 
         ensure_logic_draw_hooks_in(&owner_world);
 
         assert!(terrain_visual_clients_registered_in(&owner_world));
-        assert!(!terrain_visual_clients_registered_in(foreign_engine.services()));
+        assert!(!terrain_visual_clients_registered_in(&foreign_engine));
     }
 
     #[test]

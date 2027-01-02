@@ -7,7 +7,7 @@
 //! adapters in [`shroud_host_queries`], and the original call signatures as
 //! the [`ShroudManagerHostExt`] extension trait.
 //!
-//! The driving world owns the manager through EngineStores; the engine-lifetime
+//! The driving world owns the manager through WorldServices; the engine-lifetime
 //! owner is used only while no world bundle is active.
 
 pub use generals_sim::shroud::*;

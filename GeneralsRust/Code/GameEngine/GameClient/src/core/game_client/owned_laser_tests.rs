@@ -1,3 +1,4 @@
+use game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData;
 use super::*;
 use game_engine::common::thing::module::ModuleInterfaceType;
 use glam::Vec3 as Coord3D;

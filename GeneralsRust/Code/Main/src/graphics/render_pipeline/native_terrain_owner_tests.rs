@@ -149,8 +149,8 @@ fn two_actual_pipeline_terrain_owners_accept_canonical_bytes_without_global_sele
     logical.try_load_map_geometry(map).unwrap();
     // Install a foreign compatibility visual and hold its guard across the
     // real height change. A callback that selected it would block.
-    let compatibility = gamelogic::system::engine_stores::new_for_world();
-    gamelogic::system::engine_stores::with_active_stores(&compatibility, || {
+    let compatibility = gamelogic::system::engine_stores::new_world_services();
+    gamelogic::system::engine_stores::with_world_services(&compatibility, || {
         use game_client::terrain::terrain_visual::{get_terrain_visual, init_terrain_visual};
         init_terrain_visual().unwrap();
         let mut foreign = get_terrain_visual().unwrap();

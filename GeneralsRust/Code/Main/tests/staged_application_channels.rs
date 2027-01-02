@@ -22,9 +22,7 @@ fn save_info(filename: &str) -> SaveGameInfo {
 #[test]
 fn staged_logical_restore_keeps_the_receiving_application_channels() {
     use game_engine::common::common_services::CommonServicesScope;
-    use gamelogic::system::engine_stores::{
-        active_services, new_world_services, with_world_services,
-    };
+    use gamelogic::system::engine_stores::{active_services, new_world_services, with_world_services};
     use std::sync::Arc;
 
     let (mut live, receiving, foreign) = {

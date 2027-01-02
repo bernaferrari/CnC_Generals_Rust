@@ -66,7 +66,6 @@ fn actual_client_icon_dispatch_uses_only_its_admitted_policy() {
     let aid = actor(&mut a);
     let bid = actor(&mut b);
     assert_eq!(aid, bid);
-    gamelogic::helpers::TheGameLogic::set_draw_icon_ui(false);
     a.admit_draw_icon_ui(true);
     b.admit_draw_icon_ui(false);
     a.draw_drawable_icon_ui();
@@ -76,7 +75,6 @@ fn actual_client_icon_dispatch_uses_only_its_admitted_policy() {
         "native admitted true ignores foreign Core false"
     );
     assert!(!visible(&mut b, bid));
-    gamelogic::helpers::TheGameLogic::set_draw_icon_ui(true);
     b.draw_drawable_icon_ui();
     assert!(
         !visible(&mut b, bid),

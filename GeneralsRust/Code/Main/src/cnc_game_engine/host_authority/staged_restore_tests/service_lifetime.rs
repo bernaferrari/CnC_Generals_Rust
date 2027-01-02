@@ -85,9 +85,9 @@ fn main_services_start_and_stage_leave_foreign_core_ai_installed() {
             map.close_data_chunk();
             std::fs::write(&map_path, map.into_ckmp_bytes()).unwrap();
             let map_name = map_path.to_str().unwrap().to_string();
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let integration_count =
-                gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+                gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     gamelogic::ai::integration::initialize_ai_integration().unwrap();
                     gamelogic::ai::integration::with_ai_integration_mut(|ai| {
                         ai.ensure_ai_player(77, false);
@@ -99,7 +99,7 @@ fn main_services_start_and_stage_leave_foreign_core_ai_installed() {
             let group = foreign_ai.create_group();
             let group_id = group.read().unwrap().get_id();
             let next_id = foreign_ai.create_group().read().unwrap().get_id();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let foreign_parser = game_engine::common::ini::ini_ai_data::get_ai_data_store();
                 let mut source = GameLogic::new();
                 // Explicit immutable starting-actor inputs for this world-service
@@ -664,7 +664,7 @@ End
             let resumed = foreign_ai.create_group().read().unwrap().get_id();
             assert_eq!(resumed, next_id.wrapping_add(1));
             assert_eq!(
-                gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+                gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count())
                 }),
                 Some(integration_count)

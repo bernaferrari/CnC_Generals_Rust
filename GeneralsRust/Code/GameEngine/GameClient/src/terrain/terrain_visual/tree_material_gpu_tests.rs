@@ -1,3 +1,4 @@
+use super::flow_grid::ScatterLight;
 use super::*;
 
 #[test]

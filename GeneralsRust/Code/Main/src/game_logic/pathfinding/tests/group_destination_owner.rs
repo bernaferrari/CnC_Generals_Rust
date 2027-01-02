@@ -121,10 +121,10 @@ fn native_world(
 }
 
 fn with_foreign_held(run: impl FnOnce()) {
-    let foreign = gamelogic::system::engine_stores::new_for_world();
-    let terrain = foreign.services().terrain().write().unwrap();
+    let foreign = gamelogic::system::engine_stores::new_world_services();
+    let terrain = foreign.terrain().write().unwrap();
     let ai = foreign.ai().write().unwrap();
-    gamelogic::system::engine_stores::with_active_stores(&foreign, run);
+    gamelogic::system::engine_stores::with_world_services(&foreign, run);
     drop((terrain, ai));
 }
 

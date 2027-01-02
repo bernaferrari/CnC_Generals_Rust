@@ -28,9 +28,9 @@ fn receiving_maximum_boundary_changes_real_offmap_path_without_foreign_selection
     let mut grid_b = system();
     let start = Vec3::new(250., 0., 100.);
     let goal = Vec3::new(350., 0., 100.);
-    let foreign = gamelogic::system::engine_stores::new_for_world();
-    *foreign.services().terrain().write().unwrap() = logical(40);
-    gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+    let foreign = gamelogic::system::engine_stores::new_world_services();
+    *foreign.terrain().write().unwrap() = logical(40);
+    gamelogic::system::engine_stores::with_world_services(&foreign, || {
         let ground_a = PathfindingGround::receiving(a.geometry());
         let ground_b = PathfindingGround::receiving(b.geometry());
         assert!(grid_a.leftover_should_force_direct_path_for_off_map_start(start, goal, &ground_a));

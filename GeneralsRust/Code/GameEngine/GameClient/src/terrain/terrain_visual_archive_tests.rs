@@ -5,34 +5,35 @@ use generals_sim::terrain::{
     PreparedTerrainVisual, WaterGridState, capture_terrain_visual_archive,
     prepare_terrain_visual_archive,
 };
+use generals_sim::terrain::TerrainMap;
 use glam::Mat4;
 
 fn capture_archive(
-    terrain: &gamelogic::terrain::TerrainLogic,
+    terrain: &TerrainMap,
     native_water: Option<&WaterGridState>,
     scorches: Option<&[ScorchMark]>,
     tree_records: Vec<TreeSaveRecord>,
 ) -> TerrainVisualArchive {
     capture_terrain_visual_archive(
-        native_water.unwrap_or_else(|| terrain.regions().water_grid_state()),
+        native_water.unwrap_or_else(|| terrain.regions.water_grid_state()),
         scorches,
         tree_records,
     )
 }
 
 fn prepare_archive(
-    terrain: &gamelogic::terrain::TerrainLogic,
+    terrain: &TerrainMap,
     archive: &TerrainVisualArchive,
 ) -> Result<PreparedTerrainVisual, String> {
     prepare_terrain_visual_archive(
-        terrain.regions().water_grid_state(),
+        terrain.regions.water_grid_state(),
         archive,
     )
 }
 
-fn admit_water(prepared: &PreparedTerrainVisual, terrain: &mut gamelogic::terrain::TerrainLogic) {
+fn admit_water(prepared: &PreparedTerrainVisual, terrain: &mut TerrainMap) {
     terrain
-        .regions_mut()
+        .regions
         .restore_water_grid_state(prepared.grid().clone());
 }
 
@@ -48,10 +49,10 @@ impl TreeRandom for NoTreeDraws {
     }
 }
 
-fn terrain(raw: u8, enabled: bool) -> gamelogic::terrain::TerrainLogic {
-    let mut owner = gamelogic::terrain::TerrainLogic::new();
+fn terrain(raw: u8, enabled: bool) -> TerrainMap {
+    let mut owner = TerrainMap::default();
     owner
-        .try_load_map_geometry({
+        .admit_geometry({
             let mut map = game_engine::map_data::MapData::new();
             map.width = 2;
             map.height = 2;
@@ -74,7 +75,7 @@ fn terrain(raw: u8, enabled: bool) -> gamelogic::terrain::TerrainLogic {
     definitions.water.vertex_water_available_maps[0] = "owned_water.map".into();
     definitions.water.vertex_water_x_grid_cells[0] = 1;
     definitions.water.vertex_water_y_grid_cells[0] = 1;
-    owner.new_map_with_water_configuration(false, "owned_water.map", Some(&definitions), None);
+    owner.finalize("owned_water.map", Some(&definitions));
     owner
 }
 #[test]
@@ -99,16 +100,16 @@ fn visual_archive_restores_water_without_changing_receiving_heights() {
         "logical-only save must not invent a native clear"
     );
     assert!(!b_prepared.grid().enabled);
-    assert_eq!(a.logic_height_map_bytes(), &[40; 4]);
-    assert_eq!(b.logic_height_map_bytes(), &[90; 4]);
+    assert_eq!(a.geometry.height_map.samples(), &[40; 4]);
+    assert_eq!(b.geometry.height_map.samples(), &[90; 4]);
     let mut receiving_a = terrain(1, true);
     let mut receiving_b = terrain(2, false);
     admit_water(&b_prepared, &mut receiving_b);
     admit_water(&a_prepared, &mut receiving_a);
-    assert_eq!(receiving_a.logic_height_map_bytes(), &[1; 4]);
-    assert!(receiving_a.regions().water_grid_state().enabled);
-    assert_eq!(receiving_b.logic_height_map_bytes(), &[2; 4]);
-    assert!(!receiving_b.regions().water_grid_state().enabled);
+    assert_eq!(receiving_a.geometry.height_map.samples(), &[1; 4]);
+    assert!(receiving_a.regions.water_grid_state().enabled);
+    assert_eq!(receiving_b.geometry.height_map.samples(), &[2; 4]);
+    assert!(!receiving_b.regions.water_grid_state().enabled);
     let explicit_clear = capture_archive(&b, None, Some(&[]), Vec::new());
     assert_eq!(
         prepare_archive(&b, &explicit_clear)
@@ -129,8 +130,8 @@ fn original_water_enabled_mismatch_is_rejected_against_receiving_map() {
             .unwrap_err()
             .contains("enabled flag")
     );
-    assert_eq!(receiving.logic_height_map_bytes(), &[90; 4]);
-    assert!(!receiving.regions().water_grid_state().enabled);
+    assert_eq!(receiving.geometry.height_map.samples(), &[90; 4]);
+    assert!(!receiving.regions.water_grid_state().enabled);
 }
 
 #[test]
@@ -141,36 +142,22 @@ fn actual_waveguide_configuration_uses_explicit_definitions_and_optional_deliver
     definitions.water.vertex_water_x_grid_cells[0] = 2;
     definitions.water.vertex_water_y_grid_cells[0] = 3;
     let mut receiver = terrain(40, true);
-    let mut events = Vec::new();
-    receiver.new_map_with_water_configuration(
-        false,
-        "owned_water.map",
-        Some(&definitions),
-        Some(&mut |grid| events.push((grid.enabled, grid.resolution))),
+    assert!(receiver.finalize("owned_water.map", Some(&definitions)));
+    let configured = receiver.regions.water_grid_state();
+    assert!(configured.enabled);
+    assert_eq!((configured.resolution.0, configured.resolution.1), (2., 3.));
+    let before = receiver.regions.water_grid_state().clone();
+    assert!(
+        !receiver.finalize("missing_settings.map", Some(&definitions)),
+        "missing settings must not notify the native receiver"
     );
-    assert_eq!(events.len(), 1);
-    assert!(events[0].0);
-    assert_eq!((events[0].1.0, events[0].1.1), (2., 3.));
-    let before = receiver.regions().water_grid_state().clone();
-    receiver.new_map_with_water_configuration(
-        false,
-        "missing_settings.map",
-        Some(&definitions),
-        Some(&mut |_| panic!("missing settings must not notify native receiver")),
-    );
-    assert!(receiver.regions().grid_requested());
-    assert_eq!(receiver.regions().water_grid_state(), &before);
+    assert!(receiver.regions.grid_requested());
+    assert_eq!(receiver.regions.water_grid_state(), &before);
     let mut no_waveguide = terrain(90, false);
-    no_waveguide.regions_mut().restore_water_grid_state(before);
-    let mut disabled = Vec::new();
-    no_waveguide.new_map_with_water_configuration(
-        false,
-        "owned_water.map",
-        Some(&definitions),
-        Some(&mut |grid| disabled.push(grid.enabled)),
-    );
-    assert_eq!(disabled, [false]);
-    assert!(!no_waveguide.regions().grid_requested());
+    no_waveguide.regions.restore_water_grid_state(before);
+    assert!(no_waveguide.finalize("owned_water.map", Some(&definitions)));
+    assert!(!no_waveguide.regions.water_grid_state().enabled);
+    assert!(!no_waveguide.regions.grid_requested());
 }
 
 #[test]
@@ -227,7 +214,7 @@ fn native_water_motion_is_captured_from_the_supplied_visual() {
     use crate::terrain::terrain_visual::TerrainVisualImpl;
     let logical = terrain(40, true);
     let mut native = TerrainVisualImpl::new();
-    native.admit_water_state(logical.regions().water_grid_state());
+    native.admit_water_state(logical.regions.water_grid_state());
     native.set_water_attenuation_factors(1.0, 0.0, 0.0, 1.0);
     native.add_water_velocity(0.0, 0.0, 3.0, 17.0);
     let observed = native.capture_water_state();
@@ -235,7 +222,7 @@ fn native_water_motion_is_captured_from_the_supplied_visual() {
         !observed.mesh_motion.is_empty(),
         "actual native velocity producer"
     );
-    assert!(logical.regions().water_grid_state().mesh_motion.is_empty());
+    assert!(logical.regions.water_grid_state().mesh_motion.is_empty());
     let typed =
         capture_archive(&logical, Some(&observed), Some(&[]), Vec::new());
     assert!(!typed.water_cells.is_empty());
@@ -245,9 +232,9 @@ fn native_water_motion_is_captured_from_the_supplied_visual() {
     let logical_prepared = prepare_archive(&logical, &logical_archive).unwrap();
     assert!(logical_prepared.grid().mesh_motion.is_empty());
     let mut receiver = TerrainVisualImpl::new();
-    receiver.admit_water_state(logical.regions().water_grid_state());
+    receiver.admit_water_state(logical.regions.water_grid_state());
     let mut peer = TerrainVisualImpl::new();
-    peer.admit_water_state(logical.regions().water_grid_state());
+    peer.admit_water_state(logical.regions.water_grid_state());
     let peer_before = peer.capture_water_state();
     let before = receiver.capture_water_state();
     let mut invalid = typed.clone();
@@ -271,7 +258,7 @@ fn native_water_admission_and_recapture_preserves_complete_source_status_byte() 
     crate::test_support::ensure_ambient_host();
     use crate::terrain::terrain_visual::TerrainVisualImpl;
     let mut logical = terrain(40, true);
-    logical.regions_mut().water_grid_state_mut().mesh_motion.insert(
+    logical.regions.water_grid_state_mut().mesh_motion.insert(
         (0, 0),
         generals_sim::terrain::WaterGridMeshMotion {
             velocity: 3.0,
@@ -280,7 +267,7 @@ fn native_water_admission_and_recapture_preserves_complete_source_status_byte() 
         },
     );
     let mut visual = TerrainVisualImpl::new();
-    visual.admit_water_state(logical.regions().water_grid_state());
+    visual.admit_water_state(logical.regions.water_grid_state());
     assert_eq!(
         visual.capture_water_state().mesh_motion[&(0, 0)].status,
         0x82

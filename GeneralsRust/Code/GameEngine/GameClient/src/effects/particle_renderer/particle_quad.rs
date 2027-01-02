@@ -28,6 +28,6 @@ mod tests {
         assert!(source.contains("if uniforms.source_z_up != 0u"));
         assert!(source.contains("up = vec3<f32>(0.0, 1.0, 0.0)"));
         assert!(source.contains("up = vec3<f32>(0.0, 0.0, 1.0)"));
-        assert_eq!(std::mem::size_of::<ParticleUniforms>(), 160);
+        assert_eq!(std::mem::size_of::<crate::effects::particle_renderer::ParticleUniforms>(), 160);
     }
 }

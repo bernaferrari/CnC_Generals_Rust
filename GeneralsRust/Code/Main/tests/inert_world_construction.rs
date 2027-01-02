@@ -1,6 +1,4 @@
-use gamelogic::system::engine_stores::{
-    active_services, install_services, new_world_services, uninstall_services,
-};
+use gamelogic::system::engine_stores::{active_services, install_services, new_world_services, retire_services};
 use generals_main::game_logic::GameLogic;
 use generals_main::presentation_frame::PresentationWorldEnv;
 use std::sync::Arc;
@@ -65,7 +63,7 @@ fn world_construction_and_landmark_geometry_are_instance_owned() {
     drop(peer);
     drop(first);
     assert!(Arc::ptr_eq(&active_services(), &live));
-    assert!(uninstall_services(&live));
+    assert!(retire_services(&live));
     same_named_landmark_bridges_use_the_receiving_objects_geometry();
 }
 

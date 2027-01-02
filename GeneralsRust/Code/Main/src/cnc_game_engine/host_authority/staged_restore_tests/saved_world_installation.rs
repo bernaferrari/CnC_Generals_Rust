@@ -163,14 +163,14 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     !original_map.exists(),
                     "embedded restore must not require original geometry"
                 );
-                let foreign = gamelogic::system::engine_stores::new_for_world();
+                let foreign = gamelogic::system::engine_stores::new_world_services();
                 {
                     let mut data = foreign.ai_data().write().unwrap();
                     data.ensure_base();
                     data.get_active_mut().unwrap().wall_height = 999.0;
                     data.get_active_mut().unwrap().guard_enemy_scan_rate = 777;
                 }
-                gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+                gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     let crate::save_load::DecodedGameSave {
                         snapshot,
                         save_info: info,

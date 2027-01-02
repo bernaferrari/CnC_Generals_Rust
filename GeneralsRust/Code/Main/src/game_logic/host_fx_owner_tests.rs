@@ -347,8 +347,8 @@ fn object_fx_keeps_owned_pose_when_foreign_core_object_has_same_id() {
             // This independent Core fixture constructs AI-backed players;
             // admit and retire it under its own explicit store scope. Keep
             // that foreign scope active during the actual Main dispatch.
-            let core_stores = gamelogic::system::engine_stores::new_for_world();
-            gamelogic::system::engine_stores::with_active_stores(&core_stores, || {
+            let core_stores = gamelogic::system::engine_stores::new_world_services();
+            gamelogic::system::engine_stores::with_world_services(&core_stores, || {
                 let mut core = gamelogic::system::game_logic::GameLogic::new();
                 let foreign = std::sync::Arc::new(std::sync::RwLock::new(
                     gamelogic::object::Object::new_raw(

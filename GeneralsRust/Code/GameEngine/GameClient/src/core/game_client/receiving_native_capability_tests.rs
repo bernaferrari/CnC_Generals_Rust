@@ -1,4 +1,5 @@
 //! Valid missing native services must not stop independent presentation work.
+use game_engine::common::thing::draw_module_data::W3DModelDrawModuleData;
 use super::*;
 use crate::effects::particle_manager::{GameClientRandomVariable, ParticleShaderType};
 use crate::effects::particle_system::{Particle, ParticleInfo};

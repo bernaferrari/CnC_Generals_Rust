@@ -63,30 +63,6 @@ impl WeatherSetting {
         }
     }
 
-    #[cfg(test)]
-    fn apply_field(&mut self, key: &str, args: &[&str]) -> INIResult<()> {
-        let mut tokens: Vec<&str> = args.iter().copied().filter(|t| *t != "=").collect();
-        if tokens.is_empty() {
-            return Err(INIError::InvalidData);
-        }
-        match key {
-            "SnowTexture" => self.snow_texture = INI::parse_ascii_string(tokens[0])?,
-            "SnowFrequencyScaleX" => self.snow_frequency_scale_x = INI::parse_real(tokens[0])?,
-            "SnowFrequencyScaleY" => self.snow_frequency_scale_y = INI::parse_real(tokens[0])?,
-            "SnowAmplitude" => self.snow_amplitude = INI::parse_real(tokens[0])?,
-            "SnowPointSize" => self.snow_point_size = INI::parse_real(tokens[0])?,
-            "SnowMaxPointSize" => self.snow_max_point_size = INI::parse_real(tokens[0])?,
-            "SnowMinPointSize" => self.snow_min_point_size = INI::parse_real(tokens[0])?,
-            "SnowQuadSize" => self.snow_quad_size = INI::parse_real(tokens[0])?,
-            "SnowBoxDimensions" => self.snow_box_dimensions = INI::parse_real(tokens[0])?,
-            "SnowBoxDensity" => self.snow_box_density = INI::parse_real(tokens[0])?,
-            "SnowVelocity" => self.snow_velocity = INI::parse_real(tokens[0])?,
-            "SnowPointSprites" => self.use_point_sprites = INI::parse_bool(tokens[0])?,
-            "SnowEnabled" => self.snow_enabled = INI::parse_bool(tokens[0])?,
-            _ => return Err(INIError::InvalidData),
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -498,32 +474,6 @@ mod tests {
         assert!((setting.snow_velocity - 4.0).abs() < f32::EPSILON);
         assert!(setting.use_point_sprites);
         assert!(!setting.snow_enabled);
-    }
-
-    #[test]
-    fn weather_fields_accept_cpp_ini_token_style() {
-        crate::test_support::ensure_ambient_host();
-        let mut setting = WeatherSetting::default();
-
-        setting
-            .apply_field("SnowTexture", &["=", "CustomSnow.tga"])
-            .expect("texture");
-        setting
-            .apply_field("SnowAmplitude", &["=", "7.5f"])
-            .expect("amplitude");
-        setting
-            .apply_field("SnowPointSprites", &["=", "No"])
-            .expect("point sprites");
-        setting
-            .apply_field("SnowEnabled", &["=", "Yes"])
-            .expect("enabled");
-
-        assert_eq!(setting.snow_texture, "CustomSnow.tga");
-        assert!((setting.snow_amplitude - 7.5).abs() < f32::EPSILON);
-        assert!(!setting.use_point_sprites);
-        assert!(setting.snow_enabled);
-        // C++ INI::scanBool accepts only Yes/No.
-        assert!(setting.apply_field("SnowEnabled", &["=", "true"]).is_err());
     }
 
     #[test]

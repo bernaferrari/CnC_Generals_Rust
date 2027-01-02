@@ -317,17 +317,8 @@ impl GameClient {
         self.subsystem_manager.reset_all()?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
         // (GameClient.cpp:450).
-        let world = self.logic_world.clone();
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            match world.as_deref() {
-                Some(world) => crate::eva::reset_eva_system_for_world(&mut ui.eva, world),
-                // No bound world: there is no logic EVA flag to re-arm.
-                None => {
-                    ui.eva.set_host_frame(0);
-                    ui.eva.clear_host_sufficient_power();
-                    ui.eva.reset();
-                }
-            }
+            crate::eva::reset_eva_system(&mut ui.eva);
         }
         if let Some(particles) = self.drawables.particles.as_mut() { particles.reset_runtime(); };
 

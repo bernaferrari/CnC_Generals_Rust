@@ -465,9 +465,9 @@ fn authored_artillery_recovers_at_the_active_edge_after_loading_off_map() {
             assert!(restored.objects[&carrier].display.appearance.drawable_hidden);
             assert!(!restored.partition_manager.is_registered(carrier.0));
 
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let _foreign_ai = foreign.ai().write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 // At 200 degrees/sec, ceil(1 / radians-per-logic-frame) = 9.
                 for frame in 63..=71 {
                     for world in [&mut source, &mut restored] {

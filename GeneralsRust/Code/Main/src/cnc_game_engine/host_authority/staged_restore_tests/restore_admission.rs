@@ -412,7 +412,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
             // staged restore must leave that state intact; setting up the host's
             // opponents no longer initializes these separate AI representations.
             source.setup_skirmish_ai(0);
-            let foreign_core = gamelogic::system::engine_stores::new_for_world();
+            let foreign_core = gamelogic::system::engine_stores::new_world_services();
             let (first_live_ai_group_id, second_live_ai_group_id) = {
                 let ai_store = foreign_core.ai();
                 let mut ai = ai_store.write().expect("lock live legacy AI");
@@ -426,7 +426,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
             // Admit this independent Core fixture under its own store, then restore
             // Main's service selection before testing the real rollback boundary.
             let live_integration_ai_player_count =
-                gamelogic::system::engine_stores::with_active_stores(&foreign_core, || {
+                gamelogic::system::engine_stores::with_world_services(&foreign_core, || {
                     gamelogic::ai::integration::initialize_ai_integration()
                         .expect("initialize independent compatibility AI fixture");
                     gamelogic::ai::integration::with_ai_integration_mut(|manager| {
@@ -702,7 +702,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 "rollback must preserve the legacy AI group-ID allocator"
             );
             assert_eq!(
-                gamelogic::system::engine_stores::with_active_stores(&foreign_core, || {
+                gamelogic::system::engine_stores::with_world_services(&foreign_core, || {
                     gamelogic::ai::integration::with_ai_integration(|manager| {
                         manager.get_ai_player_count()
                     })

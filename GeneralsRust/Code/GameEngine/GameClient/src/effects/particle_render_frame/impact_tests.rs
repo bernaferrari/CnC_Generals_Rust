@@ -233,7 +233,7 @@ fn field_shader_scene_accents_obey_artwork_budget_and_existing_lights() {
     assert_eq!(lights.len(), 1);
     let flash = frame.scatter;
     assert_eq!(flash.lights[0].rgb[..3], lights[0].color);
-    assert_eq!(flash.lights[1], ScatterLight::default());
+    assert_eq!(flash.lights[1], crate::terrain::terrain_visual::flow_grid::ScatterLight::default());
     let mut invalid = lights[0].clone();
     invalid.far_atten_end = f32::NAN;
     frame.scene_accents(&[invalid], 1, false, |_| false);

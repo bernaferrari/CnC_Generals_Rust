@@ -293,8 +293,8 @@ fn factory_exit_clearance_does_not_borrow_a_foreign_core_ai_store() {
             };
             let (mover, ally) = spawn(&mut a);
             assert_eq!((mover, ally), spawn(&mut b));
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 // A genuine outstanding loan to another world's Core AI must not
                 // block this world's synchronous factory exit.
                 let _unavailable_foreign_ai = foreign.ai().write().unwrap();

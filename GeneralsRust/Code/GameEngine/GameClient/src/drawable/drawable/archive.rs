@@ -481,11 +481,11 @@ mod tests {
 
         drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
             "ModuleTag_Default",
-            Box::new(W3DDefaultDraw::new(W3DDefaultDrawModuleData::new())),
+            Box::new(W3DDefaultDraw::new_with_module_data(ModuleDataHandle::new(W3DDefaultDrawModuleData::new()))),
         )));
         drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::draw_module(
             "ModuleTag_Rope",
-            Box::new(W3DRopeDraw::new(W3DRopeDrawModuleData::new())),
+            Box::new(W3DRopeDraw::new_with_module_data(ModuleDataHandle::new(W3DRopeDrawModuleData::new()))),
         )));
         drawable.add_draw_module(Box::new(LogicDrawModuleSnapshotAdapter::client_update_module(
             "ModuleTag_Sway",

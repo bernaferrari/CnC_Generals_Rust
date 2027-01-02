@@ -553,8 +553,8 @@ fn fire_at_projectileless_weapon_skips_dummy_projectile() {
     );
     // The same name in a different world is a laser. Applying the queued
     // shot under that world must still honor the original finite travel.
-    let peer = gamelogic::system::engine_stores::new_for_world();
-    gamelogic::system::engine_stores::with_active_stores(&peer, || {
+    let peer = gamelogic::system::engine_stores::new_world_services();
+    gamelogic::system::engine_stores::with_world_services(&peer, || {
         crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
         gamelogic::weapon::with_weapon_store_mut(|store| {
             let mut template = generals_sim::weapon::WeaponDefinition::new(NAME.to_string());
@@ -608,8 +608,8 @@ fn unbound_weapon_uses_slot_damage_and_speed_without_peer_impact_rules() {
     assert_eq!(shooter.weapon_name_for_slot(0), Some(NAME));
     assert!(shooter.borrow_selected_native_weapon_rule(0).is_none());
 
-    let peer = gamelogic::system::engine_stores::new_for_world();
-    gamelogic::system::engine_stores::with_active_stores(&peer, || {
+    let peer = gamelogic::system::engine_stores::new_world_services();
+    gamelogic::system::engine_stores::with_world_services(&peer, || {
         crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
         gamelogic::weapon::with_weapon_store_mut(|store| {
             let mut rule = generals_sim::weapon::WeaponDefinition::new(NAME.to_owned());

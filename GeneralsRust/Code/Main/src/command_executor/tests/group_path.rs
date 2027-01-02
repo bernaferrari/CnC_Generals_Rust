@@ -797,9 +797,9 @@ fn airborne_evacuation_uses_driving_highest_layer_and_valid_zero_ground() {
             let (mut zero, zero_id, zero_passenger) = evacuation_world(0.0, None);
             zero.host_object_mut(zero_id).unwrap().motion.surface.ground_height = 99.0;
             assert_eq!(id, other_id);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
             let held = foreign.ai().write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 assert_airborne_evacuation(&mut first, id, passenger, 21.0);
                 assert_airborne_evacuation(&mut other, other_id, other_passenger, 55.0);
                 other.reset();

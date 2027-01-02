@@ -191,10 +191,10 @@ fn actual_particle_ground_snap_uses_receiving_map_and_peer_reset_is_inert() {
             let delta = Vec3::new(3., 12., 4.);
             let mut a = world(delta, 10);
             let mut b = world(delta, 30);
-            let foreign = gamelogic::system::engine_stores::new_for_world();
-            let foreign_owner = foreign.services().terrain();
+            let foreign = gamelogic::system::engine_stores::new_world_services();
+            let foreign_owner = foreign.terrain();
             let held = foreign_owner.write().unwrap();
-            gamelogic::system::engine_stores::with_active_stores(&foreign, || {
+            gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 next(&mut a);
                 next(&mut b);
                 assert_eq!(

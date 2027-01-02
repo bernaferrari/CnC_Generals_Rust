@@ -3,8 +3,8 @@ use gamelogic::system::load_map_ini_ui_overrides_from_contents;
 
 #[test]
 fn map_ini_create_overrides_applies_command_set_and_upgrade() -> Result<(), String> {
-    use gamelogic::system::engine_stores::{new_for_world, with_active_stores};
-    with_active_stores(&new_for_world(), check_map_overrides)
+    use gamelogic::system::engine_stores::{new_world_services, with_world_services};
+    with_world_services(&new_world_services(), check_map_overrides)
 }
 
 fn check_map_overrides() -> Result<(), String> {

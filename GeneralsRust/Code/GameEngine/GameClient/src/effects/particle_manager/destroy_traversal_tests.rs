@@ -1,4 +1,5 @@
 //! C++ destroy marks parent then slave, retaining particles until ordinary update.
+use std::time::Instant;
 use super::*;
 use crate::effects::particle_system::{Particle, ParticleInfo};
 

@@ -9,32 +9,6 @@ pub(crate) type UnicodeString = std::string::String;
 // Use crate::damage::DamageTypeFlags or crate::common::DamageTypeFlags
 // Helper functions for coordinate types (replaces removed impl blocks)
 
-/// C++ `TheProjectedShadowManager->addDecal` bridge.
-/// GameClient registers this so leftover GameLogic create can draw rings.
-#[derive(Clone, Copy)]
-pub struct ProjectedRadiusDecalHooks {
-    pub add_decal: fn(
-        texture: &str,
-        radius: f32,
-        x: f32,
-        y: f32,
-        z: f32,
-        color_argb: u32,
-        opacity: f32,
-        shadow_type: u32,
-    ) -> Option<u64>,
-    pub set_position: fn(id: u64, x: f32, y: f32, z: f32),
-    pub set_opacity: fn(id: u64, opacity: f32),
-    pub set_color: fn(id: u64, color_argb: u32),
-    pub release: fn(id: u64),
-}
-
-static PROJECTED_RADIUS_DECAL_HOOKS: OnceLock<ProjectedRadiusDecalHooks> = OnceLock::new();
-
-pub fn register_projected_radius_decal_hooks(hooks: ProjectedRadiusDecalHooks) -> bool {
-    PROJECTED_RADIUS_DECAL_HOOKS.set(hooks).is_ok()
-}
-
 pub(crate) use game_engine::common::thing::radius_decal_data::SHADOW_ALPHA_DECAL;
 
 // EmissionVolumeType moved to `generals_game_domain::primitives` under
