@@ -58,4 +58,4 @@ mv -f "$tmp/generals" "$contents/MacOS/generals"
 rmdir "$tmp"
 trap - EXIT
 touch "$debug/GeneralsPlaytest.app"
-exec "$contents/MacOS/generals" --ui gpui "$@"
+exec "$contents/MacOS/generals" "$@"

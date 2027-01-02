@@ -1,4 +1,4 @@
-# Comparing GPUI and WND on desktop
+# The GPUI interface
 
 From `GeneralsRust`, build the desktop binary with your retail assets configured. The default feature set includes the game client. This command also enables GPUI and networking.
 
@@ -8,13 +8,14 @@ cargo +1.100.0 build --locked -p generals_main --bin generals --features network
 
 To play, run `cargo play`.
 
-Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use the same binary and save format. An explicit `-menu_backend` or `-hud_backend` takes precedence over the preset in either order.
+Every menu is drawn by GPUI. The match HUD comes in two designs, and both use the same saves and settings:
 
-| Menus | Match HUD | Launch command |
-| --- | --- | --- |
-| Original | Original | `./target/debug/generals --ui wnd` |
-| GPUI | Original | `./target/debug/generals --ui gpui --hud-backend wnd` |
-| GPUI | Native GPUI | `./target/debug/generals --ui gpui` |
+| Match HUD | Launch command |
+| --- | --- |
+| Modern (default) | `./target/debug/generals` |
+| Classic, the original bottom bar | `./target/debug/generals --hud classic` |
+
+Press **Control + Shift + H** to switch between them while playing.
 
 The macOS host presents Metal directly under GPUI. Windows and Linux use the
 portable compositor, which transfers completed offscreen frames to GPUI with
@@ -26,9 +27,9 @@ For single-window testing on macOS, run `./scripts/run_gpui_macos.sh -win` after
 
 Use `-win` or `-fullscreen` to select the initial window mode. The macOS green window button switches modes during play. With no explicit window flag, the GPUI host opens windowed.
 
-In GPUI, Display settings remain available while paused. Detail offers the original presets and Custom opens the advanced settings. Window resolution sets the content size in logical points. The list includes the current size and presets that fit the display. Fullscreen keeps native display density and applies the selected window size on return to windowed mode. An explicit startup width or height takes precedence over the saved size. The WND menu retains the original in-match restrictions.
+In GPUI, Display settings remain available while paused. Detail offers the original presets and Custom opens the advanced settings. Window resolution sets the content size in logical points. The list includes the current size and presets that fit the display. Fullscreen keeps native display density and applies the selected window size on return to windowed mode. An explicit startup width or height takes precedence over the saved size.
 
-In **Options → Controls → Control style**, choose **Modern** or **Legacy** and press Accept to save the choice for this profile. The setting uses `ModernCamera` and defaults to Modern in the GPUI host. The WND host keeps the original controls. Zoom follows the terrain or bridge under the pointer, up to 2.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
+In **Options → Controls → Control style**, choose **Modern** or **Legacy** and press Accept to save the choice for this profile. The setting uses `ModernCamera` and defaults to Modern. Zoom follows the terrain or bridge under the pointer, up to 2.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
 
 **Right-click orders** defaults to on in Modern and off in Legacy. Turn it off to keep left-click orders with the Modern camera. Each style remembers its own choice (`ModernRightClickOrders` or the original `UseAlternateMouse`). Loading a save in GPUI keeps the local order button.
 
@@ -194,11 +195,9 @@ For a selection check, park two dozers behind the USA Command Center. Hover over
 
 The host measures controls in logical points and renders the scene in backing pixels. A change of display size rescales existing WND controls from their reference rectangles, including hidden controls. The original control bar artwork and the collapsed bar use the new screen dimensions. GPUI adjusts the roster and tooltip text using logical size so Retina scaling is applied once.
 
-For a live comparison, load a skirmish, open the roster and switch between a small window and fullscreen. Close the roster with the mouse, queue a unit, collapse the HUD, return to windowed mode and expand it again. The bottom edge, command icons, queue and radar should stay aligned. Press Control + Shift + H twice with the roster open to check that the original layout is restored in WND.
+For a live comparison, load a skirmish, open the roster and switch between a small window and fullscreen. Close the roster with the mouse, queue a unit, collapse the HUD, return to windowed mode and expand it again. The bottom edge, command icons, queue and radar should stay aligned. Press Control + Shift + H twice with the roster open to check that the original layout is restored in the classic HUD.
 
-During a match with GPUI menus, press **Control + Shift + H** to switch the HUD in place. Close any menus first. The shortcut affects only the current session. To compare, select the Command Center, hover over a production command, and switch while the description is visible. The price, selection and queue should stay the same.
-
-GPUI is the default for a build that includes it. Pass `--ui wnd` for the original interface. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the single-window GPUI host.
+During a match, press **Control + Shift + H** to switch the HUD in place. Close any menus first. The shortcut affects only the current session. To compare, select the Command Center, hover over a production command, and switch while the description is visible. The price, selection and queue should stay the same.
 
 ## Local multiplayer
 
@@ -233,9 +232,7 @@ The default GPUI host disables script layout construction on its own window
 manager. An unexpected request logs the filename and fails before widget creation.
 The command grid, radar, promotions, mission notices, briefing and replay controls
 use GPUI hit testing. Switch to the original HUD with Ctrl+Shift+H or start
-with `--hud-backend wnd` to compare the same game using authored layouts.
-Use `--ui wnd` for the original shell and HUD. The legacy path retains its
-widget callbacks and ordered painting, including mod-provided layouts.
+with `--hud classic` to compare the same game using authored layouts.
 
 WGPU supplies the 3D scene and annotations. Both modes draw unit labels once, aligned to the same projected health region. GPUI overlays the native controls and receives pointer input in logical pixels.
 
@@ -320,10 +317,10 @@ use the dark launcher artwork, or `--light` to restore the default.
 Run the Main library tests with the same features and filter on `gpui_menu::`, `gpui_menu_host::`, `gpui_single_host::` and `graphics::ui_radar::`. In GameClient, `video_texture_reuse_tests::` checks that projection leaves scene annotations and unclaimed draws intact. The Challenge callback tests exercise the hidden roster after a game reset.
 
 To audit a native run, launch with
-`RUST_LOG=info,game_client_rust::gui::window_manager=debug` and `--ui gpui`.
+`RUST_LOG=info,game_client_rust::gui::window_manager=debug`.
 Check for `layouts=0, WND roots=[]` on shell activation. Any subsequent
 `Creating window` or `Unexpected WND layout request` before switching to the
-legacy backend indicates a regression.
+classic HUD indicates a regression.
 
 For a comparison-backend paint audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives, retained GPU draws and images accepted before tessellation. Compare the same scene with both HUD settings. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.
 
@@ -345,7 +342,7 @@ Open Promotions from the HUD. Hold a purchase across multiple updates. One accep
 
 In Challenge, select a general twice, hover a different portrait and then select it. Hover should leave the first checkmark in place. Selecting the second portrait should move the checkmark and leave Play available.
 
-At the end of a replay, compare the first statistic with its header across short and long player names. Replay Summary and Battle Report share a measured roster column with a cap for long names. Tactical Analysis sits directly below the last row. The classic score layout retains its own spacing.
+At the end of a replay, compare the first statistic with its header across short and long player names. Replay Summary and Battle Report share a measured roster column with a cap for long names. Tactical Analysis sits directly below the last row.
 
 Select a single builder with an active construction site on either side HUD. The selection panel shows the site's name and percentage. The matching command tile uses the same clockwise progress sweep as unit production. The lower portrait only shows a sweep when the tile is absent. Cancel stops only that site through the ordinary construction refund command. After the site disappears, its portrait briefly rewinds and fades back to the selected builder. Check that switching sites or finishing construction removes the previous action.
 

@@ -846,8 +846,7 @@ impl CnCGameEngine {
                         .read()
                         .clone();
                     hud.read_frame_art(manager, &control_bar_scheme, &mut resolve);
-                    if !host.classic_buttons
-                        && self.game_logic.game_mode() == crate::game_logic::GameMode::Replay
+                    if self.game_logic.game_mode() == crate::game_logic::GameMode::Replay
                     {
                         if let Some(list) = manager.find_window_by_name("ControlBar.wnd:ObserverPlayerListWindow")
                             && !list.borrow().is_hidden()
@@ -877,11 +876,10 @@ impl CnCGameEngine {
                             Team::Neutral => return None,
                         })
                     };
-                    let modern_skirmish = !host.classic_buttons
-                        && self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
+                    let modern_skirmish = self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
                     for handle in manager.get_window_list().iter().rev() {
                         let root = handle.borrow();
-                        if !host.classic_buttons && root.get_name() == "Diplomacy.wnd:Parent"
+                        if root.get_name() == "Diplomacy.wnd:Parent"
                             && let Some(mut briefing) = MissionBriefing::read(&root)
                         {
                             briefing.title = crate::gpui_menu::save_map_label_with_text(
@@ -971,8 +969,7 @@ impl CnCGameEngine {
                             hud.roster = Some(roster);
                             continue;
                         }
-                        if !host.classic_buttons
-                            && let Some(panel) = panels::Panel::read(&root, manager, local_emblem, &mut resolve)
+                        if let Some(panel) = panels::Panel::read(&root, manager, local_emblem, &mut resolve)
                         {
                             hud.delegated.push(panel.id);
                             hud.panels.push(panel);
@@ -980,8 +977,7 @@ impl CnCGameEngine {
                         }
                         hud.visit(&root, &|key| manager.fetch_game_text(key), &mut resolve);
                     }
-                    if modern_production && !host.classic_buttons
-                        && let Some(tip) = hud.tip.as_mut()
+                    if modern_production && let Some(tip) = hud.tip.as_mut()
                         && let Some(hovered) = manager.find_tooltip_window_at_point(
                             self.pointer.mouse_position.0 as i32, self.pointer.mouse_position.1 as i32)
                         && let Some(frame) = self.last_presentation_frame.as_ref()
@@ -993,16 +989,14 @@ impl CnCGameEngine {
                             icon.flash = None;
                         }
                     }
-                    if modern_production && !host.classic_buttons
-                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
+                    if modern_production && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
                         && let Some(frame) = self.last_presentation_frame.as_ref()
                         && let Some(alert) = host.damage.as_ref()
                     {
                         hud.damage = alert.marker(self.render.host_direct_visual_world_epoch,
                             frame.frame.0, &self.game_logic.view.session_view.camera);
                     }
-                    if active && host.modern_camera && !host.classic_buttons
-                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
+                    if active && host.modern_camera && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
                         && let Some(preview) = self.orders.pending_structure_placement.as_ref()
                     {
                         let mut hint = placement::PlacementHint::read(
@@ -1013,8 +1007,7 @@ impl CnCGameEngine {
                         }
                         hud.placement = Some(hint);
                     }
-                    if modern_production && !host.classic_buttons
-                        && hud.roster.is_none() && hud.briefing.is_none()
+                    if modern_production && hud.roster.is_none() && hud.briefing.is_none()
                         && (hud.idle_button.is_some() || hud.cash.is_some())
                         && let Some(frame) = self.last_presentation_frame.as_ref()
                     {

@@ -42,4 +42,4 @@ args=(-runtime_host=windowed -nologo -nointro)
 if [[ $(uname -s) == Darwin ]]; then
     exec bash scripts/run_gpui_macos.sh "${args[@]}" "$@"
 fi
-exec "${CARGO_TARGET_DIR:-target}/debug/generals" --ui gpui "${args[@]}" "$@"
+exec "${CARGO_TARGET_DIR:-target}/debug/generals" "${args[@]}" "$@"

@@ -39,9 +39,6 @@ const ADVICE_TITLE: &str = "ScoreScreen.wnd:StaticTextWarSchool";
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ScoreArtwork {
     backdrop: Option<MenuImage>,
-    frame: Option<MenuImage>,
-    analysis: Option<MenuImage>,
-    cameos: [Option<MenuImage>; 7],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -252,18 +249,6 @@ impl ScoreSummary {
     pub(crate) fn resolve_artwork(&mut self, mut export: impl FnMut(&str) -> Option<MenuImage>) {
         self.artwork = ScoreArtwork {
             backdrop: self.backdrop_name.as_deref().and_then(&mut export),
-            frame: export("MainMenuRuler"),
-            analysis: export("WarSchoolWindow"),
-            cameos: [
-                "UnitCreated",
-                "UnitLost",
-                "UnitDestroyed",
-                "BuildingCreated",
-                "BuildingLost",
-                "BuildingDestroyed",
-                "SuppliesCollected",
-            ]
-            .map(&mut export),
         };
         for row in &mut self.rows {
             row.icon = row.icon_name.as_deref().and_then(&mut export);
@@ -272,10 +257,6 @@ impl ScoreSummary {
 
     pub(super) fn backdrop_art(&self) -> Option<&MenuImage> {
         self.artwork.backdrop.as_ref()
-    }
-
-    pub(super) fn frame_art(&self) -> Option<&MenuImage> {
-        self.artwork.frame.as_ref()
     }
 
     pub(super) fn heading(&self, save_replay: Option<AnyElement>) -> AnyElement {
@@ -318,7 +299,6 @@ impl ScoreSummary {
     pub(super) fn render(
         &self,
         colors: &ColorTokens,
-        classic: bool,
         window: &gpui_kit::Window,
         tabs: Option<(ReportTab, gpui_kit::Entity<ReportTab>)>,
     ) -> AnyElement {
@@ -328,15 +308,15 @@ impl ScoreSummary {
                 .child("No match statistics available.").into_any_element();
         }
         let active = tabs.as_ref().map(|(tab, _)| tab.category).unwrap_or_default();
-        let roster = if classic { 0. } else { self.roster_width(window) };
-        let yellow = rgb(if classic { 0xbaff0c } else { 0xffd58a });
-        let outline = rgba(if classic { 0x5268d8b8 } else { 0x39536fff });
+        let roster = self.roster_width(window);
+        let yellow = rgb(0xffd58a);
+        let outline = rgba(0x39536fff);
         let row = |cells: &[String; 8], header: bool, icon: Option<&MenuImage>, striped: bool, color: Option<u32>| {
             div()
                 .flex()
                 .items_center()
-                .min_w(px(if classic { 860. } else { roster + 7. * 90. + 80. }))
-                .when(!classic, |r| r.min_h(px(if header { 60. } else { 44. })))
+                .min_w(px(roster + 7. * 90. + 80.))
+                .min_h(px(if header { 60. } else { 44. }))
                 .gap_2()
                 .px_3()
                 .py_2()
@@ -346,21 +326,16 @@ impl ScoreSummary {
                     r.border_t_1().border_color(rgba(0x5268d828))
                 })
                 .children(cells.iter().enumerate().map(|(column, text)| {
-                    if header && column == 0 && !classic {
+                    if header && column == 0 {
                         return div().w(px(roster)).flex_shrink_0()
                             .flex().items_center().gap_2()
                             .font_weight(FontWeight::BOLD).text_size(px(12.))
                             .child("Players")
                             .child(div().text_color(yellow).child(self.rows.len().to_string()));
                     }
-                    let cameo = column
-                        .checked_sub(1)
-                        .filter(|_| header && classic)
-                        .and_then(|index| self.artwork.cameos[index].as_ref());
                     div()
                         .when(column == 0, |cell| {
-                            cell.when(classic, |d| d.flex_1().min_w(px(140.)))
-                                .when(!classic, |d| d.w(px(roster)).flex_shrink_0())
+                            cell.w(px(roster)).flex_shrink_0()
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
@@ -369,7 +344,7 @@ impl ScoreSummary {
                         })
                         .when(column != 0, |cell| {
                             cell.w(px(90.)).flex_shrink_0().text_center()
-                                .when(!classic, |d| d.flex_grow(1.))
+                                .flex_grow(1.)
                         })
                         .text_sm()
                         .when(header && column == 0, |cell| {
@@ -381,13 +356,12 @@ impl ScoreSummary {
                             cell.flex()
                                 .flex_col()
                                 .items_center()
-                                .when(classic, |d| d.justify_between())
-                                .when(!classic, |d| d.justify_center())
+                                .justify_center()
                                 .gap_2()
                                 .font_weight(FontWeight::BOLD)
                                 .text_size(px(12.))
                         })
-                        .children(color.filter(|_| !classic && column == 0).map(|argb| {
+                        .children(color.filter(|_| column == 0).map(|argb| {
                             div().flex_shrink_0().w(px(4.)).h(px(24.)).bg(rgb(argb & 0x00ff_ffff))
                         }))
                         .children(icon.filter(|_| column == 0).map(|path| {
@@ -403,21 +377,13 @@ impl ScoreSummary {
                                 .when(column == 0, |d| d.flex_1().overflow_hidden().truncate())
                                 .child(SharedString::from(text.clone())),
                         )
-                        .children(cameo.map(|path| {
-                            img(path)
-                                .w(px(60.))
-                                .h(px(48.))
-                                .object_fit(ObjectFit::Contain)
-                        }))
                 }))
         };
         div()
             .flex()
-            .when(classic, |d| d.flex_1().shadow_lg())
             .min_h(px(0.))
             .flex_col()
             .overflow_hidden()
-            .when(classic, |panel| panel.gap_3().border_1().border_t_2())
             .border_color(outline)
             .bg(rgba(0x040a14d8))
             .children(tabs.map(|(tab, state)| comparison::tabs(self, tab, state)))
@@ -425,20 +391,19 @@ impl ScoreSummary {
                 comparison::chart(self, active, roster)
             } else {
                 div()
-                    .when(classic, |d| d.flex_1())
                     .min_h(px(0.))
                     .overflow_scrollbar()
                     .id("score-table")
                     .child(
                         row(&self.headings, true, None, false, None)
-                            .text_color(if classic { yellow } else { rgb(0xc6d8e9) })
+                            .text_color(rgb(0xc6d8e9))
                             .border_b_1()
                             .border_color(outline),
                     )
                     .children(self.rows.iter().enumerate().map(|(idx, entry)| {
                         // WND WinColor stores ARGB. GPUI rgba expects RGBA.
                         row(&entry.cells, false, entry.icon.as_ref(), idx % 2 == 1, Some(entry.color))
-                            .text_color(if classic { rgba(entry.color.rotate_left(8)) } else { rgba(0xeaf2faff) })
+                            .text_color(rgba(0xeaf2faff))
                     }))
                     .into_any_element()
             })
@@ -446,20 +411,12 @@ impl ScoreSummary {
                 div()
                     .relative()
                     .flex_shrink_0()
-                    .when(classic, |d| d.mx(px(28.)).mb_4().rounded_sm().border_1())
-                    .when(!classic, |d| d.border_t_1())
+                    .border_t_1()
                     .min_h(px(96.))
                     .max_h(px(180.))
                     .overflow_hidden()
                     .border_color(outline)
                     .bg(rgba(0x061026cc))
-                    .children(self.artwork.analysis.as_ref().filter(|_| classic).map(|path| {
-                        img(path)
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Fill)
-                    }))
                     .child(
                         div()
                             .relative()
@@ -473,7 +430,6 @@ impl ScoreSummary {
                                 div()
                                     .text_color(yellow)
                                     .font_weight(FontWeight::BOLD)
-                                    .when(classic, |label| label.text_center())
                                     .child(SharedString::from(title.clone())),
                             )
                             .children(tips.iter().map(|tip| {

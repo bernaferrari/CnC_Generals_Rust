@@ -45,7 +45,7 @@ impl WindowHost {
         }
         Self {
             bridge,
-            headless: RuntimeHostBridge::is_headless_mode(args),
+            headless: args.headless(),
             smoke_test: args.wants_smoke_test(),
             next_redraw_at: Instant::now(),
             failure: None,

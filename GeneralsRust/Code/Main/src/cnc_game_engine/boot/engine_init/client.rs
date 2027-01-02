@@ -134,13 +134,11 @@ impl CnCGameEngine {
         .map_err(|e| anyhow::anyhow!("Failed to create GameClient: {e}"))?;
         #[cfg(gpui_menu_native)]
         client.set_host_presents_startup(
-            window.as_gpui().is_some() && !crate::gpui_menu::classic_style(),
+            window.as_gpui().is_some(),
         );
         #[cfg(gpui_menu_native)]
         if client.host_presents_startup() {
-            let native = command_line
-                .get_option_value("hud_backend")
-                .is_none_or(|mode| mode == "gpui");
+            let native = !command_line.classic_hud();
             client
                 .window_manager_owner_ref()
                 .with_manager(|wm| wm.set_native_layouts_only(native));
@@ -378,11 +376,7 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         self.control.control_bar.set_native_hud(
             self.control.game_client.host_presents_startup()
-                && self
-                    .application
-                    .command_line
-                    .get_option_value("hud_backend")
-                    .is_none_or(|mode| mode == "gpui"),
+                && !self.application.command_line.classic_hud(),
         );
         #[cfg(feature = "game_client")]
         self.control

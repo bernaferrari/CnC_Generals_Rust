@@ -1,5 +1,4 @@
-//! GPUI owns both the shell and pause galleries. The classic menu keeps
-//! the retail popup callback path.
+//! GPUI owns both the shell and pause galleries. 
 use super::{
     CnCGameEngine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen, active_menu,
 };
@@ -293,7 +292,6 @@ impl NativeGallery {
             shell_logo: None,
             campaign_emblems: Default::default(),
             frame_art: None,
-            button_art: None,
             options: None,
             elapsed_seconds: None,
             save_mode: Some(saving),
@@ -622,7 +620,7 @@ impl CnCGameEngine {
         action: &mut MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
-        let Some(host) = self.application.gpui_menu.as_ref().filter(|h| !h.classic_buttons) else {
+        let Some(host) = self.application.gpui_menu.as_ref() else {
             return Ok(false);
         };
         if let Some(gallery) = &host.browser.native {
@@ -699,7 +697,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn project_save_browser(&mut self, screen: &mut MenuScreen) {
-        let Some(host) = self.application.gpui_menu.as_mut().filter(|h| !h.classic_buttons) else {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
             return;
         };
         if matches!(screen.layout.as_str(), FULL | POPUP) && host.browser.native.is_some() {

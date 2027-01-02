@@ -40,7 +40,7 @@ use play_options::PlayOptions;
 use super::{CnCGameEngine, GameState};
 use self::save_browser::gallery_map_label;
 use crate::gpui_menu::options_style::{CAMERA_STYLE, OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
-use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
+use crate::gpui_menu::{score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
     ChallengeCard, CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuImage, MenuTextEdit, StartPosition,
@@ -64,7 +64,6 @@ use screen_projection::{CAREER_STATS, project_screen, projects_layout};
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
-    pub(super) classic_buttons: bool,
     pub(super) native_loading: Option<crate::gpui_menu::MenuScreen>,
     menu_artwork: MenuArtCache,
     pub(super) user_data_root: Option<PathBuf>,
@@ -129,12 +128,10 @@ impl GpuiMenuHost {
         self.user_data_root.as_ref().map(|root| root.join("Screenshots"))
     }
 
-    pub(super) fn new(user_data_root: Option<&Path>, hud: Option<&str>) -> Self {
-        let classic_buttons = crate::gpui_menu::classic_style();
+    pub(super) fn new(user_data_root: Option<&Path>, classic_hud: bool) -> Self {
         Self {
             user_data_root: user_data_root.map(Path::to_path_buf),
-            classic_buttons,
-            hud_enabled: hud.map_or(!classic_buttons, |backend| backend == "gpui"),
+            hud_enabled: !classic_hud,
             ..Self::default()
         }
     }
@@ -196,7 +193,6 @@ impl CnCGameEngine {
                                     None,
                                     GameState::Loading,
                                     manager,
-                                    false,
                                     None,
                                 )
                             })

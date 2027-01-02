@@ -257,19 +257,10 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
     // =========================================================================
     info!("Creating event loop and window...");
 
-    // Create EventLoop (only one allowed per application).
-    // Windowed macOS must be Regular so the OS window actually appears.
-    let runtime_host_headless = cmd_args
-        .get_option_value("runtime_host")
-        .map(|mode| mode.trim().eq_ignore_ascii_case("headless"))
-        .unwrap_or(false);
-
     // GPUI owns the desktop window and event loop. The host chooses the
     // platform compositor before the engine creates its render target.
     #[cfg(gpui_menu_native)]
-    if !runtime_host_headless
-        && cmd_args.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
-    {
+    if !cmd_args.headless() {
         let (width, height) = resolve_startup_resolution(&cmd_args);
         let cmd_args = Arc::new(cmd_args);
         if let Err(e) = generals_main::cnc_game_engine::run_cnc_game_in_gpui(
@@ -293,7 +284,8 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
         return;
     }
 
-    let event_loop = match generals_main::win_main::create_host_event_loop(runtime_host_headless) {
+    // Automated runs and servers have no window, only an event loop.
+    let event_loop = match generals_main::win_main::create_host_event_loop(true) {
         Ok(event_loop) => event_loop,
         Err(e) => {
             error!("Failed to create event loop: {}", e);
@@ -303,28 +295,8 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
     };
 
     let (width, height) = resolve_startup_resolution(&cmd_args);
-    #[cfg(not(target_arch = "wasm32"))]
-    let window_attributes = if runtime_host_headless {
-        generals_main::win_main::startup_headless_window_attributes(width, height)
-    } else {
-        let (is_windowed, is_fullscreen) = resolve_window_mode(&cmd_args);
-        // Centering runs inside Event::Resumed once ActiveEventLoop::primary_monitor()
-        // is available, avoiding platform FFI before the event loop starts.
-        generals_main::win_main::startup_window_attributes(
-            width,
-            height,
-            is_windowed,
-            is_fullscreen,
-            None,
-        )
-    };
-
-    #[cfg(target_arch = "wasm32")]
-    let window_attributes = {
-        use winit::platform::web::WindowAttributesExtWebSys;
-        generals_main::win_main::startup_window_attributes(width, height, true, false, None)
-            .with_append(true)
-    };
+    let window_attributes =
+        generals_main::win_main::startup_headless_window_attributes(width, height);
 
     // =========================================================================
     // PHASE 11: GAME MAIN LOOP (matches GameMain call, WinMain.cpp:1043)
@@ -459,18 +431,6 @@ fn set_working_directory_to_executable() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn resolve_window_mode(cmd_args: &CommandLineArgs) -> (bool, bool) {
-    // Match C++ parser behavior: last explicit mode flag wins by argument order.
-    match cmd_args.last_window_mode_override() {
-        Some(true) => (true, false),
-        Some(false) => (false, true),
-        None => {
-            // C++ WinMain defaults to fullscreen-style startup unless -win is supplied.
-            (false, true)
-        }
-    }
-}
-
 fn parse_u32_option(cmd_args: &CommandLineArgs, option: &str) -> Option<u32> {
     let Some(value) = cmd_args.get_option_value(option) else {
         return None;
@@ -502,30 +462,5 @@ fn resolve_startup_resolution(cmd_args: &CommandLineArgs) -> (u32, u32) {
         (Some(width), None) => (width, DEFAULT_YRESOLUTION),
         (None, Some(height)) => (DEFAULT_XRESOLUTION, height),
         (None, None) => (DEFAULT_XRESOLUTION, DEFAULT_YRESOLUTION),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CommandLineArgs, resolve_window_mode};
-
-    #[test]
-    fn last_explicit_window_mode_wins_for_startup_mode() {
-        let args = vec![
-            "generals".to_string(),
-            "-fullscreen".to_string(),
-            "-win".to_string(),
-        ];
-
-        let parsed = CommandLineArgs::parse_from_args(args).unwrap();
-        assert_eq!(resolve_window_mode(&parsed), (true, false));
-
-        let reverse = vec![
-            "generals".to_string(),
-            "-win".to_string(),
-            "-fullscreen".to_string(),
-        ];
-        let parsed_reverse = CommandLineArgs::parse_from_args(reverse).unwrap();
-        assert_eq!(resolve_window_mode(&parsed_reverse), (false, true));
     }
 }

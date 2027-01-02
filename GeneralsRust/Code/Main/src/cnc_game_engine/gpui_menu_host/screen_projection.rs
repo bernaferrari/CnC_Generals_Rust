@@ -22,7 +22,6 @@ pub(super) fn project_screen(
     modal: Option<&GameWindow>,
     state: GameState,
     manager: &WindowManager,
-    gallery: bool,
     catalog: Option<&game_client::gui::challenge_generals::ChallengeGenerals>,
 ) -> Option<MenuScreen> {
     if layout.is_hidden() {
@@ -50,7 +49,6 @@ pub(super) fn project_screen(
             shell_logo: None,
             campaign_emblems: BTreeMap::new(),
             frame_art: None,
-            button_art: None,
             elapsed_seconds: None,
             save_mode: None,
             continue_save: None,
@@ -67,7 +65,7 @@ pub(super) fn project_screen(
         None
     };
     let mut projection = ControlProjection {
-        gallery: gallery && name == "skirmishmapselectmenu.wnd",
+        gallery: name == "skirmishmapselectmenu.wnd",
         briefing: loading.then(Box::default),
         score: score.is_some(),
         controls: score.into_iter().map(MenuControl::ScoreSummary).collect(),
@@ -131,7 +129,7 @@ pub(super) fn project_screen(
     }
     let options = projection.finish_options(manager);
     let mut controls = projection.controls;
-    if gallery && name == "messagebox.wnd"
+    if name == "messagebox.wnd"
         && let Some((filename, destructive)) = modal
             .and_then(|win| win.get_user_data::<std::rc::Rc<game_client::gui::callbacks::message_box::WindowMessageBoxData>>())
             .and_then(|data| data.replay_file())
@@ -180,7 +178,6 @@ pub(super) fn project_screen(
         shell_logo: None,
         campaign_emblems: BTreeMap::new(),
         frame_art: None,
-        button_art: None,
         elapsed_seconds: None,
         save_mode: None,
         continue_save: None,

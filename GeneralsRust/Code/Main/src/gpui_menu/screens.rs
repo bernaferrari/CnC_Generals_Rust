@@ -29,7 +29,7 @@ impl MenuView {
         let mut save_replay = None;
         for (index, control) in self.frame.screen.controls.iter().enumerate() {
             let element = render_row(index, MenuRow::Control(control));
-            if !self.classic && matches!(control, MenuControl::Action {
+            if matches!(control, MenuControl::Action {
                 action: MenuAction::Press(name), ..
             } if name.ends_with(":ButtonSaveReplay")) {
                 save_replay = Some(element);
@@ -40,43 +40,24 @@ impl MenuView {
             }
         }
         let footer = div().flex().items_center().gap_3();
-        if !self.classic {
-            let viewport = window.viewport_size();
-            let width = (viewport.width - px(if compact { 24. } else { 64. })).min(px(1120.));
-            let height = viewport.height - px(32.);
-            let footer = footer.p_4().flex_shrink_0().bg(rgba(0x040b10ff)).border_t_1().border_color(rgba(0x000000ff))
-                .when(actions.len() > 1, |row| row.justify_between())
-                .when(actions.len() <= 1, |row| row.justify_end())
-                .children(actions);
-            return div().relative().size_full().bg(rgb(0x07121f))
-                .children(score.backdrop_art().map(|path| {
-                    img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)
-                }))
-                .child(div().relative().size_full().bg(rgba(0x040c19aa))
-                    .flex().items_center().justify_center()
-                    // The console's panel around the battle report.
-                    .child(pane.relative().w(width).max_h(height).gap_0().child(
-                        console::panel(div().flex().flex_col().min_h(px(0.))
-                            .child(score.heading(save_replay)).children(content).child(footer))
-                            .w_full().max_h(height))))
-                .into_any_element();
-        }
-        let footer = if actions.len() > 1 {
-            footer.justify_between()
-        } else {
-            footer.justify_end()
-        };
-        div()
-            .relative()
-            .size_full()
-            .bg(colors.background)
+        let viewport = window.viewport_size();
+        let width = (viewport.width - px(if compact { 24. } else { 64. })).min(px(1120.));
+        let height = viewport.height - px(32.);
+        let footer = footer.p_4().flex_shrink_0().bg(rgba(0x040b10ff)).border_t_1().border_color(rgba(0x000000ff))
+            .when(actions.len() > 1, |row| row.justify_between())
+            .when(actions.len() <= 1, |row| row.justify_end())
+            .children(actions);
+        div().relative().size_full().bg(rgb(0x07121f))
             .children(score.backdrop_art().map(|path| {
-                img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
+                img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)
             }))
-            .children(score.frame_art().map(|path| {
-                img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
-            }))
-            .child(pane.relative().children(content).child(footer.children(actions)))
+            .child(div().relative().size_full().bg(rgba(0x040c19aa))
+                .flex().items_center().justify_center()
+                // The console's panel around the battle report.
+                .child(pane.relative().w(width).max_h(height).gap_0().child(
+                    console::panel(div().flex().flex_col().min_h(px(0.))
+                        .child(score.heading(save_replay)).children(content).child(footer))
+                        .w_full().max_h(height))))
             .into_any_element()
     }
 
@@ -165,7 +146,7 @@ impl MenuView {
         render_row: &mut impl FnMut(usize, MenuRow<'_>) -> gpui::AnyElement,
     ) -> gpui::AnyElement {
         let mut index = 0;
-        let [body_items, dismiss, action_items] = self.frame.screen.alert_rows(self.classic)
+        let [body_items, dismiss, action_items] = self.frame.screen.alert_rows()
             .map(|rows| rows.into_iter().map(|row| {
                 let element = render_row(index, row);
                 index += 1;
@@ -216,7 +197,7 @@ impl MenuView {
                                     .justify_end()
                                     .gap_2()
                                     .children(dismiss)
-                                    .children((!self.classic && !action_items.is_empty()).then(|| div().flex_1()))
+                                    .children((!action_items.is_empty()).then(|| div().flex_1()))
                                     .children(action_items),
                             ),
                         )
@@ -240,19 +221,17 @@ impl MenuView {
         let mut items = Vec::new();
         let mut rows = self.frame.screen.rows();
         let mut separated = false;
-        if !self.classic {
-            rows.sort_by_key(|row| match row {
-                MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
-                    if name.ends_with(":ButtonReturn") => 0,
-                MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
-                    if name.ends_with(":ButtonRestart") => 2,
-                MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
-                    if name.ends_with(":ButtonExit") => 3,
-                _ => 1,
-            });
-        }
+        rows.sort_by_key(|row| match row {
+            MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                if name.ends_with(":ButtonReturn") => 0,
+            MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                if name.ends_with(":ButtonRestart") => 2,
+            MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                if name.ends_with(":ButtonExit") => 3,
+            _ => 1,
+        });
         for (index, row) in rows.into_iter().enumerate() {
-            if !self.classic && !separated && matches!(&row,
+            if !separated && matches!(&row,
                 MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
                 if name.ends_with(":ButtonRestart") || name.ends_with(":ButtonExit"))
             {
@@ -281,7 +260,7 @@ impl MenuView {
                                 .min_h(px(0.))
                                 .child(
                                     console::header("Game paused", None)
-                                        .children(self.frame.screen.elapsed_seconds.filter(|_| !self.classic).map(|seconds| {
+                                        .children(self.frame.screen.elapsed_seconds.map(|seconds| {
                                             div().flex().items_center().gap_2().text_sm()
                                                 .text_color(rgba(0xb9dbe8ff))
                                                 .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
@@ -443,8 +422,8 @@ impl MenuView {
                             }))
                             .child({
                                 let body = div()
-                                    .when(!replay || self.classic, |d| d.flex_1())
-                                    .when(replay && !self.classic, |d| d.max_h(px(398.)))
+                                    .when(!replay, |d| d.flex_1())
+                                    .when(replay, |d| d.max_h(px(398.)))
                                     .min_h(px(0.))
                                     .flex()
                                     .flex_col()
@@ -463,7 +442,7 @@ impl MenuView {
                                 div()
                                     .flex_shrink_0()
                                     .p_3()
-                                    .when(replay && !self.classic, |d| d.p_4())
+                                    .when(replay, |d| d.p_4())
                                     .bg(rgba(0x0a1527eb))
                                     .border_t_1()
                                     .border_color(border)

@@ -105,30 +105,6 @@ pub(super) fn map_thumbnail(
     Some(thumbnail)
 }
 
-fn compose_button_strip(
-    prefix: &str,
-    artwork: impl FnOnce(&str) -> Option<image::DynamicImage>,
-) -> Option<MenuImage> {
-    use image::{RgbaImage, imageops};
-    let mut middle = artwork(&format!("{prefix}-Middle"))?.into_rgba8();
-    let width = middle.width();
-    if width == 0 {
-        return None;
-    }
-    // The WND renderer samples each center tile separately, softening its seam.
-    // Preserve the seam when GPUI draws the whole strip as a single texture.
-    for y in 0..middle.height() {
-        let edge = middle.get_pixel_mut(width - 1, y);
-        edge[3] = (u16::from(edge[3]) * 3 / 4) as u8;
-    }
-    let tiles = 180_u32.div_ceil(width);
-    let mut strip = RgbaImage::new(tiles * width, middle.height());
-    for index in 0..tiles {
-        imageops::overlay(&mut strip, &middle, i64::from(index * width), 0);
-    }
-    Some(menu_image(strip.into()))
-}
-
 fn menu_image(image: image::DynamicImage) -> MenuImage {
     MenuImage::Pixels(hud::gpui_image(image))
 }
@@ -138,7 +114,6 @@ fn menu_image(image: image::DynamicImage) -> MenuImage {
 #[derive(Default)]
 pub(super) struct MenuArtCache {
     images: BTreeMap<(String, bool), Option<MenuImage>>,
-    buttons: Option<ButtonArtwork>,
 }
 
 impl MenuArtCache {
@@ -225,14 +200,12 @@ impl GpuiMenuHost {
             screen.shell_logo = cache.images.entry(("GeneralsLogo".to_owned(), false))
                 .or_insert_with(|| find("GeneralsLogo", false).map(menu_image)).clone();
         }
-        let campaigns = !self.classic_buttons && screen.controls.iter().any(|control| {
+        let campaigns = screen.controls.iter().any(|control| {
             matches!(control, MenuControl::Action { action: MenuAction::Press(name), .. }
                 if campaign_side(name).is_some())
         });
         // Only export the faction insignia when their rows are visible.
-        let styled_buttons = self.classic_buttons && (screen.uses_shell_scene()
-            || screen.uses_skirmish_layout() || screen.layout == "scorescreen.wnd");
-        if !campaigns && !styled_buttons && screen.save_mode.is_none() && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
+        if !campaigns && screen.save_mode.is_none() && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
             matches!(
                 control,
                 MenuControl::ScoreSummary(_)
@@ -257,7 +230,7 @@ impl GpuiMenuHost {
                 preview.image = cache.map_thumbnail(path, world, assets);
             }
         }
-        if screen.layout == "skirmishmapselectmenu.wnd" && !self.classic_buttons {
+        if screen.layout == "skirmishmapselectmenu.wnd" {
             // Populate the first rows immediately, then more with each projection.
             let mut remaining = 6;
             for control in &mut screen.controls {
@@ -292,7 +265,7 @@ impl GpuiMenuHost {
                 cache.retry_missing(icon);
             }
         }
-        let MenuArtCache { images, buttons } = cache;
+        let MenuArtCache { images } = cache;
         let mut export = |name: &str, legacy: bool| {
             images.entry((name.to_owned(), legacy))
                 .or_insert_with(|| find(name, legacy).map(menu_image)).clone()
@@ -310,20 +283,6 @@ impl GpuiMenuHost {
         }
         if let Some(preview) = screen.current_save.as_mut() {
             preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
-        }
-        if styled_buttons {
-            let strip = |prefix| compose_button_strip(prefix, |name| find(name, false));
-            if buttons.is_none()
-                && let Some(normal) = strip("Buttons")
-            {
-                *buttons = Some(ButtonArtwork {
-                    normal,
-                    highlighted: strip("Buttons-HiLite"),
-                    pressed: strip("Buttons-Pushed"),
-                    disabled: strip("Buttons-Disabled"),
-                });
-            }
-            screen.button_art = buttons.clone();
         }
         if screen.uses_skirmish_layout() {
             screen.frame_art = export("MainMenuRuler", false);

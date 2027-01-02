@@ -37,7 +37,7 @@ SCENES = [*CROWDS, "stationary", "camera", "pan"]
 def scene_args(name, options):
     # Leave room above the target so limiter jitter cannot mask available throughput.
     limit = "144" if vars(options).get("fps_120") else "120"
-    args = ["--binary", str(options.binary), "--hud-backend", "gpui", "--limit", limit,
+    args = ["--binary", str(options.binary), "--hud", "modern", "--limit", limit,
             "--seconds", "240", "--require-worker", "--no-vsync"]
     if vars(options).get("virtual_host"):
         args.append("--virtual-host")

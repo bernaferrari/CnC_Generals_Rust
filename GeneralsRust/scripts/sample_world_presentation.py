@@ -14,7 +14,7 @@ Paired runs require a visible window by default. --offscreen-comparison
 accepts only runs where every frame used the occluded GPU path. It does
 not change window visibility or establish a visible frame rate.
 Use --virtual-host --workload march for an offscreen WGPU run without a
-desktop window. Both executables in a pair must support --ui gpui-offscreen.
+desktop window. Both executables in a pair must support -offscreen.
 Read gpu_output_fps for submission rate. No display latency is measured.
 
 With --check-scene-clock, presentation.mesh_motion samples up to 128 friendly
@@ -23,7 +23,7 @@ Check moving_windows before interpreting a zero. Older binaries report null.
 World-space turns, impacts and presentation faults can all cause backsteps.
 
 For a discrete camera latency run under load use --workload march --pan-latency
---settle-ticks 6 --end-tick 210 --require-worker --hud-backend gpui --no-vsync.
+--settle-ticks 6 --end-tick 210 --require-worker --hud modern --no-vsync.
 The test schedules one right drag every four logic ticks and waits for the
 previous drag to be drawn before sending the next. The timer starts on GPUI
 input acceptance, excluding control file polling, and ends when the host returns
@@ -1186,23 +1186,23 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
         (user / "RenderLimit.txt").write_text(str(args.limit))
         control = directory / "control.txt"
         control.touch()
-        # Old binaries reject unknown UI presets before opening any window.
-        ui = "gpui-offscreen" if args.virtual_host else "gpui"
         command = [
-            str(args.binary.resolve()), "--ui", ui, "-runtime_host=windowed",
+            str(args.binary.resolve()), "-runtime_host=windowed",
             "-runtime_host_private_profile=1", f"-userdata={user}", "-windowed",
             "-width=1920", "-height=1080", f"-gpui_control={control}",
             f"-gpui_status={directory / 'status.txt'}", f"-gpui_frame={directory / 'frame.png'}",
             "-gpui_capture_interval_ms=0",
             "-nologo", "-nointro",
         ]
+        if args.virtual_host:
+            command.append("-offscreen")
         if args.direct:
             command.extend(["-noshellmap", "-noshellanim"])
 
         if args.no_vsync:
             command.append("-novsync")
-        if args.hud_backend:
-            command.append(f"-hud_backend={args.hud_backend}")
+        if args.hud:
+            command.append(f"-hud={args.hud}")
         env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
         if args.verify_frozen_capture:
             env.update(GENERALS_GOLDEN_CAPTURE=str(directory / "golden.png"),
@@ -1387,7 +1387,7 @@ def measure_match(args, process, directory, timing_log, log, sequence):
         raise RuntimeError("Worker did not confirm the 32 Hz stress cadence")
     report["direct"] = args.direct
     report["scene"] = args.scene or "Menu"
-    report["hud_backend_requested"] = args.hud_backend or "default"
+    report["hud_requested"] = args.hud or "default"
     if args.drive:
         report["host_command_ack_ms"] = command_acks
         report["order"] = "move_selected|x=1000|y=0|z=1000"
@@ -1516,8 +1516,8 @@ def parse_args(argv=None):
     maps.add_argument("--lone-eagle", dest="scene", action="store_const", const="Lone Eagle")
     maps.add_argument("--heartland-shield", dest="scene", action="store_const", const="Heartland Shield")
     maps.add_argument("--heartland", dest="scene", action="store_const", const="Heartland")
-    parser.add_argument("--hud-backend", choices=["gpui", "wnd"],
-                        help="Use wnd to include the control bar in GPU captures; GPUI overlays draw separately")
+    parser.add_argument("--hud", choices=["modern", "classic"],
+                        help="Use classic to include the control bar in GPU captures; GPUI overlays draw separately")
     parser.add_argument("--no-vsync", action="store_true",
                         help="Request unsynchronized presentation to probe throughput above display refresh")
     parser.add_argument("--meadow", action="store_true",
@@ -1578,9 +1578,9 @@ def parse_args(argv=None):
             parser.error("--virtual-host requires a named direct crowd fixture such as --workload march")
         if args.require_visible or args.check_presentation == "full":
             parser.error("--virtual-host cannot verify visible delivery. Use --check-scene-clock for draw order.")
-        if args.hud_backend == "wnd":
-            parser.error("--virtual-host requires the GPUI HUD")
-        args.hud_backend = "gpui"
+        if args.hud == "classic":
+            parser.error("--virtual-host requires the modern HUD")
+        args.hud = "modern"
         if args.baseline:
             args.offscreen_comparison = True
     if args.limit is None:

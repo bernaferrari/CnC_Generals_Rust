@@ -651,7 +651,7 @@ mod tests {
     #[test]
     fn particle_styles_are_display_preferences_independent_of_controls() {
         for modern in [true, false] {
-            let mut host = GpuiMenuHost::new(None, None);
+            let mut host = GpuiMenuHost::new(None, false);
             host.pending_modern_camera = modern;
             assert!(host.select_option("GPUI:Play:ParticleEffects", 3, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
@@ -696,7 +696,7 @@ mod tests {
 
     #[test]
     fn hud_position_is_gpui_only_and_round_trips_without_changing_orders() {
-        let mut host = GpuiMenuHost::new(None, Some("wnd"));
+        let mut host = GpuiMenuHost::new(None, true);
         let mut profile = UserPreferences::new();
         for modern in [false, true] {
             host.pending_modern_camera = modern;
@@ -753,7 +753,7 @@ mod tests {
     #[test]
     fn unit_replies_are_paced_per_match_without_starving_rapid_clicks() {
         use std::time::{Duration, Instant};
-        let mut host = GpuiMenuHost::new(None, None);
+        let mut host = GpuiMenuHost::new(None, false);
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
         assert!(host.allow_unit_response(1, "select", at(0)));

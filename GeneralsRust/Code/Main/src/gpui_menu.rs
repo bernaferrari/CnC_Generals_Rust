@@ -1,7 +1,6 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
 pub(crate) mod console;
 pub(crate) mod lan;
-pub(crate) mod menu_button;
 mod menu_image;
 pub(crate) mod options_style;
 pub(crate) mod score;
@@ -336,7 +335,6 @@ pub(crate) struct MenuScreen {
     pub shell_logo: Option<MenuImage>,
     pub campaign_emblems: BTreeMap<String, MenuImage>,
     pub frame_art: Option<MenuImage>,
-    pub button_art: Option<menu_button::ButtonArtwork>,
     pub options: Option<options_style::OptionsLayout>,
     pub elapsed_seconds: Option<u32>,
     pub save_mode: Option<bool>,
@@ -399,7 +397,7 @@ impl MenuScreen {
 
     // Assign tab indices after arranging the footer. Retail message boxes
     // can declare Yes before No even when No is the leftmost visible button.
-    fn alert_rows(&self, classic: bool) -> [Vec<MenuRow<'_>>; 3] {
+    fn alert_rows(&self) -> [Vec<MenuRow<'_>>; 3] {
         let mut body = Vec::new();
         let mut dismiss = Vec::new();
         let mut accept = Vec::new();
@@ -410,7 +408,7 @@ impl MenuScreen {
                     checkbox: false,
                     ..
                 }) => {
-                    if !classic && (name.ends_with(":ButtonNo") || name.ends_with(":ButtonCancel")) {
+                    if name.ends_with(":ButtonNo") || name.ends_with(":ButtonCancel") {
                         dismiss.push(row);
                     } else {
                         accept.push(row);
@@ -623,16 +621,10 @@ pub(crate) struct MenuView {
     /// True when GPUI renders directly over a live 3D `wgpu` subview in the
     /// same window; keeps shell/dialog backdrops transparent instead of opaque.
     live_3d_backdrop: bool,
-    classic: bool,
     options_area: options_style::OptionsArea,
     options_search: Option<Entity<text_input::TextInput>>,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
-}
-
-// Read once per window.
-pub(crate) fn classic_style() -> bool {
-    std::env::var("GENERALS_GPUI_STYLE").is_ok_and(|style| style.eq_ignore_ascii_case("classic"))
 }
 
 impl MenuView {
@@ -650,7 +642,6 @@ impl MenuView {
         let mut view = Self {
             shell_backdrop_ready: initial.shell_backdrop_is_ready(),
             live_3d_backdrop,
-            classic: classic_style(),
             options_area: options_style::OptionsArea::Display,
             options_search: None,
             frame: MenuFrame {
@@ -723,7 +714,7 @@ impl MenuView {
     pub(crate) fn focus_menu(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.text_fields.get(lan::ADDRESS) {
             field.update(cx, |input, cx| input.focus_and_select(window, cx));
-        } else if !self.classic && let Some(field) = self.text_fields.get("PopupReplay.wnd:TextEntryReplayName") {
+        } else if let Some(field) = self.text_fields.get("PopupReplay.wnd:TextEntryReplayName") {
             field.update(cx, |input, cx| input.focus_and_select(window, cx));
         } else {
             self.focus.focus(window, cx);
@@ -768,16 +759,14 @@ impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
         let shell_screen = self.frame.screen.uses_shell_scene();
-        let command_rail = shell_screen && !self.classic;
         let compact = window.viewport_size().height < px(700.);
         let alert_dialog = self.frame.screen.is_alert_dialog();
-        let destructive_dialog = alert_dialog && !self.classic
-            && (self.frame.screen.layout == "quitmessagebox.wnd"
+        let destructive_dialog = alert_dialog && (self.frame.screen.layout == "quitmessagebox.wnd"
                 || self.frame.screen.controls.iter().any(|control|
                     matches!(control, MenuControl::ReplayFile { destructive: true, .. })));
         let pause_menu = self.frame.screen.is_pause_menu();
         let challenge = self.frame.screen.layout == "challengemenu.wnd";
-        let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
+        let file_browser = matches!(self.frame.screen.layout.as_str(),
             "saveload.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "replaymenu.wnd");
         let replay_scroll = (file_browser && self.frame.screen.layout == "replaymenu.wnd").then(|| {
             window.use_keyed_state("replay-library-scroll", cx, |_, _| gpui::ScrollHandle::default())
@@ -810,7 +799,7 @@ impl Render for MenuView {
             MenuControl::ScoreSummary(score) => Some(score),
             _ => None,
         });
-        let score_tabs = score.filter(|report| !self.classic && report.has_comparisons()).map(|_| {
+        let score_tabs = score.filter(|report| report.has_comparisons()).map(|_| {
             let state = window.use_keyed_state("report-comparison", cx, |_, _| score::ReportTab::default());
             (*state.read(cx), state)
         });
@@ -870,10 +859,9 @@ impl Render for MenuView {
             .flex_col()
             .gap_2()
             .w_full()
-            .when(command_rail, |body| body.gap(px(3.)))
-            .when(!shell_screen && (score.is_none() || self.classic), |body| body.h_full())
+            .when(shell_screen, |body| body.gap(px(3.)))
+            .when(!shell_screen && score.is_none(), |body| body.h_full())
             .when(shell_screen, |body| body.min_h(px(0.)))
-            .when(score.is_some() && self.classic, |body| body.px(px(42.)).py(px(28.)))
             .when(!structured_screen, |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
@@ -898,24 +886,24 @@ impl Render for MenuView {
         if let Some(MenuControl::Lan(screen)) = self.frame.screen.controls.first() {
             return pane.child(lan::render(self, screen, window, cx)).into_any_element();
         }
-        if !self.classic && let Some(saving) = self.frame.screen.save_mode {
+        if let Some(saving) = self.frame.screen.save_mode {
             return pane.child(save_gallery::render(self, saving, window, cx)).into_any_element();
         }
 
         let navigation = options.and_then(|layout| layout.navigation(self.options_area, cx));
         let skirmish_viewport = window.viewport_size();
-        let capacity = (self.current_layout() == "skirmishmapselectmenu.wnd" && !self.classic)
+        let capacity = (self.current_layout() == "skirmishmapselectmenu.wnd")
             .then(|| skirmish::capacity_filter(&self.frame.screen, self.map_capacity, cx))
             .flatten();
         let row_scope = row::RowScope {
-            revision, shell_screen, command_rail, compact, alert_dialog, destructive_dialog, pause_menu,
+            revision, shell_screen, compact, alert_dialog, destructive_dialog, pause_menu,
             file_browser, replay_scroll: &replay_scroll, roster: &roster, save_browser, loading_screen,
             load_available, score, score_tabs: &score_tabs, options, skirmish_screen, colors, skirmish_viewport,
         };
         let mut render_row = |index: usize, row: MenuRow<'_>| self.render_row(&row_scope, index, row, &*window, cx);
         // In-game settings hide the control bar. The tactical viewport stops
         // at its top edge, so continue the full pause backdrop behind settings.
-        let backdrop = if (loading_screen || ((pause_menu || alert_dialog || options.is_some()) && !self.classic))
+        let backdrop = if (loading_screen || pause_menu || alert_dialog || options.is_some())
             && self.shell_backdrop_ready
             && let Some(path) = self.frame.screen.shell_backdrop.as_ref() {
             shell_style::StageBackdrop::Image(path)
@@ -982,11 +970,7 @@ impl Render for MenuView {
                     .map(|(index, row)| render_row(index, row)),
             );
             let logo = self.frame.screen.shell_logo.as_ref();
-            if self.classic {
-                shell_style::render(controls, backdrop, logo, &colors).into_any_element()
-            } else {
-                shell_style::command_rail(controls, backdrop, logo, &colors, compact).into_any_element()
-            }
+            shell_style::command_rail(controls, backdrop, logo, &colors, compact).into_any_element()
         } else {
             let screen = screens::CommandFrameScreen {
                 challenge, file_browser, replay_scroll: &replay_scroll, roster: &roster, save_browser, naming_save,

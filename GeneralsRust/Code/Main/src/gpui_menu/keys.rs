@@ -44,7 +44,7 @@ pub(super) fn on_key_down(
         cx.stop_propagation();
         return;
     }
-    if !view.classic && view.frame.screen.save_mode.is_some()
+    if view.frame.screen.save_mode.is_some()
         && ((key == "enter" && event.is_held) || save_gallery::handle_key(view, event, window, cx)) {
         window.prevent_default();
         cx.stop_propagation();

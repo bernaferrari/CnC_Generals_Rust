@@ -225,7 +225,6 @@ fn check_alert_projection(script: &std::path::Path, prefix: &str) {
             Some(&root.borrow()),
             GameState::Paused,
             &windows,
-            true,
             None,
         )
         .unwrap_or_else(|| panic!("failed to project {prefix}"));
@@ -261,7 +260,6 @@ fn check_alert_projection(script: &std::path::Path, prefix: &str) {
                     None,
                     GameState::InGame,
                     &windows,
-                    true,
                     None
                 )
                 .is_none()

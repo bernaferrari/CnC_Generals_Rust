@@ -302,7 +302,6 @@ impl CnCGameEngine {
         host.squad_pressed = false;
         if !host.hud_enabled
             || !host.modern_camera
-            || host.classic_buttons
             || self.transition.current_state != GameState::InGame
         {
             return false;

@@ -606,12 +606,6 @@ impl RuntimeHostBridge {
         }
     }
 
-    pub(super) fn is_headless_mode(args: &CommandLineArgs) -> bool {
-        args.get_option_value("runtime_host")
-            .map(|mode| mode.trim().eq_ignore_ascii_case("headless"))
-            .unwrap_or(false)
-    }
-
     /// Any non-empty `--runtime_host` (headless or windowed) with GPUI paths.
     pub(super) fn is_runtime_host_requested(args: &CommandLineArgs) -> bool {
         args.get_option_value("runtime_host")

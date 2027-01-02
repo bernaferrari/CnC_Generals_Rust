@@ -80,10 +80,22 @@ impl CommandLineArgs {
         self.runtime_host_soft_ui = false;
     }
 
-    /// Only the explicit diagnostic preset can select the virtual compositor.
+    /// Only the explicit diagnostic flag can select the virtual compositor.
     pub fn virtual_host(&self) -> bool {
-        cfg!(all(gpui_menu_native, feature = "virtual-host"))
-            && self.options.get("ui").and_then(Option::as_deref) == Some("gpui-offscreen")
+        self.options.contains_key("offscreen")
+    }
+
+    /// Runs without a window: automated hosts that ask for it, and servers.
+    pub fn headless(&self) -> bool {
+        self.server_mode
+            || self
+                .get_option_value("runtime_host")
+                .is_some_and(|mode| mode.trim().eq_ignore_ascii_case("headless"))
+    }
+
+    /// The original bottom bar, drawn from its authored layout.
+    pub fn classic_hud(&self) -> bool {
+        self.get_option_value("hud").map(String::as_str) == Some("classic")
     }
 
     /// Parse command line arguments from environment
@@ -127,14 +139,6 @@ impl CommandLineArgs {
             if arg.starts_with('-') {
                 // Parse option
                 let (option, value) = Self::parse_option(arg, &args, &mut i)?;
-                // Never let a second preset turn an unattended run into a desktop launch.
-                if option == "ui"
-                    && let Some(previous) = parsed.options.get("ui")
-                    && previous != &value
-                    && [previous, &value].iter().any(|v| v.as_deref() == Some("gpui-offscreen"))
-                {
-                    anyhow::bail!("--ui gpui-offscreen cannot be combined with another UI preset");
-                }
                 parsed.options.insert(option.clone(), value.clone());
                 Self::store_hyphen_underscore_twin(&mut parsed.options, &option, &value);
 
@@ -327,7 +331,7 @@ impl CommandLineArgs {
                             &value,
                         );
                     }
-                    "ui" | "userdata" | "menu_backend" | "menu-backend" | "hud_backend" | "hud-backend" => {}
+                    "hud" | "offscreen" | "userdata" => {}
                     "runtime_host" | "runtime-host" | "gpui_control" | "gpui-control"
                     | "gpui_status" | "gpui-status" | "gpui_frame" | "gpui-frame"
                     | "gpui_capture_interval_ms" | "gpui-capture-interval-ms"
@@ -343,34 +347,6 @@ impl CommandLineArgs {
             }
 
             i += 1;
-        }
-
-        // Resolve the whole-interface preset once. Individual switches override
-        // it in either argument order for side-by-side HUD comparisons.
-        if let Some(value) = parsed.options.get("ui").cloned() {
-            let value = match value.as_deref() {
-                Some("wnd" | "gpui") => value,
-                Some("gpui-offscreen") if parsed.virtual_host() => Some("gpui".to_owned()),
-                Some("gpui-offscreen") => anyhow::bail!(
-                    "--ui gpui-offscreen requires a desktop build with the virtual-host feature"
-                ),
-                _ => anyhow::bail!("--ui requires wnd or gpui"),
-            };
-            for key in ["menu_backend", "hud_backend"] {
-                if !parsed.options.contains_key(key) {
-                    Self::store_option_aliases(&mut parsed.options, &[key], &value);
-                }
-            }
-        }
-
-        // A person starting a desktop build gets the modern interface. Programs
-        // that drive the game, and servers, ask for the interface they need.
-        if cfg!(gpui_menu_native)
-            && !parsed.server_mode
-            && !["menu_backend", "runtime_host", "buildmapcache", "updateimages"]
-                .iter().any(|key| parsed.options.contains_key(*key))
-        {
-            Self::store_option_aliases(&mut parsed.options, &["menu_backend"], &Some("gpui".into()));
         }
 
         // Validate arguments
@@ -461,9 +437,7 @@ impl CommandLineArgs {
                 | "fps"
                 | "shellmap"
                 | "jumptoframe"
-                | "ui"
-                | "menu_backend"
-                | "hud_backend"
+                | "hud"
                 // Runtime host / GPUI bridge control paths (value-taking).
                 | "runtime_host"
                 | "gpui_control"
@@ -586,15 +560,17 @@ impl CommandLineArgs {
     /// Validate command line arguments for consistency
     fn validate(&self) -> Result<()> {
         if self.virtual_host() {
+            anyhow::ensure!(
+                cfg!(all(gpui_menu_native, feature = "virtual-host")),
+                "-offscreen requires a build with the virtual-host feature"
+            );
             for (key, expected) in [
                 ("runtime_host", "windowed"),
                 ("runtime_host_private_profile", "1"),
-                ("menu_backend", "gpui"),
-                ("hud_backend", "gpui"),
             ] {
                 anyhow::ensure!(
                     self.get_option_value(key).map(String::as_str) == Some(expected),
-                    "--ui gpui-offscreen requires -{key}={expected}"
+                    "-offscreen requires -{key}={expected}"
                 );
             }
             // The private profile guard validates the user directory. The
@@ -603,34 +579,16 @@ impl CommandLineArgs {
                 anyhow::ensure!(
                     self.get_option_value(key)
                         .is_some_and(|path| !path.trim().is_empty() && !path.starts_with('-')),
-                    "--ui gpui-offscreen requires an explicit -{key} path"
+                    "-offscreen requires an explicit -{key} path"
                 );
             }
         }
 
-        if let Some(backend) = self.options.get("menu_backend") {
-            match backend.as_deref() {
-                Some("wnd") => {}
-                Some("gpui") if cfg!(gpui_menu_native) => {}
-                Some("gpui") => anyhow::bail!("The GPUI menu requires a desktop build (Linux, macOS, or Windows)"),
-                _ => anyhow::bail!("-menu_backend requires wnd or gpui"),
-            }
-        }
-
-        if let Some(backend) = self.options.get("hud_backend") {
-            match backend.as_deref() {
-                Some("wnd") => {}
-                Some("gpui")
-                    if cfg!(gpui_menu_native)
-                        && self.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
-                        && !self.get_option_value("runtime_host").is_some_and(|mode| {
-                            mode.trim().eq_ignore_ascii_case("headless")
-                        }) => {}
-                Some("gpui") => anyhow::bail!(
-                    "The GPUI HUD requires a windowed desktop host with -menu_backend gpui"
-                ),
-                _ => anyhow::bail!("-hud_backend requires wnd or gpui"),
-            }
+        if let Some(hud) = self.options.get("hud") {
+            anyhow::ensure!(
+                matches!(hud.as_deref(), Some("classic" | "modern")),
+                "-hud requires classic or modern"
+            );
         }
 
         if self.server_mode && self.client_mode {
@@ -767,11 +725,7 @@ impl CommandLineArgs {
         println!("    -player <NAME>         Set player name");
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
-        #[cfg(gpui_menu_native)]
-        println!("    --ui <wnd|gpui>           Select both menus and HUD");
-        println!("    -hud_backend <wnd|gpui>   Select the match HUD (Ctrl+Shift+H toggles in GPUI)");
-        println!("    -menu_backend <wnd|gpui>  Select the menu renderer (gpui unless built without it)");
-        println!("    --ui <wnd|gpui>           Original 2003 interface, or the modern one");
+        println!("    -hud <modern|classic>  Select the match HUD (Ctrl+Shift+H switches while playing)");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");
@@ -829,80 +783,49 @@ mod tests {
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
 
-    #[test]
-    fn ui_preset_sets_both_backends_and_respects_explicit_overrides() {
-        let parse = |args: &str| {
-            CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
-        };
-        let args = parse("generals --ui wnd -win").unwrap();
-        assert!(args.positional_args.is_empty());
-        assert_eq!(args.get_option_value("menu_backend").unwrap(), "wnd");
-        assert_eq!(args.get_option_value("hud-backend").unwrap(), "wnd");
-        assert!(parse("generals --ui").is_err());
-        assert!(parse("generals --ui=unknown").is_err());
-        assert!(parse("generals --ui gpui --runtime-host headless").is_err());
-        assert_eq!(parse("generals --ui=gpui").is_ok(), cfg!(gpui_menu_native));
-        if cfg!(gpui_menu_native) {
-            for line in ["generals --ui gpui --hud-backend wnd", "generals -hud_backend wnd --ui=gpui"] {
-                let args = parse(line).unwrap();
-                assert_eq!(args.get_option_value("menu_backend").unwrap(), "gpui");
-                assert_eq!(args.get_option_value("hud_backend").unwrap(), "wnd");
-            }
-        }
+    fn parse(args: &str) -> Result<CommandLineArgs> {
+        CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
     }
 
     #[test]
-    fn virtual_host_requires_explicit_preset_and_private_bridge() {
-        let parse = |args: &str| {
-            CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
-        };
-        let launch = "generals --ui gpui-offscreen --runtime-host=windowed \
+    fn hud_choice_accepts_only_the_two_designs() {
+        assert!(!parse("generals -win").unwrap().classic_hud());
+        assert!(!parse("generals --hud=modern").unwrap().classic_hud());
+        let args = parse("generals --hud classic -win").unwrap();
+        assert!(args.positional_args.is_empty());
+        assert!(args.classic_hud());
+        assert!(parse("generals -hud").is_err());
+        assert!(parse("generals -hud=other").is_err());
+    }
+
+    #[test]
+    fn only_servers_and_headless_hosts_run_without_a_window() {
+        assert!(!parse("generals").unwrap().headless());
+        assert!(!parse("generals -runtime_host=windowed").unwrap().headless());
+        assert!(parse("generals --runtime-host headless").unwrap().headless());
+        assert!(parse("generals -server").unwrap().headless());
+    }
+
+    #[test]
+    fn virtual_host_requires_an_explicit_flag_and_private_bridge() {
+        let launch = "generals -offscreen --runtime-host=windowed \
                       -runtime_host_private_profile=1 -userdata=/tmp/profile \
                       --gpui-control=control --gpui-status=status -gpui_frame=frame.png";
         let parsed = parse(launch);
         if cfg!(all(gpui_menu_native, feature = "virtual-host")) {
-            let args = parsed.unwrap();
-            assert!(args.virtual_host());
-            for key in ["menu_backend", "hud_backend"] {
-                assert_eq!(args.get_option_value(key).unwrap(), "gpui");
-            }
+            assert!(parsed.unwrap().virtual_host());
         } else {
             assert!(parsed.is_err());
         }
-        assert!(!parse(&launch.replace("gpui-offscreen", "wnd")).unwrap().virtual_host());
-        for required in launch.split_whitespace().skip(3) {
+        assert!(!parse(&launch.replace("-offscreen", "")).unwrap().virtual_host());
+        for required in launch.split_whitespace().skip(2) {
             assert!(parse(&launch.replace(required, "")).is_err(), "{required}");
         }
         for conflict in [
-            "--ui=wnd", "--ui=gpui", "--hud-backend=wnd", "-menu_backend=wnd",
             "--runtime-host=headless", "-runtime_host_private_profile=0", "--gpui-status=",
         ] {
             assert!(parse(&format!("{launch} {conflict}")).is_err(), "{conflict}");
         }
-        assert!(parse(&launch.replace("--ui", "--ui=wnd --ui")).is_err());
-    }
-
-    #[test]
-    fn hud_backend_requires_a_compatible_host() {
-        let parse = |args: &str| {
-            CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
-        };
-        assert_eq!(
-            parse("generals -win").unwrap().get_option_value("menu_backend").map(String::as_str),
-            cfg!(gpui_menu_native).then_some("gpui")
-        );
-        assert!(parse("generals -runtime_host=windowed").unwrap().get_option_value("menu_backend").is_none());
-        let args = parse("generals --hud-backend wnd -win").unwrap();
-        assert!(args.positional_args.is_empty());
-        assert_eq!(args.get_option_value("hud_backend").unwrap(), "wnd");
-        assert!(parse("generals -hud_backend").is_err());
-        assert!(parse("generals -hud_backend=other").is_err());
-        assert!(parse("generals -menu_backend wnd -hud_backend gpui").is_err());
-        assert!(parse("generals -menu_backend gpui -hud_backend gpui -runtime_host headless").is_err());
-        assert_eq!(
-            parse("generals -menu_backend=gpui --hud-backend=gpui").is_ok(),
-            cfg!(gpui_menu_native)
-        );
     }
 
     fn create_temp_test_dir(prefix: &str) -> std::path::PathBuf {

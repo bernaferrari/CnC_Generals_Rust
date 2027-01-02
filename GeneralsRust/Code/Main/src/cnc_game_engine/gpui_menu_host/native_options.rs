@@ -434,7 +434,6 @@ impl Draft {
             shell_logo: None,
             campaign_emblems: Default::default(),
             frame_art: None,
-            button_art: None,
             elapsed_seconds: None,
             save_mode: None,
             continue_save: None,
@@ -498,7 +497,6 @@ impl CnCGameEngine {
         let Some(host) = self
             .application.gpui_menu
             .as_mut()
-            .filter(|h| !h.classic_buttons)
         else {
             return Ok(false);
         };

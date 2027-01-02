@@ -14,7 +14,6 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     ) {
         return MenuProjection::Close;
     }
-    let gallery = engine.application.gpui_menu.as_ref().is_some_and(|host| !host.classic_buttons);
     if engine.application.gpui_menu.as_ref().is_some_and(|host| host.score.is_some()) {
         return engine.native_score_screen().map(MenuProjection::Active)
             .unwrap_or(MenuProjection::Transitioning);
@@ -29,7 +28,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 let Some(layout) = modal.get_layout() else {
                     return MenuProjection::Close;
                 };
-                return match project_screen(&layout.borrow(), Some(&modal), state, manager, gallery, Some(catalog)) {
+                return match project_screen(&layout.borrow(), Some(&modal), state, manager, Some(catalog)) {
                     Some(screen) => MenuProjection::Active(screen),
                     None => MenuProjection::Close,
                 };
@@ -53,9 +52,9 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return match project_screen(&layout, None, state, manager, gallery, Some(catalog)) {
+                    return match project_screen(&layout, None, state, manager, Some(catalog)) {
                         Some(mut screen) => {
-                            if gallery && screen.layout == "skirmishgameoptionsmenu.wnd" {
+                            if screen.layout == "skirmishgameoptionsmenu.wnd" {
                                 use game_client::gui::callbacks::skirmish_game_options_menu::skirmish_capacity_warning;
                                 screen.capacity_warning = skirmish_capacity_warning(
                                     engine.control.game_client.window_manager_owner_ref(), manager,
@@ -86,7 +85,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     // QuitFull reveals its buttons on separate frames. Wait for the
     // authored entrance before replacing the battlefield with the complete
     // pause card, so its height and keyboard targets never jump mid-click.
-    if gallery && matches!(&result, MenuProjection::Active(screen)
+    if matches!(&result, MenuProjection::Active(screen)
         if matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd"))
         && engine.control.game_client.window_manager_owner_ref()
             .with_manager_ref(|manager| !manager.transitions_finished())
@@ -135,13 +134,10 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 *detail = gallery_map_label(&engine.control.game_client, &engine.presentation_or_boot_map_name());
             }
         }
-        if gallery {
-            screen.shell_backdrop = engine.save_preview_backdrop().map(MenuImage::File);
-        }
+        screen.shell_backdrop = engine.save_preview_backdrop().map(MenuImage::File);
         screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
     }
     if let MenuProjection::Active(screen) = &mut result
-        && gallery
         && ((screen.layout == "optionsmenu.wnd" && matches!(state, GameState::InGame | GameState::Paused))
             || (matches!(screen.layout.as_str(), "messagebox.wnd" | "quitmessagebox.wnd")
                 && (state == GameState::Paused || engine.control.game_client.quit_menu_visible())))

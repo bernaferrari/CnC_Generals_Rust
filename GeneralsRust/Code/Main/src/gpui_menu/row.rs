@@ -5,7 +5,6 @@ use super::*;
 pub(super) struct RowScope<'a> {
     pub(super) revision: u64,
     pub(super) shell_screen: bool,
-    pub(super) command_rail: bool,
     pub(super) compact: bool,
     pub(super) alert_dialog: bool,
     pub(super) destructive_dialog: bool,
@@ -387,7 +386,7 @@ impl MenuView {
                 );
             }
             MenuControl::ScoreSummary(score) => {
-                return score.render(&colors, self.classic, window, score_tabs.clone());
+                return score.render(&colors, window, score_tabs.clone());
             }
             MenuControl::BattleHonors(honors) => {
                 return skirmish::render_honors(honors, skirmish_viewport.width.into());
@@ -540,7 +539,6 @@ impl MenuView {
     ) -> gpui::AnyElement {
         let RowScope {
             shell_screen,
-            command_rail,
             compact,
             alert_dialog,
             destructive_dialog,
@@ -572,7 +570,7 @@ impl MenuView {
             MenuAction::Press(name) => name.rsplit(':').next().unwrap_or(name.as_str()),
             _ => "",
         };
-        let report_button = score.is_some() && !self.classic;
+        let report_button = score.is_some();
         let text = if report_button && matches!(button_short_name, "ButtonContinue" | "ButtonOk") {
             score::action_label(text)
         } else {
@@ -628,14 +626,12 @@ impl MenuView {
             | "SkirmishMapSelectMenu.wnd:ButtonBack"
         ));
         // Sidebar keys beside the skirmish map share the console glass.
-        let console_key = !self.classic
-            && matches!(event, MenuAction::Press(name)
+        let console_key = matches!(event, MenuAction::Press(name)
             if matches!(name.as_str(),
                 "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
             ));
         // Secondary footer commands (Back, Cancel, Defaults) as console keys.
-        let footer_key = !self.classic
-            && !primary_cta
+        let footer_key = !primary_cta
             && !list_row
             && !radio_button
             && !console_key
@@ -646,25 +642,16 @@ impl MenuView {
                         "ButtonBack" | "ButtonCancel" | "ButtonDefaults"
                     )));
         // Clearing the career record is rare: a small text link, not a key.
-        let reset_link = !self.classic
-            && matches!(event, MenuAction::Press(name)
+        let reset_link = matches!(event, MenuAction::Press(name)
             if name == "SkirmishGameOptionsMenu.wnd:ButtonReset");
-        let button_art =
-            (self.classic && selected.is_none() && matches!(event, MenuAction::Press(_)))
-                .then_some(self.frame.screen.button_art.as_ref())
-                .flatten();
-
         let shell_command =
-            (command_rail || (pause_menu && !self.classic)) && !radio_button && !list_row;
-        let back = !self.classic
-            && (button_short_name.ends_with("Back") || button_short_name.ends_with("Cancel"));
-        let modern_pause = pause_menu && !self.classic;
+            (shell_screen || pause_menu) && !radio_button && !list_row;
+        let back = button_short_name.ends_with("Back") || button_short_name.ends_with("Cancel");
         let lead = matches!(button_short_name, "ButtonContinue" | "ButtonReturn")
             || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                 matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
         let save_replay = report_button && button_short_name == "ButtonSaveReplay";
         let gold_action = enabled
-            && !self.classic
             && primary_cta
             && (skirmish_action
                 || options.is_some()
@@ -817,7 +804,7 @@ impl MenuView {
             })
             .when(skirmish_action, |button| button.min_w(px(152.)))
             .when(
-                (file_browser || alert_dialog || report_button) && !self.classic && !list_row,
+                (file_browser || alert_dialog || report_button) && !list_row,
                 |button| {
                     button
                         .min_w(px(104.))
@@ -832,7 +819,7 @@ impl MenuView {
                 },
             )
             .when(gold_action, gold_button)
-            .when(skirmish_action && !self.classic && !primary_cta, |button| {
+            .when(skirmish_action && !primary_cta, |button| {
                 button.bg(rgba(0x15293fe6)).border_color(rgba(0x6484a6bb))
             });
         let action = Self::style_selectable_row(action, scope, row, map_filter, list_row)
@@ -862,7 +849,7 @@ impl MenuView {
                     }))
                     .bg(super::console::glass(lead))
             })
-            .when(pause_menu && !self.classic, |button| {
+            .when(pause_menu, |button| {
                 button
                     .rounded_none()
                     .when(lead, gold_button)
@@ -880,14 +867,6 @@ impl MenuView {
                     .text_color(rgb(0xd5e6f5))
                     .bg(rgb(0x162f48))
                     .border_color(rgb(0x42617a))
-            })
-            .when_some(button_art, |button, artwork| {
-                button
-                    .relative()
-                    .group(menu_button::GROUP)
-                    .bg(rgba(0x00000000))
-                    .border_color(rgba(0x00000000))
-                    .child(artwork.render(enabled))
             })
             .when(console_key, |key| {
                 key.w_full()
@@ -919,13 +898,13 @@ impl MenuView {
             })
             .child(label_content);
 
-        let hover = if shell_command && !modern_pause {
+        let hover = if shell_command && !pause_menu {
             ActionHover::Glass { lead }
         } else if footer_key || console_key {
             ActionHover::Glass { lead: false }
         } else if reset_link {
             ActionHover::Reset
-        } else if gold_action || (modern_pause && lead) {
+        } else if gold_action || (pause_menu && lead) {
             ActionHover::Gold
         } else if destructive_cta {
             ActionHover::Destructive
@@ -934,7 +913,7 @@ impl MenuView {
         } else {
             ActionHover::Default
         };
-        Self::bind_menu_action(action, scope, index, row, hover, button_art.is_some(), cx)
+        Self::bind_menu_action(action, scope, index, row, hover, cx)
     }
 
     fn style_selectable_row(
@@ -1027,7 +1006,6 @@ impl MenuView {
         index: usize,
         row: ActionRow<'_>,
         hover: ActionHover,
-        has_art: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let RowScope {
@@ -1056,52 +1034,39 @@ impl MenuView {
             action
                 .tab_index(index as isize)
                 .cursor_pointer()
-                .when(!has_art, |button| {
-                    button
-                        .focus(|style| {
-                            style
-                                .bg(colors.accent)
-                                .text_color(rgb(0xffffff))
-                                .border_color(rgb(0xf5f8ff))
-                        })
-                        .when(matches!(hover, ActionHover::Reset), |link| {
-                            link.focus(|style| style.text_color(rgba(super::console::CYAN_EDGE)))
-                        })
-                        .when(matches!(hover, ActionHover::Glass { .. }), |key| {
-                            key.focus(move |style| style.border_color(rgba(glass_edge)))
-                        })
-                        .hover(move |style| match hover {
-                            ActionHover::Glass { lead } => style
-                                .border_color(rgba(glass_edge))
-                                .bg(super::console::glass_hot(lead)),
-                            ActionHover::Reset => style.text_color(rgba(0xff9a8aff)),
-                            ActionHover::Gold => style
-                                .bg(rgb(0xffdf9e))
-                                .text_color(rgb(0x101d2c))
-                                .border_color(rgb(0xffebc5)),
-                            ActionHover::Destructive => {
-                                style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
-                            }
-                            ActionHover::Primary => style
-                                .bg(rgba(0x1e4a7aee))
-                                .text_color(rgb(0xffffff))
-                                .border_color(rgba(0xf2cd85ff)),
-                            ActionHover::Default => {
-                                style.bg(colors.accent).border_color(colors.primary)
-                            }
-                        })
-                        .active(|style| style.bg(rgba(0x1a3f66ff)).text_color(rgb(0xffffff)))
+                .focus(|style| {
+                    style
+                        .bg(colors.accent)
+                        .text_color(rgb(0xffffff))
+                        .border_color(rgb(0xf5f8ff))
                 })
-                .when(has_art, |button| {
-                    button
-                        .focus(|style| {
-                            style
-                                .text_color(rgb(0xbaff0c))
-                                .border_color(rgba(0xbaff0ccc))
-                        })
-                        .hover(|style| style.text_color(rgb(0xbaff0c)))
-                        .active(|style| style.text_color(rgb(0xffffff)))
+                .when(matches!(hover, ActionHover::Reset), |link| {
+                    link.focus(|style| style.text_color(rgba(super::console::CYAN_EDGE)))
                 })
+                .when(matches!(hover, ActionHover::Glass { .. }), |key| {
+                    key.focus(move |style| style.border_color(rgba(glass_edge)))
+                })
+                .hover(move |style| match hover {
+                    ActionHover::Glass { lead } => style
+                        .border_color(rgba(glass_edge))
+                        .bg(super::console::glass_hot(lead)),
+                    ActionHover::Reset => style.text_color(rgba(0xff9a8aff)),
+                    ActionHover::Gold => style
+                        .bg(rgb(0xffdf9e))
+                        .text_color(rgb(0x101d2c))
+                        .border_color(rgb(0xffebc5)),
+                    ActionHover::Destructive => {
+                        style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
+                    }
+                    ActionHover::Primary => style
+                        .bg(rgba(0x1e4a7aee))
+                        .text_color(rgb(0xffffff))
+                        .border_color(rgba(0xf2cd85ff)),
+                    ActionHover::Default => {
+                        style.bg(colors.accent).border_color(colors.primary)
+                    }
+                })
+                .active(|style| style.bg(rgba(0x1a3f66ff)).text_color(rgb(0xffffff)))
                 .on_mouse_up(
                     gpui::MouseButton::Right,
                     cx.listener(move |view, _, _, cx| {
@@ -1130,11 +1095,7 @@ impl MenuView {
         } else {
             action
                 .opacity(0.55)
-                .text_color(if has_art {
-                    rgb(0x6b708f).into()
-                } else {
-                    colors.muted_foreground
-                })
+                .text_color(colors.muted_foreground)
                 .into_any_element()
         }
     }

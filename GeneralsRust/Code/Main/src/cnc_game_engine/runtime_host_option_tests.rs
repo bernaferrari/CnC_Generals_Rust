@@ -95,7 +95,7 @@ mod runtime_host_windowed_bridge_tests {
             frame.to_string_lossy().into_owned(),
         ])
         .expect("parse");
-        assert!(!RuntimeHostBridge::is_headless_mode(&args));
+        assert!(!args.headless());
         assert!(RuntimeHostBridge::is_runtime_host_requested(&args));
         assert!(RuntimeHostBridge::from_command_line(&args).is_some());
         let headless = CommandLineArgs::parse_from_args(vec![
@@ -110,7 +110,7 @@ mod runtime_host_windowed_bridge_tests {
             frame.to_string_lossy().into_owned(),
         ])
         .expect("parse headless");
-        assert!(RuntimeHostBridge::is_headless_mode(&headless));
+        assert!(headless.headless());
         assert!(RuntimeHostBridge::from_command_line(&headless).is_some());
     }
 
@@ -128,7 +128,7 @@ mod runtime_host_windowed_bridge_tests {
             format!("--gpui-frame={}", frame.display()),
         ])
         .expect("parse hyphen equals");
-        assert!(!RuntimeHostBridge::is_headless_mode(&args));
+        assert!(!args.headless());
         assert!(RuntimeHostBridge::is_runtime_host_requested(&args));
         assert!(
             RuntimeHostBridge::from_command_line(&args).is_some(),

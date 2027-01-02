@@ -18,7 +18,7 @@ impl CnCGameEngine {
             StartupHost::SharedDevice(gpu) => (Vec::new(), None, Some(gpu)),
         };
         let archive_images = images.as_slice();
-        if host_gpu.is_none() && !RuntimeHostBridge::is_headless_mode(&command_line) {
+        if host_gpu.is_none() && !command_line.headless() {
             crate::config::mod_selection::ModSelection::apply(
                 application_paths.root(),
                 Arc::make_mut(&mut command_line),
@@ -33,7 +33,7 @@ impl CnCGameEngine {
         }
 
         let runtime_host_headless =
-            host_gpu.is_some() || RuntimeHostBridge::is_headless_mode(command_line.as_ref());
+            host_gpu.is_some() || command_line.headless();
         let (size, engine_config) = Self::startup_surface(&window, runtime_host_headless);
         #[cfg(not(target_arch = "wasm32"))]
         let workers = prewarmed_workers

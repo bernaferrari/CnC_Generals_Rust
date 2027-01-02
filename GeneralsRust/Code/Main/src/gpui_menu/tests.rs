@@ -54,7 +54,6 @@ fn empty_screen(layout: &str) -> MenuScreen {
         shell_logo: None,
         campaign_emblems: BTreeMap::new(),
         frame_art: None,
-        button_art: None,
         elapsed_seconds: None,
         save_mode: None,
         continue_save: None,
@@ -114,13 +113,12 @@ fn alert_tab_order_matches_the_visible_footer_without_changing_callbacks() {
             enabled: true, selected: None, checkbox: false,
         };
         screen.controls = vec![button("Yes"), MenuControl::Label("Confirm?".into()), button("No")];
-        let order = |classic| screen.alert_rows(classic).into_iter().flatten()
+        let order = screen.alert_rows().into_iter().flatten()
             .map(|row| match row {
                 MenuRow::Control(MenuControl::Action { text, .. } | MenuControl::Label(text)) => text.as_str(),
                 _ => panic!("unexpected row"),
             }).collect::<Vec<_>>();
-        assert_eq!(order(false), ["Confirm?", "No", "Yes"]);
-        assert_eq!(order(true), ["Confirm?", "Yes", "No"]);
+        assert_eq!(order, ["Confirm?", "No", "Yes"]);
         assert_eq!(screen.escape_action(), Some(press("No")));
     }
 }

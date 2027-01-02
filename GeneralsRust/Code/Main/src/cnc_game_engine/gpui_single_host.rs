@@ -270,7 +270,7 @@ impl GeneralsGpuiHostView {
         self.startup_art = engine.startup_art();
         engine.application.gpui_menu = Some(GpuiMenuHost::new(
             services.user_data_root(),
-            cmd_args.get_option_value("hud_backend").map(String::as_str),
+            cmd_args.classic_hud(),
         ));
 
         if let Some(host) = engine.application.gpui_menu.as_mut() {

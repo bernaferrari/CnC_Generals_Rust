@@ -55,7 +55,7 @@ impl EngineBoot {
     ) -> Self {
         let window = window.into_host_window();
         let offscreen =
-            window.uses_offscreen_target() || RuntimeHostBridge::is_headless_mode(&command_line);
+            window.uses_offscreen_target() || command_line.headless();
         let workers = StartupPrewarmWorkers::start(
             offscreen.then_some(window.as_ref()),
             !Self::audio_disabled(&command_line),

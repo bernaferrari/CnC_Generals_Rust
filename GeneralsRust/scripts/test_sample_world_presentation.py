@@ -112,10 +112,10 @@ class VirtualHostTest(unittest.TestCase):
                 self.assertEqual(popen.call_count, 2 if paired else 1)
                 for call in popen.call_args_list:
                     command = call.args[0]
-                    self.assertEqual(command[1:3], ["--ui", "gpui-offscreen"])
+                    self.assertIn("-offscreen", command)
                     self.assertIn("-runtime_host=windowed", command)
                     self.assertIn("-runtime_host_private_profile=1", command)
-                    self.assertIn("-hud_backend=gpui", command)
+                    self.assertIn("-hud=modern", command)
                 report = json.loads(out.getvalue())["report"]
                 if paired:
                     self.assertEqual(report["paired_gpu_output_fps_delta"], [0])
@@ -136,7 +136,7 @@ class VirtualHostTest(unittest.TestCase):
                     main()
             suite.assert_not_called()
             for options in ([], ["--direct", "--lone-eagle"], ["--workload", "battle", "--require-visible"],
-                            ["--extreme-crowd", "--hud-backend", "wnd"], ["--town-strike", "--check-presentation"]):
+                            ["--extreme-crowd", "--hud", "classic"], ["--town-strike", "--check-presentation"]):
                 with self.subTest(options=options), self.assertRaises(SystemExit):
                     parse_args(["--virtual-host", *options])
 
@@ -174,7 +174,7 @@ class BenchmarkSuiteTest(unittest.TestCase):
                 self.assertFalse(args.gpu_timings)
                 self.assertTrue(args.no_vsync)
                 self.assertTrue(args.require_worker and args.direct)
-                self.assertEqual(args.hud_backend, "gpui")
+                self.assertEqual(args.hud, "modern")
                 if name in CROWDS:
                     self.assertTrue(args.crowd_4k and args.verify_digest and args.offscreen_comparison)
                     self.assertEqual((args.warmup + args.settle_ticks, args.end_tick), (30, 180))

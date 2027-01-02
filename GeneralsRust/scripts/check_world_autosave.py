@@ -14,7 +14,7 @@ import sample_world_presentation as world
 def check(binary, minutes):
     args = world.parse_args([
         "--binary", str(binary), "--lone-eagle", "--direct", "--no-vsync",
-        "--hud-backend", "gpui", "--quality", "light", "--world-scale", "70",
+        "--hud", "modern", "--quality", "light", "--world-scale", "70",
     ])
     options = f"AutosaveMinutes = {minutes}\nAutosaveSlots = 3\n"
     with world.private_game_host(args, options=options) as (process, directory, _, _):

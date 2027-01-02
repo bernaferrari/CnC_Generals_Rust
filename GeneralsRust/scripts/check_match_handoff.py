@@ -78,7 +78,7 @@ def check_terrain(log, restores):
 def check(binary, *, terrain=False):
     args = world.parse_args([
         "--binary", str(binary), "--lone-eagle", "--direct", "--require-worker",
-        "--hud-backend", "gpui", "--quality", "light", "--world-scale", "70",
+        "--hud", "modern", "--quality", "light", "--world-scale", "70",
     ] + (["--no-vsync"] if terrain else []))
     with world.private_game_host(args, handoff=True, options="AutosaveMinutes = 0\n") as (game, directory, log_path, _):
         def status():

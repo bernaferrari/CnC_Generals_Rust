@@ -50,7 +50,6 @@ pub(super) fn screen(layout: &str, controls: Vec<MenuControl>) -> MenuScreen {
         shell_logo: None,
         campaign_emblems: Default::default(),
         frame_art: None,
-        button_art: None,
         options: None,
         elapsed_seconds: None,
         save_mode: None,
