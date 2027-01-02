@@ -61,553 +61,74 @@ impl CnCGameEngine {
         &mut self,
         _args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Prefer retail MainMenu.wnd:ButtonSkirmish (GBM_SELECTED) residual when
-        // shell/WND push is enabled. Headless smoke can observe the menu latch.
-        // Fallback: soft UI override and/or direct SkirmishGameOptionsMenu push.
-        //
-        // Full simulate_main_menu_skirmish_button_gadget_selected() runs
-        // execute_pending_actions → parse Menus/SkirmishGameOptionsMenu.wnd (~900KB)
-        // and stalls the runtime-host frame forever. Use latch_only + soft override
-        // on headless; interactive keeps the full GBM_SELECTED path.
-        let soft_ui = !self.application.command_line.use_runtime_host_wnd();
-        let mut main_menu_skirmish_wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            if self.host.headless || soft_ui {
-                // Latch-only residual (C++ ButtonSkirmish GBM_SELECTED outcomes)
-                // without pending PushShellScreen / WND parse.
-                main_menu_skirmish_wnd_ok = self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::simulate_main_menu_skirmish_button_latch_only(effects)
-                })?;
-                self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-                // Best-effort stack push without re-entering MainMenu system().
-                // Skip if already on a Skirmish layout to avoid double-parse stalls.
-                if !soft_ui {
-                    let top = self
-                        .control.game_client
-                        .window_manager_owner()
-                        .with_shell_ref(|shell| shell.top_filename().map(str::to_owned))
-                        .flatten()
-                        .unwrap_or_default();
-                    let top_l = top.to_ascii_lowercase();
-                    if !top_l.contains("skirmish") {
-                        // Push only the options menu; MainMenu already active.
-                        // create_layout may still be heavy — gate behind explicit env.
-                        let allow_heavy = std::env::var("GENERALS_RUNTIME_HOST_SKIRMISH_WND")
-                            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                            .unwrap_or(false);
-                        if allow_heavy {
-                            self.with_receiving_menu_shell(|shell, effects| {
-                                shell.push("Menus/SkirmishGameOptionsMenu.wnd", false, effects)
-                            })?
-                            .ok_or_else(|| {
-                                "Skirmish shell push has no receiving Shell".to_string()
-                            })?
-                            .map_err(|err| format!("Skirmish shell push failed: {err}"))?;
-                        }
-                    }
-                }
-            } else {
-                // Interactive windowed: WND is the only menu owner.
-                // Do not simulate_main_menu_skirmish_button_* and do not
-                // transition_to_screen(Screen::Skirmish) on this path.
-                // First-run CHAR reveal + OS WND clicks SinglePlayer → Skirmish.
-                self.enter_shell_screen_from_runtime_host(Some("MainMenu"), "Menus/MainMenu.wnd")?;
-                let _ = self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
-                })?;
-                main_menu_skirmish_wnd_ok = self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::drive_os_wnd_open_skirmish_like_cpp(effects)
-                })?;
-                self.with_receiving_menu_shell(|shell, effects| {
-                    shell.push("Menus/SkirmishGameOptionsMenu.wnd", false, effects)
-                })?
-                .ok_or_else(|| "Skirmish shell push has no receiving Shell".to_string())?
-                .map_err(|err| format!("Skirmish shell push failed: {err}"))?;
-                self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-            }
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = soft_ui;
-            self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-        }
-        // Sticky residual: smoke polls may miss one-frame Skirmish ui_screen
-        // before start_game clears the override on InGame entry.
+        self.set_runtime_host_ui_screen_override(Some("Skirmish"));
         self.host.saw_skirmish_menu = true;
-        self.host.last_gameplay_cmd = if main_menu_skirmish_wnd_ok {
-            if self.host.headless || soft_ui {
-                "open_skirmish_menu_ok_latched".into()
-            } else {
-                "open_skirmish_menu_ok_wnd".into()
-            }
-        } else {
-            "open_skirmish_menu_ok".into()
-        };
-
+        self.host.last_gameplay_cmd = "open_skirmish_menu_ok".into();
         Ok(())
     }
 
+    /// Fill the client's lobby and start it the way the skirmish page does.
+    #[cfg(feature = "game_client")]
     pub(super) fn runtime_host_cmd_click_skirmish_start(
         &mut self,
         args: &HashMap<String, String>,
     ) -> Result<(), String> {
-        // Prefer retail WND ButtonStart (GadgetSelected) when shell push is
-        // enabled; fall back to Main SkirmishMenu mouse residual.
-        // Not direct start_game — both paths still go through start_game_from_ui
-        // (WND via NewGame drain on next Menu tick).
-        // Already in a match: ignore shell re-entry (control-file repeats must not
-        // bounce InGame → Menu via enter_shell_screen_from_runtime_host).
+        use game_client::gui::{native_skirmish, skirmish_setup::SlotState};
+
+        // Repeated control files must not pull a running match back to the menu.
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.host.last_gameplay_cmd = "click_skirmish_start_already_ingame".into();
             return Ok(());
         }
-        self.set_runtime_host_ui_screen_override(Some("Skirmish"));
-        self.host.saw_skirmish_menu = true;
-        // Windowed + shell active: WND is the only menu owner. Soft
-        // transition_to_screen(Screen::Skirmish) only when WND push failed
-        // AND we are not claiming wnd_widget_tree_nav (headless keeps latch).
-        let allow_soft_skirmish_screen = self.host.headless || {
-            #[cfg(feature = "game_client")]
+        let opponent = match args.get("ai").map(|ai| ai.to_ascii_lowercase()).as_deref() {
+            None | Some("medium" | "med") => SlotState::MedAI,
+            Some("easy") => SlotState::EasyAI,
+            Some("hard" | "brutal") => SlotState::BrutalAI,
+            Some(other) => return Err(format!("unknown skirmish opponent: {other}")),
+        };
+        let cash = args.get("cash").map_or(Ok(10_000), |cash| {
+            cash.parse::<u32>().map_err(|_| format!("invalid starting cash: {cash}"))
+        })?;
+        let handle = self.control.game_client.skirmish_setup();
+        if let Some(map) = args.get("map").filter(|map| !map.trim().is_empty()) {
+            native_skirmish::select_map(&handle, map);
+        }
+        {
+            let mut setup = lock_or_recover(&handle);
+            let lobby = setup.lobby_mut();
+            if let Some(slot) = lobby.get_slot_mut(0)
+                && !slot.is_human()
             {
-                {
-                    let owner = self.control.game_client.window_manager_owner_ref();
-                    !game_client::gui::os_wnd_widget_tree_nav_ok(owner)
-                }
+                slot.set_state(SlotState::Player, "Player".into(), 0);
             }
-            #[cfg(not(feature = "game_client"))]
-            {
-                true
+            if let Some(slot) = lobby.get_slot_mut(1) {
+                slot.set_state(opponent, "Computer".into(), 0);
+                slot.set_player_template(-1);
+                slot.set_color(-1);
+                slot.set_team_number(-1);
             }
-        };
-        if allow_soft_skirmish_screen && self.control.ui_manager.current_screen() != Some(Screen::Skirmish)
-        {
-            self.control.ui_manager.transition_to_screen(Screen::Skirmish);
-        }
-        let _ = self.control.ui_manager.skirmish_menu_mut().initialize();
-        if let Some(map) = args.get("map") {
-            self.control.ui_manager
-                .skirmish_menu_mut()
-                .set_map_name(map.clone());
-            // Also stamp GameClient skirmish_setup / options state so
-            // ButtonStart residual cannot keep ShellMapMD over the control map.
-            #[cfg(feature = "game_client")]
-            {
-                {
-                    let setup_handle = self.control.game_client.skirmish_setup();
-
-                    let mut setup = lock_or_recover(&setup_handle);
-                    setup.set_selected_map(map.clone());
-                    let info = setup.lobby_mut();
-                    info.set_map(map.clone());
-                }
-                game_client::gui::callbacks::set_skirmish_menu_selected_map_on(
-                    Some(self.control.game_client.window_manager_owner_ref()),
-                    map.clone(),
-                );
+            lobby.set_starting_cash(cash);
+            lobby.set_superweapon_restriction(0);
+            if let Some(faction) = args.get("faction") {
+                let definitions = self.game_logic.definitions.player_setup
+                    .player_template_definitions.as_ref()
+                    .ok_or("receiving world has no player template definitions")?;
+                set_host_skirmish_faction(&mut setup, definitions, faction)?;
             }
         }
-        let _ = self
-            .control.ui_manager
-            .skirmish_menu_mut()
-            .configure_slot_medium_ai(1);
-
-        if let Some(map) = args.get("map") {
-            self.control.ui_manager
-                .skirmish_menu_mut()
-                .set_map_name(map.clone());
-        }
-        let _ = self
-            .control.ui_manager
-            .skirmish_menu_mut()
-            .configure_slot_medium_ai(1);
-
-        let mut wnd_start_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            // Headless default avoids SkirmishGameOptionsMenu.wnd
-            // *layout parse* (stalls the frame). Wave 835 still runs map-select /
-            // slot / rules / ButtonStart *state latch* residuals without create_layout.
-            // Opt into heavy layout push with GENERALS_RUNTIME_HOST_SKIRMISH_WND=1.
-            let push_wnd_layout = if self.host.headless {
-                std::env::var("GENERALS_RUNTIME_HOST_SKIRMISH_WND")
-                    .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-                    .unwrap_or(false)
-            } else {
-                self.application.command_line.use_runtime_host_wnd()
-            };
-            // Headless always runs latch peels; interactive needs layout when WND on.
-            let run_wnd_latches = push_wnd_layout || self.host.headless;
-            if run_wnd_latches {
-                if push_wnd_layout {
-                    self.enter_shell_screen_from_runtime_host(
-                        Some("Skirmish"),
-                        "Menus/SkirmishGameOptionsMenu.wnd",
-                    )?;
-                }
-                // Bind control IDs + selected map into WND state when possible.
-                let mut map_select_wnd_ok = false;
-                if let Some(map) = args.get("map") {
-                    // The command's map wins over a pending shell map.
-                    {
-                        let setup_handle = self.control.game_client.skirmish_setup();
-
-                        let mut setup = lock_or_recover(&setup_handle);
-                        setup.set_selected_map(map.clone());
-                        let info = setup.lobby_mut();
-                        info.set_map(map.clone());
-                    }
-                    game_client::gui::callbacks::set_skirmish_menu_selected_map_on(
-                    Some(self.control.game_client.window_manager_owner_ref()),
-                    map.clone(),
-                );
-                    map_select_wnd_ok = !map.trim().is_empty();
-                }
-                // C++ init: human+MedAI slots and default rules
-                // (cash/SW/speed) before Start.
-                let match_options_ok =
-                    game_client::gui::callbacks::simulate_skirmish_prepare_match_options(
-                        self.control.game_client.window_manager_owner_ref(),
-                    );
-                let slot_ai_wnd_ok = match_options_ok;
-                // Optional difficulty override from control-file args.
-                if let Some(diff) = args.get("ai") {
-                    let state = match diff.to_ascii_lowercase().as_str() {
-                        "easy" => Some(game_client::gui::skirmish_setup::SlotState::EasyAI),
-                        "hard" | "brutal" => Some(game_client::gui::skirmish_setup::SlotState::BrutalAI),
-                        "medium" | "med" => Some(game_client::gui::skirmish_setup::SlotState::MedAI),
-                        _ => None,
-                    };
-                    if let Some(state) = state {
-                        let _ = game_client::gui::callbacks::simulate_skirmish_configure_slot_ai(
-                            self.control.game_client.window_manager_owner_ref(),
-                            1, state, -1, -1, -1,
-                        );
-                    }
-                }
-                // Optional starting cash override (retail combo amounts only).
-                if let Some(cash) = args.get("cash")
-                    && let Ok(amount) = cash.parse::<u32>()
-                {
-                    let _ = game_client::gui::callbacks::simulate_skirmish_set_starting_cash(
-                        self.control.game_client.window_manager_owner_ref(),
-                        amount,
-                    );
-                }
-                if let Some(faction) = args.get("faction") {
-                    let definitions = self.game_logic.definitions.player_setup.player_template_definitions.as_ref()
-                        .ok_or("receiving world has no player template definitions")?;
-                    let setup_handle = self.control.game_client.skirmish_setup();
-                    let mut setup = lock_or_recover(&setup_handle);
-                    set_host_skirmish_faction(&mut setup, definitions, faction)?;
-                }
-                wnd_start_ok = self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::callbacks::drive_os_wnd_skirmish_start_like_cpp(effects)
-                })?;
-                if !wnd_start_ok {
-                    wnd_start_ok = self.with_receiving_menu_effects(|effects| {
-                        game_client::gui::callbacks::simulate_skirmish_start_button_gadget_selected(
-                            effects,
-                        )
-                    })?;
-                }
-                if map_select_wnd_ok && wnd_start_ok {
-                    // Preserve map-select residual in cmd when both peels fire.
-                    // Final cmd is rewritten below after NewGame drain.
-                    self.host.last_gameplay_cmd = "click_skirmish_map_select_ok_wnd".into();
-                }
-                if wnd_start_ok {
-                    // WND path posts NewGame; drain immediately so headless host
-                    // does not wait for next Menu tick.
-                    let start_cmd = if map_select_wnd_ok && match_options_ok {
-                        "click_skirmish_start_ok_wnd_via_map_select_slots_rules"
-                    } else if map_select_wnd_ok && slot_ai_wnd_ok {
-                        "click_skirmish_start_ok_wnd_via_map_select_slots"
-                    } else if map_select_wnd_ok {
-                        "click_skirmish_start_ok_wnd_via_map_select"
-                    } else if match_options_ok {
-                        "click_skirmish_start_ok_wnd_via_slots_rules"
-                    } else if slot_ai_wnd_ok {
-                        "click_skirmish_start_ok_wnd_via_slots"
-                    } else {
-                        "click_skirmish_start_ok_wnd"
-                    };
-                    // Control-file map wins over boot ShellMap pending.
-                    let control_map = args.get("map").cloned().filter(|m| !m.trim().is_empty());
-                    if self
-                        .control.game_client
-                        .message_stream()
-                        .get_messages()
-                        .iter()
-                        .any(|message| message.skirmish_launch().is_some())
-                    {
-                        self.pump_native_client_commands()?;
-                        self.host.last_gameplay_cmd = start_cmd.into();
-                    } else if let Some(mut request) = self.take_pending_new_game_start_request() {
-                        let map = control_map
-                            .clone()
-                            .filter(|m| !Self::map_name_is_shell(m))
-                            .unwrap_or(request.map);
-                        let map = if Self::map_name_is_shell(&map) {
-                            control_map.clone().unwrap_or(map)
-                        } else {
-                            map
-                        };
-                        request.map = map;
-                        self.start_game_from_ui(request)?;
-                        let _ = Self::take_new_game_dispatch_from_common_stream(
-                            self.host_message_stream_mut(),
-                        );
-                        self.host.last_gameplay_cmd = start_cmd.into();
-                    } else if let Some(map) = control_map.clone() {
-                        self.start_game_from_ui(HostStartRequest::without_player_template(
-                            GameMode::Skirmish,
-                            "USA".into(),
-                            map,
-                            None,
-                        ))?;
-                        self.host.last_gameplay_cmd =
-                            "click_skirmish_start_ok_wnd_control_map".into();
-                    } else {
-                        self.host.last_gameplay_cmd =
-                            "click_skirmish_start_wnd_pending".into();
-                    }
-                } else if map_select_wnd_ok {
-                    // Map committed but Start did not claim — still honest residual.
-                    self.host.last_gameplay_cmd = "click_skirmish_map_select_ok_wnd".into();
-                }
+        let cache = self.ensure_receiving_map_cache();
+        let started = self
+            .with_receiving_menu_effects(|effects| native_skirmish::start(&cache, effects))?;
+        match started {
+            Ok(()) => {
+                self.pump_native_client_commands()?;
+                self.host.last_gameplay_cmd = "click_skirmish_start_ok".into();
+            }
+            Err(error) => {
+                warn!("Skirmish start refused: {error:?}");
+                self.host.last_gameplay_cmd = format!("click_skirmish_start_fail:{error}");
             }
         }
-
-        if !wnd_start_ok
-            && !self
-                .host.last_gameplay_cmd
-                .starts_with("click_skirmish_start_ok")
-        {
-            match self
-                .control.ui_manager
-                .skirmish_menu_mut()
-                .simulate_start_button_click()
-            {
-                Some(crate::ui::UIEvent::StartGame {
-                    mode,
-                    faction,
-                    map,
-                    skirmish,
-                }) => {
-                    // Prefer control map over soft menu residual shell map.
-                    let map = args
-                        .get("map")
-                        .cloned()
-                        .filter(|m| !m.trim().is_empty())
-                        .filter(|m| !Self::map_name_is_shell(m))
-                        .unwrap_or(map);
-                    self.start_game_from_ui(HostStartRequest::without_player_template(
-                        mode, faction, map, skirmish,
-                    ))?;
-                    self.host.last_gameplay_cmd = "click_skirmish_start_ok".into();
-                }
-                Some(other) => {
-                    self.control.ui_manager.queue_event(other);
-                    self.host.last_gameplay_cmd = "click_skirmish_start_event".into();
-                }
-                None => {
-                    self.host.last_gameplay_cmd = "click_skirmish_start_miss".into();
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_click_skirmish_options_wnd(
-        &mut self,
-        args: &HashMap<String, String>,
-    ) {
-        let action = args
-            .get("action")
-            .map(|v| v.trim().to_ascii_lowercase())
-            .unwrap_or_else(|| "validate".to_string());
-        let ok = match action.as_str() {
-            "resolve" => {
-                crate::gameplay_layout::resolve_skirmish_options_wnd_path().is_some()
-                    || crate::gameplay_layout::skirmish_options_wnd_report().assets_unavailable
-            }
-            "validate" | "prepare" => {
-                crate::gameplay_layout::simulate_skirmish_options_wnd_prepare_report()
-            }
-            "start" | "button_start" => false,
-            _ => self.host_unknown_action_fail_closed(false),
-        };
-        self.host.last_gameplay_cmd = if ok {
-            format!("click_skirmish_options_wnd_ok_{action}")
-        } else {
-            format!("click_skirmish_options_wnd_miss_{action}")
-        };
-    }
-
-    pub(super) fn runtime_host_cmd_open_load_game(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            wnd_ok = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::simulate_main_menu_load_game_button_gadget_selected(effects)
-            })?;
-            // Also bind SaveLoad LoadOnly residual controls.
-            self.with_receiving_menu_effects(|effects| {
-                game_client::gui::callbacks::simulate_save_load_menu_bind_layout(
-                    false,
-                    game_engine::SaveLoadLayoutType::LoadOnly,
-                    effects,
-                )
-            })?;
-        }
-        self.enter_shell_menu_from_runtime_host(Some("LoadGame"))?;
-        self.host.last_gameplay_cmd = if wnd_ok {
-            "open_load_game_ok_wnd".into()
-        } else {
-            "open_load_game_ok".into()
-        };
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_click_save_load(&mut self, args: &HashMap<String, String>) {
-        // Retail SaveLoad list select + Load/Save/Delete/Back.
-        let action = args
-            .get("action")
-            .map(|v| v.trim().to_ascii_lowercase())
-            .unwrap_or_else(|| "load".to_string());
-        let slot = args
-            .get("slot")
-            .and_then(|v| v.parse::<i32>().ok())
-            .unwrap_or(0);
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::gui::callbacks::{
-                simulate_save_load_menu_back_button_gadget_selected,
-                simulate_save_load_menu_delete_button_gadget_selected,
-                simulate_save_load_menu_prepare_load,
-                simulate_save_load_menu_save_button_gadget_selected,
-                simulate_save_load_menu_select_slot,
-            };
-            let outcome = self.with_receiving_menu_effects(|effects| match action.as_str() {
-                "save" => {
-                    let _ = simulate_save_load_menu_select_slot(slot, effects);
-                    simulate_save_load_menu_save_button_gadget_selected(effects)
-                }
-                "delete" => {
-                    let _ = simulate_save_load_menu_select_slot(slot, effects);
-                    simulate_save_load_menu_delete_button_gadget_selected(effects)
-                }
-                "back" => simulate_save_load_menu_back_button_gadget_selected(effects),
-                _ => simulate_save_load_menu_prepare_load(slot, effects),
-            });
-            wnd_ok = match outcome {
-                Ok(found) => found,
-                Err(error) => {
-                    self.host.last_gameplay_cmd = format!("click_save_load_error:{error}");
-                    return;
-                }
-            };
-        }
-        self.host.last_gameplay_cmd = if wnd_ok {
-            format!("click_save_load_ok_wnd_{action}")
-        } else {
-            "click_save_load_miss".into()
-        };
-    }
-
-    pub(super) fn runtime_host_cmd_open_online(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.enter_shell_menu_from_runtime_host(Some("Online"))?;
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_open_network(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.enter_shell_screen_from_runtime_host(Some("Network"), "Menus/LanLobbyMenu.wnd")?;
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_open_replay(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.enter_shell_screen_from_runtime_host(Some("Replay"), "Menus/ReplayMenu.wnd")?;
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_open_challenge_menu(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            self.enter_shell_screen_from_runtime_host(Some("MainMenu"), "Menus/MainMenu.wnd")?;
-            let _ = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
-            })?;
-            wnd_ok = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::drive_os_wnd_open_challenge_menu_like_cpp(effects)
-            })?;
-            if !wnd_ok {
-                wnd_ok = self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::simulate_main_menu_challenge_button_gadget_selected(effects)
-                })?;
-            }
-        }
-        self.enter_shell_screen_from_runtime_host(Some("Challenge"), "Menus/ChallengeMenu.wnd")?;
-        self.host.last_gameplay_cmd = if wnd_ok {
-            "open_challenge_menu_ok_wnd".into()
-        } else {
-            "open_challenge_menu_ok".into()
-        };
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_click_challenge_start(
-        &mut self,
-        args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        // Retail ChallengeMenu general select + ButtonPlay.
-        let general = args
-            .get("general")
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(0);
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            wnd_ok = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::callbacks::drive_os_wnd_challenge_start_like_cpp(general, effects)
-            })?;
-            if !wnd_ok {
-                wnd_ok = self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::callbacks::simulate_challenge_menu_prepare_start(
-                        general, effects,
-                    )
-                })?;
-            }
-        }
-        self.host.last_gameplay_cmd = if wnd_ok {
-            "click_challenge_start_ok_wnd".into()
-        } else {
-            "click_challenge_start_miss".into()
-        };
-
         Ok(())
     }
 

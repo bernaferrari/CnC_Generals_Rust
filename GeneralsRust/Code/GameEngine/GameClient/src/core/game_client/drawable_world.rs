@@ -545,7 +545,6 @@ impl GameClient {
             return std::sync::Arc::clone(cache);
         }
         let cache = std::sync::Arc::new(std::sync::Mutex::new(make_cache()));
-        self.ui.window_manager_owner.bind_skirmish_map_cache(&cache);
         self.loading.map_cache_manager = Some(std::sync::Arc::clone(&cache));
         cache
     }

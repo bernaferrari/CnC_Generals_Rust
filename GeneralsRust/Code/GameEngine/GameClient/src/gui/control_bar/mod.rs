@@ -1,8 +1,6 @@
-////////////////////////////////////////////////////////////////////////////////
 //																																						//
 //  (c) 2001-2003 Electronic Arts Inc.																				//
 //																																						//
-////////////////////////////////////////////////////////////////////////////////
 
 //! Control Bar System
 //!
@@ -34,29 +32,29 @@ pub mod control_bar_observer;
 pub mod control_bar_ocl_timer;
 pub use control_bar_ocl_timer::{
     OCLTimerDisplayState, OclTimerLatch, ResidualOclTimerAction, format_ocl_timer_display,
-    ocl_frames_to_display, residual_ocl_timer_last_action, residual_ocl_timer_progress_milli,
-    residual_ocl_timer_seconds, should_update_timer_text, simulate_ocl_timer_format,
-    simulate_ocl_timer_frames_to_display, simulate_ocl_timer_prepare_display,
-    simulate_ocl_timer_should_update,
+    ocl_frames_to_display, 
+    should_update_timer_text, 
+    
+    
 };
 pub mod control_bar_print_positions;
 pub use control_bar_print_positions::{
     CONTROL_BAR_PRINT_HIDDEN_SCRIPT, CONTROL_BAR_PRINT_OUTPUT_FILE, CONTROL_BAR_PRINT_PARENT_NAME,
-    ResidualControlBarPrintPositionsAction, residual_control_bar_print_positions_last_action,
-    residual_control_bar_print_positions_line_len,
-    simulate_control_bar_print_positions_format_line,
-    simulate_control_bar_print_positions_parent_name,
-    simulate_control_bar_print_positions_prepare_sample,
-    simulate_control_bar_print_positions_script_names,
+    ResidualControlBarPrintPositionsAction, 
+    
+    
+    
+    
+    
 };
 pub mod control_bar_resizer;
 pub use control_bar_resizer::{
     ControlBarResizerLatch, IniControlBarResizer, ResidualControlBarResizerAction, ResizerWindow,
-    residual_control_bar_resizer_base_resolution, residual_control_bar_resizer_last_action,
-    residual_control_bar_resizer_window_count, simulate_control_bar_resizer_add_window,
-    simulate_control_bar_resizer_clear, simulate_control_bar_resizer_get_optimal_size,
-    simulate_control_bar_resizer_prepare_default, simulate_control_bar_resizer_resize,
-    simulate_control_bar_resizer_set_base_resolution,
+    
+    
+    
+    
+    
 };
 pub mod control_bar_structure_inventory;
 pub use control_bar_structure_inventory::{
@@ -64,23 +62,23 @@ pub use control_bar_structure_inventory::{
     MAX_STRUCTURE_INVENTORY_BUTTONS, ResidualStructureInventoryAction,
     STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME, STRUCTURE_INVENTORY_EVACUATE_ID,
     STRUCTURE_INVENTORY_EXIT_COMMAND_NAME, STRUCTURE_INVENTORY_STOP_COMMAND_NAME,
-    STRUCTURE_INVENTORY_STOP_ID, StructureInventoryOccupant, occupant_from_presentation,
-    residual_structure_inventory_evacuate_visible, residual_structure_inventory_exit_visible,
-    residual_structure_inventory_garrisoned_count, residual_structure_inventory_last_action,
-    residual_structure_inventory_max_garrison, residual_structure_inventory_stop_visible,
-    simulate_structure_inventory_clear, simulate_structure_inventory_evacuate_command_name,
-    simulate_structure_inventory_exit_command_name, simulate_structure_inventory_populate,
-    simulate_structure_inventory_prepare_occupied, simulate_structure_inventory_stop_command_name,
+    STRUCTURE_INVENTORY_STOP_ID, StructureInventoryOccupant, 
+    
+    
+    
+    
+    
+    
 };
 pub mod control_bar_under_construction;
 pub use control_bar_under_construction::{
     ResidualUnderConstructionAction, UNDER_CONSTRUCTION_CANCEL_COMMAND_NAME,
-    UnderConstructionLatch, format_under_construction_percent_text,
-    residual_under_construction_cancel_visible, residual_under_construction_is_completed,
-    residual_under_construction_last_action, residual_under_construction_percent,
-    simulate_under_construction_cancel_command_name, simulate_under_construction_complete,
-    simulate_under_construction_populate, simulate_under_construction_prepare_cycle,
-    simulate_under_construction_update_percent,
+    UnderConstructionLatch, 
+    
+    
+    
+    
+    
 };
 pub mod observer;
 pub mod resizer;

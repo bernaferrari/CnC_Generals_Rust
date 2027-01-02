@@ -448,19 +448,6 @@ fn occupant_from_registry(occupant_id: impl Into<u32>) -> StructureInventoryOccu
     }
 }
 
-/// Live-host occupant portrait from PresentationFrame garrisoned unit freeze.
-pub fn occupant_from_presentation(
-    object_id: u32,
-    template_name: &str,
-    overlay_image: Option<String>,
-) -> StructureInventoryOccupant {
-    StructureInventoryOccupant {
-        object_id,
-        button_image: button_image_from_template_name(template_name),
-        overlay_image,
-    }
-}
-
 /// Last structure-inventory action requested by residual peels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
@@ -508,99 +495,4 @@ impl StructureInventoryLatch {
         *self = Self::default();
         self.last_action = ResidualStructureInventoryAction::Clear;
     }
-}
-
-/// Residual: last structure-inventory residual action.
-pub fn residual_structure_inventory_last_action(
-    latch: &StructureInventoryLatch,
-) -> ResidualStructureInventoryAction {
-    latch.last_action
-}
-
-/// Residual: presentation max garrison latch.
-pub fn residual_structure_inventory_max_garrison(latch: &StructureInventoryLatch) -> usize {
-    latch.max_garrison
-}
-
-/// Residual: presentation garrisoned count latch.
-pub fn residual_structure_inventory_garrisoned_count(latch: &StructureInventoryLatch) -> usize {
-    latch.garrisoned_count
-}
-
-/// Residual: exit command visible latch.
-pub fn residual_structure_inventory_exit_visible(latch: &StructureInventoryLatch) -> bool {
-    latch.exit_visible
-}
-
-/// Residual: evacuate command visible latch.
-pub fn residual_structure_inventory_evacuate_visible(latch: &StructureInventoryLatch) -> bool {
-    latch.evacuate_visible
-}
-
-/// Residual: stop command visible latch.
-pub fn residual_structure_inventory_stop_visible(latch: &StructureInventoryLatch) -> bool {
-    latch.stop_visible
-}
-
-/// Retail structure inventory command names residual.
-
-/// Residual: populate inventory from presentation counts (no OBJECT_REGISTRY).
-pub fn simulate_structure_inventory_populate(
-    latch: &mut StructureInventoryLatch,
-    max_garrison: usize,
-    garrisoned_count: usize,
-) -> bool {
-    if max_garrison == 0 {
-        return false;
-    }
-    let count = garrisoned_count.min(max_garrison);
-    latch.record_populate(max_garrison, count, true, count > 0, count > 0);
-    residual_structure_inventory_exit_visible(latch)
-}
-
-/// Residual: clear inventory residual.
-pub fn simulate_structure_inventory_clear(latch: &mut StructureInventoryLatch) -> bool {
-    latch.clear();
-    !residual_structure_inventory_exit_visible(latch)
-}
-
-/// Residual: exit command name residual.
-pub fn simulate_structure_inventory_exit_command_name(
-    latch: &mut StructureInventoryLatch,
-) -> &'static str {
-    latch.last_action = ResidualStructureInventoryAction::Exit;
-    STRUCTURE_INVENTORY_EXIT_COMMAND_NAME
-}
-
-/// Residual: evacuate command name residual.
-pub fn simulate_structure_inventory_evacuate_command_name(
-    latch: &mut StructureInventoryLatch,
-) -> &'static str {
-    latch.last_action = ResidualStructureInventoryAction::Evacuate;
-    STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME
-}
-
-/// Residual: stop command name residual.
-pub fn simulate_structure_inventory_stop_command_name(
-    latch: &mut StructureInventoryLatch,
-) -> &'static str {
-    latch.last_action = ResidualStructureInventoryAction::Stop;
-    STRUCTURE_INVENTORY_STOP_COMMAND_NAME
-}
-
-/// Residual: populate occupied garrison composite (exit+evacuate+stop).
-pub fn simulate_structure_inventory_prepare_occupied(
-    latch: &mut StructureInventoryLatch,
-    max_garrison: usize,
-    garrisoned_count: usize,
-) -> bool {
-    if garrisoned_count == 0 || max_garrison == 0 {
-        return false;
-    }
-    if !simulate_structure_inventory_populate(latch, max_garrison, garrisoned_count) {
-        return false;
-    }
-    residual_structure_inventory_exit_visible(latch)
-        && residual_structure_inventory_evacuate_visible(latch)
-        && residual_structure_inventory_stop_visible(latch)
 }

@@ -51,7 +51,6 @@ struct WindowManagerOwnerState {
     last_widget_tree_click_used: Cell<bool>,
     widget_tree_navigation_observed: Cell<bool>,
     /// LAN / Skirmish shell transition flags (C++ file-statics on those menus).
-    menu_shell_flags: super::menu_shell_flags::MenuShellFlags,
     /// GeneralsExpPoints residual peels (was process atomics).
     generals_exp_residual: std::cell::Cell<
         crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState,
@@ -63,10 +62,6 @@ struct WindowManagerOwnerState {
     /// ControlBar print-positions residual peels (was process atomics).
     control_bar_print_residual: std::cell::Cell<
         crate::gui::control_bar::control_bar_print_positions::ControlBarPrintPositionsResidualState,
-    >,
-    /// Skirmish game options menu state (was process TLS).
-    skirmish_game_options: RefCell<
-        crate::gui::callbacks::skirmish_game_options_menu::SkirmishGameOptionsState,
     >,
     /// C++ `TheSkirmishGameInfo` (SkirmishGameOptionsMenu.cpp / GameInfo.cpp):
     /// the lobby the options menu edits and `startSkirmishGame` launches.
@@ -163,7 +158,6 @@ impl WindowManagerOwner {
                 deferred_shell_pushes: RefCell::new(Vec::new()),
                 last_widget_tree_click_used: Cell::new(false),
                 widget_tree_navigation_observed: Cell::new(false),
-                menu_shell_flags: super::menu_shell_flags::MenuShellFlags::new(),
                 generals_exp_residual: std::cell::Cell::new(
                     crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState::default(),
                 ),
@@ -172,11 +166,6 @@ impl WindowManagerOwner {
                 ),
                 control_bar_print_residual: std::cell::Cell::new(
                     crate::gui::control_bar::control_bar_print_positions::ControlBarPrintPositionsResidualState::default(),
-                ),
-                skirmish_game_options: RefCell::new(
-                    crate::gui::callbacks::skirmish_game_options_menu::SkirmishGameOptionsState::for_setup(
-                        std::sync::Arc::clone(&skirmish_setup),
-                    ),
                 ),
                 skirmish_setup,
                 lan_setup,
@@ -193,11 +182,6 @@ impl WindowManagerOwner {
     }
     pub fn widget_tree_navigation_observed(&self) -> bool {
         self.state.widget_tree_navigation_observed.get()
-    }
-
-    /// LAN/Skirmish shell transition flags for this client.
-    pub fn menu_shell_flags(&self) -> &super::menu_shell_flags::MenuShellFlags {
-        &self.state.menu_shell_flags
     }
 
     pub(crate) fn register_button_audio_hook(
@@ -225,55 +209,6 @@ impl WindowManagerOwner {
         f: impl FnOnce(&mut crate::gui::display_string::DisplayStringManager) -> R,
     ) -> R {
         f(&mut self.state.display_string_manager.borrow_mut())
-    }
-
-    pub(crate) fn with_generals_exp_residual_mut<R>(
-        &self,
-        f: impl FnOnce(
-            &mut crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState,
-        ) -> R,
-    ) -> R {
-        let mut state = self.state.generals_exp_residual.get();
-        let out = f(&mut state);
-        self.state.generals_exp_residual.set(state);
-        out
-    }
-
-    pub(crate) fn with_replay_menu_residual_mut<R>(
-        &self,
-        f: impl FnOnce(&mut crate::gui::callbacks::replay_menu::ReplayMenuResidualState) -> R,
-    ) -> R {
-        let mut state = self.state.replay_menu_residual.get();
-        let out = f(&mut state);
-        self.state.replay_menu_residual.set(state);
-        out
-    }
-
-    pub(crate) fn with_control_bar_print_residual_mut<R>(
-        &self,
-        f: impl FnOnce(
-            &mut crate::gui::control_bar::control_bar_print_positions::ControlBarPrintPositionsResidualState,
-        ) -> R,
-    ) -> R {
-        let mut state = self.state.control_bar_print_residual.get();
-        let out = f(&mut state);
-        self.state.control_bar_print_residual.set(state);
-        out
-    }
-
-    /// Skirmish setup reads the TheMapCache updated at client startup.
-    pub(crate) fn bind_skirmish_map_cache(
-        &self,
-        cache: &std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>,
-    ) {
-        self.state.skirmish_game_options.borrow_mut().map_cache = Some(cache.clone());
-    }
-
-    pub(crate) fn with_skirmish_game_options_mut<R>(
-        &self,
-        f: impl FnOnce(&RefCell<crate::gui::callbacks::skirmish_game_options_menu::SkirmishGameOptionsState>) -> R,
-    ) -> R {
-        f(&self.state.skirmish_game_options)
     }
 
     /// This UI tree's `TheSkirmishGameInfo` lobby.
@@ -463,8 +398,6 @@ impl WindowManagerOwner {
         Some(f(&shell))
     }
 
-    /// Run or queue work on this owner's Shell, preserving the same re-entry boundary.
-
     /// Owner-local value read by layout callbacks during the Shell update borrow.
     pub(crate) fn shell_anim_finished(&self) -> bool {
         self.state.shell_anim_finished.get()
@@ -478,19 +411,9 @@ impl WindowManagerOwner {
         self.state.pending_shell_scheme.borrow_mut().take()
     }
 
-    pub(crate) fn set_residual_shell_map(
-        &self,
-        action: ResidualShellMapAction,
-        shell_map_on: bool,
-    ) {
-        self.state.residual_shell_map_action.set(action);
-        self.state.residual_shell_map_on.set(shell_map_on);
-    }
-
     pub(crate) fn drain_deferred_shell_pushes(&self) -> Vec<String> {
         std::mem::take(&mut *self.state.deferred_shell_pushes.borrow_mut())
     }
-
 }
 
 impl Default for WindowManagerOwner {
@@ -814,11 +737,6 @@ fn complete_control_input(
     }
     owner.with_manager(|manager| context.complete_options_accept(manager));
 }
-
-/// Native receiving route. The manager callback/re-entry and shell policy are
-/// the same as ordinary Core dispatch; only camera fact discovery differs.
-
-/// Native selected WND actions receive the actual bar and view for this call.
 
 fn dispatch_mouse_with_facts(
     msg: WindowMessage,

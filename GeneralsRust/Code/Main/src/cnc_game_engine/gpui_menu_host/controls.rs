@@ -292,32 +292,6 @@ pub(super) fn collect_controls(
     if name == "ChallengeMenu.wnd:GeneralsBioParent" {
         return Some(());
     }
-    if name.starts_with("SkirmishGameOptionsMenu.wnd:")
-        && (matches!(name, "SkirmishGameOptionsMenu.wnd:StaticTextGameSpeed"
-            | "SkirmishGameOptionsMenu.wnd:StaticTextBattleHonors1")
-            || window.get_text_label() == "GUI:StartingMoney")
-    {
-        return Some(());
-    }
-    if name.strip_prefix("SkirmishGameOptionsMenu.wnd:StaticText")
-        .is_some_and(|suffix| CAREER_STATS.contains(&suffix.strip_suffix("Value").unwrap_or(suffix)))
-    {
-        return Some(());
-    }
-    if !text.is_empty() && matches!(
-        name,
-        "SkirmishGameOptionsMenu.wnd:StaticTextTitle" | "SkirmishMapSelectMenu.wnd:"
-    ) {
-        projection.push(window, area, MenuControl::ScreenTitle(text.to_owned()));
-        return Some(());
-    }
-    if name == "SkirmishGameOptionsMenu.wnd:StaticTextMapPreview" {
-        return Some(());
-    }
-    if !text.is_empty() && name == "SkirmishGameOptionsMenu.wnd:TextEntryMapDisplay" {
-        projection.push(window, area, MenuControl::MapCaption(text.to_owned()));
-        return Some(());
-    }
     let area = if projection.options.is_some() {
         option_area(name, area)
     } else {
@@ -386,11 +360,7 @@ pub(super) fn collect_controls(
         };
         projection.push(window, area, MenuControl::Slider(MenuSlider {
             name: name.to_owned(),
-            text: if name == "SkirmishGameOptionsMenu.wnd:SliderGameSpeed" {
-                manager.fetch_game_text("GUI:GameSpeed")
-            } else {
-                label.to_owned()
-            },
+            text: label.to_owned(),
             enabled,
             min,
             max,
@@ -416,51 +386,10 @@ pub(super) fn collect_controls(
                 projection.controls.insert(0, MenuControl::ScreenTitle(text.to_owned()));
                 return Some(());
             }
-            if name == "SkirmishGameOptionsMenu.wnd:"
-                && text == manager.fetch_game_text("GUI:StartingMoney")
-            {
-                return Some(());
-            }
-
             if !text.is_empty() {
-                let heading = match name.strip_prefix("SkirmishGameOptionsMenu.wnd:") {
-                    Some("StaticTextPlayers") => Some(0),
-                    Some("StaticTextColor") => Some(1),
-                    Some("StaticTextFaction") => Some(2),
-                    Some("StaticTextTeam") => Some(3),
-                    _ => None,
-                };
-                projection.push(window, area, match heading {
-                    Some(column) => MenuControl::LobbyHeading { column, text: text.to_owned() },
-                    None => MenuControl::Label(text.to_owned()),
-                });
+                projection.push(window, area, MenuControl::Label(text.to_owned()));
             }
             None
-        }
-        Some(WindowWidget::ListBox(list))
-            if name.eq_ignore_ascii_case("SkirmishGameOptionsMenu.wnd:ListboxInfo") =>
-        {
-            let mut honors = Vec::new();
-            for (row, item) in list.items().iter().enumerate() {
-                for (column, data) in item.column_data.iter().enumerate() {
-                    if let ListBoxItemData::Image { name, .. } = data
-                        && let Some(key) =
-                            game_client::gui::callbacks::skirmish_game_options_menu::battle_honor_tooltip_at(
-                                list, row as i32, column as i32,
-                            )
-                    {
-                        honors.push(BattleHonor {
-                            image_name: name.clone(),
-                            image: None,
-                            label: manager.fetch_game_text(key),
-                            earned: item.column_colors.get(column).and_then(|color| *color)
-                                .is_some_and(|color| color.r == 255),
-                        });
-                    }
-                }
-            }
-            projection.push(window, area, MenuControl::BattleHonors(honors));
-            return Some(());
         }
         Some(WindowWidget::ListBox(list)) if list.selection_mode() == SelectionMode::Single => {
             if name.is_empty() {

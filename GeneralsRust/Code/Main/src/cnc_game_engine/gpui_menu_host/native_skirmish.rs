@@ -7,7 +7,7 @@ use super::{
 use crate::gpui_menu::skirmish::TOGGLE_FAVORITE;
 use crate::save_load::save_file::{read_profile_file, write_profile_file};
 use game_client::gui::{
-    callbacks::{self, skirmish_game_options_menu as options},
+    callbacks,
     gadgets::text::ValidationMode,
     native_skirmish,
     skirmish_setup::{SkirmishLobby, SlotState},
@@ -27,6 +27,8 @@ const GALLERY: &str = "skirmishmapselectmenu.wnd";
 const NAME: &str = "SkirmishGameOptionsMenu.wnd:TextEntryPlayerName";
 const CASH: &str = "SkirmishGameOptionsMenu.wnd:ComboBoxStartingCash";
 const MAPS: &str = "SkirmishMapSelectMenu.wnd:ListboxMaps";
+/// Used when Multiplayer.ini lists no starting money choices.
+const DEFAULT_CASH_CHOICES: [u32; 4] = [5000, 10000, 20000, 50000];
 const PIN: &str = "SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition";
 const SLOT_COUNT: usize = 8;
 
@@ -189,6 +191,12 @@ fn button(id: &str, text: &str, selected: Option<bool>, enabled: bool) -> MenuCo
     }
 }
 
+/// Player, color, faction and team pickers of one roster row.
+fn slot_controls(row: usize) -> [String; 4] {
+    ["Player", "Color", "PlayerTemplate", "Team"]
+        .map(|column| format!("SkirmishGameOptionsMenu.wnd:ComboBox{column}{row}"))
+}
+
 fn screen(
     layout: &str,
     controls: Vec<MenuControl>,
@@ -245,7 +253,7 @@ fn roster_choices(
         );
     });
     if cash.is_empty() {
-        cash.extend_from_slice(options::SKIRMISH_STARTING_CASH_AMOUNTS);
+        cash.extend_from_slice(&DEFAULT_CASH_CHOICES);
     }
     if !cash.contains(&starting_cash) {
         cash.push(starting_cash);
@@ -493,9 +501,7 @@ impl Setup {
                 let Some(slot) = lobby.get_slot(i) else {
                     continue;
                 };
-                let Some(names) = options::skirmish_slot_combo_control_names(i) else {
-                    continue;
-                };
+                let names = slot_controls(i);
                 let values = [
                     slot.get_state() as i32,
                     slot.get_color(),
@@ -593,9 +599,7 @@ impl Setup {
             return;
         }
         for row in 0..SLOT_COUNT {
-            let Some(names) = options::skirmish_slot_combo_control_names(row) else {
-                continue;
-            };
+            let names = slot_controls(row);
             let Some(col) = names.iter().position(|n| n == name) else {
                 continue;
             };
@@ -852,10 +856,7 @@ impl CnCGameEngine {
     }
 
     fn commit_native_map(&self, map: &Map, system: bool) {
-        options::set_skirmish_menu_selected_map_on(
-            Some(self.control.game_client.window_manager_owner_ref()),
-            map.path.clone(),
-        );
+        native_skirmish::select_map(&self.control.game_client.skirmish_setup(), &map.path);
         let handle = self.control.game_client.skirmish_setup();
         let mut setup = lock_or_recover(&handle);
         setup.set_use_system_maps(system);
@@ -1024,24 +1025,13 @@ impl CnCGameEngine {
                         });
                     }
                     drop(game);
-                    if !game_client::cd_check::is_first_cd_present() {
-                        setup.error = Some(
-                            "Game data unavailable. Check the installation and try again.".into(),
-                        );
-                        return Ok(false);
-                    }
-                    if lock_or_recover(&self.ensure_receiving_map_cache())
-                        .find_map(&map.path)
-                        .is_none()
-                    {
-                        setup.error = Some("Map unavailable. Choose another battlefield.".into());
-                        return Ok(false);
-                    }
-                    // No layout was pushed. This entry point reaches the same
-                    // start_skirmish_game and queued ClientSkirmishLaunch.
-                    if self.with_receiving_menu_effects(|effects| {
-                        options::simulate_skirmish_start_button_gadget_selected(effects)
-                    })? {
+                    let cache = self.ensure_receiving_map_cache();
+                    let started = self.with_receiving_menu_effects(|effects| {
+                        native_skirmish::start(&cache, effects)
+                    })?;
+                    if let Err(error) = started {
+                        setup.error = Some(error.to_string());
+                    } else {
                         setup.library.record_start(map.id.clone());
                         let root = self
                             .application.gpui_menu
@@ -1055,8 +1045,6 @@ impl CnCGameEngine {
                         );
                         return Ok(true);
                     }
-                    setup.error =
-                        Some("Could not start this map. Choose another battlefield.".into());
                 }
                 _ => {}
             },

@@ -358,15 +358,6 @@ impl SkirmishLobby {
         self.map_mask
     }
 
-    /// True when every occupied human slot has accepted current game options
-    /// (C++ LanGameOptionsMenu.cpp:323-342).
-    pub fn all_humans_accepted(&self) -> bool {
-        self.slots
-            .iter()
-            .filter(|slot| slot.is_human())
-            .all(|slot| slot.is_accepted())
-    }
-
     pub fn set_seed(&mut self, seed: i32) {
         self.seed = seed;
     }

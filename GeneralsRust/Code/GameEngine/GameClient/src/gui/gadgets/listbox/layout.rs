@@ -176,41 +176,6 @@ impl ListBox {
         self.scroll_offset = clamped as usize;
     }
 
-    pub fn entry_from_xy(&self, x: i32, y: i32) -> (i32, i32) {
-        if !self.bounds.contains_point(x, y) {
-            return (-1, -1);
-        }
-        let Some(rel_y) = self.content_relative_y(y) else {
-            return (-1, -1);
-        };
-        let Some(index) = self.index_at_local_y(rel_y) else {
-            return (-1, -1);
-        };
-        if index >= self.items.len() {
-            return (-1, -1);
-        }
-        let col = if self.columns > 1 && self.content_width() > 0 {
-            let rel_x = (x - self.bounds.x).max(0) as u32;
-            let mut total = 0u32;
-            let mut found = -1;
-            for (idx, width) in self
-                .column_widths_for_width(self.content_width())
-                .iter()
-                .enumerate()
-            {
-                total = total.saturating_add(*width);
-                if rel_x < total {
-                    found = idx as i32;
-                    break;
-                }
-            }
-            found
-        } else {
-            0
-        };
-        (index as i32, col)
-    }
-
     pub fn get_bottom_visible_entry(&self) -> i32 {
         if self.items.is_empty() {
             return 0;

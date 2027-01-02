@@ -22,7 +22,6 @@ bitflags::bitflags! {
     }
 }
 
-
 /// 2D animation instance.
 pub struct Anim2D {
     current_frame: u16,
@@ -99,7 +98,6 @@ impl Anim2D {
         collection.lock().register_animation(animation);
     }
 
-
     pub fn capture_archive_state(&self) -> Anim2DArchiveState {
         Anim2DArchiveState {
             current_frame: self.current_frame,
@@ -145,10 +143,6 @@ impl Anim2D {
 
         self.current_frame = frame;
         self.last_update_frame = logic_frame;
-    }
-
-    pub fn randomize_current_frame(&mut self, client_random: &mut game_engine::common::random_value::RandomState) {
-        self.randomize_current_frame_at(client_random, TheGameLogic::get_frame());
     }
 
     pub fn randomize_current_frame_at(
@@ -201,14 +195,6 @@ impl Anim2D {
 
     pub fn get_alpha(&self) -> f32 {
         self.alpha
-    }
-
-    pub fn set_min_frame(&mut self, frame: u16) {
-        self.min_frame = frame;
-    }
-
-    pub fn set_max_frame(&mut self, frame: u16) {
-        self.max_frame = frame;
     }
 
     pub fn get_current_frame_width(&self) -> u32 {
@@ -425,8 +411,6 @@ impl Default for Anim2DCollection {
         Self::new()
     }
 }
-
-
 
 impl Anim2DCollection {
     pub fn new() -> Self {

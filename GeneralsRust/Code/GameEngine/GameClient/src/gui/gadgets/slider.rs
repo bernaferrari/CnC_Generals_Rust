@@ -727,12 +727,6 @@ impl<const VERTICAL: bool> Slider<VERTICAL> {
         self
     }
 
-    /// Enable smooth scrolling animation
-    pub fn with_smooth_scrolling(mut self, enabled: bool) -> Self {
-        self.base.config.smooth_scrolling = enabled;
-        self
-    }
-
     /// Set change callback
     pub fn with_change_callback(mut self, callback: SliderCallback) -> Self {
         self.base.change_callback = Some(callback);
@@ -744,12 +738,6 @@ impl<const VERTICAL: bool> Slider<VERTICAL> {
         F: Fn(GadgetId, i32) + 'static,
     {
         self.base.change_callback = Some(Box::new(callback));
-    }
-
-    /// Set page size for page-click navigation
-    pub fn with_page_size(mut self, page_size: i32) -> Self {
-        self.base.config.page_size = page_size;
-        self
     }
 
     /// Set custom styling

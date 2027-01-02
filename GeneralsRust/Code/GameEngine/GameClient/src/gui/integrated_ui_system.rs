@@ -230,12 +230,6 @@ impl IntegratedUISystem {
         self.ingame_ui.remove_minimap_unit(id);
     }
 
-    /// Set minimap world bounds
-    pub fn set_minimap_bounds(&mut self, min_x: f32, min_z: f32, max_x: f32, max_z: f32) {
-        self.ingame_ui
-            .set_minimap_world_bounds(Vec2::new(min_x, min_z), Vec2::new(max_x, max_z));
-    }
-
     /// Update camera position for minimap
     pub fn update_camera(
         &mut self,
@@ -462,11 +456,6 @@ impl IntegratedUISystem {
         self.command_panel.resize(width as f32, height as f32);
     }
 
-    /// Get pending UI commands
-    pub fn get_commands(&mut self) -> Vec<UICommand> {
-        std::mem::take(&mut self.command_queue)
-    }
-
     /// Set current player
     pub fn set_player(&mut self, player_id: u32) {
         self.player_id = player_id;
@@ -521,24 +510,8 @@ impl IntegratedUISystemBuilder {
         }
     }
 
-    pub fn with_device(mut self, device: Arc<Device>) -> Self {
-        self.device = Some(device);
-        self
-    }
-
-    pub fn with_queue(mut self, queue: Arc<Queue>) -> Self {
-        self.queue = Some(queue);
-        self
-    }
-
     pub fn with_format(mut self, format: TextureFormat) -> Self {
         self.format = Some(format);
-        self
-    }
-
-    pub fn with_screen_size(mut self, width: u32, height: u32) -> Self {
-        self.screen_width = width;
-        self.screen_height = height;
         self
     }
 

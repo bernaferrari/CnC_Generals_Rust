@@ -334,13 +334,6 @@ pub fn reset_in_game_chat(
     });
     Ok(())
 }
-pub fn toggle_in_game_chat(
-    immediate: bool,
-    manager: &mut WindowManager,
-    effects: &mut WindowEventEffects<'_>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    toggle_selected(immediate, manager, effects, None)
-}
 fn toggle_selected(
     immediate: bool,
     manager: &mut WindowManager,

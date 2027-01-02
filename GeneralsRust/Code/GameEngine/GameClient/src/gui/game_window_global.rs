@@ -763,29 +763,6 @@ impl WindowManager {
         })
     }
 
-    /// Convert RGBA components into a packed color.
-    pub fn win_make_color(red: u8, green: u8, blue: u8, alpha: u8) -> Color {
-        ((alpha as u32) << 24) | ((red as u32) << 16) | ((green as u32) << 8) | (blue as u32)
-    }
-
-    /// Draw formatted text in the given bounds.
-    pub fn win_format_text(
-        &self,
-        font: &GameFont,
-        text: &str,
-        color: Color,
-        x: i32,
-        y: i32,
-        width: i32,
-        _height: i32,
-        draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-    ) {
-        let display = create_display_string(font, text, width);
-        display
-            .borrow_mut()
-            .draw_with_drop(x, y, color, 0, 0, 0, draw_context);
-    }
-
     /// Get the text size for a font and string.
     pub fn win_get_text_size(
         &self,
@@ -815,34 +792,6 @@ impl WindowManager {
             .unwrap_or_else(|_| super::font::font_pixel_size(font.size))
     }
 
-    /// Check whether character is digit.
-    pub fn win_is_digit(&self, c: i32) -> bool {
-        (c as u8 as char).is_ascii_digit()
-    }
-
-    /// Check whether character is ASCII.
-    pub fn win_is_ascii(&self, c: i32) -> bool {
-        (c as u8 as char).is_ascii()
-    }
-
-    /// Check whether character is alphanumeric.
-    pub fn win_is_alnum(&self, c: i32) -> bool {
-        (c as u8 as char).is_ascii_alphanumeric()
-    }
-
-    /// Find a font by name.
-    pub fn win_find_font(&self, font_name: &str, point_size: i32, bold: bool) -> Option<GameFont> {
-        let desc = FontDesc::new(font_name, point_size, bold);
-        if get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&desc).is_ok() {
-            Some(GameFont {
-                name: font_name.to_string(),
-                size: point_size,
-                bold,
-            })
-        } else {
-            None
-        }
-    }
 }
 
 #[cfg(test)]

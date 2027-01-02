@@ -707,27 +707,6 @@ impl InGameUI {
         self.handle_radius_cursor(input, ui);
     }
 
-    pub fn pre_draw(
-        &mut self,
-        frame: u32,
-        mouse_position: (i32, i32),
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) {
-        self.clock.current_frame = frame;
-        self.expire_hints();
-        self.expire_messages();
-        self.update_floating_texts();
-        self.update_superweapon_timers(frame, &mut ui.state.eva);
-        self.update_named_timers();
-        self.update_military_subtitle(ui.state.the_audio().as_ref());
-        self.handle_build_placements(mouse_position, ui);
-        let shroud_visibility = ui.shroud_visibility();
-        let renderer = self.renderer.clone();
-        if let Ok(mut renderer) = renderer.write() {
-            self.update_and_draw_world_animations(&mut renderer, shroud_visibility.as_ref());
-        }
-    }
-
     pub fn post_draw(&mut self, frame: u32, eva: &mut crate::eva::Eva) {
         self.clock.current_frame = frame;
         self.update_superweapon_timers(frame, eva);

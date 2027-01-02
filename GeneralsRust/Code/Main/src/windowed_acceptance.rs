@@ -54,8 +54,7 @@
 //!
 //! 1. `visible_window` — real OS window (`window_visible`)
 //! 2. `physical_main_menu_skirmish_nav` — physical winit menu→match
-//!    (`wnd_widget_tree_nav`). Host `main_menu_skirmish_wnd_ok` is **not**
-//!    sufficient and is not required.
+//!    (`wnd_widget_tree_nav`).
 //! 3. `wgpu_presented_frame` — real WGPU-presented frame (`live_frame_ok`)
 //! 4. `non_shell_map` — `reached_ingame` and map is not shellmap / empty / `-`
 //! 5. `select_move_attack` — physical winit command evidence
@@ -529,7 +528,6 @@ mod tests {
         r.detail = "sit-through fixture".into();
         r.window_visible = true;
         r.wnd_widget_tree_nav = true;
-        r.main_menu_skirmish_wnd_ok = true;
         r.live_frame_ok = true;
         r.reached_ingame = true;
         r.map_seen = "Lone Eagle".into();
@@ -624,25 +622,12 @@ mod tests {
     fn nav_step_is_physical_wnd_widget_tree_nav() {
         let mut r = passing_smoke();
         r.wnd_widget_tree_nav = false;
-        r.main_menu_skirmish_wnd_ok = true;
         let report = evaluate_windowed_acceptance_with_assets(&r, true);
         assert_eq!(
             report.missing,
             vec!["physical_main_menu_skirmish_nav".to_string()]
         );
         assert!(!report.physical_main_menu_skirmish_nav);
-    }
-
-    #[test]
-    fn nav_step_ignores_host_skirmish_wnd() {
-        let mut r = passing_smoke();
-        r.main_menu_skirmish_wnd_ok = false;
-        let report = evaluate_windowed_acceptance_with_assets(&r, true);
-        assert!(
-            report.physical_main_menu_skirmish_nav,
-            "host ButtonSkirmish residual must not gate physical nav"
-        );
-        assert!(report.passed);
     }
 
     #[test]

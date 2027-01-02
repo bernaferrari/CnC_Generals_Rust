@@ -190,17 +190,6 @@ impl MenuHostMailbox {
             )
         })
     }
-    pub fn has_campaign_start(&self) -> bool {
-        self.requests.iter().any(|request| {
-            matches!(
-                request.action,
-                MenuHostRequest::StartCampaign {
-                    source: MenuLaunchSource::MainMenu,
-                    ..
-                }
-            )
-        })
-    }
     pub fn clear_pending(&mut self) {
         self.requests.clear();
     }

@@ -197,11 +197,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks"
 note = "LAN/Skirmish MenuShellFlags owned on WindowManagerOwner; removed 16 TLS Cells; dead main-menu/popup TLS dropped (owned on MainMenu)."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/gui/window_manager/menu_shell_flags.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks"
-note = "MenuShellFlags type for per-client LAN/Skirmish shell transition flags; 0 process globals."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/game_network.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameNetwork"
 note = "Offline NetworkCompatState on WindowManagerOwner; removed TLS queues + process NETWORK_ON; getters take &NetworkCompatState."
@@ -327,11 +322,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar.cpp"
 note = "ControlBar print-positions residuals persist on WindowManagerOwner; no test TLS; residual APIs require a receiving owner."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/gui/callbacks/skirmish_game_options_menu.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/SkirmishGameOptionsMenu.cpp"
-note = "SkirmishGameOptionsState + map-select layout persist on WindowManagerOwner; no test TLS; ownerless state access panics and ownerless layout access stays ephemeral."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/snow.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Snow.cpp"
 note = "WeatherSetting + SnowManager on GameClient; removed process OnceCells; peels use live-client loan / cfg(test) TLS fallback."
@@ -360,11 +350,6 @@ note = "DisplayStringManager on WindowManagerOwner; group and formation styling 
 path = "Code/Libraries/Source/WWVegas/WW3D2/crates/ww3d-core/src/ww3d.rs"
 cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/ww3d.h"
 note = "Renderer is instance-owned: ww3d.rs:149 renderer: Mutex<Option<RendererHandle>> with register_renderer (:226) / unregister_renderer (:279); no process-wide RENDERER_STORAGE TLS."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/callbacks/skirmish_battle_honor_display.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/SkirmishBattleHonors.cpp"
-note = "Battle-honor row-skip is a populate local; removed process TLS Cell ROWS_TO_SKIP."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/drawable/drawable_manager.rs"

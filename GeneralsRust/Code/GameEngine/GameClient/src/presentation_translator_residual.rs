@@ -111,6 +111,7 @@ fn residual_handle() -> std::sync::Arc<RwLock<TranslatorPresentationResidual>> {
 }
 
 /// Stamp host presentation residual used by message-stream translators.
+#[cfg(test)]
 pub fn set_translator_presentation_residual(
     local_team_name: impl Into<String>,
     catalog: Vec<TranslatorCatalogEntry>,

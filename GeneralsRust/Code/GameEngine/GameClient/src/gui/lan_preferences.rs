@@ -30,37 +30,6 @@ impl LanPreferences {
         menu_preferences::set_user_name(&mut self.data, &value);
     }
 
-    pub fn get_num_remote_ips(&self) -> i32 {
-        self.data
-            .get(NUM_REMOTE_IPS_KEY)
-            .and_then(|value| value.parse::<i32>().ok())
-            .unwrap_or(0)
-    }
-
-    pub fn set_num_remote_ips(&mut self, value: i32) {
-        self.data
-            .insert(NUM_REMOTE_IPS_KEY.to_string(), value.to_string());
-    }
-
-    pub fn get_remote_ip_entry(&self, index: i32) -> String {
-        let key = format!("RemoteIP{}", index);
-        if let Some(entry) = self.data.get(&key) {
-            if let Some((ip, desc)) = entry.split_once(':') {
-                if !desc.is_empty() {
-                    return format!("{}({})", ip, menu_preferences::decode(desc));
-                }
-                return ip.to_string();
-            }
-            return entry.clone();
-        }
-        String::new()
-    }
-
-    pub fn set_remote_ip_entry(&mut self, index: i32, value: String) {
-        let key = format!("RemoteIP{}", index);
-        self.data.insert(key, value);
-    }
-
     // C++ Menus/LanLobbyMenu.cpp:83-243 LANPreferences keys.
     pub fn get_preferred_color(&self) -> i32 {
         self.data

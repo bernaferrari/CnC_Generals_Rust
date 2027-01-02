@@ -116,22 +116,6 @@ fn draw_skinny_border(
     });
 }
 
-pub fn draw_skirmish_map_preview(
-    window: &GameWindow,
-    inst_data: &WindowInstanceData,
-    draw_context: &mut WindowDrawContext<'_>,
-) {
-    let draw = &window.instance_data().enabled_draw_data[0];
-    draw_preview(
-        window,
-        inst_data,
-        draw_context,
-        None,
-        draw.color,
-        0xFFFF_FFFF,
-    );
-}
-
 pub fn w3d_draw_map_preview(
     window: &GameWindow,
     inst_data: &WindowInstanceData,

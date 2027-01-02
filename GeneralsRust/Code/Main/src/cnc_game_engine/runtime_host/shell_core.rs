@@ -40,33 +40,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    pub(super) fn runtime_host_cmd_open_message_of_the_day(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.enter_shell_menu_from_runtime_host(Some("MessageOfDay"))?;
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_open_get_updates(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.enter_shell_menu_from_runtime_host(Some("GetUpdates"))?;
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_open_world_builder(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        self.enter_shell_menu_from_runtime_host(Some("WorldBuilder"))?;
-
-        Ok(())
-    }
-
     pub(super) fn runtime_host_cmd_options_probe(&mut self, _args: &HashMap<String, String>) {
         // Honesty residual: prove options host wiring without leaving InGame
         // (full open_options pauses / swaps UI and is covered separately).
@@ -101,85 +74,6 @@ impl CnCGameEngine {
             "open_options_ok_wnd".into()
         } else {
             "options_ok".into()
-        };
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_open_credits(
-        &mut self,
-        _args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            wnd_ok = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::simulate_main_menu_credits_button_gadget_selected(effects)
-            })?;
-            let _ = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::callbacks::simulate_credits_menu_bind_controls(effects)
-            })?;
-        }
-        self.enter_shell_screen_from_runtime_host(Some("Credits"), "Menus/CreditsMenu.wnd")?;
-        self.host.last_gameplay_cmd = if wnd_ok {
-            "open_credits_ok_wnd".into()
-        } else {
-            "open_credits_ok".into()
-        };
-
-        Ok(())
-    }
-
-    pub(super) fn runtime_host_cmd_click_credits_menu(
-        &mut self,
-        args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        // Retail CreditsMenu ESC skip / finished / shutdown.
-        let action = args
-            .get("action")
-            .map(|v| v.trim().to_ascii_lowercase())
-            .unwrap_or_else(|| "skip".to_string());
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::gui::callbacks::{
-                drive_os_wnd_credits_menu_finished_like_cpp,
-                drive_os_wnd_credits_menu_prepare_skip_like_cpp,
-                drive_os_wnd_credits_menu_skip_like_cpp, simulate_credits_menu_finished,
-                simulate_credits_menu_prepare_skip, simulate_credits_menu_shutdown,
-                simulate_credits_menu_skip,
-            };
-            wnd_ok = match action.as_str() {
-                "finished" | "finish" => {
-                    self.with_receiving_menu_effects(|effects| {
-                        drive_os_wnd_credits_menu_finished_like_cpp(effects)
-                    })? || self.with_receiving_menu_effects(|effects| {
-                        simulate_credits_menu_finished(effects)
-                    })?
-                }
-                "shutdown" => self.with_receiving_menu_effects(|effects| {
-                    simulate_credits_menu_shutdown(effects)
-                })?,
-                "prepare_skip" => {
-                    self.with_receiving_menu_effects(|effects| {
-                        drive_os_wnd_credits_menu_prepare_skip_like_cpp(effects)
-                    })? || self.with_receiving_menu_effects(|effects| {
-                        simulate_credits_menu_prepare_skip(effects)
-                    })?
-                }
-                _ => {
-                    self.with_receiving_menu_effects(|effects| {
-                        drive_os_wnd_credits_menu_skip_like_cpp(effects)
-                    })? || self.with_receiving_menu_effects(|effects| {
-                        simulate_credits_menu_skip(effects)
-                    })?
-                }
-            };
-        }
-        self.host.last_gameplay_cmd = if wnd_ok {
-            format!("click_credits_menu_ok_wnd_{action}")
-        } else {
-            "click_credits_menu_miss".into()
         };
 
         Ok(())
@@ -500,47 +394,6 @@ impl CnCGameEngine {
         let (ox, oy, ow, oh) = self.runtime_host_window_outer_rect();
         self.host.last_gameplay_cmd = format!("window_move_ok:{ox},{oy},{ow}x{oh}");
         log::info!("window_move: requested {x},{y} pt -> winit outer {ox},{oy} {ow}x{oh}");
-    }
-
-    /// Advance live MainMenu transitions (`WM::update` → transitions.update).
-    ///
-    /// C++ plays Menu FLASH/BUTTONFLASH groups at 60 fps
-    /// (GameWindowTransitions.cpp `TransitionGroup::update` advances one frame
-    /// per call), so the SP dropdown becomes hittable ~15 frames (~250 ms)
-    /// after the ButtonSinglePlayer GBM_SELECTED. Windowed Menu frames take
-    /// seconds, and `FlashTransition::update` frames 0-3 hold
-    /// `winHide(TRUE)` on the active `dropDownWindows[]` border
-    /// (MainMenu.cpp:1320 `winHide(FALSE)` loses that race), leaving
-    /// ButtonSkirmish parent-hidden and the physical click falling through to
-    /// MainMenuRuler. This command advances the same per-frame ticks the
-    /// injected `winit_menu_nav` path already uses — it never touches
-    /// playable_claim evidence.
-    pub(super) fn runtime_host_cmd_tick_main_menu_transitions(
-        &mut self,
-        args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        if self.host.headless {
-            self.host.last_gameplay_cmd = "tick_transitions_fail_headless".into();
-            return Ok(());
-        }
-        if self.transition.current_state != GameState::Menu {
-            self.host.last_gameplay_cmd =
-                format!("tick_transitions_fail_not_menu:{:?}", self.transition.current_state);
-            return Ok(());
-        }
-        let times: u32 = args
-            .get("times")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(16)
-            .clamp(1, 64);
-        #[cfg(feature = "game_client")]
-        self.with_receiving_menu_effects(|effects| {
-            game_client::gui::tick_main_menu_transitions(times, effects)
-        })?;
-        self.host.last_gameplay_cmd = format!("tick_transitions_ok:{times}");
-        log::info!("tick_main_menu_transitions: advanced {times} WM updates");
-
-        Ok(())
     }
 
     /// Commit the retail `UseAlternateMouse` option through the exact

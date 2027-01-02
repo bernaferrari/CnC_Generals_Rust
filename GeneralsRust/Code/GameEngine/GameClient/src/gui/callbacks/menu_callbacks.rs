@@ -41,12 +41,9 @@ use log::{debug, error, info, warn};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-
-
 fn options_overlay_is_open() -> bool {
     false
 }
-
 
 fn close_options_overlay() {}
 
@@ -694,7 +691,6 @@ impl MenuCallbacks for CreditsMenu {
 /// Menu state belongs to one receiving GameClient; construction is inert.
 pub struct MenuManager {
     pub(crate) command_map: crate::message_stream::meta_event::MetaMap,
-    challenge: crate::gui::callbacks::challenge_menu::ChallengeMenuState,
     challenge_generals: crate::gui::challenge_generals::ChallengeGenerals,
     control_bar_callbacks: crate::gui::callbacks::control_bar_callbacks::ControlBarCallbacks,
     message_boxes: crate::gui::callbacks::message_box::MessageBoxSystem,
@@ -742,7 +738,6 @@ impl MenuManager {
     pub fn new() -> Self {
         Self {
             command_map: Default::default(),
-            challenge: Default::default(),
             challenge_generals: crate::gui::challenge_generals::ChallengeGenerals::new(),
             control_bar_callbacks: Default::default(),
             establish_connections:
@@ -782,7 +777,6 @@ impl MenuManager {
     pub fn options_menu_mut(&mut self) -> &mut OptionsMenu {
         &mut self.options_menu
     }
-
 }
 
 impl Default for MenuManager {
@@ -800,107 +794,6 @@ pub enum ResidualCreditsMenuAction {
     Skip = 2,
     Finished = 3,
     Shutdown = 4,
-}
-
-pub fn credits_menu_last_action(
-    effects: &mut WindowEventEffects<'_>,
-) -> ResidualCreditsMenuAction {
-    effects.with_credits_menu(|menu, _effects| menu.residual_action)
-}
-
-/// Bind CreditsMenu parent control ID (no INI/audio/layout load).
-pub fn simulate_credits_menu_bind_controls(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_credits_menu(|menu, effects| {
-        menu.parent_id =
-            NameKeyGenerator::name_to_key("CreditsMenu.wnd:ParentCreditsWindow") as i32;
-        menu.initialized = true;
-        menu.residual_active = true;
-        menu.residual_action = ResidualCreditsMenuAction::Bind;
-        true
-    })
-}
-
-/// ESC skip path without shell pop.
-pub fn simulate_credits_menu_skip(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_credits_menu(|menu, effects| {
-        if !menu.initialized {
-            menu.parent_id =
-                NameKeyGenerator::name_to_key("CreditsMenu.wnd:ParentCreditsWindow") as i32;
-            menu.initialized = true;
-        }
-        menu.residual_active = false;
-        menu.residual_action = ResidualCreditsMenuAction::Skip;
-        true
-    })
-}
-
-/// Credits finished path without shell pop.
-pub fn simulate_credits_menu_finished(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_credits_menu(|menu, effects| {
-        if !menu.initialized {
-            menu.parent_id =
-                NameKeyGenerator::name_to_key("CreditsMenu.wnd:ParentCreditsWindow") as i32;
-            menu.initialized = true;
-        }
-        menu.residual_active = false;
-        menu.residual_action = ResidualCreditsMenuAction::Finished;
-        true
-    })
-}
-
-/// Shutdown latch without audio/layout teardown.
-pub fn simulate_credits_menu_shutdown(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_credits_menu(|menu, effects| {
-        menu.initialized = false;
-        menu.parent = None;
-        menu.parent_id = 0;
-        menu.credits = None;
-        menu.residual_active = false;
-        menu.residual_action = ResidualCreditsMenuAction::Shutdown;
-        true
-    })
-}
-
-/// Bind + skip composite.
-pub fn simulate_credits_menu_prepare_skip(effects: &mut WindowEventEffects<'_>) -> bool {
-    if !simulate_credits_menu_bind_controls(effects) {
-        return false;
-    }
-    simulate_credits_menu_skip(effects)
-}
-
-/// Human click-through: OS LeftDown/Up on `CreditsMenu.wnd:ParentCreditsWindow`
-/// (C++ named layout hit). Not `simulate_*` first.
-pub fn drive_os_wnd_credits_menu_skip_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked =
-        crate::gui::dispatch_os_click_named_window("CreditsMenu.wnd:ParentCreditsWindow", effects);
-    if !clicked {
-        return false;
-    }
-    simulate_credits_menu_skip(effects)
-}
-
-pub fn drive_os_wnd_credits_menu_finished_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked =
-        crate::gui::dispatch_os_click_named_window("CreditsMenu.wnd:ParentCreditsWindow", effects);
-    if !clicked {
-        return false;
-    }
-    simulate_credits_menu_finished(effects)
-}
-
-pub fn drive_os_wnd_credits_menu_prepare_skip_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked = drive_os_wnd_credits_menu_skip_like_cpp(effects);
-    if !clicked {
-        return false;
-    }
-    credits_menu_last_action(effects) == ResidualCreditsMenuAction::Skip
 }
 
 #[cfg(test)]
@@ -933,76 +826,12 @@ mod credits_os_wnd_tests {
             let _ = parent.borrow_mut().hide_without_manager_side_effects(false);
         });
     }
-
-    #[test]
-    fn os_wnd_credits_menu_finished_hits_parent_then_latches() {
-        crate::test_support::ensure_ambient_host();
-        with_fixture(|effects| {
-            install_parent(effects, 140);
-            assert!(drive_os_wnd_credits_menu_finished_like_cpp(effects));
-            assert_eq!(
-                credits_menu_last_action(effects),
-                ResidualCreditsMenuAction::Finished
-            );
-        });
-    }
-}
-
-/// Bind SinglePlayerMenu control IDs (no layout load).
-pub fn simulate_single_player_menu_bind_controls(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_single_player_menu(|menu, effects| {
-        menu.bind_control_ids();
-        menu.initialized = true;
-        menu.is_shutting_down = false;
-        menu.button_pushed = false;
-        true
-    })
-}
-
-/// Fire ButtonNew without shell push MapSelectMenu.
-pub fn simulate_single_player_menu_new_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_single_player_menu(|menu, _| menu.select_without_layout(true))
-}
-
-/// Fire ButtonLoad without save/load menu open.
-pub fn simulate_single_player_menu_load_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_single_player_menu(|menu, _| menu.select_without_layout(false))
-}
-
-/// Fire ButtonBack without shell pop.
-pub fn simulate_single_player_menu_back_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_single_player_menu(|menu, _| menu.select_without_layout(true))
-}
-
-/// Clear button_pushed latch.
-pub fn simulate_single_player_menu_clear_button_pushed(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_single_player_menu(|menu, effects| {
-        menu.button_pushed = false;
-        true
-    })
-}
-
-/// Bind + New composite.
-pub fn simulate_single_player_menu_prepare_new(effects: &mut WindowEventEffects<'_>) -> bool {
-    if !simulate_single_player_menu_bind_controls(effects) {
-        return false;
-    }
-    simulate_single_player_menu_new_button_gadget_selected(effects)
 }
 
 /// Disjoint operation-scoped loans of the canonical client menu fields.
 /// Taking a loan never moves, replaces, or publishes the menu object.
 pub struct MenuCallbackRecipients<'a> {
     pub(crate) command_map: &'a crate::message_stream::meta_event::MetaMap,
-    pub(crate) challenge: &'a mut crate::gui::callbacks::challenge_menu::ChallengeMenuState,
     pub(crate) challenge_generals: &'a crate::gui::challenge_generals::ChallengeGenerals,
     pub(crate) control_bar_callbacks:
         Option<&'a mut crate::gui::callbacks::control_bar_callbacks::ControlBarCallbacks>,
@@ -1034,7 +863,6 @@ impl MenuManager {
     ) -> MenuCallbackRecipients<'_> {
         MenuCallbackRecipients {
             command_map: &self.command_map,
-            challenge: &mut self.challenge,
             challenge_generals: &self.challenge_generals,
             control_bar_callbacks: Some(&mut self.control_bar_callbacks),
             input_authority,
@@ -1061,7 +889,6 @@ impl MenuCallbackRecipients<'_> {
     pub fn reborrow(&mut self) -> MenuCallbackRecipients<'_> {
         MenuCallbackRecipients {
             command_map: self.command_map,
-            challenge: &mut *self.challenge,
             challenge_generals: self.challenge_generals,
             control_bar_callbacks: self.control_bar_callbacks.as_deref_mut(),
             input_authority: self.input_authority,

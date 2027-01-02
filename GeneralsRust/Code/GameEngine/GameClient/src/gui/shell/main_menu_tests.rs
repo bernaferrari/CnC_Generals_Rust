@@ -738,27 +738,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn simulate_main_menu_skirmish_button_gadget_selected_latches() {
-        crate::test_support::ensure_ambient_host();
-        with_game_client_window_owner(|client| {
-            // Fresh residual call should fire ButtonSkirmish GBM_SELECTED latch.
-            assert!(
-                with_shell_menu_effects(client, |effects| {
-                    simulate_main_menu_skirmish_button_gadget_selected(effects)
-                }),
-                "ButtonSkirmish residual must latch button_pushed+campaign_selected"
-            );
-            // Second call resets latches internally and re-fires.
-            assert!(with_shell_menu_effects(client, |effects| {
-                simulate_main_menu_skirmish_button_gadget_selected(effects)
-            }));
-            let state = &client.main_menu().state;
-            assert!(state.button_pushed);
-            assert!(state.campaign_selected);
-        });
-    }
-
     fn border_hidden(client: &mut crate::core::game_client::GameClient, name: &str) -> bool {
         let owner = client.window_manager_owner();
         owner.with_manager_ref(|manager| {

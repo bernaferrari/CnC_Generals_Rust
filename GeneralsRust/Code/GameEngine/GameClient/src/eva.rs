@@ -1,6 +1,5 @@
 //! EVA voice system (GameClient/Eva.cpp).
 
-
 use game_engine::common::ini::{
     FieldParse, INI, INIError, INILoadType, INIResult, register_block_parser,
 };
@@ -680,7 +679,6 @@ impl Eva {
         }
     }
 
-
     pub fn set_host_frame(&mut self, frame: u32) {
         self.host_frame = frame;
     }
@@ -701,29 +699,11 @@ impl Eva {
     pub fn host_sufficient_power(&self) -> Option<bool> {
         self.host_sufficient_power
     }
-    pub fn set_host_local_player(&mut self, side: impl Into<String>, player_index: u32) {
-        self.host_local_player = Some((side.into(), player_index));
-    }
-    pub fn clear_host_local_player(&mut self) {
-        self.host_local_player = None;
-    }
     pub fn host_local_player(&self) -> Option<(String, u32)> {
         self.host_local_player.clone()
     }
     pub fn residual_last_action(&self) -> ResidualEvaAction {
         self.residual_action
-    }
-    pub fn residual_is_enabled(&self) -> bool {
-        self.enabled
-    }
-    pub fn residual_last_message_index(&self) -> Option<usize> {
-        self.residual_last_message
-    }
-    pub(crate) fn residual_store(&mut self, action: ResidualEvaAction) {
-        self.residual_action = action;
-    }
-    pub(crate) fn set_residual_last_message(&mut self, index: Option<usize>) {
-        self.residual_last_message = index;
     }
     pub fn load_default_ini(&mut self) -> INIResult<()> {
         if !self.all_check_infos.is_empty() {
@@ -908,7 +888,6 @@ impl Eva {
         let handle = playback.play_speech(&self.eva_speech);
         self.eva_speech.set_playing_handle(handle);
     }
-
 }
 
 impl game_engine::common::message_stream::ReceivingEvaFeedback for Eva {
@@ -1048,17 +1027,8 @@ fn parse_eva_event_into(ini: &mut INI, eva: &mut Eva) -> INIResult<()> {
     }
 }
 
-/// Parse one EvaEvent block into the provided speaker.
-pub fn parse_eva_event_for(ini: &mut INI, eva: &mut Eva) -> INIResult<()> {
-    parse_eva_event_into(ini, eva)
-}
-
 pub fn initialize_eva_system(eva: &mut Eva) -> INIResult<()> {
     eva.load_default_ini()
-}
-
-pub fn eva_check_info_count(eva: &Eva) -> usize {
-    eva.all_check_infos.len()
 }
 
 /// Advance `eva` against the world its client is bound to.
@@ -1089,27 +1059,6 @@ pub fn set_eva_should_play(eva: &mut Eva, message: EvaMessage) {
 pub fn set_eva_enabled(eva: &mut Eva, enabled: bool) {
     eva.set_enabled(enabled);
 }
-
-pub fn simulate_eva_enable(eva: &mut Eva) -> bool {
-    eva.set_enabled(true);
-    eva.residual_store(ResidualEvaAction::Enable);
-    eva.residual_is_enabled()
-}
-
-pub fn simulate_eva_set_should_play_by_name(eva: &mut Eva, name: &str) -> bool {
-    let Some(message) = EvaMessage::from_name(name) else {
-        return false;
-    };
-    eva.set_should_play(message);
-    eva.set_residual_last_message(Some(message.as_index()));
-    eva.residual_store(ResidualEvaAction::ShouldPlay);
-    eva.residual_last_message_index() == Some(message.as_index())
-}
-
-pub fn simulate_eva_set_should_play_low_power(eva: &mut Eva) -> bool {
-    simulate_eva_set_should_play_by_name(eva, "LOWPOWER")
-}
-
 
 #[cfg(test)]
 mod tests {

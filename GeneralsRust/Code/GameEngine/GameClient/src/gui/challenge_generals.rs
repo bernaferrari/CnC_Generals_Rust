@@ -418,66 +418,6 @@ impl Default for ChallengeGenerals {
     }
 }
 
-pub fn simulate_challenge_generals_init(generals: &mut ChallengeGenerals) -> bool {
-    generals.init();
-    !generals.persona_data_failed
-}
-pub fn simulate_challenge_generals_set_starts_enabled(
-    generals: &mut ChallengeGenerals,
-    index: usize,
-    enabled: bool,
-) -> bool {
-    let Some(persona) = generals.positions.get_mut(index) else {
-        return false;
-    };
-    persona.set_starts_enabled(enabled);
-    persona.is_starting_enabled() == enabled
-}
-pub fn simulate_challenge_generals_set_bio_name(
-    generals: &mut ChallengeGenerals,
-    index: usize,
-    name: &str,
-) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-    let Some(persona) = generals.positions.get_mut(index) else {
-        return false;
-    };
-    persona.set_bio_name(name.to_owned());
-    persona.bio_name() == name
-}
-pub fn simulate_challenge_generals_set_difficulty(
-    campaign: &mut crate::gui::campaign_manager::CampaignManager,
-    difficulty: u8,
-) -> bool {
-    use crate::gui::campaign_manager::GameDifficulty;
-    let difficulty = match difficulty {
-        0 => GameDifficulty::Easy,
-        2 => GameDifficulty::Hard,
-        _ => GameDifficulty::Normal,
-    };
-    campaign.set_game_difficulty(difficulty);
-    campaign.get_game_difficulty() == difficulty
-}
-pub fn simulate_challenge_generals_set_template_num(
-    campaign: &mut crate::gui::campaign_manager::CampaignManager,
-    template: i32,
-) -> bool {
-    campaign.set_xfer_challenge_generals_player_template_num(template);
-    campaign.get_xfer_challenge_generals_player_template_num() == template
-}
-pub fn simulate_challenge_generals_prepare_default(
-    generals: &mut ChallengeGenerals,
-    campaign: &mut crate::gui::campaign_manager::CampaignManager,
-) -> bool {
-    simulate_challenge_generals_init(generals)
-        && simulate_challenge_generals_set_starts_enabled(generals, 0, true)
-        && simulate_challenge_generals_set_bio_name(generals, 0, "General Alexander")
-        && simulate_challenge_generals_set_difficulty(campaign, 2)
-        && simulate_challenge_generals_set_template_num(campaign, 0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

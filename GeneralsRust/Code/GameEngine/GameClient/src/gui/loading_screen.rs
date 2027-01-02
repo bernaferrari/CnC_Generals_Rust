@@ -60,10 +60,6 @@ impl LoadingTip {
         }
     }
 
-    pub fn with_duration(mut self, duration: Duration) -> Self {
-        self.display_duration = duration;
-        self
-    }
 }
 
 /// Loading screen state
@@ -178,11 +174,6 @@ impl LoadingScreen {
         self.tips.push_back(tip);
     }
 
-    /// Add multiple tips
-    pub fn add_tips(&mut self, tips: Vec<LoadingTip>) {
-        self.tips.extend(tips);
-    }
-
     /// Show loading screen
     pub fn show(&mut self) {
         self.state = LoadingState::Active;
@@ -215,25 +206,6 @@ impl LoadingScreen {
         matches!(self.state, LoadingState::Active | LoadingState::FadingOut)
     }
 
-    /// Set current stage by ID
-    pub fn set_stage(&mut self, stage_id: &str) -> bool {
-        if let Some(index) = self.stages.iter().position(|s| s.id == stage_id) {
-            self.current_stage_index = index;
-            self.stage_progress = 0.0;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Set current stage by index
-    pub fn set_stage_index(&mut self, index: usize) {
-        if index < self.stages.len() {
-            self.current_stage_index = index;
-            self.stage_progress = 0.0;
-        }
-    }
-
     /// Set progress for current stage (0.0 to 1.0)
     pub fn set_stage_progress(&mut self, progress: f32) {
         self.stage_progress = progress.clamp(0.0, 1.0);
@@ -242,10 +214,6 @@ impl LoadingScreen {
 
     pub fn set_map_name(&mut self, map_name: impl Into<String>) {
         self.map_name = Some(map_name.into());
-    }
-
-    pub fn clear_map_name(&mut self) {
-        self.map_name = None;
     }
 
     pub fn map_name(&self) -> Option<&str> {
@@ -268,10 +236,6 @@ impl LoadingScreen {
 
     pub fn set_faction_logo(&mut self, faction_logo: impl Into<String>) {
         self.faction_logo = Some(faction_logo.into());
-    }
-
-    pub fn clear_faction_logo(&mut self) {
-        self.faction_logo = None;
     }
 
     pub fn faction_logo(&self) -> Option<&str> {
@@ -377,16 +341,6 @@ impl LoadingScreen {
     /// Get fade alpha (0.0 to 1.0)
     pub fn fade_alpha(&self) -> f32 {
         self.fade_alpha
-    }
-
-    /// Initialize progress bar
-    pub fn create_progress_bar(&mut self, gadget_id: u32, x: i32, y: i32, width: u32, height: u32) {
-        self.progress_bar = Some(
-            ProgressBarBuilder::new(gadget_id, x, y, width, height)
-                .style(ProgressBarStyle::AnimatedStripes)
-                .animate(true)
-                .build(),
-        );
     }
 
     /// Get progress bar
@@ -499,20 +453,6 @@ pub mod stages {
 pub mod tips {
     use super::*;
 
-    pub fn generals_tips() -> Vec<LoadingTip> {
-        vec![
-            LoadingTip::new("Build power plants to keep your base operational."),
-            LoadingTip::new("Upgrade your command center to access more powerful units."),
-            LoadingTip::new("Use the terrain to your advantage in combat."),
-            LoadingTip::new("Garrison buildings with infantry to create defensive positions."),
-            LoadingTip::new("Resource management is key to victory."),
-            LoadingTip::new("Scout enemy positions before launching attacks."),
-            LoadingTip::new("Combine different unit types for maximum effectiveness."),
-            LoadingTip::new("Protect your supply lines to maintain your economy."),
-            LoadingTip::new("Use generals' powers strategically at critical moments."),
-            LoadingTip::new("Capture tech buildings for strategic advantages."),
-        ]
-    }
 }
 
 #[cfg(test)]
@@ -664,173 +604,12 @@ impl LoadingScreenResidual {
     }
 }
 
-/// Residual: last LoadingScreen residual action.
-pub fn residual_loading_screen_last_action(
-    residual: &LoadingScreenResidual,
-) -> ResidualLoadingScreenAction {
-    residual.last_action()
-}
-
-/// Residual: loading screen visibility latch.
-pub fn residual_loading_screen_is_visible(residual: &LoadingScreenResidual) -> bool {
-    residual.is_visible()
-}
-
-/// Residual: last progress percent 0..=100.
-pub fn residual_loading_screen_progress(residual: &LoadingScreenResidual) -> u8 {
-    residual.progress()
-}
-
-/// Residual: last map name residual.
-pub fn residual_loading_screen_map_name(residual: &LoadingScreenResidual) -> Option<String> {
-    residual.map_name().map(str::to_owned)
-}
-
-/// Residual: show loading screen without full asset pipeline.
-pub fn simulate_loading_screen_show(residual: &mut LoadingScreenResidual) -> bool {
-    residual.screen.show();
-    residual.visible = true;
-    residual.store(ResidualLoadingScreenAction::Show);
-    residual.is_visible()
-}
-
-/// Residual: hide loading screen without min-display wait.
-pub fn simulate_loading_screen_hide(residual: &mut LoadingScreenResidual) -> bool {
-    residual.screen.reset();
-    residual.visible = false;
-    residual.store(ResidualLoadingScreenAction::Hide);
-    !residual.is_visible()
-}
-
-/// Residual: set load progress without draw.
-pub fn simulate_loading_screen_set_progress(
-    residual: &mut LoadingScreenResidual,
-    percent: u8,
-) -> bool {
-    let percent = percent.min(100);
-    residual.screen.set_load_progress(percent);
-    residual.progress = percent;
-    residual.store(ResidualLoadingScreenAction::SetProgress);
-    residual.progress() == percent
-}
-
-/// Residual: set map name residual.
-pub fn simulate_loading_screen_set_map(
-    residual: &mut LoadingScreenResidual,
-    map_name: &str,
-) -> bool {
-    if map_name.is_empty() {
-        return false;
-    }
-    residual.screen.set_map_name(map_name);
-    residual.map_name = map_name.to_string();
-    residual.store(ResidualLoadingScreenAction::SetMap);
-    residual.map_name() == Some(map_name)
-}
-
-/// Residual: advance stage without full stage table.
-pub fn simulate_loading_screen_next_stage(residual: &mut LoadingScreenResidual) -> bool {
-    residual.screen.next_stage();
-    residual.store(ResidualLoadingScreenAction::NextStage);
-    true
-}
-
-/// Residual: finish path (100% + hide).
-pub fn simulate_loading_screen_finish(residual: &mut LoadingScreenResidual) -> bool {
-    if !simulate_loading_screen_set_progress(residual, 100) {
-        return false;
-    }
-    residual.store(ResidualLoadingScreenAction::Finish);
-    simulate_loading_screen_hide(residual)
-}
-
-/// Residual: show + map + progress composite (match entry honesty).
-pub fn simulate_loading_screen_prepare_map_load(
-    residual: &mut LoadingScreenResidual,
-    map_name: &str,
-    percent: u8,
-) -> bool {
-    if !simulate_loading_screen_show(residual) {
-        return false;
-    }
-    if !simulate_loading_screen_set_map(residual, map_name) {
-        return false;
-    }
-    simulate_loading_screen_set_progress(residual, percent)
-}
-
 /// C++ LoadScreen.cpp progress gadgets (SP / shell / challenge).
 const LOADING_PROGRESS_GADGETS: &[&str] = &[
     "SinglePlayerLoadScreen.wnd:ProgressLoad",
     "ShellGameLoadScreen.wnd:ProgressLoad",
     "ChallengeLoadScreen.wnd:ProgressLoad",
 ];
-
-pub fn click_any_loading_progress_gadget(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    LOADING_PROGRESS_GADGETS
-        .iter()
-        .any(|name| crate::gui::dispatch_os_click_named_window(name, effects))
-}
-
-/// Human click-through: OS LeftDown/Up on retail `ProgressLoad` then show+map+progress.
-/// C++ LoadScreen uses those named gadgets (not `simulate_*` first).
-pub fn drive_os_wnd_loading_screen_prepare_like_cpp(
-    residual: &mut LoadingScreenResidual,
-    map_name: &str,
-    percent: u8,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if map_name.trim().is_empty() {
-        return false;
-    }
-    if !click_any_loading_progress_gadget(effects) {
-        return false;
-    }
-    simulate_loading_screen_prepare_map_load(residual, map_name, percent)
-}
-
-pub fn drive_os_wnd_loading_screen_progress_like_cpp(
-    residual: &mut LoadingScreenResidual,
-    percent: u8,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !click_any_loading_progress_gadget(effects) {
-        return false;
-    }
-    simulate_loading_screen_set_progress(residual, percent)
-}
-
-pub fn drive_os_wnd_loading_screen_show_like_cpp(
-    residual: &mut LoadingScreenResidual,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !click_any_loading_progress_gadget(effects) {
-        return false;
-    }
-    simulate_loading_screen_show(residual)
-}
-
-pub fn drive_os_wnd_loading_screen_hide_like_cpp(
-    residual: &mut LoadingScreenResidual,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !click_any_loading_progress_gadget(effects) {
-        return false;
-    }
-    simulate_loading_screen_hide(residual)
-}
-
-pub fn drive_os_wnd_loading_screen_finish_like_cpp(
-    residual: &mut LoadingScreenResidual,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !click_any_loading_progress_gadget(effects) {
-        return false;
-    }
-    simulate_loading_screen_finish(residual)
-}
 
 #[cfg(test)]
 mod os_wnd_tests {
@@ -859,44 +638,4 @@ mod os_wnd_tests {
             let _ = button.borrow_mut().hide_without_manager_side_effects(false);
         });
     }
-
-    #[test]
-    fn os_wnd_loading_screen_prepare_hits_progress_load_then_latches_map() {
-        crate::test_support::ensure_ambient_host();
-        let mut residual = LoadingScreenResidual::default();
-        with_fixture(|effects| {
-            install_named_button("SinglePlayerLoadScreen.wnd:ProgressLoad", 10, 10, effects);
-            assert!(
-                drive_os_wnd_loading_screen_prepare_like_cpp(
-                    &mut residual,
-                    "maps\\MD_USA01\\MD_USA01.map",
-                    40,
-                    effects,
-                ),
-                "OS WND click on ProgressLoad must prepare map load residual"
-            );
-            assert_eq!(
-                residual_loading_screen_map_name(&residual).as_deref(),
-                Some("maps\\MD_USA01\\MD_USA01.map")
-            );
-            assert_eq!(residual_loading_screen_progress(&residual), 40);
-            assert!(residual_loading_screen_is_visible(&residual));
-            assert!(!drive_os_wnd_loading_screen_prepare_like_cpp(
-                &mut residual, "", 0, effects
-            ));
-        });
-    }
-
-    #[test]
-    fn os_wnd_loading_screen_finish_hits_shell_progress_gadget() {
-        crate::test_support::ensure_ambient_host();
-        let mut residual = LoadingScreenResidual::default();
-        with_fixture(|effects| {
-            install_named_button("ShellGameLoadScreen.wnd:ProgressLoad", 10, 40, effects);
-            assert!(drive_os_wnd_loading_screen_finish_like_cpp(&mut residual, effects));
-            assert!(!residual_loading_screen_is_visible(&residual));
-            assert_eq!(residual_loading_screen_progress(&residual), 100);
-        });
-    }
 }
-

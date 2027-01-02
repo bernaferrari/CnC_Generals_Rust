@@ -300,9 +300,6 @@ impl DiplomacyCallbacks {
             .unwrap_or(DiplomaticRelationship::Neutral)
     }
 
-    /// Non-immediate show/hide. C++ ShowDiplomacy registers WIN_ANIMATION_SLIDE_TOP;
-    /// HideDiplomacy reverses that animation once the last show has finished.
-
     fn update_player_row(
         &self,
         player_id: i32,
@@ -442,7 +439,6 @@ mod tests {
         assert!(diplomacy.set_player_muted(99, true, &mut manager).is_err());
         assert!(!diplomacy.is_player_muted(99)); // Default false
     }
-
 }
 
 /// Residual: last Diplomacy action requested by residual peels.
@@ -458,193 +454,6 @@ pub enum ResidualDiplomacyAction {
     RadioBuddies = 6,
     Mute = 7,
     Unmute = 8,
-}
-
-pub fn residual_diplomacy_last_action(owner: &DiplomacyCallbacks) -> ResidualDiplomacyAction {
-    owner.last_action
-}
-
-/// Residual: bind Diplomacy control name keys (no layout load).
-pub fn simulate_diplomacy_bind_controls() -> bool {
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:RadioButtonInGame");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:RadioButtonBuddies");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:InGameParent");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:BuddiesParent");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:SoloParent");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:ButtonHide");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:ButtonMute0");
-    let _ = NameKeyGenerator::name_to_key("Diplomacy.wnd:ButtonUnMute0");
-    true
-}
-
-fn record_residual(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    action: ResidualDiplomacyAction,
-    active: Option<bool>,
-) -> bool {
-    effects.with_diplomacy(|owner| {
-        owner.last_action = action;
-        if let Some(active) = active {
-            owner.active = active;
-        }
-    });
-    true
-}
-pub fn simulate_diplomacy_toggle_show(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    record_residual(effects, ResidualDiplomacyAction::ToggleShow, Some(true))
-}
-pub fn simulate_diplomacy_toggle_hide(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    record_residual(effects, ResidualDiplomacyAction::ToggleHide, Some(false))
-}
-pub fn simulate_diplomacy_hide(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    record_residual(effects, ResidualDiplomacyAction::Hide, Some(false))
-}
-pub fn simulate_diplomacy_reset(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    effects.with_diplomacy(|owner| {
-        owner.active = false;
-        owner.players.clear();
-        owner.briefing_list.clear();
-        owner.mute_slot = None;
-        owner.last_action = ResidualDiplomacyAction::Reset;
-    });
-    true
-}
-pub fn simulate_diplomacy_radio_ingame(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    record_residual(effects, ResidualDiplomacyAction::RadioInGame, None)
-}
-pub fn simulate_diplomacy_radio_buddies(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    record_residual(effects, ResidualDiplomacyAction::RadioBuddies, None)
-}
-pub fn simulate_diplomacy_mute_slot(
-    slot: i32,
-    manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if slot < 0 {
-        return false;
-    }
-    effects.with_diplomacy(|owner| {
-        let _ = owner.set_player_muted(slot, true, manager);
-        owner.mute_slot = Some(slot);
-        owner.last_action = ResidualDiplomacyAction::Mute;
-    });
-    true
-}
-pub fn simulate_diplomacy_unmute_slot(
-    slot: i32,
-    manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if slot < 0 {
-        return false;
-    }
-    effects.with_diplomacy(|owner| {
-        let _ = owner.set_player_muted(slot, false, manager);
-        owner.mute_slot = Some(slot);
-        owner.last_action = ResidualDiplomacyAction::Unmute;
-    });
-    true
-}
-pub fn simulate_diplomacy_prepare_ingame(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_diplomacy_bind_controls()
-        && simulate_diplomacy_toggle_show(effects)
-        && simulate_diplomacy_radio_ingame(effects)
-}
-
-/// Human click-through: OS LeftDown/Up on `Diplomacy.wnd:RadioButtonInGame`.
-pub fn drive_os_wnd_diplomacy_radio_ingame_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked =
-        crate::gui::dispatch_os_click_named_window("Diplomacy.wnd:RadioButtonInGame", effects);
-    if !clicked {
-        return false;
-    }
-    simulate_diplomacy_radio_ingame(effects)
-}
-
-pub fn drive_os_wnd_diplomacy_radio_buddies_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked =
-        crate::gui::dispatch_os_click_named_window("Diplomacy.wnd:RadioButtonBuddies", effects);
-    if !clicked {
-        return false;
-    }
-    simulate_diplomacy_radio_buddies(effects)
-}
-
-pub fn drive_os_wnd_diplomacy_hide_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked = crate::gui::dispatch_os_click_named_window("Diplomacy.wnd:ButtonHide", effects);
-    if !clicked {
-        return false;
-    }
-    simulate_diplomacy_hide(effects)
-}
-
-pub fn drive_os_wnd_diplomacy_mute_like_cpp(
-    slot: i32,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if slot < 0 {
-        return false;
-    }
-    let name = format!("Diplomacy.wnd:ButtonMute{slot}");
-    let clicked = crate::gui::dispatch_os_click_named_window(&name, effects);
-    if !clicked {
-        return false;
-    }
-    effects.with_manager(|manager, effects| simulate_diplomacy_mute_slot(slot, manager, effects))
-}
-
-pub fn drive_os_wnd_diplomacy_unmute_like_cpp(
-    slot: i32,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if slot < 0 {
-        return false;
-    }
-    let name = format!("Diplomacy.wnd:ButtonUnMute{slot}");
-    let clicked = crate::gui::dispatch_os_click_named_window(&name, effects);
-    if !clicked {
-        return false;
-    }
-    effects.with_manager(|manager, effects| simulate_diplomacy_unmute_slot(slot, manager, effects))
-}
-
-pub fn drive_os_wnd_diplomacy_prepare_ingame_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked_parent =
-        crate::gui::dispatch_os_click_named_window("Diplomacy.wnd:InGameParent", effects);
-    if clicked_parent {
-        let _ = simulate_diplomacy_toggle_show(effects);
-    }
-    let clicked_radio = drive_os_wnd_diplomacy_radio_ingame_like_cpp(effects);
-    if !clicked_parent && !clicked_radio {
-        return false;
-    }
-    if clicked_radio {
-        return effects.with_diplomacy(|owner| residual_diplomacy_last_action(owner))
-            == ResidualDiplomacyAction::RadioInGame;
-    }
-    simulate_diplomacy_radio_ingame(effects)
 }
 
 #[cfg(test)]
@@ -666,30 +475,4 @@ mod os_wnd_tests {
             })
         });
     }
-    #[test]
-    fn os_wnd_diplomacy_ingame_and_hide_hit_named_gadgets() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = crate::core::game_client::GameClient::new().unwrap();
-        install_named_button(&mut client, "Diplomacy.wnd:InGameParent", 10, 10);
-        install_named_button(&mut client, "Diplomacy.wnd:RadioButtonInGame", 10, 40);
-        install_named_button(&mut client, "Diplomacy.wnd:ButtonHide", 10, 70);
-        assert!(
-            client.with_window_event_effects(None, |effects| {
-                drive_os_wnd_diplomacy_prepare_ingame_like_cpp(effects)
-            }),
-            "OS WND clicks must latch InGame radio residual"
-        );
-        assert_eq!(
-            residual_diplomacy_last_action(client.diplomacy()),
-            ResidualDiplomacyAction::RadioInGame
-        );
-        assert!(client.with_window_event_effects(None, |effects| {
-            drive_os_wnd_diplomacy_hide_like_cpp(effects)
-        }));
-        assert_eq!(
-            residual_diplomacy_last_action(client.diplomacy()),
-            ResidualDiplomacyAction::Hide
-        );
-    }
-
 }

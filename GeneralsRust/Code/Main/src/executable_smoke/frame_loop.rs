@@ -34,7 +34,6 @@ struct SmokeRunState {
     max_render_item_count: u32,
     max_render_alive_objects: u32,
     render_items_nonzero_polls: u32,
-    saw_skirmish_start_wnd_ok: bool,
     train_sent: bool,
     construction_target: Option<u32>,
     construct_wait_started: Option<Instant>,
@@ -94,7 +93,6 @@ impl SmokeRunState {
     fn detail_mut(&mut self, command: SmokeCommand) -> &mut String {
         self.replies.entry(command).or_default()
     }
-
 
     fn host_ok_from_checks(&self, reached_ingame: bool, shell_wnd_ok: bool) -> bool {
         executable_host_ok_from_checks(!self.allow_soft_menu, reached_ingame, shell_wnd_ok)
@@ -973,10 +971,6 @@ fn observe_skirmish_menu(result: &mut ExecutableSmokeResult, snap: &StatusSnap) 
     result.skirmish_menu_ok |= snap.skirmish_menu_ok
         || snap.ui_screen.to_ascii_lowercase().contains("skirmish")
         || snap.last_gameplay_cmd.starts_with("open_skirmish_menu_ok");
-    result.main_menu_skirmish_wnd_ok |= snap
-        .last_gameplay_cmd
-        .starts_with("open_skirmish_menu_ok_wnd");
-    result.main_menu_skirmish_latched |= snap.last_gameplay_cmd == "open_skirmish_menu_ok_latched";
 }
 
 /// Phase 10: wait for the Skirmish UI, then click the real SkirmishMenu
@@ -1019,56 +1013,6 @@ fn smoke_phase_skirmish_start_wait(
         .starts_with("click_skirmish_start_ok")
     {
         result.skirmish_start_click_ok = true;
-    }
-    // WND gadget path (may still be pending NewGame drain).
-    if snap
-        .last_gameplay_cmd
-        .starts_with("click_skirmish_start_ok_wnd")
-        || snap
-            .last_gameplay_cmd
-            .starts_with("click_skirmish_start_wnd")
-    {
-        result.skirmish_start_click_ok = true;
-        st.saw_skirmish_start_wnd_ok = true;
-        result.skirmish_start_wnd_ok = true;
-    }
-    if snap.last_gameplay_cmd.contains("map_select")
-        || snap
-            .last_gameplay_cmd
-            .starts_with("click_skirmish_start_ok_wnd_via_map_select")
-        || snap
-            .last_gameplay_cmd
-            .starts_with("click_skirmish_map_select_ok_wnd")
-    {
-        result.skirmish_map_select_wnd_ok = true;
-    }
-    if snap.last_gameplay_cmd.contains("via_slots")
-        || snap.last_gameplay_cmd.contains("map_select_slots")
-    {
-        result.skirmish_slot_config_wnd_ok = true;
-        // Map-select path still counts as WND start residual when paired.
-        if snap
-            .last_gameplay_cmd
-            .starts_with("click_skirmish_start_ok_wnd")
-        {
-            result.skirmish_start_click_ok = true;
-            st.saw_skirmish_start_wnd_ok = true;
-            result.skirmish_start_wnd_ok = true;
-        }
-    }
-    if snap.last_gameplay_cmd.contains("rules")
-        || snap.last_gameplay_cmd.contains("slots_rules")
-    {
-        result.skirmish_rules_wnd_ok = true;
-        result.skirmish_slot_config_wnd_ok = true;
-        if snap
-            .last_gameplay_cmd
-            .starts_with("click_skirmish_start_ok_wnd")
-        {
-            result.skirmish_start_click_ok = true;
-            st.saw_skirmish_start_wnd_ok = true;
-            result.skirmish_start_wnd_ok = true;
-        }
     }
     if result.reached_ingame {
         if st.map_load_goal {

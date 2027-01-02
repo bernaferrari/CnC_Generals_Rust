@@ -176,13 +176,4 @@ impl WindowManager {
         }
     }
 
-    /// Register tab list
-    pub fn register_tab_list(&mut self, windows: Vec<Rc<RefCell<GameWindow>>>) {
-        self.tab_list = windows.into_iter().map(|w| Rc::downgrade(&w)).collect();
-    }
-
-    /// Clear tab list
-    pub fn clear_tab_list(&mut self) {
-        self.tab_list.clear();
-    }
 }

@@ -157,10 +157,6 @@ impl ImeManager {
             .unwrap_or(false)
     }
 
-    pub fn get_window(&self) -> Option<Rc<RefCell<GameWindow>>> {
-        self.window.as_ref().and_then(|weak| weak.upgrade())
-    }
-
     pub fn is_composing(&self) -> bool {
         self.composing
     }
@@ -217,74 +213,6 @@ impl ImeManager {
         self.selected_index = 0;
     }
 
-    pub fn prepare_ime_message(
-        &mut self,
-        message: ImeMessage,
-        manager: &mut WindowManager,
-    ) -> ImeMessageDelivery {
-        let mut delivery = ImeMessageDelivery {
-            target: self.window.clone(),
-            text: String::new(),
-            handled: self.enabled,
-            open_candidate_window: false,
-        };
-        if !self.enabled {
-            return delivery;
-        }
-
-        match message {
-            ImeMessage::StartComposition => {
-                self.composing = true;
-                self.composition_string.clear();
-                self.result_string.clear();
-            }
-            ImeMessage::EndComposition => {
-                self.composing = false;
-            }
-            ImeMessage::UpdateComposition { text, cursor_pos } => {
-                self.composition_string = text;
-                self.composition_cursor_pos = cursor_pos;
-                self.composing = true;
-                if let Some(window) = self.get_window() {
-                    if let Some(entry) = window.borrow_mut().text_entry_mut() {
-                        entry.set_ime_composition(
-                            self.composition_string.clone(),
-                            self.composition_cursor_pos,
-                        );
-                    }
-                }
-            }
-            ImeMessage::ResultString(text) => {
-                self.result_string = text.clone();
-                self.composing = false;
-                if let Some(window) = self.get_window() {
-                    if let Some(entry) = window.borrow_mut().text_entry_mut() {
-                        entry.set_ime_composition(String::new(), 0);
-                    }
-                }
-                delivery.text = text;
-            }
-            ImeMessage::CandidateList {
-                candidates,
-                selected_index,
-                page_start,
-                page_size,
-                index_base,
-            } => {
-                self.candidates = candidates;
-                self.selected_index = selected_index;
-                self.page_start = page_start;
-                self.page_size = page_size;
-                self.index_base = index_base;
-                delivery.open_candidate_window = true;
-            }
-            ImeMessage::ClearCandidateList => {
-                self.close_candidate_list(manager);
-            }
-        }
-
-        delivery
-    }
 }
 
 /// Owned continuation: no IME borrow remains while callbacks deliver committed text.
@@ -385,15 +313,6 @@ pub fn attach_or_detach_for_focus(
 pub fn ime_should_swallow_input_for_window(ime: &ImeManager, window_id: i32) -> bool {
     ime.is_composing() && ime.is_attached_to_id(window_id)
 }
-pub fn service_ime_message(message: ImeMessage, effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_manager(|manager, effects| {
-        let Some(ime) = effects.ime.as_deref_mut() else {
-            return false;
-        };
-        let delivery = ime.prepare_ime_message(message, manager);
-        delivery.deliver(manager, effects)
-    })
-}
 
 /// Last IME action recorded on this manager.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -411,162 +330,12 @@ pub enum ImeAction {
     Reset = 9,
 }
 
-fn perform_ime(
-    message: ImeMessage,
-    action: ImeAction,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    let handled = service_ime_message(message, effects);
-    if handled {
-        if let Some(ime) = effects.ime.as_deref_mut() {
-            ime.last_action = action;
-        }
-    }
-    handled
-}
-pub fn simulate_ime_enable(effects: &mut WindowEventEffects<'_>) -> bool {
-    let Some(ime) = effects.ime.as_deref_mut() else {
-        return false;
-    };
-    ime.enable();
-    ime.last_action = ImeAction::Enable;
-    ime.is_enabled()
-}
-pub fn simulate_ime_disable(effects: &mut WindowEventEffects<'_>) -> bool {
-    let Some(ime) = effects.ime.as_deref_mut() else {
-        return false;
-    };
-    ime.disable();
-    ime.last_action = ImeAction::Disable;
-    !ime.is_enabled()
-}
-pub fn simulate_ime_start_composition(effects: &mut WindowEventEffects<'_>) -> bool {
-    perform_ime(
-        ImeMessage::StartComposition,
-        ImeAction::StartComposition,
-        effects,
-    )
-}
-pub fn simulate_ime_update_composition(
-    text: &str,
-    cursor_pos: usize,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    perform_ime(
-        ImeMessage::UpdateComposition {
-            text: text.to_owned(),
-            cursor_pos,
-        },
-        ImeAction::UpdateComposition,
-        effects,
-    )
-}
-pub fn simulate_ime_result_string(text: &str, effects: &mut WindowEventEffects<'_>) -> bool {
-    perform_ime(
-        ImeMessage::ResultString(text.to_owned()),
-        ImeAction::ResultString,
-        effects,
-    )
-}
-pub fn simulate_ime_candidate_list(
-    candidates: &[&str],
-    selected_index: usize,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    perform_ime(
-        ImeMessage::CandidateList {
-            candidates: candidates.iter().map(|s| (*s).to_owned()).collect(),
-            selected_index,
-            page_start: 0,
-            page_size: candidates.len().max(1),
-            index_base: 1,
-        },
-        ImeAction::CandidateList,
-        effects,
-    )
-}
-pub fn simulate_ime_clear_candidates(effects: &mut WindowEventEffects<'_>) -> bool {
-    perform_ime(
-        ImeMessage::ClearCandidateList,
-        ImeAction::ClearCandidates,
-        effects,
-    )
-}
-pub fn simulate_ime_end_composition(effects: &mut WindowEventEffects<'_>) -> bool {
-    perform_ime(
-        ImeMessage::EndComposition,
-        ImeAction::EndComposition,
-        effects,
-    )
-}
-pub fn simulate_ime_reset(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_manager(|manager, effects| {
-        let Some(ime) = effects.ime.as_deref_mut() else {
-            return false;
-        };
-        ime.reset(manager);
-        ime.last_action = ImeAction::Reset;
-        true
-    })
-}
-pub fn simulate_ime_prepare_composition_cycle(
-    text: &str,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    simulate_ime_enable(effects)
-        && simulate_ime_start_composition(effects)
-        && simulate_ime_update_composition(text, text.chars().count(), effects)
-        && simulate_ime_candidate_list(&["a", "b", "c"], 0, effects)
-}
-
 /// C++ `IMEManager::openCandidateList` gadgets from `IMECandidateWindow.wnd`.
 const IME_CANDIDATE_GADGETS: &[&str] = &[
     "IMECandidateWindow.wnd:TextArea",
     "IMECandidateWindow.wnd:UpArrow",
     "IMECandidateWindow.wnd:DownArrow",
 ];
-
-fn click_any_ime_candidate_gadget(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    IME_CANDIDATE_GADGETS
-        .iter()
-        .any(|name| crate::gui::dispatch_os_click_named_window(name, effects))
-}
-
-/// Human click-through: OS LeftDown/Up on `IMECandidateWindow.wnd:TextArea`
-/// (C++ candidate list hit) then composition cycle.
-pub fn drive_os_wnd_ime_prepare_composition_cycle_like_cpp(
-    text: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    if !click_any_ime_candidate_gadget(effects) {
-        return false;
-    }
-    simulate_ime_prepare_composition_cycle(text, effects)
-}
-
-pub fn drive_os_wnd_ime_clear_candidates_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !click_any_ime_candidate_gadget(effects) {
-        return false;
-    }
-    simulate_ime_clear_candidates(effects)
-}
-
-pub fn drive_os_wnd_ime_result_like_cpp(
-    text: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !click_any_ime_candidate_gadget(effects) {
-        return false;
-    }
-    simulate_ime_result_string(text, effects)
-}
 
 #[cfg(test)]
 mod os_wnd_tests {

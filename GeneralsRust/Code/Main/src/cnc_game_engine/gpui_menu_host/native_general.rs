@@ -5,7 +5,6 @@ use super::{
     WindowManager, challenge_text,
 };
 use game_client::gui::{
-    callbacks::challenge_menu::launch_native_general,
     challenge_generals::{ChallengeGenerals, GeneralPersona},
     menu_audio::MenuAudioHandle,
     shell::main_menu,
@@ -207,7 +206,7 @@ impl CnCGameEngine {
             MenuAction::Press(name) if name == PLAY => {
                 if let Some(index) = picker.selected
                     && self.with_receiving_menu_effects(|effects| {
-                        launch_native_general(index, effects)
+                        game_client::gui::native_challenge::launch(index, effects)
                     })?
                     && let Some(host) = self.application.gpui_menu.as_mut()
                 {

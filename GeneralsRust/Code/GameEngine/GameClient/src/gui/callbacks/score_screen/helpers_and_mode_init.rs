@@ -132,35 +132,6 @@ fn update_score_screen_music(effects: &mut WindowEventEffects<'_>) {
     }
 }
 
-pub fn score_screen_enable_controls(enable: bool, effects: &mut WindowEventEffects<'_>) {
-    {
-        let state = effects.score_screen_mut();
-        if let Some(button_ok) = state.button_ok.as_ref() {
-            if !button_ok.borrow().is_hidden() {
-                let _ = button_ok.borrow_mut().enable(enable);
-            }
-        }
-
-        if let Some(button_continue) = state.button_continue.as_ref() {
-            if !button_continue.borrow().is_hidden() {
-                let _ = button_continue.borrow_mut().enable(enable);
-            }
-        }
-
-        if let Some(button_buddies) = state.button_buddies.as_ref() {
-            if !button_buddies.borrow().is_hidden() {
-                let _ = button_buddies.borrow_mut().enable(enable);
-            }
-        }
-
-        if let Some(button) = state.button_save_replay.as_ref() {
-            if !button.borrow().is_hidden() {
-                let _ = button.borrow_mut().enable(enable && state.can_save_replay);
-            }
-        }
-    };
-}
-
 fn start_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
     if effects.campaign_manager.is_none() {
         return;

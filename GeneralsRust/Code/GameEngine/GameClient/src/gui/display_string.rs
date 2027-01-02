@@ -255,11 +255,6 @@ impl DisplayString {
         self.clip_region = region;
     }
 
-    pub fn remove_last_char(&mut self) {
-        self.text.pop();
-        self.dirty = true;
-    }
-
     pub fn append_char(&mut self, ch: char) {
         self.text.push(ch);
         self.dirty = true;
@@ -998,7 +993,6 @@ impl DisplayStringManagerAccess {
     pub fn free_display_string(&mut self, handle: DisplayStringHandle) {
         with_display_string_manager_mut(|manager| manager.free_display_string(handle));
     }
-
 
     pub fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         with_display_string_manager_mut(|manager| manager.init())

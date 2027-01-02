@@ -26,11 +26,6 @@ impl ResizerWindow {
     }
 }
 
-/// Runtime control-bar resizer.
-///
-/// The original C++ implementation applies positions directly to `GameWindow`s.
-/// The Rust UI stack is transitioning to layout-driven sizing, so we persist the same authored
-/// data here and provide deterministic scaling calculations.
 // THREAD: main thread only — window list is instance state on ControlBarResizerLatch
 // (no process TLS); RefCell is local to one resizer instance.
 #[derive(Debug)]
@@ -64,10 +59,6 @@ impl IniControlBarResizer {
     pub fn window_count(&self) -> usize {
         self.windows.borrow().len()
     }
-
-    pub fn set_base_resolution(&mut self, width: u32, height: u32) {
-        self.base_resolution = (width.max(1), height.max(1));
-    }
 }
 
 impl IniControlBarResizer {
@@ -87,10 +78,6 @@ impl IniControlBarResizer {
         );
 
         Ok(())
-    }
-
-    fn get_optimal_size(&self) -> (u32, u32) {
-        self.base_resolution
     }
 }
 
@@ -116,95 +103,4 @@ pub enum ResidualControlBarResizerAction {
 pub struct ControlBarResizerLatch {
     pub last_action: ResidualControlBarResizerAction,
     pub resizer: IniControlBarResizer,
-}
-
-/// Residual: last ControlBar resizer residual action.
-pub fn residual_control_bar_resizer_last_action(
-    latch: &ControlBarResizerLatch,
-) -> ResidualControlBarResizerAction {
-    latch.last_action
-}
-
-/// Residual: residual resizer window count latch.
-pub fn residual_control_bar_resizer_window_count(latch: &ControlBarResizerLatch) -> usize {
-    latch.resizer.window_count()
-}
-
-/// Residual: residual base resolution latch.
-pub fn residual_control_bar_resizer_base_resolution(latch: &ControlBarResizerLatch) -> (u32, u32) {
-    latch.resizer.get_optimal_size()
-}
-
-/// Residual: add a named resizer window without applying layout.
-pub fn simulate_control_bar_resizer_add_window(
-    latch: &mut ControlBarResizerLatch,
-    name: &str,
-) -> bool {
-    if name.is_empty() {
-        return false;
-    }
-    latch.resizer.add_window(ResizerWindow::new(name));
-    latch.last_action = ResidualControlBarResizerAction::AddWindow;
-    residual_control_bar_resizer_window_count(latch) > 0
-}
-
-/// Residual: clear residual resizer windows.
-pub fn simulate_control_bar_resizer_clear(latch: &mut ControlBarResizerLatch) -> bool {
-    latch.resizer.clear();
-    latch.last_action = ResidualControlBarResizerAction::Clear;
-    residual_control_bar_resizer_window_count(latch) == 0
-}
-
-/// Residual: set base resolution residual (default 800x600 retail).
-pub fn simulate_control_bar_resizer_set_base_resolution(
-    latch: &mut ControlBarResizerLatch,
-    width: u32,
-    height: u32,
-) -> bool {
-    latch.resizer.set_base_resolution(width, height);
-    latch.last_action = ResidualControlBarResizerAction::SetBaseResolution;
-    residual_control_bar_resizer_base_resolution(latch) == (width.max(1), height.max(1))
-}
-
-/// Residual: resize residual without GameWindow apply.
-pub fn simulate_control_bar_resizer_resize(
-    latch: &mut ControlBarResizerLatch,
-    width: u32,
-    height: u32,
-) -> bool {
-    match latch.resizer.resize(width, height) {
-        Ok(()) => {
-            latch.last_action = ResidualControlBarResizerAction::Resize;
-            true
-        }
-        Err(_) => false,
-    }
-}
-
-/// Residual: get optimal size residual.
-pub fn simulate_control_bar_resizer_get_optimal_size(
-    latch: &mut ControlBarResizerLatch,
-) -> (u32, u32) {
-    let size = latch.resizer.get_optimal_size();
-    latch.last_action = ResidualControlBarResizerAction::GetOptimal;
-    size
-}
-
-/// Residual: clear + base 800x600 + add ControlBarParent + resize composite.
-pub fn simulate_control_bar_resizer_prepare_default(latch: &mut ControlBarResizerLatch) -> bool {
-    if !simulate_control_bar_resizer_clear(latch) {
-        return false;
-    }
-    if !simulate_control_bar_resizer_set_base_resolution(latch, 800, 600) {
-        return false;
-    }
-    if !simulate_control_bar_resizer_add_window(latch, "ControlBar.wnd:ControlBarParent") {
-        return false;
-    }
-    if !simulate_control_bar_resizer_resize(latch, 1024, 768) {
-        return false;
-    }
-    latch.last_action = ResidualControlBarResizerAction::Prepare;
-    residual_control_bar_resizer_window_count(latch) == 1
-        && residual_control_bar_resizer_base_resolution(latch) == (800, 600)
 }

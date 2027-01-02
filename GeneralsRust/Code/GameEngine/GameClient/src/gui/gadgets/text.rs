@@ -284,13 +284,6 @@ impl StaticText {
         self.cache_dirty = true;
     }
 
-    /// Enable word wrapping
-    pub fn with_word_wrap(mut self, enabled: bool) -> Self {
-        self.config.word_wrap = enabled;
-        self.cache_dirty = true;
-        self
-    }
-
     /// Set word wrap (mutable)
     pub fn set_word_wrap(&mut self, enabled: bool) {
         self.config.word_wrap = enabled;
@@ -693,12 +686,6 @@ impl TextEntry {
         self.is_password
     }
 
-    /// Enable multiline input
-    pub fn with_multiline(mut self, multiline: bool) -> Self {
-        self.is_multiline = multiline;
-        self
-    }
-
     /// Check if multiline mode is enabled
     pub fn is_multiline(&self) -> bool {
         self.is_multiline
@@ -783,12 +770,6 @@ impl TextEntry {
     /// Set change callback (mutable)
     pub fn set_change_callback(&mut self, callback: TextEntryCallback) {
         self.change_callback = Some(callback);
-    }
-
-    /// Set submit callback (triggered on Enter)
-    pub fn with_submit_callback(mut self, callback: TextEntryCallback) -> Self {
-        self.submit_callback = Some(callback);
-        self
     }
 
     /// Set text color

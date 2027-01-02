@@ -78,17 +78,6 @@ impl HeaderTemplateManager {
             .and_then(|template| template.font.clone())
     }
 
-    pub fn get_first_header(&self) -> Option<&HeaderTemplate> {
-        self.templates.first()
-    }
-
-    pub fn get_next_header(&self, current: &HeaderTemplate) -> Option<&HeaderTemplate> {
-        self.templates
-            .iter()
-            .position(|template| template.name == current.name)
-            .and_then(|idx| self.templates.get(idx + 1))
-    }
-
     pub fn header_notify_resolution_change(&mut self) {
         self.populate_game_fonts();
     }
@@ -130,7 +119,6 @@ fn load_header_template_ini() -> Result<(), Box<dyn std::error::Error>> {
     ini.load(header_template_ini_path(), INILoadType::Overwrite)?;
     Ok(())
 }
-
 
 #[cfg(test)]
 thread_local! {

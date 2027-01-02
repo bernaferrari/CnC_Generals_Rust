@@ -1051,8 +1051,6 @@ pub fn beacon_window_input(
     WindowMsgHandled::Ignored
 }
 
-/// Left HUD input handler
-
 /// Handle left HUD input messages
 pub fn left_hud_input(
     window: &mut GameWindow,
@@ -1263,7 +1261,6 @@ fn left_hud_handle_mouse_down(
 
         emitted_messages.push(GameMessage::new(GameMessageType::DoMoveTo(world_pos)));
     }
-
 }
 /// Receiving control-bar operations; no global callback owner exists.
 pub fn show_control_bar_receiving(
@@ -1832,145 +1829,4 @@ pub enum ResidualControlBarAction {
     DeleteBeacon = 9,
     ClearBeaconText = 10,
     Communicator = 11,
-}
-
-fn residual_control_bar_action_store(
-    action: ResidualControlBarAction,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    effects.control_bar_callbacks_mut().last_action = action;
-}
-/// Bind only an existing receiving ControlBar; absence is a miss.
-pub fn simulate_control_bar_bind_controls(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let present = effects.with_manager_ref(|manager| {
-        manager
-            .find_window_by_name("ControlBar.wnd:ControlBarParent")
-            .is_some()
-    });
-    if present {
-        effects.control_bar_callbacks_mut().button_communicator =
-            NameKeyGenerator::name_to_key("ControlBar.wnd:PopupCommunicator");
-    }
-    present
-}
-
-fn simulate_control_bar_visibility(
-    action: ResidualControlBarAction,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !simulate_control_bar_bind_controls(effects) {
-        return false;
-    }
-    let result = effects.with_manager(|manager, effects| match action {
-        ResidualControlBarAction::Show => show_control_bar(true, manager, effects),
-        ResidualControlBarAction::Hide => hide_control_bar(true, manager, effects),
-        ResidualControlBarAction::Toggle => toggle_control_bar(true, manager, effects),
-        _ => unreachable!("visibility action"),
-    });
-    if result.is_ok() {
-        residual_control_bar_action_store(action, effects);
-    }
-    result.is_ok()
-}
-pub fn simulate_control_bar_show(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_visibility(ResidualControlBarAction::Show, effects)
-}
-pub fn simulate_control_bar_hide(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_visibility(ResidualControlBarAction::Hide, effects)
-}
-
-fn simulate_control_bar_button(
-    name: &str,
-    action: ResidualControlBarAction,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked = crate::gui::dispatch_os_click_named_window(name, effects);
-    if clicked {
-        residual_control_bar_action_store(action, effects);
-    }
-    clicked
-}
-pub fn simulate_control_bar_options_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonOptions",
-        ResidualControlBarAction::Options,
-        effects,
-    )
-}
-pub fn simulate_control_bar_idle_worker_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonIdleWorker",
-        ResidualControlBarAction::IdleWorker,
-        effects,
-    )
-}
-pub fn simulate_control_bar_general_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonGeneral",
-        ResidualControlBarAction::General,
-        effects,
-    )
-}
-pub fn simulate_control_bar_large_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonLarge",
-        ResidualControlBarAction::Large,
-        effects,
-    )
-}
-pub fn simulate_control_bar_place_beacon_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonPlaceBeacon",
-        ResidualControlBarAction::PlaceBeacon,
-        effects,
-    )
-}
-pub fn simulate_control_bar_delete_beacon_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonDeleteBeacon",
-        ResidualControlBarAction::DeleteBeacon,
-        effects,
-    )
-}
-pub fn simulate_control_bar_clear_beacon_text_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:ButtonClearBeaconText",
-        ResidualControlBarAction::ClearBeaconText,
-        effects,
-    )
-}
-pub fn simulate_control_bar_communicator_button_gadget_selected(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_button(
-        "ControlBar.wnd:PopupCommunicator",
-        ResidualControlBarAction::Communicator,
-        effects,
-    )
-}
-pub fn simulate_control_bar_prepare_options(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_control_bar_show(effects)
-        && simulate_control_bar_options_button_gadget_selected(effects)
 }

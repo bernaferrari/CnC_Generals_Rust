@@ -17,9 +17,9 @@ pub mod smudge;
 
 pub use anim2_d::{Anim2D, Anim2DCollection, Anim2DStatus};
 pub use beacon_display::{
-    BeaconDisplayState, BeaconMarker, BeaconNotification, ResidualBeaconAction, residual_beacon_last_action,
-    residual_beacon_marker_count, simulate_beacon_drain_notifications, simulate_beacon_place,
-    simulate_beacon_prepare_place_with_text, simulate_beacon_remove, simulate_beacon_set_text,
+    BeaconDisplayState, BeaconMarker, BeaconNotification, ResidualBeaconAction, 
+    
+    
 };
 pub use debug_display::{DebugDisplay, DebugTextSink};
 pub use particle_sys::{
@@ -29,10 +29,10 @@ pub use particle_sys::{
 pub use ray_effect::{RayEffect, RayEffectConfig, RayEffectId, RayEffectManager, RayType};
 pub use smudge::{
     ResidualSmudgeAction, Smudge, SmudgeManager, SmudgeSet, SmudgeSetMut, get_smudge_manager,
-    residual_smudge_count, residual_smudge_last_action, residual_smudge_set_count,
-    simulate_smudge_add, simulate_smudge_add_set, simulate_smudge_prepare_set_with_smudge,
-    simulate_smudge_remove_first, simulate_smudge_remove_set, simulate_smudge_reset,
-    simulate_smudge_set_count_last_frame,
+    residual_smudge_count, 
+    
+    
+    
 };
 
 pub use crate::message_stream::{

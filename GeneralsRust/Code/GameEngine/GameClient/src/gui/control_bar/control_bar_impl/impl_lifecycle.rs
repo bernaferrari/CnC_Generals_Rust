@@ -388,14 +388,6 @@ impl ControlBar {
         self.ui_dirty = true;
     }
 
-    /// Called when a drawable is selected. Cancels pending GUI commands.
-    /// C++: ControlBar::onDrawableSelected() → TheInGameUI->setGUICommand(NULL)
-    pub fn on_drawable_selected(&mut self, ui: &mut crate::core::subsystems::InGameUISubsystem) {
-        self.mark_ui_dirty();
-        ui.clear_pending_command();
-        ui.clear_pending_special_power();
-    }
-
     /// C++ InGameUI::areSelectedObjectsControllable residual from live host.
     pub fn sync_selection_controllable_from_presentation(&mut self, controllable: bool) {
         self.presentation_selection_controllable = controllable;

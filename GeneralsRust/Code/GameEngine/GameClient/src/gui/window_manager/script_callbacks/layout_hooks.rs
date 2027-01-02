@@ -80,21 +80,9 @@ pub(super) fn bind_init(layout: &mut WindowLayout, name: &str) {
             }));
             None
         }
-        "ChallengeMenuInit" => {
-            layout.init_callback_with_effects = Some(Box::new(|layout, data, effects| {
-                challenge_menu_init(layout, data, effects);
-            }));
-            None
-        }
         "ScoreScreenInit" => {
             layout.init_callback_with_effects = Some(Box::new(|layout, data, effects| {
                 score_screen_init(layout, None, effects);
-            }));
-            None
-        }
-        "SkirmishGameOptionsMenuInit" => {
-            layout.init_callback_with_effects = Some(Box::new(|layout, data, effects| {
-                skirmish_game_options_menu_init(layout, None, effects);
             }));
             None
         }
@@ -169,21 +157,9 @@ pub(super) fn bind_update(layout: &mut WindowLayout, name: &str) {
             }));
             None
         }
-        "ChallengeMenuUpdate" => {
-            layout.update_callback_with_effects = Some(Box::new(|layout, data, effects| {
-                challenge_menu_update(layout, data, effects)
-            }));
-            None
-        }
         "ScoreScreenUpdate" => {
             layout.update_callback_with_effects = Some(Box::new(|layout, data, effects| {
                 score_screen_update(layout, None, effects);
-            }));
-            None
-        }
-        "SkirmishGameOptionsMenuUpdate" => {
-            layout.update_callback_with_effects = Some(Box::new(|layout, data, effects| {
-                skirmish_game_options_menu_update(layout, None, effects);
             }));
             None
         }
@@ -258,21 +234,9 @@ pub(super) fn bind_shutdown(layout: &mut WindowLayout, name: &str) {
             }));
             None
         }
-        "ChallengeMenuShutdown" => {
-            layout.shutdown_callback_with_effects = Some(Box::new(|layout, data, effects| {
-                challenge_menu_shutdown(layout, as_any_ref(data), effects);
-            }));
-            None
-        }
         "ScoreScreenShutdown" => {
             layout.shutdown_callback_with_effects = Some(Box::new(|layout, data, effects| {
                 score_screen_shutdown(layout, data, effects);
-            }));
-            None
-        }
-        "SkirmishGameOptionsMenuShutdown" => {
-            layout.shutdown_callback_with_effects = Some(Box::new(|layout, data, effects| {
-                skirmish_game_options_menu_shutdown(layout, data, effects);
             }));
             None
         }

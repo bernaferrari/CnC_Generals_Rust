@@ -26,10 +26,7 @@ impl CnCGameEngine {
             Screen::LoadGame => {
                 self.enter_shell_screen_from_runtime_host(Some("LoadGame"), "Menus/SaveLoad.wnd")?
             }
-            Screen::Skirmish => self.enter_shell_screen_from_runtime_host(
-                Some("Skirmish"),
-                "Menus/SkirmishGameOptionsMenu.wnd",
-            )?,
+            Screen::Skirmish => self.enter_shell_menu_from_runtime_host(Some("Skirmish"))?,
             _ => {}
         }
         Ok(())

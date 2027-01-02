@@ -468,16 +468,6 @@ impl GameClient {
         }
     }
 
-    /// Replace the selection when the caller already has an owned list.
-    pub fn apply_presentation_selection_residual(
-        &mut self,
-        units: Vec<crate::gui::ingame_ui::PresentationSelectedUnitResidual>,
-    ) {
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            ui.set_presentation_selection_residual(units);
-        }
-    }
-
     /// Replace the complete catalog and refresh all associated drawables.
     pub fn apply_presentation_unit_catalog(
         &mut self,

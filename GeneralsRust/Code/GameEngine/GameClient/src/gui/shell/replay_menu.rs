@@ -816,32 +816,6 @@ impl ReplayMenu {
         }
     }
 
-    /// Write name/date/version/map columns onto a gadget listbox.
-    ///
-    /// C++ ReplayMenu.cpp:233-236 (no extra/duration column).
-    fn write_entries_to_listbox(&self, list_box: &mut ListBox) {
-        if list_box.columns() < 4 {
-            list_box.set_columns(4);
-        }
-        list_box.clear();
-        for entry in &self.replay_list {
-            let color =
-                super::Color::new(entry.color.r, entry.color.g, entry.color.b, entry.color.a);
-            let row = list_box.add_item_with_data_and_color(0, &entry.name, None, Some(color));
-            let _ =
-                list_box.set_item_column_data(row, 1, ListBoxItemData::Text(entry.date.clone()));
-            let _ = list_box.set_item_column_color(row, 1, Some(color));
-            let _ =
-                list_box.set_item_column_data(row, 2, ListBoxItemData::Text(entry.version.clone()));
-            let _ = list_box.set_item_column_color(row, 2, Some(color));
-            let _ = list_box.set_item_column_data(row, 3, ListBoxItemData::Text(entry.map.clone()));
-            let _ = list_box.set_item_column_color(row, 3, Some(color));
-        }
-        if !self.replay_list.is_empty() {
-            let _ = list_box.select_index(0, KeyModifiers::none());
-        }
-    }
-
     /// Scan replay directory for files matching pattern
     fn scan_replay_directory(&self, _pattern: &str) -> Vec<PathBuf> {
         let mut files = Vec::new();
@@ -1066,24 +1040,6 @@ impl ReplayMenu {
             self.selected_index = index;
         }
     }
-}
-
-/// C++ `PopulateReplayFileListbox` (ReplayMenu.cpp:85-242).
-/// Shared by ReplayMenu and PopupReplay: name/date/version/map, compat grey, skip unparseable.
-pub fn populate_replay_file_listbox(list_box: &mut ListBox) {
-    recorder::init_recorder();
-    let (dir, ext) =
-        recorder::with_recorder(|rec| (rec.replay_dir(), rec.replay_extension().to_string()))
-            .unwrap_or_else(|| (PathBuf::from("Replays"), ".rep".to_string()));
-    let mut menu = ReplayMenu::new(dir, ext);
-    menu.populate_replay_listbox();
-    menu.write_entries_to_listbox(list_box);
-}
-
-pub(crate) fn populate_owned_replay_file_listbox(list_box: &mut ListBox, inputs: ReplayMenuInputs) {
-    let mut menu = ReplayMenu::new_owned(inputs);
-    menu.populate_replay_listbox();
-    menu.write_entries_to_listbox(list_box);
 }
 
 /// Key codes for keyboard input

@@ -562,11 +562,6 @@ impl GadgetManager {
         self.gadgets.insert(id, gadget);
     }
 
-    /// Get a reference to a gadget
-    pub fn get_gadget(&self, id: GadgetId) -> Option<&dyn Gadget> {
-        self.gadgets.get(&id).map(|g| g.as_ref())
-    }
-
     /// Handle input for all gadgets
     pub fn handle_input(&mut self, event: &InputEvent) -> Vec<GadgetMessage> {
         let mut messages = Vec::new();
@@ -757,11 +752,6 @@ impl GadgetManager {
     /// Get the current theme
     pub fn theme(&self) -> &GadgetTheme {
         &self.theme
-    }
-
-    /// Get all gadget IDs
-    pub fn gadget_ids(&self) -> Vec<GadgetId> {
-        self.gadgets.keys().copied().collect()
     }
 
     /// Clear all gadgets

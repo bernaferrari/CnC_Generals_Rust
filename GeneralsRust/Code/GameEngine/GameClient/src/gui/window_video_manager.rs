@@ -415,14 +415,6 @@ impl WindowVideoManager {
         self.stop_all_movies = false;
     }
 
-    pub fn resume_all_movies(&mut self) {
-        for win_video in self.playing_videos.values_mut() {
-            win_video.set_window_state(WindowVideoState::Play);
-        }
-        self.stop_all_movies = false;
-        self.pause_all_movies = false;
-    }
-
     pub fn is_movie_playing(&self, movie_name: &str) -> bool {
         let key = movie_name.trim();
         if key.is_empty() {
@@ -497,92 +489,6 @@ pub enum WindowVideoAction {
     ResumeAll = 4,
     StopAll = 5,
     Update = 6,
-}
-
-pub fn window_video_stop_all(manager: &WindowVideoManager) -> bool {
-    manager.stop_all_movies
-}
-pub fn window_video_pause_all(manager: &WindowVideoManager) -> bool {
-    manager.pause_all_movies
-}
-pub fn window_video_playing_count(manager: &WindowVideoManager) -> usize {
-    manager.playing_videos.len()
-}
-
-/// Init window video manager without movies.
-pub fn simulate_window_video_init(manager: &mut WindowVideoManager) -> bool {
-    with_window_video_manager(manager, |manager| {
-        manager.init();
-        manager.last_action = WindowVideoAction::Init;
-        window_video_playing_count(manager) == 0
-            && !window_video_stop_all(manager)
-            && !window_video_pause_all(manager)
-    })
-}
-
-/// Reset window video manager.
-pub fn simulate_window_video_reset(manager: &mut WindowVideoManager) -> bool {
-    with_window_video_manager(manager, |manager| {
-        manager.reset();
-        manager.last_action = WindowVideoAction::Reset;
-        window_video_playing_count(manager) == 0
-    })
-}
-
-/// Pause all movies (global flag).
-pub fn simulate_window_video_pause_all(manager: &mut WindowVideoManager) -> bool {
-    with_window_video_manager(manager, |manager| {
-        manager.pause_all_movies();
-        manager.last_action = WindowVideoAction::PauseAll;
-        window_video_pause_all(manager)
-    })
-}
-
-/// Resume all movies.
-pub fn simulate_window_video_resume_all(manager: &mut WindowVideoManager) -> bool {
-    with_window_video_manager(manager, |manager| {
-        manager.resume_all_movies();
-        manager.last_action = WindowVideoAction::ResumeAll;
-        !window_video_pause_all(manager)
-    })
-}
-
-/// Stop all movies.
-pub fn simulate_window_video_stop_all(manager: &mut WindowVideoManager) -> bool {
-    with_window_video_manager(manager, |manager| {
-        manager.stop_all_movies();
-        manager.last_action = WindowVideoAction::StopAll;
-        window_video_stop_all(manager)
-    })
-}
-
-/// Update window video manager.
-pub fn simulate_window_video_update(manager: &mut WindowVideoManager) -> bool {
-    with_window_video_manager(manager, |manager| {
-        manager.update();
-        manager.last_action = WindowVideoAction::Update;
-        true
-    })
-}
-
-/// Init + pause + resume + stop composite.
-pub fn simulate_window_video_prepare_control_cycle(manager: &mut WindowVideoManager) -> bool {
-    if !simulate_window_video_init(manager) {
-        return false;
-    }
-    if !simulate_window_video_pause_all(manager) {
-        return false;
-    }
-    if !simulate_window_video_resume_all(manager) {
-        return false;
-    }
-    if !simulate_window_video_stop_all(manager) {
-        return false;
-    }
-    if !simulate_window_video_update(manager) {
-        return false;
-    }
-    window_video_stop_all(manager) && window_video_playing_count(manager) == 0
 }
 
 #[cfg(test)]

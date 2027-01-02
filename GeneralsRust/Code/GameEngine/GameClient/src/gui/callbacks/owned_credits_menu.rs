@@ -247,37 +247,6 @@ pub fn dismiss_credits(effects: &mut WindowEventEffects<'_>) -> bool {
     shown
 }
 
-/// Tooling operations borrow the same actual playback, never a private mirror.
-
-/// Test/tooling: attach an empty credits playback owner to the named parent.
-pub fn attach_credits_playback_for_owner(owner: &WindowManagerOwner) -> bool {
-    owner
-        .try_with_manager(|manager| {
-            let window = manager.find_window_by_name(PARENT)?;
-            window.borrow_mut().set_user_data(CreditsWindowState {
-                credits: CreditsManager::new(),
-            });
-            Some(())
-        })
-        .flatten()
-        .is_some()
-}
-
-pub fn with_credits_for_owner<R>(
-    owner: &WindowManagerOwner,
-    operation: impl FnOnce(&mut CreditsManager, (i32, i32)) -> R,
-) -> Option<R> {
-    owner
-        .try_with_manager(|manager| {
-            let window = manager.find_window_by_name(PARENT)?;
-            let size = manager.screen_size();
-            let mut window = window.borrow_mut();
-            let state = window.get_user_data_mut::<CreditsWindowState>()?;
-            Some(operation(&mut state.credits, size))
-        })
-        .flatten()
-}
-
 #[cfg(test)]
 mod credits_music_tests {
     use super::*;

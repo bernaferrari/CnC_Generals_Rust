@@ -217,12 +217,10 @@ fn main() -> generals_sim::GameLogicResult<()> {
                 // vertical slice (WND latch peels + construct/train + presentation).
                 if exec.executable_host_ok && exec.reached_ingame && !exec.host_vertical_slice_ok {
                     failed.push(format!(
-                        "executable_smoke host_vertical_slice_ok=false (expected true on success; shell={} map_select={} slots={} rules={} start_wnd={} construct={} train={} gameplay={} render_alive={} render_items={} render_stable={} live_fallback={} map_seen={})",
+                        "executable_smoke host_vertical_slice_ok=false (expected true on success; shell={} menu={} start={} construct={} train={} gameplay={} render_alive={} render_items={} render_stable={} live_fallback={} map_seen={})",
                         exec.shell_wnd_ok,
-                        exec.skirmish_map_select_wnd_ok,
-                        exec.skirmish_slot_config_wnd_ok,
-                        exec.skirmish_rules_wnd_ok,
-                        exec.skirmish_start_wnd_ok,
+                        exec.skirmish_menu_ok,
+                        exec.skirmish_start_click_ok,
                         exec.accepted.contains(SmokeCommand::Construct),
                         exec.accepted.contains(SmokeCommand::Train),
                         exec.gameplay_cmd_ok,

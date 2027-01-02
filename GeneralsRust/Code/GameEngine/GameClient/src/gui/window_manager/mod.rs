@@ -51,8 +51,8 @@ use crate::gui::window_script::{
 use crate::game_text::GameText;
 use crate::gui::callbacks::menu_callbacks::MenuCallbacks;
 use crate::gui::callbacks::{
-    beacon_window_input, challenge_menu_init, challenge_menu_input, challenge_menu_shutdown,
-    challenge_menu_system, challenge_menu_update, generals_exp_points_input,
+    beacon_window_input, 
+    generals_exp_points_input,
     generals_exp_points_system, ime_candidate_main_draw, ime_candidate_text_area_draw,
     ime_candidate_window_input, ime_candidate_window_system, in_game_popup_message_init,
     in_game_popup_message_input, in_game_popup_message_system_with_sink, quit_menu_system,
@@ -60,9 +60,8 @@ use crate::gui::callbacks::{
     replay_menu_update, save_load_menu_full_screen_init, save_load_menu_init, save_load_menu_input,
     save_load_menu_shutdown, save_load_menu_system, save_load_menu_update, score_screen_init,
     score_screen_input, score_screen_shutdown, score_screen_system, score_screen_update,
-    skirmish_game_options_menu_init, skirmish_game_options_menu_input,
-    skirmish_game_options_menu_shutdown, skirmish_game_options_menu_system,
-    skirmish_game_options_menu_update,
+    
+    
 };
 use crate::gui::MAX_DRAW_DATA;
 
@@ -84,7 +83,6 @@ mod layout_load;
 mod messages;
 mod modal;
 mod reentry;
-mod menu_shell_flags;
 mod script_callbacks;
 mod script_message_window;
 pub use script_message_window::OutcomeBanner;
@@ -95,7 +93,6 @@ mod wnd_parse;
 
 pub use control_bar_dispatch::{CameraOptionsInputContext, ControlBarInputContext};
 pub use layout::{WindowLayout, WindowLayoutInfo};
-pub use menu_shell_flags::MenuShellFlags;
 pub use reentry::{WindowManagerOwner, WindowManagerReceipt, WindowMouseFacts, dispatch_os_key_to_window_manager_with_control_bar_for_owner, dispatch_os_mouse_to_window_manager_with_control_bar_for_owner};
 pub use types::{CaptureFlags, ModalWindow, TabDirection};
 

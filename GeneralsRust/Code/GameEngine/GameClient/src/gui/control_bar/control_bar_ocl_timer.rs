@@ -40,38 +40,6 @@ pub fn should_update_timer_text(state: &OCLTimerDisplayState, current_seconds: u
     state.displayed_seconds != current_seconds
 }
 
-/// Populate OCL-timer command availability into the context.
-///
-/// The original C++ `populateOCLTimer` set up a sell or rally-point button depending on the
-/// creator object's kind-of flags, updated the timer display, and set the portrait.
-/// The Rust control bar handles command population generically; this function provides the
-/// timer-specific bookkeeping so the main `ControlBar` can delegate here.
-///
-/// Returns the timer display tuple `(text, progress_percent)` if the timer is active.
-pub fn populate_ocl_timer(
-    context: &mut ControlBarContext,
-    remaining_frames: u32,
-    total_frames: u32,
-) -> Option<(String, f32)> {
-    if context.selected_objects.is_empty() {
-        return None;
-    }
-
-    let (seconds, percent) = ocl_frames_to_display(remaining_frames, total_frames);
-    let (text, progress) = format_ocl_timer_display(seconds, percent);
-
-    context.construction_queue.clear();
-    context.construction_queue.push(super::ProductionItem {
-        template_name: "OCLTimer".to_string(),
-        production_type: super::ProductionType::SpecialPower,
-        progress: percent,
-        cost: Default::default(),
-        build_time: total_frames as f32 / LOGICFRAMES_PER_SECOND as f32,
-    });
-
-    Some((text, progress))
-}
-
 /// Per-frame update for the OCL timer context.
 ///
 /// Returns updated `(text, progress_percent, current_seconds)` when the display should change,
@@ -224,72 +192,6 @@ pub struct OclTimerLatch {
     pub last_action: ResidualOclTimerAction,
     pub seconds: u32,
     pub progress_milli: u32,
-}
-
-/// Residual: last OCL timer residual action.
-pub fn residual_ocl_timer_last_action(latch: &OclTimerLatch) -> ResidualOclTimerAction {
-    latch.last_action
-}
-
-/// Residual: last displayed seconds latch.
-pub fn residual_ocl_timer_seconds(latch: &OclTimerLatch) -> u32 {
-    latch.seconds
-}
-
-/// Residual: last progress percent * 1000 latch.
-pub fn residual_ocl_timer_progress_milli(latch: &OclTimerLatch) -> u32 {
-    latch.progress_milli
-}
-
-/// Residual: format OCL timer display without control-bar context.
-pub fn simulate_ocl_timer_format(
-    latch: &mut OclTimerLatch,
-    total_seconds: u32,
-    percent: f32,
-) -> (String, f32) {
-    let (text, progress) = format_ocl_timer_display(total_seconds, percent);
-    latch.seconds = total_seconds;
-    latch.progress_milli = (progress * 10.0) as u32;
-    latch.last_action = ResidualOclTimerAction::Format;
-    (text, progress)
-}
-
-/// Residual: convert frames to display seconds/percent without selection.
-pub fn simulate_ocl_timer_frames_to_display(
-    latch: &mut OclTimerLatch,
-    remaining_frames: u32,
-    total_frames: u32,
-) -> (u32, f32) {
-    let (seconds, percent) = ocl_frames_to_display(remaining_frames, total_frames);
-    latch.seconds = seconds;
-    latch.progress_milli = (percent * 1000.0) as u32;
-    latch.last_action = ResidualOclTimerAction::FramesToDisplay;
-    (seconds, percent)
-}
-
-/// Residual: should-update check residual.
-pub fn simulate_ocl_timer_should_update(
-    latch: &mut OclTimerLatch,
-    displayed_seconds: u32,
-    current_seconds: u32,
-) -> bool {
-    let state = OCLTimerDisplayState { displayed_seconds };
-    let should = should_update_timer_text(&state, current_seconds);
-    latch.last_action = ResidualOclTimerAction::ShouldUpdate;
-    should
-}
-
-/// Residual: frames -> format composite (common control-bar path).
-pub fn simulate_ocl_timer_prepare_display(
-    latch: &mut OclTimerLatch,
-    remaining_frames: u32,
-    total_frames: u32,
-) -> Option<(String, f32, u32)> {
-    let (seconds, percent) =
-        simulate_ocl_timer_frames_to_display(latch, remaining_frames, total_frames);
-    let (text, progress) = simulate_ocl_timer_format(latch, seconds, percent);
-    latch.last_action = ResidualOclTimerAction::Prepare;
-    Some((text, progress, seconds))
 }
 
 #[cfg(test)]

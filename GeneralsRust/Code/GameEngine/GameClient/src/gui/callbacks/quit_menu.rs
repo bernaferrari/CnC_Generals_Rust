@@ -112,7 +112,6 @@ fn send_back_button_selection(
     })
 }
 
-
 fn internet_session_is_sandbox() -> bool {
     false
 }
@@ -411,15 +410,6 @@ pub enum QuitMenuToggleResult {
     Suppressed,
     /// C++ attempted the QuitMenu path but the retail WND could not load.
     LayoutUnavailable,
-}
-
-/// Preserve the C++-shaped fire-and-forget entry point used by GUI command
-/// translation and callbacks.
-pub fn toggle_quit_menu(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    mut selected_window: Option<&mut crate::gui::GameWindow>,
-) {
-    let _ = toggle_quit_menu_with_result(effects, selected_window.as_deref_mut());
 }
 
 /// Run retail `ToggleQuitMenu()` and report which of its three externally
@@ -1032,89 +1022,6 @@ fn ensure_quit_control_ids(state: &mut QuitMenuState) {
     }
 }
 
-/// Residual: bind QuitMenu control IDs (no layout load required).
-pub fn simulate_quit_menu_bind_controls(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| {
-        ensure_quit_control_ids(state);
-        // NameKeyGenerator may return 0 without dictionary; bind residual still succeeds.
-        let _ = (
-            state.button_exit,
-            state.button_return,
-            state.button_options,
-            state.button_restart,
-            state.button_save_load,
-        );
-        true
-    })
-}
-
-/// Residual: show QuitMenu without loading QuitMenu.wnd layouts.
-pub fn simulate_quit_menu_toggle_show(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| {
-        ensure_quit_control_ids(state);
-        state.is_visible = true;
-        state.residual_visible = true;
-        state.residual_action = ResidualQuitMenuAction::ToggleShow as u8;
-        state.residual_visible
-    })
-}
-
-/// Residual: hide QuitMenu without destroying layouts.
-pub fn simulate_quit_menu_toggle_hide(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| {
-        state.is_visible = false;
-        state.residual_visible = false;
-        state.residual_action = ResidualQuitMenuAction::ToggleHide as u8;
-        !state.residual_visible
-    })
-}
-
-/// Residual: fire ButtonExit without confirmation dialog / ClearGameData.
-pub fn simulate_quit_menu_exit_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_quit_menu(|state| {
-        ensure_quit_control_ids(state);
-        state.residual_action = ResidualQuitMenuAction::Exit as u8;
-        true
-    })
-}
-
-/// Residual: fire ButtonReturn (resume) without full toggle side effects.
-pub fn simulate_quit_menu_return_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_quit_menu(|state| {
-        ensure_quit_control_ids(state);
-        state.is_visible = false;
-        state.residual_visible = false;
-        state.residual_action = ResidualQuitMenuAction::Return as u8;
-        true
-    })
-}
-
-/// Residual: fire ButtonOptions without loading Options layout.
-pub fn simulate_quit_menu_options_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_quit_menu(|state| {
-        ensure_quit_control_ids(state);
-        state.residual_action = ResidualQuitMenuAction::Options as u8;
-        true
-    })
-}
-
-/// Residual: fire ButtonRestart without restart/surrender confirmation.
-pub fn simulate_quit_menu_restart_button_gadget_selected(
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    effects.with_quit_menu(|state| {
-        ensure_quit_control_ids(state);
-        state.residual_action = ResidualQuitMenuAction::Restart as u8;
-        true
-    })
-}
-
 /// Residual: fire ButtonSaveLoad without PopupSaveLoad layout create.
 pub fn simulate_quit_menu_save_load_button_gadget_selected(
     effects: &mut WindowEventEffects<'_>,
@@ -1124,42 +1031,6 @@ pub fn simulate_quit_menu_save_load_button_gadget_selected(
         state.residual_action = ResidualQuitMenuAction::SaveLoad as u8;
         true
     })
-}
-
-/// Residual: confirm exit path without ClearGameData / SelfDestruct.
-pub fn simulate_quit_menu_confirm_exit(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| {
-        state.is_visible = false;
-        state.quit_confirmation_window = None;
-        state.residual_visible = false;
-        state.residual_action = ResidualQuitMenuAction::ConfirmExit as u8;
-        true
-    })
-}
-
-/// Residual: destroy residual latch (no live layout teardown required).
-pub fn simulate_quit_menu_destroy(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| {
-        state.is_visible = false;
-        state.quit_confirmation_window = None;
-        state.residual_visible = false;
-        state.residual_action = ResidualQuitMenuAction::Destroy as u8;
-        true
-    })
-}
-
-/// Residual: show + Exit + ConfirmExit composite (clean exit honesty).
-pub fn simulate_quit_menu_prepare_exit(effects: &mut WindowEventEffects<'_>) -> bool {
-    if !simulate_quit_menu_bind_controls(effects) {
-        return false;
-    }
-    if !simulate_quit_menu_toggle_show(effects) {
-        return false;
-    }
-    if !simulate_quit_menu_exit_button_gadget_selected(effects) {
-        return false;
-    }
-    simulate_quit_menu_confirm_exit(effects)
 }
 
 /// Human click-through: OS LeftDown/Up on a retail `QuitMenu.wnd:*` gadget
@@ -1173,46 +1044,6 @@ fn drive_os_wnd_quit_named(
         return false;
     }
     latch(effects)
-}
-
-pub fn drive_os_wnd_quit_menu_exit_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_quit_named(
-        "QuitMenu.wnd:ButtonExit",
-        simulate_quit_menu_exit_button_gadget_selected,
-        effects,
-    )
-}
-
-pub fn drive_os_wnd_quit_menu_return_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_quit_named(
-        "QuitMenu.wnd:ButtonReturn",
-        simulate_quit_menu_return_button_gadget_selected,
-        effects,
-    )
-}
-
-pub fn drive_os_wnd_quit_menu_options_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_quit_named(
-        "QuitMenu.wnd:ButtonOptions",
-        simulate_quit_menu_options_button_gadget_selected,
-        effects,
-    )
-}
-
-pub fn drive_os_wnd_quit_menu_restart_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_quit_named(
-        "QuitMenu.wnd:ButtonRestart",
-        simulate_quit_menu_restart_button_gadget_selected,
-        effects,
-    )
 }
 
 pub fn drive_os_wnd_quit_menu_save_load_like_cpp(
@@ -1256,17 +1087,6 @@ pub fn ensure_live_quit_menu_layout(
     true
 }
 
-/// Human click-through: ButtonExit then confirm residual (C++ exit + yes).
-pub fn drive_os_wnd_quit_menu_prepare_exit_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked = drive_os_wnd_quit_menu_exit_like_cpp(effects);
-    if !clicked {
-        return false;
-    }
-    simulate_quit_menu_confirm_exit(effects)
-}
-
 #[cfg(test)]
 mod os_wnd_tests {
     use super::*;
@@ -1296,102 +1116,6 @@ mod os_wnd_tests {
             menus.receiving_menus(crate::core::game_client::ClientInputAuthority::NativeHosted),
         );
         operation(&mut effects);
-    }
-
-    #[test]
-    fn retail_quit_options_click_opens_defaults_and_closes_the_live_layout() {
-        if crate::gui::window_manager::resolve_window_script_path("Menus/QuitMenu.wnd").is_err()
-            || crate::gui::window_manager::resolve_window_script_path("Menus/OptionsMenu.wnd").is_err()
-        {
-            eprintln!("SKIP retail_quit_options_click_opens_defaults_and_closes_the_live_layout: retail assets missing");
-            return;
-        }
-        use crate::test_process::{TestProcess, run_bounded};
-        if matches!(
-            run_bounded(
-                module_path!(),
-                "retail_quit_options_click_opens_defaults_and_closes_the_live_layout",
-            ),
-            TestProcess::ParentVerified
-        ) {
-            return;
-        }
-        let user_data = tempfile::tempdir().unwrap();
-        game_engine::common::ini::ini_game_data::ensure_global_data()
-            .write()
-            .set_path_user_data(user_data.path().to_str().unwrap().to_owned());
-        std::fs::write(
-            user_data.path().join("Options.ini"),
-            "Resolution = 1360 768\nMusicVolume = 0\n",
-        )
-        .unwrap();
-        with_fixture(|effects| {
-            effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
-                in_game: true,
-                game_mode: generals_game_domain::primitives::GAME_SKIRMISH,
-                ..effects.menu_world()
-            });
-            effects.with_manager(|manager, effects| manager.reset(effects));
-            assert!(effects.with_manager(ensure_live_quit_menu_layout));
-            assert!(drive_os_wnd_quit_menu_options_like_cpp(effects));
-
-            effects.with_manager(|manager, _| {
-                let parent = manager
-                    .find_window_by_name("OptionsMenu.wnd:OptionsMenuParent")
-                    .expect("retail Options layout");
-                assert!(!parent.borrow().is_hidden());
-                assert!(parent.borrow().get_status().contains(WindowStatus::NO_FOCUS));
-                let resolution = manager
-                    .find_window_by_name("OptionsMenu.wnd:ComboBoxResolution")
-                    .expect("retail resolution control");
-                let resolution = resolution.borrow();
-                let Some(crate::gui::WindowWidget::ComboBox(combo)) = resolution.widget() else {
-                    panic!("the authored resolution widget must remain a combo box with mouse tracking");
-                };
-                assert!(!combo.items().is_empty());
-                assert!(!resolution.is_enabled());
-            });
-            const MUSIC: &str = "OptionsMenu.wnd:SliderMusicVolume";
-            let music_value = |effects: &mut WindowEventEffects<'_>| {
-                effects.with_manager(|manager, _| {
-                    let slider = manager.find_window_by_name(MUSIC).expect("retail music control");
-                    slider.borrow().slider_value().unwrap()
-                })
-            };
-            assert_eq!(music_value(effects), 0);
-            assert!(crate::gui::dispatch_os_click_named_window(MUSIC, effects));
-            assert!(music_value(effects) > 0);
-            assert!(crate::gui::dispatch_os_click_named_window(
-                "OptionsMenu.wnd:ButtonDefaults",
-                effects,
-            ));
-            effects.with_manager(|manager, _| {
-                let slider = manager
-                    .find_window_by_name("OptionsMenu.wnd:SliderMusicVolume")
-                    .expect("retail music control");
-                assert_eq!(slider.borrow().slider_value(), Some(60));
-            });
-            assert!(crate::gui::dispatch_os_click_named_window(
-                "OptionsMenu.wnd:ButtonAccept",
-                effects,
-            ));
-            assert!(effects.with_manager(|manager, _| manager
-                .find_window_by_name("OptionsMenu.wnd:OptionsMenuParent")
-                .is_none()));
-            let mut preferences = game_engine::common::user_preferences::UserPreferences::new();
-            assert!(preferences.load("Options.ini"));
-            assert_eq!(preferences.get_int("MusicVolume"), Some(60));
-            assert_eq!(preferences.get_string_or("Resolution", ""), "1360 768");
-            use crate::gui::options_host_bridge::HostOptionsRequest;
-            let requests = effects.menu_host.as_mut().unwrap().options.take_requests();
-            assert!(requests.iter().any(|request| matches!(
-                request,
-                HostOptionsRequest::AudioVolumes(volumes) if volumes.music == 0.6
-            )));
-            assert!(effects.with_manager(|manager, _| manager
-                .find_window_by_name("QuitMenu.wnd:ButtonOptions")
-                .is_some()));
-        });
     }
 
     #[test]
@@ -1567,5 +1291,4 @@ mod receiving_script_ending_tests {
         );
         assert_eq!(is_quit_menu_visible(&mut effects), visible);
     }
-
 }

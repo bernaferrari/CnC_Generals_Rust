@@ -29,7 +29,6 @@ use super::payload::{WindowId, WindowMsgData};
 pub(crate) enum PendingWindowCallback {
     ToggleDiplomacy,
     MessageBox(crate::gui::callbacks::message_box::PendingMessageBox),
-    SkirmishStart(crate::gui::callbacks::skirmish_game_options_menu::PendingSkirmishStart),
 }
 impl PendingWindowCallback {
     fn complete(self, effects: &mut WindowEventEffects<'_>) {
@@ -42,7 +41,6 @@ impl PendingWindowCallback {
                 }
             }
             Self::MessageBox(step) => step.complete(effects),
-            Self::SkirmishStart(step) => step.complete(effects),
         }
     }
 }
@@ -129,20 +127,6 @@ impl<'effects> WindowEventEffects<'effects> {
         &self,
     ) -> Option<crate::gui::callbacks::control_bar_observation::ControlBarCallbackObservation> {
         self.control_bar_observation.clone()
-    }
-    pub(crate) fn challenge(&self) -> &crate::gui::callbacks::challenge_menu::ChallengeMenuState {
-        self.menus
-            .as_ref()
-            .expect("Challenge requires receiving menus")
-            .challenge
-    }
-    pub(crate) fn challenge_mut(
-        &mut self,
-    ) -> &mut crate::gui::callbacks::challenge_menu::ChallengeMenuState {
-        self.menus
-            .as_mut()
-            .expect("Challenge requires receiving menus")
-            .challenge
     }
     pub fn challenge_generals(&self) -> &crate::gui::challenge_generals::ChallengeGenerals {
         self.menus
@@ -505,32 +489,6 @@ impl<'effects> WindowEventEffects<'effects> {
             .as_mut()
             .expect("menu recipient remains installed")
             .map_select = Some(menu);
-        match result {
-            Ok(value) => value,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
-    }
-
-    pub(crate) fn with_credits_menu<R>(
-        &mut self,
-        operation: impl FnOnce(
-            &mut crate::gui::callbacks::menu_callbacks::CreditsMenu,
-            &mut WindowEventEffects<'_>,
-        ) -> R,
-    ) -> R {
-        let menu = self
-            .menus
-            .as_mut()
-            .expect("menu callback requires its receiving client")
-            .credits
-            .take()
-            .expect("same-menu reentry must resume after the current borrowed phase");
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| operation(menu, self)));
-        self.menus
-            .as_mut()
-            .expect("menu recipient remains installed")
-            .credits = Some(menu);
         match result {
             Ok(value) => value,
             Err(payload) => std::panic::resume_unwind(payload),

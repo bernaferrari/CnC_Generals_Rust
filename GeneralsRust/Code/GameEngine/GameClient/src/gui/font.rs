@@ -615,10 +615,6 @@ impl GameFont {
     }
 }
 
-/// Font library for managing loaded fonts
-///
-/// This provides a centralized system for loading, caching, and accessing fonts.
-/// Fonts are cached and reference-counted to avoid duplicate loading.
 // Mutable cache, traversal and statistics belong to this library. Every
 // mutation requires &mut self; the legacy global accessor retains its outer
 // lock, but an independently owned FontLibrary needs no interior mutability.
@@ -716,18 +712,6 @@ impl FontLibrary {
         }
 
         Ok(font_arc)
-    }
-
-    /// Get the first loaded font description.
-    pub fn first_font_desc(&self) -> Option<FontDesc> {
-        let cache = &self.font_cache;
-        cache.keys().next().cloned()
-    }
-
-    /// Get all font descriptions currently loaded
-    pub fn get_loaded_fonts(&self) -> Vec<FontDesc> {
-        let cache = &self.font_cache;
-        cache.keys().cloned().collect()
     }
 
     /// Get the number of fonts currently cached

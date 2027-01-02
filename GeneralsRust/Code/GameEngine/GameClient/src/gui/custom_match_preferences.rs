@@ -18,10 +18,6 @@ impl CustomMatchPreferencesStore {
         &self.prefs
     }
 
-    pub fn prefs_mut(&mut self) -> &mut CustomMatchPreferences {
-        &mut self.prefs
-    }
-
     pub fn load(&mut self) {
         self.prefs = CustomMatchPreferences::new();
     }

@@ -1034,7 +1034,6 @@ fn finish_gameplay_chain(
     result.window_visible = st.saw_window_visible;
     result.wnd_widget_tree_nav = st.saw_wnd_widget_tree_nav;
     result.interactive_gameplay = st.saw_interactive_gameplay;
-    result.skirmish_start_wnd_ok = st.saw_skirmish_start_wnd_ok || result.skirmish_start_wnd_ok;
     for (key, value) in [
         ("presentation", st.presentation_detail.as_str()),
         ("last_cmd", snap.last_gameplay_cmd.as_str()),

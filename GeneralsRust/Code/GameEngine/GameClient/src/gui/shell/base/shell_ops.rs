@@ -82,16 +82,6 @@ impl ShellHandle {
             .unwrap_or(false)
     }
 
-    pub fn is_anim_finished(&self) -> bool {
-        self.owner()
-            .and_then(|owner| {
-                owner.with_manager_ref(|manager| {
-                    owner.with_shell_ref(|shell| shell.is_anim_finished_with_manager(manager))
-                })
-            })
-            .unwrap_or(false)
-    }
-
     pub fn get_screen_count(&self) -> usize {
         self.owner()
             .and_then(|owner| owner.with_shell_ref(|shell| shell.get_screen_count()))
@@ -340,4 +330,3 @@ pub fn queue_shell_window_animation(
         shell.register_with_animate_manager(window, animation, needs_to_finish, delay_ms);
     });
 }
-

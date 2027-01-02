@@ -2,9 +2,6 @@
 // Split from `gui/ingame_ui.rs` dump. Included by `ingame_ui/mod.rs`.
 
 impl InGameUI {
-    pub fn set_minimap_world_bounds(&mut self, min: Vec2, max: Vec2) {
-        self.minimap.world_bounds = (min, max);
-    }
 
     /// Update minimap camera position and viewport size.
     pub fn update_camera(&mut self, position: Vec3, viewport: Vec2) {

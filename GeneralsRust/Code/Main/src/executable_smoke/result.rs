@@ -132,20 +132,8 @@ pub struct ExecutableSmokeResult {
     pub render_items_stable_ok: bool,
     /// Runtime-host opened Skirmish UI screen before start_game.
     pub skirmish_menu_ok: bool,
-    /// Runtime-host exercised SkirmishMenu Start button click path (not WND widget tree).
+    /// The runtime host started the client's skirmish lobby.
     pub skirmish_start_click_ok: bool,
-    /// click_skirmish_start used retail WND ButtonStart path (ok_wnd / wnd_pending).
-    pub skirmish_start_wnd_ok: bool,
-    /// open_skirmish_menu used retail MainMenu.wnd:ButtonSkirmish GBM_SELECTED residual.
-    pub main_menu_skirmish_wnd_ok: bool,
-    /// The headless menu path acknowledged the action through its latch.
-    pub main_menu_skirmish_latched: bool,
-    /// click_skirmish_start used retail map-select overlay OK residual before Start.
-    pub skirmish_map_select_wnd_ok: bool,
-    /// click_skirmish_start applied human+AI slot residual before Start.
-    pub skirmish_slot_config_wnd_ok: bool,
-    /// click_skirmish_start applied cash/SW/speed rules residual before Start.
-    pub skirmish_rules_wnd_ok: bool,
     pub frames_observed: u32,
     pub map_seen: String,
     pub exit_code: Option<i32>,
@@ -298,12 +286,8 @@ impl ExecutableSmokeResult {
                 && self.presentation_live_fallback_ok
                 && self.max_shared_presentation_objects > 0);
         self.host_vertical_slice_ok = self.shell_wnd_ok
-            && (self.main_menu_skirmish_wnd_ok
-                || (!self.windowed_launch && self.main_menu_skirmish_latched))
-            && self.skirmish_map_select_wnd_ok
-            && self.skirmish_slot_config_wnd_ok
-            && self.skirmish_rules_wnd_ok
-            && self.skirmish_start_wnd_ok
+            && self.skirmish_menu_ok
+            && self.skirmish_start_click_ok
             && self.reached_ingame
             && self.gameplay_cmd_ok
             && self.accepted.contains(SmokeCommand::Construct)
@@ -349,12 +333,6 @@ impl Default for ExecutableSmokeResult {
             render_items_stable_ok: false,
             skirmish_menu_ok: false,
             skirmish_start_click_ok: false,
-            skirmish_start_wnd_ok: false,
-            main_menu_skirmish_wnd_ok: false,
-            main_menu_skirmish_latched: false,
-            skirmish_map_select_wnd_ok: false,
-            skirmish_slot_config_wnd_ok: false,
-            skirmish_rules_wnd_ok: false,
             frames_observed: 0,
             map_seen: "-".into(),
             exit_code: None,

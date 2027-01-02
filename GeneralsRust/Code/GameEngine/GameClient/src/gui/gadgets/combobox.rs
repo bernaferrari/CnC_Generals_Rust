@@ -149,16 +149,6 @@ impl ComboBox {
         false
     }
 
-    pub fn selected_item_data(&self) -> Option<i32> {
-        self.selected_item_data_raw().map(|data| data as i32)
-    }
-
-    pub fn selected_item_data_raw(&self) -> Option<usize> {
-        self.selected_index
-            .and_then(|index| self.items.get(index))
-            .and_then(|item| item.data)
-    }
-
     pub fn item_data_raw(&self, index: usize) -> Option<usize> {
         self.items.get(index).and_then(|item| item.data)
     }

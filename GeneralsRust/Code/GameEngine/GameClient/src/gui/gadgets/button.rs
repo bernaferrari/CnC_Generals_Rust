@@ -285,24 +285,6 @@ impl PushButton {
         self
     }
 
-    /// Set click callback (mutable)
-    pub fn set_callback(&mut self, callback: ButtonCallback) {
-        self.callback = Some(callback);
-    }
-
-    /// Set right-click callback
-    pub fn with_right_click_callback(mut self, callback: ButtonCallback) -> Self {
-        self.right_click_callback = Some(callback);
-        self.accepts_right_click = true;
-        self
-    }
-
-    /// Set right-click callback (mutable)
-    pub fn set_right_click_callback(&mut self, callback: ButtonCallback) {
-        self.right_click_callback = Some(callback);
-        self.accepts_right_click = true;
-    }
-
     /// Set whether right-click input is accepted.
     pub fn set_accepts_right_click(&mut self, accepts: bool) {
         self.accepts_right_click = accepts;
@@ -326,30 +308,12 @@ impl PushButton {
         self.style.border_color = color;
     }
 
-    /// Configure clock/progress indicator
-    pub fn with_clock_progress(mut self, progress: u8, color: Color) -> Self {
-        self.style.clock_mode = ClockMode::Normal;
-        self.style.clock_progress = progress.min(100);
-        self.style.clock_color = color;
-        self.clock_lifetime.set(ClockLifetime::Once);
-        self
-    }
-
     /// Set clock progress (0-100)
     pub fn set_clock_progress(&mut self, progress: u8, color: Color) {
         self.style.clock_mode = ClockMode::Normal;
         self.style.clock_progress = progress.min(100);
         self.style.clock_color = color;
         self.clock_lifetime.set(ClockLifetime::Once);
-    }
-
-    /// Configure inverse clock (shows remaining progress)
-    pub fn with_inverse_clock(mut self, progress: u8, color: Color) -> Self {
-        self.style.clock_mode = ClockMode::Inverse;
-        self.style.clock_progress = progress.min(100);
-        self.style.clock_color = color;
-        self.clock_lifetime.set(ClockLifetime::Once);
-        self
     }
 
     /// Set inverse clock progress
@@ -398,12 +362,6 @@ impl PushButton {
     /// Set alternative sound (mutable)
     pub fn set_alt_sound<S: Into<String>>(&mut self, sound: Option<S>) {
         self.style.alt_sound = sound.map(|s| s.into());
-    }
-
-    /// Set custom user data
-    pub fn with_user_data<S: Into<String>>(mut self, data: S) -> Self {
-        self.user_data = Some(data.into());
-        self
     }
 
     /// Set user data (mutable)
@@ -971,13 +929,6 @@ impl PushButtonBuilder {
 
     pub fn clock(mut self, progress: u8, color: Color) -> Self {
         self.style.clock_mode = ClockMode::Normal;
-        self.style.clock_progress = progress.min(100);
-        self.style.clock_color = color;
-        self
-    }
-
-    pub fn inverse_clock(mut self, progress: u8, color: Color) -> Self {
-        self.style.clock_mode = ClockMode::Inverse;
         self.style.clock_progress = progress.min(100);
         self.style.clock_color = color;
         self

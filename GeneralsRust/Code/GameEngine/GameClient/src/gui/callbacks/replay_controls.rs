@@ -96,19 +96,10 @@ pub fn toggle_replay_controls_with_port(
     toggle_replay_controls_owned(receiving_manager, replay);
 }
 
-/// Standalone Core adapter reads its legacy mode only at this boundary.
-pub fn show_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
-    show_replay_controls_with_port(receiving_manager, None);
-}
-
 pub fn hide_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
     (|manager: &mut crate::gui::window_manager::WindowManager| {
         hide_replay_controls_owned(manager, false)
     })(receiving_manager);
-}
-
-pub fn toggle_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
-    toggle_replay_controls_with_port(receiving_manager, None);
 }
 
 #[cfg(test)]

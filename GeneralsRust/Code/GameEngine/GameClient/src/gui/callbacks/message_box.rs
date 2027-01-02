@@ -236,14 +236,6 @@ impl MessageBoxCallbacks {
         }
     }
 
-    /// Handle message box system messages
-
-    /// Show message box with specified parameters
-
-    /// Hide message box
-
-    /// Set message box result
-
     /// Get message box result (non-blocking)
     pub fn get_result(&self) -> Option<MessageBoxResult> {
         self.result.clone()
@@ -253,7 +245,6 @@ impl MessageBoxCallbacks {
     pub fn is_visible(&self) -> bool {
         self.visible
     }
-
 }
 
 impl Default for MessageBoxCallbacks {
@@ -274,8 +265,6 @@ impl ExtendedMessageBoxCallbacks {
         }
     }
 
-    /// Delegate methods to base implementation
-
     pub fn get_result(&self) -> Option<MessageBoxResult> {
         self.base.get_result()
     }
@@ -283,7 +272,6 @@ impl ExtendedMessageBoxCallbacks {
     pub fn is_visible(&self) -> bool {
         self.base.is_visible()
     }
-
 }
 
 impl Default for ExtendedMessageBoxCallbacks {
@@ -303,8 +291,6 @@ impl QuitMessageBoxCallbacks {
             base: MessageBoxCallbacks::new(),
         }
     }
-
-    /// Delegate methods to base implementation
 
     pub fn get_result(&self) -> Option<MessageBoxResult> {
         self.base.get_result()
@@ -934,31 +920,6 @@ pub fn message_box_ok(
     )
 }
 
-pub fn message_box_cancel(
-    title: &str,
-    body: &str,
-    cancel_callback: Option<MessageBoxFunc>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> Option<Rc<RefCell<GameWindow>>> {
-    gogo_message_box(
-        -1,
-        -1,
-        -1,
-        -1,
-        MSG_BOX_CANCEL,
-        title,
-        body,
-        None,
-        None,
-        None,
-        cancel_callback,
-        false,
-        receiving_manager,
-        effects,
-    )
-}
-
 pub fn ex_message_box_ok_cancel(
     title: &str,
     body: &str,
@@ -1012,7 +973,6 @@ pub use owner::{
 mod tests {
     use super::*;
 use crate::gui::game_window::WindowEventEffects;
-
 }
 
 /// Last MessageBox action recorded on this system.
@@ -1029,249 +989,6 @@ pub enum ResidualMessageBoxAction {
     No = 7,
     Cancel = 8,
     Hide = 9,
-}
-
-fn apply_message_box_show(
-    title: &str,
-    body: &str,
-    kind: MessageBoxType,
-    action: ResidualMessageBoxAction,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    effects.with_message_boxes(|owner| {
-        let mb = &mut owner.standard;
-        mb.visible = true;
-        mb.title = title.into();
-        mb.message = body.into();
-        mb.message_type = kind;
-        mb.result = None;
-        owner.last_action = action;
-    });
-    true
-}
-pub fn simulate_message_box_show_ok(
-    title: &str,
-    body: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_show(
-        title,
-        body,
-        MessageBoxType::Ok,
-        ResidualMessageBoxAction::ShowOk,
-        effects,
-    )
-}
-pub fn simulate_message_box_show_yes_no(
-    title: &str,
-    body: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_show(
-        title,
-        body,
-        MessageBoxType::YesNo,
-        ResidualMessageBoxAction::ShowYesNo,
-        effects,
-    )
-}
-pub fn simulate_message_box_show_ok_cancel(
-    title: &str,
-    body: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_show(
-        title,
-        body,
-        MessageBoxType::OkCancel,
-        ResidualMessageBoxAction::ShowOkCancel,
-        effects,
-    )
-}
-pub fn simulate_message_box_show_yes_no_cancel(
-    title: &str,
-    body: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_show(
-        title,
-        body,
-        MessageBoxType::YesNoCancel,
-        ResidualMessageBoxAction::ShowYesNoCancel,
-        effects,
-    )
-}
-fn apply_message_box_result(
-    result: MessageBoxResult,
-    action: ResidualMessageBoxAction,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    effects.with_message_boxes(|o| {
-        o.standard.result = Some(result);
-        o.standard.visible = false;
-        o.last_action = action;
-    });
-    true
-}
-pub fn simulate_message_box_ok_button_gadget_selected(
-    _manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_result(MessageBoxResult::Ok, ResidualMessageBoxAction::Ok, effects)
-}
-pub fn simulate_message_box_yes_button_gadget_selected(
-    _manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_result(
-        MessageBoxResult::Yes,
-        ResidualMessageBoxAction::Yes,
-        effects,
-    )
-}
-pub fn simulate_message_box_no_button_gadget_selected(
-    _manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_result(MessageBoxResult::No, ResidualMessageBoxAction::No, effects)
-}
-pub fn simulate_message_box_cancel_button_gadget_selected(
-    _manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    apply_message_box_result(
-        MessageBoxResult::Cancel,
-        ResidualMessageBoxAction::Cancel,
-        effects,
-    )
-}
-pub fn simulate_message_box_hide(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    effects.with_message_boxes(|o| {
-        o.standard.visible = false;
-        o.last_action = ResidualMessageBoxAction::Hide;
-    });
-    true
-}
-pub fn simulate_message_box_prepare_yes(
-    title: &str,
-    body: &str,
-    manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_message_box_show_yes_no(title, body, effects)
-        && simulate_message_box_yes_button_gadget_selected(manager, effects)
-}
-pub fn simulate_message_box_prepare_ok(
-    title: &str,
-    body: &str,
-    manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    simulate_message_box_show_ok(title, body, effects)
-        && simulate_message_box_ok_button_gadget_selected(manager, effects)
-}
-
-fn drive_os_wnd_message_box_named(
-    name: &str,
-    latch: impl FnOnce(
-        &mut crate::gui::window_manager::WindowManager,
-        &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> bool,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    if !crate::gui::dispatch_os_click_named_window(name, effects) {
-        return false;
-    }
-    effects.with_manager(|manager, effects| latch(manager, effects))
-}
-
-pub fn drive_os_wnd_message_box_ok_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_message_box_named(
-        "MessageBox.wnd:ButtonOk",
-        simulate_message_box_ok_button_gadget_selected,
-        effects,
-    )
-}
-
-pub fn drive_os_wnd_message_box_yes_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_message_box_named(
-        "MessageBox.wnd:ButtonYes",
-        simulate_message_box_yes_button_gadget_selected,
-        effects,
-    )
-}
-
-pub fn drive_os_wnd_message_box_no_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_message_box_named(
-        "MessageBox.wnd:ButtonNo",
-        simulate_message_box_no_button_gadget_selected,
-        effects,
-    )
-}
-
-pub fn drive_os_wnd_message_box_cancel_like_cpp(
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    drive_os_wnd_message_box_named(
-        "MessageBox.wnd:ButtonCancel",
-        simulate_message_box_cancel_button_gadget_selected,
-        effects,
-    )
-}
-
-/// Human click-through: show Yes/No via title/body gadgets then ButtonYes.
-pub fn drive_os_wnd_message_box_prepare_yes_like_cpp(
-    title: &str,
-    body: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked_title =
-        crate::gui::dispatch_os_click_named_window("MessageBox.wnd:StaticTextTitle", effects);
-    let clicked_body =
-        crate::gui::dispatch_os_click_named_window("MessageBox.wnd:StaticTextMessage", effects);
-    let clicked_yes = drive_os_wnd_message_box_yes_like_cpp(effects);
-    if !clicked_title && !clicked_body && !clicked_yes {
-        return false;
-    }
-    if !clicked_yes {
-        let _ = simulate_message_box_show_yes_no(title, body, effects);
-        return drive_os_wnd_message_box_yes_like_cpp(effects)
-            || effects.with_manager(|manager, effects| {
-                simulate_message_box_prepare_yes(title, body, manager, effects)
-            });
-    }
-    true
-}
-
-pub fn drive_os_wnd_message_box_prepare_ok_like_cpp(
-    title: &str,
-    body: &str,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) -> bool {
-    let clicked_title =
-        crate::gui::dispatch_os_click_named_window("MessageBox.wnd:StaticTextTitle", effects);
-    let clicked_body =
-        crate::gui::dispatch_os_click_named_window("MessageBox.wnd:StaticTextMessage", effects);
-    let clicked_ok = drive_os_wnd_message_box_ok_like_cpp(effects);
-    if !clicked_title && !clicked_body && !clicked_ok {
-        return false;
-    }
-    if !clicked_ok {
-        let _ = simulate_message_box_show_ok(title, body, effects);
-        return drive_os_wnd_message_box_ok_like_cpp(effects)
-            || effects.with_manager(|manager, effects| {
-                simulate_message_box_prepare_ok(title, body, manager, effects)
-            });
-    }
-    true
 }
 
 #[cfg(test)]
@@ -1300,7 +1017,6 @@ mod os_wnd_tests {
             let _ = button.borrow_mut().hide_without_manager_side_effects(false);
         });
     }
-
 }
 
 impl Default for ResidualMessageBoxAction {

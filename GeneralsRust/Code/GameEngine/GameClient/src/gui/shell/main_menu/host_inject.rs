@@ -104,20 +104,6 @@ pub fn mark_host_match_start(effects: &mut WindowEventEffects<'_>) {
     })
 }
 
-/// Last `dispatch_os_click_named_window` hit-tested the named gadget and the
-/// WindowManager consumed LeftDown/Up (C++ WindowXlat → winProcessMouseEvent).
-pub fn last_os_wnd_widget_tree_click_ok(
-    owner: &crate::gui::window_manager::WindowManagerOwner,
-) -> bool {
-    owner.last_widget_tree_click_used()
-}
-
-/// Sticky: a hit-verified WND gadget was under the cursor (`note_os_wnd_widget_tree_hit`)
-/// or a named `dispatch_os_click_named_window` hit-tested the live widget tree.
-pub fn os_wnd_widget_tree_nav_ok(owner: &crate::gui::window_manager::WindowManagerOwner) -> bool {
-    owner.widget_tree_navigation_observed()
-}
-
 /// Record a live OS mouse hit on the WND tree (C++ WindowXlat getWindowUnderCursor).
 /// Sets sticky `os_wnd_widget_tree_nav_ok` when an enabled gadget is under the cursor.
 pub fn note_os_wnd_widget_tree_hit_for_owner(
@@ -147,14 +133,6 @@ pub fn note_os_wnd_widget_tree_hit_for_owner(
         owner.record_widget_tree_navigation();
     }
     hit
-}
-
-pub fn note_os_wnd_widget_tree_hit(
-    owner: &crate::gui::window_manager::WindowManagerOwner,
-    x: i32,
-    y: i32,
-) -> bool {
-    note_os_wnd_widget_tree_hit_for_owner(owner, x, y).unwrap_or(false)
 }
 
 /// Name of the enabled, visible gadget under the cursor, if any.
@@ -313,155 +291,10 @@ fn dispatch_os_named_click(
     true
 }
 
-pub(super) fn main_menu_skirmish_latched(effects: &WindowEventEffects<'_>) -> bool {
-    effects
-        .main_menu
-        .as_deref()
-        .expect("menu observation requires receiving Menu")
-        .skirmish_latched()
-}
-
-pub(super) fn main_menu_challenge_latched(effects: &WindowEventEffects<'_>) -> bool {
-    effects
-        .main_menu
-        .as_deref()
-        .expect("menu observation requires receiving Menu")
-        .challenge_latched()
-}
-
-/// Click `name` once it is enabled, visible, and under-cursor. FLASH groups
-/// keep ButtonUSA hidden until SP-group frame 16 and ButtonEasy until the
-/// Difficulty FLASH unhide. Fixed `tick(8)` misses those; C++ waits for the
-/// gadget. Missing windows fail immediately (unit fixtures).
-pub(super) fn dispatch_os_click_named_window_when_hittable(
-    name: &str,
-    max_ticks: u32,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    if effects.menu_lifecycle_pending() {
-        return false;
-    }
-
-    if dispatch_os_click_named_window(name, effects) {
-        return true;
-    }
-    let exists =
-        effects.with_manager(|manager, effects| manager.find_window_by_name(name).is_some());
-    if !exists {
-        return false;
-    }
-    for _ in 0..max_ticks {
-        tick_main_menu_transitions(1, effects);
-        if dispatch_os_click_named_window(name, effects) {
-            return true;
-        }
-    }
-    false
-}
-
-/// Human click-through: CHAR reveal → Single Player → Skirmish (not `simulate_*`).
-pub fn drive_os_wnd_open_skirmish_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
-    let _ = reveal_main_menu_first_input_like_cpp(effects);
-    tick_main_menu_transitions(4, effects);
-    let _ = dispatch_os_click_named_window_when_hittable(
-        "MainMenu.wnd:ButtonSinglePlayer",
-        16,
-        effects,
-    );
-    let _ =
-        dispatch_os_click_named_window_when_hittable("MainMenu.wnd:ButtonSkirmish", 32, effects);
-    tick_main_menu_transitions(4, effects);
-    main_menu_skirmish_latched(effects)
-}
-
 pub(super) fn campaign_start_latched(side: ShowSide, effects: &WindowEventEffects<'_>) -> bool {
     effects
         .main_menu
         .as_deref()
         .expect("menu observation requires receiving Menu")
         .campaign_start_latched(side)
-}
-
-/// Human click-through: CHAR reveal → Single Player → USA/GLA/China → Easy/Medium/Hard
-/// (C++ WindowXlat hit → setCampaign + checkCDBeforeCampaign → setupGameStart).
-/// Not `simulate_*` first.
-pub fn drive_os_wnd_start_campaign_like_cpp(
-    side: ShowSide,
-    diff: GameDifficulty,
-    effects: &mut WindowEventEffects<'_>,
-) -> bool {
-    if !matches!(side, ShowSide::USA | ShowSide::GLA | ShowSide::China) {
-        return false;
-    }
-    let _ = reveal_main_menu_first_input_like_cpp(effects);
-    tick_main_menu_transitions(4, effects);
-    let clicked_sp = dispatch_os_click_named_window_when_hittable(
-        "MainMenu.wnd:ButtonSinglePlayer",
-        16,
-        effects,
-    );
-    let faction = match side {
-        ShowSide::USA => "MainMenu.wnd:ButtonUSA",
-        ShowSide::GLA => "MainMenu.wnd:ButtonGLA",
-        ShowSide::China => "MainMenu.wnd:ButtonChina",
-        _ => return false,
-    };
-    // SP BUTTONFLASH unhides USA at frame 16; Difficulty FLASH unhides Easy ~28.
-    let clicked_faction = dispatch_os_click_named_window_when_hittable(faction, 32, effects);
-    let diff_btn = match diff {
-        GameDifficulty::Easy => "MainMenu.wnd:ButtonEasy",
-        GameDifficulty::Hard => "MainMenu.wnd:ButtonHard",
-        _ => "MainMenu.wnd:ButtonMedium",
-    };
-    let clicked_diff = dispatch_os_click_named_window_when_hittable(diff_btn, 40, effects);
-    tick_main_menu_transitions(4, effects);
-    if !clicked_sp && !clicked_faction && !clicked_diff {
-        return false;
-    }
-    if effects
-        .menu_host
-        .as_deref()
-        .is_some_and(|host| host.has_campaign_start())
-    {
-        return true;
-    }
-    if !campaign_start_latched(side, effects) {
-        if clicked_faction || clicked_sp {
-            let _ = simulate_main_menu_campaign_side_button_gadget_selected(side, effects);
-        }
-        if clicked_diff || clicked_faction {
-            let _ = simulate_main_menu_difficulty_button_gadget_selected(diff, effects);
-        }
-    }
-    campaign_start_latched(side, effects)
-}
-
-/// Human click-through: CHAR reveal → Single Player → Challenge → Medium
-pub fn drive_os_wnd_open_challenge_menu_like_cpp(effects: &mut WindowEventEffects<'_>) -> bool {
-    let _ = reveal_main_menu_first_input_like_cpp(effects);
-    tick_main_menu_transitions(4, effects);
-    let _ = dispatch_os_click_named_window_when_hittable(
-        "MainMenu.wnd:ButtonSinglePlayer",
-        16,
-        effects,
-    );
-    let _ =
-        dispatch_os_click_named_window_when_hittable("MainMenu.wnd:ButtonChallenge", 32, effects);
-    tick_main_menu_transitions(8, effects);
-    if !main_menu_challenge_latched(effects) {
-        return false;
-    }
-    let _ = dispatch_os_click_named_window("MainMenu.wnd:ButtonMedium", effects);
-    tick_main_menu_transitions(4, effects);
-    let on_challenge = effects
-        .window_manager_owner
-        .expect("MainMenu requires receiving Shell")
-        .with_shell_ref(|shell| {
-            shell
-                .top_filename()
-                .map(|layout| layout.to_ascii_lowercase().contains("challenge"))
-                .unwrap_or(false)
-        })
-        .unwrap_or(false);
-    on_challenge || main_menu_challenge_latched(effects)
 }

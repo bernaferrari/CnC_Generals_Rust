@@ -113,20 +113,6 @@ pub(super) fn project_screen(
             collect_controls(&root.borrow(), true, manager, &mut projection, OptionsArea::Controls)?;
         }
     }
-    if name == "skirmishgameoptionsmenu.wnd" {
-        let stat_text = |suffix: &str| {
-            let path = format!("SkirmishGameOptionsMenu.wnd:StaticText{suffix}");
-            let window = manager.find_window_by_name(&path)?;
-            let text = window.borrow().get_text().to_owned();
-            (!text.is_empty()).then_some(text)
-        };
-        let stats: Vec<_> = CAREER_STATS.into_iter().filter_map(|key| {
-            Some((stat_text(key)?, stat_text(&format!("{key}Value"))?))
-        }).collect();
-        if !stats.is_empty() {
-            projection.controls.push(MenuControl::CareerStats(stats));
-        }
-    }
     let options = projection.finish_options(manager);
     let mut controls = projection.controls;
     if name == "messagebox.wnd"

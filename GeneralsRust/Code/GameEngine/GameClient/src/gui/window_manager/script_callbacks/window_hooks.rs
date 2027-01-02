@@ -192,19 +192,9 @@ pub(super) fn bind_system(manager: &WindowManager, window: &mut GameWindow, name
                 window.set_user_data(state.clone());
             }
         }
-        "ChallengeMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                challenge_menu_system(window, msg, data1, data2, effects)
-            });
-        }
         "ScoreScreenSystem" => {
             window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 score_screen_system(window, msg, data1, data2, effects)
-            });
-        }
-        "SkirmishGameOptionsMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                skirmish_game_options_menu_system(window, msg, data1, data2, effects)
             });
         }
         "PassMessagesToParentSystem" => {
@@ -382,19 +372,9 @@ pub(super) fn bind_input(window: &mut GameWindow, name: &str) {
                 replay_menu_input(window, msg, data1, data2, effects)
             });
         }
-        "ChallengeMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                challenge_menu_input(window, msg, data1, data2, effects)
-            });
-        }
         "ScoreScreenInput" => {
             window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 score_screen_input(window, msg, data1, data2, effects)
-            });
-        }
-        "SkirmishGameOptionsMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                skirmish_game_options_menu_input(window, msg, data1, data2, effects)
             });
         }
         other => {

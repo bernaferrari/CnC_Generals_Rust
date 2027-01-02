@@ -96,9 +96,7 @@ mod main_menu_online {
 }
 use thiserror::Error;
 
-
 fn raise_gamespy_message_boxes() {}
-
 
 fn update_gamespy_overlays() {}
 
@@ -701,14 +699,6 @@ impl MainMenu {
             && state.show_side == side
             && state.start_game
             && !state.launch_challenge_menu
-    }
-    pub fn challenge_latched(&self) -> bool {
-        self.state.campaign_selected && self.state.launch_challenge_menu
-    }
-    pub fn skirmish_latched(&self) -> bool {
-        self.state.button_pushed
-            && self.state.campaign_selected
-            && !self.state.launch_challenge_menu
     }
 
     pub fn complete_source_campaign_start(&mut self) {
@@ -1917,7 +1907,6 @@ impl MainMenu {
             _ => {}
         }
     }
-
 }
 
 impl Default for MainMenu {

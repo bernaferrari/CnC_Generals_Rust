@@ -53,15 +53,7 @@ pub(super) fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
                     return match project_screen(&layout, None, state, manager, Some(catalog)) {
-                        Some(mut screen) => {
-                            if screen.layout == "skirmishgameoptionsmenu.wnd" {
-                                use game_client::gui::callbacks::skirmish_game_options_menu::skirmish_capacity_warning;
-                                screen.capacity_warning = skirmish_capacity_warning(
-                                    engine.control.game_client.window_manager_owner_ref(), manager,
-                                );
-                            }
-                            MenuProjection::Active(screen)
-                        },
+                        Some(screen) => MenuProjection::Active(screen),
                         // ChallengeMenu.cpp hides GadgetParent for the first two
                         // ticks. Keep the outgoing frame until its cards are ready.
                         None if state == GameState::Menu && matches!(
