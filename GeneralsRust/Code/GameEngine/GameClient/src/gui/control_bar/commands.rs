@@ -175,7 +175,7 @@ mod tests {
     }
 
     const BUILDER: &str = "CommandButton Command_Builder\n Command = UNIT_BUILD\n Object = Builder\n ButtonImage = Builder1\nEnd\n\
-        CommandButton Command_Promote\n Command = PURCHASE_SCIENCE\n ButtonImage = Builder2\n DescriptiveText = CONTROLBAR:Better\nEnd\n";
+        CommandButton Command_Promote\n Command = PURCHASE_SCIENCE\n ButtonImage = Builder2\n DescriptLabel = CONTROLBAR:Better\nEnd\n";
 
     #[test]
     fn a_press_names_the_shown_casters_and_a_stale_one_is_refused() {
