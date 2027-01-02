@@ -119,7 +119,7 @@ fn waypoint_map(root: &std::path::Path, endpoint_x: f32) -> std::path::PathBuf {
     map.close_data_chunk();
     sides.write_sides_data_chunk(
         &mut map,
-        &script_engine.script_template_lookup(),
+        &script_engine.template_lookup(),
         game_engine::common::name_key_generator::NameKeyGenerator::name_to_key,
     );
 

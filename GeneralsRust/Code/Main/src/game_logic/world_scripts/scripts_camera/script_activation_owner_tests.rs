@@ -5,7 +5,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptGroup, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 
 fn action(kind: ScriptActionType, name: &str) -> Box<ScriptAction> {
     let mut action = ScriptAction::new(kind);
@@ -37,11 +36,8 @@ fn script(name: &str, actions: Vec<Box<ScriptAction>>, one_shot: bool) -> Box<Sc
 
 fn install(world: &mut GameLogic, list: ScriptList) {
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.scenario.scripting.mission_scripts.clone(),
-    ))));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list.clone())))
+        .install_script_list(0, Some(Box::new(list.clone())), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world.scenario.scripting.loaded_script_lists = vec![list];
@@ -108,7 +104,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
         let second = timed_list(second_name, "SecondTimer", true);
         world
             .with_script_execution(|engine, _| {
-                engine.set_script_list_for_player(1, Some(Box::new(second.clone())))
+                engine.install_script_list(1, Some(Box::new(second.clone())), |lo, _| lo, |_| None)
             })
             .unwrap()
             .unwrap();
@@ -165,7 +161,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
             .unwrap()
             .frame_mut()
             .variables
-            .set_flag("Second", true)
+            .frame_mut().variables.set_flag("Second", true)
             .unwrap();
         world.with_own_services_mut(GameLogic::update);
     }

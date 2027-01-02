@@ -32,7 +32,7 @@ fn script(action_type: ScriptActionType, factory: bool, factory_name: &str) -> S
     list.append_script(Box::new(authored));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(1, Some(Box::new(list)))
+        .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -88,7 +88,7 @@ fn enable_then_conditionally_disable_base() -> ScriptInterpreter {
     list.append_script(Box::new(second));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(1, Some(Box::new(list)))
+        .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -209,7 +209,7 @@ fn missing_receiving_this_player_does_not_mutate_local_or_peer_player() {
     list.append_script(Box::new(authored));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(2, Some(Box::new(list)))
+        .install_script_list(2, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     alpha
         .advance_script_frame_with(&engine)

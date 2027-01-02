@@ -1,7 +1,6 @@
 //! C++ ScriptConditions.cpp1427–1438 queries and flushes the driving engine.
 use super::*;
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
@@ -23,7 +22,6 @@ fn message(text: &str) -> Box<ScriptAction> {
 fn authored(retained: Option<Arc<MissionScriptHooks>>) -> ScriptInterpreter {
     let mut engine = crate::game_logic::detached_script_interpreter();
     if let Some(hooks) = retained {
-        engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(hooks))));
     }
     install_completion_scripts(&mut engine, NAME);
     engine
@@ -57,7 +55,7 @@ fn install_completion_scripts(engine: &mut ScriptInterpreter, name: &str) {
         list.append_script(Box::new(script));
     }
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
 }
 

@@ -137,7 +137,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
-        engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
+        engine.install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None).unwrap();
         let owner = client.ui_owner();
         let mut messages = Vec::new();
         let (_, snow, _, _, effects, stream, text) =

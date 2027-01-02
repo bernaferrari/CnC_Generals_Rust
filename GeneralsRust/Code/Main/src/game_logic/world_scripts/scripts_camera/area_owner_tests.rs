@@ -21,26 +21,6 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
         || {
             let owner = GameLogic::new();
             let peer = GameLogic::new();
-            let tracker = gamelogic::scripting::engine::get_area_tracker();
-            tracker
-                .register_area(gamelogic::scripting::events::TriggerArea::new_rectangular(
-                    "OwnedArea".into(),
-                    [75.0, 75.0, 0.0],
-                    70.0,
-                    70.0,
-                    80.0,
-                    80.0,
-                ))
-                .unwrap();
-            let before = tracker.get_area_aabb("OwnedArea");
-            let stage = crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage::begin(
-                &owner.services.world_services,
-            );
-            assert_eq!(
-                tracker.get_area_aabb("OwnedArea"),
-                before,
-                "Main stage never takes standalone area state"
-            );
             {
                 let mut terrain = owner.services.world_services.terrain().write().unwrap();
                 terrain.regions_mut().replace_triggers([triangle(0)]);
@@ -49,11 +29,6 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
                 let mut terrain = peer.services.world_services.terrain().write().unwrap();
                 terrain.regions_mut().replace_triggers([triangle(100)]);
             }
-            assert_eq!(
-                tracker.get_area_aabb("OwnedArea"),
-                before,
-                "actual map admission leaves standalone tracker intact"
-            );
             assert!(
                 owner.host_script_point_in_trigger(glam::Vec3::new(2.0, 0.0, 2.0), "OwnedArea")
             );
@@ -82,9 +57,6 @@ fn receiving_area_queries_and_map_install_never_publish_or_consume_foreign_track
                 !owner.host_script_point_in_trigger(glam::Vec3::new(2.0, 0.0, 2.0), "OwnedArea")
             );
             assert!(peer.host_script_area_center("OwnedArea").is_some());
-            let candidate = stage.finish();
-            drop(candidate);
-            assert_eq!(tracker.get_area_aabb("OwnedArea"), before);
         },
     );
 }

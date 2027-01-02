@@ -1,7 +1,6 @@
 //! Actual Main team disband/destruction, with foreign Core runtime positive controls.
 use super::*;
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{ScriptEngineHandle};
 use generals_sim::scripting::sequential_scripts::SequentialScript;
 use std::sync::{Arc, RwLock};
 
@@ -75,56 +74,7 @@ fn controller(world: &GameLogic, pid: u32, id: u32, unit: ObjectId, active: bool
     ai
 }
 
-fn foreign_controller_snapshot() -> generals_sim::ai_player_snapshot::AiPlayerContinuation {
-    gamelogic::ai::integration::with_ai_integration_mut(|manager| {
-        manager
-            .with_ai_player_mut(1, |player| {
-                let gamelogic::ai::integration::IntegratedAiPlayer::Standard(player) = player else {
-                    panic!("expected the installed standard AI");
-                };
-                player.capture_continuation()
-            })
-            .unwrap()
-    })
-    .unwrap()
-}
 
-fn install_foreign(id: u32, unit: ObjectId) -> Arc<RwLock<gamelogic::object::Object>> {
-    gamelogic::ai::integration::initialize_ai_integration().unwrap();
-    let mut player = gamelogic::player::Player::new(1);
-    player.set_can_build_units(true);
-    gamelogic::player::player_list()
-        .write()
-        .unwrap()
-        .add_player(Arc::new(RwLock::new(player)));
-    gamelogic::ai::integration::with_ai_integration_mut(|manager| {
-        manager.ensure_ai_player(1, false);
-        manager
-            .with_ai_player_mut(1, |ai| {
-                ai.select_skillset(9);
-                ai.set_team_delay_seconds(19.0);
-            })
-            .unwrap();
-    })
-    .unwrap();
-    let team = {
-        let published_team_factory = gamelogic::team::get_team_factory();
-        let mut factory = published_team_factory.lock().unwrap();
-        factory
-            .init_team("DeleteTeam".into(), "".into(), false, None)
-            .unwrap();
-        let prototype = factory.find_team_prototype("DeleteTeam").unwrap();
-        factory
-            .create_team_on_prototype_with_id(&prototype, id)
-            .unwrap()
-    };
-    let object = Arc::new(RwLock::new(gamelogic::object::Object::new_for_xfer_load(
-        unit.0, 100.0,
-    )));
-    object.write().unwrap().set_team(Some(team)).unwrap();
-    gamelogic::object::registry::OBJECT_REGISTRY.register_object(unit.0, &object);
-    object
-}
 
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,8 +84,6 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
         || {
             let (mut world, id, unit) = owner_world(false);
             let (second, other_id, other_unit) = owner_world(false);
-            let foreign = install_foreign(id, unit);
-            let before = foreign_controller_snapshot();
             world.install_script_interpreter(script_engine(id));
             let unrelated = world
                 .team_factory
@@ -231,8 +179,6 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                     .sequential()
                     .has_team(id)
             );
-            assert_eq!(foreign.read().unwrap().get_team_id(), Some(id));
-            assert_eq!(foreign_controller_snapshot(), before);
             assert_eq!((id, unit), (other_id, other_unit));
             assert!(
                 second

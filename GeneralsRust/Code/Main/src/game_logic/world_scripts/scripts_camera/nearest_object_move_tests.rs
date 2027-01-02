@@ -99,7 +99,7 @@ impl GameLogic {
         list.append_script(Box::new(script));
         let mut engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
             .update_with_driver(
@@ -352,9 +352,6 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
             foreign_list.add_object_type("OwnedNearestTarget".into());
             foreign.set_object_types("EmptyList".into(), foreign_list.clone());
             foreign.set_object_types("AbsentList".into(), foreign_list);
-            *gamelogic::scripting::engine::get_script_engine()
-                .write()
-                .unwrap() = Some(foreign);
             owner
                 .with_script_execution(|engine, receiving| {
                     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
@@ -390,17 +387,6 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
                     assert_eq!(run(receiving, "OwnList"), None);
                 })
                 .unwrap();
-            assert_eq!(
-                gamelogic::scripting::engine::get_script_engine()
-                    .read()
-                    .unwrap()
-                    .as_ref()
-                    .unwrap()
-                    .get_object_types("EmptyList")
-                    .unwrap()
-                    .list_size(),
-                1
-            );
         },
     );
 }

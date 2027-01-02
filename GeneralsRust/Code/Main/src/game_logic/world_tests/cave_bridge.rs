@@ -366,7 +366,7 @@ fn set_cave_index_runs_on_the_receiving_host() {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    dispatch_engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
+    dispatch_engine.install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None).unwrap();
     logic.advance_script_frame_with(&dispatch_engine).unwrap();
     assert_eq!(logic.host_object(b).unwrap().transit.passengers.cave_index, 2);
     assert_eq!(logic.economy.infrastructure.cave_system.index_of(b), Some(2));

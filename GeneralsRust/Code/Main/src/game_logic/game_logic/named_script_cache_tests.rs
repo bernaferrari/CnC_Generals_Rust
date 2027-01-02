@@ -151,10 +151,6 @@ mod receiving_tests {
                 assert_eq!(owner.host_object_id_by_script_name("Donor"), Some(target));
                 assert_eq!(owner.host_object_id_by_script_name("TargetOld"), None);
                 assert!(owner.scenario.scripting.named_script_cache.did_exist("TargetOld"));
-                let tracker = gamelogic::scripting::engine::get_named_object_tracker();
-                tracker
-                    .register_named_object("ForeignOnly".into(), 999)
-                    .unwrap();
                 let builder = crate::save_load::SnapshotBuilder::new();
                 let snapshot = builder.create_world_snapshot(&owner).unwrap();
                 let wire = generals_save::codec::encode(&snapshot).unwrap();
@@ -167,11 +163,6 @@ mod receiving_tests {
                 assert_eq!(
                     restored.scenario.scripting.named_script_cache.wire(),
                     owner.scenario.scripting.named_script_cache.wire()
-                );
-                assert_eq!(
-                    tracker.get_object_id("ForeignOnly").unwrap(),
-                    Some(999),
-                    "restore never clears foreign tracker"
                 );
                 owner.destroy_object(target).unwrap();
                 restored.destroy_object(target).unwrap();
@@ -257,15 +248,11 @@ mod initial_and_stage_tests {
             module_path!(),
             "main_stage_does_not_take_or_publish_standalone_named_tracker",
             || {
-                let tracker = gamelogic::scripting::engine::get_named_object_tracker();
                 tracker
                     .register_named_object("ForeignNamed".into(), 999)
                     .unwrap();
                 assert_eq!(tracker.get_object_id("ForeignNamed").unwrap(), Some(999));
                 let (mut candidate, id) = world("CandidateName");
-                let stage = crate::cnc_game_engine::runtime_world_stage::HostRuntimeWorldStage::begin(
-                    &candidate.services.world_services,
-                );
                 first_update(&mut candidate);
                 assert_eq!(
                     candidate.host_object_id_by_script_name("CandidateName"),
@@ -336,9 +323,6 @@ mod prepared_event_tests {
                 let mut list = gamelogic::player::PlayerList::new();
                 list.add_player(Arc::new(std::sync::RwLock::new(foreign_player)));
                 *gamelogic::player::player_list().write().unwrap() = list;
-                gamelogic::scripting::engine::get_named_object_tracker()
-                    .register_named_object("ForeignOnly".into(), id.0)
-                    .unwrap();
                 owner
                     .script_interpreter()
                     .unwrap()

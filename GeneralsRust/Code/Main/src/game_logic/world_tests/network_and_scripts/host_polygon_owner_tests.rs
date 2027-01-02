@@ -10,13 +10,11 @@ fn live_host_polygon_inside_and_enter_without_object_registry() {
         || {
             use game_engine::common::ascii_string::AsciiString;
             use glam::IVec3 as ICoord3D;
-            use gamelogic::object::registry::OBJECT_REGISTRY;
             use game_engine::polygon_trigger::PolygonTrigger;
             use generals_sim::scripting::program::{
                 Condition, ConditionType, Parameter, ParameterType,
             };
 
-            assert!(OBJECT_REGISTRY.is_empty());
             let trigger = PolygonTrigger::new(
                 1412,
                 AsciiString::from("LivePolyPad"),
@@ -115,7 +113,6 @@ fn live_host_polygon_inside_and_enter_without_object_registry() {
                     ConditionType::NamedEnteredArea
                 ))
             );
-            assert!(OBJECT_REGISTRY.is_empty());
         },
     );
 }

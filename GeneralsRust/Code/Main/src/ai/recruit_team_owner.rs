@@ -285,7 +285,7 @@ mod tests {
         }
         let engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
     }

@@ -186,7 +186,6 @@ fn authored_wall_height_does_not_require_the_duplicate_core_ai_projection() {
             let (mut second, second_id) = world(55.0, 7.0);
             assert_eq!(id, second_id);
             let empty = gamelogic::system::engine_stores::new_world_services();
-            assert_eq!(empty.ai().read().unwrap().get_ai_data().wall_height, 0.0);
             gamelogic::system::engine_stores::with_world_services(&empty, || {
                 step(&mut first, id);
                 step(&mut second, id);
@@ -592,7 +591,6 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
             }
             step(&mut reference, id);
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let held = foreign.ai().write().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 step(&mut second, id);
                 step(&mut first, id);
@@ -614,12 +612,11 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
                 );
                 let candidate = GameLogic::new();
                 assert!(Arc::ptr_eq(
-                    &gamelogic::system::engine_stores::active(),
+                    &gamelogic::system::engine_stores::active_services(),
                     &foreign
                 ));
                 drop(candidate);
             });
-            drop(held);
             second.reset();
             step(&mut first, id);
             step(&mut reference, id);

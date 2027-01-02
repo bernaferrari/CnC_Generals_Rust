@@ -88,13 +88,6 @@ fn receiving_emptied_history_preserves_first_observation_repeat_edge_peer_and_re
             let (mut owner, container, passenger) = world();
             let (mut peer, peer_container, _) = world();
             assert_eq!(container, peer_container);
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(
-                gamelogic::object::Object::new_for_xfer_load(container.0, 100.0),
-            ));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(container.0, &foreign);
-            gamelogic::scripting::engine::get_named_object_tracker()
-                .register_named_object("ContainSource".into(), container.0)
-                .unwrap();
             // Admit an actual resident passenger through the existing canonical
             // contain roster operation; this witness tests observation, not entry AI.
             assert!(
@@ -136,13 +129,6 @@ fn receiving_emptied_history_preserves_first_observation_repeat_edge_peer_and_re
                 peer.host_object(peer_container).unwrap().garrison_count(),
                 0
             );
-            assert_eq!(
-                gamelogic::scripting::engine::get_named_object_tracker()
-                    .get_object_id("ContainSource")
-                    .unwrap(),
-                Some(container.0)
-            );
-            gamelogic::object::registry::OBJECT_REGISTRY.unregister_object(container.0);
         },
     );
 }

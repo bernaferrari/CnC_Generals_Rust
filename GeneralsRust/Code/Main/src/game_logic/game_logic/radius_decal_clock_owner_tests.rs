@@ -82,29 +82,9 @@ struct RestoreInputs {
     draw_icon_ui: bool,
 }
 impl RestoreInputs {
-    fn install(native_frame: u64) -> Self {
-        let native = gamelogic::system::game_logic::get_game_logic();
-        let (previous_frame, previous_draw_icon_ui) = {
-            let logic = native.lock().unwrap();
-            (logic.get_current_frame(), logic.get_draw_icon_ui())
-        };
-        let saved = Self {
-            native_frame: previous_frame,
-            draw_icon_ui: previous_draw_icon_ui,
-        };
-
-        {
-            let mut logic = native.lock().unwrap();
-            logic.set_current_frame(native_frame);
-            logic.set_draw_icon_ui(true);
-        }
-
-        saved
-    }
 }
 impl Drop for RestoreInputs {
     fn drop(&mut self) {
-        let native = gamelogic::system::game_logic::get_game_logic();
         let mut logic = native.lock().unwrap_or_else(|p| p.into_inner());
         logic.set_current_frame(self.native_frame);
         logic.set_draw_icon_ui(self.draw_icon_ui);

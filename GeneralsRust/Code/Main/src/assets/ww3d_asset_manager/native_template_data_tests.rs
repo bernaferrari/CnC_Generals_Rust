@@ -39,7 +39,7 @@ fn actual_source_parser_admits_typed_default_draw_before_native_client_assembly(
                     .data
                     .read()
                     .as_any()
-                    .is::<gamelogic::object::draw::W3DDefaultDrawModuleData>()
+                    .is::<game_engine::common::thing::draw_module_data::W3DDefaultDrawModuleData>()
             );
             // Constructor catalog lifetime is not mutable runtime ownership.
             drop(catalog);
@@ -53,7 +53,7 @@ fn actual_source_parser_admits_typed_default_draw_before_native_client_assembly(
                     .data
                     .read()
                     .as_any()
-                    .is::<gamelogic::object::draw::W3DDefaultDrawModuleData>(),
+                    .is::<game_engine::common::thing::draw_module_data::W3DDefaultDrawModuleData>(),
                 "same-name peer must not be repaired or mutated"
             );
         },

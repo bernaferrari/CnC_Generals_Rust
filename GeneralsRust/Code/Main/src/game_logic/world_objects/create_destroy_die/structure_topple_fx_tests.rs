@@ -194,33 +194,6 @@ fn kill(world: &mut GameLogic, id: ObjectId) {
     assert!(object.status.death.started);
     assert!(object.display.collapse.structure_topple_data.is_some());
 }
-fn foreign_core(
-    id: ObjectId,
-) -> (
-    gamelogic::object::object_factory::ObjectFactory,
-    gamelogic::GameLogic,
-) {
-    let mut factory = gamelogic::object::object_factory::ObjectFactory::new();
-    let mut world = gamelogic::GameLogic::new();
-    let template = gamelogic::common::DefaultThingTemplate::new("ForeignTopplePose".into());
-    let actual = factory
-        .prepare_object(
-            &mut world,
-            std::sync::Arc::new(template),
-            Coord3D::new(999.0, 888.0, 777.0),
-            None,
-            gamelogic::object::object_factory::ObjectCreationFlags::NO_AI,
-        )
-        .unwrap();
-    assert_eq!(actual, id.0);
-    let object = factory
-        .get_object(actual)
-        .unwrap()
-        .get_base_object()
-        .unwrap();
-    world.register_object(object).unwrap();
-    (factory, world)
-}
 
 #[test]
 fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_cpp_nudge() {
@@ -232,7 +205,6 @@ fn structure_topple_real_on_die_and_first_update_use_owned_visibility_pose_and_c
             let (mut left, id) = world_fx(0, 10.0, None, "", Some(&catalog));
             let (mut right, other) = world_fx(7, 100.0, None, "", Some(&catalog));
             assert_eq!(id, other);
-            let (_factory, _foreign) = foreign_core(id);
             shroud(&left, 0, id, ObjectShroudStatus::Clear);
             shroud(&right, 7, other, ObjectShroudStatus::Shrouded);
             kill(&mut left, id);
@@ -581,7 +553,6 @@ fn crushing_fires_each_authored_weapon_point_and_includes_structures() {
             let (mut owner, source) = world_fx(0, 10.0, Some(&weapon), "", Some(&catalog));
             let (mut peer, peer_source) = world_fx(7, 100.0, Some(&weapon), "", Some(&catalog));
             assert_eq!(source, peer_source);
-            let (_factory, _foreign) = foreign_core(source);
             kill(&mut owner, source);
             kill(&mut peer, peer_source);
             effects.try_iter().for_each(drop);
@@ -741,7 +712,6 @@ fn absent_crushing_source_never_uses_foreign_core_identity() {
             let (effects, catalog) = install_fx();
             let weapon = crushing_weapon(WEAPON, 100.0);
             let (mut owner, source) = world_fx(0, 10.0, Some(&weapon), "", Some(&catalog));
-            let (_factory, _foreign) = foreign_core(source);
             owner.objects.remove(&source);
             let position = glam::Vec3::new(20.0, 0.0, 12.0);
             let victim = owner

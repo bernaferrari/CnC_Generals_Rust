@@ -154,7 +154,7 @@ fn install_scripts(world: &mut GameLogic, scripts: ScriptList) {
         );
         let mut engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(scripts)))
+            .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
             .expect("script list");
         engine
     });
@@ -377,7 +377,7 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
             ));
             owner
                 .with_script_execution(|engine, _| {
-                    engine.set_script_list_for_player(0, Some(Box::new(fresh)))
+                    engine.install_script_list(0, Some(Box::new(fresh)), |lo, _| lo, |_| None)
                 })
                 .unwrap()
                 .unwrap();

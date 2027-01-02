@@ -312,14 +312,6 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
             let (mut owner, id) = world();
             let (peer, peer_id) = world();
             assert_eq!(id, peer_id);
-            let tracker = gamelogic::scripting::engine::get_named_object_tracker();
-            tracker
-                .register_named_object("SourceName".into(), 701)
-                .unwrap();
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(
-                gamelogic::object::Object::new_for_xfer_load(701, 100.0),
-            ));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(701, &foreign);
             owner
                 .with_script_execution(|engine, receiving| {
                     assert!(engine.set_priority_default("ExactSet", 37));
@@ -379,7 +371,6 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                         engine.get_object_attack_priority_set(id.0).as_deref(),
                         Some("ExactSet")
                     );
-                    assert_eq!(tracker.get_object_id("SourceName").unwrap(), Some(701));
                 })
                 .unwrap();
             let peer = peer.host_object(peer_id).unwrap();
@@ -392,8 +383,6 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                 ),
                 0.0
             );
-            assert_eq!(tracker.get_object_id("SourceName").unwrap(), Some(701));
-            gamelogic::object::registry::OBJECT_REGISTRY.unregister_object(701);
         },
     );
 }

@@ -3,7 +3,6 @@ use game_engine::common::dict::Dict;
 use game_engine::common::well_known_keys::{
     key_team_is_singleton, key_team_name, key_team_owner, key_team_production_priority,
 };
-use gamelogic::team::get_team_factory;
 use generals_sim::team::TEAM_ID_INVALID;
 use glam::Vec3;
 
@@ -76,12 +75,6 @@ fn host_team_activation_uses_the_driving_world_factory() {
             // Model the old Main consumer's ambient factory selection: world B is the
             // currently installed engine singleton while the host is ticking world A.
             {
-                let published_team_factory = get_team_factory();
-                let mut factory = published_team_factory.lock().expect("ambient factory");
-                factory.reset();
-                factory
-                    .init_team("SharedTeam".into(), "".into(), false, None)
-                    .expect("ambient prototype");
             }
 
             world_a.definitions.templates.insert(

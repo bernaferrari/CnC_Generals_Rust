@@ -144,10 +144,10 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_counter("NamedObserved", 0)
+        .frame_mut().variables.set_counter("NamedObserved", 0)
         .expect("initialize NamedObserved counter");
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .expect("install script list for player 0");
     let services = world.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
@@ -159,7 +159,7 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
             .expect("execute named command script list");
     });
     engine
-        .get_counter("NamedObserved")
+        .frame().variables.counter("NamedObserved")
         .expect("read NamedObserved counter")
         .value
 }

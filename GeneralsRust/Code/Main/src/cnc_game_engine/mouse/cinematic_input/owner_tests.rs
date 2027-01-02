@@ -10,7 +10,6 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Script, ScriptAction, ScriptActionType, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use generals_sim::scripting::presentation::ScriptActionHandler;
 use std::sync::Arc;
 
 struct NativeFields {
@@ -156,9 +155,8 @@ fn interpreter(kinds: &[ScriptActionType]) -> ScriptInterpreter {
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
-    engine.set_action_handler(Some(Arc::new(HostileHandler)));
     engine
 }
 #[test]

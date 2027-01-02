@@ -82,7 +82,7 @@ fn wander_and_panic_waypoint_lookup_use_the_driving_world_terrain() {
     // Reproduce the dangerous ambient selection explicitly: while the foreign
     // world is scoped, the legacy terrain adapter resolves its same-label path.
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
-        let ambient = gamelogic::terrain::get_terrain_logic();
+        let ambient = gamelogic::system::engine_stores::active_services().terrain().clone();
         assert!(Arc::ptr_eq(&ambient, foreign.services.world_services.terrain()));
         let ambient_id = ambient
             .read()

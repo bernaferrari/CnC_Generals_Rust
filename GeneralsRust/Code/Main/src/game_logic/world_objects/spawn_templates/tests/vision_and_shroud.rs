@@ -233,12 +233,6 @@ fn host_coi_visibility_and_unlook_expiry_are_instance_owned() {
             let (mut b, b_looker, b_enemy) = world(0.0);
             assert_eq!((a_looker, a_enemy), (b_looker, b_enemy));
 
-            // Neither stamping nor footprint sampling may touch the
-            // reference runtime's process partition. The exact child
-            // watchdog bounds the OLD route's recursive-lock failure.
-            let foreign_partition =
-                gamelogic::object::collide::partition_manager::world_partition_manager();
-            let _foreign_partition = foreign_partition.write().unwrap();
             a.update_main_crate_vision();
             b.update_main_crate_vision();
             assert_eq!(status(&a, a_enemy), Some(ObjectShroudStatus::Clear));
@@ -262,7 +256,6 @@ fn host_coi_visibility_and_unlook_expiry_are_instance_owned() {
             a.timing.frame = 150;
             a.update_main_crate_vision();
             assert_eq!(status(&a, a_enemy), Some(ObjectShroudStatus::Clear));
-            drop(_foreign_partition);
             b.reset();
             drop(b);
             assert_eq!(

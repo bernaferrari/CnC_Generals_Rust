@@ -381,9 +381,9 @@ fn sequence_engine() -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("AfterGuard", 0).unwrap();
+    engine.frame_mut().variables.set_counter("AfterGuard", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -511,7 +511,7 @@ fn sequential_start_keeps_same_name_chains_distinct_and_stops_only_selected_cont
         world.host_object(second).unwrap().ai_state(),
         AIState::GuardingArea
     );
-    assert_eq!(engine.get_counter("AfterGuard").unwrap().value, 0);
+    assert_eq!(engine.frame().variables.counter("AfterGuard").unwrap().value, 0);
     let mut stop = ScriptAction::new(ScriptActionType::TeamStopSequentialScript);
     stop.add_parameter(Parameter::with_string(
         ParameterType::Team,
@@ -616,9 +616,9 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
         list.append_script(Box::new(script));
         world
             .with_script_execution(|engine, _| {
-                engine.set_counter("SavedWaitCount", 0).unwrap();
+                engine.frame_mut().variables.set_counter("SavedWaitCount", 0).unwrap();
                 engine
-                    .set_script_list_for_player(0, Some(Box::new(list)))
+                    .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                     .unwrap();
             })
             .unwrap();
@@ -629,7 +629,7 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
         world
             .with_script_execution(|engine, world| {
                 world.advance_script_frame_with(engine).unwrap();
-                engine.get_counter("SavedWaitCount").unwrap().value
+                engine.frame().variables.counter("SavedWaitCount").unwrap().value
             })
             .unwrap()
     }

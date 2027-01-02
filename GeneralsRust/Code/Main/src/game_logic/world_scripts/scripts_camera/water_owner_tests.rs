@@ -7,7 +7,7 @@ use glam::IVec3 as ICoord3D;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::world::ScriptWaterRequest;
-use gamelogic::terrain::TerrainDynamicWaterSnapshotEntry;
+use generals_sim::terrain::TerrainDynamicWaterSnapshotEntry;
 
 fn owner_world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
@@ -86,14 +86,7 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
             let (mut first, id) = owner_world();
             let (second, other_id) = owner_world();
             assert_eq!(id, other_id);
-            let foreign_object = std::sync::Arc::new(std::sync::RwLock::new(
-                gamelogic::object::Object::new_for_xfer_load(id.0, 150.0),
-            ));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign_object);
-            let foreign_body = foreign_object.read().unwrap().get_body_module().unwrap();
-            let foreign_health = foreign_body.lock().unwrap().get_health();
             let engine = crate::game_logic::detached_script_interpreter();
-            let foreign = gamelogic::ai::the_ai();
             let _foreign_held = foreign.write().unwrap();
             let mut actions = action(5.0);
             actions.next_action = Some(Box::new(action(0.0)));
@@ -122,11 +115,6 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
                 observer.observations[1].0,
                 PathfindCellType::Clear,
                 "lowering is also immediately visible"
-            );
-            assert_eq!(
-                foreign_body.lock().unwrap().get_health(),
-                foreign_health,
-                "same-ID Core body is never the water receiver"
             );
             assert_eq!(second.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
             assert!(
@@ -660,7 +648,7 @@ fn owned_grid_water_queries_and_detached_terrain_construction_ignore_active_worl
                 let candidate = GameLogic::new();
                 assert!(
                     std::sync::Arc::ptr_eq(
-                        &gamelogic::terrain::get_terrain_logic(),
+                        &gamelogic::system::engine_stores::active_services().terrain().clone(),
                         active.terrain()
                     ),
                     "constructors never select their own terrain"

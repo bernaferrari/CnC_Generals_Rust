@@ -77,7 +77,7 @@ fn rate(world: &GameLogic, name: &str) -> f32 {
         .unwrap()
         .data
         .read().as_any()
-        .downcast_ref::<gamelogic::object::draw::W3DTankDrawModuleData>()
+        .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData>()
         .unwrap()
         .tread_animation_rate
 }
@@ -479,7 +479,7 @@ fn installed_rate(
         module
             .get_module_data()
             .as_any()
-            .downcast_ref::<gamelogic::object::draw::W3DTankDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData>()
             .unwrap()
             .tread_animation_rate,
     )

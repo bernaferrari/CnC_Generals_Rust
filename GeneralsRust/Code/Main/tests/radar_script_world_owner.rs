@@ -31,7 +31,7 @@ fn refresh_radar_script_updates_only_its_receiving_world() {
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     owner
         .advance_script_frame_with(&engine)

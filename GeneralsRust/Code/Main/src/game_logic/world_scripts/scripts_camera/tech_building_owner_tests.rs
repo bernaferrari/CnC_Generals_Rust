@@ -47,9 +47,9 @@ fn observing_engine(condition: Condition, side: usize) -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("ObservedTech", 0).unwrap();
+    engine.frame_mut().variables.set_counter("ObservedTech", 0).unwrap();
     engine
-        .set_script_list_for_player(side, Some(Box::new(list)))
+        .install_script_list(side, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -63,7 +63,7 @@ fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
         )
         .unwrap();
     world.timing.frame += 1;
-    engine.get_counter("ObservedTech").unwrap().value
+    engine.frame().variables.counter("ObservedTech").unwrap().value
 }
 
 fn world() -> (GameLogic, ObjectId) {
@@ -206,10 +206,6 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
                 .get_mut(&1)
                 .unwrap()
                 .set_map_relationship(2, Relationship::Allies);
-            let foreign = Arc::new(RwLock::new(gamelogic::object::Object::new_for_xfer_load(
-                id.0, 100.0,
-            )));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
             let first_engine = observing_engine(condition("Viewer", "HomeBase", 0.0), 1);
             let second_engine = observing_engine(condition("Viewer", "HomeBase", 0.0), 1);
             assert_eq!(
@@ -237,12 +233,6 @@ fn live_tech_condition_ignores_foreign_registry_and_world_lifecycle() {
             );
             first.add_player(viewer);
             assert_eq!(tick(&first_engine, &mut first), 4);
-            assert!(Arc::ptr_eq(
-                &gamelogic::object::registry::OBJECT_REGISTRY
-                    .get_object(id.0)
-                    .unwrap(),
-                &foreign
-            ));
         },
     );
 }

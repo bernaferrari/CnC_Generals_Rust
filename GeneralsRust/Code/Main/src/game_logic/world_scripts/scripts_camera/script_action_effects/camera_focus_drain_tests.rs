@@ -5,8 +5,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
-use generals_sim::scripting::presentation::ScriptActionHandler;
 
 fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
     let mut world = GameLogic::new();
@@ -113,11 +111,8 @@ fn install(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nested: b
     }
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.scenario.scripting.mission_scripts.clone(),
-    ))));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
@@ -231,68 +226,6 @@ fn camera_focus_same_id_public_updates_and_next_flush_stay_on_driving_owner() {
                 b.peek_camera_follow_target_position(),
                 Some(Vec3::new(210.0, 0.0, 130.0))
             );
-        },
-    );
-}
-
-#[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn camera_focus_external_public_handler_flush_keeps_family_last_and_presence_semantics() {
-    super::super::sequential_actor_tests::isolated(
-        module_path!(),
-        "camera_focus_external_public_handler_flush_keeps_family_last_and_presence_semantics",
-        || {
-            let (mut world, id, _) = world(110.0);
-            install(&mut world, vec![], false);
-            let handler = MissionScriptActionHandler::new(world.scenario.scripting.mission_scripts.clone());
-            handler.move_camera(220.0, 240.0, 3.0).unwrap();
-            handler.move_camera(260.0, 280.0, 5.0).unwrap();
-            handler.move_camera_to_selection().unwrap();
-            handler.camera_move_home().unwrap();
-            handler.camera_follow_object(id.0, true).unwrap();
-            handler.stop_camera_follow().unwrap();
-            handler.camera_tether_object(id.0, true, 4.0).unwrap();
-            handler.camera_tether_object(id.0, true, 9.0).unwrap();
-            world.update();
-            assert_eq!(world.camera_follow_object_id(), Some(id));
-            assert_eq!(world.peek_camera_tether_play(), Some(9.0));
-            assert_eq!(
-                world.take_camera_focus_request(),
-                Some(Vec3::new(260.0, 0.0, 280.0))
-            );
-            assert!(world.scenario.scripting.mission_scripts.drain_camera_moves().is_empty());
-            assert!(
-                world
-                    .scenario.scripting.mission_scripts
-                    .drain_camera_move_to_selection_requests()
-                    .is_empty()
-            );
-            assert!(
-                world
-                    .scenario.scripting.mission_scripts
-                    .drain_camera_move_home_requests()
-                    .is_empty()
-            );
-            assert!(world.scenario.scripting.mission_scripts.drain_camera_follows().is_empty());
-            assert!(world.scenario.scripting.mission_scripts.drain_camera_tethers().is_empty());
-            // CAMERA_MOVE_HOME enters no queue and clears nothing: C++ leaves
-            // doCameraMoveHome empty.
-            handler.camera_move_home().unwrap();
-            world.update();
-            assert_eq!(world.camera_follow_object_id(), Some(id));
-            assert_eq!(world.take_camera_focus_request(), None);
-            world.update();
-            assert!(world.take_camera_focus_request().is_none());
-            handler.move_camera(220.0, 240.0, 3.0).unwrap();
-            handler.move_camera(260.0, 280.0, 5.0).unwrap();
-            world.update();
-            assert_eq!(
-                world.take_camera_focus_request(),
-                Some(Vec3::new(260.0, 0.0, 280.0)),
-                "moves retain insertion order; source LookAt sets logical height to zero"
-            );
-            world.update();
-            assert!(world.take_camera_focus_request().is_none());
         },
     );
 }

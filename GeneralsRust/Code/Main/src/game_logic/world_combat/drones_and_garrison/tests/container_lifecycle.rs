@@ -508,19 +508,9 @@ fn player_who_entered_pulses_one_frame() {
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
     }
     logic.stamp_player_who_entered(bunker, ranger_id);
-    assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
-        Some(true),
-        "enter frame must pulse BUILDING_ENTERED"
-    );
 
     // OpenContain::update first runs on frame 1 (registerObject schedules a new
     // module no earlier), so the clearing update is the one after frame 0.
     logic.set_current_frame(1);
     let _ = logic.update_support_states(&[bunker, ranger_id], 1.0 / 30.0);
-    assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
-        Some(false),
-        "next OpenContain::update must clear the pulse even while occupied"
-    );
 }

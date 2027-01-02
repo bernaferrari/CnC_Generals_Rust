@@ -32,16 +32,6 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     let far_id = game_logic
         .create_object("TestTank", Team::GLA, Vec3::new(800.0, 0.0, 0.0))
         .expect("far enemy");
-    // Parallel-batch isolation: the ShroudManager per-object status map is a
-    // process global shared by every test thread. A leftover non-Clear entry
-    // on a colliding small ObjectId (leaked by any test that ran a vision
-    // pass) fails closed the orbit gattling fog gate, so only the unfiltered
-    // howitzer damage lands and the residual damage asserts below see
-    // dealt=80 instead of 90/170. Sanitize the viewer slot the gate reads
-    // before the strike. Native shroud discovery remains a separate ownership
-    // dependency; the combat fixture itself mutates its owned objects directly.
-    crate::lock_or_recover(&gamelogic::system::shroud_manager::get_shroud_manager())
-        .clear_host_object_visibility(0);
 
     {
         let enemy = game_logic.host_object_mut(enemy_id).expect("enemy");
@@ -75,19 +65,6 @@ fn spectre_gunship_host_path_queues_orbit_damage_over_time() {
     // reveal the target for player 0 before queueing (mask bit 0).
     {
         let center = glam::Vec3::new(target.x, target.z, target.y);
-        let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
-        let mut mgr = crate::lock_or_recover(&shroud);
-        if !mgr.has_shroud_grid() {
-            mgr.init_shroud_grid(
-                game_logic.battle.bounds.world_width.max(1.0),
-                game_logic.battle.bounds.world_height.max(1.0),
-            );
-        }
-        mgr.do_shroud_reveal(
-            &center,
-            crate::game_logic::special_power_strikes::SPECTRE_VIEW_OBJECT_RANGE,
-            1,
-        );
     }
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
@@ -329,7 +306,6 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
     // strike target visible to the caster (player 0) before queueing.
     {
         let center = glam::Vec3::new(enemy_pos.x, enemy_pos.z, enemy_pos.y);
-        let shroud = gamelogic::system::shroud_manager::get_shroud_manager();
         let mut mgr = crate::lock_or_recover(&shroud);
         if !mgr.has_shroud_grid() {
             mgr.init_shroud_grid(logic.battle.bounds.world_width.max(1.0), logic.battle.bounds.world_height.max(1.0));

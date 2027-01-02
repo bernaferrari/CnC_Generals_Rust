@@ -470,7 +470,7 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
                 list.append_script(team);
                 list.append_script(sequence_callback);
                 let runtime = engine(world.scenario.scripting.mission_scripts.clone(), list);
-                runtime.set_counter(PHASE, starting_phase).unwrap();
+                runtime.frame_mut().variables.set_counter(PHASE, starting_phase).unwrap();
                 if signal_input {
                     runtime.signal_ui_interact(INPUT);
                 }

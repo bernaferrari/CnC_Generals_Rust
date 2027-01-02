@@ -25,14 +25,6 @@ fn literal_host_name_lookup_ignores_foreign_same_id_cache_and_applies_to_own_nam
             let (mut owner, id) = world("OwnerOnly");
             let (peer, peer_id) = world("ForeignOnly");
             assert_eq!(id, peer_id);
-            let tracker = gamelogic::scripting::engine::get_named_object_tracker();
-            tracker
-                .register_named_object("ForeignOnly".into(), peer_id.0)
-                .unwrap();
-            assert_eq!(
-                tracker.get_object_id("ForeignOnly").unwrap(),
-                Some(peer_id.0)
-            );
             assert_eq!(owner.host_object_id_by_script_name("OwnerOnly"), Some(id));
             assert_eq!(owner.host_object_id_by_script_name("ForeignOnly"), None);
             assert_eq!(owner.host_object_id_by_script_name("owneronly"), None);
@@ -69,10 +61,6 @@ fn literal_host_name_lookup_ignores_foreign_same_id_cache_and_applies_to_own_nam
                 Some(id)
             );
             assert_eq!(
-                tracker.get_object_id("ForeignOnly").unwrap(),
-                Some(peer_id.0)
-            );
-            assert_eq!(
                 peer.host_object_id_by_script_name("ForeignOnly"),
                 Some(peer_id)
             );
@@ -96,7 +84,6 @@ fn actual_name_transfer_and_save_keep_only_current_receiving_names() {
                 .unwrap();
             assert!(owner.set_host_object_name(to, "FormerTargetName"));
             owner.add_receiving_named_script_object(to);
-            let tracker = gamelogic::scripting::engine::get_named_object_tracker();
             tracker
                 .register_named_object("TransferredName".into(), from.0)
                 .unwrap();

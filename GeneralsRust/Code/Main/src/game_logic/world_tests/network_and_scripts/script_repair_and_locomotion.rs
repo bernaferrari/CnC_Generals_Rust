@@ -147,7 +147,7 @@ fn live_player_repair_named_structure_queues_ai_repair() {
     list.append_script(Box::new(script));
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(1, Some(Box::new(list)))
+        .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     logic.advance_script_frame_with(&engine).unwrap();
 
@@ -161,6 +161,5 @@ fn live_player_repair_named_structure_queues_ai_repair() {
         "PLAYER_REPAIR_NAMED_STRUCTURE must enqueue AIPlayer::repairStructure"
     );
     logic.with_own_services(|| {
-        assert!(gamelogic::object::registry::OBJECT_REGISTRY.is_empty());
     });
 }

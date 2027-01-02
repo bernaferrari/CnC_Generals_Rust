@@ -8,7 +8,6 @@ use generals_sim::scripting::program::{
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptDisplayRequest;
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::context::ScriptContext;
 
 fn display(kind: ScriptActionType, text: &str) -> Box<ScriptAction> {
@@ -48,11 +47,8 @@ fn authored_engine(text: &str, retained_hooks: Arc<MissionScriptHooks>) -> Scrip
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        retained_hooks,
-    ))));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -156,7 +152,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             let mut engine = crate::game_logic::detached_script_interpreter();
             assert!(engine.action_handler().is_none());
             engine
-                .set_script_list_for_player(0, Some(Box::new(list)))
+                .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
             let mut world = GameLogic::new();
             let context = world.script_context();

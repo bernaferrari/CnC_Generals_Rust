@@ -342,7 +342,6 @@ fn presentation_fow_matches_bridge_at_build_and_stays_frozen() {
     let _shroud_test_guard = crate::fow_rendering::shroud_test_isolation_lock();
 
     use crate::fow_rendering::{FOWRenderingBridge, ObjectVisibility};
-    use gamelogic::system::shroud_manager::get_shroud_manager;
 
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("FowSnapConsistency");
@@ -510,7 +509,6 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
     let _shroud_test_guard = crate::fow_rendering::shroud_test_isolation_lock();
 
     use crate::fow_rendering::{FOWRenderingBridge, PresentationFowGrid};
-    use gamelogic::system::shroud_manager::{ShroudHostQueries, get_shroud_manager};
 
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("FowGridSnap");
@@ -527,7 +525,6 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
         // Host residual API — keeps FOW filters active without dual registry.
         shroud.mark_host_vision_ready();
         shroud.mark_host_object_seen(0, 1);
-        let _ = shroud.update(1, &ShroudHostQueries::new());
         // No reveal_map_for_player_permanently yet — terrain stays mostly shrouded.
     }
 
@@ -647,13 +644,6 @@ fn presentation_fow_grid_matches_shroud_snapshot_and_stays_frozen() {
         assert!(shell_snap.terrain_projected_shroud().is_none());
     }
 
-    // Cleanup global shroud so other tests fail-open cleanly.
-    // Permanent reveal leaves lookers; re-init grid + clear_all resets counters.
-    if let Ok(mut shroud) = get_shroud_manager().lock() {
-        shroud.clear_all();
-        shroud.init_shroud_grid(1.0, 1.0);
-        shroud.clear_all();
-    }
 }
 
 #[test]

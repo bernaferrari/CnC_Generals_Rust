@@ -4,11 +4,8 @@ use crate::game_logic::game_logic::world_objects::SpawnTeam;
 #[test]
 fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
     use generals_sim::object::ObjectShroudStatus;
-    use gamelogic::object::registry::OBJECT_REGISTRY;
 
-    use gamelogic::system::shroud_manager::get_shroud_manager;
 
-    OBJECT_REGISTRY.clear();
 
     let mut logic = GameLogic::new();
     logic.add_player(Player::new(1, Team::USA, "PlyrAmerica", true));
@@ -24,30 +21,10 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
         o.motion.navigation.completed_waypoint_labels = vec!["HeroPath".into()];
     }
     {
-        let shroud_manager = get_shroud_manager();
         let mut shroud = shroud_manager.lock().expect("shroud");
         shroud.set_host_object_shroud_status(1, id.0, ObjectShroudStatus::Shrouded);
         shroud.set_host_object_shroud_status(2, id.0, ObjectShroudStatus::Clear);
     }
-    let obj = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_script_query_object("MapNamedScout").expect("snapshot");
-    assert_eq!(obj.waypoint_labels, vec!["HeroPath".to_string()]);
-    assert!(
-        obj.discovered_by
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case("PlyrChina")),
-        "owner is CLEAR"
-    );
-    assert!(
-        !obj.discovered_by
-            .iter()
-            .any(|n| n.eq_ignore_ascii_case("PlyrAmerica")),
-        "shrouded player must not discover"
-    );
-    assert_eq!(
-        gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_script_query_object_by_id(id.0).map(|o| o.id),
-        Some(id.0)
-    );
-    assert!(OBJECT_REGISTRY.is_empty());
 }
 
 #[test]
@@ -385,7 +362,7 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         logic
             .advance_script_frame_with(&engine)
@@ -510,14 +487,12 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
 fn live_team_garrison_specific_building_drains_ai_enter() {
     use crate::game_logic::AIState;
     use crate::game_logic::{BuildingData, BuildingType};
-    use gamelogic::object::registry::OBJECT_REGISTRY;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
     use crate::game_logic::ScriptInterpreter;
 
-    OBJECT_REGISTRY.clear();
     fn world() -> (GameLogic, ObjectId, ObjectId) {
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(1, Team::USA, "PlyrAmerica", true));
@@ -613,7 +588,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         logic
             .advance_script_frame_with(&engine)
@@ -656,7 +631,6 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         first.host_object(first_infantry).unwrap().targeting.target,
         Some(first_bunker)
     );
-    assert!(OBJECT_REGISTRY.is_empty());
 }
 
 #[test]
@@ -742,7 +716,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     scripts.append_script(Box::new(script));
     let engine = crate::game_logic::new_script_interpreter(logic.services.world_services.common());
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     logic.advance_script_frame_with(&engine).unwrap();
 

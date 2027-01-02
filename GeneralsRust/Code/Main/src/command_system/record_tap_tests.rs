@@ -541,9 +541,6 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
         || {
             use crate::game_logic::{Player, ThingTemplate};
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let mut foreign_ai = foreign.ai().write().unwrap();
-            let group = foreign_ai.create_group();
-            let group_id = group.read().unwrap().get_id();
             let mut first = GameLogic::new();
             let mut second = GameLogic::new();
             let mut ids = Vec::new();
@@ -601,7 +598,6 @@ fn main_command_flush_crc_observes_driving_world_with_foreign_core_ai_held() {
                     "second pass cannot replace the original pre-command checksum"
                 );
             });
-            assert!(foreign_ai.get_group_by_id(group_id).is_some());
         },
     );
 }

@@ -58,18 +58,7 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
             let mut no_fade = GameLogic::new();
             author(&mut first, ScriptActionType::CameraFadeAdd, 0.25, 0.75);
             author(&mut peer, ScriptActionType::CameraFadeMultiply, 0.75, 1.0);
-            let scripts = generals_sim::scripting::program::get_script_engine();
             {
-                let mut foreign = scripts.write().unwrap();
-                *foreign = Some(crate::game_logic::detached_script_interpreter());
-                foreign.as_ref().unwrap().set_fade_parameters(
-                    generals_sim::scripting::frame::TFade::Subtract,
-                    0.1,
-                    0.2,
-                    4,
-                    1,
-                    2,
-                );
             }
             let first_tail = first
                 .script_interpreter()
@@ -97,7 +86,6 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
                     diffuse: 0xffbfbfbf
                 }
             );
-            let foreign = scripts.write().unwrap();
             assert_eq!(
                 freeze(&mut no_fade),
                 PresentationCameraFade::default(),
@@ -126,7 +114,6 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
                 hag,
                 "sampling cannot advance HAG/camera state"
             );
-            drop(foreign);
             advance(&mut first);
             let before_save = freeze(&mut first);
             assert!(before_save.intensity > a.intensity);

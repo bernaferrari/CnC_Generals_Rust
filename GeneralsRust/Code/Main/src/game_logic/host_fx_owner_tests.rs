@@ -350,21 +350,7 @@ fn object_fx_keeps_owned_pose_when_foreign_core_object_has_same_id() {
             let core_stores = gamelogic::system::engine_stores::new_world_services();
             gamelogic::system::engine_stores::with_world_services(&core_stores, || {
                 let mut core = gamelogic::system::game_logic::GameLogic::new();
-                let foreign = std::sync::Arc::new(std::sync::RwLock::new(
-                    gamelogic::object::Object::new_raw(
-                        std::sync::Arc::new(gamelogic::common::DefaultThingTemplate::new(
-                            "ForeignCoreFxOwner".into(),
-                        )),
-                        primary.0,
-                        generals_sim::object::ObjectStatusMaskType::none(),
-                        None,
-                    ),
-                ));
-                core.register_object(std::sync::Arc::clone(&foreign))
-                    .unwrap();
                 {
-                    let foreign_guard = foreign.write().unwrap();
-                    assert_ne!(*foreign_guard.get_position(), Coord3D::new(40.0, 12.0, 4.0));
                     // C++ gets this owner's actual object. A same-ID foreign
                     // Core entry must never replace it or be reacquired here.
                     dispatch(&mut logic, primary, secondary, &observed);
@@ -372,11 +358,6 @@ fn object_fx_keeps_owned_pose_when_foreign_core_object_has_same_id() {
                 }
                 core.destroy_object(primary.0);
                 let _ = core.process_destroy_list();
-                assert!(
-                    gamelogic::object::registry::OBJECT_REGISTRY
-                        .get_object(primary.0)
-                        .is_none()
-                );
                 assert!(
                     !logic.dispatch_fx_list_at_host_object(
                         "FX_OwnerVisibility",

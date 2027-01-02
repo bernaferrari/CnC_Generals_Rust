@@ -7,7 +7,6 @@ use generals_sim::scripting::program::{
     Parameter, ParameterType, Script, ScriptAction, ScriptActionType,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::sequential_scripts::SequentialScript;
 use game_engine::map_data::{MapData, MapWaypoint};
 fn set_flag(name: &str) -> Box<ScriptAction> {
@@ -154,9 +153,6 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
 
             // Same actual engine + handler pair installed by initialize_scripts_with_map_data.
             let mut engine = crate::game_logic::detached_script_interpreter();
-            engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-                world.scenario.scripting.mission_scripts.clone(),
-            ))));
             engine.append_sequential_script(sequence);
             world.install_script_interpreter(engine);
             world.scenario.scripts_loaded = true;

@@ -22,7 +22,7 @@ fn install_player_team_prototype(
     let mut list = generals_sim::scripting::program::ScriptList::new();
     list.append_script(Box::new(script));
     engine
-        .set_script_list_for_player(leftover_index as usize, Some(Box::new(list)))
+        .install_script_list(leftover_index as usize, Some(Box::new(list)), |lo, _| lo, |_| None)
         .expect("install AlwaysBuild on receiving side");
     logic.install_script_interpreter(engine);
     {

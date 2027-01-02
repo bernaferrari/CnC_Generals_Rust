@@ -187,7 +187,7 @@ fn camera_create_engine() -> crate::game_logic::ScriptInterpreter {
     list.append_script(Box::new(script));
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -340,7 +340,7 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
     list.append_script(Box::new(inner_script));
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     let unit = world
@@ -475,7 +475,7 @@ fn death_runs_the_resident_team_script_on_the_receiving_world_once() {
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         world.install_script_interpreter(engine);
         member
@@ -630,7 +630,7 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
     list.append_script(Box::new(callback));
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;

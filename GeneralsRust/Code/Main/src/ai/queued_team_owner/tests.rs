@@ -325,7 +325,7 @@ fn callback_world_with(content: &[crate::fixture_content::FixtureObject]) -> Gam
     list.append_script(Box::new(receipt));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world
@@ -403,9 +403,9 @@ fn failed_reentrant_create_callback_keeps_receipt_and_queue_retry_does_not_recre
     scripts.append_script(Box::new(create));
     scripts.append_script(Box::new(peer_create));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("PeerCreateVisits", 0).unwrap();
+    engine.frame_mut().variables.set_counter("PeerCreateVisits", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
 
@@ -892,7 +892,7 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     rejected.install_script_interpreter(engine);
     rejected
@@ -1109,7 +1109,7 @@ fn factory_null_team_then_admitted_team_callbacks_do_not_inherit_caller_team() {
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world.with_script_execution(|engine, world| {
@@ -1185,7 +1185,7 @@ fn queued_condition_reads_actual_team_members_and_ai_idle_without_name_heuristic
     scripts.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     let mut absent = ThingTemplate::new("NoAiMember");

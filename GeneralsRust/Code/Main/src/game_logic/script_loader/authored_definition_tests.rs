@@ -67,7 +67,7 @@ mod authored_definition_tests {
     fn read(engine: &ScriptInterpreter, document: &ChunkyMap) -> Box<Script> {
         // The ordinary Main initializer calls this bound production entry point.
         // No test/global slot lock or scoped engine publication is needed.
-        let catalog = engine.script_template_lookup();
+        let catalog = engine.template_lookup();
         let mut result = load_map_scripts_from_chunky_with_templates(document, &catalog)
             .unwrap()
             .unwrap();
@@ -228,7 +228,7 @@ mod authored_definition_tests {
             .key_for_name("UNREGISTERED_SESSION_ACTION").is_none());
 
         fn run(engine: &mut ScriptInterpreter, world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>, documents: &[ChunkyMap]) {
-            let catalog = engine.script_template_lookup();
+            let catalog = engine.template_lookup();
             for document in documents {
                 let mut names = world.common().name_key_namespace.lock().unwrap();
                 let world = world.clone();
@@ -241,9 +241,9 @@ mod authored_definition_tests {
                 let action = loaded.script_lists.remove(0).first_script.take().unwrap().action.unwrap();
                 assert_eq!(action.action_type, ScriptActionType::SetFlag);
                 engine.friend_execute_action(&action, None);
-                assert!(engine.get_flag("same-flag").unwrap().value);
+                assert!(engine.frame().variables.flag("same-flag").unwrap().value);
                 engine.reset();
-                assert!(!engine.get_flag("same-flag").is_some_and(|flag| flag.value));
+                assert!(!engine.frame().variables.flag("same-flag").is_some_and(|flag| flag.value));
             }
         }
         run(&mut a, &first, &documents);

@@ -243,7 +243,7 @@ mod tests {
             .data
             .read()
             .as_any()
-            .downcast_ref::<gamelogic::object::draw::W3DTankDrawModuleData>()
+            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DTankDrawModuleData>()
             .unwrap()
             .tread_animation_rate
     }

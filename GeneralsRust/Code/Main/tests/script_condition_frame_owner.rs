@@ -2,7 +2,6 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
 };
 use generals_main::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{ScriptExecutionDriver};
 use generals_sim::scripting::context::ScriptContext;
 use generals_main::game_logic::GameLogic;
 

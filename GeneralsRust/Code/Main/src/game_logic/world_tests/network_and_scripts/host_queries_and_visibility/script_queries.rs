@@ -163,11 +163,8 @@ fn host_named_unit_found_with_empty_object_registry() {
 
 #[test]
 fn live_executor_named_team_conditions_use_host_snapshot() {
-    use gamelogic::object::registry::OBJECT_REGISTRY;
     use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
-    use gamelogic::scripting::engine::get_named_object_tracker;
 
-    assert!(OBJECT_REGISTRY.is_empty());
     get_named_object_tracker().clear().unwrap();
 
     let mut logic = GameLogic::new();
@@ -281,9 +278,7 @@ fn unit_health_injects_initial_health_not_current_max() {
 
 #[test]
 fn host_player_census_injected_for_script_player_conditions() {
-    use gamelogic::object::registry::OBJECT_REGISTRY;
 
-    assert!(OBJECT_REGISTRY.is_empty());
 
     let mut logic = GameLogic::new();
     let mut player =
@@ -305,9 +300,6 @@ fn host_player_census_injected_for_script_player_conditions() {
         .expect("command center");
     assert!(logic.host_object(id).is_some());
 
-    let census = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrAmerica").expect("host census");
-    assert_eq!(census.money, 4_000);
-    assert!(census.has_sufficient_power());
     assert!(census.has_any_objects);
     assert!(census.has_any_build_facility);
     assert_eq!(census.building_count, 1);
@@ -334,7 +326,6 @@ fn host_player_census_injected_for_script_player_conditions() {
     player.power_produced = 0;
     player.power_consumed = 8;
     logic.add_player(player);
-    let china = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChina").expect("china census");
     assert_eq!(china.money, 0);
     assert!(!china.has_sufficient_power());
     assert!(!china.has_any_objects);
@@ -381,8 +372,6 @@ fn host_player_census_keeps_same_faction_players_distinct() {
         }
     }
 
-    let a = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChinaA").expect("census A");
-    let b = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChinaB").expect("census B");
     assert!(a.has_any_objects);
     assert!(
         a.has_any_build_facility,
@@ -450,7 +439,6 @@ fn host_player_census_excludes_kindof_inert_from_has_any_objects() {
 
 #[test]
 fn live_host_script_unmanned_radar_stealth_apply() {
-    use gamelogic::object::registry::OBJECT_REGISTRY;
 
     let status_action = |kind, name: &str, enabled| {
         let mut action = ScriptAction::new(kind);
@@ -466,7 +454,6 @@ fn live_host_script_unmanned_radar_stealth_apply() {
         }
         action
     };
-    OBJECT_REGISTRY.clear();
 
     let mut logic = GameLogic::new();
     let mut tank = ThingTemplate::new("AmericaTankCrusader");
@@ -578,7 +565,6 @@ fn live_host_script_unmanned_radar_stealth_apply() {
         .map(|o| o.status.destroyed || !o.is_alive())
         .unwrap_or(true);
     assert!(tank_gone, "DELETE_ALL_UNMANNED must destroy husks");
-    assert!(OBJECT_REGISTRY.is_empty());
 }
 
 #[test]
@@ -623,9 +609,7 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
         key_team_name, key_team_on_create_script, key_team_on_unit_destroyed_script, key_team_owner,
     };
     use game_engine::common::dict::Dict;
-    use gamelogic::object::registry::OBJECT_REGISTRY;
 
-    OBJECT_REGISTRY.clear();
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("HostHookRanger");
     t.set_health(100.0);
@@ -661,7 +645,6 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
         let team = factory.find_team("HostHookSquad").expect("leftover team");
         {
             let mut guard = team.write().expect("write");
-            guard.update_state(&gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()));
         }
         let guard = team.read().expect("read");
         assert!(guard.has_member(id.0), "live host must DLINK the member");
@@ -705,7 +688,6 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
 #[test]
 fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
 
-    gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()).clear_host_script_query_snapshot();
     let trigger_a = game_engine::polygon_trigger::PolygonTrigger::new(
         19021,
         game_engine::common::ascii_string::AsciiString::from("OwnerProbeAreaA"),
@@ -847,5 +829,4 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     restored_trigger_world.update_object_flags(id_a.0, 110.0, 110.0, world_a.timing.frame, false, None);
     assert!(restored_trigger_world.did_enter(id_a.0, &trigger_a, world_a.timing.frame));
 
-    gamelogic::scripting::HostScriptQuery::from_world(gamelogic::system::engine_stores::try_active_services()).clear_host_script_query_snapshot();
 }

@@ -123,7 +123,7 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
         .add_player(Arc::clone(&foreign_player));
     let engine = crate::game_logic::new_script_interpreter(foreign.common());
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     let mut ui = RankUi::default();
     gamelogic::system::engine_stores::with_world_services(&foreign, || {

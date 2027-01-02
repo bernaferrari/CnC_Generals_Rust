@@ -93,7 +93,7 @@ fn script_engine(name: &str, condition: Condition, action: ScriptAction) -> Scri
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -183,11 +183,11 @@ fn sighting_script_uses_receiving_off_map_status() {
             ))
             .unwrap();
         let engine = script_engine("SightingOffMap", condition, action);
-        engine.set_counter("SawOpponent", 0).unwrap();
+        engine.frame_mut().variables.set_counter("SawOpponent", 0).unwrap();
         world
             .advance_script_frame_with(&engine)
             .unwrap();
-        engine.get_counter("SawOpponent").unwrap().value == 1
+        engine.frame().variables.counter("SawOpponent").unwrap().value == 1
     }
 
     let root = tempfile::tempdir().unwrap();
@@ -267,11 +267,11 @@ End
             .unwrap();
         action.next_action = Some(Box::new(counter));
         let engine = script_engine("NearestOffMap", true_condition(), action);
-        engine.set_counter("ObservedNearest", 0).unwrap();
+        engine.frame_mut().variables.set_counter("ObservedNearest", 0).unwrap();
         world
             .advance_script_frame_with(&engine)
             .unwrap();
-        assert_eq!(engine.get_counter("ObservedNearest").unwrap().value, 1);
+        assert_eq!(engine.frame().variables.counter("ObservedNearest").unwrap().value, 1);
     }
 
     let root = tempfile::tempdir().unwrap();

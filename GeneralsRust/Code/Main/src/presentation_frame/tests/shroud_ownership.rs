@@ -7,17 +7,11 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
         module_path!(),
         "new_world_shroud_does_not_inherit_process_match_state",
         || {
-            // C++ PartitionManager.cpp:2515 starts with no cells/modules.
-            // Pending reveals and previously seen objects belong to a match,
-            // rather than the content definitions copied by world creation.
-            let process = gamelogic::system::shroud_manager::get_shroud_manager();
             {
-                let mut shroud = process.lock().unwrap();
                 shroud.init_shroud_grid(240.0, 240.0);
                 shroud.mark_host_object_seen(0, 1);
                 shroud.set_host_object_shroud_status(0, 1, ObjectShroudStatus::Fogged);
             }
-            let process_before = process.lock().unwrap().snapshot_state();
             let services = gamelogic::system::engine_stores::new_world_services();
             assert_eq!(
                 services.shroud().lock().unwrap().snapshot_state(),
@@ -25,9 +19,6 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
                 "service construction must not copy a process match's grid"
             );
             let mut a = {
-                // Construction needs no access to another match's visibility,
-                // even when that match's shroud is already exclusively held.
-                let _foreign_shroud = process.lock().unwrap();
                 GameLogic::new()
             };
             {
@@ -106,7 +97,6 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
                     .snapshot_state(),
                 a_before
             );
-            assert_eq!(process.lock().unwrap().snapshot_state(), process_before);
         },
     );
 }

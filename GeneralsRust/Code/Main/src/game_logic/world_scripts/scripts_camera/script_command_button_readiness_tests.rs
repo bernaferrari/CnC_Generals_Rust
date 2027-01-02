@@ -184,7 +184,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
         let team = roster(&world, ROSTER, &[exact]);
         assert_ne!(team, roster(&world, ROSTER, &[alias]));
         let engine = crate::game_logic::detached_script_interpreter();
-        engine.set_counter("ReadinessResumed", 0).unwrap();
+        engine.frame_mut().variables.set_counter("ReadinessResumed", 0).unwrap();
         let mut wait = ScriptAction::new(if all {
             ScriptActionType::SkirmishWaitForCommandbuttonAvailableAll
         } else {
@@ -219,7 +219,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
             world
                 .advance_script_frame_with(&engine)
                 .unwrap();
-            assert_eq!(engine.get_counter("ReadinessResumed").unwrap().value, 0);
+            assert_eq!(engine.frame().variables.counter("ReadinessResumed").unwrap().value, 0);
             let heads = engine.snapshot_sequential_scripts();
             assert_eq!(heads[0].current_instruction, 0);
             assert!(heads[0].dont_advance_instruction);
@@ -229,7 +229,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
         world
             .advance_script_frame_with(&engine)
             .unwrap();
-        assert_eq!(engine.get_counter("ReadinessResumed").unwrap().value, 1);
+        assert_eq!(engine.frame().variables.counter("ReadinessResumed").unwrap().value, 1);
         assert!(engine.snapshot_sequential_scripts().is_empty());
     }
 }

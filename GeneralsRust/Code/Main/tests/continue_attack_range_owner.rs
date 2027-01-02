@@ -1047,7 +1047,7 @@ fn switched_boundary_worlds() -> (GameLogic, GameLogic, ObjectId, ObjectId, Obje
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     session
         .advance_script_frame_with(&engine)
@@ -1189,7 +1189,7 @@ fn oversized_boundary_rejection_leaves_the_receiving_session_unchanged() {
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     assert!(
         session
@@ -1234,7 +1234,7 @@ fn boundary_observer_uses_authored_player_name_not_display_label() {
         scripts.append_script(Box::new(script));
         let engine = generals_main::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(0, Some(Box::new(scripts)))
+            .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
             .unwrap();
         session
             .advance_script_frame_with(&engine)

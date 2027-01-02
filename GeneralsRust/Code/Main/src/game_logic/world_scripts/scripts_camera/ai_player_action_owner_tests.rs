@@ -65,7 +65,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
         engine
-            .set_script_list_for_player(1, Some(Box::new(list)))
+            .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
     };

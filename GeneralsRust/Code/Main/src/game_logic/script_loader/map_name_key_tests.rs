@@ -120,7 +120,7 @@ mod map_name_key_tests {
     struct Templates(ScriptTemplateLookup);
     impl Templates {
         fn new(engine: &ScriptInterpreter) -> Self {
-            Self(engine.script_template_lookup())
+            Self(engine.template_lookup())
         }
         fn read(&self, document: &ChunkyMap) -> MapScriptLoadResult {
             load_map_scripts_from_chunky_with_templates(document, &self.0)
@@ -183,7 +183,7 @@ mod map_name_key_tests {
     fn conflicting_catalogs_stay_explicit_across_interleaved_decode_routes() {
         let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
-        let authored = engine.script_template_lookup();
+        let authored = engine.template_lookup();
         let empty = ScriptTemplateLookup::default();
         for sides in [false, true] {
             let map = document(record, sides, 9);
@@ -292,8 +292,8 @@ mod map_name_key_tests {
                 .unwrap(),
             )
         };
-        let first_catalog = first_engine.script_template_lookup();
-        let second_catalog = second_engine.script_template_lookup();
+        let first_catalog = first_engine.template_lookup();
+        let second_catalog = second_engine.template_lookup();
         assert_eq!(decode(&first, first_catalog.clone(), &first_document), expected);
         let second_result = std::thread::scope(|scope| {
             scope
@@ -462,7 +462,7 @@ mod map_name_key_tests {
     fn both_routes_reject_invalid_or_truncated_parameter_lists() {
         let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
-        let catalog = engine.script_template_lookup();
+        let catalog = engine.template_lookup();
         for sides in [false, true] {
             for (label, version) in [("Condition", 4), ("ScriptAction", 2), ("ScriptActionFalse", 2)] {
                 for invalid_count in [-1i32, i32::MAX, 1] {

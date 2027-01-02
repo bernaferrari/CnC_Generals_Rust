@@ -141,10 +141,10 @@ fn engine(name: &str, cases: Vec<(Condition, String)>) -> ScriptInterpreter {
     }
     let engine = generals_main::game_logic::detached_script_interpreter();
     for counter in counters {
-        engine.set_counter(&counter, 0).unwrap();
+        engine.frame_mut().variables.set_counter(&counter, 0).unwrap();
     }
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -157,7 +157,7 @@ fn observe(world: &mut GameLogic, name: &str, cases: Vec<(Condition, String)>) -
         .unwrap();
     counters
         .iter()
-        .map(|counter| engine.get_counter(counter).unwrap().value)
+        .map(|counter| engine.frame().variables.counter(counter).unwrap().value)
         .collect()
 }
 
@@ -178,8 +178,8 @@ fn team_area_transition_conditions_use_receiving_team_flags_and_slots() {
     assert_eq!(owner_unit, peer_unit);
     // The first host projection compares the new object's position with the
     // origin and records this world team's real trigger transition.
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
     let entered_cases = || {
         vec![
             (
@@ -217,7 +217,7 @@ fn team_area_transition_conditions_use_receiving_team_flags_and_slots() {
     );
     let (mut zero, zero_unit) = world(&zero_map, [20.0, 0.0, 20.0]);
     zero.host_object_mut(zero_unit).unwrap().motion.locomotor.locomotor_surfaces = 0;
-    zero.inject_host_script_query_snapshot();
+    zero.reconcile_script_trigger_edges();
     assert_eq!(
         observe(
             &mut zero,
@@ -261,7 +261,7 @@ fn team_area_transition_conditions_use_receiving_team_flags_and_slots() {
         &[[180.0, 0.0, 210.0], [260.0, 0.0, 285.0]],
     );
     let (mut exiting, exiting_unit) = world(&exit_map, [20.0, 0.0, 20.0]);
-    exiting.inject_host_script_query_snapshot();
+    exiting.reconcile_script_trigger_edges();
     let exit_cases = || {
         vec![
             (
@@ -288,7 +288,7 @@ fn team_area_transition_conditions_use_receiving_team_flags_and_slots() {
     let mut observed_exit = false;
     for frame in 0..240 {
         exiting.update();
-        exiting.inject_host_script_query_snapshot();
+        exiting.reconcile_script_trigger_edges();
         let result = observe(&mut exiting, &format!("ExitFrame{frame}"), exit_cases());
         if result == [1, 1] {
             observed_exit = true;
@@ -323,10 +323,10 @@ fn public_garrison_exit_marks_the_receiving_team_through_owned_pose_completion()
     // belongs to teamContainerOwner; the USA passenger begins outside. The
     // public garrison exit places that passenger inside through
     // set_owned_object_position_with_effects and must mark teamOwner now.
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
     assert!(owner.garrison_exit_occupant_via_door(owner_unit, owner_bunker).unwrap());
-    owner.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
 
     let cases = || {
         vec![
@@ -361,15 +361,15 @@ fn public_registered_pose_write_marks_only_the_receiving_team_synchronously() {
     let (mut owner, owner_unit) = world(&owner_map, [80.0, 0.0, 80.0]);
     let (mut peer, peer_unit) = world(&peer_map, [80.0, 0.0, 80.0]);
     assert_eq!(owner_unit, peer_unit);
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
 
     assert!(owner.set_registered_object_position(owner_unit, glam::Vec3::new(20.0, 0.0, 20.0),));
 
     // The direct Object pose callback has already marked its receiving Team
     // before this host projection; the same-ID peer remains outside its area.
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
     let cases = || {
         vec![
             (
@@ -403,8 +403,8 @@ fn public_unit_exit_drop_marks_only_the_receiving_team_synchronously() {
     let (mut owner, owner_unit) = world(&owner_map, [80.0, 0.0, 80.0]);
     let (mut peer, peer_unit) = world(&peer_map, [80.0, 0.0, 80.0]);
     assert_eq!(owner_unit, peer_unit);
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
 
     assert!(
         owner
@@ -414,8 +414,8 @@ fn public_unit_exit_drop_marks_only_the_receiving_team_synchronously() {
 
     // The production exit-drop pose callback has already marked its receiving
     // Team before this host projection; the same-ID peer remains outside.
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
     let cases = || {
         vec![
             (
@@ -472,7 +472,7 @@ fn public_capture_ejection_marks_only_the_receiving_team_synchronously() {
         // C++ capture can clear a garrison only when its enemy passenger is
         // stealthed; visible defenders make the capture attempt illegal.
         occupant.status.stealthed = true;
-        world.inject_host_script_query_snapshot();
+        world.reconcile_script_trigger_edges();
     }
 
     // SpecialAbilityUpdate.cpp clears a garrison at the capture trigger,
@@ -514,8 +514,8 @@ fn public_capture_ejection_marks_only_the_receiving_team_synchronously() {
         peer.host_object(peer_unit).unwrap().transit.contained_by,
         Some(peer_bunker)
     );
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
     let cases = || {
         vec![
             (
@@ -549,8 +549,8 @@ fn public_land_mine_scoot_marks_only_the_receiving_team() {
     let (mut owner, owner_unit) = world(&owner_map, [80.0, 0.0, 80.0]);
     let (mut peer, peer_unit) = world(&peer_map, [80.0, 0.0, 80.0]);
     assert_eq!(owner_unit, peer_unit);
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
 
     let mine = owner
         .place_land_mine_named(
@@ -577,8 +577,8 @@ fn public_land_mine_scoot_marks_only_the_receiving_team() {
     for _ in 0..240 {
         owner.update_mines_and_demo_traps().unwrap();
     }
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
 
     assert_eq!(observe(&mut owner, "MineOwnerEdge", entered_cases()), [1]);
     assert_eq!(observe(&mut peer, "MinePeerControl", entered_cases()), [0]);
@@ -617,8 +617,8 @@ fn public_paradrop_plane_entry_marks_only_the_receiving_team() {
         .expect("paradrop transport is admitted");
     owner.host_object_mut(plane).unwrap().motion.locomotor.locomotor_surfaces = 1;
     owner.update_paradrop_cargo_planes();
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
+    owner.reconcile_script_trigger_edges();
+    peer.reconcile_script_trigger_edges();
 
     assert_eq!(
         observe(&mut owner, "ParadropOwnerEdge", entered_cases("owner_edge")),

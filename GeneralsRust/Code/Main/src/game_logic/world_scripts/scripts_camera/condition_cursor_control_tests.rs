@@ -52,9 +52,9 @@ fn engine() -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("Visited", 0).unwrap();
+    engine.frame_mut().variables.set_counter("Visited", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -130,7 +130,7 @@ fn execute(mutation: Mutation) -> (GameLogic, ObjectId, ObjectId, i32) {
         )
         .unwrap();
     assert_eq!(engine.get_condition_team_id(), None);
-    let count = engine.get_counter("Visited").unwrap().value;
+    let count = engine.frame().variables.counter("Visited").unwrap().value;
     (world, first, second, count)
 }
 #[test]

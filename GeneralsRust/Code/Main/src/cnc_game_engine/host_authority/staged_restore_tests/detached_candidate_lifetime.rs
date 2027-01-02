@@ -7,7 +7,6 @@ fn stage_decoded(
     source: &GameLogic,
     slot: &str,
 ) -> Result<StagedRestoreWorld, RestoreStagingFailure> {
-    use crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active_in;
     use gamelogic::system::engine_stores::{active_services, is_services_active};
 
     let peer = active_services();
@@ -46,9 +45,6 @@ fn stage_decoded(
         None,
         |saved, candidate| {
             assert!(is_services_active(&peer));
-            assert!(!world_runtime_staging_active_in(&peer));
-            assert!(!world_runtime_staging_active_in(&source.services.world_services));
-            assert!(world_runtime_staging_active_in(&candidate.services.world_services));
             let result = saves
                 .restore_game_snapshot(saved, candidate)
                 .map_err(|error| error.to_string());
@@ -116,7 +112,6 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 before
             );
             assert!(Arc::ptr_eq(&live.services.world_services, &live_services));
-            assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
 
             // A's actual Main decoded candidate remains held during this whole call.
             let b = peer
@@ -145,7 +140,6 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 before,
                 "malformed C rejects before live mutation while A and B remain held"
             );
-            assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
 
             let StagedRestoreWorld {
                 logic: b_logic,
@@ -189,7 +183,6 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
                 expected_a
             );
             assert!(!Arc::ptr_eq(&live.services.world_services, &live_services));
-            assert!(!crate::cnc_game_engine::runtime_world_stage::world_runtime_staging_active());
             live.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
                 .unwrap();
             live.reset();

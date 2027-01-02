@@ -54,12 +54,7 @@ fn guard_cursor_uses_authored_driving_controller_with_foreign_same_id_core_ai_he
             let (mut a, id) = world(BASE_A);
             let (mut b, b_id) = world(BASE_B);
             assert_eq!(id, b_id);
-            let foreign_object = Arc::new(RwLock::new(
-                gamelogic::object::Object::new_for_xfer_load(id.0, 100.0),
-            ));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign_object);
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let _held = foreign.ai().write().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 // Same faction, remote human: local-view flag and sleep attitude
                 // do not choose the computer modifier or create a mood bit.

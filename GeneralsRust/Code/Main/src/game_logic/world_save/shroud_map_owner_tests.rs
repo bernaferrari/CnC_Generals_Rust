@@ -117,9 +117,6 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
             let (a_looker, a_enemy) = admit_units(&mut a, 80.0);
             let (b_looker, b_enemy) = admit_units(&mut b, 0.0);
             assert_eq!((a_looker, a_enemy), (b_looker, b_enemy));
-            let foreign_partition =
-                gamelogic::object::collide::partition_manager::world_partition_manager();
-            let foreign = foreign_partition.write().unwrap();
             a.update_main_crate_vision();
             b.update_main_crate_vision();
             assert_eq!(
@@ -138,7 +135,6 @@ fn offset_map_vision_and_frozen_grid_use_driving_map_cells() {
                     .get_host_object_shroud_status(VIEWER_ID, b_enemy.0),
                 Some(ObjectShroudStatus::Shrouded)
             );
-            drop(foreign);
             let a_frame = PresentationFrame::try_build_from_logic(&mut a, VIEWER_ID).unwrap();
             let frozen = a_frame.fow_grid();
             assert_eq!(frozen.world_origin_xy, [0.0, 0.0]);

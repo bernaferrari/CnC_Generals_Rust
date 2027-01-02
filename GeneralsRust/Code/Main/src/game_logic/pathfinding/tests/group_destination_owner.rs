@@ -123,9 +123,7 @@ fn native_world(
 fn with_foreign_held(run: impl FnOnce()) {
     let foreign = gamelogic::system::engine_stores::new_world_services();
     let terrain = foreign.terrain().write().unwrap();
-    let ai = foreign.ai().write().unwrap();
     gamelogic::system::engine_stores::with_world_services(&foreign, run);
-    drop((terrain, ai));
 }
 
 fn assert_member_heights(world: &mut GameLogic, id: ObjectId, raw: f32, deck: f32, wall: f32) {

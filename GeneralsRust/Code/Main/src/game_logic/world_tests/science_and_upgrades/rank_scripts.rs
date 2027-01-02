@@ -63,7 +63,7 @@ fn run(world: &mut GameLogic, side: usize, actions: Vec<ScriptAction>) {
     list.append_script(Box::new(script));
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(side, Some(Box::new(list)))
+        .install_script_list(side, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     let mut ui = RankUi::default();
     world

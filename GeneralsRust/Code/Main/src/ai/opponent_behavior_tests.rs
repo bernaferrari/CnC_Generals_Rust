@@ -694,7 +694,7 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
         list.append_script(Box::new(script));
         let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
         engine
-            .set_script_list_for_player(AI as usize, Some(Box::new(list)))
+            .install_script_list(AI as usize, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         world.install_script_interpreter(engine);
 

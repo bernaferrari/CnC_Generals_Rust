@@ -116,7 +116,7 @@ fn world_with_roster(
     map.close_data_chunk();
     sides.write_sides_data_chunk(
         &mut map,
-        &engine.script_template_lookup(),
+        &engine.template_lookup(),
         game_engine::common::name_key_generator::NameKeyGenerator::name_to_key,
     );
     let path = root.join("NearestButton.map");
@@ -195,7 +195,7 @@ fn execute(game: &mut GameLogic) {
     list.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     game.advance_script_frame_with(&engine).unwrap();
 }
@@ -329,7 +329,7 @@ fn execute_garrison_for(game: &mut GameLogic, by_team: bool, unit: &str) {
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     game.advance_script_frame_with(&engine).unwrap();
 }

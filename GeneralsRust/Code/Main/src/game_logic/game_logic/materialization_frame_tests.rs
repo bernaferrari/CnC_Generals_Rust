@@ -31,7 +31,6 @@ impl Drop for RestoreCombatInputs {
         if let Some(previous) = self.weapon_store.take() {
             let _ = gamelogic::weapon::with_weapon_store_mut(|store| *store = previous);
         } else {
-            let _ = gamelogic::weapon::shutdown_weapon_store();
         }
     }
 }

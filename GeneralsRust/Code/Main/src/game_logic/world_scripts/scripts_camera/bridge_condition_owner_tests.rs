@@ -230,9 +230,9 @@ fn execute_bridge_condition(world: &mut GameLogic, name: &str, repaired: bool) -
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("BridgeObserved", 0).unwrap();
+    engine.frame_mut().variables.set_counter("BridgeObserved", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     let mut context = generals_sim::scripting::context::ScriptContext::at_frame(0);
     context.current_frame = world.timing.frame;
@@ -242,7 +242,7 @@ fn execute_bridge_condition(world: &mut GameLogic, name: &str, repaired: bool) -
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
-    engine.get_counter("BridgeObserved").unwrap().value == 1
+    engine.frame().variables.counter("BridgeObserved").unwrap().value == 1
 }
 
 #[test]
@@ -402,14 +402,10 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             list.append_script(Box::new(outer));
             list.append_script(Box::new(subroutine));
             let mut engine = crate::game_logic::detached_script_interpreter();
-            engine.set_counter("ImmediateBridge", 0).unwrap();
+            engine.frame_mut().variables.set_counter("ImmediateBridge", 0).unwrap();
             engine
-                .set_script_list_for_player(0, Some(Box::new(list)))
+                .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(
-                gamelogic::object::Object::new_for_xfer_load(id.0, 917.0),
-            ));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
             let mut context = generals_sim::scripting::context::ScriptContext::at_frame(0);
             context.current_frame = world.timing.frame;
             engine
@@ -418,13 +414,12 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
                     &mut HostScriptExecutionDriver::with_interpreter(&mut world, &engine),
                 )
                 .unwrap();
-            gamelogic::object::registry::OBJECT_REGISTRY.unregister_object(id.0);
             assert_eq!(
                 world.objects[&id].active_body_ledger.health.current, 0.0,
                 "NAMED_DAMAGE really executes"
             );
             assert_eq!(
-                engine.get_counter("ImmediateBridge").unwrap().value,
+                engine.frame().variables.counter("ImmediateBridge").unwrap().value,
                 1,
                 "BRIDGE_BROKEN sees the synchronous callback before script continuation"
             );

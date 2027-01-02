@@ -1031,7 +1031,7 @@ mod retail_receiving_content_tests {
             draw.data
                 .read()
                 .as_any()
-                .is::<gamelogic::object::draw::W3DTracerDrawModuleData>()
+                .is::<game_engine::common::thing::draw_module_data::W3DTracerDrawModuleData>()
         );
     }
     const RETAIL_ORDERED_CRC32: u32 = 0x87d9e029;

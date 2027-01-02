@@ -417,7 +417,7 @@ mod tests {
         list.append_script(Box::new(script));
         world
             .with_script_execution(|engine, _| {
-                engine.set_script_list_for_player(0, Some(Box::new(list)))
+                engine.install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             })
             .unwrap()
             .unwrap();
@@ -426,13 +426,13 @@ mod tests {
             .unwrap()
             .frame_mut()
             .variables
-            .set_counter("ActualCreateReceipt", 0)
+            .frame_mut().variables.set_counter("ActualCreateReceipt", 0)
             .unwrap();
         peer.script_interpreter()
             .unwrap()
             .frame_mut()
             .variables
-            .set_counter("ActualCreateReceipt", 91)
+            .frame_mut().variables.set_counter("ActualCreateReceipt", 91)
             .unwrap();
         world.check_owned_ai_ready_teams(1);
         assert!(active(&world, id));

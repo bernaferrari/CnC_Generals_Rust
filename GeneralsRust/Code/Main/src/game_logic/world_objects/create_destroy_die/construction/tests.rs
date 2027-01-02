@@ -471,7 +471,7 @@ fn attached_completion_scripts() -> generals_sim::scripting::program::ScriptList
 fn attached_completion_engine() -> crate::game_logic::ScriptInterpreter {
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(attached_completion_scripts())))
+        .install_script_list(0, Some(Box::new(attached_completion_scripts())), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }

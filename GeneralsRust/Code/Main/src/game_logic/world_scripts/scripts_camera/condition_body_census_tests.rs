@@ -29,9 +29,9 @@ impl GameLogic {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         let mut engine = crate::game_logic::detached_script_interpreter();
-        engine.set_counter("OwnedConditionObserved", 0).unwrap();
+        engine.frame_mut().variables.set_counter("OwnedConditionObserved", 0).unwrap();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
             .update_with_driver(
@@ -39,7 +39,7 @@ impl GameLogic {
                 &mut HostScriptExecutionDriver::with_interpreter(self, &engine),
             )
             .unwrap();
-        engine.get_counter("OwnedConditionObserved").unwrap().value == 1
+        engine.frame().variables.counter("OwnedConditionObserved").unwrap().value == 1
     }
 }
 
@@ -142,8 +142,8 @@ fn scripted_music_completion_uses_receiving_device_receipts_and_reset() {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         let mut engine = crate::game_logic::detached_script_interpreter();
-        engine.set_counter("MusicObserved", 0).unwrap();
-        engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
+        engine.frame_mut().variables.set_counter("MusicObserved", 0).unwrap();
+        engine.install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None).unwrap();
         let mut audio = NativeAudioService::receiving(owner).unwrap();
         let effects = crate::game_logic::ScriptPresentationEffects {
             audio: Some(&mut audio),
@@ -153,7 +153,7 @@ fn scripted_music_completion_uses_receiving_device_receipts_and_reset() {
             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
             &mut HostScriptExecutionDriver::with_test_effects(world, &engine, effects),
         ).unwrap();
-        engine.get_counter("MusicObserved").unwrap().value == 1
+        engine.frame().variables.counter("MusicObserved").unwrap().value == 1
     }
 
     let device = Arc::new(Mutex::new(AudioManager::with_playback_hook(Box::new(Playback))));

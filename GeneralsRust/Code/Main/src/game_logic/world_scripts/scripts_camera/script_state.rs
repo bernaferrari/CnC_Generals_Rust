@@ -338,7 +338,7 @@ impl GameLogic {
 
     /// Project this roster into its trigger owner without callbacks under the guard.
     /// C++ Object.cpp:2563–2635 preserves integer pose, skips and frame edges.
-    pub(super) fn reconcile_script_trigger_edges(&self) {
+    pub fn reconcile_script_trigger_edges(&self) {
         let objects = self.host_objects();
         if objects.registered_is_empty() {
             return;
@@ -1004,7 +1004,7 @@ mod pathfind_relationship_refresh_tests {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
-        engine.set_script_list_for_player(2, Some(Box::new(list))).unwrap();
+        engine.install_script_list(2, Some(Box::new(list)), |lo, _| lo, |_| None).unwrap();
 
         gamelogic::system::engine_stores::with_world_services(&peer.services.world_services, || {
             receiving.advance_script_frame_with(&engine).unwrap();

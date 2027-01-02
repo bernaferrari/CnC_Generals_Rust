@@ -110,9 +110,9 @@ fn observing_engine() -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
-    engine.set_counter("ObservedTech", 0).unwrap();
+    engine.frame_mut().variables.set_counter("ObservedTech", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -179,6 +179,6 @@ fn public_skirmish_preparation_and_driver_keep_tech_query_world_local() {
     owner
         .advance_script_frame_with(&owner_engine)
         .unwrap();
-    assert_eq!(peer_engine.get_counter("ObservedTech").unwrap().value, 0);
-    assert_eq!(owner_engine.get_counter("ObservedTech").unwrap().value, 1);
+    assert_eq!(peer_engine.frame().variables.counter("ObservedTech").unwrap().value, 0);
+    assert_eq!(owner_engine.frame().variables.counter("ObservedTech").unwrap().value, 1);
 }

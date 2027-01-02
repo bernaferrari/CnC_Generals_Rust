@@ -623,9 +623,6 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
     let mut interpreter = crate::game_logic::new_script_interpreter(peer.services.world_services.common());
-    interpreter.set_action_handler(Some(std::sync::Arc::new(MissionScriptActionHandler::new(
-        peer.scenario.scripting.mission_scripts.clone(),
-    ))));
     use ScriptActionType::*;
     let mut text = action(DisplayText, "SCRIPT:Text");
     let mut cinematic = action(DisplayCinematicText, "SCRIPT:Cinematic");

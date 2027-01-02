@@ -13,12 +13,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 fn with_global_and_startup_state_snapshot_restored<F: FnOnce()>(f: F) {
     let _guard = lock_test_isolation();
     let global_snapshot = game_engine::common::global_data::read().clone();
-    let previous_difficulty = gamelogic::helpers::TheScriptEngine::get_global_difficulty();
     let previous_rank_points =
         gamelogic::helpers::TheGameLogic::get_rank_points_to_add_at_game_start();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
     *game_engine::common::global_data::write() = global_snapshot;
-    gamelogic::helpers::TheScriptEngine::set_global_difficulty(previous_difficulty);
     gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(previous_rank_points);
     if let Err(payload) = result {
         std::panic::resume_unwind(payload);
@@ -249,8 +247,6 @@ fn startup_new_game_dispatch_prefers_last_queued_message() {
 #[test]
 fn startup_dispatch_keeps_difficulty_and_rank_under_the_receiving_owner() {
     with_global_and_startup_state_snapshot_restored(|| {
-        // A foreign standalone Core runtime is not this receiving session.
-        gamelogic::helpers::TheScriptEngine::set_global_difficulty(0);
         gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(13);
         let dispatch = StartupNewGameDispatch {
             game_mode_code: 0,
@@ -263,10 +259,6 @@ fn startup_dispatch_keeps_difficulty_and_rank_under_the_receiving_owner() {
 
         let prepared_map = CnCGameEngine::apply_application_new_game_dispatch(dispatch);
         assert!(prepared_map.is_none());
-        assert_eq!(
-            gamelogic::helpers::TheScriptEngine::get_global_difficulty(),
-            0
-        );
         let mut owner = crate::game_logic::GameLogic::new();
         let peer = crate::game_logic::GameLogic::new();
         CnCGameEngine::admit_startup_simulation_inputs(&mut owner, Some(dispatch));

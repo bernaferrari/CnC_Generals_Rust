@@ -162,7 +162,7 @@ fn missing_sequential_script_preserves_live_ai_then_valid_script_idles_before_ap
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     run(&engine, &mut owner, &action);
     assert_idle(&owner, unit);

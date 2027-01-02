@@ -29,7 +29,6 @@ impl Drop for RestoreInputs {
             // Soft: unbound store during failure teardown must not double-panic.
             let _ = gamelogic::weapon::with_weapon_store_mut(|current| *current = store);
         } else {
-            let _ = gamelogic::weapon::shutdown_weapon_store();
         }
     }
 }

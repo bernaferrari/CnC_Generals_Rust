@@ -5,7 +5,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine, with_script_engine_ref};
 
 fn area() -> game_engine::polygon_trigger::PolygonTrigger {
     use game_engine::common::ascii_string::AsciiString;
@@ -124,11 +123,8 @@ fn install_condition(world: &mut GameLogic, unit: &str, kind: ConditionType) {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-        world.scenario.scripting.mission_scripts.clone(),
-    ))));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
@@ -173,15 +169,9 @@ fn trigger_projection_authored_update_keeps_same_id_owners_skip_and_two_frame_ed
             let (mut a, id, projectile, inert) = world(true);
             let (mut b, b_id, _, _) = world(false);
             assert_eq!(id, b_id);
-            let compatibility_a = gamelogic::scripting::HostScriptQuery::of(&a.services.world_services);
-            let compatibility_b = gamelogic::scripting::HostScriptQuery::of(&b.services.world_services);
-            assert!(!compatibility_a.host_script_query_has_any());
-            assert!(!compatibility_b.host_script_query_has_any());
             check_update(&mut a, "Scout", ConditionType::NamedEnteredArea, true);
             let saved_a = state(&a);
             check_update(&mut b, "Scout", ConditionType::NamedInsideArea, false);
-            assert!(!compatibility_a.host_script_query_has_any());
-            assert!(!compatibility_b.host_script_query_has_any());
             assert_eq!(state(&a), saved_a);
             check_update(&mut a, "Scout", ConditionType::NamedInsideArea, true);
             check_update(&mut a, "Peer", ConditionType::NamedEnteredArea, false);

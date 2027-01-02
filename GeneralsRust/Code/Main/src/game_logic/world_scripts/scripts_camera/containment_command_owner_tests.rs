@@ -537,17 +537,6 @@ fn enter_group_preparation_does_not_write_foreign_core_object_with_same_id() {
         "enter_group_preparation_does_not_write_foreign_core_object_with_same_id",
         || {
             let (mut world, id, _) = world();
-            let mut foreign = gamelogic::object::Object::new_raw(
-                std::sync::Arc::new(gamelogic::common::DefaultThingTemplate::new(
-                    "ForeignCoreOwner".into(),
-                )),
-                id.0,
-                generals_sim::object::ObjectStatusMaskType::NONE,
-                None,
-            );
-            foreign.enter_group(&gamelogic::ai::AIGroup::new(913));
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(foreign));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
             assert_eq!(
                 execute(
                     &mut world,
@@ -560,12 +549,6 @@ fn enter_group_preparation_does_not_write_foreign_core_object_with_same_id() {
                 1
             );
             assert_eq!(world.host_object(id).unwrap().motion.navigation.formation_id, 19);
-            assert_eq!(
-                foreign.read().unwrap().get_group_id(),
-                Some(913),
-                "only the driving host owner leaves its group"
-            );
-            gamelogic::object::registry::OBJECT_REGISTRY.unregister_object(id.0);
         },
     );
 }

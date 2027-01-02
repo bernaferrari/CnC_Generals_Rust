@@ -353,7 +353,7 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
     list.append_script(Box::new(script));
     let engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     logic.install_script_interpreter(engine);
     assert!(logic.add_receiving_named_script_object(slow));

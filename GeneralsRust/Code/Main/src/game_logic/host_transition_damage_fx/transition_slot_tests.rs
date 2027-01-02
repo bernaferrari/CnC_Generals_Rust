@@ -395,7 +395,6 @@ fn state_reentry_cannot_overwrite_a_failed_retirement_receipt() {
 #[test]
 fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor() {
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
-    use gamelogic::object::registry::OBJECT_REGISTRY;
     use glam::Vec3;
     use std::sync::{Arc, RwLock};
 
@@ -441,25 +440,10 @@ fn queued_transition_particle_keeps_the_receiving_pose_with_a_same_id_core_actor
 
             let core = gamelogic::system::engine_stores::new_world_services();
             gamelogic::system::engine_stores::with_world_services(&core, || {
-                let foreign = Arc::new(RwLock::new(gamelogic::object::Object::new_raw(
-                    Arc::new(gamelogic::common::DefaultThingTemplate::new(
-                        "CoreTransitionPeer".into(),
-                    )),
-                    id.0,
-                    generals_sim::object::ObjectStatusMaskType::none(),
-                    None,
-                )));
-                foreign
-                    .write()
-                    .unwrap()
-                    .set_orientation(std::f32::consts::FRAC_PI_2)
-                    .unwrap();
                 world.with_own_services_mut(|world| {
-                    OBJECT_REGISTRY.register_object(id.0, &foreign);
                     world
                         .update_ai_with_effects(&[id], 1.0 / 30.0, &mut Default::default())
                         .unwrap();
-                    OBJECT_REGISTRY.unregister_object(id.0);
                 });
             });
             let actor = &world.objects[&id];

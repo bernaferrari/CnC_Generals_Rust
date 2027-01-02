@@ -194,8 +194,8 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
                 for (frame, wait) in [(1, 2), (2, 1), (3, 0)] {
                     runtime.advance_sequences(frame, program)
                         .unwrap();
-                    assert!(engine.get_flag("CallerContinued").unwrap().value);
-                    assert!(engine.get_flag("TargetContinued").is_none());
+                    assert!(engine.frame().variables.flag("CallerContinued").unwrap().value);
+                    assert!(engine.frame().variables.flag("TargetContinued").is_none());
                     let heads = engine.snapshot_sequential_scripts();
                     assert_eq!(heads.len(), 1);
                     assert_eq!(heads[0].team_id, destination);
@@ -203,7 +203,7 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
                 }
                 runtime.advance_sequences(4, program)
                     .unwrap();
-                assert!(engine.get_flag("TargetContinued").unwrap().value);
+                assert!(engine.frame().variables.flag("TargetContinued").unwrap().value);
                 Ok(())
             }).unwrap();
         })
@@ -213,8 +213,8 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
         AIState::Moving
     );
     peer.with_script_execution(|engine, _| {
-        assert!(engine.get_flag("CallerContinued").is_none());
-        assert!(engine.get_flag("TargetContinued").is_none());
+        assert!(engine.frame().variables.flag("CallerContinued").is_none());
+        assert!(engine.frame().variables.flag("TargetContinued").is_none());
         let heads = engine.snapshot_sequential_scripts();
         assert_eq!(heads.len(), 2);
         assert!(heads.iter().all(|head| head.frames_to_wait == -1));

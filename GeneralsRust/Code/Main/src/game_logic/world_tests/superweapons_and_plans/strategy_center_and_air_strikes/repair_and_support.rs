@@ -39,10 +39,6 @@ fn emergency_repair_heals_damaged_ally_vehicles() {
     // test may have initialized the global shroud grid, so reset it and
     // serialize before the cast (C++ ActionManager.cpp:1439-1523).
     let _env_guard = host_state_test_env_lock();
-    gamelogic::system::shroud_manager::get_shroud_manager()
-        .lock()
-        .ok()
-        .map(|mut shroud| shroud.clear_all());
     let ally_id = game_logic
         .create_object("TestTank", Team::USA, Vec3::new(10.0, 0.0, 0.0))
         .expect("ally");
@@ -185,10 +181,6 @@ fn emergency_repair_does_not_queue_superweapon_strike() {
     // Reset the global shroud grid so the cast location is not shrouded; a
     // parallel test may have initialized it (C++ ActionManager.cpp:1439-1523).
     let _env_guard = host_state_test_env_lock();
-    gamelogic::system::shroud_manager::get_shroud_manager()
-        .lock()
-        .ok()
-        .map(|mut shroud| shroud.clear_all());
 
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
@@ -311,10 +303,6 @@ fn gps_scrambler_grants_stealth_to_ally_units() {
     // Reset the global shroud grid so the cast location is not shrouded; a
     // parallel test may have initialized it (C++ ActionManager.cpp:1439-1523).
     let _env_guard = host_state_test_env_lock();
-    gamelogic::system::shroud_manager::get_shroud_manager()
-        .lock()
-        .ok()
-        .map(|mut shroud| shroud.clear_all());
 
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
@@ -494,10 +482,6 @@ fn gps_scrambler_does_not_queue_superweapon_strike() {
     // Reset the global shroud grid so the cast location is not shrouded; a
     // parallel test may have initialized it (C++ ActionManager.cpp:1439-1523).
     let _env_guard = host_state_test_env_lock();
-    gamelogic::system::shroud_manager::get_shroud_manager()
-        .lock()
-        .ok()
-        .map(|mut shroud| shroud.clear_all());
 
     game_logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {

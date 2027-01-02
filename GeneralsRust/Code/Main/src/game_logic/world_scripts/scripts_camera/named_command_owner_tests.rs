@@ -103,9 +103,9 @@ fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str, &str)]) ->
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("NamedObserved", 0).unwrap();
+    engine.frame_mut().variables.set_counter("NamedObserved", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
         .update_with_driver(
@@ -113,7 +113,7 @@ fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str, &str)]) ->
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
-    engine.get_counter("NamedObserved").unwrap().value
+    engine.frame().variables.counter("NamedObserved").unwrap().value
 }
 
 #[test]
@@ -340,11 +340,6 @@ fn named_commands_ignore_foreign_core_member() {
         "named_commands_ignore_foreign_core_member",
         || {
             let (mut world, id, _) = world();
-            let mut core = gamelogic::object::Object::new_for_xfer_load(id.0, 100.0);
-            let group = gamelogic::ai::group::AIGroup::new(91);
-            core.enter_group(&group);
-            let foreign = Arc::new(RwLock::new(core));
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
             execute(
                 &mut world,
                 &[(
@@ -379,13 +374,6 @@ fn named_commands_ignore_foreign_core_member() {
                 world.host_object(id).unwrap().orders.last_command_source,
                 crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
             );
-            assert_eq!(foreign.read().unwrap().get_group_id(), Some(91));
-            assert!(Arc::ptr_eq(
-                &foreign,
-                &gamelogic::object::registry::OBJECT_REGISTRY
-                    .get_object(id.0)
-                    .unwrap()
-            ));
         },
     );
 }

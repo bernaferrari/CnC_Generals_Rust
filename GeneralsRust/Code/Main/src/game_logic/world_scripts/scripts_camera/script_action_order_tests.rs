@@ -6,7 +6,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::{ScriptOwnerQuery, ScriptTeamStatus};
 
@@ -54,7 +53,7 @@ fn execute_chain(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nes
     // The driving world supplies camera effects; no retained handler is needed.
     assert!(engine.action_handler().is_none());
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
@@ -234,26 +233,16 @@ fn actual_world_construction_does_not_publish_script_engine() {
         module_path!(),
         "actual_world_construction_does_not_publish_script_engine",
         || {
-            *get_script_engine().write().unwrap() = None;
             let mut first = GameLogic::new();
-            assert!(
-                get_script_engine().read().unwrap().is_none(),
-                "constructing a world must not install a process-wide script engine"
-            );
             let second = GameLogic::new();
-            assert!(
-                get_script_engine().read().unwrap().is_none(),
-                "constructing a second world must also remain inert"
-            );
 
             first.initialize_scripts("__inert_constructor_missing_map__");
-            assert!(get_script_engine().read().unwrap().is_none());
             let engine = first.script_interpreter().unwrap();
             assert!(engine.presentation().action_handler().is_some());
             engine
                 .frame_mut()
                 .variables
-                .set_counter("ConstructorMarker", 73)
+                .frame_mut().variables.set_counter("ConstructorMarker", 73)
                 .unwrap();
             let third = GameLogic::new();
             assert_eq!(

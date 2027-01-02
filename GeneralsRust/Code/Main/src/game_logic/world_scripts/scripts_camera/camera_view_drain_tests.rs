@@ -6,7 +6,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 fn flush(world: &mut GameLogic) {
@@ -183,7 +182,7 @@ fn camera_view_drain_nested_authored_blur_then_bw_applies_before_next_action() {
             list.append_script(Box::new(inner));
             let mut engine = crate::game_logic::detached_script_interpreter();
             engine
-                .set_script_list_for_player(0, Some(Box::new(list)))
+                .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
             let mut world = GameLogic::new();
             world.install_script_interpreter(engine);

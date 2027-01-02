@@ -107,9 +107,7 @@ fn with_foreign_held(run: impl FnOnce()) {
     let foreign = gamelogic::system::engine_stores::new_world_services();
     let terrain = foreign.terrain().write().unwrap();
     let shroud = foreign.shroud().lock().unwrap();
-    let ai = foreign.ai().write().unwrap();
     gamelogic::system::engine_stores::with_world_services(&foreign, run);
-    drop((terrain, shroud, ai));
 }
 
 fn click(

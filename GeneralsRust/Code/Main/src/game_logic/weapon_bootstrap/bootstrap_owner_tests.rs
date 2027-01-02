@@ -92,7 +92,6 @@ impl Drop for RestoreStore {
             let _ = gamelogic::initialize_weapon_store();
             let _ = gamelogic::weapon::with_weapon_store_mut(|store| *store = previous);
         } else {
-            let _ = gamelogic::weapon::shutdown_weapon_store();
         }
     }
 }

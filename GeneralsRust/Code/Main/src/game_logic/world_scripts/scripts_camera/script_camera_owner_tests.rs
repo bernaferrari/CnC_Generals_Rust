@@ -5,7 +5,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, ScriptList,
 };
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::scripting::engine::{get_script_engine};
 
 fn real(kind: ScriptActionType, values: &[f32]) -> Box<ScriptAction> {
     let mut action = ScriptAction::new(kind);
@@ -30,9 +29,8 @@ fn authored(zoom: f32, hooks: Arc<MissionScriptHooks>) -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(hooks))));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -142,7 +140,7 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                 let mut engine = crate::game_logic::detached_script_interpreter();
                 assert!(engine.action_handler().is_none());
                 engine
-                    .set_script_list_for_player(0, Some(Box::new(list)))
+                    .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                     .unwrap();
                 let receiving_engine = walk(&mut world, engine);
                 let request = &world.view.session_view.scripted.motion;

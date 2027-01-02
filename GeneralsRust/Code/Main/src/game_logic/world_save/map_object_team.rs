@@ -544,9 +544,9 @@ mod tests {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         let engine = crate::game_logic::detached_script_interpreter();
-        engine.set_counter("MapTeamCreateCount", 0).unwrap();
+        engine.frame_mut().variables.set_counter("MapTeamCreateCount", 0).unwrap();
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         world.install_script_interpreter(engine);
         let parent = world
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(world.get_player(1).unwrap().power_produced, 0);
         assert_eq!(
             world.with_script_execution(|engine, _| engine
-                .get_counter("MapTeamCreateCount")
+                .frame().variables.counter("MapTeamCreateCount")
                 .unwrap()
                 .value),
             Some(1)

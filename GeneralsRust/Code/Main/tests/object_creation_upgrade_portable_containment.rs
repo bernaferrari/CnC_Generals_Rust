@@ -128,7 +128,7 @@ fn world(
     map.close_data_chunk();
     sides.write_sides_data_chunk(
         &mut map,
-        &script_engine.script_template_lookup(),
+        &script_engine.template_lookup(),
         game_engine::common::name_key_generator::NameKeyGenerator::name_to_key,
     );
 
@@ -165,7 +165,7 @@ fn run_authored_upgrade(game: &mut GameLogic) {
     scripts.append_script(Box::new(receive_upgrade_script()));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     game.advance_script_frame_with(&engine)
         .expect("owned upgrade script");

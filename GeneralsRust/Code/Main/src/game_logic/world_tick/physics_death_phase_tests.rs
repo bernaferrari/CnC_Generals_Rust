@@ -5,7 +5,7 @@ use game_engine::common::ini::{ini_damage_fx as damage, ini_fx_list as fx};
 use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
-use gamelogic::helpers::HostFxObjectPose;
+use generals_presentation::fx::HostFxObjectPose;
 use glam::Vec3;
 use crate::game_logic::observed_fx::ObservedFx;
 use std::sync::mpsc::Receiver;

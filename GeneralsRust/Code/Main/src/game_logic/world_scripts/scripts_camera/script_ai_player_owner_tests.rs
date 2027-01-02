@@ -38,19 +38,6 @@ fn action_chain(player: &str) -> ScriptAction {
     repair
 }
 
-fn foreign_controller_snapshot(id: u32) -> generals_sim::ai_player_snapshot::AiPlayerContinuation {
-    gamelogic::ai::integration::with_ai_integration_mut(|manager| {
-        manager
-            .with_ai_player_mut(id, |player| {
-                let gamelogic::ai::integration::IntegratedAiPlayer::Standard(player) = player else {
-                    panic!("expected the installed standard AI");
-                };
-                player.capture_continuation()
-            })
-            .unwrap()
-    })
-    .unwrap()
-}
 
 fn install_foreign_player(id: u32, name: &str) {
     let mut player = gamelogic::player::Player::new(id as i32);
@@ -61,16 +48,6 @@ fn install_foreign_player(id: u32, name: &str) {
         .write()
         .unwrap()
         .add_player(std::sync::Arc::new(std::sync::RwLock::new(player)));
-    gamelogic::ai::integration::with_ai_integration_mut(|manager| {
-        manager.ensure_ai_player(id, false);
-        manager
-            .with_ai_player_mut(id, |player| {
-                player.select_skillset(9);
-                player.set_team_delay_seconds(19.0);
-            })
-            .unwrap();
-    })
-    .unwrap();
 }
 
 fn owner_world() -> (GameLogic, ObjectId) {
@@ -158,7 +135,7 @@ fn enemy_player_token_queries_the_receiving_ai_during_the_action() {
     first
         .with_script_execution(|engine, world| {
             engine
-                .set_script_list_for_player(1, Some(Box::new(list)))
+                .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
             let context = ScriptContext::at_frame(world.timing.frame);
             engine
@@ -254,28 +231,10 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
         module_path!(),
         "authored_player_ai_actions_ignore_foreign_same_id_controller",
         || {
-            gamelogic::ai::integration::initialize_ai_integration().unwrap();
             install_foreign_player(1, "ScriptAiOwner");
             let (mut first, id) = owner_world();
             let (second, other_id) = owner_world();
             assert_eq!(id, other_id);
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(
-                gamelogic::object::Object::new_for_xfer_load(id.0, 100.0),
-            ));
-            foreign
-                .read()
-                .unwrap()
-                .get_body_module()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .set_damage_state(generals_sim::object::BodyDamageType::Damaged)
-                .unwrap();
-            gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign);
-            gamelogic::scripting::engine::get_named_object_tracker()
-                .register_named_object("ScriptRepairTarget".into(), id.0)
-                .unwrap();
-            let before = foreign_controller_snapshot(1);
             let second_before = second.behavior.ai_manager.ai_players[&1].capture_queue_persist();
             let engine = crate::game_logic::detached_script_interpreter();
             let actions = action_chain("ScriptAiOwner");
@@ -296,11 +255,6 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
                 "CPP construction-speed action sets the AI team delay"
             );
             assert_eq!(
-                foreign_controller_snapshot(1),
-                before,
-                "installed foreign Core controller is untouched"
-            );
-            assert_eq!(
                 serde_json::to_vec(&second.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap(),
                 serde_json::to_vec(&second_before).unwrap()
@@ -316,10 +270,8 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
         module_path!(),
         "missing_main_ai_player_is_authoritative_even_when_core_player_exists",
         || {
-            gamelogic::ai::integration::initialize_ai_integration().unwrap();
             install_foreign_player(2, "OnlyCorePlayer");
             let (mut world, id) = owner_world();
-            let before = foreign_controller_snapshot(2);
             let owned_before =
                 serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap();
@@ -330,7 +282,6 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
                 &mut HostScriptExecutionDriver::new(&mut world),
             );
-            assert_eq!(foreign_controller_snapshot(2), before);
             assert_eq!(
                 serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap(),

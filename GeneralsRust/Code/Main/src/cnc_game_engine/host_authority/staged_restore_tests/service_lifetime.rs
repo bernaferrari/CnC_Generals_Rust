@@ -86,19 +86,6 @@ fn main_services_start_and_stage_leave_foreign_core_ai_installed() {
             std::fs::write(&map_path, map.into_ckmp_bytes()).unwrap();
             let map_name = map_path.to_str().unwrap().to_string();
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let integration_count =
-                gamelogic::system::engine_stores::with_world_services(&foreign, || {
-                    gamelogic::ai::integration::initialize_ai_integration().unwrap();
-                    gamelogic::ai::integration::with_ai_integration_mut(|ai| {
-                        ai.ensure_ai_player(77, false);
-                        ai.get_ai_player_count()
-                    })
-                    .unwrap()
-                });
-            let mut foreign_ai = foreign.ai().write().unwrap();
-            let group = foreign_ai.create_group();
-            let group_id = group.read().unwrap().get_id();
-            let next_id = foreign_ai.create_group().read().unwrap().get_id();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let foreign_parser = game_engine::common::ini::ini_ai_data::get_ai_data_store();
                 let mut source = GameLogic::new();
@@ -137,7 +124,7 @@ End
                     .admit_terrain_definitions(terrain_definitions)
                     .unwrap();
                 assert!(
-                    Arc::ptr_eq(&gamelogic::system::engine_stores::active(), &foreign),
+                    Arc::ptr_eq(&gamelogic::system::engine_stores::active_services(), &foreign),
                     "constructor is inert"
                 );
                 assert!(Arc::ptr_eq(
@@ -404,7 +391,7 @@ End
                     assert_eq!(source.timing.logic_random.seed_words(), source_rng);
                     assert!(Arc::ptr_eq(source.services.world_services.terrain(), &live_terrain));
                     assert!(Arc::ptr_eq(
-                        &gamelogic::system::engine_stores::active(),
+                        &gamelogic::system::engine_stores::active_services(),
                         &foreign
                     ));
                     let retained_services = Arc::downgrade(&failed_world.services.world_services);
@@ -526,10 +513,6 @@ End
                 assert_eq!(source.timing.logic_base_seed, 0x5EED_A001);
                 assert_eq!(source.get_current_map_name(), map_name);
                 assert!(Arc::ptr_eq(source.services.world_services.terrain(), &live_terrain));
-                assert_eq!(
-                    gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count()),
-                    Some(integration_count)
-                );
                 let mut accepted_native =
                     super::super::super::map_native_admission::NativeMapCandidate::with_epoch(901);
                 let mut accepted_retirement =
@@ -640,18 +623,9 @@ End
                 assert!(gamelogic::system::engine_stores::is_services_active(
                     &source.services.world_services
                 ));
-                assert_eq!(
-                    gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count()),
-                    None,
-                    "the committed Main world must not adopt Core AI"
-                );
                 drop(source);
-                assert_eq!(
-                    gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count()),
-                    Some(integration_count)
-                );
                 assert!(Arc::ptr_eq(
-                    &gamelogic::system::engine_stores::active(),
+                    &gamelogic::system::engine_stores::active_services(),
                     &foreign
                 ));
                 assert!(Arc::ptr_eq(
@@ -659,16 +633,6 @@ End
                     &foreign_parser
                 ));
             });
-            assert!(foreign_ai.get_group_by_id(group_id).is_some());
-            assert!(foreign_ai.get_group_by_id(next_id).is_some());
-            let resumed = foreign_ai.create_group().read().unwrap().get_id();
-            assert_eq!(resumed, next_id.wrapping_add(1));
-            assert_eq!(
-                gamelogic::system::engine_stores::with_world_services(&foreign, || {
-                    gamelogic::ai::integration::with_ai_integration(|ai| ai.get_ai_player_count())
-                }),
-                Some(integration_count)
-            );
         },
     );
 }

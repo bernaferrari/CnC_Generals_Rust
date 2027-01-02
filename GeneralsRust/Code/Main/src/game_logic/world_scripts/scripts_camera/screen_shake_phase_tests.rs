@@ -129,9 +129,6 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             let peer_before = peer.capture_camera_continuation().unwrap();
             let mut engine = crate::game_logic::detached_script_interpreter();
             // A mistaken retained-handler fallback would mutate the actual peer.
-            engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
-                peer.scenario.scripting.mission_scripts.clone(),
-            ))));
             let mut trace = Vec::new();
             for action in actions() {
                 let frame = source.get_current_frame();
@@ -191,7 +188,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             let mut list = ScriptList::new();
             list.append_script(Box::new(script));
             engine
-                .set_script_list_for_player(0, Some(Box::new(list)))
+                .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
             ordinary.install_script_interpreter(engine);
             ordinary.scenario.scripts_loaded = true;

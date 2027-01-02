@@ -376,7 +376,7 @@ fn train_hold_resolves_this_object_from_the_running_subroutine() {
     let mut programs = ScriptList::new();
     programs.append_script(Box::new(sub));
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.set_script_list_for_player(0, Some(Box::new(programs))).unwrap();
+    engine.install_script_list(0, Some(Box::new(programs)), |lo, _| lo, |_| None).unwrap();
 
     peer.with_own_services(|| {
         assert!(engine.run_object_script_with_driver(

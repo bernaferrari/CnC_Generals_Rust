@@ -69,12 +69,12 @@ fn condition_loop_guards_both_same_name_instances_even_after_oneshot_success() {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("Visited", 0).unwrap();
+    engine.frame_mut().variables.set_counter("Visited", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     update(&engine, &mut world);
-    assert_eq!(engine.get_counter("Visited").unwrap().value, 2);
+    assert_eq!(engine.frame().variables.counter("Visited").unwrap().value, 2);
     for id in [first, second] {
         let unit = world.host_object(id).unwrap();
         assert_eq!(unit.ai_state(), AIState::GuardingArea);
@@ -82,7 +82,7 @@ fn condition_loop_guards_both_same_name_instances_even_after_oneshot_success() {
     }
     assert_eq!(engine.get_condition_team_name(), None);
     update(&engine, &mut world);
-    assert_eq!(engine.get_counter("Visited").unwrap().value, 2);
+    assert_eq!(engine.frame().variables.counter("Visited").unwrap().value, 2);
 }
 
 #[test]
@@ -106,12 +106,12 @@ fn empty_authored_prototype_evaluates_once_with_null_condition_team() {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("Visited", 0).unwrap();
+    engine.frame_mut().variables.set_counter("Visited", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     update(&engine, &mut world);
-    assert_eq!(engine.get_counter("Visited").unwrap().value, 1);
+    assert_eq!(engine.frame().variables.counter("Visited").unwrap().value, 1);
     assert_eq!(engine.get_condition_team_name(), None);
     assert_eq!(
         world.host_object(first).unwrap().active_guard_position(),

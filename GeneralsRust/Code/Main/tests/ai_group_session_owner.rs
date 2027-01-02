@@ -265,7 +265,7 @@ fn run_action_with_parameters_at(
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(side_index, Some(Box::new(scripts)))
+        .install_script_list(side_index, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     world
         .advance_script_frame_with(&engine)

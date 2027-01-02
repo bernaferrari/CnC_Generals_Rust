@@ -9,27 +9,7 @@ use game_engine::common::well_known_keys::{
 };
 use generals_main::game_logic::{GameLogic, GameMode, PlayerTemplateIdentity};
 
-struct ForeignRegistryEntry {
-    id: u32,
-    installed: gamelogic::object::registry::SharedObjectHandle,
-    previous: Option<gamelogic::object::registry::SharedObjectHandle>,
-}
 
-impl Drop for ForeignRegistryEntry {
-    fn drop(&mut self) {
-        use gamelogic::object::registry::OBJECT_REGISTRY;
-        if OBJECT_REGISTRY
-            .get_object(self.id)
-            .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &self.installed))
-        {
-            if let Some(previous) = &self.previous {
-                OBJECT_REGISTRY.register_object(self.id, previous);
-            } else {
-                OBJECT_REGISTRY.unregister_object(self.id);
-            }
-        }
-    }
-}
 
 fn definitions(money: u32) -> PlayerTemplateStore {
     let mut store = PlayerTemplateStore::new_owned();
@@ -197,28 +177,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .push(selected);
     let object = first.host_object_mut(selected).unwrap();
     object.status.selected = true;
-    // A foreign Core object under the same numeric registry key must not
-    // decide this host object's selection or command set.
-    let foreign_object = gamelogic::object::Object::new(
-        std::sync::Arc::new(gamelogic::common::DefaultThingTemplate::new(
-            "Foreign".into(),
-        )),
-        generals_sim::object::ObjectStatusMaskType::empty(),
-        None,
-    )
-    .unwrap();
     assert!(!foreign_object.read().unwrap().is_locally_controlled());
-    foreign_object.write().unwrap().set_script_status(
-        gamelogic::object::ObjectScriptStatusBit::ScriptDisabled,
-        true,
-    );
-    let foreign_entry = ForeignRegistryEntry {
-        id: selected.0,
-        previous: gamelogic::object::registry::OBJECT_REGISTRY.get_object(selected.0),
-        installed: foreign_object,
-    };
-    gamelogic::object::registry::OBJECT_REGISTRY
-        .register_object(selected.0, &foreign_entry.installed);
     let first_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
     let peer_frame =
@@ -391,7 +350,6 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         missing_frame.apply_to_control_bar(&mut first_bar, effects)
     });
     assert!((0..14).all(|slot| first_bar.native_command(Grid(slot)).is_none()));
-    drop(foreign_entry);
     assert_eq!(
         get_player_template_store_mut()
             .find_template("FactionAmerica")
@@ -699,7 +657,6 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     let foreign_services =
         gamelogic::system::engine_stores::new_world_services();
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
-        let template = gamelogic::common::DefaultThingTemplate::new("LockonCursor".into());
         let foreign_drawable = gamelogic::helpers::TheGameClient.create_drawable(&template);
         assert_ne!(foreign_drawable, 0);
         assert!(

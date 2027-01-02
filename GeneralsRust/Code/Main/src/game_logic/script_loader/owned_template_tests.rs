@@ -70,7 +70,7 @@ fn sides_fallback_uses_supplied_catalog_for_nested_conditions_and_both_actions()
             ScriptActionType::NoOp,
         ),
         (
-            engine.script_template_lookup(),
+            engine.template_lookup(),
             ConditionType::ConditionTrue,
             ScriptActionType::Victory,
         ),

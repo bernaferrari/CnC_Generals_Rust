@@ -1349,7 +1349,7 @@ mod map_singleton_owner_tests {
             list.append_script(Box::new(script));
         }
         engine
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
     }
@@ -1414,7 +1414,7 @@ mod map_singleton_owner_tests {
             .unwrap()
             .frame_mut()
             .variables
-            .set_counter("AdmissionOrder", 91)
+            .frame_mut().variables.set_counter("AdmissionOrder", 91)
             .unwrap();
         let mut spawn_definition = Dict::new();
         spawn_definition.set_ascii_string(key_team_name(), "SpawnTeam");

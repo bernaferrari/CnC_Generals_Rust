@@ -787,11 +787,6 @@ fn world_effects_deliver_to_the_driving_interpreter_hooks_before_next_action() {
     let (mut owner, _, _) = world();
     let (peer, _, _) = world();
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_action_handler(Some(Arc::new(
-        crate::game_logic::mission_scripts::MissionScriptActionHandler::new(Arc::clone(
-            &owner.scenario.scripting.mission_scripts,
-        )),
-    )));
     for kind in [
         ScriptActionType::MoviePlayFullscreen,
         ScriptActionType::RadarForceEnable,
@@ -844,7 +839,7 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     for kind in [
         ScriptActionType::NamedHideSpecialPowerDisplay,

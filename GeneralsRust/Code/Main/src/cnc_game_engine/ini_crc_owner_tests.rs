@@ -98,7 +98,7 @@ fn crc_accounting_does_not_readmit_native_object_modules_or_change_game_data() {
             .data
             .read()
             .as_any()
-            .is::<gamelogic::object::draw::W3DModelDrawModuleData>()
+            .is::<game_engine::common::thing::draw_module_data::W3DModelDrawModuleData>()
     }));
     let before = template.draw_module_descriptors();
     assert_eq!(before.len(), 2);
@@ -138,7 +138,7 @@ fn crc_accounting_does_not_readmit_native_object_modules_or_change_game_data() {
             .data
             .read()
             .as_any()
-            .is::<gamelogic::object::draw::W3DModelDrawModuleData>()
+            .is::<game_engine::common::thing::draw_module_data::W3DModelDrawModuleData>()
     }));
     let after = current.draw_module_descriptors();
     assert_eq!(

@@ -70,7 +70,7 @@ fn capture_nearest(
         .unwrap();
     action.next_action = Some(Box::new(after_capture));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("AfterCapture", 0).unwrap();
+    engine.frame_mut().variables.set_counter("AfterCapture", 0).unwrap();
     engine.set_external_eval_context(None, Some(condition_team));
     let mut observations = Vec::new();
     {
@@ -89,7 +89,7 @@ fn capture_nearest(
         );
     }
     (
-        engine.get_counter("AfterCapture").unwrap().value,
+        engine.frame().variables.counter("AfterCapture").unwrap().value,
         observations,
     )
 }

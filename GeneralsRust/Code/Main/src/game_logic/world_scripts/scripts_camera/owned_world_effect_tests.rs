@@ -14,11 +14,6 @@ fn authored_freeze_speed_weather_follow_receiver_without_or_with_foreign_handler
                 let mut peer = GameLogic::new();
                 let mut engine = crate::game_logic::detached_script_interpreter();
                 if foreign_handler {
-                    engine.set_action_handler(Some(Arc::new(
-                        crate::game_logic::mission_scripts::MissionScriptActionHandler::new(
-                            Arc::clone(&peer.scenario.scripting.mission_scripts),
-                        ),
-                    )));
                 }
                 // Observe each action after the actual executor's after_action,
                 // including repeated state changes before save/restore.

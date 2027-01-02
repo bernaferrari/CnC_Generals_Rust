@@ -127,7 +127,7 @@ fn script_engine(team: &str) -> ScriptInterpreter {
     list.append_script(Box::new(trigger));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -173,12 +173,12 @@ fn team_hunt_missing_authored_instance_does_not_create_team_or_run_callback() {
 
     assert!(
         receiving_engine
-            .get_flag("ReceivingTeamCallbackRan")
+            .frame().variables.flag("ReceivingTeamCallbackRan")
             .is_none_or(|flag| !flag.value)
     );
     assert!(
         peer_engine
-            .get_flag("ReceivingTeamCallbackRan")
+            .frame().variables.flag("ReceivingTeamCallbackRan")
             .is_none_or(|flag| !flag.value)
     );
 }

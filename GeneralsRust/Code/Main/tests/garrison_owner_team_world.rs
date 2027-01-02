@@ -412,14 +412,14 @@ fn observe_building_entered(world: &mut GameLogic, player: &str) -> bool {
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
     let engine = world.with_own_services(ScriptEngine::new_in_published_world).unwrap();
-    engine.set_counter("ObservedEntry", 0).unwrap();
+    engine.frame_mut().variables.set_counter("ObservedEntry", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     world
         .advance_script_frame_with(&engine)
         .unwrap();
-    engine.get_counter("ObservedEntry").unwrap().value == 1
+    engine.frame().variables.counter("ObservedEntry").unwrap().value == 1
 }
 
 fn clone_bincode_snapshot(snapshot: &WorldSnapshot) -> WorldSnapshot {

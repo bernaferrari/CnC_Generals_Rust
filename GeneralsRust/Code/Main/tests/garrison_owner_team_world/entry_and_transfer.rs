@@ -20,7 +20,7 @@ fn named_garrison(world: &mut GameLogic, unit_name: &str) {
     scripts.append_script(Box::new(script));
     let engine = world.with_own_services(ScriptEngine::new_in_published_world).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     world
         .advance_script_frame_with(&engine)

@@ -101,9 +101,9 @@ fn engine(condition: Condition) -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("Seen", 0).unwrap();
+    engine.frame_mut().variables.set_counter("Seen", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -116,7 +116,7 @@ fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
         )
         .unwrap();
     world.timing.frame += 1;
-    engine.get_counter("Seen").unwrap().value
+    engine.frame().variables.counter("Seen").unwrap().value
 }
 
 fn observed(world: &mut GameLogic, condition: Condition) -> bool {
@@ -157,12 +157,6 @@ fn sighting_uses_driving_world_despite_foreign_registry_and_same_ids() {
         let (mut second, other_observer, other_target) = world();
         assert_eq!((observer, target), (other_observer, other_target));
         second.set_fixture_object_position(other_target, Vec3::new(500.0, 0.0, 500.0));
-        // Existing publication is deliberately hostile input, not the query owner.
-        let foreign = std::sync::Arc::new(std::sync::RwLock::new(
-            gamelogic::object::Object::new_for_xfer_load(0xfe42_1001, 100.0),
-        ));
-        let registry = &gamelogic::object::registry::OBJECT_REGISTRY;
-        registry.register_object(0xfe42_1001, &foreign);
         both(&mut first, true);
         both(&mut second, false);
         second.reset();
@@ -171,13 +165,6 @@ fn sighting_uses_driving_world_despite_foreign_registry_and_same_ids() {
         both(&mut first, true);
         first.set_fixture_object_position(target, Vec3::new(500.0, 0.0, 500.0));
         both(&mut first, false);
-        // Never clear a foreign fixture's registry or unregister a replacement.
-        if registry
-            .get_object(0xfe42_1001)
-            .is_some_and(|live| std::sync::Arc::ptr_eq(&live, &foreign))
-        {
-            registry.unregister_object(0xfe42_1001);
-        }
     });
 }
 

@@ -29,7 +29,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
             let a = world(40, true);
             let b = world(90, false);
             {
-                let handle = gamelogic::terrain::get_terrain_logic();
+                let handle = gamelogic::system::engine_stores::active_services().terrain().clone();
                 let mut foreign = handle.write().unwrap();
                 foreign.reset();
                 foreign
@@ -127,7 +127,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
                     .enabled
             );
             assert_eq!(
-                gamelogic::terrain::get_terrain_logic()
+                gamelogic::system::engine_stores::active_services().terrain().clone()
                     .read()
                     .unwrap()
                     .logic_height_map_bytes(),

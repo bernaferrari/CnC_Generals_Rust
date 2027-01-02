@@ -39,10 +39,10 @@ fn difficulty_scripts() -> Box<ScriptList> {
 fn run(world: &mut GameLogic, engine: &ScriptInterpreter, frame: u32) -> [bool; 3] {
     world.set_current_frame(u64::from(frame));
     for flag in ["EasyBranch", "NormalBranch", "HardBranch"] {
-        engine.set_flag(flag, false).unwrap();
+        engine.frame_mut().variables.set_flag(flag, false).unwrap();
     }
     world.advance_script_frame_with(engine).unwrap();
-    ["EasyBranch", "NormalBranch", "HardBranch"].map(|flag| engine.get_flag(flag).unwrap().value)
+    ["EasyBranch", "NormalBranch", "HardBranch"].map(|flag| engine.frame().variables.flag(flag).unwrap().value)
 }
 
 #[test]
@@ -59,10 +59,10 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     source_engine.set_global_difficulty(GameDifficulty::Easy);
     peer_engine.set_global_difficulty(GameDifficulty::Easy);
     source_engine
-        .set_script_list_for_player(1, Some(difficulty_scripts()))
+        .install_script_list(1, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();
     peer_engine
-        .set_script_list_for_player(1, Some(difficulty_scripts()))
+        .install_script_list(1, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();
 
     assert_eq!(run(&mut source, &source_engine, 1), [false, false, true]);
@@ -78,7 +78,7 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     let engine = ScriptEngine::new().unwrap();
     engine.set_global_difficulty(GameDifficulty::Hard);
     engine
-        .set_script_list_for_player(0, Some(difficulty_scripts()))
+        .install_script_list(0, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();
     assert_eq!(run(&mut world, &engine, 1), [false, false, true]);
 }

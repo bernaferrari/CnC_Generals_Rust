@@ -154,7 +154,7 @@ fn run_object_grant(game: &mut GameLogic, master: &str) {
     scripts.append_script(Box::new(script));
     let engine = game.with_own_services(ScriptEngine::new_in_published_world).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     game.advance_script_frame_with(&engine).unwrap();
 }

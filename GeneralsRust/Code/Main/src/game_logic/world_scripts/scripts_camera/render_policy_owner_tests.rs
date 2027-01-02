@@ -59,17 +59,17 @@ fn install(
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     engine
-        .set_script_list_for_player(1, Some(Box::new(list)))
+        .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
 }
 
 fn run(world: &mut GameLogic, actions: impl IntoIterator<Item = ScriptAction>) {
     world
         .with_script_execution(|engine, world| {
-            engine.set_flag("RenderPolicyReachedNext", false).unwrap();
+            engine.frame_mut().variables.set_flag("RenderPolicyReachedNext", false).unwrap();
             install(engine, actions);
             world.advance_script_frame_with(engine).unwrap();
-            assert!(engine.get_flag("RenderPolicyReachedNext").unwrap().value);
+            assert!(engine.frame().variables.flag("RenderPolicyReachedNext").unwrap().value);
         })
         .unwrap();
 }

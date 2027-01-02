@@ -50,7 +50,7 @@ fn run_team_set_state_action(world: &mut GameLogic, team: &str, state: &str) {
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
         .update_with_driver(
@@ -623,9 +623,9 @@ fn run_condition_trigger(world: &mut GameLogic, condition: Condition) -> bool {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("WaypointObserved", 0).unwrap();
+    engine.frame_mut().variables.set_counter("WaypointObserved", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
         .update_with_driver(
@@ -633,7 +633,7 @@ fn run_condition_trigger(world: &mut GameLogic, condition: Condition) -> bool {
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
-    engine.get_counter("WaypointObserved").unwrap().value == 1
+    engine.frame().variables.counter("WaypointObserved").unwrap().value == 1
 }
 
 #[test]

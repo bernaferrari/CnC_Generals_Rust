@@ -74,9 +74,9 @@ fn engine(condition: Condition) -> ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("EventObserved", 0).unwrap();
+    engine.frame_mut().variables.set_counter("EventObserved", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -89,7 +89,7 @@ fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
         )
         .unwrap();
     world.timing.frame += 1;
-    engine.get_counter("EventObserved").unwrap().value
+    engine.frame().variables.counter("EventObserved").unwrap().value
 }
 
 fn notify(

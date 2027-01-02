@@ -497,7 +497,6 @@ fn drawable_shroud_facts_stay_frozen_until_next_receiving_frame() {
 fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
     use crate::game_logic::{GameLogic, Team, ThingTemplate};
     use crate::skirmish_config::golden_skirmish_config;
-    use gamelogic::system::shroud_manager::get_shroud_manager;
 
     let _shroud_test_guard = crate::fow_rendering::shroud_test_isolation_lock();
     let mut logic = GameLogic::new();
@@ -586,9 +585,4 @@ fn direct_host_shroud_facts_use_raw_membership_not_visibility_alpha() {
         PresentationObjectShroudStatus::Shrouded
     );
 
-    if let Ok(mut shroud) = get_shroud_manager().lock() {
-        shroud.clear_all();
-        shroud.init_shroud_grid(1.0, 1.0);
-        shroud.clear_all();
-    }
 }

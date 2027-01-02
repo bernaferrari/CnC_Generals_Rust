@@ -307,7 +307,7 @@ fn script_named_receive_upgrade_writes_live_object() {
     logic
         .with_script_execution(|engine, receiving| {
             engine
-                .set_script_list_for_player(0, Some(Box::new(list)))
+                .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
             receiving.run_object_script_with_interpreter(engine, "OwnedNamedUpgrade", id);
         })

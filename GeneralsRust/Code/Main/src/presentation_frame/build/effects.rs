@@ -93,7 +93,7 @@ fn freeze_projectile_streams(logic: &GameLogic) -> Vec<PresentationProjectileStr
                         let guard = entry.data.read();
                         guard
                             .as_any()
-                            .downcast_ref::<gamelogic::object::draw::W3DProjectileStreamDrawModuleData>()
+                            .downcast_ref::<game_engine::common::thing::draw_module_data::W3DProjectileStreamDrawModuleData>()
                             .map(|data| {
                                 (
                                     data.texture_name.as_str().to_string(),

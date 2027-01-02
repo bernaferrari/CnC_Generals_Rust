@@ -59,7 +59,7 @@ fn build_pad_script(side: usize) -> crate::game_logic::ScriptInterpreter {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.set_script_list_for_player(side, Some(Box::new(list))).unwrap();
+    engine.install_script_list(side, Some(Box::new(list)), |lo, _| lo, |_| None).unwrap();
     engine
 }
 

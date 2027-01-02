@@ -27,7 +27,7 @@ fn script() -> ScriptInterpreter {
     list.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(1, Some(Box::new(list)))
+        .install_script_list(1, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -91,7 +91,7 @@ fn ai_player_action_script() -> ScriptInterpreter {
     let engine = generals_main::game_logic::detached_script_interpreter();
     // Side slot 2 maps to the receiving Player whose numeric ID is also 2.
     engine
-        .set_script_list_for_player(2, Some(Box::new(list)))
+        .install_script_list(2, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -120,7 +120,7 @@ fn missing_current_player_script() -> ScriptInterpreter {
     // Slot 0 is absent even though slot 1 holds a local AI Player; do not
     // compact sparse IDs or substitute the local Player for THIS_PLAYER.
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }

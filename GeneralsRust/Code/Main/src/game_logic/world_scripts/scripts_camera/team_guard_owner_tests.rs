@@ -58,9 +58,9 @@ fn execute(world: &mut GameLogic, name: &str) -> i32 {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("TeamObserved", 0).unwrap();
+    engine.frame_mut().variables.set_counter("TeamObserved", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
         .update_with_driver(
@@ -68,7 +68,7 @@ fn execute(world: &mut GameLogic, name: &str) -> i32 {
             &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
         )
         .unwrap();
-    engine.get_counter("TeamObserved").unwrap().value
+    engine.frame().variables.counter("TeamObserved").unwrap().value
 }
 
 fn assert_guard(world: &GameLogic, id: ObjectId, position: Vec3) {
@@ -164,14 +164,14 @@ fn team_guard_calling_team_precedes_condition_team() {
     let post = world.host_object(calling).unwrap().get_position();
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(condition_id));
-    engine.set_counter("TeamObserved", 0).unwrap();
+    engine.frame_mut().variables.set_counter("TeamObserved", 0).unwrap();
     engine.friend_execute_action_with_driver(
         &action(THIS_TEAM),
         Some(calling_id),
         generals_sim::scripting::context::ScriptContext::at_frame(0),
         &mut HostScriptExecutionDriver::new(&mut world),
     );
-    assert_eq!(engine.get_counter("TeamObserved").unwrap().value, 1);
+    assert_eq!(engine.frame().variables.counter("TeamObserved").unwrap().value, 1);
     assert_guard(&world, calling, post);
     assert_eq!(
         world

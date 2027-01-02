@@ -510,9 +510,9 @@ fn prepare_scripted_external_energy_with_nested(
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_counter("ExternalEnergyVisits", 0).unwrap();
+    engine.frame_mut().variables.set_counter("ExternalEnergyVisits", 0).unwrap();
     engine
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(engine);
     let mut incoming = crate::game_logic::Object::new(
@@ -809,9 +809,9 @@ fn actual_singleton_factory_reuses_running_identity_and_executes_its_creation_ac
     let mut list = ScriptList::new();
     list.append_script(Box::new(on_create));
     let mut interpreter = crate::game_logic::detached_script_interpreter();
-    interpreter.set_counter("SingletonVisits", 0).unwrap();
+    interpreter.frame_mut().variables.set_counter("SingletonVisits", 0).unwrap();
     interpreter
-        .set_script_list_for_player(0, Some(Box::new(list)))
+        .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     world.install_script_interpreter(interpreter);
     // Establish the canonical outer continuation. This test covers the shared

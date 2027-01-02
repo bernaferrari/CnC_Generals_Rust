@@ -142,8 +142,8 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
             let mut list = ScriptList::new();
             list.append_script(Box::new(script));
             let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
-            engine.set_counter("Observed", 0).unwrap();
-            engine.set_script_list_for_player(3, Some(Box::new(list))).unwrap();
+            engine.frame_mut().variables.set_counter("Observed", 0).unwrap();
+            engine.install_script_list(3, Some(Box::new(list)), |lo, _| lo, |_| None).unwrap();
             engine
         }
 
@@ -161,14 +161,14 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
 
         first.advance_script_frame_with(&first_engine).unwrap();
         peer.advance_script_frame_with(&peer_engine).unwrap();
-        assert_eq!(first_engine.get_counter("Observed").unwrap().value, 1);
-        assert_eq!(peer_engine.get_counter("Observed").unwrap().value, 0);
+        assert_eq!(first_engine.frame().variables.counter("Observed").unwrap().value, 1);
+        assert_eq!(peer_engine.frame().variables.counter("Observed").unwrap().value, 0);
         assert!(peer_engine.is_special_power_complete(0, EVENT, false, 42));
         peer_engine.notify_of_completed_special_power(3, EVENT, 42);
         peer.advance_script_frame_with(&peer_engine).unwrap();
         first.advance_script_frame_with(&first_engine).unwrap();
-        assert_eq!(peer_engine.get_counter("Observed").unwrap().value, 1);
-        assert_eq!(first_engine.get_counter("Observed").unwrap().value, 1);
+        assert_eq!(peer_engine.frame().variables.counter("Observed").unwrap().value, 1);
+        assert_eq!(first_engine.frame().variables.counter("Observed").unwrap().value, 1);
     });
 }
 

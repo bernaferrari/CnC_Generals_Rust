@@ -344,7 +344,7 @@ fn authored_signed_supply_uses_receiving_price_and_real_dock() {
         world
             .with_script_execution(|engine, world| {
                 engine
-                    .set_script_list_for_player(0, Some(Box::new(list)))
+                    .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                     .unwrap();
                 world.advance_script_frame_with(engine).unwrap();
             })

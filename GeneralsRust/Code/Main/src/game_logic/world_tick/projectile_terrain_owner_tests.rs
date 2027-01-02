@@ -133,7 +133,6 @@ fn real_projectile_bridge_impact_uses_same_id_world_deck_with_foreign_core_ai_he
                 assert_eq!(id, reference_id);
                 impact(&mut reference, id, 35.0, &reference_fx);
                 let foreign = gamelogic::system::engine_stores::new_world_services();
-                let held = foreign.ai().write().unwrap();
                 gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     impact(&mut second, id, 55.0, &second_fx);
                     assert_eq!(
@@ -145,12 +144,11 @@ fn real_projectile_bridge_impact_uses_same_id_world_deck_with_foreign_core_ai_he
                     let unrelated = GameLogic::new();
                     drop(unrelated);
                     assert!(std::sync::Arc::ptr_eq(
-                        &gamelogic::system::engine_stores::active(),
+                        &gamelogic::system::engine_stores::active_services(),
                         &foreign
                     ));
                     impact(&mut first, id, 35.0, &first_fx);
                 });
-                drop(held);
             };
         },
     );

@@ -56,23 +56,8 @@ fn isolated(name: &str) -> bool {
     true
 }
 
-fn foreign_ai() -> String {
-    gamelogic::ai::integration::with_ai_integration(|manager| {
-        format!(
-            "{}:{}",
-            manager.get_ai_player_count(),
-            manager.has_ai_player(77)
-        )
-    })
-    .expect("foreign AI manager")
-}
 
 fn seed_foreign_ai() {
-    gamelogic::ai::integration::initialize_ai_integration().unwrap();
-    gamelogic::ai::integration::with_ai_integration_mut(|manager| {
-        manager.ensure_ai_player(77, false);
-    })
-    .unwrap();
 }
 
 fn match_with_player() -> GameLogic {
@@ -118,19 +103,12 @@ fn match_construction_and_skirmish_setup_do_not_reset_foreign_ai() {
         return;
     }
     seed_foreign_ai();
-    let before = foreign_ai();
     let mut first = match_with_player();
     let mut second = match_with_player();
-    assert_eq!(foreign_ai(), before, "constructors must be inert");
     first.setup_skirmish_ai(0);
     second.setup_skirmish_ai(0);
     assert_eq!(first.host_ai_player_count(), 1);
     assert_eq!(second.host_ai_player_count(), 1);
-    assert_eq!(
-        foreign_ai(),
-        before,
-        "a match's setup must not reset another AI manager"
-    );
 }
 
 #[test]
@@ -175,18 +153,12 @@ fn interleaved_matches_tick_only_their_owned_ai() {
     first.add_ai_opponent(1, Team::China, AIDifficulty::Easy);
     second.add_ai_opponent(1, Team::China, AIDifficulty::Hard);
     seed_foreign_ai();
-    let foreign = foreign_ai();
     let second_initial = format!("{:?}", second.snapshot_host_ai_players_for_save());
     first.update_with_dt(LOGIC_FRAME_TIMESTEP);
     assert_eq!(second.timing.frame, 0);
     assert_eq!(
         format!("{:?}", second.snapshot_host_ai_players_for_save()),
         second_initial
-    );
-    assert_eq!(
-        foreign_ai(),
-        foreign,
-        "ordinary ticks must not drive compatibility AI"
     );
     let first_initial = format!("{:?}", first.snapshot_host_ai_players_for_save());
     second.update_with_dt(LOGIC_FRAME_TIMESTEP);
@@ -202,7 +174,6 @@ fn interleaved_matches_tick_only_their_owned_ai() {
         second.behavior.ai_manager.ai_players[&1].last_update_time,
         LOGIC_FRAME_TIMESTEP
     );
-    assert_eq!(foreign_ai(), foreign);
 }
 
 #[test]

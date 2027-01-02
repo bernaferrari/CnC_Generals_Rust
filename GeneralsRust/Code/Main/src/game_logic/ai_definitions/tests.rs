@@ -122,7 +122,6 @@ fn same_id_world_rules_ignore_foreign_common_and_held_core_ai() {
         common.get_active_mut().unwrap().attack_uses_line_of_sight = false;
     }
     let default_base = AiDefinitions::from_base(AIData::default());
-    let core_guard = foreign.ai().write().unwrap();
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
         assert_eq!(a.host_guard_enemy_scan_rate(), 15);
         assert_eq!(b.host_guard_enemy_scan_rate(), 45);
@@ -146,7 +145,7 @@ fn same_id_world_rules_ignore_foreign_common_and_held_core_ai() {
             "constructor starts with its own defaults, never an ambient catalog"
         );
         assert!(Arc::ptr_eq(
-            &gamelogic::system::engine_stores::active(),
+            &gamelogic::system::engine_stores::active_services(),
             &foreign
         ));
         drop(candidate);
@@ -154,7 +153,6 @@ fn same_id_world_rules_ignore_foreign_common_and_held_core_ai() {
         assert_eq!(a.host_guard_enemy_scan_rate(), 15);
         assert!(blocked(&a));
     });
-    drop(core_guard);
 }
 
 struct MapFixture(std::path::PathBuf);

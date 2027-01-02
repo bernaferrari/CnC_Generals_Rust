@@ -174,7 +174,7 @@ fn run_action(world: &mut GameLogic, action: ScriptAction) {
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     world
         .advance_script_frame_with(&engine)
@@ -663,7 +663,7 @@ fn contextual_action_engine(action: ScriptAction, condition_team: &str) -> Scrip
     scripts.append_script(Box::new(script));
     let engine = generals_main::game_logic::detached_script_interpreter();
     engine
-        .set_script_list_for_player(0, Some(Box::new(scripts)))
+        .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
         .unwrap();
     engine
 }
@@ -1086,7 +1086,7 @@ fn contextual_relationship_actions_use_live_team_ids_and_reset_per_world() {
     contextual_team_action.next_action = Some(Box::new(visited));
     let owner_team_script = contextual_action_engine(contextual_team_action, "SourceRoster");
     run_contextual_action(&mut owner, &owner_team_script);
-    assert_eq!(owner_team_script.get_counter("Visited").unwrap().value, 2);
+    assert_eq!(owner_team_script.frame().variables.counter("Visited").unwrap().value, 2);
     assert_eq!(relation(&owner, source, target), Relationship::Allies);
     assert_eq!(
         relation(&owner, source_sibling, target),
