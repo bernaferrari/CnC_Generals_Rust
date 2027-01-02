@@ -61,7 +61,11 @@ impl ControlBar {
         if *availability == CommandAvailability::Hidden {
             return None;
         }
-        let mut button = self.resolved_button(command_name, shown.promotion_command.as_deref())?;
+        let mut button = self.promoted_button(
+            command_name,
+            shown.promotion_command.as_deref(),
+            |promotion| promotion.text_label,
+        )?;
         if !shown.button_image.is_empty() {
             button.button_image.clone_from(&shown.button_image);
         }
@@ -91,7 +95,12 @@ impl ControlBar {
         }
         Some(NativeCommand {
             slot: NativeCommandSlot::Shortcut(index),
-            button: self.resolved_button(&entry.command_name, entry.promotion_command.as_deref())?,
+            // The short bar has its own, shorter name for a promotion.
+            button: self.promoted_button(
+                &entry.command_name,
+                entry.promotion_command.as_deref(),
+                |promotion| promotion.conflicting_label,
+            )?,
             availability: entry.availability,
             ready_percent: entry.clock_percent,
             count: entry.ready_count,
@@ -104,16 +113,23 @@ impl ControlBar {
     }
 
     /// The authored button, with the image and texts of the promotion that
-    /// raised it to a higher level.
-    fn resolved_button(&self, name: &str, promotion: Option<&str>) -> Option<CommandButton> {
+    /// raised it to a higher level (C++ `copyImagesFrom`, `copyButtonTextFrom`).
+    fn promoted_button(
+        &self,
+        name: &str,
+        promotion: Option<&str>,
+        label: fn(CommandButton) -> String,
+    ) -> Option<CommandButton> {
         let mut button = self.authored_button(name)?;
-        if let Some(promotion) = promotion.and_then(|name| self.authored_button(name)) {
-            button.button_image = promotion.button_image;
-            if !promotion.conflicting_label.is_empty() {
-                button.text_label = promotion.conflicting_label;
+        if let Some(mut promotion) = promotion.and_then(|name| self.authored_button(name)) {
+            button.button_image = std::mem::take(&mut promotion.button_image);
+            let description = std::mem::take(&mut promotion.descriptive_text);
+            let label = label(promotion);
+            if !label.is_empty() {
+                button.text_label = label;
             }
-            if !promotion.descriptive_text.is_empty() {
-                button.descriptive_text = promotion.descriptive_text;
+            if !description.is_empty() {
+                button.descriptive_text = description;
             }
         }
         Some(button)
@@ -175,7 +191,7 @@ mod tests {
     }
 
     const BUILDER: &str = "CommandButton Command_Builder\n Command = UNIT_BUILD\n Object = Builder\n ButtonImage = Builder1\nEnd\n\
-        CommandButton Command_Promote\n Command = PURCHASE_SCIENCE\n ButtonImage = Builder2\n DescriptLabel = CONTROLBAR:Better\nEnd\n";
+        CommandButton Command_Promote\n Command = PURCHASE_SCIENCE\n ButtonImage = Builder2\n TextLabel = CONTROLBAR:Promoted\n ConflictingLabel = CONTROLBAR:Short\n DescriptLabel = CONTROLBAR:Better\nEnd\n";
 
     #[test]
     fn a_press_names_the_shown_casters_and_a_stale_one_is_refused() {
@@ -209,11 +225,27 @@ mod tests {
             promotion_command: Some("Command_Promote".into()),
             ..slot("Command_Builder")
         };
-        let bar = bar(BUILDER, vec![promoted]);
-        let button = bar.native_command(NativeCommandSlot::Grid(0)).unwrap().button;
-        assert_eq!(button.name, "Command_Builder");
-        assert_eq!(button.button_image, "Builder2");
-        assert_eq!(button.descriptive_text, "CONTROLBAR:Better");
+        let mut bar = bar(BUILDER, vec![promoted]);
+        bar.shortcuts = crate::gui::control_bar::ShortcutBar {
+            button_count: 1,
+            player_active: true,
+            has_any_power: true,
+            entries: vec![ShortcutEntry {
+                command_name: "Command_Builder".into(),
+                promotion_command: Some("Command_Promote".into()),
+                ..Default::default()
+            }],
+        };
+        for (slot, label) in [
+            (NativeCommandSlot::Grid(0), "CONTROLBAR:Promoted"),
+            (NativeCommandSlot::Shortcut(0), "CONTROLBAR:Short"),
+        ] {
+            let button = bar.native_command(slot).unwrap().button;
+            assert_eq!(button.name, "Command_Builder");
+            assert_eq!(button.button_image, "Builder2");
+            assert_eq!(button.text_label, label);
+            assert_eq!(button.descriptive_text, "CONTROLBAR:Better");
+        }
     }
 
     #[test]
