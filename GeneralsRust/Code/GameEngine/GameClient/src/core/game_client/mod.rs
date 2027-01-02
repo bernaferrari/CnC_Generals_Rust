@@ -27,7 +27,7 @@ use glam;
 use crate::core::Region3D;
 use crate::core::subsystems::{
     DisplayStringManagerSubsystem, FontLibrarySubsystem,
-    TerrainVisualStub, VideoPlayerSubsystem,
+    VideoPlayerSubsystem,
     create_mouse,
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
@@ -59,12 +59,10 @@ use game_engine::common::user_preferences::UserPreferences;
 // Note: gamelogic is the crate name (from Cargo.toml)
 use game_engine::common::frame_clock::FrameTiming;
 use generals_game_domain::primitives::{INVALID_ID, ObjectID, Real};
-use generals_presentation::client_dto::{TerrainUnitMovedInfo, TruckDrawLivePhysics};
+use generals_presentation::client_dto::{TruckDrawLivePhysics};
 use gamelogic::helpers::{
-    TerrainTreeEvent, TheGameClient, TheGameLogic, TheScriptEngine,
-    register_scorch_hook, register_terrain_tree_hook,
-    register_terrain_unit_moved_hook,
-};
+    TheGameClient, TheGameLogic, TheScriptEngine,
+    };
 use gamelogic::object::Object as GameLogicObject;
 use game_engine::common::thing::draw_module_data::{
     W3DDebrisDrawModuleData, W3DLaserDrawModuleData, W3DModelDrawModuleData,

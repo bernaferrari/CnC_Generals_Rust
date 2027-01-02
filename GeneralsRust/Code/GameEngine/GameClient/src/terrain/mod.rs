@@ -52,7 +52,7 @@ use game_engine::common::ini::ini_terrain::TerrainError as IniTerrainError;
 pub use chunk::{ChunkId, TerrainChunk};
 pub use height_map::{HeightMap, HeightMapUvData, ShoreLineTile, TCliffInfo};
 pub use roads::{Road, RoadSystem, RoadType};
-pub use scorch_mesh::{MAX_SCORCH_INDEX, MAX_SCORCH_MARKS, MAX_SCORCH_VERTEX, SCORCH_FLOAT_AMOUNT, SCORCH_MARKS_IN_TEXTURE, SCORCH_PER_ROW, ScorchGpuMesh, ScorchHeightSource, ScorchMark, ScorchVertex, TerrainScorchBuffer, add_terrain_scorch, resolve_scorch_type, terrain_scorch_marks};
+pub use scorch_mesh::{MAX_SCORCH_INDEX, MAX_SCORCH_MARKS, MAX_SCORCH_VERTEX, SCORCH_FLOAT_AMOUNT, SCORCH_MARKS_IN_TEXTURE, SCORCH_PER_ROW, ScorchGpuMesh, ScorchHeightSource, ScorchMark, ScorchVertex, TerrainScorchBuffer, resolve_scorch_type};
 pub use terrain_background::{
     IRegion2D, TEX_1X, TEX_2X, TEX_4X, TerrainBackgroundCullStatus, TerrainBackgroundHeightMap,
     W3DTerrainBackground,
@@ -62,9 +62,7 @@ pub use terrain_tracks::{
     TerrainTracksRenderObjClassSystem, compute_track_spacing,
 };
 pub use terrain_visual::{
-    TerrainSmudge, TerrainWaterArea, ensure_radar_terrain_paint_source_registered,
-    leftover_radar_bridge_at, leftover_radar_terrain_color_at, notify_terrain_unit_moved,
-    rebuild_shoreline, rebuild_tank_tracks,
+    TerrainSmudge, TerrainWaterArea, rebuild_shoreline, rebuild_tank_tracks,
 };
 pub use textures::{BlendMode, TerrainTextures};
 pub use tree_buffer::{

@@ -9,7 +9,6 @@ use game_engine::common::system::critical_section::{
 /// Manages subsystem lifecycle and dependencies
 pub struct SubsystemManager {
     input_mouse: Option<crate::input::Mouse>,
-    terrain_visual: Option<Arc<Mutex<TerrainVisualStub>>>,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
     display_strings: Option<Arc<Mutex<DisplayStringManagerSubsystem>>>,
     in_game_ui: Option<InGameUi>,
@@ -22,7 +21,6 @@ impl SubsystemManager {
     fn new() -> Self {
         Self {
             input_mouse: None,
-            terrain_visual: None,
             font_library: None,
             display_strings: None,
             in_game_ui: None,
@@ -37,18 +35,11 @@ impl SubsystemManager {
         Ok(())
     }
 
-    fn reset_all(
-        &mut self,
-        fx: &mut crate::display::display_fx::DisplayFxState,
-        lighting: &game_engine::common::ini::ini_game_data::LightingContentRules,
-    ) -> GameClientResult<()> {
+    fn reset_all(&mut self) -> GameClientResult<()> {
         if let Some(ref mut mouse) = self.input_mouse {
             mouse.reset()?;
         }
 
-        if let Some(ref terrain) = self.terrain_visual {
-            lock_or_recover(terrain).reset()?;
-        }
         if let Some(ref font_library) = self.font_library {
             font_library.lock().reset()?;
         }

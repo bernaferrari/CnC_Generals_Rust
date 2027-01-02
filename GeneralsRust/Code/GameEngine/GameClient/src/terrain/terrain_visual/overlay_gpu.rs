@@ -305,21 +305,11 @@ impl TerrainVisualImpl {
         }
     }
 
-    fn drain_leftover_water_velocity(&mut self) {
-        let Some(logic) = gamelogic::helpers::TheTerrainVisual::get() else {
-            return;
-        };
-        for (x, y, velocity, preferred) in logic.take_water_velocity_impulses() {
-            self.add_water_velocity(x, y, velocity, preferred);
-        }
-    }
-
     /// C++ `WaterRenderObjClass::update` water-grid field step
     /// (W3DWater.cpp:1220-1289): damped velocity, constant gravity*3 force
     /// toward the preferred side, and a 1.0/1.0 at-rest snap. Height clamps
     /// are NOT applied here (C++ clamps only in `changeGridHeight`).
     fn simulate_water_grid(&mut self, _dt: f32) {
-        self.drain_leftover_water_velocity();
         self.simulate_water_grid_observed(None);
     }
     fn simulate_water_grid_with_gravity(&mut self, gravity: f32) {
@@ -1724,26 +1714,6 @@ mod overlay_gpu_tests {
                 "got {actual:08x}, expected {expected:08x}"
             );
         }
-    }
-
-    #[test]
-    fn leftover_add_water_velocity_drains_into_live_grid() {
-        crate::test_support::ensure_ambient_host();
-        let Some(tv) = gamelogic::helpers::TheTerrainVisual::get() else {
-            return;
-        };
-        let _ = tv.take_water_velocity_impulses();
-        tv.add_water_velocity(10.0, 10.0, 1.5, 7.0);
-        let mut visual = TerrainVisualImpl::new();
-        visual.set_water_grid_resolution(4.0, 4.0, 10.0);
-        visual.set_water_transform(0.0, 0.0, 0.0, 5.0);
-        visual.set_water_attenuation_factors(1.0, 0.0, 0.0, 10.0);
-        visual.enable_water_grid(true);
-        visual.drain_leftover_water_velocity();
-        assert!(
-            !visual.water_grid_state().velocity_events.is_empty(),
-            "leftover addWaterVelocity must drain onto the live water grid"
-        );
     }
 
 }

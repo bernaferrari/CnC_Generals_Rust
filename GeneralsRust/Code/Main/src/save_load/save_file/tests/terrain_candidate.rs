@@ -469,7 +469,12 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
                     game_client::terrain::terrain_visual::get_terrain_visual().unwrap();
                 visual.as_mut().unwrap().enable_water_grid(true);
             }
-            let native = game_client::terrain::scorch_mesh::terrain_scorch_marks();
+            let scorch_marks = || {
+                let mut visual =
+                    game_client::terrain::terrain_visual::get_terrain_visual().unwrap();
+                visual.as_mut().unwrap().scorches_mut().marks().to_vec()
+            };
+            let native = scorch_marks();
             let error = manager
                 .load_game("invalid_tail", &mut running)
                 .unwrap_err()
@@ -483,10 +488,7 @@ fn direct_archive_bad_terrain_companion_preserves_running_foreign_world() {
             assert_eq!(terrain.logic_height_map_bytes(), &[90; 16]);
             assert_eq!(terrain.height_revision(), revision);
             assert!(terrain.regions().water_grid_state().enabled);
-            assert_eq!(
-                game_client::terrain::scorch_mesh::terrain_scorch_marks(),
-                native
-            );
+            assert_eq!(scorch_marks(), native);
             assert!(
                 game_client::terrain::terrain_visual::get_terrain_visual()
                     .unwrap()

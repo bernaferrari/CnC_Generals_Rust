@@ -18,8 +18,8 @@ impl GameClient {
 
     /// C++ `TheTerrainVisual->UPDATE()` (GameClient.cpp:719-722). Fail-soft.
     pub fn update_terrain_visual(&self) {
-        if let Some(tv) = &self.subsystem_manager.terrain_visual {
-            let _ = lock_or_recover(tv).update();
+        if let Some(terrain) = self.render.terrain_visual_gpu.lock().as_mut() {
+            let _ = terrain.update();
         }
     }
 

@@ -2,6 +2,7 @@
 //! These are integration controls, not the OLD trait-delegation regressions.
 
 use super::*;
+use std::sync::Arc;
 use crate::gui::font::{FontDesc, FontError};
 
 #[test]

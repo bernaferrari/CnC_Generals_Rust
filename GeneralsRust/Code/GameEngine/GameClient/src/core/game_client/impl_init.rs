@@ -352,8 +352,11 @@ impl GameClient {
 
         // Reset subsystems
         self.script_display.stop_movie();
-        self.subsystem_manager
-            .reset_all(self.script_display.fx_mut(), &self.environment.lighting)?;
+        if let Some(terrain) = self.render.terrain_visual_gpu.lock().as_mut() {
+            terrain.tree_buffer_mut().clear_all_trees();
+            terrain.reset()?;
+        }
+        self.subsystem_manager.reset_all()?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
         // (GameClient.cpp:450).
         let world = self
@@ -591,62 +594,25 @@ impl GameClient {
         &mut self.shell.menu_manager.command_map
     }
 
+    fn init_terrain_visual(&self) -> GameClientResult<()> {
+        self.render
+            .terrain_visual_gpu
+            .lock()
+            .get_or_insert_with(crate::terrain::terrain_visual::TerrainVisualImpl::new)
+            .init()?;
+        crate::terrain::terrain_visual::connect_terrain_visual();
+        Ok(())
+    }
+
     pub fn init_game_subsystems(&mut self) -> GameClientResult<()> {
         crate::snow::register_weather_definition_parser();
-        if self.subsystem_manager.terrain_visual.is_none() {
-            let mut terrain_visual = TerrainVisualStub::default();
-            terrain_visual.init()?;
-            let terrain_visual = Arc::new(Mutex::new(terrain_visual));
-            self.subsystem_manager.terrain_visual = Some(terrain_visual);
-        }
-
-        if let Some(terrain_visual) = self.subsystem_manager.terrain_visual.as_ref() {
-            let terrain_visual = Arc::clone(terrain_visual);
-            let _ = register_terrain_tree_hook(Arc::new(move |event| {
-                if let Ok(mut terrain) = terrain_visual.lock() {
-                    match event {
-                        TerrainTreeEvent::Add(tree) => terrain.add_tree_registration(tree),
-                        TerrainTreeEvent::Remove(drawable_id) => {
-                            terrain.remove_tree_registration(drawable_id)
-                        }
-                    }
-                }
-            }));
-        }
-        let _ = register_terrain_unit_moved_hook(Arc::new(|info: TerrainUnitMovedInfo| {
-            crate::terrain::notify_terrain_unit_moved(
-                crate::terrain::TreeCollisionUnit {
-                    object_id: info.object_id,
-                    position: glam::Vec3::new(info.x, info.y, info.z),
-                    direction_2d: glam::Vec2::new(info.dir_x, info.dir_y),
-                    major_radius: info.major_radius,
-                    minor_radius: info.minor_radius,
-                    geometry_type: if info.is_box {
-                        crate::terrain::TreeGeometryType::Box
-                    } else {
-                        crate::terrain::TreeGeometryType::Cylinder
-                    },
-                    crusher_level: info.crusher_level,
-                    immobile: info.immobile,
-                },
-                info.frame,
-            );
-        }));
+        self.init_terrain_visual()?;
 
         game_engine::common::ini::ini_fx_list::load_fx_lists()
             .map_err(|e| GameClientError::SubsystemError(format!("FXList init failed: {e}")))?;
         crate::effects::particle_manager::initialize_particle_system_manager(
             &mut self.drawables.particles,
         );
-
-        let _ = register_scorch_hook(Arc::new(move |position, size, type_id| {
-            // C++ W3DGameClient::addScorch → terrain scorch only, no decal.
-            let _ = crate::terrain::scorch_mesh::add_terrain_scorch(
-                [position.x, position.y, position.z],
-                size,
-                type_id,
-            );
-        }));
 
         let mut prefs = UserPreferences::new();
         let _ = prefs.load("Options.ini");

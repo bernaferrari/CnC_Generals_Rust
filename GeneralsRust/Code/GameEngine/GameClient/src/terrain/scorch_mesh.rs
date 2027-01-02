@@ -344,17 +344,6 @@ impl TerrainScorchBuffer {
     }
 }
 
-// Scorch marks belong to the receiving TerrainVisualSystem. Ownerless free
-// helpers route through that visual owner; without one the operation is ephemeral.
-fn with_scorch_buffer<R>(f: impl FnOnce(&mut TerrainScorchBuffer) -> R) -> R {
-    if let Ok(mut guard) = crate::terrain::terrain_visual::get_terrain_visual() {
-        if let Some(visual) = guard.as_mut() {
-            return f(visual.scorches_mut());
-        }
-    }
-    let mut ephemeral = TerrainScorchBuffer::new();
-    f(&mut ephemeral)
-}
 
 /// C++ `GameClientRandomValue(SCORCH_1, SCORCH_4)` when FX type is `RANDOM` / `< 0`.
 pub fn resolve_scorch_type(rng: &mut game_engine::common::random_value::RandomState, scorch: i32) -> i32 {
@@ -364,15 +353,6 @@ pub fn resolve_scorch_type(rng: &mut game_engine::common::random_value::RandomSt
     } else {
         scorch
     }
-}
-
-/// C++ `TheGameClient->addScorch(pos, radius, type)`.
-pub fn add_terrain_scorch(location: [f32; 3], radius: f32, scorch_type: i32) -> bool {
-    with_scorch_buffer(|buffer| buffer.add_scorch(location, radius, scorch_type))
-}
-
-pub fn terrain_scorch_marks() -> Vec<ScorchMark> {
-    with_scorch_buffer(|buffer| buffer.marks().to_vec())
 }
 
 #[cfg(test)]
