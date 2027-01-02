@@ -376,15 +376,6 @@ pub fn score_screen_update(
     _user_data: Option<&mut dyn std::any::Any>,
     effects: &mut WindowEventEffects<'_>,
 ) {
-    if let Some(popup) = effects.score_screen().popup_replay_layout.clone().as_ref() {
-        if !popup.borrow().is_hidden() {
-            let popup_ref = popup.borrow();
-            effects.with_manager(|receiving_manager, effects| {
-                popup_replay_update(&popup_ref, None, receiving_manager, effects)
-            });
-        }
-    }
-
     let completed_init = effects.score_screen().need_finish_singleplayer_init;
     if completed_init {
         finish_single_player_init(effects, None);
@@ -498,29 +489,6 @@ pub fn score_screen_system(
                         check_for_cd_at_game_start(Box::new(start_next_campaign_game), effects);
                     }
                 }
-            } else if control_id == effects.score_screen().button_save_replay_id {
-                // The input callback still holds the score root and Save Replay button.
-                // Creating and raising the popup changes the root list.
-                effects.queue_window_operation(|manager, effects| {
-                    let layout = if let Some(layout) = effects.score_screen().popup_replay_layout.clone() {
-                        layout
-                    } else {
-                        let Ok((layout, _)) = manager.create_layout_with_windows(
-                            "Menus/PopupReplay.wnd", effects,
-                        ) else {
-                            return;
-                        };
-                        effects.score_screen_mut().popup_replay_layout = Some(layout.clone());
-                        layout
-                    };
-                    effects.with_receiving_manager(manager, |effects| {
-                        layout.borrow().run_init_with_effects(None, effects);
-                    });
-                    score_screen_enable_controls(false, effects);
-                    let mut layout = layout.borrow_mut();
-                    layout.hide_with_manager(manager, false);
-                    layout.bring_forward(manager);
-                });
             }
 
             WindowMsgHandled::Handled

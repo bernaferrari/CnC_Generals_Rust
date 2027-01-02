@@ -509,7 +509,6 @@ impl GameClient {
         self.with_window_event_effects(None, |effects| {
             crate::gui::callbacks::quit_menu::reset_quit_menu(effects);
             crate::gui::callbacks::popup_save_load::reset_save_load_menu(effects);
-            crate::gui::callbacks::difficulty_select::reset_difficulty_select(effects);
         });
         retire_popup(self);
 

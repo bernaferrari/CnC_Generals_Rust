@@ -7,7 +7,6 @@ use crate::core::script_action_handler::{
     is_script_display_movie_playing, play_script_display_movie,
 };
 use crate::game_text::GameText;
-use crate::gui::callbacks::popup_replay::popup_replay_update;
 use crate::gui::campaign_launch_host_bridge::{
     CampaignCheckpoint, HostCampaignLaunchDescriptor, MenuHostRequest, MenuLaunchSource,
     QueuedMenuHostRequest,
@@ -130,7 +129,6 @@ pub struct ScoreScreenState {
     pending_final_victory_movie: Option<String>,
     waiting_for_final_victory_movie: bool,
     blank_layout: Option<Rc<RefCell<WindowLayout>>>,
-    popup_replay_layout: Option<Rc<RefCell<WindowLayout>>>,
     screen_type: ScoreScreenType,
     play_music: bool,
 }

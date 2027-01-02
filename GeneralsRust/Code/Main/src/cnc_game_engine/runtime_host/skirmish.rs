@@ -246,25 +246,9 @@ impl CnCGameEngine {
                     )?;
                 }
                 // Bind control IDs + selected map into WND state when possible.
-                // Prefer retail map-select overlay (ButtonSelectMap →
-                // Listbox/OK) before Start, matching C++ player map pick.
                 let mut map_select_wnd_ok = false;
                 if let Some(map) = args.get("map") {
-                    map_select_wnd_ok = self.with_receiving_menu_effects(|effects| {
-                        game_client::gui::callbacks::drive_os_wnd_skirmish_map_select_like_cpp(
-                            map.clone(),
-                            effects,
-                        )
-                    })?;
-                    if !map_select_wnd_ok {
-                        map_select_wnd_ok =
-                            game_client::gui::callbacks::simulate_skirmish_map_select_and_confirm(
-                                self.control.game_client.window_manager_owner_ref(),
-                                map.clone(),
-                            );
-                    }
-                    // Always force-commit control map into setup after
-                    // latch attempt (shell residual must not win).
+                    // The command's map wins over a pending shell map.
                     {
                         let setup_handle = self.control.game_client.skirmish_setup();
 
@@ -277,14 +261,7 @@ impl CnCGameEngine {
                     Some(self.control.game_client.window_manager_owner_ref()),
                     map.clone(),
                 );
-                    if map_select_wnd_ok
-                        || !lock_or_recover(&self.control.game_client.skirmish_setup())
-                            .lobby()
-                            .get_map()
-                            .is_empty()
-                    {
-                        map_select_wnd_ok = true;
-                    }
+                    map_select_wnd_ok = !map.trim().is_empty();
                 }
                 // C++ init: human+MedAI slots and default rules
                 // (cash/SW/speed) before Start.

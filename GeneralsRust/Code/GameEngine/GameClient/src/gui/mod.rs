@@ -69,16 +69,12 @@ pub use challenge_generals::{NUM_GENERALS, simulate_challenge_generals_init, sim
 pub mod command_panel;
 pub mod control_bar;
 pub mod custom_match_preferences;
-pub mod disconnect_menu;
 pub mod display_string;
-pub mod establish_connections_menu;
 pub mod font;
-pub mod gadget;
 pub mod gadgets;
 pub mod game_font;
 pub mod game_window;
 pub mod game_window_global;
-pub mod game_window_manager_script;
 pub mod game_window_transitions;
 pub mod game_window_transitions_styles;
 pub mod gui_callbacks;
@@ -160,7 +156,7 @@ pub use menus::{
 };
 
 // Re-export callback system types for convenience
-pub use callbacks::{ControlBarCallbacks, ControlBarState, CreditsMenu, DiplomacyCallbacks, DiplomaticRelationship, ExtendedMessageBoxCallbacks, IdleWorkerCallbacks, InGameChatCallbacks, InGameChatType, InGameUISystem, LanLobbyMenu, MainMenu, MapSelectMenu, MenuCallbacks, MenuManager, MessageBoxButton, MessageBoxCallbacks, MessageBoxResult, MessageBoxSystem, MessageBoxType, OptionsMenu, PlayerInfo, PlayerStatus, QuitMessageBoxCallbacks, ReplayControlCallbacks, SinglePlayerMenu, destroy_quit_menu, ex_message_box_ok_cancel, hide_control_bar, hide_diplomacy, hide_in_game_chat, hide_quit_menu, is_diplomacy_active, message_box_cancel, message_box_ok, message_box_ok_cancel, message_box_yes_no, quit_message_box_yes_no, reset_diplomacy, reset_in_game_chat, show_control_bar, simulate_skirmish_start_button_gadget_selected, toggle_control_bar, toggle_diplomacy, toggle_in_game_chat, toggle_quit_menu};
+pub use callbacks::{ControlBarCallbacks, ControlBarState, CreditsMenu, DiplomacyCallbacks, DiplomaticRelationship, ExtendedMessageBoxCallbacks, IdleWorkerCallbacks, InGameChatCallbacks, InGameChatType, InGameUISystem, MainMenu, MapSelectMenu, MenuCallbacks, MenuManager, MessageBoxButton, MessageBoxCallbacks, MessageBoxResult, MessageBoxSystem, MessageBoxType, OptionsMenu, PlayerInfo, PlayerStatus, QuitMessageBoxCallbacks, ReplayControlCallbacks, SinglePlayerMenu, destroy_quit_menu, ex_message_box_ok_cancel, hide_control_bar, hide_diplomacy, hide_in_game_chat, hide_quit_menu, is_diplomacy_active, message_box_cancel, message_box_ok, message_box_ok_cancel, message_box_yes_no, quit_message_box_yes_no, reset_diplomacy, reset_in_game_chat, show_control_bar, simulate_skirmish_start_button_gadget_selected, toggle_control_bar, toggle_diplomacy, toggle_in_game_chat, toggle_quit_menu};
 
 // Re-export in-game UI types
 pub use ingame_ui::{

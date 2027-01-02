@@ -135,13 +135,6 @@ pub(super) fn bind_system(manager: &WindowManager, window: &mut GameWindow, name
                 crate::gui::callbacks::owned_credits_menu::system(window, msg, d1, d2)
             });
         }
-        "LanLobbyMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_lan_lobby_menu(|menu, effects| {
-                    menu.system(window, msg, data1, data2, effects)
-                })
-            });
-        }
         "QuitMessageBoxSystem" => {
             window.set_system_callback_with_message_sink(
                 crate::gui::callbacks::message_box::quit_message_box_system_receiving,
@@ -179,38 +172,6 @@ pub(super) fn bind_system(manager: &WindowManager, window: &mut GameWindow, name
                 in_game_popup_message_system_with_sink(window, msg, data1, data2, effects)
             });
         }
-        "PopupCommunicatorSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_manager(|manager, effects| {
-                    popup_communicator_system(window, msg, data1, data2, manager, effects)
-                })
-            });
-        }
-        "PopupJoinGameSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_join_game_system(window, msg, data1, data2)
-            });
-        }
-        "PopupHostGameSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_host_game_system(window, msg, data1, data2)
-            });
-        }
-        "PopupLadderSelectSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_ladder_select_system(window, msg, data1, data2)
-            });
-        }
-        "RCGameDetailsMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                rc_game_details_menu_system(window, msg, data1, data2)
-            });
-        }
-        "DownloadMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                download_menu_system(window, msg, data1, data2, effects)
-            });
-        }
         "QuitMenuSystem" => {
             window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 quit_menu_system(window, msg, data1, data2, effects)
@@ -220,13 +181,6 @@ pub(super) fn bind_system(manager: &WindowManager, window: &mut GameWindow, name
         "SaveLoadMenuSystem" => {
             window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 save_load_menu_system(window, msg, data1, data2, effects)
-            });
-        }
-        "PopupReplaySystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_manager(|manager, effects| {
-                    popup_replay_system(window, msg, data1, data2, manager, effects)
-                })
             });
         }
         "ReplayMenuSystem" => {
@@ -243,133 +197,14 @@ pub(super) fn bind_system(manager: &WindowManager, window: &mut GameWindow, name
                 challenge_menu_system(window, msg, data1, data2, effects)
             });
         }
-        "DifficultySelectSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                difficulty_select_system(window, msg, data1, data2, effects)
-            });
-        }
-        "KeyboardOptionsMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                keyboard_options_menu_system(window, msg, data1, data2, effects)
-            });
-        }
-        "GameSpyPlayerInfoOverlaySystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_player_info_system(window, msg, data1, data2)
-            });
-        }
         "ScoreScreenSystem" => {
             window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 score_screen_system(window, msg, data1, data2, effects)
             });
         }
-        "SkirmishMapSelectMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_manager(|manager, effects| {
-                    skirmish_map_select_menu_system(window, msg, data1, data2, manager, effects)
-                })
-            });
-        }
         "SkirmishGameOptionsMenuSystem" => {
             window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 skirmish_game_options_menu_system(window, msg, data1, data2, effects)
-            });
-        }
-        "LanMapSelectMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_manager(|manager, effects| {
-                    lan_map_select_menu_system(window, msg, data1, data2, manager, effects)
-                })
-            });
-        }
-        "LanGameOptionsMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                lan_game_options_menu_system(window, msg, data1, data2, effects)
-            });
-        }
-        "GameInfoWindowSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                game_info_window_system(window, msg, data1, data2)
-            });
-        }
-        "NetworkDirectConnectSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                network_direct_connect_system(window, msg, data1, data2)
-            });
-        }
-        "WOLLoginMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_login_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLLocaleSelectSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_locale_select_system(window, msg, data1, data2)
-            });
-        }
-        "WOLMessageWindowSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_message_window_system(window, msg, data1, data2)
-            });
-        }
-        "WOLBuddyOverlaySystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_buddy_overlay_system(window, msg, data1, data2)
-            });
-        }
-        "WOLBuddyOverlayRCMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_buddy_overlay_rc_menu_system(window, msg, data1, data2)
-            });
-        }
-        "PopupBuddyNotificationSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_buddy_notification_system(window, msg, data1, data2)
-            });
-        }
-        "WOLStatusMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_status_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLWelcomeMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_welcome_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLLobbyMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_lobby_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLLadderScreenSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_ladder_screen_system(window, msg, data1, data2)
-            });
-        }
-        "WOLMapSelectMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_map_select_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLGameSetupMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_game_setup_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLQuickMatchMenuSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_quick_match_menu_system(window, msg, data1, data2)
-            });
-        }
-        "WOLQMScoreScreenSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_qm_score_screen_system(window, msg, data1, data2)
-            });
-        }
-        "WOLCustomScoreScreenSystem" => {
-            window.set_system_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_custom_score_screen_system(window, msg, data1, data2)
             });
         }
         "PassMessagesToParentSystem" => {
@@ -522,13 +357,6 @@ pub(super) fn bind_input(window: &mut GameWindow, name: &str) {
                 crate::gui::callbacks::owned_credits_menu::input(window, msg, d1, d2, effects)
             });
         }
-        "LanLobbyMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_lan_lobby_menu(|menu, effects| {
-                    menu.input(window, msg, data1, data2, effects)
-                })
-            });
-        }
         "GeneralsExpPointsInput" => {
             window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 generals_exp_points_input(window, msg, data1, data2, effects)
@@ -544,41 +372,9 @@ pub(super) fn bind_input(window: &mut GameWindow, name: &str) {
                 in_game_popup_message_input(window, msg, data1, data2, effects)
             });
         }
-        "PopupCommunicatorInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                effects.with_manager(|manager, effects| {
-                    popup_communicator_input(window, msg, data1, data2, manager, effects)
-                })
-            });
-        }
-        "PopupJoinGameInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_join_game_input(window, msg, data1, data2)
-            });
-        }
-        "PopupHostGameInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_host_game_input(window, msg, data1, data2)
-            });
-        }
-        "PopupLadderSelectInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_ladder_select_input(window, msg, data1, data2)
-            });
-        }
-        "DownloadMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                download_menu_input(window, msg, data1, data2, effects)
-            });
-        }
         "SaveLoadMenuInput" => {
             window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 save_load_menu_input(window, msg, data1, data2, effects)
-            });
-        }
-        "PopupReplayInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_replay_input(window, msg, data1, data2, effects)
             });
         }
         "ReplayMenuInput" => {
@@ -591,114 +387,14 @@ pub(super) fn bind_input(window: &mut GameWindow, name: &str) {
                 challenge_menu_input(window, msg, data1, data2, effects)
             });
         }
-        "DifficultySelectInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                difficulty_select_input(window, msg, data1, data2, effects)
-            });
-        }
-        "KeyboardOptionsMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                keyboard_options_menu_input(window, msg, data1, data2, effects)
-            });
-        }
-        "GameSpyPlayerInfoOverlayInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                popup_player_info_input(window, msg, data1, data2)
-            });
-        }
         "ScoreScreenInput" => {
             window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 score_screen_input(window, msg, data1, data2, effects)
             });
         }
-        "SkirmishMapSelectMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                skirmish_map_select_menu_input(window, msg, data1, data2, effects)
-            });
-        }
         "SkirmishGameOptionsMenuInput" => {
             window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
                 skirmish_game_options_menu_input(window, msg, data1, data2, effects)
-            });
-        }
-        "LanMapSelectMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                lan_map_select_menu_input(window, msg, data1, data2, effects)
-            });
-        }
-        "LanGameOptionsMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                lan_game_options_menu_input(window, msg, data1, data2, effects)
-            });
-        }
-        "NetworkDirectConnectInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                network_direct_connect_input(window, msg, data1, data2)
-            });
-        }
-        "WOLLoginMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_login_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLLocaleSelectInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_locale_select_input(window, msg, data1, data2)
-            });
-        }
-        "WOLMessageWindowInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_message_window_input(window, msg, data1, data2)
-            });
-        }
-        "WOLBuddyOverlayInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_buddy_overlay_input(window, msg, data1, data2)
-            });
-        }
-        "WOLStatusMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_status_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLWelcomeMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_welcome_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLLobbyMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_lobby_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLLadderScreenInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_ladder_screen_input(window, msg, data1, data2)
-            });
-        }
-        "WOLMapSelectMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_map_select_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLGameSetupMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_game_setup_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLQuickMatchMenuInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_quick_match_menu_input(window, msg, data1, data2)
-            });
-        }
-        "WOLQMScoreScreenInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_qm_score_screen_input(window, msg, data1, data2)
-            });
-        }
-        "WOLCustomScoreScreenInput" => {
-            window.set_input_callback_with_message_sink(|window, msg, data1, data2, effects| {
-                wol_custom_score_screen_input(window, msg, data1, data2)
             });
         }
         other => {

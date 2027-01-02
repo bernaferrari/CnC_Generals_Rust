@@ -30,7 +30,6 @@
 //! All constants, state transitions, and callbacks match the original C++ implementation.
 
 use crate::gui::WindowMsgData;
-use crate::gui::callbacks::download_menu::download_menu_update;
 use crate::gui::callbacks::message_box::{
     ExtendedMessageBoxFunc, MessageBoxFunc, MessageBoxReturnType as ExMessageBoxReturnType,
     ex_message_box_ok_cancel, message_box_ok, message_box_ok_cancel, quit_message_box_yes_no,
@@ -948,11 +947,6 @@ impl MainMenu {
                 if let Some(manager) = manager_guard.as_mut() {
                     let _ = manager.update();
                 }
-                if let Some(layout) = layout.downcast_ref::<ManagerWindowLayout>() {
-                    effects.with_manager(|manager, effects| {
-                        download_menu_update(layout, None, manager, effects)
-                    });
-                }
             }
         }
 
@@ -1541,18 +1535,6 @@ impl MainMenu {
                 .with_main_menu(|menu, effects| menu.handle_canceled_download(true, effects, None));
             log::info!("StartDownloadingPatches requested with empty queue");
             return;
-        }
-
-        let created = effects.with_manager(|manager, effects| {
-            manager.create_layout_with_windows_with_effects("Menus/DownloadMenu.wnd", effects)
-        });
-        if let Ok((layout, _info)) = created {
-            {
-                let layout_ref = layout.borrow();
-                layout_ref.run_init_with_effects(None, effects);
-                layout_ref.hide_receiving(false, effects);
-            }
-            effects.with_manager(|manager, effects| layout.borrow_mut().bring_forward(manager));
         }
 
         effects.with_main_menu(|menu, effects| menu.handle_canceled_download(false, effects, None));

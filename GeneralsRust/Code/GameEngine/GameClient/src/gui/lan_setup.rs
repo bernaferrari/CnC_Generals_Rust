@@ -58,13 +58,12 @@ mod tests {
     use crate::gui::window_manager::WindowManagerOwner;
 
     #[test]
-    fn each_owner_has_its_own_lobby_and_menu_state_edits_it() {
+    fn each_owner_has_its_own_lobby() {
         crate::test_support::ensure_ambient_host();
         let a = WindowManagerOwner::new();
         let b = WindowManagerOwner::new();
-        // The options menu bound to owner `a` writes through to a's lobby only.
-        a.with_lan_game_options_mut(|state| {
-            let handle = state.borrow().setup_handle();
+        {
+            let handle = a.lan_setup();
             let mut setup = handle.lock().unwrap();
             setup.set_selected_map("Maps\\Alpha".into());
             let lobby = setup.game_info_mut();
@@ -79,7 +78,7 @@ mod tests {
             guest.set_accept();
             guest.set_map_availability(false);
             lobby.reset_accepted();
-        });
+        }
         assert_eq!(
             get_lan_setup(Some(&a)).lock().unwrap().selected_map(),
             "Maps\\Alpha"

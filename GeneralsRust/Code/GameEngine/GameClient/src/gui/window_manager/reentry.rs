@@ -52,12 +52,6 @@ struct WindowManagerOwnerState {
     widget_tree_navigation_observed: Cell<bool>,
     /// LAN / Skirmish shell transition flags (C++ file-statics on those menus).
     menu_shell_flags: super::menu_shell_flags::MenuShellFlags,
-    /// Keyboard options menu + residual peels (was process TLS/atomics).
-    keyboard_options: std::sync::Arc<
-        std::sync::Mutex<crate::gui::callbacks::keyboard_options_menu::KeyboardOptionsMenuState>,
-    >,
-    /// PopupCommunicator menu + residual peels (was process TLS/atomics).
-    popup_communicator: RefCell<crate::gui::callbacks::popup_communicator::PopupCommunicatorState>,
     /// GeneralsExpPoints residual peels (was process atomics).
     generals_exp_residual: std::cell::Cell<
         crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState,
@@ -81,19 +75,6 @@ struct WindowManagerOwnerState {
     /// C++ `TheLANGameInfo`: the lobby the LAN options/map-select menus edit.
     /// One per client UI tree.
     lan_setup: std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>>,
-    /// Skirmish map-select layout slot (was process TLS).
-    skirmish_map_select_layout: RefCell<Option<Rc<RefCell<crate::gui::WindowLayout>>>>,
-    /// Skirmish map-select menu state (was process TLS).
-    skirmish_map_select_state: std::sync::Arc<
-        std::sync::Mutex<crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState>,
-    >,
-    /// LAN game options menu state (was process TLS).
-    #[cfg(test)]
-    lan_game_options: RefCell<crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState>,
-    /// MOTD close-button id (was process TLS Cell).
-    motd_close_button_id: Cell<u32>,
-    /// GameInfoWindow state (was process TLS).
-    game_info_window_state: RefCell<crate::gui::callbacks::game_info_window::GameInfoWindowState>,
     /// Client-owned network state (offline stub queues, or the real crate's services).
     network_compat: crate::NetworkState,
     /// Optional inverted UI callback port bound by the driving host/client.
@@ -183,12 +164,6 @@ impl WindowManagerOwner {
                 last_widget_tree_click_used: Cell::new(false),
                 widget_tree_navigation_observed: Cell::new(false),
                 menu_shell_flags: super::menu_shell_flags::MenuShellFlags::new(),
-                keyboard_options: std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::gui::callbacks::keyboard_options_menu::KeyboardOptionsMenuState::default(),
-                )),
-                popup_communicator: RefCell::new(
-                    crate::gui::callbacks::popup_communicator::PopupCommunicatorState::default(),
-                ),
                 generals_exp_residual: std::cell::Cell::new(
                     crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState::default(),
                 ),
@@ -204,21 +179,7 @@ impl WindowManagerOwner {
                     ),
                 ),
                 skirmish_setup,
-                skirmish_map_select_layout: RefCell::new(None),
-                skirmish_map_select_state: std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState::default(),
-                )),
-                #[cfg(test)]
-                lan_game_options: RefCell::new(
-                    crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState::for_setup(
-                        std::sync::Arc::clone(&lan_setup),
-                    ),
-                ),
                 lan_setup,
-                motd_close_button_id: Cell::new(0),
-                game_info_window_state: RefCell::new(
-                    crate::gui::callbacks::game_info_window::GameInfoWindowState::default(),
-                ),
                 network_compat: crate::NetworkState::new(),
                 session_port: RefCell::new(None),
                 button_audio: RefCell::new(None),
@@ -266,37 +227,6 @@ impl WindowManagerOwner {
         f(&mut self.state.display_string_manager.borrow_mut())
     }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-    pub(crate) fn keyboard_options_handle(
-        &self,
-    ) -> std::sync::Arc<
-        std::sync::Mutex<crate::gui::callbacks::keyboard_options_menu::KeyboardOptionsMenuState>,
-    > {
-        self.state.keyboard_options.clone()
-    }
-
-    pub(crate) fn with_popup_communicator_mut<R>(
-        &self,
-        f: impl FnOnce(&mut crate::gui::callbacks::popup_communicator::PopupCommunicatorState) -> R,
-    ) -> R {
-        f(&mut self.state.popup_communicator.borrow_mut())
-    }
-
     pub(crate) fn with_generals_exp_residual_mut<R>(
         &self,
         f: impl FnOnce(
@@ -331,16 +261,12 @@ impl WindowManagerOwner {
         out
     }
 
-    /// Both skirmish layouts read the same TheMapCache updated at client startup.
+    /// Skirmish setup reads the TheMapCache updated at client startup.
     pub(crate) fn bind_skirmish_map_cache(
         &self,
         cache: &std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>,
     ) {
         self.state.skirmish_game_options.borrow_mut().map_cache = Some(cache.clone());
-        match self.state.skirmish_map_select_state.lock() {
-            Ok(mut guard) => guard.map_cache = Some(cache.clone()),
-            Err(poisoned) => poisoned.into_inner().map_cache = Some(cache.clone()),
-        }
     }
 
     pub(crate) fn with_skirmish_game_options_mut<R>(
@@ -363,47 +289,6 @@ impl WindowManagerOwner {
     ) -> std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>> {
         std::sync::Arc::clone(&self.state.lan_setup)
     }
-
-    pub(crate) fn with_skirmish_map_select_layout_mut<R>(
-        &self,
-        f: impl FnOnce(&mut Option<Rc<RefCell<crate::gui::WindowLayout>>>) -> R,
-    ) -> R {
-        f(&mut self.state.skirmish_map_select_layout.borrow_mut())
-    }
-
-    pub(crate) fn skirmish_map_select_state_handle(
-        &self,
-    ) -> std::sync::Arc<
-        std::sync::Mutex<crate::gui::callbacks::skirmish_map_select_menu::SkirmishMapSelectState>,
-    > {
-        self.state.skirmish_map_select_state.clone()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_lan_game_options_mut<R>(
-        &self,
-        f: impl FnOnce(&RefCell<crate::gui::callbacks::lan_game_options_menu::LanGameOptionsState>) -> R,
-    ) -> R {
-        f(&self.state.lan_game_options)
-    }
-
-
-
-    pub(crate) fn motd_close_button_id(&self) -> u32 {
-        self.state.motd_close_button_id.get()
-    }
-
-    pub(crate) fn set_motd_close_button_id(&self, id: u32) {
-        self.state.motd_close_button_id.set(id);
-    }
-
-    pub(crate) fn with_game_info_window_state_mut<R>(
-        &self,
-        f: impl FnOnce(&mut crate::gui::callbacks::game_info_window::GameInfoWindowState) -> R,
-    ) -> R {
-        f(&mut self.state.game_info_window_state.borrow_mut())
-    }
-
 
     /// Network state owned by this client.
     pub fn network_compat(&self) -> &crate::NetworkState {

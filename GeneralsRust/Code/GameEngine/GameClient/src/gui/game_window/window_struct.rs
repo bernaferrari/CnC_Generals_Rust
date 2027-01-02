@@ -29,7 +29,6 @@ use super::payload::{WindowId, WindowMsgData};
 pub(crate) enum PendingWindowCallback {
     ToggleDiplomacy,
     MessageBox(crate::gui::callbacks::message_box::PendingMessageBox),
-    Difficulty(crate::gui::callbacks::difficulty_select::PendingDifficultySelect),
     SkirmishStart(crate::gui::callbacks::skirmish_game_options_menu::PendingSkirmishStart),
 }
 impl PendingWindowCallback {
@@ -43,7 +42,6 @@ impl PendingWindowCallback {
                 }
             }
             Self::MessageBox(step) => step.complete(effects),
-            Self::Difficulty(step) => step.complete(effects),
             Self::SkirmishStart(step) => step.complete(effects),
         }
     }
@@ -151,23 +149,6 @@ impl<'effects> WindowEventEffects<'effects> {
             .as_ref()
             .expect("Challenge personas require receiving menus")
             .challenge_generals
-    }
-
-    pub(crate) fn difficulty_select(
-        &self,
-    ) -> &crate::gui::callbacks::difficulty_select::DifficultySelectMenuState {
-        self.menus
-            .as_ref()
-            .expect("difficulty menu requires receiving menus")
-            .difficulty_select
-    }
-    pub(crate) fn difficulty_select_mut(
-        &mut self,
-    ) -> &mut crate::gui::callbacks::difficulty_select::DifficultySelectMenuState {
-        self.menus
-            .as_mut()
-            .expect("difficulty menu requires receiving menus")
-            .difficulty_select
     }
 
     /// Origin of this exact synchronous input operation; preserved through
@@ -336,25 +317,6 @@ impl<'effects> WindowEventEffects<'effects> {
         self.window_manager_owner
             .expect("replay command requires receiving owner")
             .queue_replay_step(step);
-    }
-
-    pub(crate) fn popup_replay(&self) -> &crate::gui::callbacks::popup_replay::PopupReplayState {
-        self.menus
-            .as_ref()
-            .expect("replay popup requires receiving client")
-            .popup_replay
-            .as_deref()
-            .expect("popup belongs to this operation")
-    }
-    pub(crate) fn popup_replay_mut(
-        &mut self,
-    ) -> &mut crate::gui::callbacks::popup_replay::PopupReplayState {
-        self.menus
-            .as_mut()
-            .expect("replay popup requires receiving client")
-            .popup_replay
-            .as_deref_mut()
-            .expect("popup belongs to this operation")
     }
 
     pub(crate) fn menu_flags(&self) -> &crate::gui::menu_flags::MenuFlags {
@@ -569,32 +531,6 @@ impl<'effects> WindowEventEffects<'effects> {
             .as_mut()
             .expect("menu recipient remains installed")
             .credits = Some(menu);
-        match result {
-            Ok(value) => value,
-            Err(payload) => std::panic::resume_unwind(payload),
-        }
-    }
-
-    pub(crate) fn with_lan_lobby_menu<R>(
-        &mut self,
-        operation: impl FnOnce(
-            &mut crate::gui::callbacks::menu_callbacks::LanLobbyMenu,
-            &mut WindowEventEffects<'_>,
-        ) -> R,
-    ) -> R {
-        let menu = self
-            .menus
-            .as_mut()
-            .expect("menu callback requires its receiving client")
-            .lan_lobby
-            .take()
-            .expect("same-menu reentry must resume after the current borrowed phase");
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| operation(menu, self)));
-        self.menus
-            .as_mut()
-            .expect("menu recipient remains installed")
-            .lan_lobby = Some(menu);
         match result {
             Ok(value) => value,
             Err(payload) => std::panic::resume_unwind(payload),

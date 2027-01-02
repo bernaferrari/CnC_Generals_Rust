@@ -691,92 +691,6 @@ impl MenuCallbacks for CreditsMenu {
     }
 }
 
-/// LAN Lobby Menu implementation
-pub struct LanLobbyMenu {
-    initialized: bool,
-}
-
-impl LanLobbyMenu {
-    pub fn new() -> Self {
-        Self { initialized: false }
-    }
-}
-
-impl Default for LanLobbyMenu {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl MenuCallbacks for LanLobbyMenu {
-    fn init(
-        &mut self,
-        layout: &WindowLayout,
-        _user_data: Option<&mut dyn std::any::Any>,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        Err("receiving LAN menu effects are required".into())
-    }
-
-    fn init_with_effects(
-        &mut self,
-        layout: &WindowLayout,
-        _user_data: Option<&mut dyn std::any::Any>,
-        effects: &mut WindowEventEffects<'_>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        crate::gui::callbacks::lan_lobby_menu::lan_lobby_init(layout, effects);
-        self.initialized = true;
-        Ok(())
-    }
-
-    fn update(
-        &mut self,
-        layout: &WindowLayout,
-        _user_data: Option<&mut dyn std::any::Any>,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        crate::gui::callbacks::lan_lobby_menu::lan_lobby_update(layout);
-        Ok(())
-    }
-
-    fn shutdown(
-        &mut self,
-        layout: &WindowLayout,
-        user_data: Option<&mut dyn std::any::Any>,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let immediate = user_data
-            .and_then(|data| data.downcast_ref::<bool>())
-            .copied()
-            .unwrap_or(false);
-        crate::gui::callbacks::lan_lobby_menu::lan_lobby_shutdown(layout, immediate);
-        self.initialized = false;
-        Ok(())
-    }
-
-    fn system(
-        &mut self,
-        window: &mut GameWindow,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowMsgHandled {
-        crate::gui::callbacks::lan_lobby_menu::lan_lobby_system(window, msg, data1, data2)
-    }
-
-    fn input(
-        &mut self,
-        window: &mut GameWindow,
-        msg: WindowMessage,
-        data1: WindowMsgData,
-        data2: WindowMsgData,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowMsgHandled {
-        crate::gui::callbacks::lan_lobby_menu::lan_lobby_input(window, msg, data1, data2, effects)
-    }
-}
-
 /// Menu state belongs to one receiving GameClient; construction is inert.
 pub struct MenuManager {
     pub(crate) command_map: crate::message_stream::meta_event::MetaMap,
@@ -786,10 +700,8 @@ pub struct MenuManager {
     message_boxes: crate::gui::callbacks::message_box::MessageBoxSystem,
     diplomacy: crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
     ingame_ui: crate::gui::callbacks::ingame_callbacks::InGameUISystem,
-    difficulty_select: crate::gui::callbacks::difficulty_select::DifficultySelectMenuState,
     save_load: crate::gui::callbacks::popup_save_load::SaveLoadMenuState,
     save_load_host: crate::gui::callbacks::popup_save_load::HostPopupSaveLoadBridge,
-    popup_replay: crate::gui::callbacks::popup_replay::PopupReplayState,
     flags: crate::gui::menu_flags::MenuFlags,
     score: crate::gui::callbacks::score_screen::ScoreScreenState,
     quit: crate::gui::callbacks::quit_menu::QuitMenuState,
@@ -800,7 +712,6 @@ pub struct MenuManager {
     options_menu: OptionsMenu,
     map_select_menu: MapSelectMenu,
     credits_menu: CreditsMenu,
-    lan_lobby_menu: LanLobbyMenu,
     popup: crate::gui::callbacks::in_game_popup_message::PopupMessageState,
 }
 
@@ -842,12 +753,9 @@ impl MenuManager {
             options_menu: OptionsMenu::new(),
             map_select_menu: MapSelectMenu::new(),
             credits_menu: CreditsMenu::new(),
-            lan_lobby_menu: LanLobbyMenu::new(),
             popup: Default::default(),
             score: Default::default(),
-            popup_replay: Default::default(),
             save_load: Default::default(),
-            difficulty_select: Default::default(),
             save_load_host: Default::default(),
             flags: Default::default(),
             quit: Default::default(),
@@ -1102,12 +1010,9 @@ pub struct MenuCallbackRecipients<'a> {
     pub(crate) diplomacy: &'a mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
     pub(crate) input_authority: crate::core::game_client::ClientInputAuthority,
     pub(crate) ingame_ui: &'a mut crate::gui::callbacks::ingame_callbacks::InGameUISystem,
-    pub(crate) difficulty_select:
-        &'a mut crate::gui::callbacks::difficulty_select::DifficultySelectMenuState,
     pub(crate) save_load: &'a mut crate::gui::callbacks::popup_save_load::SaveLoadMenuState,
     pub(crate) save_load_host:
         &'a mut crate::gui::callbacks::popup_save_load::HostPopupSaveLoadBridge,
-    pub(crate) popup_replay: Option<&'a mut crate::gui::callbacks::popup_replay::PopupReplayState>,
     pub(crate) flags: Option<&'a mut crate::gui::menu_flags::MenuFlags>,
     pub(crate) score: Option<&'a mut crate::gui::callbacks::score_screen::ScoreScreenState>,
     pub(crate) quit: Option<&'a mut crate::gui::callbacks::quit_menu::QuitMenuState>,
@@ -1121,7 +1026,6 @@ pub struct MenuCallbackRecipients<'a> {
     pub(crate) options: Option<&'a mut OptionsMenu>,
     pub(crate) map_select: Option<&'a mut MapSelectMenu>,
     pub(crate) credits: Option<&'a mut CreditsMenu>,
-    pub(crate) lan_lobby: Option<&'a mut LanLobbyMenu>,
 }
 impl MenuManager {
     pub(crate) fn receiving_menus(
@@ -1136,13 +1040,11 @@ impl MenuManager {
             input_authority,
             ingame_ui: &mut self.ingame_ui,
             diplomacy: &mut self.diplomacy,
-            difficulty_select: &mut self.difficulty_select,
             save_load: &mut self.save_load,
             save_load_host: &mut self.save_load_host,
             message_boxes: &mut self.message_boxes,
             quit: Some(&mut self.quit),
             flags: Some(&mut self.flags),
-            popup_replay: Some(&mut self.popup_replay),
             score: Some(&mut self.score),
             popup: Some(&mut self.popup),
             establish_connections: Some(&mut self.establish_connections),
@@ -1152,7 +1054,6 @@ impl MenuManager {
             options: Some(&mut self.options_menu),
             map_select: Some(&mut self.map_select_menu),
             credits: Some(&mut self.credits_menu),
-            lan_lobby: Some(&mut self.lan_lobby_menu),
         }
     }
 }
@@ -1166,13 +1067,11 @@ impl MenuCallbackRecipients<'_> {
             input_authority: self.input_authority,
             ingame_ui: &mut *self.ingame_ui,
             diplomacy: &mut *self.diplomacy,
-            difficulty_select: &mut *self.difficulty_select,
             save_load: &mut *self.save_load,
             save_load_host: &mut *self.save_load_host,
             message_boxes: &mut *self.message_boxes,
             quit: self.quit.as_deref_mut(),
             flags: self.flags.as_deref_mut(),
-            popup_replay: self.popup_replay.as_deref_mut(),
             score: self.score.as_deref_mut(),
             popup: self.popup.as_deref_mut(),
             establish_connections: self.establish_connections.as_deref_mut(),
@@ -1182,7 +1081,6 @@ impl MenuCallbackRecipients<'_> {
             options: self.options.as_deref_mut(),
             map_select: self.map_select.as_deref_mut(),
             credits: self.credits.as_deref_mut(),
-            lan_lobby: self.lan_lobby.as_deref_mut(),
         }
     }
 }

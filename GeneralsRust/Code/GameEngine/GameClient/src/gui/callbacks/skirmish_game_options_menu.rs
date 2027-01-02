@@ -145,26 +145,6 @@ fn with_state_on_owner<R>(
     );
 }
 
-fn with_skirmish_map_select_layout_on_owner<R>(
-    owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
-    f: impl FnOnce(&mut Option<Rc<RefCell<WindowLayout>>>) -> R,
-) -> R {
-    let mut f = Some(f);
-    if let Some(owner) = owner {
-        return owner.with_skirmish_map_select_layout_mut(|layout| {
-            f.take().expect("skirmish layout")(layout)
-        });
-    }
-    f.take().expect("skirmish layout")(&mut None)
-}
-
-fn with_skirmish_map_select_layout<R>(
-    f: impl FnOnce(&mut Option<Rc<RefCell<WindowLayout>>>) -> R,
-    owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
-) -> R {
-    with_skirmish_map_select_layout_on_owner(owner, f)
-}
-
 fn name_to_id(name: &str) -> i32 {
     NameKeyGenerator::name_to_key(name) as i32
 }
@@ -189,98 +169,6 @@ fn with_menu_window<R>(
     } else {
         Some(f(&mut window.borrow_mut()))
     }
-}
-
-pub(crate) fn show_skirmish_game_options_underlying_gui_elements(
-    show: bool,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) {
-    const LAYOUT: &str = "SkirmishGameOptionsMenu.wnd:";
-    let gadgets = [
-        "MapWindow",
-        "StaticTextTeam",
-        "StaticTextFaction",
-        "StaticTextColor",
-        "TextEntryMapDisplay",
-        "ButtonSelectMap",
-        "ButtonStart",
-        "StaticTextMapPreview",
-    ];
-
-    (|manager: &mut crate::gui::window_manager::WindowManager| {
-        for name in gadgets {
-            let id = name_to_id(&format!("{LAYOUT}{name}"));
-            if let Some(win) = manager.get_window_by_id(id) {
-                let mut guard = win.borrow_mut();
-                let _ = guard.hide(!show, manager);
-                let _ = guard.enable(show);
-            }
-        }
-
-        for i in 0..MAX_SLOTS {
-            for base in ["ComboBoxTeam", "ComboBoxColor", "ComboBoxPlayerTemplate"] {
-                let id = name_to_id(&format!("{LAYOUT}{base}{i}"));
-                if let Some(win) = manager.get_window_by_id(id) {
-                    let mut guard = win.borrow_mut();
-                    let _ = guard.hide(!show, manager);
-                    let _ = guard.enable(show);
-                }
-            }
-        }
-
-        for name in ["ButtonReset", "ButtonBack"] {
-            let id = name_to_id(&format!("{LAYOUT}{name}"));
-            if let Some(win) = manager.get_window_by_id(id) {
-                let _ = win.borrow_mut().enable(show);
-            }
-        }
-    })(receiving_manager);
-}
-
-pub(crate) fn destroy_skirmish_map_select_overlay(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    if let Some(layout) =
-        with_skirmish_map_select_layout(Option::take, effects.window_manager_owner)
-    {
-        receiving_manager.destroy_layout(&layout, effects);
-    }
-}
-
-pub(crate) fn refresh_skirmish_game_options_from_setup(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    with_state_on_owner(effects.window_manager_owner, |state| {
-        let (selected_map, game_info_map) = {
-            let setup_handle = state.setup_handle();
-
-            let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-            (
-                setup.selected_map().to_string(),
-                setup.lobby().get_map().to_string(),
-            )
-        };
-
-        if !selected_map.is_empty() {
-            state.selected_map = Some(selected_map);
-            map_view::update_map_preview(state, receiving_manager, effects);
-            map_view::sync_map_to_game_info(state);
-            controls::update_skirmish_game_options(state, receiving_manager, effects);
-            controls::skirmish_update_slot_list(state, receiving_manager, None, effects);
-            return;
-        }
-
-        if !game_info_map.is_empty() {
-            // C++ parity: map-select back/restore still repaints start spots and map label
-            // from the active skirmish game info map, even without an explicit setup selection.
-            state.selected_map = Some(game_info_map);
-            map_view::update_map_preview(state, receiving_manager, effects);
-            controls::update_skirmish_game_options(state, receiving_manager, effects);
-            controls::skirmish_update_slot_list(state, receiving_manager, None, effects);
-        }
-    });
 }
 
 /// Run after both the selected gadget and its owner have been released.
@@ -569,9 +457,6 @@ pub fn skirmish_game_options_menu_shutdown(
         .unwrap_or(false);
 
     if pop_immediate {
-        effects.with_manager(|receiving_manager, effects| {
-            destroy_skirmish_map_select_overlay(receiving_manager, effects)
-        });
         layout.hide_receiving(true, effects);
         set_skirmish_is_shutting_down(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), false);
         queue_shell_shutdown_complete(effects, false);
@@ -650,9 +535,6 @@ pub fn skirmish_game_options_menu_system(
                 state.button_pushed = true;
                 set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), true);
                 controls::write_skirmish_preferences(state, Some(_window), effects);
-                effects.with_manager(|receiving_manager, effects| {
-                    destroy_skirmish_map_select_overlay(receiving_manager, effects)
-                });
                 queue_shell_pop(effects);
                 {
                     let setup_handle = state.setup_handle();
@@ -669,30 +551,6 @@ pub fn skirmish_game_options_menu_system(
                 let _ = stats.write();
                 effects.with_manager(|manager, _effects| {
                     controls::populate_skirmish_battle_honors(state, manager, _effects)
-                });
-                handled = true;
-                return;
-            }
-            if control_id == state.button_select_map_id {
-                // Creating or raising the new layout relinks the root list.
-                // The selection callback still holds the skirmish root here.
-                effects.queue_window_operation(|manager, effects| {
-                    destroy_skirmish_map_select_overlay(manager, effects);
-                    let Ok((layout, _)) =
-                        manager.create_layout_with_windows("Menus/SkirmishMapSelectMenu.wnd", effects)
-                    else {
-                        return;
-                    };
-                    with_skirmish_map_select_layout(
-                        |current| *current = Some(layout.clone()),
-                        effects.window_manager_owner,
-                    );
-                    effects.with_receiving_manager(manager, |effects| {
-                        layout.borrow().run_init_with_effects(None, effects);
-                    });
-                    let mut layout = layout.borrow_mut();
-                    layout.hide_with_manager(manager, false);
-                    layout.bring_forward(manager);
                 });
                 handled = true;
                 return;
