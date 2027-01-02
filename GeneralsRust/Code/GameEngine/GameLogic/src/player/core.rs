@@ -271,28 +271,9 @@ impl Player {
         self.is_skirmish_ai()
     }
 
-    /// Add an object whose caller already owns or borrowed its Object value.
-    /// C++ Object::setOrRestoreTeam passes `this` to becomingTeamMember rather
-    /// than finding the same object again by ID.
-    pub(crate) fn add_owned_object_for_object(&mut self, object: &Object) {
-        self.add_owned_object_for_object_inner(object.get_id(), object);
-    }
 
-    /// Supplied membership phase: the caller dispatches brownout and idle-worker
-    /// effects synchronously after releasing this Player loan.
-    pub(crate) fn change_owned_membership_power(
-        &mut self,
-        object: &Object,
-        adding: bool,
-        frame: u32,
-    ) -> Option<bool> {
-        if adding {
-            self.add_owned_object_id(object.get_id());
-        } else {
-            self.remove_owned_object_id(object.get_id());
-        }
-        self.apply_membership_power_influence_at(object, adding, || frame)
-    }
+
+
 
     fn add_owned_object_id(&mut self, object_id: ObjectID) {
         if !self.owned_objects.contains(&object_id) {
@@ -300,141 +281,19 @@ impl Player {
         }
     }
 
-    fn add_owned_object_for_object_inner(&mut self, object_id: ObjectID, object: &Object) {
-        self.add_owned_object_id(object_id);
 
-        let is_dozer = object.is_kind_of(crate::common::KindOf::Dozer);
-        let idle_dozer = if is_dozer {
-            object
-                .get_ai_update_interface()
-                .and_then(|ai| ai.lock().ok().map(|g| g.is_idle()))
-                .unwrap_or(false)
-        } else {
-            false
-        };
 
-        if let Some(brownout) = self.apply_membership_power_influence(object, true) {
-            let _ = self.on_power_brown_out_change(brownout);
-        }
 
-        if is_dozer && idle_dozer {
-            crate::helpers::TheInGameUI::add_idle_worker(object, self.player_index);
-        }
-    }
-
-    /// Remove an object whose caller already owns or borrowed its Object value.
-    pub(crate) fn remove_owned_object_for_object(&mut self, object: &Object) {
-        // The driving operation already supplies this object. An unrelated
-        // registry's emptiness cannot cancel its membership/energy removal.
-        self.remove_owned_object_for_object_inner(object.get_id(), object);
-    }
 
     fn remove_owned_object_id(&mut self, object_id: ObjectID) {
         self.owned_objects.retain(|&id| id != object_id);
     }
 
-    fn remove_owned_object_for_object_inner(&mut self, object_id: ObjectID, object: &Object) {
-        self.remove_owned_object_id(object_id);
 
-        let is_dozer = object.is_kind_of(crate::common::KindOf::Dozer);
-        let idle_dozer = if is_dozer {
-            object
-                .get_ai_update_interface()
-                .and_then(|ai| ai.lock().ok().map(|g| g.is_idle()))
-                .unwrap_or(false)
-        } else {
-            false
-        };
 
-        if let Some(brownout) = self.apply_membership_power_influence(object, false) {
-            let _ = self.on_power_brown_out_change(brownout);
-        }
 
-        if is_dozer && idle_dozer {
-            crate::helpers::TheInGameUI::remove_idle_worker(object, self.player_index);
-        }
-    }
 
-    /// CPP Player.cpp:1028-1037 / Object.cpp:3770-3784. Membership
-    /// excludes construction and disabled producers, never disabled consumers.
-    /// Return the next synchronous brownout phase without discovering objects
-    /// while the supplied object and player are borrowed.
-    pub(crate) fn apply_membership_power_influence(
-        &mut self,
-        object: &Object,
-        adding: bool,
-    ) -> Option<bool> {
-        self.apply_membership_power_influence_at(object, adding, TheGameLogic::get_frame)
-    }
 
-    fn apply_membership_power_influence_at(
-        &mut self,
-        object: &Object,
-        adding: bool,
-        frame: impl FnOnce() -> u32,
-    ) -> Option<bool> {
-        let power = object.get_template().get_energy_production();
-        if object.test_status(ObjectStatusTypes::UnderConstruction)
-            || power == 0
-            || (power > 0 && object.is_disabled())
-        {
-            return None;
-        }
-        self.energy.adjust_power(power, adding);
-        Some(!self.energy.has_sufficient_power_at(frame()))
-    }
-
-    pub(super) fn add_new_shared_special_power_timer(
-        &mut self,
-        template: &SpecialPowerTemplate,
-        frame: UnsignedInt,
-    ) {
-        let mut timer = SpecialPowerReadyTimer::new();
-        timer.template_id = template.get_id();
-        timer.ready_frame = frame;
-        self.special_power_ready_timers.push(timer);
-    }
-
-    pub(crate) fn reset_or_start_special_power_ready_frame(&mut self, template: &SpecialPowerTemplate) {
-        let now = TheGameLogic::get_frame();
-        let lookup_id = template.get_id();
-        let mut needs_insert = true;
-
-        for timer in &mut self.special_power_ready_timers {
-            if timer.template_id == lookup_id {
-                timer.ready_frame = now + template.get_reload_time();
-                needs_insert = false;
-                break;
-            }
-        }
-
-        if needs_insert {
-            self.add_new_shared_special_power_timer(template, now);
-        }
-    }
-
-    pub(crate) fn get_or_start_special_power_ready_frame(
-        &mut self,
-        template: &SpecialPowerTemplate,
-    ) -> UnsignedInt {
-        self.get_or_start_special_power_ready_frame_at(template, TheGameLogic::get_frame())
-    }
-
-    pub(crate) fn get_or_start_special_power_ready_frame_at(
-        &mut self,
-        template: &SpecialPowerTemplate,
-        now: UnsignedInt,
-    ) -> UnsignedInt {
-        let lookup_id = template.get_id();
-        for timer in &self.special_power_ready_timers {
-            if timer.template_id == lookup_id {
-                return timer.ready_frame;
-            }
-        }
-
-        self.add_new_shared_special_power_timer(template, now);
-        now
-    }
 
     pub fn set_display_name<S: Into<String>>(&mut self, name: S) {
         let name = name.into();

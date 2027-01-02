@@ -98,14 +98,6 @@ impl Weapon {
         self.status = status;
     }
 
-    pub(crate) fn get_template(&self) -> &Arc<WeaponTemplate> {
-        &self.template
-    }
-
-    pub(crate) fn get_name(&self) -> &str {
-        &self.template.name
-    }
-
     pub(crate) fn get_continue_attack_range(&self) -> crate::common::Real {
         self.template.continue_attack_range
     }

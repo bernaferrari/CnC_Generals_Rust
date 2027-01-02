@@ -17,7 +17,6 @@
 pub mod advanced_nuggets {
     use super::nuggets::ObjectCreationNugget;
         
-    use crate::object::update::DeliverPayloadData;
     
     
     
@@ -27,7 +26,7 @@ pub(crate) use generals_sim::object_creation_list::AttackNugget;
 pub(crate) use generals_sim::object_creation_list::FireWeaponNugget;
 
     pub(crate) type DeliverPayloadNugget =
-        generals_sim::object_creation_list::DeliveryNugget<DeliverPayloadData>;
+        generals_sim::object_creation_list::DeliveryNugget<crate::object::update::ai_update::deliver_payload_data::DeliverPayloadData>;
 
     macro_rules! noop_nugget {
         ($ty:ty) => {

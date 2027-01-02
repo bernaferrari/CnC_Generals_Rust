@@ -56,7 +56,7 @@ fn global_particle_scale_is_read_when_particles_are_generated() {
         data.particles.particle_scale = 2.0;
     }
 
-    manager.update(0, 1);
+    manager.update(1);
     let system = manager
         .find_particle_system(system_id)
         .expect("system survives first emission");

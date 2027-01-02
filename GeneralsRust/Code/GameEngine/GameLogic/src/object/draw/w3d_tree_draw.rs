@@ -8,7 +8,6 @@
 
 use super::draw_module::*;
 use crate::common::*;
-use crate::helpers::TheGameClient;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead};
 use generals_presentation::draw::{TerrainTreeAddRequest, TreeModuleData};
 use std::any::Any;
@@ -72,9 +71,7 @@ impl W3DTreeDraw {
         {
             return;
         }
-        if let Some(client) = TheGameClient::get() {
-            client.remove_tree(self.drawable_id);
-        }
+        
     }
 
     pub(crate) fn is_tree_added(&self) -> bool {
@@ -112,26 +109,14 @@ impl W3DTreeDraw {
         if location.x == 0.0 && location.y == 0.0 {
             return;
         }
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        let Some(data) = draw_data::<W3DTreeDrawModuleData>(&self.data) else { return };
-        // C++ sets m_treeAdded before addTree.
-        self.registration = Some(TreeRegistrationOwner::Compatibility);
-        client.add_tree(self.drawable_id, &location, scale, angle, 0.0, &data);
+        return;
     }
 
     fn register_from_current_drawable(&mut self) {
         if self.is_tree_added() {
             return;
         }
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        let Some((location, angle, scale)) = client.drawable_pose_for_tree(self.drawable_id) else {
-            return;
-        };
-        self.register_tree_at(location, scale, angle);
+        return;
     }
 }
 
@@ -167,25 +152,6 @@ impl Module for W3DTreeDraw {
 }
 
 impl DrawModule for W3DTreeDraw {
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // C++ `doDrawModule` returns immediately. If react never ran, register
-        // from the drawable pose (`getScale` == instance scale). Do not use the
-        // matrix basis scale; instance scale is no longer in that matrix.
-        if self.is_tree_added() {
-            return;
-        }
-        self.register_from_current_drawable();
-        if self.is_tree_added() {
-            return;
-        }
-        let (_, rotation, translation) = transform_mtx.to_scale_rotation_translation();
-        let (_, _, angle) = rotation.to_euler(glam::EulerRot::XYZ);
-        self.register_tree_at(translation, 1.0, angle);
-    }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         let _ = enable;

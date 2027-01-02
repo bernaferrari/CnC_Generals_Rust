@@ -8,16 +8,12 @@
 //! asking for Core AI inside a Main service scope is an explicit error.
 //! Unscoped `active` / `active_services` panic: there is no process-wide
 //! fallback bag. Prefer passing `Arc<WorldServices>` / `EngineStores`.
-use crate::ai::AI;
 use crate::helpers::{ClientVisualState, EvaState, InGameUIState};
 use crate::system::game_logic::RadarUpdate;
 use crate::system::shroud_manager::ShroudManager;
 use crate::system::world_logic_managers::WorldLogicManagers;
-use crate::upgrade::center::UpgradeCenter;
 use game_engine::common::common_services::{self, CommonServices};
-use game_engine::common::ini::ini_ai_data::{self, AIDataStore};
 use game_engine::common::owned_lock::ProjectedRwLock;
-use game_engine::common::system::upgrade as common_upgrade;
 use parking_lot::RwLock as ParkingRwLock;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize};
@@ -149,7 +145,6 @@ pub struct WorldServices {
     pub(super) object_ids: Arc<ObjectIds>,
     // Standalone hosts supply their own AI. Core objects can reach theirs
     // without retaining the whole engine or selecting the published world.
-    core_ai: std::sync::Weak<RwLock<AI>>,
     shroud: Arc<Mutex<ShroudManager>>,
     client_visuals: ClientVisualState,
     terrain: Arc<RwLock<crate::terrain::TerrainLogic>>,
@@ -164,14 +159,11 @@ pub struct WorldServices {
     // Shared with this world's driver. An object can fire while that driver
     // is already mutably borrowed, so reading time must not re-lock it.
     pub(super) logic_clock: Arc<AtomicU32>,
-    /// Callbacks can change their deadlines while the driver holds GameLogic.
-    pub(crate) schedule: Arc<Mutex<crate::system::game_logic::Schedule>>,
     /// This world's client-visual random stream (C++ GameClientRandomValue for
     /// logic-side draws); isolated per world, not Common's shared stream.
     client_random: parking_lot::Mutex<game_engine::common::random_value::RandomState>,
     logic_managers: WorldLogicManagers,
     players: Arc<RwLock<crate::player::PlayerList>>,
-    objects: Arc<RwLock<crate::object_manager::ObjectManager>>,
     eva: Arc<Mutex<EvaState>>,
     control_bar_ui_hooks: Arc<Mutex<Option<std::sync::Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     /// C++ GameLogic::m_controlBarOverrides of this world (shared with its ControlBar).
@@ -191,12 +183,7 @@ pub struct WorldServices {
     animation_metadata_hook: parking_lot::Mutex<Option<crate::helpers::AnimationMetadataHook>>,
     terrain_decal_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>>,
     terrain_track_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>>,
-    object_registry: std::sync::Arc<crate::object::registry::ObjectRegistry>,
-    legacy_object_registry: std::sync::Arc<crate::ai::object_registry::LegacyObjectRegistryFacade>,
     locomotor_store: std::sync::Arc<crate::locomotor::LocomotorStore>,
-    /// Core and presentation share one GameLogic for this world. The logic
-    /// and object registry refer back to their owners through weak handles.
-    game_logic: OnceLock<Arc<Mutex<crate::system::game_logic::GameLogic>>>,
     /// Headless GameClient ImageCollection when no live client is registered
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
@@ -259,26 +246,11 @@ impl WorldServices {
     }
 
     fn with_common(common: Arc<CommonServices>) -> Self {
-        let object_registry = std::sync::Arc::new(crate::object::registry::ObjectRegistry::default());
         let players = Arc::new(RwLock::new(crate::player::PlayerList::new()));
         let team_factory = crate::team::TeamFactoryHandle::new();
         let selection = Arc::new(RwLock::new(crate::commands::selection::SelectionManager::new()));
-        if let Ok(mut manager) = selection.write() {
-            manager.set_object_lookup(Arc::new(
-                crate::commands::selection::ExactWorldObjectLookup::new(
-                    Arc::clone(&object_registry),
-                    Arc::clone(&players),
-                    team_factory.clone(),
-                ),
-            ));
-        }
-        let logic_managers = WorldLogicManagers::for_common(common.as_ref());
-        let objects = Arc::new(RwLock::new(
-            crate::object_manager::ObjectManager::with_object_factory(Arc::clone(
-                &logic_managers.object_factory,
-            )),
-        ));
-        let services = Self {
+        let logic_managers = WorldLogicManagers::default();
+        Self {
             // Only definitions are inherited. Visibility, cells and queued
             // reveals belong to this match (CPP PartitionManager.cpp:2515).
             shroud: Arc::new(Mutex::new(ShroudManager::new())),
@@ -289,14 +261,11 @@ impl WorldServices {
             weapon_bonuses: crate::weapon::WeaponBonusSet::new(),
             object_ids: Arc::default(),
             logic_clock: Arc::default(),
-            schedule: Arc::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
             common,
-            core_ai: std::sync::Weak::new(),
             client_random: parking_lot::Mutex::new(Default::default()),
             logic_managers,
             players,
-            objects,
             eva: Arc::new(Mutex::new(EvaState::new_enabled())),
             control_bar_ui_hooks: Arc::new(Mutex::new(None)),
             control_bar_overrides: Default::default(),
@@ -313,9 +282,6 @@ impl WorldServices {
             animation_metadata_hook: parking_lot::Mutex::new(None),
             terrain_decal_client: parking_lot::Mutex::new(None),
             terrain_track_client: parking_lot::Mutex::new(None),
-            object_registry,
-            legacy_object_registry: crate::ai::object_registry::new_legacy_object_registry(),
-            game_logic: OnceLock::new(),
             client_image_collection: Mutex::new(None),
             host_script_query: Mutex::new(Default::default()),
             selection,
@@ -340,15 +306,8 @@ impl WorldServices {
             committed_live_states: Mutex::new(std::collections::HashMap::new()),
             scripts: crate::scripting::engine::WorldScriptState::default(),
             reentrant_locomotor_snapshot: parking_lot::Mutex::new(None),
-        };
-        // The registry's script-side cleanup belongs to this world's engine.
-        services.object_registry.bind_owning_scripts(services.scripts.engine());
-        services
+        }
     }
-    pub(crate) fn core_ai(&self) -> Option<Arc<RwLock<AI>>> {
-        self.core_ai.upgrade()
-    }
-
     pub fn terrain(&self) -> &Arc<RwLock<crate::terrain::TerrainLogic>> {
         &self.terrain
     }
@@ -408,15 +367,6 @@ impl WorldServices {
             + 1;
         generals_sim::scripting::program::ScriptGroup::new(id)
     }
-    pub(crate) fn projectile_clock(&self) -> (u32, u32) {
-        (self.logic_frame(), self.object_ids.next())
-    }
-
-    pub(crate) fn restore_projectile_clock(&self, frame: u32, next_id: u32) {
-        use std::sync::atomic::Ordering::Relaxed;
-        self.logic_clock.store(frame, Relaxed);
-        self.object_ids.0.store(next_id, Relaxed);
-    }
 
     /// C++ `TheGameLogic->getFrame()` of this world: the frame of an update in
     /// flight on it, else its own GameLogic's frame (0 before one is bound).
@@ -429,10 +379,6 @@ impl WorldServices {
             return plus - 1;
         }
         self.logic_clock.load(std::sync::atomic::Ordering::Relaxed)
-    }
-    /// May be called by a construction callback inside GameLogic::update.
-    pub(crate) fn destroy_logic_object(self: &Arc<Self>, id: crate::common::ObjectID) {
-        crate::system::game_logic::Destruction::in_world(self).request(id);
     }
     pub fn common(&self) -> &Arc<CommonServices> {
         &self.common
@@ -448,9 +394,6 @@ impl WorldServices {
             .select_local_player_in(index, &self.common.application);
     }
 
-    pub(crate) fn objects(&self) -> &Arc<RwLock<crate::object_manager::ObjectManager>> {
-        &self.objects
-    }
     pub(crate) fn in_game_ui(&self) -> ProjectedRwLock<PresentationBridgeStores, InGameUIState> {
         ProjectedRwLock::new(
             Arc::clone(&self.presentation_bridge),
@@ -519,33 +462,10 @@ impl WorldServices {
     ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainTrackClient>>> {
         &self.terrain_track_client
     }
-    pub(crate) fn object_registry(
-        &self,
-    ) -> &std::sync::Arc<crate::object::registry::ObjectRegistry> {
-        &self.object_registry
-    }
-    pub(crate) fn legacy_object_registry(
-        &self,
-    ) -> &std::sync::Arc<crate::ai::object_registry::LegacyObjectRegistryFacade> {
-        &self.legacy_object_registry
-    }
     pub(crate) fn locomotor_store(
         &self,
     ) -> &std::sync::Arc<crate::locomotor::LocomotorStore> {
         &self.locomotor_store
-    }
-    pub(crate) fn game_logic_mutex(
-        self: &Arc<Self>,
-    ) -> Arc<Mutex<crate::system::game_logic::GameLogic>> {
-        Arc::clone(self.game_logic.get_or_init(|| {
-            let logic = crate::system::game_logic::GameLogic::new_with_world_services(Arc::clone(self));
-            let partition = logic.partition_weak();
-            let logic = Arc::new(Mutex::new(logic));
-            if let Err(error) = self.object_registry.bind_owning_logic(&logic, partition) {
-                log::warn!("world services GameLogic: {error}");
-            }
-            logic
-        }))
     }
     pub fn client_image_collection(
         &self,
@@ -589,18 +509,6 @@ impl WorldServices {
         &self.team_factory
     }
 
-    /// Exact-world Player/Team roster traversal for this world.
-    ///
-    /// This is a narrow borrowed-owner view: it clones only the world's
-    /// service handles, publishes nothing, and returns object identities rather
-    /// than lending mutable gameplay state across subsystems.
-    pub(crate) fn player_roster(self: &Arc<Self>) -> crate::player::ExactWorldPlayerRoster {
-        crate::player::ExactWorldPlayerRoster::new(
-            Arc::clone(&self.players),
-            self.team_factory.clone(),
-            Arc::clone(&self.object_registry),
-        )
-    }
     pub fn map_string_overlay(
         &self,
     ) -> ProjectedRwLock<WorldDefStores, std::collections::HashMap<String, String>> {
@@ -608,15 +516,6 @@ impl WorldServices {
             Arc::clone(&self.def_stores),
             |stores| &stores.map_string_overlay,
             |stores| &mut stores.map_string_overlay,
-        )
-    }
-    pub(crate) fn armor_definitions(
-        &self,
-    ) -> ProjectedRwLock<WorldDefStores, generals_sim::armor::ArmorDefinitions> {
-        ProjectedRwLock::new(
-            Arc::clone(&self.def_stores),
-            |stores| &stores.armor_definitions,
-            |stores| &mut stores.armor_definitions,
         )
     }
     pub(crate) fn special_power_store(
@@ -757,73 +656,14 @@ impl WorldServices {
         };
     }
 }
-/// Standalone Core runtime; AI is mandatory, never optional or deferred.
-pub(crate) struct EngineStores {
-    upgrade_center: Arc<RwLock<UpgradeCenter>>,
-    services: Arc<WorldServices>,
-    ai: Arc<RwLock<AI>>,
-    ai_data: Arc<RwLock<AIDataStore>>,
-}
+
 
 use crate::{read_or_recover, write_or_recover};
 
-impl EngineStores {
-    pub(crate) fn services(&self) -> &Arc<WorldServices> {
-        &self.services
-    }
-    pub(crate) fn upgrade_center(&self) -> &Arc<RwLock<UpgradeCenter>> {
-        &self.upgrade_center
-    }
-    pub(crate) fn ai(&self) -> &Arc<RwLock<AI>> {
-        &self.ai
-    }
 
-    pub(crate) fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
-        &self.ai_data
-    }
-}
-/// Published ambient owner (Core AI runtime or Main world services).
-#[derive(Clone)]
-pub(crate) enum PublishedOwner {
-    Core(Arc<EngineStores>),
-    Services(Arc<WorldServices>),
-}
-impl PublishedOwner {
-    pub(crate) fn services(&self) -> &Arc<WorldServices> {
-        match self {
-            Self::Core(core) => core.services(),
-            Self::Services(services) => services,
-        }
-    }
-    pub(crate) fn same(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Core(a), Self::Core(b)) => Arc::ptr_eq(a, b),
-            (Self::Services(a), Self::Services(b)) => Arc::ptr_eq(a, b),
-            _ => false,
-        }
-    }
-    fn install_common(&self) {
-        common_services::install_common_services(Arc::clone(self.services().common()));
-        self.bind_common_slots();
-    }
-    fn bind_common_slots(&self) {
-        self.services().locomotor_store().sync_from_definitions();
-        match self {
-            Self::Core(core) => {
-                common_upgrade::install_upgrade_center(Arc::clone(core.upgrade_center()));
-                ini_ai_data::install_ai_data_store(Arc::clone(core.ai_data()));
-            }
-            // A Main services boundary above a Core world is the same game's
-            // engine: TheAI->getAiData() still names the Core's AIData, so its
-            // own Common parser slot resolves that store rather than the
-            // engine-lifetime fallback.
-            Self::Services(_) => {
-                if let Some(prior_data) = stack_prior_core_ai_data() {
-                    ini_ai_data::install_ai_data_store(prior_data);
-                }
-            }
-        }
-    }
+fn install_common(services: &WorldServices) {
+    common_services::install_common_services(Arc::clone(services.common()));
+    services.locomotor_store().sync_from_definitions();
 }
 
 // Built-in per-thread publication stack for transitional free-function bridges.
@@ -835,7 +675,7 @@ impl PublishedOwner {
 use game_engine::common::service_bindings::{BindingId, ServiceBindings};
 
 thread_local! {
-    static SCOPED_ACTIVE: std::cell::RefCell<ServiceBindings<PublishedOwner>> =
+    static SCOPED_ACTIVE: std::cell::RefCell<ServiceBindings<Arc<WorldServices>>> =
         const { std::cell::RefCell::new(ServiceBindings::new()) };
 }
 
@@ -845,29 +685,21 @@ thread_local! {
 /// down or while the stack itself is mutably borrowed (popping the last owner
 /// drops its world). Both cases must read as "nothing published" instead of
 /// panicking inside a destructor.
-fn stack_head() -> Option<PublishedOwner> {
+fn stack_head() -> Option<Arc<WorldServices>> {
     SCOPED_ACTIVE
         .try_with(|stack| stack.try_borrow().ok().and_then(|s| s.last().cloned()))
         .ok()
         .flatten()
 }
-fn stack_push(owner: PublishedOwner) -> BindingId {
+fn stack_push(owner: Arc<WorldServices>) -> BindingId {
     SCOPED_ACTIVE.with(|stack| stack.borrow_mut().push(owner))
-}
-fn stack_prior_core_ai_data() -> Option<Arc<RwLock<AIDataStore>>> {
-    SCOPED_ACTIVE.with(|stack| {
-        stack.borrow().iter().rev().find_map(|entry| match entry {
-            PublishedOwner::Core(core) => Some(Arc::clone(core.ai_data())),
-            PublishedOwner::Services(_) => None,
-        })
-    })
 }
 #[cfg(test)]
 fn stack_depth() -> usize {
     SCOPED_ACTIVE.with(|stack| stack.borrow().iter().len())
 }
 
-fn published_owner() -> Option<PublishedOwner> {
+fn published_owner() -> Option<Arc<WorldServices>> {
     let head = stack_head();
     #[cfg(any(test, feature = "test-ambient-services"))]
     if head.is_none() {
@@ -882,13 +714,13 @@ thread_local! {
     // "game instance" and lazily gets its own owned world when a test did not
     // publish one explicitly. Never compiled into production, never shared
     // between threads.
-    static TEST_THREAD_DEFAULT: std::cell::RefCell<Option<PublishedOwner>> =
+    static TEST_THREAD_DEFAULT: std::cell::RefCell<Option<Arc<WorldServices>>> =
         const { std::cell::RefCell::new(None) };
     static TEST_AMBIENT_SUPPRESSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 #[cfg(any(test, feature = "test-ambient-services"))]
-fn test_thread_default_owner() -> Option<PublishedOwner> {
+fn test_thread_default_owner() -> Option<Arc<WorldServices>> {
     if TEST_AMBIENT_SUPPRESSED.try_with(|flag| flag.get()).unwrap_or(true) {
         return None;
     }
@@ -905,68 +737,28 @@ fn test_thread_default_owner() -> Option<PublishedOwner> {
             // Common-level and world-level state stay one consistent owner.
             let common = common_services::common_services();
             TEST_ADOPT_COMMON.with(|slot| *slot.borrow_mut() = Some(common));
-            let core = Arc::new(EngineStores::new_for_world());
+            let owner = new_world_services();
             TEST_ADOPT_COMMON.with(|slot| *slot.borrow_mut() = None);
-            let owner = PublishedOwner::Core(core);
-            owner.install_common();
+            install_common(&owner);
             *slot.borrow_mut() = Some(owner.clone());
             Some(owner)
         })
         .ok()
         .flatten()
 }
-pub(crate) fn published_core_for_game_logic() -> Option<Arc<EngineStores>> {
-    match published_owner() {
-        Some(PublishedOwner::Core(core)) => Some(core),
-        _ => None,
-    }
-}
-#[track_caller]
-fn required_owner() -> PublishedOwner {
-    let Some(owner) = published_owner() else {
-        panic!("No world bound. Scope the operation with with_active_stores or with_world_services");
-    };
-    owner
-}
-#[track_caller]
-pub(crate) fn active() -> Arc<EngineStores> {
-    match required_owner() {
-        PublishedOwner::Core(core) => core,
-        PublishedOwner::Services(_) => {
-            panic!("Core AI runtime requested from a Main world-services boundary")
-        }
-    }
-}
 pub fn try_active_services() -> Option<Arc<WorldServices>> {
-    published_owner().map(|owner| Arc::clone(owner.services()))
+    published_owner()
 }
 #[track_caller]
 pub fn active_services() -> Arc<WorldServices> {
-    Arc::clone(required_owner().services())
-}
-fn is_published(owner: &PublishedOwner) -> bool {
-    stack_head().is_some_and(|head| head.same(owner))
+    published_owner().expect("No world bound. Scope the operation with with_world_services")
 }
 pub fn is_services_active(services: &Arc<WorldServices>) -> bool {
-    is_published(&PublishedOwner::Services(Arc::clone(services)))
-}
-fn install(owner: PublishedOwner) -> Option<PublishedOwner> {
-    owner.install_common();
-    let prior = stack_head();
-    stack_push(owner);
-    prior
+    stack_head().is_some_and(|head| Arc::ptr_eq(&head, services))
 }
 pub fn install_services(services: Arc<WorldServices>) {
-    let _ = install(PublishedOwner::Services(services));
-}
-fn rebind_exposed_services() {
-    if let Some(restored) = stack_head()
-        && common_services::published_common_services()
-            .is_some_and(|common| Arc::ptr_eq(&common, restored.services().common()))
-    {
-        // Common is already exposed. Only the parser and upgrade slots need rebinding.
-        restored.bind_common_slots();
-    }
+    install_common(&services);
+    stack_push(services);
 }
 
 /// GameLogic destruction ends every installation of this world. In particular,
@@ -974,97 +766,37 @@ fn rebind_exposed_services() {
 pub fn retire_services(services: &Arc<WorldServices>) {
     let (was_head, removed) = SCOPED_ACTIVE.with(|stack| {
         let mut active = stack.borrow_mut();
-        let belongs_to_world = |entry: &PublishedOwner| {
-            matches!(entry, PublishedOwner::Services(world) if Arc::ptr_eq(world, services))
-        };
-        let was_head = active.last().is_some_and(belongs_to_world);
-        (was_head, active.remove_all(belongs_to_world))
+        let is_this_world = |world: &Arc<WorldServices>| Arc::ptr_eq(world, services);
+        let was_head = active.last().is_some_and(is_this_world);
+        (was_head, active.remove_all(is_this_world))
     });
     for _ in removed {
         common_services::remove_common_services(services.common());
     }
-    if was_head {
-        rebind_exposed_services();
+    if was_head
+        && let Some(restored) = stack_head()
+        && common_services::published_common_services()
+            .is_some_and(|common| Arc::ptr_eq(&common, restored.common()))
+    {
+        restored.locomotor_store().sync_from_definitions();
     }
 }
 
-fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
-    struct RestoreScope {
-        binding: BindingId,
-        owner: PublishedOwner,
-        prior_upgrade: Option<Arc<RwLock<UpgradeCenter>>>,
-        prior_ai_data: Option<Arc<RwLock<AIDataStore>>>,
-    }
+/// Publish one world for the duration of `f`, including when it unwinds.
+pub fn with_world_services<R>(services: &Arc<WorldServices>, f: impl FnOnce() -> R) -> R {
+    struct RestoreScope(BindingId);
     impl Drop for RestoreScope {
         fn drop(&mut self) {
-            let removed = SCOPED_ACTIVE.with(|stack| stack.borrow_mut().release(&self.binding));
-            drop(removed);
-            if let PublishedOwner::Core(core) = &self.owner {
-                // Restore parser slots on the exiting Core, even if a newer
-                // installation is now on top of the Common stack.
-                let common = core.services().common();
-                let _binding = (!common_services::published_common_services()
-                    .is_some_and(|active| Arc::ptr_eq(&active, common)))
-                .then(|| common_services::CommonServicesScope::from_services(Arc::clone(common)));
-                let upgrade = core.upgrade_center();
-                if Arc::ptr_eq(&common_upgrade::get_upgrade_center(), upgrade) {
-                    if let Some(previous) = self.prior_upgrade.take() {
-                        common_upgrade::install_upgrade_center(previous);
-                    } else {
-                        common_upgrade::uninstall_upgrade_center_if_current(upgrade);
-                    }
-                }
-                if Arc::ptr_eq(&ini_ai_data::get_ai_data_store(), core.ai_data()) {
-                    if let Some(previous) = self.prior_ai_data.take() {
-                        ini_ai_data::install_ai_data_store(previous);
-                    } else {
-                        ini_ai_data::uninstall_ai_data_store_if_current(core.ai_data());
-                    }
-                }
-            }
+            drop(SCOPED_ACTIVE.with(|stack| stack.borrow_mut().release(&self.0)));
         }
     }
-    // Publish the world's own Common first: its UpgradeCenter and AIData slots
-    // live in that Common (C++ TheUpgradeCenter / TheAI per GameEngine).
-    // Declared before RestoreScope so the slot restoration runs while this
-    // world's Common is current, including when the callback unwinds.
     let _common =
-        common_services::CommonServicesScope::from_services(Arc::clone(owner.services().common()));
-    let prior_upgrade = match &owner {
-        PublishedOwner::Core(core) => {
-            common_upgrade::install_upgrade_center(Arc::clone(core.upgrade_center()))
-        }
-        PublishedOwner::Services(_) => None,
-    };
-    let prior_ai_data = match &owner {
-        PublishedOwner::Core(core) => {
-            ini_ai_data::install_ai_data_store(Arc::clone(core.ai_data()))
-        }
-        PublishedOwner::Services(_) => None,
-    };
-    let binding = stack_push(owner.clone());
-    let _restore = RestoreScope {
-        binding,
-        owner,
-        prior_upgrade,
-        prior_ai_data,
-    };
+        common_services::CommonServicesScope::from_services(Arc::clone(services.common()));
+    let _restore = RestoreScope(stack_push(Arc::clone(services)));
     f()
-}
-/// Temporary synchronous service-only publication for legacy presentation.
-/// This never publishes an AI owner or writes the Common AIData parser slot.
-pub fn with_world_services<R>(services: &Arc<WorldServices>, f: impl FnOnce() -> R) -> R {
-    with_owner(PublishedOwner::Services(Arc::clone(services)), f)
 }
 pub fn new_world_services() -> Arc<WorldServices> {
     Arc::new(WorldServices::new_for_world())
-}
-pub(crate) fn upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
-    Arc::clone(active().upgrade_center())
-}
-
-pub(crate) fn the_ai() -> Arc<RwLock<AI>> {
-    Arc::clone(active().ai())
 }
 
 #[cfg(test)]
@@ -1116,30 +848,6 @@ mod publication_tests {
                 300.0
             );
         });
-    }
-
-    #[test]
-    fn core_and_presentation_share_one_logic_which_retires_with_the_world() {
-        let _base = common_services::CommonServicesScope::new();
-        let core = new_for_world();
-        let retired_core = Arc::downgrade(&core);
-        let registry = Arc::clone(core.services().object_registry());
-        let retired_logic = with_active_stores(&core, || {
-            let logic = crate::system::game_logic::get_game_logic();
-            logic.lock().unwrap().set_current_frame(41);
-            with_world_services(core.services(), || {
-                let view = crate::system::game_logic::get_game_logic();
-                assert!(Arc::ptr_eq(&logic, &view));
-                assert_eq!(view.lock().unwrap().get_current_frame(), 41);
-            });
-            assert!(Arc::ptr_eq(&logic, &registry.owning_logic().unwrap()));
-            Arc::downgrade(&logic)
-        });
-        assert!(retired_logic.upgrade().is_some());
-        drop(core);
-        assert!(retired_core.upgrade().is_none());
-        assert!(retired_logic.upgrade().is_none());
-        assert!(registry.owning_logic().is_none());
     }
 
     #[test]
@@ -1234,5 +942,4 @@ impl Default for ObjectIds {
 }
 
 impl ObjectIds {
-    pub(super) fn next(&self) -> u32 { self.0.load(std::sync::atomic::Ordering::Relaxed) }
 }

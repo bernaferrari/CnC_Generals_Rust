@@ -11,14 +11,6 @@ pub(crate) struct ActiveBehaviorModule<T: BehaviorModuleInterface + 'static> {
 }
 
 impl<T: BehaviorModuleInterface + 'static> ActiveBehaviorModule<T> {
-
-    pub(crate) fn behavior(&self) -> &T {
-        &self.behavior
-    }
-
-    pub(crate) fn behavior_mut(&mut self) -> &mut T {
-        &mut self.behavior
-    }
 }
 
 impl<T: BehaviorModuleInterface + 'static> Module for ActiveBehaviorModule<T> {
@@ -70,6 +62,4 @@ impl<T: BehaviorModuleInterface + 'static> Module for ActiveBehaviorModule<T> {
         }
     }
 }
-
-
 

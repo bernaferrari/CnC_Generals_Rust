@@ -1122,7 +1122,7 @@ End"
         // system lifetime and particle drain, without a scan or an Object.
         let _common = game_engine::common::common_services::CommonServicesScope::new();
         for frame in 4..=45 {
-            first_fx.update(0, frame);
+            first_fx.update(frame);
         }
         assert!(first_fx.find_particle_system(3).is_none());
         assert!(first_fx.find_particle_system(6).is_none());

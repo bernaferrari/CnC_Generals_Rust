@@ -15,17 +15,7 @@ impl FrameEffects {
             .collect();
 
         let laser_beams = freeze_weapon_lasers(logic);
-        // Enhanced hoses replace only Main's own streams. Independently
-        // driven legacy flights still publish their authored W3D geometry.
-        let legacy =
-            gamelogic::weapon::WeaponStore::projectile_visuals(&logic.services.world_services);
-        let mut projectile_streams = freeze_projectile_streams(logic);
-        projectile_streams.extend(
-            legacy
-                .streams
-                .into_iter()
-                .flat_map(PresentationProjectileStream::from_legacy),
-        );
+        let projectile_streams = freeze_projectile_streams(logic);
 
         // DumbProjectileBehavior writes the pose without changing the Draw
         // condition bank. Freeze the receiving source and environment here.
@@ -44,9 +34,6 @@ impl FrameEffects {
                     projectile_conditions,
                 )
             })
-            .chain(legacy.flights.into_iter().map(|shot| {
-                PresentationProjectile::from_legacy(shot, logic, projectile_conditions)
-            }))
             .collect();
 
         // InGameUI floating text + MoneyPickUp Anim2D: freeze host registries.

@@ -26,16 +26,8 @@ impl W3DPropDraw {
 
     fn current_drawable_pose(&self) -> Option<(Coord3D, Real, Real)> {
         let owner_id = self.owner_id?;
-        let owner = TheGameLogic::find_object_by_id(owner_id)?;
-        let owner_guard = owner.read().ok()?;
-        let position = *owner_guard.get_position();
-        let orientation = owner_guard.get_orientation();
-        let scale = owner_guard
-            .get_drawable()
-            .and_then(|drawable| drawable.read().ok().map(|guard| guard.get_instance_scale()))
-            .unwrap_or(1.0);
-        Some((position, orientation, scale))
-    }
+        return None;
+}
 
     pub(crate) fn react_to_current_transform(
         &mut self,
@@ -118,14 +110,6 @@ impl DrawModule for W3DPropDraw {
         W3DPropDraw::bind_owner_id(self, owner_id);
     }
 
-    fn do_draw_module(
-        &mut self,
-        _transform_mtx: &Matrix3D,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // C++ W3DPropDraw::doDrawModule returns immediately.  The terrain prop is
-        // inserted once from reactToTransformChange instead.
-    }
     fn set_shadows_enabled(&mut self, _enable: bool) {}
     fn release_shadows(&mut self) {}
     fn allocate_shadows(&mut self) {}

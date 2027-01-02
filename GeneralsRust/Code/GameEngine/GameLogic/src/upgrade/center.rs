@@ -7,7 +7,7 @@ pub(crate) use game_engine::common::system::upgrade::UpgradeCenter;
 
 /// C++ `TheUpgradeCenter`: the active world's center (EngineStores).
 pub(crate) fn get_upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
-    crate::system::engine_stores::upgrade_center()
+    game_engine::common::system::upgrade::get_upgrade_center()
 }
 
 pub(crate) fn with_upgrade_center<F, R>(f: F) -> R

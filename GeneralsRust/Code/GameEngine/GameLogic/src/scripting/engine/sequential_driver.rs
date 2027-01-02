@@ -1,48 +1,32 @@
-// Exact handles for standalone sequences whose receiving driver has no actor observations.
-
-/// Standalone actor observations retained across a sequential instruction.
-#[doc(hidden)]
-pub(crate) struct CoreSequentialActors<'a> {
+/// Team and host-snapshot facts retained across one sequential instruction.
+struct StandaloneActors<'a> {
     engine: &'a ScriptEngine,
-    object: Option<crate::object::registry::SharedObjectHandle>,
     team: Option<Arc<RwLock<crate::team::Team>>>,
     projected_object: Option<ScriptObjectStatus>,
 }
 
-impl<'engine> CoreSequentialActors<'engine> {
-    fn resolve(
-        engine: &'engine ScriptEngine,
-        object_id: Option<u32>,
-        team_id: Option<TeamID>,
-    ) -> Self {
-        let team = team_id.and_then(|id| engine.standalone_team_by_id(id));
-        let object = object_id.and_then(|id| engine.object_registry.get_object(id));
-        let projected_object = if object.is_none() {
-            object_id.and_then(|id| {
+impl<'engine> StandaloneActors<'engine> {
+    fn resolve(engine: &'engine ScriptEngine, object: Option<u32>, team: Option<TeamID>) -> Self {
+        Self {
+            engine,
+            team: team.and_then(|id| engine.standalone_team_by_id(id)),
+            projected_object: object.and_then(|id| {
                 let host = engine.host_query().host_script_query_object_by_id(id)?;
                 let dead = host.effectively_dead || !host.alive;
                 Some(ScriptObjectStatus {
-                    // The compatibility host projection has no AI pointer.
+                    // The host snapshot does not say whether the object has an AI.
                     has_ai: true,
                     idle: host.idle || dead,
                     effectively_dead: dead,
                 })
-            })
-        } else {
-            None
-        };
-        CoreSequentialActors {
-            engine,
-            object,
-            team,
-            projected_object,
+            }),
         }
     }
 }
 
-impl StandaloneSequentialActors for CoreSequentialActors<'_> {
+impl StandaloneSequentialActors for StandaloneActors<'_> {
     fn object_exists(&self) -> bool {
-        self.object.is_some()
+        false
     }
 
     fn team_exists(&self) -> bool {
@@ -50,20 +34,7 @@ impl StandaloneSequentialActors for CoreSequentialActors<'_> {
     }
 
     fn object_status(&self) -> Option<ScriptObjectStatus> {
-        let object = self.object.as_ref()?;
-        let status = match object.read() {
-            Ok(object) => ScriptObjectStatus {
-                has_ai: object.get_ai_update_interface().is_some(),
-                idle: object.is_idle(),
-                effectively_dead: object.is_effectively_dead(),
-            },
-            Err(_) => ScriptObjectStatus {
-                has_ai: false,
-                idle: false,
-                effectively_dead: true,
-            },
-        };
-        Some(status)
+        None
     }
 
     fn projected_object_status(&self) -> Option<ScriptObjectStatus> {
@@ -71,44 +42,18 @@ impl StandaloneSequentialActors for CoreSequentialActors<'_> {
     }
 
     fn team_status(&self) -> Option<ScriptTeamStatus> {
-        let team = self.team.as_ref()?;
-        let registry = &self.engine.object_registry;
-        let (idle, dead) = if registry.is_empty() {
-            let name = team
-                .read()
-                .ok()
-                .map(|team| team.get_name().to_string())
-                .unwrap_or_default();
-            self.engine.host_query().host_team_sequential_status(&name)
-        } else if let Ok(team) = team.read() {
-            let idle = team.is_idle_in_registry(registry);
-            let dead = team.get_members().iter().all(|&id| {
-                registry
-                    .with_object(id, |object| object.is_effectively_dead())
-                    .unwrap_or(true)
-            });
-            (idle, dead)
-        } else {
-            (false, true)
-        };
-        Some(ScriptTeamStatus {
-            has_group: true,
-            idle,
-            dead,
-        })
+        let name = crate::read_or_recover(self.team.as_ref()?).get_name().to_string();
+        let (idle, dead) = self.engine.host_query().host_team_sequential_status(&name);
+        Some(ScriptTeamStatus { has_group: true, idle, dead })
     }
 
     fn team_idle_after_action(&self) -> bool {
-        // Retain the standalone projection's one-instruction-per-frame behavior.
-        !self.engine.object_registry.is_empty() && self.team_status().is_some_and(|team| team.idle)
+        // A standalone team runs one instruction per frame.
+        false
     }
 
     fn current_skirmish_player(&self) -> Option<String> {
-        let id = if let Some(object) = &self.object {
-            object.read().ok()?.get_controlling_player_id()
-        } else {
-            self.team.as_ref()?.read().ok()?.get_controlling_player_id()
-        }?;
+        let id = self.team.as_ref()?.read().ok()?.get_controlling_player_id()?;
         let player = self
             .engine
             .players

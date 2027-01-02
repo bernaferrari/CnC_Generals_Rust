@@ -589,8 +589,7 @@ fn aggregate_render_item_from_parent(
             material,
             RenderPipeline::render_pass_for_material(material),
         ),
-        RenderItemOwner::PresentationProjectile(projectile_id)
-        | RenderItemOwner::LegacyProjectile(projectile_id) => {
+        RenderItemOwner::PresentationProjectile(projectile_id) => {
             let mut item = RenderItem::new_presentation_projectile(
                 projectile_id,
                 source_model_cache_key.to_string(),

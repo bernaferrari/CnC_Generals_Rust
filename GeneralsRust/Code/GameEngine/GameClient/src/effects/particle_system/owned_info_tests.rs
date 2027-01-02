@@ -150,7 +150,7 @@ fn particle_owned_wind_native_save_preserves_future_motion() {
     let template = Arc::new(template);
     let mut saved = ParticleSystem::new_with_random(template.clone(), 1, false, &mut |lo, _| lo);
     for frame in 0..3 {
-        saved.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
+        saved.begin_frame_emit(frame, &mut game_engine::common::random_value::RandomState::default());
         saved.finish_frame_integrate(frame);
     }
     let archive = saved.capture_archive();
@@ -164,9 +164,9 @@ fn particle_owned_wind_native_save_preserves_future_motion() {
     .unwrap();
     assert_eq!(saved.wind_angle(), loaded.wind_angle());
     for frame in 3..27 {
-        saved.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
+        saved.begin_frame_emit(frame, &mut game_engine::common::random_value::RandomState::default());
         saved.finish_frame_integrate(frame);
-        loaded.begin_frame_emit(0, frame, &mut game_engine::common::random_value::RandomState::default());
+        loaded.begin_frame_emit(frame, &mut game_engine::common::random_value::RandomState::default());
         loaded.finish_frame_integrate(frame);
         assert_eq!(
             saved.wind_angle(),

@@ -53,7 +53,7 @@ fn particle_admission_wrap_binds_new_identity_not_repeated_personality() {
     let parent = manager
         .create_particle_system_with_random(&template, false, &mut |lo, _| lo)
         .unwrap();
-    manager.update(0, 1);
+    manager.update(1);
     let old_child = manager.find_particle_system(parent).unwrap().particles()[0]
         .controlled_system
         .unwrap();
@@ -68,7 +68,7 @@ fn particle_admission_wrap_binds_new_identity_not_repeated_personality() {
         .find_particle_system_mut(parent)
         .unwrap()
         .personality_counter = u32::MAX;
-    manager.update(0, 2);
+    manager.update(2);
     let system = manager.find_particle_system(parent).unwrap();
     assert_eq!(system.personality_counter(), 0);
     let particles = system.particles();

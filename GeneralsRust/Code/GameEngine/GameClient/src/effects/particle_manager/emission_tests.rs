@@ -119,14 +119,14 @@ fn sizes(manager: &ParticleSystemManager, id: ParticleSystemId) -> Vec<f32> {
 fn immediate_slave_emission_interleaves_fresh_mutable_generations_and_continues_save() {
     crate::test_support::ensure_ambient_host();
     let (mut manager, master, slave) = owner();
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(sizes(&manager, master), vec![2.0, 4.0]);
     assert_eq!(sizes(&manager, slave), vec![9.0, 20.0]);
     let archive = manager.capture_archive();
     let (mut restored, _, _) = owner();
     restored.restore_archive(&archive).unwrap();
-    manager.update(0, 2);
-    restored.update(0, 2);
+    manager.update(2);
+    restored.update(2);
     assert_eq!(sizes(&manager, master), vec![2.0, 4.0, 6.0, 8.0]);
     assert_eq!(sizes(&manager, slave), vec![9.0, 20.0, 35.0, 54.0]);
     // C++2488 generates once during load, advancing each StartSizeRate bonus.
@@ -162,7 +162,7 @@ fn immediate_slave_emission_uses_master_priority_at_actual_field_cap() {
         )
         .unwrap();
     manager.field_particle_count = usize::MAX;
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(
         manager
             .find_particle_system(master)
@@ -198,7 +198,7 @@ fn rejected_master_particle_does_not_generate_or_admit_slave() {
         )
         .unwrap();
     manager.field_particle_count = usize::MAX;
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(
         manager
             .find_particle_system(master)
@@ -257,7 +257,7 @@ fn receiving_factory_burst_count_truncates_before_nonunit_multiplier() {
         .find_particle_system_mut(id)
         .unwrap()
         .set_burst_count_multiplier(2.0);
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(
         manager.find_particle_system(id).unwrap().particle_count(),
         4,
@@ -278,7 +278,7 @@ fn immediate_emission_binds_each_attached_system_to_its_admitted_parent() {
         .find_particle_system_mut(master)
         .unwrap()
         .set_position(Vec3::new(10.0, 20.0, 30.0));
-    manager.update(0, 1);
+    manager.update(1);
     let parents = manager.find_particle_system(master).unwrap().particles();
     assert_eq!(parents.len(), 2);
     assert_eq!(parents[0].personality, 0);
@@ -308,7 +308,7 @@ fn immediate_emission_binds_each_attached_system_to_its_admitted_parent() {
         assert_eq!(system.particles()[0].position, Vec3::new(11.0, 20.0, 30.0));
         assert_eq!(system.particles()[0].lifetime_left, 19);
     }
-    manager.update(0, 2);
+    manager.update(2);
     for id in [3, 4] {
         assert_eq!(
             manager.find_particle_system(id).unwrap().position(),
@@ -327,7 +327,7 @@ fn appended_attached_slave_chain_runs_in_constructor_admission_order() {
         true,
         true,
     );
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(
         manager.active_system_ids_in_order(),
         vec![slave, master, 4, 3, 6, 5]
@@ -397,13 +397,13 @@ fn lifetime_pair(
 fn natural_master_retirement_detaches_surviving_slave_without_destroying_it() {
     crate::test_support::ensure_ambient_host();
     let (mut manager, master, slave) = lifetime_pair(1, 0, 0.0, 1.0);
-    manager.update(0, 1);
+    manager.update(1);
     assert!(manager.find_particle_system(master).is_none());
     let survivor = manager.find_particle_system(slave).unwrap();
     assert!(!survivor.is_destroyed());
     assert_eq!(survivor.master_system_id(), None);
     assert_eq!(survivor.particle_count(), 0);
-    manager.update(0, 2);
+    manager.update(2);
     assert_eq!(
         manager
             .find_particle_system(slave)
@@ -417,7 +417,7 @@ fn natural_master_retirement_detaches_surviving_slave_without_destroying_it() {
 fn natural_child_retirement_clears_parent_link_without_skipping_shifted_parent() {
     crate::test_support::ensure_ambient_host();
     let (mut manager, master, slave) = lifetime_pair(0, 1, 1.0, 0.0);
-    manager.update(0, 1);
+    manager.update(1);
     assert!(manager.find_particle_system(slave).is_none());
     let parent = manager.find_particle_system(master).unwrap();
     assert_eq!(parent.slave_system_id(), None);
@@ -440,15 +440,15 @@ fn destroyed_empty_system_finishes_initial_delay_before_natural_retirement() {
         .create_particle_system_with_random(&Arc::new(template), false, &mut |lo, _| lo)
         .unwrap();
     manager.destroy_particle_system(id);
-    manager.update(0, 1);
+    manager.update(1);
     let delayed = manager.find_particle_system(id).unwrap();
     assert_eq!(delayed.initial_delay_left(), 1);
     assert_eq!(delayed.start_frame(), 0);
-    manager.update(0, 2);
+    manager.update(2);
     let delayed = manager.find_particle_system(id).unwrap();
     assert_eq!(delayed.initial_delay_left(), 0);
     assert_eq!(delayed.start_frame(), 2);
-    manager.update(0, 3);
+    manager.update(3);
     assert!(manager.find_particle_system(id).is_none());
 }
 
@@ -480,7 +480,7 @@ fn natural_controlled_emitter_retirement_detaches_actual_parent_particle() {
     let id = manager
         .create_particle_system_with_random(&Arc::new(parent), false, &mut |lo, _| lo)
         .unwrap();
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(manager.active_system_count(), 1);
     assert_eq!(manager.active_system_ids_in_order(), vec![id]);
     let parent = manager.find_particle_system(id).unwrap();
@@ -526,7 +526,7 @@ fn expired_parent_particles_release_actual_budget_before_later_emitter() {
             .unwrap();
     }
     assert_eq!(manager.particle_count(), cap + 1);
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(
         manager
             .find_particle_system(parent_id)
@@ -577,11 +577,11 @@ fn prepared_internal_destroy_flag_cascades_before_natural_master_detach() {
     // not the public manager destroy route which already traverses the chain.
     manager.find_particle_system_mut(root).unwrap().destroy();
     assert!(!manager.find_particle_system(middle).unwrap().is_destroyed());
-    manager.update(0, 1);
+    manager.update(1);
     assert!(manager.find_particle_system(root).is_none());
     assert!(manager.find_particle_system(middle).unwrap().is_destroyed());
     assert!(manager.find_particle_system(leaf).unwrap().is_destroyed());
-    manager.update(0, 2);
+    manager.update(2);
     assert_eq!(manager.active_system_count(), 0);
 }
 
@@ -612,7 +612,6 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
     manager.admit_particle(id, Particle::new(&seed, 0, 0)).unwrap();
     let ground = |point: Vec3| 20.0 + point.x * 0.1;
     let mut lifecycle = NativeParticleObjectLifecycle {
-        object_is_live: &|_| true,
         object_pose: &|_| None,
         terrain: ParticleTerrain {
             surface: &|p| Some(ParticleSurface {
@@ -626,7 +625,7 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
     };
     let mut rebound = false;
     for tick in 1..100 {
-        manager.update_with_object_lifecycle(0, tick, tick, &mut lifecycle);
+        manager.update_attached(tick, tick, None, Some(&mut lifecycle));
         let p = &manager.find_particle_system(id).unwrap().particles()[0];
         assert!(p.position.z >= ground(p.position) - 0.001, "frame {tick}: {:?}", p.position);
         if tick == 8 {
@@ -640,6 +639,6 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
         }
     }
     assert!(rebound);
-    manager.update_with_object_lifecycle(0, 100, 100, &mut lifecycle);
+    manager.update_attached(100, 100, None, Some(&mut lifecycle));
     assert_eq!(manager.particle_count(), 0);
 }

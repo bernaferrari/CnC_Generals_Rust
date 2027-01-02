@@ -174,60 +174,7 @@ impl DrawModule for W3DPoliceCarDraw {
             .on_drawable_bound_to_object_with_context(binding, drawable)
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // C++ returns before the light and the truck draw when the render object is null.
-        if !self.base.has_render_model() {
-            return;
-        }
-        let frames = self.base.anim_frame_count();
-        if self.base.has_bound_animation() && frames > 1 {
-            self.cur_frame += 0.25;
-            if self.cur_frame > frames as Real - 1.0 {
-                self.cur_frame = 0.0;
-            }
-        }
-        let (red, green, blue) = police_light_color(self.cur_frame);
-        if self.light_id.is_none() {
-            self.light_id = Some(create_scene_point_light());
-        }
-        if let Some(light_id) = self.light_id {
-            let mut pos = Coord3D::origin();
-            if let Some(owner_id) = self.base.owner_id() {
-                let _ =
-                    crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-                        pos = owner_guard
-                            .get_drawable()
-                            .and_then(|drawable| {
-                                drawable.read().ok().map(|guard| guard.get_position())
-                            })
-                            .unwrap_or_else(|| *owner_guard.get_position());
-                    });
-            }
-            update_scene_point_light(
-                light_id,
-                [pos.x, pos.y, pos.z + 8.0],
-                [red * 0.5, green * 0.5, blue * 0.5],
-                [red, green, blue],
-                3.0,
-                20.0,
-            );
-        }
-        self.base
-            .do_draw_module_for_owner(transform_mtx, driver, time);
-    }
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
     }

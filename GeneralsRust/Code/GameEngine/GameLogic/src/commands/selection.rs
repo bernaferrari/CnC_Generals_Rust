@@ -16,7 +16,6 @@ use std::sync::{Arc, RwLock};
 use crate::common::{
     Coord3D, DrawableID, IRegion2D, Int, ObjectID, UnsignedInt,
 };
-use crate::object::registry::ObjectRegistry;
 
 /// Maximum objects in a single selection
 pub const MAX_SELECTION_SIZE: usize = 200;
@@ -164,34 +163,9 @@ impl Default for SelectionManager {
     }
 }
 
-/// Selection lookup pinned to one owning world's object registry.
-///
-/// C++ selection resolves against the match that owns TheInGameUI. This lookup
-/// performs the same object reads as [`RegistryObjectLookup`] without asking the
-/// process-active compatibility registry which world to use. Player/team
-/// relationships come from the same owning world's roster and team factory.
-/// Constructing it publishes nothing; misses fail closed inside the captured
-/// registry.
-pub(crate) struct ExactWorldObjectLookup {
-    registry: Arc<ObjectRegistry>,
-    players: Arc<RwLock<crate::player::PlayerList>>,
-    team_factory: crate::team::TeamFactoryHandle,
-}
 
-impl ExactWorldObjectLookup {
-    pub(crate) fn new(
-        registry: Arc<ObjectRegistry>,
-        players: Arc<RwLock<crate::player::PlayerList>>,
-        team_factory: crate::team::TeamFactoryHandle,
-    ) -> Self {
-        Self {
-            registry,
-            players,
-            team_factory,
-        }
-    }
-}
 
-impl ObjectLookup for ExactWorldObjectLookup {
-}
+
+
+
 

@@ -12,7 +12,6 @@ use crate::{GameLogicError, GameLogicResult};
 
 use super::masks_enums::*;
 use super::template::WeaponTemplate;
-use super::weapon_instance_combat::LiveProjectile;
 use crate::system::engine_stores::WorldServices;
 use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyNamespace};
 
@@ -34,31 +33,22 @@ struct Definition {
 /// Weapon store managing all weapon templates
 #[derive(Debug)]
 pub struct WeaponStore {
-    pub(super) projectiles: Vec<LiveProjectile>,
-    pub(super) defenses: super::point_defense::Defenses,
-    pub(super) streams: super::streams::Streams,
     weapon_templates: HashMap<String, Definition>,
     template_order: Vec<String>,
     common: Weak<CommonServices>,
     standalone_keys: Option<NameKeyNamespace>,
-    pub(crate) delayed_damage_info: Vec<WeaponDelayedDamageInfo>,
     imported: Option<ParsedWeapons>,
     host_bootstrap_admission: HostBootstrapAdmission,
 }
 
-pub(crate) use super::weapon_instance_combat::WeaponDelayedDamageInfo;
 
 impl WeaponStore {
     pub(crate) fn new() -> Self {
         Self {
-            projectiles: Vec::new(),
-            defenses: Default::default(),
-            streams: Default::default(),
             weapon_templates: HashMap::new(),
             template_order: Vec::new(),
             common: Weak::new(),
             standalone_keys: None,
-            delayed_damage_info: Vec::new(),
             imported: None,
             host_bootstrap_admission: HostBootstrapAdmission::Pending,
         }
@@ -112,13 +102,6 @@ impl WeaponStore {
             self.insert(WeaponTemplate::from_parsed(row), true);
         }
         self.imported = Some(source);
-    }
-
-    pub(super) fn clear_pending_fire(&mut self) {
-        self.delayed_damage_info.clear();
-        self.projectiles.clear();
-        self.defenses.clear();
-        self.streams.clear();
     }
 
     /// Whether Main completed fallback admission into this exact store.

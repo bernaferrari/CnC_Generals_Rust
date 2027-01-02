@@ -1755,9 +1755,6 @@ impl RenderPipeline {
                             &mesh.material,
                             Self::render_pass_for_material(&mesh.material),
                         );
-                        if p.driver == crate::presentation_frame::ProjectileDriver::Legacy {
-                            render_item.owner = crate::graphics::render_item::RenderItemOwner::LegacyProjectile(p.id);
-                        }
                         render_item.field_skin = enhanced_projectile_models
                             && field_model::missile::supported(mesh);
                         render_item.set_mesh_local_transform(mesh_local_transform);

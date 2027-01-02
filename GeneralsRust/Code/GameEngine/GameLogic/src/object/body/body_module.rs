@@ -10,9 +10,6 @@ pub(crate) use crate::damage::DamageInfoOutput;
 pub(crate) use crate::damage::DamageType;
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 
-/// Legacy alias retained for compatibility with existing modules/tests.
-pub(crate) type ObjectId = ObjectID;
-
 /// Configuration data for body modules
 pub(crate) type BodyModuleData = BehaviorModuleData;
 
@@ -60,9 +57,6 @@ pub(crate) trait BodyModuleInterface: Send + Sync {
     /// Get maximum health
     fn get_max_health(&self) -> f32;
 
-    /// Get damage state
-    fn get_damage_state(&self) -> BodyDamageType;
-
     /// Get last damage info snapshot
     fn get_last_damage_info(&self) -> Option<DamageInfo>;
 
@@ -71,9 +65,6 @@ pub(crate) trait BodyModuleInterface: Send + Sync {
 
     /// Get damage scalar
     fn get_damage_scalar(&self) -> f32;
-
-    /// Internal health change (bypasses armor/fx)
-    fn internal_change_health(&mut self, delta: f32) -> BodyResult<()>;
 }
 
 /// Actor facts the body can use while the damage caller holds Object guards.

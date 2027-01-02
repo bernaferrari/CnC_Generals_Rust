@@ -110,7 +110,7 @@ impl W3DModelDraw {
         };
         let scale = drawable
             .map(|facts| facts.instance_scale)
-            .or_else(|| self.with_owner_drawable(|drawable| drawable.get_instance_scale()))
+            .or_else(|| None)
             .filter(|s| s.is_finite() && *s > 0.0)
             .unwrap_or(1.0);
         if let Some(runtime) = receiver.as_mut() {
@@ -190,10 +190,7 @@ impl W3DModelDraw {
         let state_particles = drawable
             .map(|facts| facts.state_particles)
             .unwrap_or_else(|| {
-                self.with_owner_drawable(|drawable| {
-                    !drawable.test_drawable_status(DRAWABLE_STATUS_NO_STATE_PARTICLES)
-                })
-                .unwrap_or(true)
+                true
             });
         // C++ W3DModelDraw.cpp:2978-2979 only raises this latch. Disabling
         // state particles does not erase an already pending recalculation.
@@ -423,23 +420,6 @@ impl W3DModelDraw {
             let mut turret_angle = 0.0;
             let mut turret_pitch = 0.0;
             if let Some(owner_id) = self.owner_id {
-                let _ =
-                    crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |obj_guard| {
-                        if let Some(ai) = obj_guard.get_ai_update_interface()
-                            && let Ok(ai_guard) = ai.lock() {
-                                let turret_type = if index == 0 {
-                                    TurretType::Primary
-                                } else {
-                                    TurretType::Secondary
-                                };
-                                if let Some((angle, pitch)) =
-                                    ai_guard.get_turret_rot_and_pitch(turret_type)
-                                {
-                                    turret_angle = angle;
-                                    turret_pitch = pitch;
-                                }
-                            }
-                    });
             }
 
             // Apply turret angle bone rotation
@@ -596,178 +576,7 @@ impl W3DModelDraw {
         }
     }
 
-    /// Build and submit a `ModelDrawState` to the rendering bridge.
-    ///
-    /// This is the primary rendering submission path that connects the
-    /// GameLogic draw module to the GameClient rendering pipeline. The
-    /// GameClient device layer reads the `ModelDrawState` from the shared
-    /// `DRAWABLE_STATE` map and converts it into a
-    /// `render_bridge::DrawSubmission` for the WWVegas renderer.
-    ///
-    /// Reference: C++ W3DModelDraw::doDrawModule() lines 2016-2088
-    ///
-    /// ## C++ parity behaviors
-    ///
-    /// 1. **Condition-state model selection**: Selects the correct model
-    ///    name based on the current condition flags (Default, Damaged,
-    ///    ReallyDamaged, Rubble, Night, Snow, etc.). This mirrors the C++
-    ///    behavior where `setModelState()` swaps the W3D render object.
-    ///
-    /// 2. **Bone overrides**: Collects turret rotation, turret pitch, and
-    ///    weapon recoil bone transforms into a single list. In C++, these
-    ///    are applied via `Capture_Bone`/`Control_Bone` on the render
-    ///    object. Here we pass them as a `Vec<BoneOverrideState>`.
-    ///
-    /// 3. **Animation state**: Passes the current animation name, mode,
-    ///    and time fraction. In C++, `Set_Animation()` is called on the
-    ///    HLod render object.
-    ///
-    /// 4. **Mesh UV overrides**: For tread/track animations, the C++ code
-    ///    adjusts UV offsets on specific mesh sub-objects. We pass these
-    ///    as `MeshUvOverrideState` entries.
-    ///
-    /// 5. **Sub-object visibility**: In C++, `doHideShowSubObjs()` is
-    ///    called to show/hide sub-objects. The bridge converts
-    ///    `sub_object_vec` into render-state visibility directives.
-    ///
-    /// 6. **Instance scaling**: C++ applies `getDrawable()->getInstanceScale()`
-    ///    to the world transform before rendering. We include the scaled
-    ///    transform.
-    fn submit_draw_to_bridge_for_drawable(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) {
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
 
-        // Phase 1: Resolve the model name from the current condition state.
-        //
-        // C++ parity: W3DModelDraw::setModelState() swaps m_renderObject to the
-        // model defined by the matching ModelConditionInfo. The model name
-        // comes from ModelConditionInfo::m_modelName.
-        let model_name = self
-            .current_state()
-            .map(|s| s.model_name.to_string())
-            .unwrap_or_default();
-
-        // Phase 2: Resolve animation state.
-        //
-        // C++ parity: W3DModelDraw::adjustAnimation() calls
-        // m_renderObject->Set_Animation(animHandle, startFrame, mode).
-        // The consumer maps anim_name + anim_time + anim_mode to the
-        // WWVegas AnimationController.
-        let anim_name = self.current_state().and_then(|state| {
-            let idx = self.which_anim_in_cur_state;
-            if idx >= 0 && (idx as usize) < state.animations.len() {
-                Some(state.animations[idx as usize].name.to_string())
-            } else {
-                None
-            }
-        });
-
-        // The mirror mode already tracks every HLOD Set_Animation transition:
-        // state-start modes, ANIM_MODE_MANUAL while paused, and the MANUAL
-        // freeze after a setAnimationFrame scrub.
-        let anim_mode = anim_mode_to_i32(self.current_anim_mode);
-
-        let frames = self.current_anim_num_frames.max(1);
-        let anim_time = if frames <= 1 {
-            0.0
-        } else {
-            (self.current_anim_frame.clamp(0, frames - 1) as Real) / ((frames - 1) as Real)
-        };
-
-        // Phase 3: Collect bone overrides (turret + recoil).
-        //
-        // C++ parity: handleClientTurretPositioning() and handleClientRecoil()
-        // each call Capture_Bone/Control_Bone on the render object. We collect
-        // all overrides into a single list.
-        let bone_overrides = self.collect_bone_overrides();
-
-        // Phase 4: Collect mesh UV overrides for tread animations.
-        //
-        // C++ parity: W3DTankDraw::doDrawModule() adjusts UV offsets on
-        // TREADSL/TREADSR mesh sub-objects. Other draw modules (truck, etc.)
-        // do similar UV scrolling on moving parts.
-        let mesh_uv_overrides = self.collect_mesh_uv_overrides();
-        let sub_object_visibility: Vec<SubObjectVisibilityState> = self
-            .composed_sub_object_visibility()
-            .into_iter()
-            .map(|entry| SubObjectVisibilityState {
-                sub_object_name: entry.sub_obj_name.to_string(),
-                hidden: entry.hide,
-            })
-            .collect();
-
-        // C++ W3DGhostObject.cpp:113-120 Peek/Set_Animation freeze happens on
-        // the live HLOD at snapshot time. The optional renderer hook walks the
-        // cached instance; headless / unregistered hooks stay fail-closed.
-        self.capture_and_publish_hlod_live_child_states(&HlodLiveChildCaptureRequest {
-            object_id: owner_id,
-            model_name: &model_name,
-            bone_overrides: &bone_overrides,
-            sub_object_visibility: &sub_object_visibility,
-            animation_name: anim_name.as_deref(),
-            animation_time: anim_time,
-        });
-
-        // Keep the authored source bases, not resolved local bone indices.
-        // Renderer-local indices are nonportable across a save/load or asset
-        // reload; the receiving side must validate these names against its
-        // current W3D hierarchy before using a weapon-barrel topology.
-        let weapon_bone_bindings = self
-            .current_state()
-            .map(|state| ModelDrawWeaponBoneBindings {
-                fire_fx: std::array::from_fn(|slot| state.weapon_fire_fx_bone[slot].to_string()),
-                recoil: std::array::from_fn(|slot| state.weapon_recoil_bone[slot].to_string()),
-                muzzle_flash: std::array::from_fn(|slot| {
-                    state.weapon_muzzle_flash[slot].to_string()
-                }),
-                launch: std::array::from_fn(|slot| {
-                    state.weapon_projectile_launch_bone[slot].to_string()
-                }),
-            })
-            .unwrap_or_default();
-
-        // Instance scale is applied once in `do_draw_module`, on the basis
-        // only. `Drawable::draw` does not scale, and a second multiply here
-        // would scale the translation as well.
-        let world_transform = *transform_mtx;
-        let render_object_scale = driver
-            .map(|drawable| drawable.get_instance_scale())
-            .or_else(|| self.with_owner_drawable(|drawable| drawable.get_instance_scale()))
-            .filter(|scale| *scale != 1.0);
-        let render_object_color = (!model_name.is_empty()).then_some(self.hex_color as u32);
-
-        // Phase 6: Build the model draw state with all collected data.
-        //
-        // The consumer (GameClient device layer) maps condition_flags_bits to
-        // render_bridge::RenderConditionFlags, which controls damage overlays,
-        // night/snow maps, construction visibility, etc.
-        let state = ModelDrawState {
-            source: Default::default(),
-            logic_drawable_id: 0,
-            model_name,
-            world_transform,
-            render_object_scale,
-            render_object_color,
-            condition_flags_bits: self.last_model_conditions.bits(),
-            bone_overrides,
-            animation_name: anim_name,
-            animation_time: anim_time,
-            animation_mode: anim_mode,
-            mesh_uv_overrides,
-            sub_object_visibility,
-            weapon_bone_bindings,
-        };
-
-        client.set_active_object_model_draw(owner_id, state);
-    }
 
     /// Collect mesh UV overrides for tread/track animations.
     ///
@@ -836,27 +645,6 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return (angle, pitch);
         };
-        let Some(obj) = TheGameLogic::find_object_by_id(owner_id) else {
-            return (angle, pitch);
-        };
-        let Ok(obj_guard) = obj.read() else {
-            return (angle, pitch);
-        };
-        let Some(ai) = obj_guard.get_ai_update_interface() else {
-            return (angle, pitch);
-        };
-        let Ok(ai_guard) = ai.lock() else {
-            return (angle, pitch);
-        };
-        let turret_type = if turret_index == 0 {
-            TurretType::Primary
-        } else {
-            TurretType::Secondary
-        };
-        if let Some((a, p)) = ai_guard.get_turret_rot_and_pitch(turret_type) {
-            angle = a;
-            pitch = p;
-        }
-        (angle, pitch)
+        return (angle, pitch);
     }
 }

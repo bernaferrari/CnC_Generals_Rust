@@ -11,9 +11,7 @@
 //! - Line of sight calculations
 //! - Terrain flattening for buildings
 
-use crate::ai::the_ai;
 use crate::common::*;
-use crate::object::registry::OBJECT_REGISTRY;
 use crate::path::PathfindLayerEnum;
 use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
@@ -24,10 +22,6 @@ use std::sync::{Arc, RwLock};
 
 // Retained standalone Core bridge/wall adapters; Main terrain phases never
 // choose their owner from registry emptiness.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
 
 use generals_sim::terrain::{TerrainGeometry, TerrainMap, WaypointGraph};
 

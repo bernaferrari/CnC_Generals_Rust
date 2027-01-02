@@ -103,30 +103,7 @@ impl DrawModule for W3DScienceModelDraw {
             .on_drawable_bound_to_object_with_context(binding, drawable)
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        let hidden = self.receiving_hidden.unwrap_or_else(|| {
-            required_science(&self.data).is_none_or(leftover_science_model_should_hide)
-        });
-        if hidden {
-            DrawModule::set_hidden(self, true);
-            return;
-        }
-        self.base
-            .do_draw_module_for_owner(transform_mtx, driver, time);
-    }
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
     }

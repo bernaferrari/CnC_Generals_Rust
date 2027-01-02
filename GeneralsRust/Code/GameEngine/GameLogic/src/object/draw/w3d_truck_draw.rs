@@ -3,7 +3,7 @@ use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
 use crate::helpers::{
-    BoneOverrideState, DrawWheelInfo, TheAudio, TheGameClient, TheGameLogic,
+    BoneOverrideState, DrawWheelInfo, TheAudio, TheGameLogic,
     TheParticleSystemManager,
 };
 use game_engine::common::name_key_generator::NameKeyGenerator;
@@ -97,9 +97,7 @@ impl W3DTruckDraw {
     /// C++ `TheAudio` of the engine that owns this drawable's Object.
     fn owner_audio(&self) -> Option<TheAudio> {
         let owner_id = self.base.owner_id()?;
-        crate::object::registry::OBJECT_REGISTRY
-            .with_object(owner_id, TheAudio::of_object)
-            .flatten()
+        None
     }
 
     pub(crate) fn has_render_model(&self) -> bool {
@@ -181,18 +179,6 @@ impl W3DTruckDraw {
         self.base.update_sub_objects();
     }
 
-    fn bone_index(&self, state: &ModelConditionInfo, name: &AsciiString) -> i32 {
-        if name.is_empty() {
-            return 0;
-        }
-        let key =
-            game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name.as_str());
-        state
-            .pristine_bones
-            .get(&key)
-            .map(|info| info.bone_index)
-            .unwrap_or(0)
-    }
     fn create_emitters(&mut self) {
         if self.base.is_hidden() || self.base.fully_obscured_by_shroud() {
             return;
@@ -387,170 +373,7 @@ impl W3DTruckDraw {
         let Some(owner_id) = self.base.owner_id() else {
             return;
         };
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        // A Truck wrapper may refine only the base W3D result from this same
-        // draw-module invocation.  Reading a committed object record here
-        // would let a failed base draw mutate a preceding module's model.
-        let Some(mut state) = client.with_active_object_model_draw(owner_id, |state| state.clone())
-        else {
-            return;
-        };
-        let handle = self.data.clone();
-        let guard = handle.read();
-        let Some(data) = truck_data(&*guard) else {return};
-        let conditions = ModelConditionFlags::from_bits_retain(state.condition_flags_bits);
-        let Some(info) = data.base.find_best_info(&conditions) else {
-            return;
-        };
-        let mut overrides = state.bone_overrides;
-        let add = |list: &mut Vec<BoneOverrideState>, bone_index: i32, transform: Matrix3D| {
-            if bone_index != 0 {
-                list.push(BoneOverrideState {
-                    bone_index,
-                    transform,
-                });
-            }
-        };
-        let wheel_info = client.get_object_wheel_info(owner_id);
-        let wheel_angle = wheel_info.map(|info| info.wheel_angle).unwrap_or(turning);
-        let heights = wheel_info.unwrap_or(DrawWheelInfo::default());
-        let front = self.front_wheel_rotation;
-        let rear = self.rear_wheel_rotation;
-        let steered = |height: Real, spin: Real| {
-            Matrix3D::from_translation(glam::Vec3::new(0.0, 0.0, height))
-                * Matrix3D::from_rotation_z(wheel_angle)
-                * Matrix3D::from_rotation_y(spin)
-        };
-        let unsteered = |height: Real, spin: Real| {
-            Matrix3D::from_translation(glam::Vec3::new(0.0, 0.0, height))
-                * Matrix3D::from_rotation_y(spin)
-        };
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.front_left_tire_bone_name),
-            steered(heights.front_left_height_offset, front),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.front_right_tire_bone_name),
-            steered(heights.front_right_height_offset, front),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.rear_left_tire_bone_name),
-            unsteered(heights.rear_left_height_offset, rear),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.rear_right_tire_bone_name),
-            unsteered(heights.rear_right_height_offset, rear),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.mid_front_left_tire_bone_name),
-            steered(
-                heights.front_left_height_offset,
-                self.mid_front_wheel_rotation,
-            ),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.mid_front_right_tire_bone_name),
-            steered(
-                heights.front_right_height_offset,
-                self.mid_front_wheel_rotation,
-            ),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.mid_rear_left_tire_bone_name),
-            unsteered(
-                heights.rear_left_height_offset,
-                self.mid_rear_wheel_rotation,
-            ),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.mid_rear_right_tire_bone_name),
-            unsteered(
-                heights.rear_right_height_offset,
-                self.mid_rear_wheel_rotation,
-            ),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.mid_mid_left_tire_bone_name),
-            unsteered(
-                heights.rear_left_height_offset,
-                self.mid_rear_wheel_rotation,
-            ),
-        );
-        add(
-            &mut overrides,
-            self.bone_index(info, &data.mid_mid_right_tire_bone_name),
-            unsteered(
-                heights.rear_right_height_offset,
-                self.mid_rear_wheel_rotation,
-            ),
-        );
-        let mut desired_cab = wheel_angle * data.cab_rotation_factor;
-        if wheel_info.is_some() {
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-                if let Some(ai) = owner_guard.get_ai_update_interface()
-                    && let Ok(ai_guard) = ai.lock()
-                        && ai_guard.has_nonempty_path()
-                            && let Some(point) = ai_guard.peek_cached_point_on_path() {
-                                let pos = *owner_guard.get_position();
-                                let facing = owner_guard.get_orientation();
-                                let angle_to_goal = relative_angle_2d(pos, facing, point);
-                                if angle_to_goal < 0.0 {
-                                    if desired_cab < angle_to_goal {
-                                        desired_cab = angle_to_goal;
-                                    }
-                                    if desired_cab > 0.0 {
-                                        desired_cab = 0.0;
-                                    }
-                                } else {
-                                    if desired_cab > angle_to_goal {
-                                        desired_cab = angle_to_goal;
-                                    }
-                                    if desired_cab < 0.0 {
-                                        desired_cab = 0.0;
-                                    }
-                                }
-                            }
-            });
-        }
-        let cab_index = self.bone_index(info, &data.cab_bone_name);
-        let trailer_index = self.bone_index(info, &data.trailer_bone_name);
-        if wheel_info.is_some() && cab_index != 0 {
-            let cab_damping = data.rotation_damping_factor.max(0.0);
-            let cab_delta = (desired_cab - self.cur_cab_rotation) * cab_damping;
-            self.cur_cab_rotation += cab_delta;
-            add(
-                &mut overrides,
-                cab_index,
-                Matrix3D::from_rotation_z(self.cur_cab_rotation),
-            );
-            if trailer_index != 0 {
-                let desired_trailer = -wheel_angle * data.trailer_rotation_factor;
-                let trailer_delta = (desired_trailer - self.cur_trailer_rotation) * cab_damping;
-                self.cur_trailer_rotation += trailer_delta;
-                add(
-                    &mut overrides,
-                    trailer_index,
-                    Matrix3D::from_rotation_z(self.cur_trailer_rotation),
-                );
-            }
-        }
-        // C++ W3DTruckDraw calls the base model draw first, then controls
-        // wheel/cab bones on that same render object.  The base has already
-        // applied instance scaling, so replacing its world transform here
-        // would silently drop it.
-        state.bone_overrides = overrides;
-        client.set_active_object_model_draw(owner_id, state);
+        return;
     }
 }
 
@@ -573,16 +396,6 @@ impl Module for W3DTruckDraw {
 
     fn on_object_created(&mut self) {
         self.base.on_object_created();
-        if let Some(owner_id) = self
-            .base
-            .owner_id()
-            .and_then(TheGameLogic::find_object_by_id)
-            && let Ok(owner) = owner_id.read() {
-                self.landing_sound = owner.get_template().get_per_unit_sound("TruckLandingSound");
-                self.powerslide_sound = owner
-                    .get_template()
-                    .get_per_unit_sound("TruckPowerslideSound");
-            }
     }
     fn on_drawable_bound_to_object(&mut self) {
         self.base.on_drawable_bound_to_object();
@@ -660,97 +473,7 @@ impl DrawModule for W3DTruckDraw {
         handled
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // CPP365: base Draw precedes both the client-physics and freeze gates.
-        self.base
-            .do_draw_module_for_owner(transform_mtx, driver, time);
-        if !time.client_physics_active() {
-            return;
-        }
-        let Some(owner_id) = self.base.owner_id() else {
-            return;
-        };
-        let mut speed = 0.0;
-        let mut vel_x = 0.0;
-        let mut vel_y = 0.0;
-        let mut accel_x = 0.0;
-        let mut accel_y = 0.0;
-        let mut turning = 0.0;
-        let mut motive = false;
-        let mut airborne = false;
-        let mut backwards = false;
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-            airborne = owner_guard.is_significantly_above_terrain();
-            if let Some(physics) = owner_guard.get_physics()
-                && let Ok(physics_guard) = physics.access() {
-                    let velocity = physics_guard.get_velocity();
-                    vel_x = velocity.x;
-                    vel_y = velocity.y;
-                    speed = velocity.length();
-                    turning = physics_guard.get_turning();
-                    motive = physics_guard.is_motive();
-                    let accel = physics_guard.get_acceleration();
-                    accel_x = accel.x;
-                    accel_y = accel.y;
-                }
-            if let Some(ai) = owner_guard.get_ai_update_interface()
-                && let Ok(ai_guard) = ai.lock() {
-                    ai_guard.with_cur_locomotor(&mut |loco| {
-                        backwards = loco.is_moving_backwards();
-                    });
-                }
-        });
-        let frames_airborne = TheGameClient::get()
-            .and_then(|client| client.get_object_wheel_info(owner_id))
-            .map(|info| info.frames_airborne)
-            .unwrap_or(0);
-        // C++ spins wheels from last-frame powerslide, then refreshes emitters.
-        let (powerslide_rotation_addition, rotation_speed_multiplier) = {
-            let guard = self.data.read();
-            let Some(data) = truck_data(&*guard) else {return};
-            (data.powerslide_rotation_addition, data.rotation_speed_multiplier)
-        };
-        let signed_speed = if backwards { -speed } else { speed };
-        let signed_addition = if backwards {
-            -powerslide_rotation_addition
-        } else {
-            powerslide_rotation_addition
-        };
-        self.front_wheel_rotation += rotation_speed_multiplier * signed_speed;
-        self.rear_wheel_rotation += rotation_speed_multiplier
-            * if self.is_powersliding {
-                signed_speed + signed_addition
-            } else {
-                signed_speed
-            };
-        self.mid_front_wheel_rotation = self.front_wheel_rotation;
-        self.mid_rear_wheel_rotation = self.rear_wheel_rotation;
-        self.append_bone_overrides(speed, turning, backwards);
-        self.tick_live(TruckDrawLivePhysics {
-            speed,
-            vel_x,
-            vel_y,
-            accel_x,
-            accel_y,
-            is_motive: motive,
-            airborne,
-            frames_airborne,
-            turning,
-        });
-    }
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
     }
@@ -802,18 +525,3 @@ impl DrawModule for W3DTruckDraw {
 
 super::drawable_archive::delegate_model_continuation!(W3DTruckDraw);
 
-fn relative_angle_2d(from: Coord3D, facing: Real, to: Coord3D) -> Real {
-    let dx = to.x - from.x;
-    let dy = to.y - from.y;
-    if dx == 0.0 && dy == 0.0 {
-        return 0.0;
-    }
-    let mut delta = dy.p_atan2(dx) - facing;
-    while delta > std::f32::consts::PI {
-        delta -= std::f32::consts::TAU;
-    }
-    while delta < -std::f32::consts::PI {
-        delta += std::f32::consts::TAU;
-    }
-    delta
-}

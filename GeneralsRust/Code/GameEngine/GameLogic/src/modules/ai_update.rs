@@ -16,22 +16,6 @@ pub(crate) trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
     /// Check if the object is idle
     fn is_idle(&self) -> bool;
 
-    /// Borrow the current member without mutating its instance state.
-    fn with_cur_locomotor(&self, _f: &mut dyn FnMut(&crate::locomotor::Locomotor)) {}
-    /// Get the destination of the active path (matches C++ AIUpdateInterface::getPath last node).
-    fn get_path_destination(&self) -> Option<Coord3D> {
-        None
-    }
-    /// True only when a waypoint path exists. A destination alone is not a path.
-    fn has_nonempty_path(&self) -> bool {
-        false
-    }
-    /// C++ `AIUpdateInterface::getPath()->peekCachedPointOnPath` residual.
-    /// Default: last node. Concrete AIs override to return the local lead point.
-    fn peek_cached_point_on_path(&self) -> Option<Coord3D> {
-        self.get_path_destination()
-    }
-
     /// Clear locomotor goal (matches C++ AIUpdateInterface::setLocomotorGoalNone).
     fn set_locomotor_goal_none(&mut self) {
         self.destroy_path();
@@ -100,10 +84,5 @@ pub(crate) trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
     /// Get attitude
     fn get_attitude(&self) -> AIAttitudeType {
         AIAttitudeType::Normal
-    }
-
-    /// Get turret rotation and pitch (matches C++ AIUpdateInterface::getTurretRotAndPitch).
-    fn get_turret_rot_and_pitch(&self, _turret: TurretType) -> Option<(Real, Real)> {
-        None
     }
 }

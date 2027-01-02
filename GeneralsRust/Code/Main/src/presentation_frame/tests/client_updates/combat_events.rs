@@ -3,7 +3,6 @@ use super::*;
 #[test]
 fn projectile_render_input_from_tank_shell() {
     let mut p = PresentationProjectile {
-        driver: Default::default(),
         id: ObjectId(7),
         position: Vec3::new(1.0, 2.0, 3.0),
         velocity: Vec3::new(10.0, 0.0, 0.0),
@@ -42,7 +41,6 @@ fn projectile_render_input_from_tank_shell() {
 #[test]
 fn hitscan_projectile_has_no_mesh_input() {
     let p = PresentationProjectile {
-        driver: Default::default(),
         id: ObjectId(8),
         position: Vec3::ZERO,
         velocity: Vec3::ZERO,

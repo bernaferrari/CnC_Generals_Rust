@@ -11,7 +11,6 @@ impl Module for W3DModelDraw {
 
     fn on_drawable_bound_to_object(&mut self) {
         self.seed_hex_color_from_owner();
-        self.apply_receives_dynamic_lights();
         let Some(default_state) = self.model_data().map(|data| data.default_state) else {return};
         if default_state >= 0 {
             self.set_model_state(default_state as usize);
@@ -97,34 +96,13 @@ impl DrawModule for W3DModelDraw {
         W3DModelDraw::fx_bone_name_for_shot(self, weapon_slot, barrel_index)
     }
 
-    fn set_terrain_decal_type_for_object(
-        &mut self,
-        decal_type: TerrainDecalType,
-        owner: &crate::object::Object,
-    ) -> bool {
-        W3DModelDraw::set_terrain_decal_type_for_object(self, decal_type, owner);
-        true
-    }
+
 
     fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
         W3DModelDraw::terrain_decal_attachment_query(self)
     }
 
-    fn prepare_terrain_decal_for_object(
-        &mut self,
-        decal_type: TerrainDecalType,
-        owner: &crate::object::Object,
-        drawable_transform: &Matrix3D,
-        queried_offset: Option<Coord3D>,
-    ) -> Option<crate::object::draw::client_visual::TerrainDecalDesc> {
-        W3DModelDraw::prepare_terrain_decal_for_object(
-            self,
-            decal_type,
-            owner,
-            drawable_transform,
-            queried_offset,
-        )
-    }
+
 
     fn on_drawable_bound_to_object_with_context(
         &mut self,
@@ -135,98 +113,7 @@ impl DrawModule for W3DModelDraw {
         true
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // C++: setPauseAnimation(!getDrawable()->getShouldAnimate(m_animationsRequirePower))
-        let Some(animations_require_power) = self.model_data().map(|data| data.animations_require_power) else {return};
-        let should_animate = driver
-            .map(|drawable| drawable.get_should_animate(animations_require_power))
-            .unwrap_or_else(|| self.owner_should_animate(animations_require_power));
-        self.set_pause_animation(!should_animate);
-        let state_context = driver.map(|drawable| ModelDrawContext {
-            instance_scale: drawable.get_instance_scale(),
-            state_particles: !drawable.test_drawable_status(DRAWABLE_STATUS_NO_STATE_PARTICLES),
-        });
-        // C++ doDrawModule never early-returns on hidden/shroud; hide is Set_Hidden only.
-
-        self.tick_animation_state();
-        if self.current_animation_complete() {
-            if let Some(next_state_index) = self.next_state {
-                let next_duration = self.next_state_anim_loop_duration;
-                self.next_state = None;
-                self.next_state_anim_loop_duration = NO_NEXT_DURATION;
-                self.set_model_state_for_drawable(next_state_index, state_context.as_ref());
-                if next_duration != NO_NEXT_DURATION {
-                    self.set_animation_loop_duration(next_duration);
-                }
-            }
-
-            let should_restart = self.current_state().is_some_and(|state| {
-                let anim_index = self.which_anim_in_cur_state;
-                anim_index >= 0
-                    && (anim_index as usize) < state.animations.len()
-                    && (state.animations[anim_index as usize].is_idle_anim
-                        || test_flag_bit(state.flags, ACBIT_RESTART_ANIM_WHEN_COMPLETE))
-            });
-            if should_restart {
-                let cur_ref = self.cur_state;
-                self.adjust_animation(cur_ref, -1.0);
-            }
-        }
-
-        self.adjust_anim_speed_to_movement_speed();
-        self.handle_client_turret_positioning();
-
-        if self.sub_objects_dirty {
-            self.update_sub_objects();
-        }
-
-        self.recalc_bones_for_client_particle_systems_for_owner(driver);
-        let particles_attached = self.model_data().is_some_and(|data| data.particles_attached_to_animated_bones);
-        if particles_attached {
-            let _ = if let Some(driver) = driver {
-                self.update_particle_bones_for_owner(driver)
-            } else {
-                self.update_bones_for_client_particle_systems()
-            };
-        }
-
-        self.handle_client_recoil();
-
-        let mut source = *transform_mtx;
-        let instance_scale = driver
-            .map(|drawable| drawable.get_instance_scale())
-            .or_else(|| self.with_owner_drawable(|drawable| drawable.get_instance_scale()))
-            .unwrap_or(1.0);
-        if instance_scale != 1.0 {
-            // C++ `doDrawModule` scales the matrix and calls `Set_ObjectScale`.
-            source.x_axis *= instance_scale;
-            source.y_axis *= instance_scale;
-            source.z_axis *= instance_scale;
-        }
-        // CPP W3DModelDraw.cpp:2072-2078 only adjusts a live render object.
-        // This Rust bridge represents an absent/empty state as no render model.
-        // Asset admission for a named model is a separate renderer boundary.
-        let adjusted = if self.has_render_model() {
-            self.adjust_transform_mtx_for_owner(&source, driver)
-        } else {
-            source
-        };
-        self.submit_draw_to_bridge_for_drawable(&adjusted, driver);
-        self.sync_terrain_decal_pose();
-    }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.apply_shadows_enabled(enable);
@@ -275,12 +162,7 @@ impl DrawModule for W3DModelDraw {
         W3DModelDraw::update_bones_for_client_particle_systems(self)
     }
 
-    fn update_bones_for_client_particle_systems_for_owner(
-        &mut self,
-        owner: &crate::object::drawable::DrawableRenderOwner<'_>,
-    ) -> bool {
-        self.update_particle_bones_for_owner(owner)
-    }
+
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if self.fully_obscured_by_shroud != fully_obscured {
@@ -384,22 +266,7 @@ impl ObjectDrawInterface for W3DModelDraw {
 
 
 
-    fn client_only_get_render_obj_bone_transform(
-        &self,
-        bone_name: &AsciiString,
-        transform: &mut Matrix3D,
-    ) -> bool {
-        self.client_bone_world_transform(bone_name, transform, None)
-    }
 
-    fn client_only_get_render_obj_bone_transform_for_owner(
-        &self,
-        owner: &crate::object::drawable::DrawableRenderOwner<'_>,
-        bone_name: &AsciiString,
-        transform: &mut Matrix3D,
-    ) -> bool {
-        self.client_bone_world_transform(bone_name, transform, Some(owner))
-    }
 
     fn get_pristine_bone_positions(
         &self,

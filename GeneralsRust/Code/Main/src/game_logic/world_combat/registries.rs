@@ -454,8 +454,6 @@ impl crate::game_logic::GameLogic {
             Some(grid.particle_surface(&terrain, position))
         };
         let particles = &mut self.weapons.combat_particles;
-        let exists =
-            |id| objects.contains_key(&ObjectId(id)) || projectiles.contains_key(&ObjectId(id));
         let pose = |id| {
             objects
                 .get(&ObjectId(id))
@@ -471,7 +469,6 @@ impl crate::game_logic::GameLogic {
                 particles.admit_client_object_attachment_lost(manager, id, object);
             };
         let mut lifecycle = game_client::effects::particle_manager::NativeParticleObjectLifecycle {
-            object_is_live: &exists,
             object_pose: &pose,
             terrain: game_client::effects::particle_manager::ParticleTerrain {
                 surface: &ground,

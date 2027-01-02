@@ -9,7 +9,6 @@ use crate::game_text::GameText;
 use crate::gui::display_string::DisplayStringManager;
 use crate::gui::lan_setup::LanSetup;
 use crate::gui::skirmish_setup::SkirmishSetup;
-use generals_presentation::client_ports::ClientUiCallbackPort;
 
 type DefinitionSource = dyn Fn(&str) -> Result<Option<String>, String>;
 
@@ -151,7 +150,6 @@ struct UiOwnerState {
     lan_setup: Arc<Mutex<LanSetup>>,
     /// Client-owned network state (offline stub queues, or the real services).
     network_compat: crate::NetworkState,
-    session_port: RefCell<Option<Arc<dyn ClientUiCallbackPort>>>,
     display_strings: RefCell<DisplayStringManager>,
 }
 
@@ -169,7 +167,6 @@ impl UiOwner {
                 skirmish_setup: Arc::default(),
                 lan_setup: Arc::default(),
                 network_compat: crate::NetworkState::new(),
-                session_port: RefCell::default(),
                 display_strings: RefCell::new(DisplayStringManager::new()),
             }),
         }
@@ -194,10 +191,6 @@ impl UiOwner {
 
     pub fn network_compat(&self) -> &crate::NetworkState {
         &self.state.network_compat
-    }
-
-    pub fn session_port(&self) -> Option<Arc<dyn ClientUiCallbackPort>> {
-        self.state.session_port.borrow().clone()
     }
 
     /// Read this client's UI state. Reads may nest.

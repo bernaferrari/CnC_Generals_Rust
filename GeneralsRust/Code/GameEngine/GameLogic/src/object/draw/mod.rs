@@ -10,7 +10,6 @@
 pub mod client_visual;
 pub mod draw_module;
 pub mod drawable_archive;
-pub mod overlord_rider;
 pub mod w3d_debris_draw;
 pub mod w3d_default_draw;
 pub mod w3d_dependency_model_draw;
@@ -32,7 +31,6 @@ pub mod w3d_tracer_draw;
 pub mod w3d_tree_draw;
 pub mod w3d_truck_draw;
 
-pub(crate) use client_visual::object_should_animate;
 pub(crate) use client_visual::TerrainDecalClient;
 pub(crate) use client_visual::TerrainTrackClient;
 pub use client_visual::register_preload_asset_hook_in;

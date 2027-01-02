@@ -37,14 +37,6 @@ impl TheGlobalData {
         Some(&GLOBAL)
     }
 
-    /// Check if special powers use delay (matches C++ TheGlobalData->m_specialPowerUsesDelay)
-    /// When false (debug/cheat mode), all special powers are instantly ready
-    pub(crate) fn get_special_power_uses_delay(&self) -> bool {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard.balance.special_power_uses_delay
-    }
-
     pub(crate) fn get_time_of_day(&self) -> TimeOfDay {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         map_time_of_day(data.read().lighting.time_of_day)

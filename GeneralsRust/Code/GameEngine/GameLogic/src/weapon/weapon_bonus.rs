@@ -1,6 +1,5 @@
 //! C++ `Weapon::computeBonus` (Weapon.cpp:1797-1816).
 
-use crate::object::registry::OBJECT_REGISTRY;
 
 use generals_sim::weapon::{
     WeaponBonusCompositionFacts, WeaponBonusContainerFacts, compose_weapon_bonus_condition_flags,
@@ -20,28 +19,7 @@ impl Weapon {
     ) -> WeaponBonus {
         let mut source_condition_flags = WeaponBonusConditionFlags::new();
         let mut container_facts = None;
-        if let Some((source_flags, container_id)) = OBJECT_REGISTRY.with_object(source, |guard| {
-            (
-                map_common_bonus_flags(guard.get_weapon_bonus_condition()),
-                guard.get_contained_by(),
-            )
-        }) {
-            source_condition_flags = source_flags;
-            if let Some(container_id) = container_id {
-                container_facts = OBJECT_REGISTRY
-                    .with_object(container_id, |container| {
-                        let contain = container.get_contain()?;
-                        let contain_guard = contain.try_lock().ok()?;
-                        Some(WeaponBonusContainerFacts {
-                            passes_to_passengers: contain_guard.passes_weapon_bonus_to_passengers(),
-                            condition_flags: map_common_bonus_flags(
-                                container.get_weapon_bonus_condition(),
-                            ),
-                        })
-                    })
-                    .flatten();
-            }
-        }
+        
 
         let flags = compose_weapon_bonus_condition_flags(WeaponBonusCompositionFacts {
             source_condition_flags,

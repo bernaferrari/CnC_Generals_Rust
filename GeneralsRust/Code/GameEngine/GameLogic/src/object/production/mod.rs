@@ -4,7 +4,6 @@
 //! Main owns the live production queues, cancellation, and refund behavior.
 //! Keep the Sim re-exports so module TypeId and INI bindings agree.
 
-pub mod construction;
 
 
 

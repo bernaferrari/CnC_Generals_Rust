@@ -17,22 +17,13 @@ pub mod weapon_set;
 
 // Runtime rules, instances, and services, re-exported below.
 mod audio_event;
-mod continuation;
-pub use continuation::WeaponContinuation;
 pub(crate) mod helpers;
 mod masks_enums;
-mod interception;
-mod point_defense;
 mod store;
 mod template;
 pub(crate) mod weapon_bonus;
 mod weapon_instance;
-mod weapon_instance_combat;
 mod shell_flight;
-mod streams;
-pub use streams::ProjectileVisuals;
-pub use streams::VisibleProjectileStream;
-pub use weapon_instance_combat::VisibleProjectile;
 mod weapon_range;
 
 // One runtime stack: `template`, `weapon_instance`, and `store` provide
@@ -43,7 +34,6 @@ mod weapon_range;
 pub use weapon_set::*;
 
 pub use masks_enums::*;
-pub(crate) use store::WeaponDelayedDamageInfo;
 pub use store::WeaponStore;
 pub use store::initialize_weapon_store;
 pub use store::with_weapon_store;

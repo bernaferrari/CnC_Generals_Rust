@@ -54,9 +54,6 @@ pub mod overcharge_behavior {
 
     impl BehaviorModuleInterface for OverchargeBehavior {}
     impl UpdateModuleInterface for OverchargeBehavior {
-        fn update_simple(&mut self) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
     }
     impl OverchargeBehaviorInterface for OverchargeBehavior {
         fn toggle(&mut self) -> Result<(), BoxErr> {
@@ -108,9 +105,6 @@ pub mod radar_update {
 
     impl BehaviorModuleInterface for RadarUpdate {}
     impl UpdateModuleInterface for RadarUpdate {
-        fn update_simple(&mut self) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
     }
 }
 

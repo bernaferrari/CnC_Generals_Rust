@@ -90,7 +90,7 @@ impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
         object: Option<u32>,
         team: Option<u32>,
     ) -> Box<dyn StandaloneSequentialActors + 'engine> {
-        Box::new(CoreSequentialActors::resolve(self.engine, object, team))
+        Box::new(StandaloneActors::resolve(self.engine, object, team))
     }
 
     fn random_int(&self, low: i32, high: i32) -> i32 {
@@ -109,9 +109,7 @@ impl<'engine> ScriptProgramFallback<'engine> for LegacyScriptProgram<'engine> {
         legacy_priority_template_names_of_kind(kind)
     }
 
-    fn create_named_cache(&self) {
-        self.engine.create_named_cache();
-    }
+    fn create_named_cache(&self) {}
 
     fn destroy_win_lose_window(&self) -> GameLogicResult<()> {
         self.engine.destroy_standalone_win_lose_window()

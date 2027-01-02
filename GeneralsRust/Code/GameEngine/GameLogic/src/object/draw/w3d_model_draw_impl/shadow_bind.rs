@@ -56,10 +56,7 @@ impl W3DModelDraw {
             return (size_x, size_y);
         }
 
-        let scale = self
-            .with_owner_drawable(|drawable| drawable.get_instance_scale())
-            .filter(|s| s.is_finite() && *s > 0.0)
-            .unwrap_or(1.0);
+        let scale = 1.0;
         let robj_extent = self
             .current_state()
             .map(|state| state.model_name.as_str().to_owned())
@@ -125,54 +122,8 @@ impl W3DModelDraw {
         let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return;
-        };
-        let Ok(obj) = object.read() else {
-            return;
-        };
-        let tmpl = obj.get_template();
-        let shadow_type = tmpl.as_ref().get_shadow_type_bits();
-        if shadow_type == 0 {
-            return;
-        }
-        let position = *obj.get_position();
-        let mut texture_name = tmpl.as_ref().get_shadow_texture_name().to_string();
-        // C++ `addShadow`: an empty `m_ShadowName` on `SHADOW_PROJECTION` uses
-        // `robj->Get_Name()`. Decal shadows stay empty so the client can
-        // substitute `shadow.tga`.
-        const SHADOW_PROJECTION: u32 = 0x0000_0004;
-        if shadow_type == SHADOW_PROJECTION && texture_name.is_empty()
-            && let Some(state) = self.current_state() {
-                texture_name = state.model_name.as_str().to_string();
-            }
-        let (size_x, size_y) = self.resolve_projected_decal_size(
-            shadow_type,
-            tmpl.as_ref().get_shadow_size_x(),
-            tmpl.as_ref().get_shadow_size_y(),
-            obj.get_geometry_info(),
-        );
-        let layer_height =
-            visual_hooks.projected_decal_layer_height(position.x, position.y, obj.get_layer());
-        visual_hooks.add_unit_shadow(&TerrainDecalDesc {
-            object_id: owner_id,
-            texture_name,
-            size_x,
-            size_y,
-            opacity: 1.0,
-            offset_x: tmpl.as_ref().get_shadow_offset_x(),
-            offset_y: tmpl.as_ref().get_shadow_offset_y(),
-            position,
-            angle: obj.get_orientation(),
-            hidden: self.hidden,
-            shrouded: self.fully_obscured_by_shroud,
-            shadow_enabled: self.shadow_enabled,
-            is_unit_blob: true,
-            shadow_type,
-            layer_height,
-        });
-        self.shadow_allocated = true;
-    }
+        return;
+}
 
     fn release_template_shadow(&mut self) {
         if let Some(owner_id) = self.owner_id

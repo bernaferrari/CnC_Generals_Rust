@@ -213,7 +213,7 @@ fn authored_slave_factory_parsed_pair_updates_and_native_save_continues() {
         source.active_system_ids_in_order(),
         vec![slave_id, master_id]
     );
-    source.update(0, 1);
+    source.update(1);
     let master = source.find_particle_system(master_id).unwrap();
     let slave = source.find_particle_system(slave_id).unwrap();
     assert_eq!(master.particle_count(), 1);
@@ -241,8 +241,8 @@ fn authored_slave_factory_parsed_pair_updates_and_native_save_continues() {
     restored.restore_archive(&archive).unwrap();
     assert_eq!(observed(&source), observed(&restored));
     for frame in 2..=4 {
-        source.update(0, frame);
-        restored.update(0, frame);
+        source.update(frame);
+        restored.update(frame);
         assert_eq!(
             observed(&source),
             observed(&restored),

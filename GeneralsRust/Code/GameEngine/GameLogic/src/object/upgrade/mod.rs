@@ -32,15 +32,9 @@ impl NoopUpgradeModule {
 
     pub(crate) fn set_applied_owned(&mut self, _applied: bool) {}
 
-    pub(crate) fn on_delete(&mut self, _object: &mut crate::object::Object) {}
 
-    pub(crate) fn on_capture(
-        &mut self,
-        _object: &mut crate::object::Object,
-        _old_owner: Option<&Arc<RwLock<Player>>>,
-        _new_owner: Option<&Arc<RwLock<Player>>>,
-    ) {
-    }
+
+
 }
 
 impl Module for NoopUpgradeModule {

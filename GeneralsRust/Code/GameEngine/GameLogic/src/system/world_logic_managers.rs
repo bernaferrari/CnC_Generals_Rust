@@ -14,10 +14,6 @@ use std::sync::{Arc, Mutex, RwLock};
 pub(crate) struct WorldLogicManagers {
     pub(crate) beacon: Arc<Mutex<BeaconManager>>,
     pub(crate) command_queue: Arc<Mutex<CommandQueueManager>>,
-    /// C++ `TheThingFactory` object-creation side (`ObjectFactory`).
-    pub(crate) object_factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
-    /// Construction progress tracking for this world's buildings.
-    pub(crate) construction: RwLock<crate::object::production::construction::ConstructionManager>,
     /// C++ `TheCrateSystem` runtime templates.
     pub(crate) crates: Arc<RwLock<crate::object::crate_system::CrateSystem>>,
     /// Collision broadphase for this world's objects.
@@ -31,18 +27,7 @@ pub(crate) struct WorldLogicManagers {
 }
 
 impl WorldLogicManagers {
-    /// Construct the manager bundle bound to its owning world's CommonServices.
-    /// In particular, object births receive the module catalog being populated
-    /// for that same content owner rather than resolving a catalog ambiently.
-    pub(crate) fn for_common(
-        common: &game_engine::common::common_services::CommonServices,
-    ) -> Self {
-        Self::with_module_factory_slot(Arc::clone(&common.module_factory))
-    }
-
-    fn with_module_factory_slot(
-        module_factory_slot: Arc<parking_lot::Mutex<Option<game_engine::common::thing::module_factory::ModuleFactory>>>,
-    ) -> Self {
+    fn new() -> Self {
         // C++ `ThePartitionManager`: one manager, shared by the collision system.
         let partition = Arc::new(RwLock::new(
             crate::object::collide::partition_manager::PartitionManager::new(),
@@ -52,14 +37,6 @@ impl WorldLogicManagers {
             command_queue: Arc::new(Mutex::new(CommandQueueManager::new(
                 MAX_PLAYER_COUNT as Int,
             ))),
-            object_factory: Arc::new(RwLock::new(
-                crate::object::object_factory::ObjectFactory::with_module_factory_slot(
-                    module_factory_slot,
-                ),
-            )),
-            construction: RwLock::new(
-                crate::object::production::construction::ConstructionManager::new(),
-            ),
             crates: Arc::new(RwLock::new(crate::object::crate_system::CrateSystem::new())),
             collision: Arc::new(RwLock::new(
                 crate::object::collide::CollisionSystem::with_partition(Arc::clone(&partition)),
@@ -73,7 +50,7 @@ impl WorldLogicManagers {
 
 impl Default for WorldLogicManagers {
     fn default() -> Self {
-        Self::with_module_factory_slot(Arc::new(parking_lot::Mutex::new(None)))
+        Self::new()
     }
 }
 

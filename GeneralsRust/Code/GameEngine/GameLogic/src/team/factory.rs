@@ -681,9 +681,6 @@ impl TeamFactory {
                 .map(|team| team.get_members().to_vec())
                 .unwrap_or_default();
             for object_id in members {
-                let _ = OBJECT_REGISTRY.with_object_mut(object_id, |object| {
-                    let _ = object.set_team(None);
-                });
             }
         }
 

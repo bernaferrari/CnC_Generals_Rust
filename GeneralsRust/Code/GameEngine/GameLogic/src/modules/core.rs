@@ -11,7 +11,6 @@ use crate::object::SpecialPowerTemplate;
 use crate::player::PlayerIndex;
 use std::any::Any;
 pub(crate) use crate::object::body::body_module::BodyModuleInterface;
-use crate::object::Object;
 use std::fmt;
 use std::sync::{Arc, Mutex, RwLock};
 

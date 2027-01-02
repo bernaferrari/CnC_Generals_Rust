@@ -125,26 +125,7 @@ impl DrawModule for W3DOverlordTankDraw {
             .on_drawable_bound_to_object_with_context(binding, drawable)
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.base
-            .do_draw_module_for_owner(transform_mtx, driver, time);
-        if let Some(owner_id) = self.owner_id() {
-            super::overlord_rider::draw_overlord_rider(owner_id, time);
-        }
-    }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
@@ -160,9 +141,6 @@ impl DrawModule for W3DOverlordTankDraw {
 
     fn set_hidden(&mut self, hidden: bool) {
         self.base.set_hidden(hidden);
-        if let Some(owner_id) = self.owner_id() {
-            super::overlord_rider::set_overlord_rider_hidden(owner_id, hidden);
-        }
     }
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {

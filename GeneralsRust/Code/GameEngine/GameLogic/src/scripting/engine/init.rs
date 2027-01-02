@@ -66,7 +66,6 @@ impl ScriptEngine {
             players: Arc::clone(services.players()),
             team_factory: services.team_factory().clone(),
             common: Arc::clone(services.common()),
-            object_registry: Arc::clone(services.object_registry()),
             named_objects: Arc::clone(services.scripts().named_objects()),
             owner_world: Arc::downgrade(services),
             runtime,

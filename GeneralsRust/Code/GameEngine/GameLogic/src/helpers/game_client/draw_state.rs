@@ -11,51 +11,6 @@ pub(crate) use generals_presentation::draw::MeshUvOverrideState;
 pub(crate) use generals_presentation::draw::SubObjectVisibilityState;
 use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState};
 
-#[derive(Clone, Debug)]
-pub struct ProjectileStreamState {
-    pub lines: Vec<Vec<Coord3D>>,
-    pub texture_name: AsciiString,
-    pub width: Real,
-    pub tile_factor: Real,
-    pub scroll_rate: Real,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct DrawableState {
-    pub(crate) template_name: String,
-    pub(crate) indicator_color: Color,
-    pub(crate) position: Coord3D,
-    pub(crate) orientation: Real,
-    pub(crate) shroud_status_object_id: ObjectID,
-    pub(crate) beam_start: Option<Coord3D>,
-    pub(crate) beam_end: Option<Coord3D>,
-    pub(crate) beam_width: Option<Real>,
-    pub(crate) laser_growth_frames: Option<i32>,
-    pub(crate) laser_growth_start_frame: Option<UnsignedInt>,
-    pub(crate) projectile_stream: Option<ProjectileStreamState>,
-    /// Registry-owned strong handle. This map is the authoritative owner of
-    /// `Drawable`s (including objectless ones); `Object::drawable` holds a
-    /// clone. Read live at render time by the presentation frame
-    /// (`Main/src/presentation_frame/queries.rs`) and particle effects
-    /// (`GameClient/src/effects/particle_system.rs`), so it cannot collapse
-    /// into `Object`-owned state.
-    pub(crate) drawable: Option<Arc<RwLock<Drawable>>>,
-    pub(crate) expiration_frame: Option<UnsignedInt>,
-}
-
-/// Per-object bridge state for one logic drawable frame.
-///
-/// This is intentionally separate from `DRAWABLE_STATE`, which is keyed by a
-/// GameClient `DrawableID`.  C++ keeps DrawableID and ObjectID distinct and
-/// binds them by pointer; collapsing them made normal W3D output disappear or
-/// attach to a different object whenever the two counters diverged.
-#[derive(Default)]
-pub(crate) struct ObjectModelDrawFrameState {
-    active_source: Option<ModelDrawSourceIdentity>,
-    active: Option<ModelDrawState>,
-    committed: Vec<ModelDrawState>,
-}
-
 /// Persistent point light (C++ `W3DDynamicLight` used by police cars).
 #[derive(Clone, Debug)]
 pub(crate) struct ScenePointLight {
@@ -68,10 +23,6 @@ pub(crate) struct ScenePointLight {
     pub(crate) enabled: bool,
     pub(crate) fade_remaining: u32,
 }
-
-/// Frozen tactical-view inputs consumed by gameplay audio for one world
-/// (hoisted to `generals_presentation::client_dto`).
-pub(crate) use generals_presentation::client_dto::ObserverAudioViewState;
 
 /// Light value and its transient fade state share the point-light map's lock.
 #[derive(Clone, Debug)]
@@ -111,8 +62,6 @@ impl ScenePointLightState {
 
 use crate::{lock_or_recover, read_or_recover};
 
-const NO_OBSERVER_LOOK_AT: i64 = i64::MIN;
-
 /// Function-pointer visual bridge hooks registered for one world.
 /// Callers copy the desired `fn` pointer out and drop the guard before calling it.
 #[derive(Default)]
@@ -130,75 +79,20 @@ pub(crate) struct DrawHooks {
 /// maps belong to the world bundle so a staged restore cannot mutate the
 /// still-playable world or leak records into the next match.
 pub(crate) struct ClientVisualState {
-    pub(crate) drawables: parking_lot::Mutex<HashMap<u32, DrawableState>>,
-    pub(crate) model_draw_frames: parking_lot::Mutex<HashMap<ObjectID, ObjectModelDrawFrameState>>,
-    pub(crate) wheel_info: parking_lot::Mutex<HashMap<ObjectID, DrawWheelInfo>>,
     pub(crate) point_lights: parking_lot::Mutex<HashMap<u64, ScenePointLightState>>,
     pub(crate) next_point_light: std::sync::atomic::AtomicU64,
-    pub(crate) terrain_trees: parking_lot::Mutex<HashMap<u32, TerrainTreeRegistration>>,
-    pub(crate) weapon_recoils: parking_lot::Mutex<Vec<(ObjectID, f32, f32)>>,
-    /// Latest logic-authored `Drawable::setReceivesDynamicLights` state by
-    /// object for this world/session only. Unlike recoil impulses this is a
-    /// backing-store state: it must remain available when presentation
-    /// admission happens after the draw-module bind that published it.
-    pub(crate) receives_dynamic_light_states: parking_lot::Mutex<HashMap<ObjectID, bool>>,
-    /// Latest observer look-at target published by the receiving UI for this
-    /// world/session only. `i64::MIN` encodes the C++ no-target state (`None`).
-    pub(crate) observer_look_at: std::sync::atomic::AtomicI64,
-    /// Script cameo-flash requests owned by this world until its bound ControlBar
-    /// consumes them (C++ ScriptActions::doCameoFlash → ControlBar).
-    pub(crate) cameo_flash_requests: parking_lot::Mutex<Vec<(String, i32)>>,
-    /// Latest tactical-view audio pose published by the receiving client for
-    /// this world/session only. `None` means no owning client has bound yet.
-    pub(crate) observer_audio_view: parking_lot::Mutex<Option<ObserverAudioViewState>>,
-    /// Presentation FX object poses for this world/session only.
-    pub(crate) host_fx_poses: parking_lot::Mutex<HostFxPoseMap>,
-    pub(crate) terrain_water_receiver: parking_lot::Mutex<Option<Arc<TerrainWaterReceiver>>>,
     pub(crate) hooks: parking_lot::Mutex<DrawHooks>,
     pub(crate) terrain_visual_pending_props:
         parking_lot::Mutex<Vec<(u32, [f32; 3], f32, f32, String)>>,
-    /// Leftover `addWaterVelocity` impulses queued for this world only.
-    pub(crate) water_velocity_impulses:
-        parking_lot::Mutex<Vec<(Real, Real, Real, Real, UnsignedInt)>>,
-}
-
-impl ClientVisualState {
-    pub(crate) fn observer_look_at(&self) -> Option<i32> {
-        match self
-            .observer_look_at
-            .load(std::sync::atomic::Ordering::Acquire)
-        {
-            NO_OBSERVER_LOOK_AT => None,
-            value => i32::try_from(value).ok(),
-        }
-    }
-
-    pub(crate) fn set_observer_look_at(&self, target: Option<i32>) {
-        let encoded = target.map_or(NO_OBSERVER_LOOK_AT, i64::from);
-        self.observer_look_at
-            .store(encoded, std::sync::atomic::Ordering::Release);
-    }
 }
 
 impl Default for ClientVisualState {
     fn default() -> Self {
         Self {
-            drawables: parking_lot::Mutex::new(HashMap::new()),
-            model_draw_frames: parking_lot::Mutex::new(HashMap::new()),
-            wheel_info: parking_lot::Mutex::new(HashMap::new()),
             point_lights: parking_lot::Mutex::new(HashMap::new()),
             next_point_light: std::sync::atomic::AtomicU64::new(1),
-            terrain_trees: parking_lot::Mutex::new(HashMap::new()),
-            weapon_recoils: parking_lot::Mutex::new(Vec::new()),
-            receives_dynamic_light_states: parking_lot::Mutex::new(HashMap::new()),
-            observer_look_at: std::sync::atomic::AtomicI64::new(NO_OBSERVER_LOOK_AT),
-            cameo_flash_requests: parking_lot::Mutex::new(Vec::new()),
-            observer_audio_view: parking_lot::Mutex::new(None),
-            host_fx_poses: parking_lot::Mutex::new(HostFxPoseMap::default()),
-            terrain_water_receiver: parking_lot::Mutex::new(None),
             hooks: parking_lot::Mutex::new(DrawHooks::default()),
             terrain_visual_pending_props: parking_lot::Mutex::new(Vec::new()),
-            water_velocity_impulses: parking_lot::Mutex::new(Vec::new()),
         }
     }
 }

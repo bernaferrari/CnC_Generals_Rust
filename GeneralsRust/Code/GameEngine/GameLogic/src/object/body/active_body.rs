@@ -51,42 +51,6 @@ impl ActiveBody {
         }
     }
 
-    pub(crate) fn new_with_owner(data: ActiveBodyModuleData, _owner_id: ObjectId) -> Self {
-        Self::new(data)
-    }
-
-    fn bind_armor(
-        &mut self,
-        template: &dyn ThingTemplate,
-        definitions: &ArmorDefinitions,
-    ) -> BodyResult<()> {
-        let name = template
-            .find_armor_template_set(&create_armor_set_flags())
-            .and_then(|set| set.armor_template_name())
-            .map(String::as_str)
-            .or_else(|| self.default_armor.as_ref().map(AsciiString::as_str));
-        if let Some(name) =
-            name.filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NONE"))
-        {
-            let row = definitions
-                .shared_template(name)
-                .ok_or_else(|| BodyError::ArmorTemplateNotFound(name.into()))?;
-            self.armor = Armor::from_template(row);
-        }
-        Ok(())
-    }
-
-    pub(crate) fn bind_compatibility_object_template(
-        &mut self,
-        template: Arc<dyn ThingTemplate>,
-        world: Option<Arc<WorldServices>>,
-    ) -> BodyResult<()> {
-        if let Some(world) = world {
-            self.bind_armor(template.as_ref(), &world.armor_definitions().read())?;
-        }
-        Ok(())
-    }
-
     #[cfg(test)]
     pub(crate) fn validate_native_restore_particles(&self) -> Result<(), String> {
         Ok(())
@@ -239,25 +203,16 @@ impl<T: HasActiveBody> BodyModuleInterface for T {
             .apply(damage, context.frame, Self::HIGHLANDER, Self::FLOOR)
     }
 
-
-
     fn get_health(&self) -> f32 {
         self.active().ledger.health.current
     }
     fn get_max_health(&self) -> f32 {
         self.active().ledger.health.maximum
     }
-    fn get_damage_state(&self) -> BodyDamageType {
-        self.active().ledger.body_damage_state
-    }
-
-
 
     fn get_last_damage_info(&self) -> Option<DamageInfo> {
         self.active().last_hit.clone()
     }
-
-
 
     fn apply_damage_scalar(&mut self, scalar: f32) -> BodyResult<()> {
         let next = self.get_damage_scalar() * scalar;
@@ -269,8 +224,5 @@ impl<T: HasActiveBody> BodyModuleInterface for T {
     }
     fn get_damage_scalar(&self) -> f32 {
         self.active().scalar
-    }
-    fn internal_change_health(&mut self, delta: f32) -> BodyResult<()> {
-        self.active_mut().change_health(delta, Self::FLOOR)
     }
 }

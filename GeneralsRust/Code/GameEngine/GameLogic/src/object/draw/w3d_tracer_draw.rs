@@ -239,28 +239,8 @@ impl Module for W3DTracerDraw {
 }
 
 impl DrawModule for W3DTracerDraw {
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.draw_geometry_at_frame(transform_mtx, time.logic_frame());
-        self.submit_or_update_line();
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.draw_geometry_at_frame(transform_mtx, time.logic_frame());
-        let submission = match driver.and_then(|driver| driver.visual_world_services()) {
-            Some(services) => crate::lock_or_recover(services.scene_submission()).clone(),
-            None => crate::helpers::active_scene_submission(),
-        };
-        self.submit_or_update_line_with(submission);
-    }
+
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         let _ = enable;

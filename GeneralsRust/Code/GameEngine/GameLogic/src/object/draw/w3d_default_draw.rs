@@ -60,13 +60,6 @@ impl DrawModule for W3DDefaultDraw {
         W3DDefaultDraw::bind_owner_id(self, owner_id);
     }
 
-    fn do_draw_module(
-        &mut self,
-        _transform_mtx: &Matrix3D,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // Normal C++ builds compile out LOAD_TEST_ASSETS, so this returns.
-    }
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.shadows_enabled = enable;
     }

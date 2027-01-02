@@ -22,12 +22,12 @@ use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::{
     BoneOverrideState, DrawableVisualOwner, MeshUvOverrideState,
-    SubObjectVisibilityState, TheGameClient, TheGameLogic,
+    SubObjectVisibilityState, TheGameLogic,
     TheGlobalData, TheParticleSystemManager,
     };
 use generals_presentation::draw::{ModelDrawState, ModelDrawWeaponBoneBindings};
 use crate::object::draw::client_visual::{
-    TerrainDecalDesc, leftover_default_shadow_texture, object_should_animate, terrain_decal_texture_name,
+    TerrainDecalDesc, terrain_decal_texture_name,
 };
 use generals_presentation::drawable_state::{BarrelRecoil as WeaponRecoilInfo, BarrelRecoilPhase as RecoilState};
 use game_engine::common::name_key_generator::NameKeyGenerator;

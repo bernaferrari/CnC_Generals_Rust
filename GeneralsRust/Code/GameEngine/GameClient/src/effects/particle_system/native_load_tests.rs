@@ -84,7 +84,7 @@ fn native_particle_load_generation_side_effects_and_actual_next_admission() {
     }
     system.set_initial_delay(0);
     system.start();
-    receiving.update(0, 1);
+    receiving.update(1);
     let system = receiving.find_particle_system(1).unwrap();
     let particle = system.particles().back().unwrap();
     assert_eq!(particle.personality, 1);

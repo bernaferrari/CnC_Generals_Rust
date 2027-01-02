@@ -409,7 +409,7 @@ fn receiving_particle_retirement_keeps_existing_particles_until_normal_fade() {
     assert!(actual.is_destroyed());
     assert_eq!(actual.particle_count(), 1);
     for frame in 1..=4 {
-        particles.update(0, frame);
+        particles.update(frame);
     }
     assert!(particles.find_particle_system(id).is_none());
     assert!(registry.get(host).unwrap().client_system_id.is_none());
@@ -635,7 +635,7 @@ fn paired_particle_sav_companion_adopts_actual_loaded_ids_without_replaying_omis
                 .unwrap()
         })
         .collect();
-    manager.update(0, 1);
+    manager.update(1);
     let particle = &manager.find_particle_system(saved_ids[0]).unwrap().particles()[0];
     assert_eq!((particle.size, particle.personality), (3.0, 0));
     assert_eq!(particle.create_timestamp, 1);
@@ -709,7 +709,7 @@ fn paired_particle_sav_companion_adopts_actual_loaded_ids_without_replaying_omis
         .particles()[0];
     assert_eq!((particle.size, particle.personality), (3.0, 0));
     assert_eq!(particle.create_timestamp, 1);
-    manager.update(0, 2);
+    manager.update(2);
     let system = manager.find_particle_system(saved_ids[0]).unwrap();
     assert_eq!(system.particle_count(), 2);
     let next = &system.particles()[1];

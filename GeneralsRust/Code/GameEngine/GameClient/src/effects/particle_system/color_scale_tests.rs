@@ -96,7 +96,7 @@ fn source_native_uniform_color_scale_load_emits_runtime_units_and_resaves_them()
         (scale.min, scale.max, scale.distribution_type),
         (0.25, 0.25, 1)
     );
-    receiving.update(0, 1);
+    receiving.update(1);
     let system = receiving.find_particle_system(id).unwrap();
     assert_eq!(system.particle_count(), 1);
     let particle = &system.particles()[0];
@@ -107,8 +107,8 @@ fn source_native_uniform_color_scale_load_emits_runtime_units_and_resaves_them()
     resumed.register_template(receiving_definition);
     let continuation = receiving.capture_archive();
     resumed.restore_archive(&continuation).unwrap();
-    receiving.update(0, 2);
-    resumed.update(0, 2);
+    receiving.update(2);
+    resumed.update(2);
     assert_eq!(
         receiving.find_particle_system(id).unwrap().particles()[0].color,
         [0.5; 3]

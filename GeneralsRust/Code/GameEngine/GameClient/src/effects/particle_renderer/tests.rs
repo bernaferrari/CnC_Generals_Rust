@@ -394,7 +394,7 @@ fn prepared_particle_frame_keeps_real_manager_order_culling_and_peer_identity() 
     );
     assert_eq!(other.batches[0].vertices[0].position, [7.0, 0.0, 0.0]);
     peer.destroy_particle_system(19);
-    peer.update(0, 1);
+    peer.update(1);
     first.find_particle_system_mut(19).unwrap().particles_mut()[0].position =
         Vec3::new(9.0, 0.0, 0.0);
     first.destroy_particle_system(3);

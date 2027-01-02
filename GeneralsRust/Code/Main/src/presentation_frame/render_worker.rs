@@ -20,16 +20,6 @@ type Rows = Vec<UnitRenderInput>;
 pub(crate) enum InterpKey {
     Object(ObjectId),
     Projectile(ObjectId),
-    LegacyProjectile(ObjectId),
-}
-
-impl super::ProjectileDriver {
-    fn key(self, id: ObjectId) -> InterpKey {
-        match self {
-            Self::Host => InterpKey::Projectile(id),
-            Self::Legacy => InterpKey::LegacyProjectile(id),
-        }
-    }
 }
 
 pub(crate) type Roots = FxHashMap<InterpKey, Mat4>;
@@ -45,7 +35,7 @@ fn object_roots(rows: &[UnitRenderInput], flight_count: usize) -> Roots {
 fn render_roots(rows: &[UnitRenderInput], flights: &[ProjectileRenderInput]) -> Roots {
     let mut roots = object_roots(rows, flights.len());
     for p in flights {
-        roots.insert(p.driver.key(p.id), p.world_matrix());
+        roots.insert(InterpKey::Projectile(p.id), p.world_matrix());
     }
     roots
 }
@@ -125,22 +115,13 @@ impl WorldStep {
             effects.hidden.extend(changes.retired.iter().copied().map(InterpKey::Object));
         }
         let flights = logic.combat_system().get_projectiles();
-        let mut legacy = None;
         for old in &base.effects.projectiles {
             if old.model_hidden { continue; }
-            let key = old.driver.key(old.id);
-            let pose = match old.driver {
-                super::ProjectileDriver::Host => flights.get(&old.id).filter(|shot| {
-                    !shot.missile_drawable_hidden() && shot.shooter_id == old.shooter_id
-                        && shot.projectile_object_name == old.projectile_object_name
-                }).map(|shot| (shot.position, shot.velocity, shot.target_position)),
-                super::ProjectileDriver::Legacy => legacy.get_or_insert_with(|| {
-                    gamelogic::weapon::WeaponStore::projectile_visuals(&logic.services.world_services)
-                        .flights.into_iter().map(|shot| (shot.id, shot)).collect::<FxHashMap<_, _>>()
-                }).get(&old.id.0).filter(|shot| {
-                    shot.shooter == old.shooter_id.0 && shot.object_name == old.projectile_object_name
-                }).map(|shot| (shot.position, shot.velocity, shot.goal)),
-            };
+            let key = InterpKey::Projectile(old.id);
+            let pose = flights.get(&old.id).filter(|shot| {
+                !shot.missile_drawable_hidden() && shot.shooter_id == old.shooter_id
+                    && shot.projectile_object_name == old.projectile_object_name
+            }).map(|shot| (shot.position, shot.velocity, shot.target_position));
             let Some((position, velocity, goal)) = pose else {
                 effects.hidden.insert(key);
                 continue;
@@ -451,7 +432,7 @@ impl PresentationFrame {
     fn add_flight_roots(&self, roots: &mut Roots) {
         for flight in &self.effects.projectiles {
             if let Some(root) = flight.visible_root() {
-                roots.insert(flight.driver.key(flight.id), root);
+                roots.insert(InterpKey::Projectile(flight.id), root);
             }
         }
     }
@@ -683,12 +664,6 @@ mod tests {
                 },
             );
         }
-        // The independent legacy launcher can allocate the same ID. Only
-        // the host shot has a matching object-owned mesh in this crowd.
-        let mut legacy = frame.effects.projectiles[1].clone();
-        legacy.driver = crate::presentation_frame::ProjectileDriver::Legacy;
-        legacy.position = Vec3::Z;
-        Arc::make_mut(&mut frame).effects.projectiles.push(legacy);
         // Cold and warmed roster lookups must exclude the same owned shot.
         let cold: FrameObjects = frame.objects.iter().cloned().collect();
         let standalone = cold.filter_standalone_projectiles(frame.projectile_render_inputs());
@@ -718,11 +693,8 @@ mod tests {
             index,
             DrawIndex::new(&expected, frame.standalone_projectile_render_inputs())
         );
-        assert!(roots.contains_key(&InterpKey::LegacyProjectile(ObjectId(1))));
-        assert_eq!(index.projectiles.len(), 2);
-        assert_eq!(index.projectiles[0].id, ObjectId(1));
-        assert_eq!(index.projectiles[0].driver, crate::presentation_frame::ProjectileDriver::Legacy);
-        assert_eq!(index.projectiles[1].id, ObjectId(810));
+        assert_eq!(index.projectiles.len(), 1);
+        assert_eq!(index.projectiles[0].id, ObjectId(810));
         assert!(frame.scene.render_memo.pending.lock().is_none());
         frame.disarm_render_memo();
     }

@@ -2,13 +2,10 @@
 use super::*;
 
 impl ParticleSystem {
-    pub(super) fn resolve_attached_parent_with_object_observation(
+    pub(super) fn resolve_attached_parent(
         &mut self,
-        local_player_index: i32,
         drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
-        object_is_live: Option<&dyn Fn(u32) -> bool>,
         object_pose: Option<&dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>>,
-        visual_port: Option<&dyn generals_presentation::client_ports::ClientDrawableVisualPort>,
     ) {
         if self.attached_drawable_id.is_valid() {
             if let Some(resolve) = drawable_pose {
@@ -23,30 +20,6 @@ impl ParticleSystem {
                     self.attached_drawable_id = DrawableId::INVALID;
                     self.destroy();
                 }
-                return;
-            }
-            if let Some(port) = visual_port {
-                if let Some(pose) =
-                    port.drawable_attachment_pose(self.attached_drawable_id.0, local_player_index)
-                {
-                    self.last_position = self.position;
-                    if let Some(transform) = pose.transform {
-                        let (rot, trans) = affine_from_glam_cols(transform.to_cols_array());
-                        self.parent_transform = Some(rot);
-                        self.position = Vec3::from(trans);
-                    } else {
-                        self.apply_yaw_parent_pose(
-                            pose.position.x,
-                            pose.position.y,
-                            pose.position.z,
-                            pose.orientation,
-                        );
-                    }
-                    self.is_shrouded = pose.is_shrouded;
-                    return;
-                }
-                self.attached_drawable_id = DrawableId::INVALID;
-                self.destroy();
                 return;
             }
             self.attached_drawable_id = DrawableId::INVALID;
@@ -65,30 +38,9 @@ impl ParticleSystem {
                 return;
             }
 
-            // Native existence comes from the driving World, not a peer's
-            // published pose or compatibility registry. Delay/wind already ran.
-            if object_is_live.is_some_and(|exists| !exists(self.attached_object_id)) {
-                self.attached_object_id = 0;
-                self.destroy();
-                return;
-            }
-            // Standalone effects resolve the pose recorded with their event.
-            if let Some(pose) = gamelogic::helpers::host_fx_object_pose(self.attached_object_id)
-            {
-                self.apply_host_fx_object_pose(&pose);
-                return;
-            }
             self.attached_object_id = 0;
             self.destroy();
         }
-    }
-
-    fn apply_yaw_parent_pose(&mut self, x: f32, y: f32, z: f32, yaw: f32) {
-        self.position = Vec3::new(x, y, z);
-        let (s, c) = yaw.sin_cos();
-        self.parent_transform = Some(Mat3::from_cols_array(&[
-            c, s, 0.0, -s, c, 0.0, 0.0, 0.0, 1.0,
-        ]));
     }
 
     fn apply_host_fx_object_pose(&mut self, pose: &generals_presentation::fx::HostFxObjectPose) {

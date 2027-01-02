@@ -425,7 +425,6 @@ pub enum RenderItemOwner {
     /// Snapshot-owned projectile mesh. Projectile IDs share the gameplay
     /// ObjectID type, but are not GameClient direct-drawable bindings.
     PresentationProjectile(ObjectId),
-    LegacyProjectile(ObjectId),
     UnboundClientDrawable(u32),
     /// Static render object owned by the terrain prop buffer, not the source
     /// drawable (which has already completed its one-shot handoff).

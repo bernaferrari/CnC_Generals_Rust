@@ -53,7 +53,6 @@ pub struct ParticleTerrain<'a> {
 /// Object existence belongs to the driving world, retirement receipts to its
 /// existing host registry. The actual manager retains destruction/drain clocks.
 pub struct NativeParticleObjectLifecycle<'a> {
-    pub object_is_live: &'a dyn Fn(u32) -> bool,
     pub object_pose: &'a dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>,
     pub terrain: ParticleTerrain<'a>,
     pub attached_object_lost: &'a mut dyn FnMut(&ParticleSystemOwner, u32, u32),
@@ -384,7 +383,6 @@ pub struct ParticleSystemManager {
 
     // Frame tracking
     last_logic_frame_update: u32,
-    local_player_index: i32,
 
     // LOD/Performance settings (matches C++ GameLODManager particle settings)
     max_particle_count: usize,
@@ -492,7 +490,6 @@ impl ParticleSystemManager {
             on_screen_particle_count: 0,
 
             last_logic_frame_update: 0,
-            local_player_index: 0,
 
             max_particle_count: 2500,
             max_field_particle_count: 30,
@@ -855,98 +852,29 @@ impl ParticleSystemManager {
         }
     }
 
-    /// Update all particle systems
-    ///
-    /// # Arguments
-    /// * `local_player_index` - Player index for visibility checks
-    /// * `current_frame` - Current game frame for timing
-    pub fn update(&mut self, local_player_index: i32, current_frame: u32) {
-        self.update_with_particle_lod(
-            local_player_index,
-            current_frame,
-            &mut AmbientParticleLod,
-            current_frame,
-            None,
-            None,
-        );
+    /// Update every system when logic and client time are the same and nothing
+    /// is attached to a drawable or object.
+    pub fn update(&mut self, frame: u32) {
+        self.update_attached(frame, frame, None, None);
     }
 
-    pub(crate) fn update_with_receiving_drawables(
+    /// Update every system, following the drawables and objects they hang on.
+    pub fn update_attached(
         &mut self,
-        local_player_index: i32,
         logic_frame: u32,
-        client_frame: u32,
-        drawable_pose: &dyn Fn(
-            DrawableId,
-        )
-            -> Option<crate::effects::particle_system::DrawableParticlePose>,
-    ) {
-        self.update_with_particle_lod(
-            local_player_index,
-            logic_frame,
-            &mut AmbientParticleLod,
-            client_frame,
-            Some(drawable_pose),
-            None,
-        );
-    }
-
-    /// Same production manager kernel, with explicit receiving Object lifetime.
-    pub fn update_with_object_lifecycle(
-        &mut self,
-        local_player_index: i32,
-        logic_frame: u32,
-        client_frame: u32,
-        lifecycle: &mut NativeParticleObjectLifecycle<'_>,
-    ) {
-        self.update_with_particle_lod(
-            local_player_index,
-            logic_frame,
-            &mut AmbientParticleLod,
-            client_frame,
-            None,
-            Some(lifecycle),
-        );
-    }
-    pub(crate) fn update_with_receiving_drawables_and_objects(
-        &mut self,
-        local_player_index: i32,
-        logic_frame: u32,
-        client_frame: u32,
-        drawable_pose: &dyn Fn(
-            DrawableId,
-        )
-            -> Option<crate::effects::particle_system::DrawableParticlePose>,
-        lifecycle: &mut NativeParticleObjectLifecycle<'_>,
-    ) {
-        self.update_with_particle_lod(
-            local_player_index,
-            logic_frame,
-            &mut AmbientParticleLod,
-            client_frame,
-            Some(drawable_pose),
-            Some(lifecycle),
-        );
-    }
-
-    fn update_with_particle_lod(
-        &mut self,
-        local_player_index: i32,
-        logic_frame: u32,
-        lod: &mut dyn ParticleLod,
         client_frame: u32,
         drawable_pose: Option<
             &dyn Fn(DrawableId) -> Option<crate::effects::particle_system::DrawableParticlePose>,
         >,
         mut lifecycle: Option<&mut NativeParticleObjectLifecycle<'_>>,
     ) {
+        let lod: &mut dyn ParticleLod = &mut AmbientParticleLod;
         // CPP ParticleSys2906-2911 deduplicates the actual GameLogic clock.
         // Individual systems/particles observe the separate Client clock.
         if self.last_logic_frame_update == logic_frame {
             return;
         }
         self.last_logic_frame_update = logic_frame;
-        self.local_player_index = local_player_index;
 
         // C++ draws every particle attribute from the single global GameClient
         // stream; one shared stream is threaded through every system update in
@@ -969,23 +897,12 @@ impl ParticleSystemManager {
                     .get_mut(&id)
                     .expect("particle admission order references a registered system");
                 let attached_before = system.attached_object();
-                let phase = if let Some(owner) = lifecycle.as_deref() {
-                    system.prepare_frame_emit_with_object_observation(
-                        local_player_index,
-                        client_frame,
-                        drawable_pose,
-                        Some(owner.object_is_live),
-                        Some(owner.object_pose),
-                        &mut frame_random,
-                    )
-                } else {
-                    system.prepare_frame_emit_with_drawable_poses(
-                        local_player_index,
-                        client_frame,
-                        drawable_pose,
-                        &mut frame_random,
-                    )
-                };
+                let phase = system.prepare_frame_emit(
+                    client_frame,
+                    drawable_pose,
+                    lifecycle.as_deref().map(|owner| owner.object_pose),
+                    &mut frame_random,
+                );
                 if let Some(object) = attached_before
                     .filter(|_| system.attached_object().is_none() && system.is_destroyed())
                 {
@@ -1368,10 +1285,6 @@ impl ParticleSystemManager {
         self.on_screen_particle_count
     }
 
-    pub fn set_local_player_index(&mut self, index: i32) {
-        self.local_player_index = index;
-    }
-
     // -----------------------------------------------------------------------
     // Convenience wrappers matching C++ API naming conventions
     // -----------------------------------------------------------------------
@@ -1381,7 +1294,7 @@ impl ParticleSystemManager {
     /// Thin wrapper around [`Self::update`] that uses the stored local player
     /// index.  Matches the C++ `ParticleSystemManager::update(frame)` pattern.
     pub fn update_particle_systems(&mut self, frame: u32) {
-        self.update(self.local_player_index, frame);
+        self.update(frame);
     }
 
     /// Collect references to all active particle systems for rendering.
@@ -1432,7 +1345,7 @@ impl SubsystemInterface for ParticleSystemManager {
     fn update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         // Use current frame from last_logic_frame_update + 1 for standalone updates
         let current_frame = self.last_logic_frame_update.wrapping_add(1);
-        self.update(self.local_player_index, current_frame);
+        self.update(current_frame);
         Ok(())
     }
 }
@@ -1660,7 +1573,7 @@ mod tests {
             .create_particle_system(&template, false)
             .expect("system");
 
-        manager.update(0, 1);
+        manager.update(1);
 
         let system = manager
             .find_particle_system(system_id)
@@ -1717,7 +1630,7 @@ mod tests {
         assert_eq!(system.particle_count(), 1);
         assert_eq!(manager.system_count(), 1);
 
-        manager.update(0, 1);
+        manager.update(1);
         let system = manager
             .find_particle_system(system_id)
             .expect("particles still in the air");
@@ -1732,7 +1645,7 @@ mod tests {
             1
         );
 
-        manager.update(0, 2);
+        manager.update(2);
         assert!(
             manager.find_particle_system(system_id).is_none(),
             "C++ ParticleSys.cpp:2059 removes only after last particle dies"
@@ -1853,7 +1766,7 @@ mod tests {
         );
         assert_eq!(manager.system_count(), 1);
 
-        manager.update(0, 1);
+        manager.update(1);
         assert!(manager.find_particle_system(system_id).is_none());
         assert_eq!(manager.system_count(), 0);
     }

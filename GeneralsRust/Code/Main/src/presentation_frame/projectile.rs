@@ -1,20 +1,10 @@
 use super::*;
 
-/// The two simulations allocate IDs independently. Only host projectiles
-/// can also own a Drawable in Main's object roster.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum ProjectileDriver {
-    #[default]
-    Host,
-    Legacy,
-}
-
 /// Presentation-owned projectile mesh pass input (no live GameLogic).
 ///
 /// Fail-closed: not full W3D projectile drawable / trail GPU instance parity.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectileRenderInput {
-    pub driver: ProjectileDriver,
     pub id: ObjectId,
     pub projectile_object_name: String,
     pub model_key: String,
@@ -29,7 +19,6 @@ impl ProjectileRenderInput {
     pub fn from_presentation(p: &PresentationProjectile) -> Option<Self> {
         let model_key = p.visible_model_key()?.into_owned();
         Some(Self {
-            driver: p.driver,
             id: p.id,
             projectile_object_name: p.projectile_object_name.clone(),
             model_key,
@@ -77,8 +66,6 @@ impl ProjectileRenderInput {
 /// Fail-closed: not full W3D projectile mesh / trail GPU parity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationProjectile {
-    #[serde(default)]
-    pub driver: ProjectileDriver,
     pub id: ObjectId,
     pub position: Vec3,
     pub velocity: Vec3,
@@ -133,7 +120,6 @@ impl PresentationProjectile {
         condition_bits: u128,
     ) -> Self {
         Self {
-            driver: ProjectileDriver::Host,
             id: p.id,
             position: p.position,
             velocity: p.velocity,
@@ -152,41 +138,13 @@ impl PresentationProjectile {
         .resolve_model(logic, condition_bits)
     }
 
-    pub(super) fn from_legacy(
-        shot: gamelogic::weapon::VisibleProjectile,
-        logic: &GameLogic,
-        condition_bits: u128,
-    ) -> Self {
-        Self {
-            driver: ProjectileDriver::Legacy,
-            id: ObjectId(shot.id),
-            position: shot.position,
-            velocity: shot.velocity,
-            target_position: shot.goal,
-            shooter_id: ObjectId(shot.shooter),
-            target_id: shot.target.map(ObjectId),
-            damage: shot.damage,
-            lifetime: shot.age,
-            max_lifetime: shot.max_lifetime,
-            is_homing: shot.homing,
-            projectile_object_name: shot.object_name,
-            model_key: String::new(),
-            model_hidden: false,
-            exhaust_name: shot.exhaust_name,
-        }
-        .resolve_model(logic, condition_bits)
-    }
-
     fn resolve_model(mut self, logic: &GameLogic, condition_bits: u128) -> Self {
         let name = &self.projectile_object_name;
-        let authored = match self.driver {
-            ProjectileDriver::Host => logic
-                .get_templates()
-                .get(name)
-                .and_then(|template| template.receiving_draw_models_ref())
-                .map(|models| models.first_model_key(condition_bits)),
-            ProjectileDriver::Legacy => Self::legacy_model(logic, name, condition_bits),
-        };
+        let authored = logic
+            .get_templates()
+            .get(name)
+            .and_then(|template| template.receiving_draw_models_ref())
+            .map(|models| models.first_model_key(condition_bits));
         if let Some(model) = authored {
             self.model_hidden |= model.is_empty()
                 || model.eq_ignore_ascii_case("NULL")
@@ -198,28 +156,6 @@ impl PresentationProjectile {
             );
         }
         self
-    }
-
-    /// Core owns its Draw catalog independently. A host template with the
-    /// same name must never replace a Core skin or reveal an explicit NONE.
-    fn legacy_model(logic: &GameLogic, name: &str, bits: u128) -> Option<String> {
-        use game_engine::common::model_condition::ModelConditionFlags;
-        use game_engine::common::thing::draw_module_data::W3DModelDrawModuleData;
-        let template = logic
-            .services
-            .world_services
-            .common()
-            .thing_factory
-            .try_lock()?
-            .as_ref()?
-            .find_effective_template(name)?;
-        let conditions = ModelConditionFlags::from_bits_retain(bits);
-        template.get_draw_module_info().iter().find_map(|entry| {
-            let data = entry.data.read();
-            let model = data.downcast_ref::<W3DModelDrawModuleData>()?;
-            let state = model.find_best_info(&conditions)?;
-            Some(state.model_name.as_str().to_owned())
-        })
     }
 }
 
@@ -248,34 +184,5 @@ pub struct PresentationProjectileStream {
 impl PresentationProjectileStream {
     pub fn has_authored_draw(&self) -> bool {
         self.width.is_some() || self.tile_factor.is_some() || self.scroll_rate.is_some()
-    }
-
-    pub(super) fn from_legacy(
-        ribbon: gamelogic::weapon::VisibleProjectileStream,
-    ) -> impl Iterator<Item = Self> {
-        let geometry = ribbon.geometry;
-        Self {
-            shooter_id: ObjectId(ribbon.shooter_id),
-            stream_name: ribbon.stream_name,
-            points: Vec::new(),
-            target_id: ribbon.target_id.map(ObjectId),
-            texture_name: geometry.texture_name.as_str().to_owned(),
-            width: Some(geometry.width),
-            tile_factor: Some(geometry.tile_factor),
-            scroll_rate: Some(geometry.scroll_rate),
-        }
-        .segments(geometry.lines)
-    }
-
-    /// A retarget or dead projectile splits the W3D polyline. Convert each
-    /// continuous run from C++ Z-up without reconnecting the gaps.
-    fn segments(self, lines: Vec<Vec<Vec3>>) -> impl Iterator<Item = Self> {
-        lines
-            .into_iter()
-            .filter(|line| line.len() >= 2)
-            .map(move |line| Self {
-                points: line.into_iter().map(|p| (p.x, p.z, p.y)).collect(),
-                ..self.clone()
-            })
     }
 }

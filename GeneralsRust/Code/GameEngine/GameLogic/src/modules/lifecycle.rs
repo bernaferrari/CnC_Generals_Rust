@@ -7,19 +7,9 @@
 /// callers lend the same mutable module used to apply an upgrade.
 pub(crate) trait UpgradeModuleInterface: Send + Sync {
 
-    /// Notify module that its owning object is being deleted.
-    fn on_delete(&mut self, object: &mut Object) {
-        let _ = object;
-    }
 
-    /// Notify module that its owning object was captured by another player.
-    fn on_capture(
-        &mut self,
-        _object: &mut Object,
-        _old_owner: Option<&Arc<RwLock<Player>>>,
-        _new_owner: Option<&Arc<RwLock<Player>>>,
-    ) {
-    }
+
+
 }
 
 /// Destroy module interface

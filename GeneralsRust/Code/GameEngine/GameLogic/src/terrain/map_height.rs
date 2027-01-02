@@ -81,20 +81,6 @@ impl TerrainLogic {
         if layer != PathfindLayerEnum::Ground {
             let pos = Coord3D::new(x, y, height);
 
-            if layer == PathfindLayerEnum::Wall {
-                if !clip || self.is_point_on_wall(&pos) {
-                    if let Some(out) = normal {
-                        *out = ground_normal;
-                    }
-                    return self.get_wall_height();
-                }
-
-                if let Some(out) = normal {
-                    *out = ground_normal;
-                }
-                return height;
-            }
-
             if let Some(bridge) = self.find_bridge_layer_at(&pos, layer, clip) {
                 let mut bridge_normal = Coord3D::new(0.0, 0.0, 1.0);
                 let bridge_height = bridge.get_bridge_height(&pos, Some(&mut bridge_normal));
@@ -142,105 +128,6 @@ impl TerrainLogic {
         }
         ret.z = self.get_ground_height(ret.x, ret.y, None);
         ret
-    }
-
-    pub(super) fn get_wall_height(&self) -> Real {
-        the_ai()
-            .read()
-            .ok()
-            .and_then(|ai| Some(ai.get_ai_data()).map(|data| data.wall_height))
-            .unwrap_or(0.0)
-    }
-
-    pub(super) fn is_point_on_wall(&self, pos: &Coord3D) -> bool {
-        let ai_store = the_ai();
-        if let Ok(ai_guard) = ai_store.read()
-            && let Some(pathfinder) = ai_guard.pathfinder()
-                && let Ok(pathfinder_guard) = pathfinder.read() {
-                    return pathfinder_guard.is_point_on_wall(pos);
-                }
-        self.is_point_on_wall_fallback(pos)
-    }
-
-    pub(super) fn is_point_on_wall_fallback(&self, pos: &Coord3D) -> bool {
-        let cell_pad = PATHFIND_CELL_SIZE_F * 0.5;
-        // Wave 341: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-        for obj_id in OBJECT_REGISTRY.get_all_object_ids() {
-            let obj = match OBJECT_REGISTRY.get_object(obj_id) {
-                Some(v) => v,
-                None => continue,
-            };
-            let obj_guard = match obj.read() {
-                Ok(v) => v,
-                Err(_) => continue,
-            };
-            if true {
-                if !obj_guard.is_any_kind_of(&[KindOf::Barrier]) {
-                    continue;
-                }
-                let wall_pos = obj_guard.get_position();
-                let geom = obj_guard.get_template().get_template_geometry_info();
-                let radius = geom.get_bounding_circle_radius();
-                let dx = wall_pos.x - pos.x;
-                let dy = wall_pos.y - pos.y;
-                let dist_sq = dx * dx + dy * dy;
-                let allowed = radius + cell_pad;
-                if dist_sq <= allowed * allowed {
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    /// Find farthest edge point
-    /// Determine the layer for a destination position (C++ getLayerForDestination).
-    pub(crate) fn get_layer_for_destination(&self, pos: &Coord3D) -> PathfindLayerEnum {
-        self.get_layer_for_destination_with_wall(
-            pos,
-            || self.get_wall_height(),
-            || self.is_point_on_wall(pos),
-        )
-    }
-
-    pub(crate) fn get_layer_for_destination_with_wall(
-        &self,
-        pos: &Coord3D,
-        wall_height: impl FnOnce() -> Real,
-        is_point_on_wall: impl FnOnce() -> bool,
-    ) -> PathfindLayerEnum {
-        let ground_z = self.get_ground_height(pos.x, pos.y, None);
-        let mut best_layer = PathfindLayerEnum::Ground;
-        let mut best_distance = (pos.z - ground_z).abs();
-
-        if best_distance == 0.0 {
-            return best_layer;
-        }
-
-        let wall_height = wall_height();
-        if best_distance > wall_height * 0.5 && is_point_on_wall() {
-            let delta = (pos.z - wall_height).abs();
-            if delta < best_distance {
-                best_layer = PathfindLayerEnum::Wall;
-                best_distance = delta;
-            }
-        }
-
-        for bridge in self.map.geometry.bridges.iter() {
-            if bridge.is_point_on_bridge(pos) {
-                let bridge_z = bridge.get_bridge_height(pos, None);
-                let delta = (pos.z - bridge_z).abs();
-                if delta < best_distance {
-                    best_layer = bridge.get_layer();
-                    best_distance = delta;
-                }
-            }
-        }
-
-        best_layer
     }
 
     pub fn find_farthest_edge_point(&self, farthest_from: &Coord3D) -> Coord3D {

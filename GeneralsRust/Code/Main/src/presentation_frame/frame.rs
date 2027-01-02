@@ -120,15 +120,15 @@ impl FrameObjects {
         mut inputs: Vec<ProjectileRenderInput>,
     ) -> Vec<ProjectileRenderInput> {
         if let Some(index) = self.0.index.get() {
-            inputs.retain(|input| input.driver == ProjectileDriver::Legacy || !index.contains_key(&input.id));
+            inputs.retain(|input| !index.contains_key(&input.id));
         } else if !inputs.is_empty() {
             let mut standalone: game_engine::common::fast_hash::FxHashSet<_> =
-                inputs.iter().filter(|input| input.driver == ProjectileDriver::Host).map(|input| input.id).collect();
+                inputs.iter().map(|input| input.id).collect();
             for object in self {
                 standalone.remove(&object.id);
                 if standalone.is_empty() { break; }
             }
-            inputs.retain(|input| input.driver == ProjectileDriver::Legacy || standalone.contains(&input.id));
+            inputs.retain(|input| standalone.contains(&input.id));
         }
         inputs
     }

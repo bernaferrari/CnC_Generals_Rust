@@ -317,87 +317,12 @@ impl W3DLaserDraw {
             data.texture_name.as_str()
         }))
     }
-    /// Compatibility scene submission shares the receiving geometry kernel.
-    /// The owner-aware form binds line lifetime to the driving Drawable's
-    /// visual world; ownerless harnesses keep the active-service fallback.
-    pub(crate) fn draw_from_update(
-        &mut self,
-        input: LaserDrawInput,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) {
-        let visual_world = driver.and_then(|driver| driver.visual_world_services());
-        let submission = match visual_world.as_ref() {
-            Some(services) => crate::lock_or_recover(services.scene_submission()).clone(),
-            None => crate::helpers::active_scene_submission(),
-        };
-        let aspect = {
-            let Some(texture_name) = self.texture_name() else {
-                return;
-            };
-            match visual_world.as_ref() {
-                Some(services) => {
-                    let hook = services.client_visuals().hooks.lock().texture_aspect_hook;
-                    hook.and_then(|hook| hook(&texture_name)).unwrap_or(1.0)
-                }
-                None => crate::object::draw::texture_aspect_ratio(&texture_name).unwrap_or(1.0),
-            }
-        };
-        let terrain_world = visual_world
-            .as_ref()
-            .map(|services| std::sync::Arc::clone(services.terrain()));
-        let mut terrain = |x, y| {
-            if let Some(terrain) = terrain_world.as_ref() {
-                return Some(match terrain.try_read() {
-                    Ok(terrain) => terrain.get_ground_height(x, y, None),
-                    Err(_) => 0.0,
-                });
-            }
-            crate::helpers::TheTerrainLogic::get()
-                .map(|terrain| terrain.get_ground_height(x, y, None))
-        };
-        let geometry = self.geometry_with_services(input, aspect, &mut terrain);
-        self.sync_scene_line_count(self.lines.len());
-        // Geometry is emitted in original segment/descending-beam visitation order.
-        let beams = self.line_beams;
-        for (ordinal, desc) in geometry.iter().enumerate() {
-            let index = ordinal / beams * beams + beams - 1 - ordinal % beams;
-            match self.scene_line_ids[index] {
-                None => {
-                    if let Some(s) = submission.as_ref() {
-                        self.scene_line_ids[index] = s.submit_line(0, desc);
-                        if self.scene_line_ids[index].is_some() {
-                            self.scene_line_submission = Some(std::sync::Arc::downgrade(s));
-                        }
-                    }
-                }
-                Some(id) => {
-                    let line_submission = self
-                        .scene_line_submission
-                        .as_ref()
-                        .and_then(std::sync::Weak::upgrade)
-                        .or_else(|| submission.clone());
-                    if let Some(s) = line_submission {
-                        s.update_line(id, desc);
-                    }
-                }
-            }
-        }
-    }
+
 }
 
 impl DrawModule for W3DLaserDraw {
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DLaserDraw::bind_owner_id(self, owner_id);
-    }
-
-    fn do_draw_module(
-        &mut self,
-        _transform_mtx: &Matrix3D,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // Laser draw requires its owner's LaserUpdate, as in C++. Drawable::draw
-        // supplies that input explicitly through draw_from_update. An isolated
-        // module has no sibling and follows the C++ missing-update early return.
     }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
@@ -441,13 +366,7 @@ impl LaserDrawInterface for W3DLaserDraw {
         W3DLaserDraw::is_self_dirty(self)
     }
 
-    fn draw_from_update(
-        &mut self,
-        input: LaserDrawInput,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) {
-        W3DLaserDraw::draw_from_update(self, input, driver);
-    }
+
 
     fn laser_texture_name(&self) -> Option<String> {
         self.texture_name().map(|name| name.to_string())

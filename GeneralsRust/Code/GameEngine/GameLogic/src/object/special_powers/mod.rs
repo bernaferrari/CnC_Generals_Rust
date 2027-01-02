@@ -69,17 +69,11 @@ impl SpecialPowerModuleInterface for NoopSpecialPowerModule {
         0
     }
 
-    fn is_ready(&self) -> bool {
-        false
-    }
 
     fn get_special_power_template(&self) -> Option<Arc<dyn Any>> {
         None
     }
 
-    fn get_power_name(&self) -> String {
-        String::new()
-    }
 
 
     fn pause_countdown(&mut self, _pause: bool) {}

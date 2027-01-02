@@ -144,7 +144,6 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 frames.client_frame,
             )?;
         }
-        particles.set_local_player_index(self.local_player_id);
         // A retained Core Display walk, when present, performs its ordered
         // Draw→particle phase afterward; native callbacks never enter it.
         if advance_particles {
@@ -187,24 +186,22 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 };
                 let mut receiving =
                     crate::effects::particle_manager::NativeParticleObjectLifecycle {
-                        object_is_live: lifecycle.object_is_live,
                         object_pose: &object_pose,
                         terrain: lifecycle.terrain,
                         attached_object_lost: &mut *lifecycle.attached_object_lost,
                     };
-                particles.update_with_receiving_drawables_and_objects(
-                    self.local_player_id as i32,
+                particles.update_attached(
                     frames.logic_frame,
                     frames.client_frame,
-                    &resolve,
-                    &mut receiving,
+                    Some(&resolve),
+                    Some(&mut receiving),
                 );
             } else {
-                particles.update_with_receiving_drawables(
-                    self.local_player_id as i32,
+                particles.update_attached(
                     frames.logic_frame,
                     frames.client_frame,
-                    &resolve,
+                    Some(&resolve),
+                    None,
                 );
             }
         }

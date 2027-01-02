@@ -50,7 +50,7 @@ use game_engine::common::user_preferences::UserPreferences;
 use generals_game_domain::primitives::{INVALID_ID, ObjectID, Real};
 use generals_presentation::client_dto::{TruckDrawLivePhysics};
 use gamelogic::helpers::{
-    TheGameClient, TheGameLogic,
+    TheGameLogic,
     };
 use game_engine::common::thing::draw_module_data::{ W3DScienceModelDrawModuleData,
 };

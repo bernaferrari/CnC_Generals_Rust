@@ -102,11 +102,6 @@ impl ScoreKeeper {
         *entry += 1;
     }
 
-    fn scoring_enabled() -> bool {
-        // C++ ScoreKeeper.cpp:101 — TheGameLogic->isScoringEnabled().
-        TheGameLogic::is_scoring_enabled()
-    }
-
     // Trait-based methods for ScoreableObject integration
     // These allow Object to pass itself directly to ScoreKeeper
 
@@ -116,7 +111,7 @@ impl ScoreKeeper {
         &mut self,
         object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
     ) {
-        self.add_object_captured_obj_with_policy(object, Self::scoring_enabled());
+        self.add_object_captured_obj_with_policy(object, true);
     }
 
     fn add_object_captured_obj_with_policy(

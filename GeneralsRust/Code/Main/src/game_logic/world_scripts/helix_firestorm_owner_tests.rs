@@ -86,7 +86,7 @@ fn assert_radius(world: &GameLogic, particles: &mut ParticleSystemManager, id: u
                 EmissionVolumeType::Cylinder
             );
             let mut random = game_engine::common::random_value::RandomState::default();
-            system.begin_frame_emit(0, world.timing.frame, &mut random);
+            system.begin_frame_emit(world.timing.frame, &mut random);
             let emitted = system.take_pending_emissions();
             assert_eq!(emitted.len(), 1);
             let radius = emitted[0].position.distance(emitted[0].emitter_position);

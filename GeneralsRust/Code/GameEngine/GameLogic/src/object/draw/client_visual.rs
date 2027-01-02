@@ -36,22 +36,6 @@ pub(crate) fn terrain_decal_texture_name(decal_type: TerrainDecalType) -> &'stat
     }
 }
 
-/// C++ `ThingTemplate::validate` default when `ShadowTexture` is empty.
-pub(crate) fn leftover_default_shadow_texture(
-    geom: Option<game_engine::system::geometry::GeometryType>,
-    authored: &str,
-) -> String {
-    if !authored.is_empty() {
-        return authored.to_string();
-    }
-    match geom {
-        Some(game_engine::system::geometry::GeometryType::Box) => "shadows".to_string(),
-        Some(game_engine::system::geometry::GeometryType::Sphere)
-        | Some(game_engine::system::geometry::GeometryType::Cylinder) => "shadow".to_string(),
-        _ => "shadow".to_string(),
-    }
-}
-
 pub fn register_terrain_decal_client_in(
     services: &crate::system::engine_stores::WorldServices,
     client: Arc<dyn TerrainDecalClient>,
@@ -107,18 +91,4 @@ pub(crate) fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
     hook.and_then(|hook| hook(texture_name))
 }
 
-/// C++ Drawable::getShouldAnimate for a legacy Object.
-pub(crate) fn object_should_animate(obj: &crate::object::Object, consider_power: bool) -> bool {
-    DrawAnimationStatus {
-        script_underpowered: obj.test_script_status_bit(ObjectScriptStatusBit::ScriptUnderpowered),
-        disabled: obj.is_disabled(),
-        produced_at_helipad: obj.is_kind_of(KindOf::ProducedAtHelipad),
-        control_disabled: obj.is_disabled_by_type(DisabledType::DisabledHacked)
-            || obj.is_disabled_by_type(DisabledType::Paralyzed)
-            || obj.is_disabled_by_type(DisabledType::DisabledEmp)
-            || obj.is_disabled_by_type(DisabledType::DisabledSubdued)
-            || obj.is_disabled_by_type(DisabledType::DisabledUnmanned),
-        underpowered: obj.is_disabled_by_type(DisabledType::DisabledUnderpowered),
-    }
-    .should_animate(consider_power)
-}
+

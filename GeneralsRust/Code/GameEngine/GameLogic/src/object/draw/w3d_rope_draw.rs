@@ -228,30 +228,8 @@ fn draw_rope_with_scene_submission(
 }
 
 impl DrawModule for W3DRopeDraw {
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        draw_rope_with_scene_submission(
-            self,
-            transform_mtx,
-            crate::helpers::active_scene_submission(),
-        );
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        _time: &crate::helpers::DrawTimeObservation,
-    ) {
-        let submission = match driver.and_then(|driver| driver.visual_world_services()) {
-            Some(services) => crate::lock_or_recover(services.scene_submission()).clone(),
-            None => crate::helpers::active_scene_submission(),
-        };
-        draw_rope_with_scene_submission(self, transform_mtx, submission);
-    }
+
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         let _ = enable;

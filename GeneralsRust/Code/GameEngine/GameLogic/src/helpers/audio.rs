@@ -186,15 +186,7 @@ struct GameLogicAudioResolver {
 impl AudioEventOwnerResolver for GameLogicAudioResolver {
     fn resolve_object_position(&self, object_id: ObjectID) -> Option<EngineCoord3D> {
         let world = self.world.upgrade()?;
-        if let Some(object) = world.object_registry().get_object(object_id)
-            && let Ok(guard) = object.read() {
-                let position = *guard.get_position();
-                return Some(EngineCoord3D {
-                    x: position.x,
-                    y: position.y,
-                    z: position.z,
-                });
-            }
+        
         // Live host objects are not in leftover TheGameLogic. Host snapshot is
         // Y-up (x, y_height, z_ground); C++ AudioEventRTS is Z-up (x, y_ground, z_height).
         crate::scripting::HostScriptQuery::of(&world)
@@ -206,49 +198,16 @@ impl AudioEventOwnerResolver for GameLogicAudioResolver {
             })
     }
 
-    fn resolve_drawable_position(&self, drawable_id: u32) -> Option<EngineCoord3D> {
-        let world = self.world.upgrade()?;
-        let position = world
-            .client_visuals()
-            .drawables
-            .lock()
-            .get(&drawable_id)?
-            .position;
-        Some(EngineCoord3D {
-            x: position.x,
-            y: position.y,
-            z: position.z,
-        })
+    fn resolve_drawable_position(&self, _drawable_id: u32) -> Option<EngineCoord3D> {
+        None
     }
 
-    fn resolve_object_player_index(&self, object_id: ObjectID) -> Option<Int> {
-        let world = self.world.upgrade()?;
-        let object = world.object_registry().get_object(object_id)?;
-        let controller = object.read().ok()?.controlling_player_id_from_pin().ok()??;
-        let index = Int::try_from(controller).ok()?;
-        world.players().read().ok()?.get_player(index)?;
-        Some(index)
+    fn resolve_object_player_index(&self, _object_id: ObjectID) -> Option<Int> {
+        None
     }
 
-    fn resolve_drawable_player_index(&self, drawable_id: u32) -> Option<Int> {
-        let world = self.world.upgrade()?;
-        let (shroud_status_object_id, drawable) = {
-            let drawables = world.client_visuals().drawables.lock();
-            let state = drawables.get(&drawable_id)?;
-            (state.shroud_status_object_id, state.drawable.clone())
-        };
-
-        if shroud_status_object_id != INVALID_ID {
-            return self.resolve_object_player_index(shroud_status_object_id);
-        }
-
-        let drawable = drawable?;
-        let object_id = drawable.read().ok()?.get_object_id();
-        if object_id == INVALID_ID {
-            return None;
-        }
-
-        self.resolve_object_player_index(object_id)
+    fn resolve_drawable_player_index(&self, _drawable_id: u32) -> Option<Int> {
+        None
     }
 }
 
@@ -532,11 +491,7 @@ impl TheAudio {
         }
     }
 
-    /// TheAudio of the engine that owns `object`; an Object of no world
-    /// plays nowhere.
-    pub(crate) fn of_object(object: &Object) -> Option<Self> {
-        object.owning_world_services().map(|world| Self::of(&world))
-    }
+
 
     /// Register this world as its engine's audio owner/locality/view
     /// resolver and create its AudioManager (C++ `AudioManager::init`).

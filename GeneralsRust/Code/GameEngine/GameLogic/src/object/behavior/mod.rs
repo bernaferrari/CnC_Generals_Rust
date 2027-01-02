@@ -49,7 +49,6 @@ pub mod special_power_update_module {
 pub mod update_module {
 pub(crate) use crate::modules::BehaviorModuleInterface;
 pub(crate) use crate::modules::UpdateModuleInterface;
-pub(crate) use crate::modules::UpdateSleepTime;
 }
 
 // Most compatibility updates use the standard behavior, factory and wrapper.

@@ -231,7 +231,6 @@ impl W3DModelDraw {
     pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
         self.seed_hex_color_from_owner();
-        self.apply_receives_dynamic_lights();
     }
 
     fn on_bound_with_context(
@@ -242,11 +241,9 @@ impl W3DModelDraw {
         self.owner_id = Some(binding.owner_id);
         self.visual_owner = binding.visual_owner.clone();
         self.hex_color = packed_indicator_hex(binding.indicator_color);
-        self.apply_receives_dynamic_lights();
         // Preserve the existing bind-owner then bound-callback sequencing.
         // Both stores use the same driving owner, with no ID lookup.
         self.hex_color = packed_indicator_hex(binding.indicator_color);
-        self.apply_receives_dynamic_lights();
         let Some(default_state) = self.model_data().map(|data| data.default_state) else { return };
         if default_state >= 0 {
             self.set_model_state_for_drawable(default_state as usize, Some(drawable));
@@ -264,34 +261,8 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return;
-        };
-        let Ok(obj) = object.read() else {
-            return;
-        };
-        let night = TheGlobalData::get()
-            .map(|data| data.get_time_of_day() == crate::common::audio::TimeOfDay::Night)
-            .unwrap_or(false);
-        let color = if night {
-            obj.get_night_indicator_color()
-        } else {
-            obj.get_indicator_color()
-        };
-        self.hex_color = packed_indicator_hex(color);
-    }
-
-    fn apply_receives_dynamic_lights(&self) {
-        if self.model_data().is_none_or(|data| data.receives_dynamic_lights) {
-            return;
-        }
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        if let Some(visual_hooks) = self.visual_hook_port() {
-            visual_hooks.set_receives_dynamic_lights(owner_id, false);
-        }
-    }
+        return;
+}
 
     /// C++ `W3DModelDraw::replaceIndicatorColor`.
     pub(crate) fn replace_indicator_color(&mut self, color: i32) {
@@ -405,20 +376,6 @@ impl W3DModelDraw {
         if let Some(states) = port.try_capture(request) {
             port.publish(request.object_id, states);
         }
-    }
-
-    fn with_owner_drawable<R>(
-        &self,
-        func: impl FnOnce(&crate::object::drawable::Drawable) -> R,
-    ) -> Option<R> {
-        let owner_id = self.owner_id?;
-        let object = TheGameLogic::find_object_by_id(owner_id)?;
-        let drawable = {
-            let obj_guard = object.read().ok()?;
-            obj_guard.get_drawable()?
-        };
-        let drawable_guard = drawable.read().ok()?;
-        Some(func(&drawable_guard))
     }
 
     fn resolve_state(&self, state_ref: ActiveModelState) -> Option<parking_lot::MappedRwLockReadGuard<'_, ModelConditionInfo>> {
@@ -544,10 +501,7 @@ impl W3DModelDraw {
             return;
         }
 
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        let Some(metadata) = client.get_animation_metadata(anim.name.as_str()) else {
+        let Some(metadata) = crate::helpers::animation_metadata(anim.name.as_str()) else {
             return;
         };
         if metadata.duration_ms <= 0.0 {
@@ -564,19 +518,6 @@ impl W3DModelDraw {
                     anim.num_frames = metadata.num_frames;
                 }
             }
-    }
-
-    fn owner_drawable_handles(
-        &self,
-    ) -> Option<(
-        ObjectID,
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        std::sync::Arc<std::sync::RwLock<crate::object::drawable::Drawable>>,
-    )> {
-        let owner_id = self.owner_id?;
-        let object = TheGameLogic::find_object_by_id(owner_id)?;
-        let drawable = object.read().ok()?.get_drawable()?;
-        Some((owner_id, object, drawable))
     }
 
     pub(crate) fn take_terrain_track_for_deletion(&mut self) -> Option<u32> {
@@ -658,89 +599,9 @@ impl W3DModelDraw {
         mtx.w_axis.z += rotated.z;
     }
 
-    fn attach_to_drawable_bone_offset_for_owner(
-        &self,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) -> Option<Coord3D> {
-        let (bone_name, fallback_offset) = {
-            let data = self.model_data()?;
-            (data.attach_to_drawable_bone.clone(), data.attach_to_drawable_bone_offset)
-        };
-        if bone_name.is_empty() {
-            return None;
-        }
-        if let Some(cached) = self.attach_offset_cache.get() {
-            return Some(*cached);
-        }
 
-        let queried = if let Some(driver) = driver {
-            Some(
-                driver
-                    .get_pristine_bone_positions(
-                        self,
-                        bone_name.as_str(),
-                        0,
-                        1,
-                    )
-                    .into_iter()
-                    .next(),
-            )
-        } else {
-            self.with_owner_drawable(|drawable| {
-                drawable
-                    .get_pristine_bone_positions(bone_name.as_str(), 0, 1)
-                    .into_iter()
-                    .next()
-            })
-        };
-        if let Some(pos) = queried {
-            let offset = pos.unwrap_or(Coord3D::origin());
-            return Some(*self.attach_offset_cache.get_or_init(|| offset));
-        }
 
-        Some(fallback_offset)
-    }
 
-    fn client_bone_world_transform(
-        &self,
-        bone_name: &AsciiString,
-        transform: &mut Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) -> bool {
-        // C++ returns false on a null render object and does not write.
-        let Some(state) = self.current_state() else {
-            return false;
-        };
-        if state.model_name.as_str().is_empty() {
-            return false;
-        }
-        let bone_index = state
-            .find_pristine_bone_by_name(bone_name.as_str())
-            .map(|(_, bone)| bone.bone_index)
-            .unwrap_or(0);
-        drop(state);
-        if bone_index == 0 {
-            *transform = Matrix3D::IDENTITY;
-            return false;
-        }
-        let Some(world_bone) = driver
-            .map(|owner| owner.get_bone_transform(bone_name.as_str()))
-            .or_else(|| {
-                self.with_owner_drawable(|drawable| drawable.get_bone_transform(bone_name.as_str()))
-            })
-        else {
-            *transform = Matrix3D::IDENTITY;
-            return false;
-        };
-
-        if let Some(world_bone) = world_bone {
-            *transform = world_bone;
-            true
-        } else {
-            *transform = Matrix3D::IDENTITY;
-            false
-        }
-    }
 
     fn adjust_anim_speed_to_movement_speed(&mut self) {
         let Some(state) = self.current_state() else {
@@ -762,27 +623,8 @@ impl W3DModelDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return;
-        };
-        let Ok(obj_guard) = object.read() else {
-            return;
-        };
-        let Some(physics) = obj_guard.get_physics() else {
-            return;
-        };
-        let Ok(physics_guard) = physics.access() else {
-            return;
-        };
-        let speed = physics_guard.get_velocity().length();
-        if speed <= 0.0 {
-            return;
-        }
-
-        // C++ parity: distance-covered animations scale loop duration to unit speed.
-        let desired_duration_ms = distance_covered / speed * MSEC_PER_LOGICFRAME_REAL;
-        self.set_cur_anim_duration_in_msec(desired_duration_ms);
-    }
+        return;
+}
 
     /// Show or hide a named sub-object.
     pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
@@ -899,39 +741,7 @@ impl W3DModelDraw {
         self.sub_objects_dirty = true;
     }
 
-    fn adjust_transform_mtx(&self, transform_mtx: &Matrix3D) -> Matrix3D {
-        self.adjust_transform_mtx_for_owner(transform_mtx, None)
-    }
 
-    fn adjust_transform_mtx_for_owner(
-        &self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) -> Matrix3D {
-        let mut mtx = *transform_mtx;
-
-        // C++ W3DModelDraw.cpp:1974-1982 (CACHE_ATTACH_BONE is defined).
-        if let Some(offset) = self.attach_to_drawable_bone_offset_for_owner(driver) {
-            Self::apply_attach_to_drawable_bone_offset(&mut mtx, offset);
-        }
-
-        // C++ W3DModelDraw.cpp:2000-2012 — construction-percent height sink.
-        let adjust_height = self
-            .current_state()
-            .map(|state| test_flag_bit(state.flags, ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT))
-            .unwrap_or(false);
-        if adjust_height
-            && let Some(owner_id) = self.owner_id {
-                let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |obj| {
-                    let pct = obj.get_construction_percent() as Real;
-                    let height = obj.get_geometry_info().get_max_height_above_position();
-                    if let Some(dz) = Self::construction_percent_z_delta(pct, height) {
-                        Self::translate_z(&mut mtx, dz);
-                    }
-                });
-            }
-        mtx
-    }
 
     fn bind_terrain_track_if_needed(&mut self) {
         if self.track_handle.is_some() {
@@ -958,58 +768,9 @@ impl W3DModelDraw {
         self.track_handle = handle.map(ModelTerrainTrack::Standalone);
     }
 
-    fn update_terrain_track(&mut self) {
-        let Some(ModelTerrainTrack::Standalone(handle)) = self.track_handle else {
-            return;
-        };
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return;
-        };
-        let Ok(obj) = object.read() else {
-            return;
-        };
-        let pos = self
-            .with_owner_drawable(|drawable| drawable.get_position())
-            .unwrap_or_else(|| *obj.get_position());
-        let now = TheGameLogic::get_frame();
-        if self.fully_obscured_by_shroud || obj.test_status(ObjectStatusTypes::Stealthed) {
-            visual_hooks.add_terrain_track_cap(handle, pos.x, pos.y, now);
-        } else {
-            if obj.is_significantly_above_terrain() {
-                visual_hooks.set_terrain_track_airborne(handle);
-            }
-            visual_hooks.add_terrain_track_edge(handle, pos.x, pos.y, now);
-        }
-    }
+    fn update_terrain_track(&mut self) {}
 
-    fn cap_terrain_track(&mut self) {
-        let Some(ModelTerrainTrack::Standalone(handle)) = self.track_handle else {
-            return;
-        };
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        let pos = if let Some(pos) = self.with_owner_drawable(|drawable| drawable.get_position()) {
-            pos
-        } else if let Some(owner_id) = self.owner_id {
-            let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-                return;
-            };
-            let Ok(obj) = object.read() else {
-                return;
-            };
-            *obj.get_position()
-        } else {
-            return;
-        };
-        visual_hooks.add_terrain_track_cap(handle, pos.x, pos.y, TheGameLogic::get_frame());
-    }
+    fn cap_terrain_track(&mut self) {}
 
     fn unbind_terrain_track(&mut self) {
         if let Some(handle) = self.take_terrain_track_for_deletion()
@@ -1018,19 +779,7 @@ impl W3DModelDraw {
             }
     }
 
-    /// Preserve requested draw state even when there is no visual client/resource.
-    pub(crate) fn set_terrain_decal_type_for_object(
-        &mut self,
-        decal_type: TerrainDecalType,
-        owner: &crate::object::Object,
-    ) -> bool {
-        if self.owner_id.is_some_and(|id| id != owner.get_id()) {
-            log::error!("terrain-decal model owner mismatch");
-            return false;
-        }
-        self.terrain_decal = decal_type;
-        true
-    }
+
 
     /// Missing attach-cache query needed by the driving Drawable, outside this entry guard.
     pub(crate) fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
@@ -1041,78 +790,7 @@ impl W3DModelDraw {
         (!data.attach_to_drawable_bone.is_empty()).then(|| data.attach_to_drawable_bone.clone())
     }
 
-    /// C++ setTerrainDecal/adjustTransformMtx using the actual borrowed owner.
-    /// Does not discover or lock the owner/Drawable and does not invoke the visual client.
-    pub(crate) fn prepare_terrain_decal_for_object(
-        &mut self,
-        decal_type: TerrainDecalType,
-        owner: &crate::object::Object,
-        drawable_transform: &Matrix3D,
-        queried_offset: Option<Coord3D>,
-    ) -> Option<TerrainDecalDesc> {
-        if !self.set_terrain_decal_type_for_object(decal_type, owner)
-            || decal_type == TerrainDecalType::None
-        {
-            return None;
-        }
-        let mut transform = *drawable_transform;
-        let (has_attach_bone, fallback_offset) = {
-            let data = self.model_data()?;
-            (!data.attach_to_drawable_bone.is_empty(), data.attach_to_drawable_bone_offset)
-        };
-        if has_attach_bone {
-            if let Some(offset) = queried_offset {
-                let _ = self.attach_offset_cache.set(offset);
-            }
-            let offset = self.attach_offset_cache.get().copied().unwrap_or(fallback_offset);
-            Self::apply_attach_to_drawable_bone_offset(&mut transform, offset);
-        }
-        let adjust_height = self
-            .current_state()
-            .map(|state| test_flag_bit(state.flags, ACBIT_ADJUST_HEIGHT_BY_CONSTRUCTION_PERCENT))
-            .unwrap_or(false);
-        if adjust_height
-            && let Some(dz) = Self::construction_percent_z_delta(
-                owner.get_construction_percent() as Real,
-                owner.get_geometry_info().get_max_height_above_position(),
-            ) {
-                Self::translate_z(&mut transform, dz);
-            }
-        let template = owner.get_template();
-        let texture = if decal_type == TerrainDecalType::ShadowTexture {
-            template.get_shadow_texture_name().to_owned()
-        } else {
-            terrain_decal_texture_name(decal_type).to_owned()
-        };
-        let shadow_type = crate::common::types::SHADOW_ALPHA_DECAL;
-        let (size_x, size_y) = self.resolve_projected_decal_size(
-            shadow_type,
-            template.get_shadow_size_x(),
-            template.get_shadow_size_y(),
-            owner.get_geometry_info(),
-        );
-        let position = Coord3D::new(transform.w_axis.x, transform.w_axis.y, transform.w_axis.z);
-        let layer_height = self.visual_hook_port().and_then(|hooks| {
-            hooks.projected_decal_layer_height(position.x, position.y, owner.get_layer())
-        });
-        Some(TerrainDecalDesc {
-            object_id: owner.get_id(),
-            texture_name: texture,
-            size_x,
-            size_y,
-            offset_x: template.get_shadow_offset_x(),
-            offset_y: template.get_shadow_offset_y(),
-            opacity: 1.0,
-            position,
-            angle: Self::matrix_z_rotation(&transform),
-            hidden: self.hidden,
-            shrouded: self.fully_obscured_by_shroud,
-            shadow_enabled: self.shadow_enabled,
-            is_unit_blob: false,
-            shadow_type,
-            layer_height,
-        })
-    }
+
 
     fn apply_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         self.terrain_decal = decal_type;
@@ -1138,36 +816,6 @@ impl W3DModelDraw {
         let mut angle = 0.0;
         let mut shadow_type = crate::common::types::SHADOW_ALPHA_DECAL;
         let mut layer = crate::common::PathfindLayerEnum::Ground;
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |obj| {
-            if let Some(drawable_mtx) =
-                self.with_owner_drawable(|drawable| drawable.get_transform_matrix())
-            {
-                let adjusted = self.adjust_transform_mtx(&drawable_mtx);
-                position = Coord3D::new(adjusted.w_axis.x, adjusted.w_axis.y, adjusted.w_axis.z);
-                angle = Self::matrix_z_rotation(&adjusted);
-            } else {
-                position = *obj.get_position();
-                angle = obj.get_orientation();
-            }
-            let tmpl = obj.get_template().as_ref();
-            if decal_type == TerrainDecalType::ShadowTexture || texture.is_empty() {
-                texture = leftover_default_shadow_texture(
-                    tmpl.get_template_geometry_type(),
-                    tmpl.get_shadow_texture_name(),
-                );
-            }
-            if decal_type == TerrainDecalType::ShadowTexture {
-                shadow_type = tmpl.get_shadow_type_bits();
-            }
-            size = self.resolve_projected_decal_size(
-                shadow_type,
-                tmpl.get_shadow_size_x(),
-                tmpl.get_shadow_size_y(),
-                obj.get_geometry_info(),
-            );
-            offset = (tmpl.get_shadow_offset_x(), tmpl.get_shadow_offset_y());
-            layer = obj.get_layer();
-        });
         let layer_height = visual_hooks.projected_decal_layer_height(position.x, position.y, layer);
 
         visual_hooks.set_terrain_decal(&TerrainDecalDesc {
@@ -1199,46 +847,16 @@ impl W3DModelDraw {
         let Some(visual_hooks) = self.visual_hook_port() else {
             return;
         };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return;
-        };
-        let Ok(obj) = object.read() else {
-            return;
-        };
-        let (position, angle) = if let Some(drawable_mtx) =
-            self.with_owner_drawable(|drawable| drawable.get_transform_matrix())
-        {
-            let adjusted = self.adjust_transform_mtx(&drawable_mtx);
-            (
-                Coord3D::new(adjusted.w_axis.x, adjusted.w_axis.y, adjusted.w_axis.z),
-                Self::matrix_z_rotation(&adjusted),
-            )
-        } else {
-            (*obj.get_position(), obj.get_orientation())
-        };
-        let layer_height =
-            visual_hooks.projected_decal_layer_height(position.x, position.y, obj.get_layer());
-        visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
-        visual_hooks.set_terrain_decal_layer_height(owner_id, layer_height);
-    }
+        return;
+}
 
     fn owner_should_animate(&self, animations_require_power: bool) -> bool {
-        if let Some(should) = self.with_owner_drawable(|drawable| {
-            drawable.get_should_animate(animations_require_power)
-        }) {
-            return should;
-        }
+        
         let Some(owner_id) = self.owner_id else {
             return true;
         };
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return true;
-        };
-        let Ok(obj) = object.read() else {
-            return true;
-        };
-        object_should_animate(&obj, animations_require_power)
-    }
+        return true;
+}
 }
 
 /// C++ `replaceIndicatorColor`: zero stays zero, else OR opaque alpha.

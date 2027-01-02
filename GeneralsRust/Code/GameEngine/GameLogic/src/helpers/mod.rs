@@ -18,10 +18,7 @@ use crate::error::GameLogicError as GameError;
 use crate::modules::UpdateModulePtr;
 use crate::object::draw::w3d_laser_draw::W3DLaserDrawModuleData;
 use crate::object::draw::w3d_tree_draw::W3DTreeDrawModuleData;
-use crate::object::drawable::{Drawable, DrawableArcExt,};
-use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::SpecialPowerTemplate;
-use crate::object::{Object,};
 use game_engine::common::audio::audio_event_rts::{
     AudioEventOwnerResolver, register_audio_event_owner_resolver,
 };
@@ -50,12 +47,6 @@ use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::sync::RwLock;
-
-/// Wave 281: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
 
 #[macro_use]
 mod random;

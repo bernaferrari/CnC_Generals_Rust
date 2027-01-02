@@ -50,17 +50,7 @@ impl Team {
     /// Set controlling player
     pub(crate) fn set_controlling_player_id(&mut self, player_id: Option<UnsignedInt>) {
         let members = self.set_controlling_player_id_for_owned_members(player_id);
-        if members.is_empty() || dual_world_registry_unavailable() {
-            return;
-        }
-
-        // C++ parity (Team::setControllingPlayer): refresh partition/shroud state of all members
-        // when team control changes.
-        for object_id in members {
-            let _ = OBJECT_REGISTRY.with_object_mut(object_id, |object_guard| {
-                object_guard.handle_partition_cell_maintenance();
-            });
-        }
+        return;
     }
 
     /// Commit this team's controller and release the changed member roster for

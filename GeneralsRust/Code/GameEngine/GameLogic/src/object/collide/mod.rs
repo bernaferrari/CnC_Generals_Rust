@@ -30,7 +30,6 @@ use crate::common::{ GameError, ObjectId,
 use crate::damage::{
     DamageType as EngineDamageType, DeathType as EngineDeathType,
 };
-use crate::object::Object;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -95,39 +94,9 @@ impl<T: LegacyCollideAdapter> CollideModule for T {
 pub(crate) trait GameObject: Send + Sync {
 }
 
-impl GameObject for Arc<RwLock<Object>> {
 
 
 
-
-
-
-
-
-
-
-
-
-
-
-}
-
-impl<T: GameObject + ?Sized> GameObject for Box<T> {
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-}
 
 /// Errors that can occur during collision processing
 #[derive(Debug, Clone)]

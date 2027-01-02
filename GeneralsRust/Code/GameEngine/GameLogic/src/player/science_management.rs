@@ -106,53 +106,6 @@ impl Player {
         // C++ Player.cpp:2510 - add to sciences vector
         self.sciences.push(science);
 
-        // C++ Player.cpp:2512-2543
-        // 'wake up' any special powers controlled by this science
-        //
-        // The full C++ logic iterates team prototypes, teams, and objects. In the Rust port we
-        // currently have direct ownership tracking (`Player::owned_objects`) and a central
-        // `ObjectManager`, so we can implement the essential behavior: re-activate any update
-        // modules that were sleeping forever while the prerequisite science was missing.
-        //
-        // This is intentionally conservative: it only wakes modules sleeping forever so we don't
-        // disturb modules that are intentionally sleeping for timing/performance reasons.
-        {
-            use crate::helpers::TheGameLogic;
-            use crate::object_manager::get_object_manager;
-
-            let current_frame = if world.is_some() { frame } else { TheGameLogic::get_frame() };
-            let obj_mgr = world.map(|world| std::sync::Arc::clone(world.objects()))
-                .unwrap_or_else(get_object_manager);
-            let obj_mgr_lock = &*obj_mgr;
-            if let Ok(manager) = obj_mgr_lock.read() {
-                let owned_ids =
-                    manager.get_objects_owned_by_player(self.player_index as UnsignedInt);
-                for object_id in owned_ids {
-                    if let Some(instance_arc) = manager.get_object(object_id) {
-                        let instance_lock = instance_arc;
-                        if let Ok(instance) = instance_lock.write() {
-                            for mut behavior in instance.get_behavior_modules() {
-                                if let Ok(mut module_guard) = behavior.access()
-                                    && let Some(module) =
-                                        module_guard.get_special_power_module_interface()
-                                    {
-                                        let required_science = module
-                                            .get_special_power_template_full()
-                                            .map(|template| template.get_required_science())
-                                            .unwrap_or(SCIENCE_INVALID);
-                                        if required_science == science {
-                                            module.on_special_power_creation();
-                                            // C++ Player.cpp:2536-2538 — instantly ready.
-                                            module.set_ready_frame(current_frame);
-                                        }
-                                    }
-                            }
-                        };
-                    }
-                }
-            };
-        }
-
         if !self.player_team_prototypes.is_empty() {
             if let Some(world) = world {
                 let hooks = world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone());

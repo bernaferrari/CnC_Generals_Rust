@@ -40,7 +40,7 @@ fn interleaved() -> ParticleSystemManager {
                 system.stop();
             }
         }
-        manager.update(0, frame);
+        manager.update(frame);
     }
     // Timestamps are not identity or FIFO evidence; all particles may have equal ones.
     for id in [77, 3] {
@@ -74,7 +74,7 @@ fn inline_owner() -> ParticleSystemManager {
         .find_particle_system_mut(3)
         .unwrap()
         .set_master(Some(77));
-    manager.update(0, 1);
+    manager.update(1);
     manager
 }
 
@@ -172,7 +172,7 @@ fn particle_eviction_controller_detaches_and_destroys_child_chain_until_normal_r
             &mut |lo, _| lo,
         )
         .unwrap();
-    manager.update(0, 1);
+    manager.update(1);
     let controlled = manager.find_particle_system(id).unwrap().particles()[0]
         .controlled_system
         .unwrap();
@@ -200,18 +200,18 @@ fn particle_eviction_controller_detaches_and_destroys_child_chain_until_normal_r
     let child = manager.find_particle_system_mut(controlled).unwrap();
     child.set_position(Vec3::new(99.0, 0.0, 0.0));
     child.set_initial_delay(0);
-    child.begin_frame_emit(0, 2, &mut game_engine::common::random_value::RandomState::default());
+    child.begin_frame_emit(2, &mut game_engine::common::random_value::RandomState::default());
     assert_eq!(
         child.position(),
         Vec3::new(99.0, 0.0, 0.0),
         "eviction detached the actual control pose"
     );
     child.set_initial_delay(2);
-    manager.update(0, 2);
+    manager.update(2);
     assert!(manager.find_particle_system(controlled).is_some());
-    manager.update(0, 3);
+    manager.update(3);
     assert!(manager.find_particle_system(controlled).is_some());
-    manager.update(0, 4);
+    manager.update(4);
     assert!(manager.find_particle_system(controlled).is_none());
     assert!(manager.find_particle_system(slave).is_none());
     assert_eq!(manager.field_particle_count(), 17);
@@ -235,7 +235,7 @@ fn particle_eviction_admission_exhaustion_rejects_without_mutation() {
         count
     );
     manager.find_particle_system_mut(77).unwrap().start();
-    manager.update(0, 1);
+    manager.update(1);
     assert_eq!(
         manager.particle_count(),
         0,
@@ -368,7 +368,7 @@ fn particle_eviction_matches_reference_order_across_priorities_deaths_and_batche
 
     // Advance one frame so lifetime=1 particles die during integration:
     // system 2 loses a middle particle (head unchanged), system 4 loses its front.
-    manager.update(0, 1);
+    manager.update(1);
 
     assert_eq!(manager.remove_oldest_particles(0, ParticlePriorityType::AlwaysRender), 0);
     assert_eq!(manager.remove_oldest_particles(5, ParticlePriorityType::None), 0);

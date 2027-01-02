@@ -10,16 +10,6 @@ pub(crate) trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
     fn release_object(&mut self, object_id: ObjectID) -> Result<(), String>;
     fn get_contained_objects(&self) -> Cow<'_, [ObjectID]>;
 
-    /// Whether this container encloses (hides/masks) the given contained object.
-    ///
-    /// C++ reference: `ContainModuleInterface::isEnclosingContainerFor`.
-    ///
-    /// Most containers enclose their passengers; specialized riders (e.g. Overlord/Helix payloads)
-    /// are expected to override this to return `false` for visible riders.
-    fn is_enclosing_container_for(&self, _obj: &Object) -> bool {
-        true
-    }
-
     /// Whether this container can be garrisoned (default: false).
     fn is_garrisonable(&self) -> bool {
         false
@@ -38,16 +28,7 @@ pub(crate) trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
         false
     }
 
-    /// Notify container that its owning object has been captured.
-    /// Matches C++ `ContainModuleInterface::onCapture`.
-    fn on_capture(
-        &mut self,
-        _owner: &Object,
-        _old_owner: Option<&Arc<RwLock<Player>>>,
-        _new_owner: Option<&Arc<RwLock<Player>>>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
+
 
     /// Return the special rider object for Overlord-style containers.
     fn friend_get_rider(&self) -> Option<ObjectID> {

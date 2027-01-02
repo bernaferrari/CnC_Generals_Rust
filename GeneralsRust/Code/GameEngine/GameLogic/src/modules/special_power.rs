@@ -8,8 +8,6 @@ pub(crate) trait SpecialPowerModuleInterface: Send + Sync {
     /// Get the frame when this power will be ready
     fn get_ready_frame(&self) -> u32;
 
-    /// Check if the power is ready to fire
-    fn is_ready(&self) -> bool;
     /// Get the special power template associated with this module
     fn get_special_power_template(&self) -> Option<Arc<dyn std::any::Any>>;
 
@@ -31,7 +29,6 @@ pub(crate) trait SpecialPowerModuleInterface: Send + Sync {
     fn set_ready_frame(&mut self, _frame: u32) {}
 
     // New methods from special_power_module.rs for full functionality
-    fn get_power_name(&self) -> String;
     fn pause_countdown(&mut self, pause: bool);
 
     fn on_special_power_creation(&mut self) {

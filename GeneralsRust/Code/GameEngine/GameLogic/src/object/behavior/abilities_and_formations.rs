@@ -55,9 +55,6 @@ pub mod physics_update {
 
     impl PhysicsBehaviorTrait for NoopPhysicsHandle {
 
-        fn get_velocity(&self) -> Vec3 {
-            Vec3::ZERO
-        }
     }
 
     #[derive(Debug, Default, Clone, Copy)]
@@ -66,16 +63,6 @@ pub mod physics_update {
     }
 
     impl PhysicsBehaviorUpdate {
-
-        pub(in crate::object) fn physics_interface(&self) -> &(dyn PhysicsBehaviorTrait + 'static) {
-            &self.handle
-        }
-
-        pub(in crate::object) fn physics_interface_mut(
-            &mut self,
-        ) -> &mut (dyn PhysicsBehaviorTrait + 'static) {
-            &mut self.handle
-        }
 
         #[cfg(test)]
         pub(in crate::object) fn set_freefall_for_test(&mut self) {}
@@ -91,9 +78,6 @@ pub mod physics_update {
 
     impl BehaviorModuleInterface for PhysicsBehaviorUpdate {}
     impl UpdateModuleInterface for PhysicsBehaviorUpdate {
-        fn update_simple(&mut self) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
     }
 }
 

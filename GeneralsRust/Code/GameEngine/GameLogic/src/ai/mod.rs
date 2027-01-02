@@ -13,14 +13,12 @@ pub use crate::common::Coord3D;
 pub(crate) use crate::common::Real;
 use crate::common::ObjectID;
 use crate::modules::AIAttitudeType;
-use crate::object::Object;
 
 pub(crate) type ObjectId = ObjectID;
 pub(crate) type FormationId = u32;
 pub(crate) type TeamName = String;
 
 pub mod integration;
-pub mod object_registry;
 pub(crate) mod target_acquisition;
 
 // Constants
@@ -106,20 +104,8 @@ pub(crate) use generals_sim::error::AiError;
 
 // Main AI subsystem
 mod ai_system;
-pub(crate) use ai_system::AI;
 
 pub(crate) use pathfind_complete::PathfindingSystem as Pathfinder;
-
-/// C++ `TheAI` accessor: the active GameLogic world's AI store
-/// (C++ AI.cpp:280). Resolves through the GameLogic-owned
-/// [`crate::system::engine_stores`] context: worlds install a fresh bundle
-/// at their start/commit boundaries, so per-world AI/AiData mutations and
-/// lock poisoning die with the world instead of leaking across tests or
-/// matches. While no world is active this resolves to the engine-lifetime
-/// fallback bundle (C++ has one process-lifetime engine).
-pub(crate) fn the_ai() -> Arc<RwLock<AI>> {
-    crate::system::engine_stores::the_ai()
-}
 
 // AI behavior modules
 pub mod dock;

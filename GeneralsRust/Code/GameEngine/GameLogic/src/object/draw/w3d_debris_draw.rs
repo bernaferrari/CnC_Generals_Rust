@@ -12,7 +12,7 @@ use super::draw_module::{
 };
 use crate::common::*;
 use crate::effects::FXList;
-use crate::helpers::{TheGameClient, TheGameLogic};
+use crate::helpers::{ TheGameLogic};
 use generals_presentation::draw::{ModelDrawState, TerrainDecalDesc};
 use game_engine::common::thing::module::{Module,};
 use log::debug;
@@ -150,24 +150,7 @@ impl W3DDebrisDraw {
             return;
         };
         let (position, angle, layer_height, geom_x, geom_y) =
-            if let Some(object) = TheGameLogic::find_object_by_id(owner_id) {
-                if let Ok(obj) = object.read() {
-                    let pos = *obj.get_position();
-                    let geom = obj.get_geometry_info();
-                    let lh = visual_hooks.projected_decal_layer_height(pos.x, pos.y, obj.get_layer());
-                    (
-                        pos,
-                        obj.get_orientation(),
-                        lh,
-                        geom.shape.width.abs() * 2.0,
-                        geom.shape.depth.abs() * 2.0,
-                    )
-                } else {
-                    (Coord3D::origin(), 0.0, None, 0.0, 0.0)
-                }
-            } else {
-                (Coord3D::origin(), 0.0, None, 0.0, 0.0)
-            };
+            (Coord3D::origin(), 0.0, None, 0.0, 0.0);
         let (size_x, size_y) = visual_hooks
             .lookup_model_obj_bounds(self.model_name.as_str())
             .map(|(_, extent)| (extent[0].abs() * 2.0, extent[1].abs() * 2.0))
@@ -262,10 +245,8 @@ impl W3DDebrisDraw {
 
     fn owner_terrain_state(&self) -> Option<(bool, Coord3D)> {
         let owner_id = self.owner_id?;
-        let owner = TheGameLogic::find_object_by_id(owner_id)?;
-        let owner_guard = owner.read().ok()?;
-        Some((owner_guard.is_above_terrain(), *owner_guard.get_position()))
-    }
+        return None;
+}
 
     fn should_transition_to_final(
         state: DebrisAnimState,
@@ -296,60 +277,7 @@ impl W3DDebrisDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        let mut scale = 1.0;
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-            if let Some(drawable) = owner_guard.get_drawable()
-                && let Ok(drawable_guard) = drawable.read() {
-                    scale = drawable_guard.get_instance_scale();
-                }
-        });
-        let world_transform = if (scale - 1.0).abs() < f32::EPSILON {
-            *transform_mtx
-        } else {
-            // C++ Matrix3D::Scale scales the basis only. `from_scale * mtx` also moves translation.
-            Matrix3D::from_cols(
-                transform_mtx.x_axis * scale,
-                transform_mtx.y_axis * scale,
-                transform_mtx.z_axis * scale,
-                transform_mtx.w_axis,
-            )
-        };
-        let anim = self.get_current_animation().clone();
-        if anim.as_str() != self.last_submitted_anim.as_str() {
-            self.anim_time = 0.0;
-            self.last_submitted_anim = anim.clone();
-        } else if self.animation_mode() != 0 {
-            self.anim_time = (self.anim_time + 1.0 / 30.0).min(1.0);
-        }
-        let color = if self.model_color.to_argb_u32() == 0 {
-            None
-        } else {
-            Some(self.model_color.to_argb_u32() | 0xFF00_0000)
-        };
-        let state = ModelDrawState {
-            source: Default::default(),
-            logic_drawable_id: 0,
-            model_name: self.model_name.to_string(),
-            world_transform,
-            render_object_scale: Some(scale),
-            render_object_color: color,
-            condition_flags_bits: 0,
-            bone_overrides: Vec::new(),
-            animation_name: if anim.is_empty() {
-                None
-            } else {
-                Some(anim.to_string())
-            },
-            animation_time: self.anim_time,
-            animation_mode: self.animation_mode(),
-            mesh_uv_overrides: Vec::new(),
-            sub_object_visibility: Vec::new(),
-            weapon_bone_bindings: Default::default(),
-        };
-        client.set_active_object_model_draw(owner_id, state);
+        return;
     }
 }
 
@@ -393,44 +321,6 @@ impl DrawModule for W3DDebrisDraw {
 
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DDebrisDraw::bind_owner_id(self, owner_id);
-    }
-
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        if !self.model_created {
-            return;
-        }
-        let _ = time;
-
-        let old_state = self.current_state;
-        if let Some((is_above_terrain, owner_pos)) = self.owner_terrain_state()
-            && Self::should_transition_to_final(
-                self.current_state,
-                self.state_frame_count,
-                is_above_terrain,
-            ) {
-                self.transition_to_final(&owner_pos, transform_mtx);
-            }
-        if self.current_state != DebrisAnimState::Final && self.is_animation_complete() {
-            if self.current_state == DebrisAnimState::Initial {
-                self.transition_to_flying();
-            } else if self.current_state == DebrisAnimState::Flying {
-                let pos = self
-                    .owner_terrain_state()
-                    .map(|(_, pos)| pos)
-                    .unwrap_or(Coord3D::origin());
-                self.transition_to_final(&pos, transform_mtx);
-            }
-        }
-        if self.current_state != old_state {
-            self.anim_time = 0.0;
-        }
-        self.state_frame_count += 1;
-        self.submit_mesh(transform_mtx);
-        self.sync_debris_shadow_pose(transform_mtx);
     }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
@@ -479,15 +369,6 @@ impl DrawModule for W3DDebrisDraw {
         let Some(owner_id) = self.owner_id else {
             return;
         };
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-            if let Some(drawable) = owner_guard.get_drawable()
-                && let Ok(drawable_guard) = drawable.read() {
-                    let transform = drawable_guard.get_transform_matrix();
-                    drop(drawable_guard);
-                    self.submit_mesh(&transform);
-                    self.sync_debris_shadow_pose(&transform);
-                }
-        });
     }
     fn react_to_geometry_change(&mut self) {}
 

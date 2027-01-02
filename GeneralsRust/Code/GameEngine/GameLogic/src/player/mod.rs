@@ -14,10 +14,8 @@ pub(in crate::player) use crate::build_list_info::BuildListInfo;
 pub(in crate::player) use crate::common::ThingTemplate;
 pub(in crate::player) use crate::common::*;
 pub(in crate::player) use crate::helpers::TheGameLogic;
-pub(in crate::player) use crate::object::Object;
 pub(in crate::player) use generals_sim::battle_plan::BattlePlanBonuses;
 pub(in crate::player) use crate::object::special_power_template::SpecialPowerTemplate;
-pub(in crate::player) use crate::object_manager::get_object_manager;
 pub(in crate::player) use crate::squad::Squad;
 pub(in crate::player) use crate::supply_system::ResourceGatheringManager;
 pub(in crate::player) use crate::team::{

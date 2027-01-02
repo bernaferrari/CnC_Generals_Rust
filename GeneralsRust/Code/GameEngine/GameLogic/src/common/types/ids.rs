@@ -9,13 +9,6 @@
 // engine-coupled geometry items remain here.
 
 // Geometry and positioning
-pub(crate) fn geometry_type_to_u32(geometry_type: EngineGeometryType) -> u32 {
-    match geometry_type {
-        EngineGeometryType::Sphere => 0,
-        EngineGeometryType::Cylinder => 1,
-        EngineGeometryType::Box => 2,
-    }
-}
 
 /// Original shape state is stored once, using Common's C++ GeometryInfo.
 /// Position and angle are observations of the owning Thing, not shape dimensions.
@@ -58,9 +51,6 @@ impl GeometryInfo {
                 self.shape.get_max_height_above_position(),
             ),
         }
-    }
-    pub(crate) fn get_geometry_type(&self) -> EngineGeometryType {
-        self.shape.geometry_type
     }
     pub(crate) fn get_is_small(&self) -> bool {
         self.shape.is_small

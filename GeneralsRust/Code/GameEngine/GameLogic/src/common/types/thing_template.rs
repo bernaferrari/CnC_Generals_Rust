@@ -11,25 +11,14 @@
 pub(crate) trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     fn get_name(&self) -> &AsciiString;
 
-    /// Final override selected by C++ Object::Object before module/data reads.
-    fn constructor_final_override(&self) -> Option<Arc<dyn ThingTemplate>> {
-        None
-    }
     fn get_template_geometry_info(&self) -> GeometryInfo;
     fn get_template_geometry_type(&self) -> Option<EngineGeometryType> {
         None
     }
-    fn calc_vision_range(&self) -> Real;
-    fn calc_shroud_clearing_range(&self) -> Real;
     fn is_kind_of(&self, kind: KindOf) -> bool;
 
     fn weapon_template_sets(&self) -> &[EngineWeaponTemplateSet] {
         &[]
-    }
-    /// C++ ThingTemplate::findArmorTemplateSet on this immutable definition.
-    /// Adapters return the authored set directly; do not copy a second catalog.
-    fn find_armor_template_set(&self, _flags: &ArmorSetBitFlags) -> Option<&ArmorTemplateSet> {
-        None
     }
     fn get_build_cost(&self) -> Int {
         0
@@ -37,10 +26,6 @@ pub(crate) trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     /// C++ ThingTemplate::getFenceWidth().
     fn get_fence_width(&self) -> Real {
         0.0
-    }
-    /// C++ `ThingTemplate::getShadowType` bits (`SHADOW_NONE` = 0).
-    fn get_shadow_type_bits(&self) -> u32 {
-        0
     }
     /// C++ `ThingTemplate::getShadowSizeX`.
     fn get_shadow_size_x(&self) -> Real {
@@ -89,11 +74,6 @@ pub(crate) trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
         0.0
     }
 
-    /// Behavior module descriptors (mirrors C++ ThingTemplate)
-    fn get_behavior_module_info(&self) -> &[TemplateModuleInfo] {
-        &[]
-    }
-
     /// Calculate cost to build with player modifiers.
     /// Uses player modifiers when a Player is supplied.
     fn calc_cost_to_build(&self, player: Option<&dyn std::any::Any>) -> Int {
@@ -118,11 +98,6 @@ pub(crate) trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     /// Extra energy bonus granted by upgrades (e.g., reactor).
     fn get_energy_bonus(&self) -> Int {
         0
-    }
-
-    /// Per-unit sound lookup (matches ThingTemplate::getPerUnitSound).
-    fn get_per_unit_sound(&self, _name: &str) -> Option<game_engine::common::audio::AudioEventRts> {
-        None
     }
 }
 

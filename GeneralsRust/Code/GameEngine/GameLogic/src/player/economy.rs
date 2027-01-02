@@ -23,63 +23,11 @@ impl Player {
     /// Matches C++ Player::onPowerBrownOutChange
     pub(crate) fn on_power_brown_out_change(&mut self, is_brown_out: bool) -> Result<(), GameError> {
         self.set_brownout_radar(is_brown_out);
-        Self::apply_power_brownout_to_owned_objects(self.player_index, is_brown_out);
         Ok(())
     }
 
     pub(super) fn set_brownout_radar(&mut self, is_brown_out: bool) {
         self.radar_disabled = is_brown_out;
-    }
-
-    /// Execute the object phase of C++ Player::onPowerBrownOutChange.
-    /// The driving callback must release its player borrow first: disabling an
-    /// object may look up its player and notify radar or power modules.
-    pub(super) fn apply_power_brownout_to_owned_objects(
-        player_index: PlayerIndex,
-        is_brown_out: bool,
-    ) {
-        Self::apply_power_brownout_in_object_manager(
-            &get_object_manager(), player_index, is_brown_out,
-        );
-    }
-
-    pub(super) fn apply_power_brownout_in_object_manager(
-        manager: &std::sync::RwLock<crate::object_manager::ObjectManager>,
-        player_index: PlayerIndex,
-        is_brown_out: bool,
-    ) {
-        let object_ids = manager
-            .read()
-            .ok()
-            .map(|manager| manager.get_objects_owned_by_player(player_index as UnsignedInt))
-            .unwrap_or_default();
-        for object_id in object_ids {
-            // Resolve each live object in order, rather than retaining future
-            // objects that a preceding module callback might destroy.
-            let object = manager.read().ok().and_then(|manager| {
-                manager
-                    .get_object(object_id)
-                    .and_then(|slot| slot.read().ok().and_then(|instance| instance.base_object()))
-            });
-            let Some(object) = object else {
-                continue;
-            };
-            let Ok(mut object) = object.write() else {
-                continue;
-            };
-            Self::apply_brownout_to_powered_object(&mut object, is_brown_out);
-        }
-    }
-
-    pub(crate) fn apply_brownout_to_powered_object(object: &mut Object, is_brown_out: bool) {
-        if !object.is_kind_of(KindOf::Powered) {
-            return;
-        }
-        if is_brown_out {
-            object.set_disabled(DisabledType::DisabledUnderpowered);
-        } else {
-            object.clear_disabled(DisabledType::DisabledUnderpowered);
-        }
     }
 
     pub fn get_player_color(&self) -> Color {

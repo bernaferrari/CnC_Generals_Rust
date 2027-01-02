@@ -210,7 +210,7 @@ fn particle_destroy_traversal_retains_particles_until_original_update_cleanup() 
     manager.destroy_particle_system(ids[0]);
     assert_eq!(manager.active_system_ids_in_order(), order);
     assert_eq!(manager.particle_count(), 3);
-    manager.update(0, 1);
+    manager.update(1);
     for id in ids {
         let system = manager.find_particle_system(id).unwrap();
         assert!(system.is_destroyed());
@@ -218,7 +218,7 @@ fn particle_destroy_traversal_retains_particles_until_original_update_cleanup() 
         assert_eq!(system.particles()[0].lifetime_left, 1);
     }
     assert_eq!(manager.particle_count(), 3);
-    manager.update(0, 2);
+    manager.update(2);
     assert_eq!(manager.active_system_count(), 0);
     assert_eq!(manager.system_count(), 0);
     assert_eq!(manager.particle_count(), 0);

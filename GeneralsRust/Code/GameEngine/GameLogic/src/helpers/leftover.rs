@@ -29,81 +29,9 @@ pub(crate) struct TheInGameUI;
 
 impl TheInGameUI {
 
-    pub(crate) fn add_superweapon(
-        world: Option<&crate::system::engine_stores::WorldServices>,
-        player_index: Int,
-        power_name: String,
-        object_id: ObjectID,
-        template: &SpecialPowerTemplate,
-    ) {
-        // C++ addSuperweapon (InGameUI.cpp:548-580): the strip counts down
-        // from the owning module's ready frame. A live module wins; a fresh
-        // attach without one starts a full recharge (frame + ReloadTime).
-        let ready_frame = crate::object::registry::OBJECT_REGISTRY
-            .get_object(object_id)
-            .and_then(|obj| {
-                obj.read().ok().and_then(|guard| {
-                    guard.with_special_power_module_interface_by_name(&power_name, |sp| {
-                        sp.get_ready_frame()
-                    })
-                })
-            })
-            .unwrap_or_else(|| TheGameLogic::get_frame() + template.get_reload_time());
-        Self::add_superweapon_at_ready_frame(
-            world,
-            player_index,
-            power_name,
-            object_id,
-            template,
-            ready_frame,
-        );
-    }
 
-    /// Admit a countdown already observed from its receiving simulation owner.
-    /// The native UI store never discovers a Core world to derive its deadline.
-    pub(crate) fn add_superweapon_at_ready_frame(
-        world: Option<&crate::system::engine_stores::WorldServices>,
-        player_index: Int,
-        power_name: String,
-        object_id: ObjectID,
-        template: &SpecialPowerTemplate,
-        ready_frame: UnsignedInt,
-    ) {
-        if let Some(w) = world {
-            let ui = w.in_game_ui();
-            let mut state = ui.write();
-            state.superweapons.retain(|entry| {
-                !(entry.player_index == player_index
-                    && entry.object_id == object_id
-                    && entry.template_id == template.get_id())
-            });
-            state.superweapons.push(SuperweaponEntry {
-                player_index,
-                power_name,
-                object_id,
-                template_id: template.get_id(),
-                ready_frame,
-            });
-        }
-    }
 
-    /// Remove a worker from the idle worker UI list.
-    pub(crate) fn remove_idle_worker(object: &crate::object::Object, player_index: Int) {
-        let world = object.owning_world_services();
-        let world = world.as_deref();
-        if let Some(w) = world {
-            w.in_game_ui().write().idle_workers.remove(object.get_id(), player_index);
-        }
-    }
 
-    /// Add a worker to the idle worker UI list.
-    pub(crate) fn add_idle_worker(object: &crate::object::Object, player_index: Int) {
-        let world = object.owning_world_services();
-        let world = world.as_deref();
-        if let Some(w) = world {
-            w.in_game_ui().write().idle_workers.add(object.get_id(), player_index);
-        }
-    }
 
     /// C++ `InGameUI::objectChangedTeam` — move superweapon timers with the object.
     pub(crate) fn object_changed_team(world: Option<&crate::system::engine_stores::WorldServices>, object_id: ObjectID, old_player: i32, new_player: i32) {

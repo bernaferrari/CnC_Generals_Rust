@@ -104,60 +104,6 @@ fn host_hook_enemy_sighted(q: &crate::scripting::HostScriptQuery, team_name: &st
 }
 
 impl Team {
-    fn compute_enemy_sighted_state(&self) -> (Bool, Bool) {
-        let Some(partition) = ThePartitionManager::get() else {
-            return (false, false);
-        };
-
-        let mut any_alive_in_team = false;
-        for &object_id in &self.members {
-            let Some(found_enemy) = OBJECT_REGISTRY
-                .with_object(object_id, |source| {
-                    if source.is_effectively_dead() {
-                        return None;
-                    }
-                    any_alive_in_team = true;
-
-                    let source_pos = *source.get_position();
-                    let vision_range = source.get_vision_range();
-                    let source_off_map = source.is_off_map();
-
-                    for candidate_id in partition.get_objects_in_range(&source_pos, vision_range) {
-                        if candidate_id == object_id {
-                            continue;
-                        }
-                        let is_enemy = OBJECT_REGISTRY
-                            .with_object(candidate_id, |candidate| {
-                                if candidate.is_effectively_dead() {
-                                    return false;
-                                }
-                                if candidate.is_off_map() != source_off_map {
-                                    return false;
-                                }
-
-                                // C++ Team.cpp:1823-1833: ALLOW_ENEMIES + Alive + SameMapStatus only.
-                                // PartitionFilterStealthedAndUndetected exists in C++ and is unused here.
-                                source.relationship_to(candidate) == Relationship::Enemies
-                            })
-                            .unwrap_or(false);
-                        if is_enemy {
-                            return Some(true);
-                        }
-                    }
-                    Some(false)
-                })
-                .flatten()
-            else {
-                continue;
-            };
-            if found_enemy {
-                return (true, true);
-            }
-        }
-
-        (false, any_alive_in_team)
-    }
-
     /// Check if team was just created
     pub fn is_created(&self) -> Bool {
         self.script_state.created
@@ -179,9 +125,8 @@ impl Team {
         let Some(world) = q.world() else {
             return;
         };
-        let registry = world.object_registry();
-        let registry_empty = registry.is_empty();
-        let host_census = registry_empty && q.host_script_query_has_any();
+        // Without a published census a list keeps its members as the host left them.
+        let host_census = q.host_script_query_has_any();
         let mut step = TeamStateStep::Start;
         while step != TeamStateStep::Done {
             let mut observation = TeamStateObservation::default();
@@ -197,43 +142,21 @@ impl Team {
                     (observation.enemy_sighted, observation.any_live_member) = if host_census {
                         host_hook_enemy_sighted(q, self.name.as_str())
                     } else {
-                        crate::system::engine_stores::with_world_services(world, || {
-                            self.compute_enemy_sighted_state()
-                        })
+                        (false, false)
                     };
                 }
                 TeamStateStep::Destroyed if !self.script_on_destroyed.is_empty() => {
                     observation.live_count = if host_census {
                         host_hook_live_count(q, self.name.as_str())
-                    } else if registry_empty {
-                        // Preserve standalone behavior for lists without a registry or host census.
-                        self.members.len() as Int
                     } else {
-                        self.members
-                            .iter()
-                            .filter(|&&id| {
-                                registry.with_object(id, |object| !object.is_effectively_dead())
-                                    == Some(true)
-                            })
-                            .count() as Int
+                        self.members.len() as Int
                     };
                 }
                 TeamStateStep::Idle if !self.script_on_idle.is_empty() => {
                     (observation.all_ai_idle, observation.any_live_ai) = if host_census {
                         host_hook_idle_state(q, self.name.as_str())
                     } else {
-                        let statuses = self.members.iter().filter_map(|&id| {
-                            registry
-                                .with_object(id, |object| {
-                                    (!object.is_effectively_dead()
-                                        && object.get_ai_update_interface().is_some())
-                                    .then(|| object.is_idle())
-                                })
-                                .flatten()
-                        });
-                        statuses.fold((true, false), |(all_idle, _), idle| {
-                            (all_idle && idle, true)
-                        })
+                        (true, false)
                     };
                 }
                 _ => {}

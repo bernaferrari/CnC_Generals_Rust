@@ -83,12 +83,7 @@ pub(crate) use generals_sim::dozer::DozerTask;
 
         use crate::object::Object;
 
-        pub(crate) fn complete_dozer_for_test(
-            _builder: &Arc<RwLock<Object>>,
-            _structure: &Arc<RwLock<Object>>,
-            _rebuild: bool,
-        ) {
-        }
+
     }
 }
 

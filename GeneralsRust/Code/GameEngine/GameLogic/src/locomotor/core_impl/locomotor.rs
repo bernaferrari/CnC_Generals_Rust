@@ -24,18 +24,5 @@ pub(crate) struct Locomotor {
     flags: u32,
 }
 
-const FLAG_MOVING_BACKWARDS: u32 = 1 << 7;
-
 impl Locomotor {
-
-    pub(crate) fn get_max_speed_for_condition(&self, condition: BodyDamageType) -> Real {
-        let speed = if loco_is_condition_better(condition, movement_penalty_damage_state()) {
-            self.template.max_speed
-        } else {
-            heal_damaged_stat(self.template.max_speed_damaged, self.template.max_speed)
-        };
-        speed.min(self.max_speed)
-    }
-
-    pub(crate) fn is_moving_backwards(&self) -> bool { (self.flags & FLAG_MOVING_BACKWARDS) != 0 }
 }

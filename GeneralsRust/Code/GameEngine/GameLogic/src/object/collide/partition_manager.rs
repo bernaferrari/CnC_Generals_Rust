@@ -9,7 +9,6 @@ use super::collision_geometry::{
     CollideInfo, CollideLocAndNormal, GeometryInfo, collide_test_dispatch,
 };
 use super::{CollisionError, Coord3D, GameObject, ObjectId};
-use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::discrete_circle::DiscreteCircle;
 use game_engine::common::fast_hash::FxHashSet;
 use std::collections::HashMap;
@@ -221,9 +220,6 @@ pub(crate) struct PartitionManager {
     /// (PartitionManager.cpp:2052-2062); here the caller drains and runs
     /// `handle_partition_cell_maintenance` without object guards held.
     cell_changed_events: Vec<ObjectId>,
-    /// Host-side centre-point object index and ghost (`PartitionData`) links
-    /// that used to live in a second per-`GameLogic` manager.
-    pub(crate) host: crate::system::game_logic::HostObjectIndex,
 }
 
 impl PartitionManager {
@@ -237,7 +233,6 @@ impl PartitionManager {
             shroud: super::partition_shroud::PartitionShroudGrid::new(),
             updated_since_last_reset: false,
             cell_changed_events: Vec::new(),
-            host: crate::system::game_logic::HostObjectIndex::new(),
         }
     }
 
@@ -323,13 +318,6 @@ impl PartitionManager {
                     continue;
                 }
                 if filters.is_empty() {
-                    results.push(obj_id);
-                    continue;
-                }
-                let Some(handle) = OBJECT_REGISTRY.get_object(obj_id) else {
-                    continue;
-                };
-                if filters.iter().all(|filter| filter.allow(&handle)) {
                     results.push(obj_id);
                 }
             }

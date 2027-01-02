@@ -8,9 +8,7 @@ pub mod crate_system;
 pub mod damage;
 pub mod engine_stores;
 pub mod world_logic_managers;
-#[path = "game_logic_impl/mod.rs"]
 pub mod game_logic;
-pub mod object_data_provider;
 pub mod radar_notifier;
 pub mod rank_info;
 pub mod shroud_manager;

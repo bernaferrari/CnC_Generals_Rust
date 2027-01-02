@@ -12,7 +12,7 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::helpers::{MeshUvOverrideState, TheGameClient, TheParticleSystemManager};
+use crate::helpers::{MeshUvOverrideState, TheParticleSystemManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
@@ -161,7 +161,7 @@ impl W3DTankDraw {
         };
         let owner_id = self.base.owner_id();
         let drawable_attached = owner_id.is_some_and(|id| {
-            TheGameClient::get().is_some_and(|client| client.find_drawable_by_id(id).is_some())
+            false
         });
         let guard = self.data.read();
         let Some(data) = tank_data(&*guard) else {return};
@@ -369,25 +369,7 @@ impl W3DTankDraw {
         let Some(owner_id) = self.base.owner_id() else {
             return;
         };
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        let overrides: Vec<MeshUvOverrideState> = self
-            .treads
-            .iter()
-            .filter(|tread| !tread.mesh_name.is_empty())
-            .map(|tread| MeshUvOverrideState {
-                mesh_name_prefix: tread.mesh_name.clone(),
-                u_offset: tread.uv_offset,
-                v_offset: 0.0,
-            })
-            .collect();
-        if overrides.is_empty() {
-            return;
-        }
-        let _ = client.with_active_object_model_draw(owner_id, |state| {
-            state.mesh_uv_overrides = overrides;
-        });
+        return;
     }
 
     /// Update tread animation based on movement
@@ -565,81 +547,7 @@ impl DrawModule for W3DTankDraw {
         handled
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        // C++ W3DTankDraw.cpp:288-291 — frozen tactical view or script time skips the whole draw.
-        if time.is_frozen() {
-            return;
-        }
-        self.update_tread_objects();
-        let mut direction = Coord3D::new(transform_mtx.x_axis.x, transform_mtx.x_axis.y, 0.0);
-        let mut turning = 0.0;
-        let mut is_motive = false;
-
-        if let Some(owner_id) = self.base.owner_id() {
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-                let (dir_x, dir_y) = owner_guard.get_unit_direction_vector_2d();
-                if dir_x != 0.0 || dir_y != 0.0 {
-                    direction = Coord3D::new(dir_x, dir_y, 0.0);
-                }
-
-                if let Some(physics) = owner_guard.get_physics()
-                    && let Ok(physics_guard) = physics.access() {
-                        let velocity = physics_guard.get_velocity();
-                        self.current_velocity =
-                            (velocity.x * velocity.x + velocity.y * velocity.y).sqrt();
-                        turning = physics_guard.get_turning();
-                        is_motive = physics_guard.is_motive();
-                    }
-
-                if let Some(ai) = owner_guard.get_ai_update_interface()
-                    && let Ok(ai_guard) = ai.lock() {
-                        let locomotor_speed = owner_guard.cur_locomotor_speed_with_ai(&*ai_guard);
-                        if locomotor_speed > 0.0 {
-                            self.max_velocity = locomotor_speed;
-                        }
-                    }
-            });
-        }
-
-        if self.max_velocity <= 0.0 {
-            self.max_velocity = 1.0;
-        }
-
-        // Update tread animation
-        self.update_tread_animation(
-            self.current_velocity,
-            self.max_velocity,
-            turning,
-            is_motive,
-            &direction,
-        );
-
-        self.update_move_debris(self.current_velocity * self.current_velocity);
-
-        // Draw base model (includes turret positioning and recoil)
-        self.base
-            .do_draw_module_for_owner(transform_mtx, driver, time);
-        self.publish_tread_uv_overrides();
-
-        // When render object system is implemented:
-        // Reference: C++ W3DTankDraw.cpp - tread rendering
-        // - Treads are rendered as part of the base model
-        // - UV offsets have already been applied to tread materials
-        // - No additional rendering needed here
-    }
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);

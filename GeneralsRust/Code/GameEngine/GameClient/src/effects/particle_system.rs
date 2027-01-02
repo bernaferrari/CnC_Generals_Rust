@@ -680,17 +680,15 @@ impl ParticleSystem {
     /// Update the particle system (matches C++ ParticleSystem::update)
     ///
     /// # Arguments
-    /// * `local_player_index` - Player index for visibility checks
     /// * `current_frame` - Current game frame for timing
     /// C++ update order: delay (return) → wind/transform → emit → particle update → lifetime.
     #[cfg(test)]
     pub(crate) fn update(
         &mut self,
-        local_player_index: i32,
         current_frame: u32,
         random: &mut RandomState,
     ) -> bool {
-        match self.begin_frame_emit(local_player_index, current_frame, random) {
+        match self.begin_frame_emit(current_frame, random) {
             FrameEmitPhase::Dead => false,
             FrameEmitPhase::Delayed => true,
             FrameEmitPhase::Emitted => {
@@ -703,11 +701,10 @@ impl ParticleSystem {
     /// Compatibility observer; production commits each cursor step immediately.
     pub fn begin_frame_emit(
         &mut self,
-        local_player_index: i32,
         current_frame: u32,
         random: &mut RandomState,
     ) -> FrameEmitPhase {
-        let phase = self.prepare_frame_emit(local_player_index, current_frame, random);
+        let phase = self.prepare_frame_emit(current_frame, None, None, random);
         if matches!(phase, FrameEmitPhase::Emitted) {
             if let Some(mut cursor) = self.begin_emission_burst(random) {
                 while let Some(info) = self.next_emission(&mut cursor, random) {
@@ -722,52 +719,8 @@ impl ParticleSystem {
     /// Delay, wind and transform phase before the first per-particle admission.
     pub(crate) fn prepare_frame_emit(
         &mut self,
-        local_player_index: i32,
-        current_frame: u32,
-        random: &mut RandomState,
-    ) -> FrameEmitPhase {
-        self.prepare_frame_emit_with_drawable_poses(local_player_index, current_frame, None, random)
-    }
-
-    pub(crate) fn prepare_frame_emit_with_drawable_poses(
-        &mut self,
-        local_player_index: i32,
         current_frame: u32,
         drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
-        random: &mut RandomState,
-    ) -> FrameEmitPhase {
-        self.prepare_frame_emit_with_object_liveness(
-            local_player_index,
-            current_frame,
-            drawable_pose,
-            None,
-            random,
-        )
-    }
-
-    pub(crate) fn prepare_frame_emit_with_object_liveness(
-        &mut self,
-        local_player_index: i32,
-        current_frame: u32,
-        drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
-        object_is_live: Option<&dyn Fn(u32) -> bool>,
-        random: &mut RandomState,
-    ) -> FrameEmitPhase {
-        self.prepare_frame_emit_with_object_observation(
-            local_player_index,
-            current_frame,
-            drawable_pose,
-            object_is_live,
-            None,
-            random,
-        )
-    }
-    pub(crate) fn prepare_frame_emit_with_object_observation(
-        &mut self,
-        local_player_index: i32,
-        current_frame: u32,
-        drawable_pose: Option<&dyn Fn(DrawableId) -> Option<DrawableParticlePose>>,
-        object_is_live: Option<&dyn Fn(u32) -> bool>,
         object_pose: Option<&dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>>,
         random: &mut RandomState,
     ) -> FrameEmitPhase {
@@ -793,13 +746,7 @@ impl ParticleSystem {
         // C++1846 advances wind before attachment resolution, even if an
         // empty destroyed system retires at the end of this preparation.
         self.update_wind_motion(random);
-        self.resolve_attached_parent_with_object_observation(
-            local_player_index,
-            drawable_pose,
-            object_is_live,
-            object_pose,
-            None,
-        );
+        self.resolve_attached_parent(drawable_pose, object_pose);
         self.update_transform_from_parent();
         self.apply_control_particle_origin();
 

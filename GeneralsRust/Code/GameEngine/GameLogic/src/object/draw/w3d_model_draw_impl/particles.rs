@@ -40,59 +40,9 @@ impl W3DModelDraw {
         }
     }
 
-    /// Retain the existing skeleton/pristine source during the ownership migration.
-    /// Current animated render-object pose is a separate renderer boundary.
-    fn live_particle_bone_model_space(
-        &self,
-        bone_name: &str,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) -> Option<(i32, Matrix3D)> {
-        if bone_name.is_empty() {
-            return None;
-        }
-        let scaled_bone = |local: Matrix3D, scale: Real| {
-            let scale = if scale.is_finite() && scale > 0.0 {
-                scale
-            } else {
-                1.0
-            };
-            let index = self
-                .current_state()
-                .and_then(|state| {
-                    state
-                        .find_pristine_bone_by_name(bone_name)
-                        .map(|(_, bone)| bone.bone_index)
-                })
-                .unwrap_or(0);
-            (index, Matrix3D::from_scale(Coord3D::splat(scale)) * local)
-        };
-        if let Some(driver) = driver {
-            Some(scaled_bone(
-                driver.get_bone_local_transform(bone_name)?,
-                driver.get_instance_scale(),
-            ))
-        } else {
-            self.with_owner_drawable(|drawable| {
-                drawable
-                    .get_bone_local_transform(bone_name)
-                    .map(|local| scaled_bone(local, drawable.get_instance_scale()))
-            })
-            .flatten()
-        }
-    }
 
-    fn recalc_bones_for_client_particle_systems_for_owner(
-        &mut self,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) {
-        if !self.need_recalc_bone_particle_systems {
-            return;
-        }
 
-        self.recreate_state_particle_rows(driver);
-        // CPP clears the request after all creation callbacks, including misses.
-        self.need_recalc_bone_particle_systems = false;
-    }
+
 
     /// setModelState already stopped old systems. Publish each new tracker
     /// after configuration so a failure preserves exactly the successful prefix.
@@ -117,67 +67,7 @@ impl W3DModelDraw {
         Ok(())
     }
 
-    fn recreate_state_particle_rows(
-        &mut self,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) {
-        let Some(rows) = self.current_state_particle_bones() else {
-            return;
-        };
-        let owner = if let Some(driver) = driver {
-            Some((
-                driver.get_drawable_id(),
-                driver.test_drawable_status(DRAWABLE_STATUS_NO_STATE_PARTICLES),
-            ))
-        } else {
-            self.with_owner_drawable(|drawable| {
-                (
-                    drawable.get_drawable_id(),
-                    drawable.test_drawable_status(DRAWABLE_STATUS_NO_STATE_PARTICLES),
-                )
-            })
-        };
-        let Some((drawable_id, false)) = owner else {
-            return;
-        };
-        let Some(manager) = TheParticleSystemManager::get() else {
-            return;
-        };
-        let hidden = driver.map_or(self.hidden, |owner| owner.is_drawable_effectively_hidden())
-            || self.fully_obscured_by_shroud;
 
-        let Ok(()) =
-            self.append_state_particles::<std::convert::Infallible>(rows, |model, info| {
-                let Some(id) = manager.create_particle_system(Some(info.particle_system.as_str()))
-                else {
-                    return Ok(None);
-                };
-                let name = info.bone_name.as_str();
-                let (index, transform) = model
-                    .live_particle_bone_model_space(name, driver)
-                    .or_else(|| {
-                        let state = model.current_state()?;
-                        let (_, bone) = state.find_pristine_bone_by_name(name)?;
-                        Some((bone.bone_index, bone.transform))
-                    })
-                    .unwrap_or((0, Matrix3D::IDENTITY));
-                if index != 0 {
-                    manager.set_particle_system_position(id, &Self::matrix_translation(&transform));
-                    manager.rotate_particle_system_local_transform_z(
-                        id,
-                        Self::matrix_z_rotation(&transform),
-                    );
-                } else {
-                    manager.set_particle_system_position(id, &Coord3D::origin());
-                }
-                manager.attach_particle_system_to_drawable(id, drawable_id);
-                manager.set_particle_system_saveable(id, false);
-                if hidden {
-                    manager.stop_particle_system(id);
-                }
-                Ok(Some((id, index)))
-            });
-    }
 
     fn recreate_state_particle_rows_with_receiver(
         &mut self,
@@ -454,41 +344,10 @@ impl W3DModelDraw {
     }
 
     pub(crate) fn update_bones_for_client_particle_systems(&mut self) -> bool {
-        let Some((_, _, drawable)) = self.owner_drawable_handles() else {
-            return true;
-        };
-        if self.current_state().is_none()
-            || self
-                .current_state()
-                .is_some_and(|state| state.model_name.as_str().is_empty())
-        {
-            return true;
-        }
-
-        let Ok(drawable_guard) = drawable.read() else {
-            return true;
-        };
-        self.update_particle_bone_transforms(|name| {
-            drawable_guard.get_current_worldspace_client_bone_positions(name)
-        })
+        return true;
     }
 
-    fn update_particle_bones_for_owner(
-        &self,
-        owner: &crate::object::drawable::DrawableRenderOwner<'_>,
-    ) -> bool {
-        if self.current_state().is_none()
-            || self
-                .current_state()
-                .is_some_and(|state| state.model_name.as_str().is_empty())
-        {
-            return true;
-        }
 
-        self.update_particle_bone_transforms(|name| {
-            owner.get_current_worldspace_client_bone_positions(self, name)
-        })
-    }
 
     fn update_particle_bone_transforms(
         &self,

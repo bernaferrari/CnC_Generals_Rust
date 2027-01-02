@@ -106,95 +106,9 @@ impl Player {
         self.battle_plan_bonuses = bonuses;
     }
 
-    pub(super) fn local_apply_battle_plan_bonuses_to_object(
-        &self,
-        obj: &mut Object,
-        bonus: &BattlePlanBonuses,
-    ) {
-        let mut object_to_validate_id = obj.get_object_id();
-        let is_projectile = obj.is_kind_of(KindOf::Projectile);
-        if is_projectile {
-            let producer_id = obj.get_producer_id();
-            if producer_id != INVALID_ID {
-                object_to_validate_id = producer_id;
-            }
-        }
 
-        let kind_mask = if object_to_validate_id == obj.get_object_id() {
-            obj.get_kind_of()
-        } else {
-            let Some(obj_arc) = TheGameLogic::find_object_by_id(object_to_validate_id) else {
-                return;
-            };
-            let Ok(guard) = obj_arc.read() else {
-                return;
-            };
-            guard.get_kind_of()
-        };
-        if (kind_mask & bonus.valid_kind_of) == 0 {
-            return;
-        }
-        if (kind_mask & bonus.invalid_kind_of) != 0 {
-            return;
-        }
 
-        if !is_projectile {
-            if bonus.armor_scalar != 1.0
-                && let Some(body) = obj.get_body_module()
-                    && let Ok(mut body_guard) = body.lock() {
-                        let _ = body_guard.apply_damage_scalar(bonus.armor_scalar);
-                    }
-            if bonus.sight_range_scalar != 1.0 {
-                let new_range = obj.get_vision_range() * bonus.sight_range_scalar;
-                let new_shroud = obj.get_shroud_clearing_range() * bonus.sight_range_scalar;
-                obj.set_vision_range(new_range);
-                obj.set_shroud_clearing_range(new_shroud);
-            }
-        }
 
-        if bonus.bombardment > 0 {
-            obj.set_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattleplanBombardment,
-            );
-        } else {
-            obj.clear_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattleplanBombardment,
-            );
-        }
-        if bonus.hold_the_line > 0 {
-            obj.set_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattleplanHoldtheLine,
-            );
-        } else {
-            obj.clear_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattleplanHoldtheLine,
-            );
-        }
-        if bonus.search_and_destroy > 0 {
-            obj.set_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattleplanSearchAndDestroy,
-            );
-        } else {
-            obj.clear_weapon_bonus_condition(
-                crate::common::types::WeaponBonusConditionType::BattleplanSearchAndDestroy,
-            );
-        }
-    }
 
-    /// New object or converted object gaining our current battle plan bonuses.
-    pub(crate) fn apply_battle_plan_bonuses_for_object(&self, obj: &mut Object) {
-        if let Some(bonuses) = &self.battle_plan_bonuses {
-            self.local_apply_battle_plan_bonuses_to_object(obj, bonuses);
-        }
-    }
 
-    /// Object has just left our team, so remove its bonuses.
-    pub(crate) fn remove_battle_plan_bonuses_for_object(&self, obj: &mut Object) {
-        let Some(bonuses) = &self.battle_plan_bonuses else {
-            return;
-        };
-
-        let inverted = bonuses.inverted_for_team_departure();
-        self.local_apply_battle_plan_bonuses_to_object(obj, &inverted);
-    }
 }

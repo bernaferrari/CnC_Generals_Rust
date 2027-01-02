@@ -47,7 +47,7 @@ fn world_and_manager(delay: u32) -> (GameLogic, ParticleSystemManager, ObjectId,
 }
 fn update(world: &mut GameLogic, manager: &mut ParticleSystemManager, frame: u32) {
     world.with_native_particle_object_lifecycle(|lifecycle, _pending_commands, _content| {
-        manager.update_with_object_lifecycle(0, frame, frame, lifecycle)
+        manager.update_attached(frame, frame, None, Some(lifecycle))
     });
 }
 fn physical_remove(world: &mut GameLogic, id: ObjectId) {

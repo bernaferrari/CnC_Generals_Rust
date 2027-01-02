@@ -12,7 +12,6 @@ pub use crate::error::GameLogicResult;
 pub use types::*;
 
 pub use crate::effects::ObjectCreationList;
-pub(crate) use crate::object::Object;
 pub use crate::player::Player;
 pub use crate::weapon::WeaponTemplate;
 pub(crate) use game_engine::common::dict::Dict;

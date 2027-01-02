@@ -17,12 +17,6 @@ use game_engine::common::thing::module::{ModuleData, ModuleDataRead};
 use std::fmt;
 use std::sync::Arc;
 
-/// Wave 353: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
 /// Frame counter type
 pub(crate) type FrameCount = u32;
 
@@ -42,17 +36,11 @@ pub(crate) trait SpecialPowerModuleInterface: EngineSpecialPowerModuleInterface 
     /// Get the percent ready (1.0 = ready now, 0.5 = half charged, etc.)
     fn get_percent_ready(&self) -> f32;
 
-    /// Get the power name
-    fn get_power_name(&self) -> String;
-
     /// Set ready frame (for scripting)
     fn set_ready_frame(&mut self, frame: FrameCount);
 
     /// Pause or unpause countdown
     fn pause_countdown(&mut self, pause: bool);
-
-    /// Start power recharge
-    fn start_power_recharge_at(&mut self, current_frame: FrameCount);
 
     /// Is this script only?
     fn is_script_only(&self) -> bool;
@@ -82,94 +70,14 @@ pub(crate) struct SpecialPowerModule {
 
 impl SpecialPowerModule {
 
-    fn resolve_special_power(&mut self) {
-        let Some(template) = &self.module_data.special_power_template else {
-            return;
-        };
-        let name = AsciiString::from(template.get_name());
-        let resolved = find_or_create_special_power_template(&name);
-        Arc::make_mut(&mut self.module_data).special_power_template = Some(resolved);
-    }
-
-    /// Initialize the module (called after construction)
-    pub(crate) fn initialize(
-        &mut self,
-        current_frame: FrameCount,
-        is_under_construction: bool,
-        is_structure: bool,
-    ) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // If pre-built, start counting down
-        if !is_under_construction
-            && let Some(template) = &self.special_power_template()
-                && !template.is_shared_n_sync() {
-                    self.start_power_recharge_at(current_frame);
-                }
-
-        // Some powers need to be activated by upgrade
-        if self.module_data.starts_paused {
-            SpecialPowerModuleInterface::pause_countdown(self, true);
-        }
-
-        self.resolve_special_power();
-
-        // Register with UI if has public timer
-        if self.paused_count == 0
-            && let Some(template) = &self.special_power_template()
-                && template.is_shared_n_sync() && template.has_public_timer() && is_structure {
-                    let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-                        self.owner_object_id,
-                        |owner_guard| {
-                            owner_guard.with_controlling_player(|player_guard| {
-                                let player_index = player_guard.get_player_index();
-                                TheInGameUI::add_superweapon(
-                                    owner_guard.owning_world_services().as_deref(),
-                                    player_index,
-                                    self.get_power_name(),
-                                    self.owner_object_id,
-                                    template,
-                                );
-                            });
-                        },
-                    );
-                }
-    }
-
     /// Initialize using the owner object's current state (C++ constructor flow).
     pub(crate) fn initialize_from_owner(&mut self) {
         // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        let current_frame = TheGameLogic::get_frame();
-        let mut is_under_construction = false;
-        let mut is_structure = false;
-
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-            self.owner_object_id,
-            |owner_guard| {
-                is_under_construction = owner_guard
-                    .get_status_bits()
-                    .contains(ObjectStatusMaskType::UNDER_CONSTRUCTION);
-                is_structure = owner_guard.is_kind_of(KindOf::Structure);
-            },
-        );
-
-        self.initialize(current_frame, is_under_construction, is_structure);
+        return;
     }
 
     fn special_power_template(&self) -> Option<Arc<SpecialPowerTemplate>> {
         self.module_data.special_power_template.clone()
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub(crate) fn get_power_name(&self) -> String {
-        SpecialPowerModuleInterface::get_power_name(self)
     }
 
     /// CPP pauseCountdown728-752. The observation is taken before incrementing
@@ -190,86 +98,14 @@ impl SpecialPowerModule {
             }
         }
     }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub(crate) fn start_power_recharge_at(&mut self, current_frame: FrameCount) {
-        SpecialPowerModuleInterface::start_power_recharge_at(self, current_frame);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub(crate) fn is_ready(&self) -> bool {
-        EngineSpecialPowerModuleInterface::is_ready(self)
-    }
 }
 
 impl SpecialPowerModuleInterface for SpecialPowerModule {
 
     fn get_percent_ready(&self) -> f32 {
         // Wave 353: empty dual-world → 0.0.
-        if dual_world_registry_unavailable() {
-            return 0.0;
-        }
-
-        // If paused and was ready, return almost ready (not 1.0 to indicate paused state)
-        // Matches C++ SpecialPowerModule::getPercentReady() lines 145-148
-        if self.paused_count > 0 && self.paused_percent == 1.0 {
-            return 0.99999;
-        }
-
-        // If delays are disabled in global data, return 1.0 immediately
-        // Matches C++ SpecialPowerModule::getPercentReady() lines 150-152
-        if let Some(global_data) = TheGlobalData::get()
-            && !global_data.get_special_power_uses_delay() {
-                return 1.0;
-            }
-
-        // Easy case - is ready
-        if self.is_ready() {
-            return 1.0;
-        }
-
-        // If paused, return paused percent (frozen progress)
-        if self.paused_count > 0 {
-            return self.paused_percent;
-        }
-
-        // Calculate percent based on ready frame vs current frame
-        // Matches C++ SpecialPowerModule::getPercentReady() lines 154-163
-        if let Some(template) = &self.special_power_template() {
-            let reload_time = template.get_reload_time() as f32;
-            if reload_time > 0.0 {
-                let current_frame = crate::helpers::TheGameLogic::get_frame();
-                let mut ready_frame = self.available_on_frame;
-
-                if template.is_shared_n_sync()
-                    && let Some(owner) =
-                        crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                        && let Ok(owner_guard) = owner.read()
-                            && let Some(frame) =
-                                owner_guard.with_controlling_player_mut(|player_guard| {
-                                    player_guard.get_or_start_special_power_ready_frame(template)
-                                })
-                            {
-                                ready_frame = frame;
-                            }
-
-                let frames_remaining = ready_frame.saturating_sub(current_frame) as f32;
-                return 1.0 - (frames_remaining / reload_time);
-            }
-        }
-
-        0.0
+        return 0.0;
     }
-
-    fn get_power_name(&self) -> String {
-        if let Some(template) = &self.special_power_template() {
-            template.get_name().to_string()
-        } else {
-            String::from("Unknown")
-        }
-    }
-
-
 
 
     fn set_ready_frame(&mut self, frame: FrameCount) {
@@ -293,134 +129,18 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
     }
 
 
-
-
-
-
-    fn start_power_recharge_at(&mut self, current_frame: FrameCount) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Start the cooldown timer after power use
-        // Matches C++ SpecialPowerModule::startPowerRecharge() lines 368-396
-
-        // If cheat flag is enabled (debug/internal builds only), skip recharge entirely
-        // Matches C++ SpecialPowerModule::startPowerRecharge() lines 369-372
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        if let Some(global_data) = TheGlobalData::get()
-            && !global_data.get_special_power_uses_delay() {
-                return;
-            }
-
-        // C++ SpecialPowerModule.cpp:382-401 returns early when getObject()
-        // or getControllingPlayer() is null, leaving m_availableOnFrame untouched.
-        let Some(owner) = crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-        else {
-            return;
-        };
-        let Ok(owner_guard) = owner.read() else {
-            return;
-        };
-
-        if let Some(template) = &self.special_power_template() {
-            if template.is_shared_n_sync() {
-                // Reset or start the shared timer in player's special power manager
-                let _ = owner_guard.with_controlling_player_mut(|player_guard| {
-                    player_guard.reset_or_start_special_power_ready_frame(template);
-                    true
-                });
-            } else if owner_guard
-                .with_controlling_player_mut(|_| true)
-                .is_some()
-            {
-                self.available_on_frame = current_frame + template.get_reload_time();
-            }
-        } else {
-            log::error!("SpecialPowerModule missing special power template");
-        }
-    }
-
-
     fn is_script_only(&self) -> bool {
         self.module_data.scripted_special_power_only
     }
-
 }
 
 impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
 
-
-
-
     fn get_ready_frame(&self) -> u32 {
         // Wave 353: empty dual-world → 0.
-        if dual_world_registry_unavailable() {
-            return 0;
-        }
-
-        if let Some(template) = &self.special_power_template()
-            && template.is_shared_n_sync()
-                && let Some(owner) =
-                    crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                    && let Ok(owner_guard) = owner.read()
-                        && let Some(ready_frame) =
-                            owner_guard.with_controlling_player_mut(|player_guard| {
-                                player_guard.get_or_start_special_power_ready_frame(template)
-                            })
-                        {
-                            return ready_frame;
-                        }
-
-        let mut ready_frame = self.available_on_frame;
-        let mut is_disabled = false;
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-            self.owner_object_id,
-            |owner_guard| {
-                is_disabled = owner_guard.is_disabled();
-            },
-        );
-        if self.paused_count > 0 || is_disabled {
-            let current_frame = crate::helpers::TheGameLogic::get_frame();
-            let paused_frames = current_frame.saturating_sub(self.paused_on_frame);
-            ready_frame = ready_frame.saturating_add(paused_frames);
-        }
-        ready_frame
+        return 0;
     }
 
-
-    fn is_ready(&self) -> bool {
-        // Wave 353: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        // Cheat for debug/internal builds only - if global data disables delays, all powers are ready
-        // Matches C++ SpecialPowerModule::isReady() lines 269-273
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        if let Some(global_data) = TheGlobalData::get()
-            && !global_data.get_special_power_uses_delay() {
-                return true;
-            }
-
-        if let Some(template) = &self.special_power_template()
-            && template.is_shared_n_sync()
-                && let Some(owner) =
-                    crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                    && let Ok(owner_guard) = owner.read()
-                        && let Some(ready) =
-                            owner_guard.with_controlling_player_mut(|player_guard| {
-                                crate::helpers::TheGameLogic::get_frame()
-                                    >= player_guard.get_or_start_special_power_ready_frame(template)
-                            })
-                        {
-                            return ready;
-                        }
-
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        (self.paused_count == 0) && (current_frame >= self.available_on_frame)
-    }
 
     fn get_special_power_template(&self) -> Option<Arc<dyn std::any::Any>> {
         self.special_power_template()
@@ -435,26 +155,14 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
         self.special_power_template()
     }
 
-
     fn set_ready_frame(&mut self, frame: u32) {
         SpecialPowerModuleInterface::set_ready_frame(self, frame)
-    }
-
-    fn get_power_name(&self) -> String {
-        SpecialPowerModuleInterface::get_power_name(self)
     }
 
 
     fn pause_countdown(&mut self, pause: bool) {
         SpecialPowerModuleInterface::pause_countdown(self, pause)
     }
-
-
-
-
-
-
-
 }
 
 pub(crate) fn parse_special_power_module_from_ini(
@@ -518,7 +226,6 @@ impl BehaviorModuleInterface for SpecialPowerModule {
     ) -> Option<&dyn EngineSpecialPowerModuleInterface> {
         Some(self)
     }
-
 }
 
 impl game_engine::common::thing::module::Module for SpecialPowerModule {

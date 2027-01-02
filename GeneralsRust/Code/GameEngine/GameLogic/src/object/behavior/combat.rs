@@ -25,9 +25,6 @@ pub mod generate_minefield_behavior {
 
     impl BehaviorModuleInterface for GenerateMinefieldBehavior {}
     impl UpdateModuleInterface for GenerateMinefieldBehavior {
-        fn update_simple(&mut self) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
     }
 
     stub_factory!(GenerateMinefieldBehaviorFactory, GenerateMinefieldBehavior);
@@ -45,9 +42,6 @@ pub mod minefield_behavior {
 
     impl BehaviorModuleInterface for MinefieldBehavior {}
     impl UpdateModuleInterface for MinefieldBehavior {
-        fn update_simple(&mut self) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
     }
 
     stub_factory!(MinefieldBehaviorFactory, MinefieldBehavior);

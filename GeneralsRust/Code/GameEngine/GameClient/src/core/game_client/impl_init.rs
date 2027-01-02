@@ -5,25 +5,6 @@
 include!("impl_message_stream.rs");
 
 impl GameClient {
-    /// Publish the logic-owned W3D ghost source and the Mesh/HLOD final
-    /// capture bridge at the same lifecycle boundary as the live client.
-    /// Other classes and incomplete HLOD animation facts remain fail-closed.
-    fn register_w3d_ghost_snapshot_bridges() {
-        let _ =
-            gamelogic::object::w3d_ghost_object::register_w3d_ghost_snapshot_capture_source_hook(
-                Some(Arc::new(|object_id| {
-                    TheGameClient::get()
-                        .and_then(|client| client.object_w3d_ghost_snapshot_source(object_id))
-                })),
-            );
-        // Ownerless GameLogic hook: no receiving client is reachable from a
-        // process fn-pointer, so the capture window has no owner to consult
-        // (identical to native, where the live slot was never registered).
-        gamelogic::object::w3d_ghost_object::register_w3d_ghost_snapshot_capture_hook(Some(
-            Arc::new(|_object_id| None),
-        ));
-    }
-
     /// A client with no subsystems. Publishes no global state.
     pub fn new() -> GameClientResult<Self> {
         #[cfg(test)]
@@ -156,7 +137,6 @@ impl GameClient {
         crate::terrain::terrain_visual::publish_terrain_visual(std::sync::Arc::clone(
             &self.render.terrain_visual_gpu,
         ));
-        Self::register_w3d_ghost_snapshot_bridges();
 
         // Set expected frame rate
         self.set_frame_rate(Duration::from_millis(33))?; // ~30 FPS
@@ -853,7 +833,6 @@ impl GameClient {
             recorder.set_command_source(Some(command_source));
             recorder.set_command_sink(Some(command_sink));
             recorder.set_command_cull(Some(command_cull));
-            recorder.set_game_mode_provider(Some(Arc::new(TheGameLogic::get_game_mode)));
             // UI visibility is admitted by the lexical receiving-client boundary,
             // never a retained Send+Sync callback selecting a window manager.
         });

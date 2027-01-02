@@ -347,7 +347,7 @@ impl BasicDrawable {
     }
 
     pub fn draw_icon_ui(&mut self) {
-        self.draw_icon_ui_with_policy(TheGameLogic::get_draw_icon_ui());
+        self.draw_icon_ui_with_policy(true);
     }
 
     pub fn draw_icon_ui_with_policy(&mut self, draw_icon_ui: bool) {

@@ -1,7 +1,7 @@
 use super::draw_module::*;
 use super::w3d_truck_draw::*;
 use crate::common::*;
-use crate::helpers::{MeshUvOverrideState, TheGameClient, TheParticleSystemManager};
+use crate::helpers::{MeshUvOverrideState, TheParticleSystemManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
@@ -174,25 +174,7 @@ impl W3DTankTruckDraw {
         let Some(owner_id) = self.base.owner_id() else {
             return;
         };
-        let Some(client) = TheGameClient::get() else {
-            return;
-        };
-        let overrides: Vec<MeshUvOverrideState> = self
-            .tread_mesh_names
-            .iter()
-            .zip(self.tread_uv_offsets.iter())
-            .map(|(name, uv)| MeshUvOverrideState {
-                mesh_name_prefix: name.clone(),
-                u_offset: *uv,
-                v_offset: 0.0,
-            })
-            .collect();
-        if overrides.is_empty() {
-            return;
-        }
-        let _ = client.with_active_object_model_draw(owner_id, |state| {
-            state.mesh_uv_overrides = overrides;
-        });
+        return;
     }
 
     fn create_tread_emitters(&mut self) {
@@ -336,60 +318,7 @@ impl DrawModule for W3DTankTruckDraw {
         handled
     }
 
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module_for_owner(transform_mtx, None, time);
-    }
 
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.base
-            .do_draw_module_for_owner(transform_mtx, driver, time);
-        self.update_tread_objects();
-
-        let mut direction = Coord3D::new(transform_mtx.x_axis.x, transform_mtx.x_axis.y, 0.0);
-        let mut is_motive = false;
-        if let Some(owner_id) = self.base.owner_id() {
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object(owner_id, |owner_guard| {
-                let (dir_x, dir_y) = owner_guard.get_unit_direction_vector_2d();
-                if dir_x != 0.0 || dir_y != 0.0 {
-                    direction = Coord3D::new(dir_x, dir_y, 0.0);
-                }
-                if let Some(physics) = owner_guard.get_physics()
-                    && let Ok(physics_guard) = physics.access() {
-                        let velocity = physics_guard.get_velocity();
-                        self.current_velocity =
-                            (velocity.x * velocity.x + velocity.y * velocity.y).sqrt();
-                        is_motive = self.current_velocity > 0.0;
-                    }
-                if let Some(ai) = owner_guard.get_ai_update_interface()
-                    && let Ok(ai_guard) = ai.lock() {
-                        let locomotor_speed = owner_guard.cur_locomotor_speed_with_ai(&*ai_guard);
-                        if locomotor_speed > 0.0 {
-                            self.max_velocity = locomotor_speed;
-                        }
-                    }
-            });
-        }
-        if self.max_velocity <= 0.0 {
-            self.max_velocity = 1.0;
-        }
-        self.update_tread_animation(
-            self.current_velocity,
-            self.max_velocity,
-            is_motive,
-            &direction,
-        );
-        self.publish_tread_uv_overrides();
-        self.update_tread_debris();
-    }
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
     }

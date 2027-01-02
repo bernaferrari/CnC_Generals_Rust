@@ -17,9 +17,6 @@ pub mod auto_heal_behavior {
 
     impl BehaviorModuleInterface for AutoHealBehavior {}
     impl UpdateModuleInterface for AutoHealBehavior {
-        fn update_simple(&mut self) -> UpdateSleepTime {
-            UpdateSleepTime::Forever
-        }
     }
 }
 

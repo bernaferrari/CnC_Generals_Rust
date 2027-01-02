@@ -91,7 +91,7 @@ fn particle_vertices() -> Result<usize, String> {
         .find_particle_system_mut(id)
         .ok_or("lost particle system")?
         .start();
-    manager.update(0, 1);
+    manager.update(1);
     let system = manager.find_particle_system(id).ok_or("no live effect")?;
     let vertices = bake_particle_system_gpu_mesh(system);
     if vertices.is_empty()

@@ -31,16 +31,6 @@ impl std::fmt::Debug for EngineThingTemplateAdapter {
 }
 
 impl EngineThingTemplateAdapter {
-    fn convert_audio_event(
-        sound: &game_engine::common::audio::audio_event_rts::AudioEventRts,
-    ) -> game_engine::common::audio::AudioEventRts {
-        let name = if sound.event_name.is_empty() {
-            &sound.filename_to_load
-        } else {
-            &sound.event_name
-        };
-        game_engine::common::audio::AudioEventRts::with_event_name(name.as_str())
-    }
 
     fn convert_module_info(
         info: &game_engine::common::thing::thing_template::ModuleInfo,
@@ -87,16 +77,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         &self.name
     }
 
-    fn constructor_final_override(&self) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        let final_inner = EngineThingTemplate::get_final_override(&self.inner);
-        if Arc::ptr_eq(&final_inner, &self.inner) {
-            None
-        } else {
-            Some(Arc::new(EngineThingTemplateAdapter::new(final_inner)))
-        }
-    }
-
-
 
     fn get_template_geometry_info(&self) -> crate::common::GeometryInfo {
         self.geometry
@@ -105,17 +85,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
     fn get_template_geometry_type(&self) -> Option<game_engine::system::geometry::GeometryType> {
         Some(self.inner.get_template_geometry_info().geometry_type)
     }
-
-    fn calc_vision_range(&self) -> crate::common::Real {
-        self.inner.calc_vision_range()
-    }
-
-    fn calc_shroud_clearing_range(&self) -> crate::common::Real {
-        self.inner.calc_shroud_clearing_range()
-    }
-
-
-
 
 
 
@@ -127,29 +96,9 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_energy_bonus()
     }
 
-    fn get_per_unit_sound(&self, name: &str) -> Option<game_engine::common::audio::AudioEventRts> {
-        let key = game_engine::common::rts::AsciiString::from(name);
-        self.inner
-            .get_per_unit_sound(&key)
-            .map(Self::convert_audio_event)
-    }
 
     // ThingTemplate.cpp:182–185. The Drawable chooses damaged-state fallback
     // after resolving these separate authored slots.
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
     fn is_kind_of(&self, kind: crate::common::KindOf) -> bool {
         let Some(idx) = Self::kind_index(kind) else {
@@ -161,19 +110,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
             .unwrap_or(false)
     }
 
-
     fn weapon_template_sets(
         &self,
     ) -> &[game_engine::common::thing::thing_template::WeaponTemplateSet] {
         self.inner.weapon_template_sets()
     }
 
-    fn find_armor_template_set(
-        &self,
-        flags: &game_engine::common::bit_flags::ArmorSetBitFlags,
-    ) -> Option<&game_engine::common::thing::thing_template::ArmorTemplateSet> {
-        self.inner.find_armor_template_set(flags)
-    }
 
     fn get_build_cost(&self) -> crate::common::Int {
         self.inner.get_build_cost() as crate::common::Int
@@ -183,7 +125,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_fence_width()
     }
 
-
     fn get_experience_value(&self, level: usize) -> crate::common::Int {
         self.inner.get_experience_value(level)
     }
@@ -192,14 +133,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_skill_point_value(level)
     }
 
-
-
-
-
-
-
-
-
     fn get_threat_value(&self) -> UnsignedInt {
         self.inner.get_threat_value() as UnsignedInt
     }
@@ -207,9 +140,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
     fn get_shroud_reveal_to_all_range(&self) -> Real {
         self.inner.get_shroud_reveal_to_all_range()
     }
-
-
-
 
     fn calc_cost_to_build(&self, player: Option<&dyn std::any::Any>) -> crate::common::Int {
         let Some(player) = player.and_then(|p| p.downcast_ref::<crate::player::Player>()) else {
@@ -222,17 +152,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
     }
 
 
-
-
-
-    fn get_behavior_module_info(&self) -> &[crate::common::TemplateModuleInfo] {
-        &self.behavior_modules
-    }
-
-
-    fn get_shadow_type_bits(&self) -> u32 {
-        self.inner.get_shadow_type().bits() as u32
-    }
     fn get_shadow_size_x(&self) -> crate::common::Real {
         self.inner.get_shadow_size_x()
     }

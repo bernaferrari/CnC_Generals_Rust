@@ -21,8 +21,6 @@ pub struct ScriptEngine {
     players: Arc<RwLock<crate::player::PlayerList>>,
     team_factory: crate::team::TeamFactoryHandle,
     common: Arc<game_engine::common::common_services::CommonServices>,
-    /// Exact world owner for Core named-object actions and Xfer fixups.
-    object_registry: Arc<crate::object::registry::ObjectRegistry>,
     /// Core's named object table, also read during legacy Xfer.
     named_objects: Arc<NamedObjectTracker>,
     /// The world that built this engine (C++ its GameEngine's TheInGameUI).

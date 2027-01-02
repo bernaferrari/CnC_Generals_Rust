@@ -7,8 +7,6 @@
 //! Split into focused submodules by team concern.
 
 use crate::common::*;
-use crate::helpers::ThePartitionManager;
-use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::{PLAYER_INDEX_INVALID, player_list};
 use crate::scripting::core::Script;
 use crate::scripting::engine::{ get_script_engine};

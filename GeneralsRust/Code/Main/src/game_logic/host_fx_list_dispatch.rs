@@ -465,7 +465,7 @@ mod emission_player_owner_tests {
             frame: u32,
         ) -> (Vec3, bool) {
             world.with_native_particle_object_lifecycle(|lifecycle, _, _| {
-                particles.update_with_object_lifecycle(1, frame, frame, lifecycle);
+                particles.update_attached(frame, frame, None, Some(lifecycle));
             });
             let system = particles.find_particle_system(client).unwrap();
             assert_eq!(system.attached_object(), Some(id.0));

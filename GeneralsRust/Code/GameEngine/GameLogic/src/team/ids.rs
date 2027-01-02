@@ -64,8 +64,3 @@ pub(crate) fn dispatch_pending_team_script_events(
     });
 }
 
-/// Wave 256: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}

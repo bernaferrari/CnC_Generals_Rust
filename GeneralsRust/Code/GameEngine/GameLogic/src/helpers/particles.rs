@@ -15,28 +15,7 @@ pub(crate) fn fx_list_manager_on(
     services.fx_list_manager().lock().clone()
 }
 
-pub(crate) use generals_presentation::fx::HostFxObjectPose;
-
-pub(crate) type HostFxPoseMap = game_engine::common::fast_hash::FxHashMap<ObjectID, HostFxObjectPose>;
-
-fn with_host_fx_poses_mut_on<R>(
-    services: &crate::system::engine_stores::WorldServices,
-    f: impl FnOnce(&mut HostFxPoseMap) -> R,
-) -> R {
-    let mut map = services.client_visuals().host_fx_poses.lock();
-    f(&mut map)
-}
-
-fn with_host_fx_poses_mut<R>(f: impl FnOnce(&mut HostFxPoseMap) -> R) -> Option<R> {
-    // The standalone adapter reads poses from its current world scope.
-    let services = crate::system::engine_stores::try_active_services()?;
-    Some(with_host_fx_poses_mut_on(&services, f))
-}
-
-/// Look up a host object pose published by the live host.
-pub fn host_fx_object_pose(id: ObjectID) -> Option<HostFxObjectPose> {
-    with_host_fx_poses_mut(|map| map.get(&id).copied()).flatten()
-}
+pub use generals_presentation::fx::HostFxObjectPose;
 
 /// Particle system manager bridge to the client-side implementation.
 pub(crate) struct TheParticleSystemManager;

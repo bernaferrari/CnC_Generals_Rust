@@ -110,26 +110,7 @@ pub trait DrawModule: Module {
         false
     }
 
-    /// Render the module with the given transform
-    ///
-    /// # Arguments
-    /// * `transform_mtx` - World transform matrix for positioning
-    fn do_draw_module(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
-    );
 
-    /// Render with the driving Drawable borrowed for this synchronous callback.
-    /// The borrow is never retained; unrelated modules keep their existing callback.
-    fn do_draw_module_for_owner(
-        &mut self,
-        transform_mtx: &Matrix3D,
-        _driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-        time: &crate::helpers::DrawTimeObservation,
-    ) {
-        self.do_draw_module(transform_mtx, time);
-    }
 
     /// Enable or disable shadow casting
     ///
@@ -222,13 +203,7 @@ pub trait DrawModule: Module {
             .is_some_and(|draw| draw.update_particle_bones_with_receiver(receiver))
     }
 
-    /// Update from the Drawable that is already driving this callback.
-    fn update_bones_for_client_particle_systems_for_owner(
-        &mut self,
-        _owner: &crate::object::drawable::DrawableRenderOwner<'_>,
-    ) -> bool {
-        self.update_bones_for_client_particle_systems()
-    }
+
 
     /// Include resources owned by derived Draw modules, not only their model base.
     fn native_state_particle_count(&self) -> usize {
@@ -335,32 +310,14 @@ pub trait DrawModule: Module {
         None
     }
 
-    /// Preserve requested draw state for an object-aware terrain decal.
-    /// Returns true when the module owns the model-style decal flow and the
-    /// driving Drawable must continue the object-aware allocation sequence.
-    fn set_terrain_decal_type_for_object(
-        &mut self,
-        _decal_type: TerrainDecalType,
-        _owner: &crate::object::Object,
-    ) -> bool {
-        false
-    }
+
 
     /// Missing attach-cache query needed by the driving Drawable.
     fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
         None
     }
 
-    /// C++ setTerrainDecal/adjustTransformMtx using the actual borrowed owner.
-    fn prepare_terrain_decal_for_object(
-        &mut self,
-        _decal_type: TerrainDecalType,
-        _owner: &crate::object::Object,
-        _drawable_transform: &Matrix3D,
-        _queried_offset: Option<Coord3D>,
-    ) -> Option<crate::object::draw::client_visual::TerrainDecalDesc> {
-        None
-    }
+
 }
 
 /// Interface for full object drawing with model conditions
@@ -419,29 +376,7 @@ pub(crate) trait ObjectDrawInterface {
         false
     }
 
-    /// Get bone transform by name (client-only)
-    ///
-    /// # Arguments
-    /// * `bone_name` - Name of bone to query
-    /// * `transform` - Output transform matrix
-    ///
-    /// # Returns
-    /// True if bone found
-    fn client_only_get_render_obj_bone_transform(
-        &self,
-        bone_name: &AsciiString,
-        transform: &mut Matrix3D,
-    ) -> bool;
 
-    /// Query without rediscovering the already borrowed Drawable.
-    fn client_only_get_render_obj_bone_transform_for_owner(
-        &self,
-        _owner: &crate::object::drawable::DrawableRenderOwner<'_>,
-        bone_name: &AsciiString,
-        transform: &mut Matrix3D,
-    ) -> bool {
-        self.client_only_get_render_obj_bone_transform(bone_name, transform)
-    }
 
     /// Get pristine bone positions for a condition state
     ///
@@ -579,13 +514,7 @@ pub trait LaserDrawInterface {
         false
     }
 
-    /// Render the canonical laser using its driving Drawable's current update.
-    fn draw_from_update(
-        &mut self,
-        _input: generals_presentation::draw::LaserDrawInput,
-        _driver: Option<&crate::object::drawable::DrawableRenderOwner<'_>>,
-    ) {
-    }
+
 
     /// Texture name used to query aspect ratio for laser beam geometry.
     fn laser_texture_name(&self) -> Option<String>;
