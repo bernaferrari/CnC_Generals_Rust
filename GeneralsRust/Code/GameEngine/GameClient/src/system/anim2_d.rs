@@ -1,13 +1,7 @@
 //! Anim2D system (ported from GameClient/System/Anim2D.cpp).
 
-use crate::display::image::{
-    ensure_client_mapped_image, get_mapped_image_collection as get_client_images,
-};
 use crate::gui::ui_renderer::UIRect;
-use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::ini::ini::INILoadType;
-use game_engine::common::ini::{Anim2DMode, Anim2DTemplate, INI, get_anim2d_collection};
-use gamelogic::helpers::TheGameLogic;
+use game_engine::common::ini::{Anim2DMode, Anim2DTemplate};
 use parking_lot::Mutex;
 pub use generals_presentation::drawable_archive::Anim2DArchiveState;
 use std::sync::{Arc, Weak};
@@ -44,12 +38,7 @@ impl Anim2D {
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Arc<Mutex<Self>> {
         // The C++ constructor leaves registered animations stamped at zero.
-        let initial_stamp = if collection_system.is_some() {
-            0
-        } else {
-            TheGameLogic::get_frame()
-        };
-        let anim = Self::new_detached(template, initial_stamp, client_random);
+        let anim = Self::new_detached(template, 0, client_random);
         if let Some(collection) = collection_system {
             Self::attach_to_collection(&anim, &collection);
         }
@@ -131,10 +120,6 @@ impl Anim2D {
         self.current_frame
     }
 
-    pub fn set_current_frame(&mut self, frame: u16) {
-        self.set_current_frame_at(frame, TheGameLogic::get_frame());
-    }
-
     pub fn set_current_frame_at(&mut self, frame: u16, logic_frame: u32) {
         let template = self.template.read();
         if frame >= template.get_num_frames() {
@@ -156,10 +141,6 @@ impl Anim2D {
         }
         let frame = client_random.next_int(0, (max - 1) as i32) as u16;
         self.set_current_frame_at(frame, logic_frame);
-    }
-
-    pub fn reset(&mut self) {
-        self.reset_at(TheGameLogic::get_frame());
     }
 
     pub fn reset_at(&mut self, logic_frame: u32) {
@@ -197,62 +178,21 @@ impl Anim2D {
         self.alpha
     }
 
-    pub fn get_current_frame_width(&self) -> u32 {
-        let name = match self.resolve_frame_image_name() {
-            Some(name) => name,
-            None => return 0,
-        };
-        self.ensure_client_image(&name);
-        let collection = get_client_images();
-        let collection = collection.read();
-        collection
-            .find_image_by_name(&name)
-            .map(|image| image.get_image_width() as u32)
-            .unwrap_or(0)
+    /// Play only the last `seconds` of a countdown that shows one second per image.
+    pub(crate) fn start_countdown(&mut self, seconds: u32, logic_frame: u32) {
+        let last = u32::from(self.template.read().get_num_frames().saturating_sub(1));
+        self.min_frame = (last - seconds.min(last)) as u16;
+        self.reset_at(logic_frame);
     }
 
-    pub fn get_current_frame_height(&self) -> u32 {
-        let name = match self.resolve_frame_image_name() {
-            Some(name) => name,
-            None => return 0,
-        };
-        self.ensure_client_image(&name);
-        let collection = get_client_images();
-        let collection = collection.read();
-        collection
-            .find_image_by_name(&name)
-            .map(|image| image.get_image_height() as u32)
-            .unwrap_or(0)
-    }
-
-    pub fn draw(&mut self, x: i32, y: i32, renderer: &mut crate::gui::UIRenderer) {
-        let Some(name) = self.resolve_frame_image_name() else {
-            return;
-        };
-        self.ensure_client_image(&name);
-        let collection = get_client_images();
-        let collection = collection.read();
-        if let Some(image) = collection.find_image_by_name(&name) {
-            let width = image.get_image_width();
-            let height = image.get_image_height();
-            drop(collection);
-            self.draw_internal(&name, x, y, x + width, y + height, renderer);
-        }
-    }
-
-    pub fn draw_sized(
-        &mut self,
-        x: i32,
-        y: i32,
-        width: i32,
-        height: i32,
-        renderer: &mut crate::gui::UIRenderer,
-    ) {
-        let Some(name) = self.resolve_frame_image_name() else {
-            return;
-        };
-        self.ensure_client_image(&name);
-        self.draw_internal(&name, x, y, x + width, y + height, renderer);
+    /// Size of the current image, if the receiving client has it.
+    pub(crate) fn frame_size(
+        &self,
+        images: &crate::display::image::ImageCollection,
+    ) -> Option<(i32, i32)> {
+        let template = self.template.read();
+        let image = images.find_image_by_name(template.get_frame_name(self.current_frame)?)?;
+        Some((image.get_image_width(), image.get_image_height()))
     }
 
     pub(crate) fn draw_sized_with_receiving_images(
@@ -266,28 +206,6 @@ impl Anim2D {
             return;
         };
         self.draw_frame_from_images(images, name, rect, renderer);
-    }
-
-    fn draw_internal(
-        &mut self,
-        image_name: &str,
-        start_x: i32,
-        start_y: i32,
-        end_x: i32,
-        end_y: i32,
-        renderer: &mut crate::gui::UIRenderer,
-    ) {
-        let rect = UIRect::new(
-            start_x as f32,
-            start_y as f32,
-            (end_x - start_x) as f32,
-            (end_y - start_y) as f32,
-        );
-        let client_images = get_client_images();
-        self.draw_frame_from_images(&mut client_images.write(), image_name, rect, renderer);
-        if self.collection_system.is_none() && !self.status.contains(Anim2DStatus::FROZEN) {
-            self.try_next_frame();
-        }
     }
 
     fn draw_frame_from_images(
@@ -314,10 +232,6 @@ impl Anim2D {
             Some(UIRect::new(uv.min.x, uv.min.y, uv.width(), uv.height())),
             0.0,
         );
-    }
-
-    fn try_next_frame(&mut self) {
-        self.try_next_frame_at(TheGameLogic::get_frame());
     }
 
     pub fn try_next_frame_at(&mut self, logic_frame: u32) {
@@ -378,16 +292,6 @@ impl Anim2D {
         }
     }
 
-    fn resolve_frame_image_name(&self) -> Option<String> {
-        let template = self.template.read();
-        template
-            .get_frame_name(self.current_frame)
-            .map(|s| s.to_string())
-    }
-
-    fn ensure_client_image(&self, name: &str) -> Option<()> {
-        ensure_client_mapped_image(name).then_some(())
-    }
 }
 
 impl Drop for Anim2D {
@@ -420,15 +324,6 @@ impl Anim2DCollection {
         }
     }
 
-    pub fn init(&mut self) {
-        let mut ini = INI::default();
-        let _ = ini.load("Data/INI/Animation2D.ini", INILoadType::Overwrite);
-    }
-
-    pub fn update(&mut self) {
-        self.update_at(TheGameLogic::get_frame());
-    }
-
     pub fn update_at(&mut self, logic_frame: u32) {
         if self.last_logic_frame == Some(logic_frame) {
             return;
@@ -445,10 +340,6 @@ impl Anim2DCollection {
                 false
             }
         });
-    }
-
-    pub fn find_template(&self, name: &AsciiString) -> Option<Arc<RwLock<Anim2DTemplate>>> {
-        get_anim2d_collection().and_then(|collection| collection.read().find_template(name))
     }
 
     pub fn register_animation(&mut self, anim: &Arc<Mutex<Anim2D>>) {
@@ -476,52 +367,33 @@ fn argb_to_rgba_u8(color: u32, alpha: f32) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display::image::{ICoord2D, Image, get_mapped_image_collection};
+    use crate::display::image::{ICoord2D, Image, ImageCollection};
     use game_engine::common::ascii_string::AsciiString;
-    use game_engine::common::ini::Anim2DTemplate;
 
     #[test]
-    fn get_current_frame_width_height_uses_image_natural_size() {
-        crate::test_support::ensure_ambient_host();
-        const FRAME_NAME: &str = "Anim2DTestFrame64x48";
-        const MISSING_NAME: &str = "Anim2DTestFrameMissingImage_NoSuchMappedImage";
-
-        let mut image = Image::with_name(FRAME_NAME);
+    fn frame_size_is_the_natural_size_of_an_image_the_client_has() {
+        let mut image = Image::with_name("Known");
         image.set_image_size(ICoord2D::new(64, 48));
-        {
-            let collection = get_mapped_image_collection();
-            let mut collection = collection.write();
-            collection.remove_image(FRAME_NAME);
-            collection.remove_image(MISSING_NAME);
-            collection.add_image(image);
-        }
+        let mut images = ImageCollection::new();
+        images.add_image(image);
 
-        let mut template = Anim2DTemplate::new(AsciiString::from("Anim2DSizeParity"));
-        template.allocate_images(1);
-        template
-            .store_image_name(Some(FRAME_NAME.to_string()))
-            .expect("store frame image name");
+        for (name, expected) in [("Known", Some((64, 48))), ("Missing", None)] {
+            let mut template = Anim2DTemplate::new(AsciiString::from("Signal"));
+            template.allocate_images(1);
+            template.store_image_name(Some(name.to_string())).unwrap();
+            let anim = Anim2D::new(Arc::new(RwLock::new(template)), None, &mut Default::default());
+            assert_eq!(anim.lock().frame_size(&images), expected);
+        }
+    }
+
+    #[test]
+    fn countdown_starts_as_many_images_before_the_end_as_seconds_are_left() {
+        let mut template = Anim2DTemplate::new(AsciiString::from("BombTimed"));
+        template.allocate_images(21);
         let anim = Anim2D::new(Arc::new(RwLock::new(template)), None, &mut Default::default());
-        {
-            let guard = anim.lock();
-            assert_eq!(guard.get_current_frame_width(), 64);
-            assert_eq!(guard.get_current_frame_height(), 48);
+        for (seconds, expected) in [(0, 20), (5, 15), (20, 0), (60, 0)] {
+            anim.lock().start_countdown(seconds, 300);
+            assert_eq!(anim.lock().get_current_frame(), expected);
         }
-
-        let mut missing = Anim2DTemplate::new(AsciiString::from("Anim2DMissingImage"));
-        missing.allocate_images(1);
-        missing
-            .store_image_name(Some(MISSING_NAME.to_string()))
-            .expect("store missing frame name");
-        let missing_anim = Anim2D::new(Arc::new(RwLock::new(missing)), None, &mut Default::default());
-        {
-            let guard = missing_anim.lock();
-            assert_eq!(guard.get_current_frame_width(), 0);
-            assert_eq!(guard.get_current_frame_height(), 0);
-        }
-
-        get_mapped_image_collection()
-            .write()
-            .remove_image(FRAME_NAME);
     }
 }

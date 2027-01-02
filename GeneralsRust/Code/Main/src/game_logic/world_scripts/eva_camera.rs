@@ -251,7 +251,6 @@ impl GameLogic {
                 &loc,
             );
         }
-        gamelogic::helpers::TheControlBar::trigger_radar_attack_glow_in(&self.services.world_services);
         self.queue_audio_event(
             AudioEventRequest::new(audio)
                 .with_object(victim_id)

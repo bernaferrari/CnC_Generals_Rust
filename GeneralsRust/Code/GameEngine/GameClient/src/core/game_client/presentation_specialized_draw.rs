@@ -504,11 +504,9 @@ impl PresentationSpecializedDrawModule {
         } else {
             e.visual_template_name.as_str()
         };
-        if leftover_science_model_data(visual).is_some() || self.kind.has_science_hide() {
-            self.science_hidden = tick_live_host_science_model_hide(
-                visual,
-                leftover_science_model_data(visual).as_ref(),
-            );
+        let science = science_of_model(visual);
+        if science.is_some() || self.kind.has_science_hide() {
+            self.science_hidden = e.hides_science_model(science);
         }
         // Authored Animated CU runs on the receiving native Drawable before
         // fade. This specialized draw tick must not re-enter the Core registry.
@@ -784,6 +782,7 @@ struct LiveHostTick {
     shrouded: bool,
     visual: String,
     physics: TruckDrawLivePhysics,
+    audio_locality: Option<game_engine::common::audio::AudioSubmissionLocality>,
 }
 
 fn live_host_tick_from_sync(
@@ -825,6 +824,7 @@ fn live_host_tick_from_sync(
         hidden: e.scene_hidden_by_stealth || e.destroyed,
         shrouded,
         visual,
+        audio_locality: e.ambient_audio_locality.clone(),
         physics: TruckDrawLivePhysics {
             speed,
             vel_x: heading_x * speed,
@@ -980,61 +980,32 @@ fn apply_live_host_draw(
             return;
         }
     }
-    if kind.has_police_light() {
-        if let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DPoliceCarDraw>() {
-            if !receiving {
-                draw.bind_owner_id(ctx.object_id);
-            }
-            draw.set_fully_obscured_by_shroud(ctx.shrouded);
-            draw.tick_live_host_light(ctx.position, hidden_or_shrouded);
-            if kind.has_truck_dust() {
-                if receiving {
-                    draw.tick_live_host_dust_with_receiving_sounds(
-                        ctx.physics,
-                        hidden_or_shrouded,
-                    );
-                } else {
-                    draw.tick_live_host_dust(&ctx.visual, ctx.physics, hidden_or_shrouded);
-                }
-            }
-        }
+    if !kind.has_police_light() && !kind.has_truck_dust() {
         return;
     }
-    if kind.has_truck_dust() {
-        if let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DTruckDraw>() {
-            if !receiving {
-                draw.bind_owner_id(ctx.object_id);
-            }
-            draw.set_fully_obscured_by_shroud(ctx.shrouded);
-            if receiving {
-                draw.tick_live_host_with_receiving_sounds(ctx.physics, hidden_or_shrouded);
-            } else {
-                draw.tick_live_host(&ctx.visual, ctx.physics, hidden_or_shrouded);
-            }
-            return;
+    if let Some(draw) = gamelogic::object::draw::as_draw_module_mut(module) {
+        if !receiving {
+            draw.bind_owner_id(ctx.object_id);
         }
-        if let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DOverlordTruckDraw>() {
-            if !receiving {
-                draw.bind_owner_id(ctx.object_id);
-            }
-            draw.set_fully_obscured_by_shroud(ctx.shrouded);
-            if receiving {
-                draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, hidden_or_shrouded);
-            } else {
-                draw.tick_live_host_dust(&ctx.visual, ctx.physics, hidden_or_shrouded);
-            }
-            return;
-        }
-        if let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DTankTruckDraw>() {
-            if !receiving {
-                draw.bind_owner_id(ctx.object_id);
-            }
-            draw.set_fully_obscured_by_shroud(ctx.shrouded);
-            if receiving {
-                draw.tick_live_host_dust_with_receiving_sounds(ctx.physics, hidden_or_shrouded);
-            } else {
-                draw.tick_live_host_dust(&ctx.visual, ctx.physics, hidden_or_shrouded);
-            }
+        draw.set_fully_obscured_by_shroud(ctx.shrouded);
+    }
+    if kind.has_police_light()
+        && let Some(draw) = Module::as_any_mut(module).downcast_mut::<W3DPoliceCarDraw>()
+    {
+        draw.tick_live_host_light(ctx.position, hidden_or_shrouded);
+    }
+    if kind.has_truck_dust()
+        && let Some(truck) = gamelogic::object::draw::as_draw_module_mut(module)
+            .and_then(|draw| draw.truck())
+    {
+        let voice = ctx.audio_locality.as_ref().map(|locality| gamelogic::object::draw::TruckVoice {
+            position: ctx.position,
+            locality,
+        });
+        if receiving {
+            truck.tick_live_host_with_receiving_sounds(ctx.physics, hidden_or_shrouded, voice);
+        } else {
+            truck.tick_live_host(&ctx.visual, ctx.physics, hidden_or_shrouded, voice);
         }
     }
 }
@@ -1064,6 +1035,7 @@ fn tick_persistent_live_host_draws(
             hidden: e.scene_hidden_by_stealth || e.destroyed,
             shrouded,
             visual: String::new(),
+            audio_locality: e.ambient_audio_locality.clone(),
             physics: TruckDrawLivePhysics {
                 speed: source.speed,
                 vel_x: source.vel_x,

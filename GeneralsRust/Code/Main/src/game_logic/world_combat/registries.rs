@@ -145,11 +145,27 @@ impl GameLogic {
     }
 
     pub fn set_paused_with_music(&mut self, paused: bool, pause_music: bool) {
-        self.timing.is_paused = paused;
-        // C++ GameLogic::setGamePaused (GameLogic.cpp:4164-4222) applies
-        // AudioAffect_All only when pauseMusic is true; otherwise music is
-        // excluded from both the pause and resume affects.
-        gamelogic::helpers::TheGameLogic::set_game_paused(paused, pause_music);
+        if std::mem::replace(&mut self.timing.is_paused, paused) == paused {
+            return;
+        }
+        // C++ GameLogic::setGamePaused (GameLogic.cpp:4164-4222): music stops
+        // and resumes with the game only when `pause_music` is set.
+        use game_engine::common::audio::with_engine_audio;
+        use generals_game_domain::audio::AudioAffect;
+        let affected: &[AudioAffect] = if pause_music {
+            &[AudioAffect::All]
+        } else {
+            &[AudioAffect::Sound, AudioAffect::Sound3D, AudioAffect::Speech]
+        };
+        with_engine_audio(self.services.world_services.common(), |audio| {
+            for &affect in affected {
+                if paused {
+                    audio.pause_audio(affect);
+                } else {
+                    audio.resume_audio(affect);
+                }
+            }
+        });
         log::debug!("Game {}", if paused { "paused" } else { "unpaused" });
     }
 

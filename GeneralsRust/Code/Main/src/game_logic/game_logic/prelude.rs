@@ -37,10 +37,6 @@ pub(super) use game_engine::common::well_known_keys::{
     key_player_name, key_player_night_color, key_player_start_money, key_team_is_singleton,
     key_team_name, key_team_owner,
 };
-pub(super) use gamelogic::player::{
-    GameDifficulty as LogicGameDifficulty, Player as LogicPlayer, PlayerList as LogicPlayerList,
-    PlayerTemplate as LogicPlayerTemplate, PlayerType as LogicPlayerType,
-};
 pub(super) use generals_sim::scripting::program::ScriptList;
 pub(super) use glam::{Vec2, Vec3};
 pub(super) use std::collections::{HashMap, HashSet, VecDeque};

@@ -380,56 +380,6 @@ impl GameLogic {
                 sides.add_team(&team);
             }
         }
-        // Temporary adapter for the still-live native observer/score consumers.
-        // All identity and color facts came from this receiving Main Player.
-        let core_colors = (
-            generals_game_domain::primitives::Color::rgb(day.0, day.1, day.2),
-            generals_game_domain::primitives::Color::rgb(night.0, night.1, night.2),
-        );
-        // This world's own PlayerList (its WorldServices), never the
-        // published one: a staged candidate must not seed the live list.
-        let existing = self
-            .services.world_services
-            .players()
-            .read()
-            .ok()
-            .and_then(|list| list.get_player(host_id as i32).cloned());
-        if let Some(existing) = existing {
-            if let Ok(mut player) = existing.write() {
-                player.set_colors(core_colors.0, core_colors.1);
-            }
-        } else {
-            let mut logic_player = LogicPlayer::new_for_world(host_id as i32, &self.services.world_services);
-            logic_player.set_player_name_key(NameKeyGenerator::name_to_key("ReplayObserver"));
-            logic_player.set_display_name("Observer");
-            logic_player.set_side("Observer");
-            logic_player.set_base_side("Observer");
-            logic_player.set_observer(true);
-            logic_player.set_player_type(LogicPlayerType::Observer, false);
-            let from_store =
-                |templates: &game_engine::common::rts::player_template::PlayerTemplateStore| {
-                    templates
-                        .find_template("FactionObserver")
-                        .map(|common| std::sync::Arc::new(LogicPlayerTemplate::from_common(common)))
-                };
-            let observer_template = match &self.definitions.player_setup.player_template_definitions {
-                Some(templates) => from_store(templates),
-                None => {
-                    game_engine::common::ini::ensure_player_templates_loaded();
-                    from_store(&get_player_template_store())
-                }
-            };
-            if let Some(template) = observer_template {
-                logic_player.init(template);
-                logic_player.set_observer(true);
-                logic_player.set_player_type(LogicPlayerType::Observer, false);
-            }
-            logic_player.set_colors(core_colors.0, core_colors.1);
-            let __arc_bind = std::sync::Arc::clone(self.services.world_services.players());
-if let Ok(mut list) = __arc_bind.write() {
-                list.add_player(std::sync::Arc::new(std::sync::RwLock::new(logic_player)));
-            }
-        }
     }
 
     /// C++ GameLogic.cpp:2222-2230 GAME_REPLAY: setLocalPlayer(ReplayObserver),

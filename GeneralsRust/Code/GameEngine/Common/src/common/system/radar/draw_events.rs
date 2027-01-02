@@ -40,14 +40,13 @@ impl RadarSystem {
 }
 
 pub fn play_radar_event_chirp() {
-    if let Some(fb) = super::radar_feedback() {
-        fb.play_radar_audio("RadarEvent", -1);
-        return;
-    }
     if let Some(manager) = get_global_audio_manager() {
         if let Ok(mut guard) = manager.lock() {
             let event = AudioEventRts::with_event_name("RadarEvent");
-            let _ = guard.add_audio_event(&event);
+            let _ = guard.add_audio_event_with_locality(
+                &event,
+                &crate::common::audio::AudioSubmissionLocality::without_player(),
+            );
         }
     }
 }

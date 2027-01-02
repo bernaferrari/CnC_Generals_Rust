@@ -476,32 +476,16 @@ impl GameClient {
                 }
             }
 
-            let templates = &self.effects.owned_world_animations.icon_templates;
-            for (drawable, region) in animated {
-                use crate::drawable::drawable::IconType;
-                let mut draw_icon = |drawable: &mut BasicDrawable,
-                                     kind,
-                                     renderer: &mut crate::gui::UIRenderer,
-                                     random: &mut game_engine::common::random_value::RandomState| {
-                    if let Some(icon) = drawable.hud_icon_for_draw(
-                        kind, &drawables.anim2d, templates, random,
-                    ) {
-                        icon.draw_above_health_bar(
-                            &region, kind, templates, self.ui.receiving_ui_images.as_mut(), renderer,
-                        );
-                    }
+            if let Some(images) = self.ui.receiving_ui_images.as_mut() {
+                let mut canvas = crate::drawable::drawable::HudIconCanvas {
+                    animations: &drawables.anim2d,
+                    templates: &self.effects.owned_world_animations.icon_templates,
+                    images,
+                    renderer,
+                    random: &mut self.client_random,
                 };
-                if drawable.overlay_data.show_healing {
-                    let heal = match drawable.overlay_data.healing_icon_type {
-                        1 => IconType::StructureHeal,
-                        2 => IconType::VehicleHeal,
-                        _ => IconType::DefaultHeal,
-                    };
-                    draw_icon(drawable, heal, renderer, &mut self.client_random);
-                }
-                draw_overlay_anim2d_icons(renderer, &drawable.overlay_data, &mut self.client_random);
-                if drawable.overlay_data.show_disabled {
-                    draw_icon(drawable, IconType::Disabled, renderer, &mut self.client_random);
+                for (drawable, region) in animated {
+                    drawable.draw_hud_icons(&region, &mut canvas);
                 }
             }
         } else {
@@ -516,78 +500,6 @@ fn draw_cpp_construct_percent(
 ) {
     if let Some((center, text)) = overlay.construct_center.zip(overlay.construct_text.as_deref()) {
         renderer.draw_construction_label(glam::Vec2::new(center.x as f32, center.y as f32), text);
-    }
-}
-
-/// C++ `Anim2D::draw` for remaining drawable HUD icons (`Drawable.cpp` bomb/enthusiastic/emoticon).
-fn draw_overlay_anim2d_icons(
-    renderer: &mut crate::gui::ui_renderer::UIRenderer,
-    overlay: &crate::drawable::drawable::DrawableOverlayData,
-    client_random: &mut game_engine::common::random_value::RandomState,
-) {
-    use crate::drawable::drawable::{Anim2DIcon, ICoord2D, Vector3};
-    use crate::gui::ui_renderer::UIRect;
-
-    let Some(region) = overlay.health_region else {
-        return;
-    };
-    let bar_w = region.width().max(1) as f32;
-    let bar_h = region.height().max(1) as f32;
-    let lo = region.lo;
-    let hi = ICoord2D::new(region.lo.x + region.width(), region.lo.y + region.height());
-
-    let mut try_icon = |renderer: &mut crate::gui::UIRenderer,
-                        template: &str,
-                        x: f32,
-                        y: f32,
-                        size: f32,
-                        fallback: [f32; 4]| {
-        if let Ok(icon) = Anim2DIcon::from_template_name(template, client_random) {
-            icon.render(
-                Vector3::new(x, y, 0.0),
-                Vector3::new(size.max(1.0), size.max(1.0), 0.0),
-                renderer,
-            );
-            return;
-        }
-
-        let _ = renderer.draw_rect_with_scissor(
-            UIRect::new(x, y, size.max(4.0), size.max(4.0)),
-            fallback,
-            None,
-        );
-    };
-
-    if overlay.show_bombed {
-        let (name, scale) = match overlay.bomb_type {
-            2 => ("BombRemote", 0.65),
-            3 => ("CarBomb", 0.5),
-            _ => ("BombTimed", 0.65),
-        };
-        let size = bar_w * scale;
-        let x = lo.x as f32 + bar_w * 0.5 - size * 0.5;
-        let y = lo.y as f32 + bar_h * 0.5 + 5.0;
-        try_icon(renderer, name, x, y, size, [1.0, 0.75, 0.1, 0.95]);
-        if overlay.bomb_type == 1 {
-            try_icon(renderer, "BombRemote", x, y, size, [1.0, 0.45, 0.1, 0.95]);
-        }
-    }
-    if overlay.show_enthusiastic {
-        let name = if overlay.show_subliminal {
-            "Subliminal"
-        } else {
-            "Enthusiastic"
-        };
-        let size = bar_w * 0.5;
-        let x = lo.x as f32 + bar_w * 0.25 - size * 0.5;
-        let y = hi.y as f32 + size * 0.25;
-        try_icon(renderer, name, x, y, size, [1.0, 0.9, 0.2, 0.95]);
-    }
-    if overlay.show_emoticon {
-        let size = bar_w * 0.3;
-        let x = lo.x as f32 + bar_w * 0.5 - size * 0.5;
-        let y = hi.y as f32 - size;
-        try_icon(renderer, "Emoticon", x, y, size, [1.0, 0.75, 0.85, 0.95]);
     }
 }
 

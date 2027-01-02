@@ -16,7 +16,7 @@ use game_engine::common::well_known_keys::{
     key_team_aggressiveness, key_team_all_clear_script, key_team_attack_common_target,
     key_team_auto_reinforce, key_team_avoid_threats, key_team_destroyed_threshold,
     key_team_enemy_sighted_script, key_team_executes_actions_on_create,
-    key_team_generic_script_hook, key_team_home, key_team_initial_idle_frames,
+    key_team_generic_script_hook, key_team_initial_idle_frames,
     key_team_is_ai_recruitable, key_team_is_base_defense, key_team_is_perimeter_defense,
     key_team_max_instances, key_team_on_create_script, key_team_on_destroyed_script,
     key_team_on_idle_script, key_team_on_unit_destroyed_script, key_team_production_condition,
@@ -35,28 +35,6 @@ use generals_game_domain::primitives::{Bool, Coord3D, Int};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
-
-/// Host services needed while admitting or retiring prototype definitions.
-///
-/// Implementations must be bound to the owning world. The simulation catalog
-/// uses this port for terrain waypoint lookup and for the legacy Player-list
-/// prototype link; it never selects a process-active world by itself.
-pub trait TeamCatalogHost {
-    /// C++ `TeamTemplateInfo` home lookup: walk the owning terrain's waypoint
-    /// chain and use the last matching location.
-    fn team_home_waypoint_location(&mut self, waypoint_name: &str) -> Option<Coord3D>;
-
-    /// Link a prototype onto its owning legacy Player and return that player's
-    /// session index. Empty or unknown owners resolve to the neutral player,
-    /// matching `TeamFactory::initTeam`.
-    fn bind_prototype_to_owning_player(&mut self, prototype: &Arc<TeamPrototype>) -> Option<u32>;
-
-    /// Remove the legacy Player-list link while a definition catalog is reset.
-    fn unlink_prototype_from_owning_player(&mut self, prototype: &Arc<TeamPrototype>);
-
-    /// Resolve the owner player used for subsequently constructed Team instances.
-    fn controller_for_prototype_owner(&mut self, owner_name: &str) -> Option<u32>;
-}
 
 /// Team instance identity allocator owned by one world.
 ///
@@ -190,26 +168,14 @@ impl TeamPrototypeCatalog {
         Ok(candidate)
     }
 
-    fn clear_definitions(&mut self) {
+    /// Retire all definitions.
+    pub fn clear(&mut self) {
         self.prototypes.clear();
         self.prototype_order.clear();
         self.prototype_controllers.clear();
         self.player_prototype_order.clear();
         self.player_prototype_membership.take();
         self.next_prototype_id = 1;
-    }
-
-    /// Retire all definitions. Compatibility definitions that were linked to a
-    /// legacy Player are unlinked through the owning host before the table clears.
-    pub fn clear_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
-        for prototype in self.prototypes.values().filter(|prototype| {
-            !self
-                .prototype_controllers
-                .contains_key(prototype.get_name().as_str())
-        }) {
-            host.unlink_prototype_from_owning_player(prototype);
-        }
-        self.clear_definitions();
     }
 
     /// Admit one authored definition. This is the catalog portion of C++
@@ -221,41 +187,31 @@ impl TeamPrototypeCatalog {
         owner: AsciiString,
         is_singleton: Bool,
         dict: Option<&Dict>,
-        controller: Option<Option<u32>>,
-        host: &mut dyn TeamCatalogHost,
+        controller: Option<u32>,
+        home: Option<Coord3D>,
     ) -> Arc<TeamPrototype> {
         let mut prototype = TeamPrototype::new(name.clone());
         prototype.set_owner_name(owner);
         prototype.set_singleton(is_singleton);
         if let Some(dict) = dict {
-            apply_template_dict(&mut prototype, dict, host);
+            apply_template_dict(&mut prototype, dict);
+        }
+        if let Some(home) = home {
+            prototype.set_home_location(home);
         }
 
         prototype.set_id(self.mint_prototype_id());
         let prototype = Arc::new(prototype);
         self.admit_existing_prototype(prototype.clone());
+        self.prototype_controllers.insert(name.to_string(), controller);
+        for order in self.player_prototype_order.values_mut() {
+            order.retain(|candidate| candidate != name.as_str());
+        }
         if let Some(controller) = controller {
-            self.prototype_controllers.insert(name.to_string(), controller);
-            for order in self.player_prototype_order.values_mut() {
-                order.retain(|candidate| candidate != name.as_str());
-            }
-            if let Some(controller) = controller {
-                self.player_prototype_order
-                    .entry(controller)
-                    .or_default()
-                    .push(name.to_string());
-            }
-        } else {
-            self.prototype_controllers.remove(name.as_str());
-            if let Some(owner_id) = host.bind_prototype_to_owning_player(&prototype) {
-                for order in self.player_prototype_order.values_mut() {
-                    order.retain(|candidate| candidate != name.as_str());
-                }
-                self.player_prototype_order
-                    .entry(owner_id)
-                    .or_default()
-                    .push(name.to_string());
-            }
+            self.player_prototype_order
+                .entry(controller)
+                .or_default()
+                .push(name.to_string());
         }
         prototype
     }
@@ -509,19 +465,6 @@ impl TeamPrototypeCatalog {
         true
     }
 
-    /// Resolve an effective controller. An explicitly admitted session value
-    /// wins; compatibility definitions consult the owning host's Player list.
-    pub fn controller_for_prototype_with_host(
-        &self,
-        prototype: &TeamPrototype,
-        host: &mut dyn TeamCatalogHost,
-    ) -> Option<u32> {
-        if let Some(controller) = self.prototype_controllers.get(prototype.get_name().as_str()) {
-            return *controller;
-        }
-        host.controller_for_prototype_owner(prototype.get_owner_name().as_str())
-    }
-
     pub fn increase_team_prototype_priority_for_success(&mut self, prototype_name: &str) -> Option<Int> {
         let prototype = self.prototypes.get(prototype_name)?.clone();
         let mut updated = (*prototype).clone();
@@ -560,7 +503,6 @@ impl TeamPrototypeCatalog {
 fn apply_template_dict(
     prototype: &mut TeamPrototype,
     dict: &Dict,
-    host: &mut dyn TeamCatalogHost,
 ) {
     let unit_type_keys = [
         key_team_unit_type1(),
@@ -617,15 +559,6 @@ fn apply_template_dict(
                 unit_thing_name: template_name,
             },
         );
-    }
-
-    // C++ Team.cpp:669-679 — teamHome walks the owning terrain's waypoint
-    // chain; the last name match sets home location state.
-    if dict.get_type(key_team_home()).is_some() {
-        let waypoint = dict.get_ascii_string(key_team_home());
-        if let Some(loc) = host.team_home_waypoint_location(&waypoint) {
-            prototype.set_home_location(loc);
-        }
     }
 
     if dict.get_type(key_team_max_instances()).is_some() {
@@ -734,26 +667,12 @@ fn apply_template_dict(
 mod tests {
     use super::*;
 
-    struct NullHost;
-    impl TeamCatalogHost for NullHost {
-        fn team_home_waypoint_location(&mut self, _: &str) -> Option<Coord3D> {
-            None
-        }
-        fn bind_prototype_to_owning_player(&mut self, _: &Arc<TeamPrototype>) -> Option<u32> {
-            None
-        }
-        fn unlink_prototype_from_owning_player(&mut self, _: &Arc<TeamPrototype>) {}
-        fn controller_for_prototype_owner(&mut self, _: &str) -> Option<u32> {
-            None
-        }
-    }
-
     #[test]
     fn catalog_preserves_admission_owner_order_and_detached_runtime_isolation() {
         let mut catalog = TeamPrototypeCatalog::new();
-        catalog.admit_definition("Zulu".into(), "Owner".into(), false, None, Some(Some(7)), &mut NullHost);
-        catalog.admit_definition("Alpha".into(), "Owner".into(), false, None, Some(Some(7)), &mut NullHost);
-        catalog.admit_definition("Other".into(), "Owner".into(), false, None, Some(Some(8)), &mut NullHost);
+        catalog.admit_definition("Zulu".into(), "Owner".into(), false, None, Some(7), None);
+        catalog.admit_definition("Alpha".into(), "Owner".into(), false, None, Some(7), None);
+        catalog.admit_definition("Other".into(), "Owner".into(), false, None, Some(8), None);
         assert_eq!(catalog.prototype_names(), ["Zulu", "Alpha", "Other"]);
         assert_eq!(
             catalog

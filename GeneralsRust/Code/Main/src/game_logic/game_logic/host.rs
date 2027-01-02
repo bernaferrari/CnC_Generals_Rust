@@ -199,7 +199,7 @@ impl GameLogic {
         // still use the world audio catalog for script and event semantics.
         #[cfg(feature = "game_client")]
         crate::lock_or_recover(&assets)
-            .bind_engine_audio(gamelogic::helpers::TheAudio::of(&self.services.world_services));
+            .bind_engine_audio(std::sync::Arc::clone(self.services.world_services.common()));
         // C++ W3DProjectedShadow.cpp:1638-1649, :1828-1841 & W3DModelDraw.cpp:2825-2839:
         // wire live receiving AssetManager into W3DModelDraw's model-bounds and
         // sub-object name hooks so zero-sized decals/shadows and headlight hiding
@@ -265,12 +265,6 @@ impl GameLogic {
 
     pub(crate) fn set_rank_points_to_add_at_game_start(&mut self, points: i32) {
         self.definitions.player_setup.rank_points_to_add_at_game_start = points;
-    }
-    /// Core player roster owned by this match, used by legacy Core callbacks.
-    pub fn core_player_roster(
-        &self,
-    ) -> &std::sync::Arc<std::sync::RwLock<gamelogic::player::PlayerList>> {
-        self.services.world_services.players()
     }
     /// Rank definitions used by this match's Core player callbacks.
     pub fn core_rank_info_store(

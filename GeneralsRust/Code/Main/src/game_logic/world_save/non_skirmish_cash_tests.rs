@@ -363,14 +363,13 @@ fn failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_
     isolated(
         "failed_selected_map_preserves_actual_difficulty_into_real_fallback_and_saved_definition_load",
         || {
-            use gamelogic::player::GameDifficulty;
             let dir = tempfile::tempdir().unwrap();
             let fallback = map(&dir.path().join("fallback"), 700, None, None);
             let selected = dir.path().join("missing-selected.map");
             let mut owner = world(None, 17_321);
             owner.prepare_native_command_difficulty(0);
             owner.script_interpreter().unwrap().frame_mut().difficulty =
-                GameDifficulty::Hard.into();
+                generals_sim::scripting::frame::AIDifficulty::Hard;
             let mut peer = world(None, 17_321);
             peer.prepare_native_command_difficulty(0);
             let mut starts = 0;

@@ -306,6 +306,9 @@ impl BasicDrawable {
         }
         self.overlay_data.show_enthusiastic = self.presentation.weapon_bonus_enthusiastic;
         self.overlay_data.show_subliminal = self.presentation.weapon_bonus_subliminal;
+        if !self.overlay_data.show_enthusiastic {
+            self.clear_icons(&[IconType::Enthusiastic, IconType::EnthusiasticSubliminal]);
+        }
     }
 
     pub fn draw_bombed(&mut self, _health_region: &IRegion2D) {
@@ -327,6 +330,15 @@ impl BasicDrawable {
             self.overlay_data.show_bombed = false;
             self.overlay_data.bomb_type = 0;
             self.overlay_data.bomb_timer_seconds = 0;
+            self.clear_icons(&[IconType::BombTimed, IconType::BombRemote, IconType::CarBomb]);
+        }
+    }
+
+    fn clear_icons(&mut self, kinds: &[IconType]) {
+        if let Some(icons) = self.icon_info.as_mut() {
+            for &kind in kinds {
+                icons.clear_icon(kind);
+            }
         }
     }
 

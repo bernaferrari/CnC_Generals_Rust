@@ -291,15 +291,6 @@ mod prepared_event_tests {
                 first_update(&mut peer);
                 assert_eq!(id, peer_id);
                 owner.rules.match_rules.game_mode = crate::game_logic::GameMode::Skirmish;
-                let mut foreign_player = gamelogic::player::Player::new(1);
-                foreign_player.set_player_name_key(
-                    game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(
-                        PLAYER_SCRIPT_NAME,
-                    ),
-                );
-                let mut list = gamelogic::player::PlayerList::new();
-                list.add_player(Arc::new(std::sync::RwLock::new(foreign_player)));
-                *gamelogic::player::player_list().write().unwrap() = list;
                 owner
                     .script_interpreter()
                     .unwrap()

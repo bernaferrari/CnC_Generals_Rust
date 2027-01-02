@@ -61,13 +61,7 @@ impl TeamFactory {
 
     /// Reset team factory
     pub fn reset(&mut self) {
-        let mut host = CompatibilityTeamCatalogHost;
-        self.reset_with_host(&mut host);
-    }
-
-    /// Reset through the owning world's explicit catalog port.
-    pub fn reset_with_host(&mut self, host: &mut dyn TeamCatalogHost) {
-        self.catalog.clear_with_host(host);
+        self.catalog.clear();
         self.teams.clear();
         self.team_ids.reset();
         self.has_relationship_overrides
@@ -84,57 +78,28 @@ impl TeamFactory {
         dict: Option<&Dict>,
         controller: Option<u32>,
     ) -> Option<(Arc<TeamPrototype>, Vec<String>)> {
-        let mut host = CompatibilityTeamCatalogHost;
-        self.init_team_owned_with_effects_and_host(
-            name,
-            owner,
-            is_singleton,
-            dict,
-            controller,
-            &mut host,
-        )
+        self.init_team_at_home(name, owner, is_singleton, dict, controller, None)
     }
 
-    /// Owned-effect admission through the owning world's explicit catalog port.
-    pub fn init_team_owned_with_effects_and_host(
+    /// Like `init_team_owned_with_effects`, with the place of the waypoint the
+    /// definition names as the team's home.
+    pub fn init_team_at_home(
         &mut self,
         name: AsciiString,
         owner: AsciiString,
         is_singleton: Bool,
         dict: Option<&Dict>,
         controller: Option<u32>,
-        host: &mut dyn TeamCatalogHost,
+        home: Option<Coord3D>,
     ) -> Option<(Arc<TeamPrototype>, Vec<String>)> {
         let mut effects = Vec::new();
-        let prototype = self.init_team_with_controller_and_host(
-            name,
-            owner,
-            is_singleton,
-            dict,
-            Some(controller),
-            &mut effects,
-            host,
-        )?;
-        Some((prototype, effects))
-    }
-
-    fn init_team_with_controller_and_host(
-        &mut self,
-        name: AsciiString,
-        owner: AsciiString,
-        is_singleton: Bool,
-        dict: Option<&Dict>,
-        controller: Option<Option<u32>>,
-        effects: &mut Vec<String>,
-        host: &mut dyn TeamCatalogHost,
-    ) -> Option<Arc<TeamPrototype>> {
         let prototype = self
             .catalog
-            .admit_definition(name.clone(), owner, is_singleton, dict, controller, host);
+            .admit_definition(name.clone(), owner, is_singleton, dict, controller, home);
         if is_singleton {
-            let _ = self.create_inactive_team_collecting_effects(name.as_str(), effects);
+            let _ = self.create_inactive_team_collecting_effects(name.as_str(), &mut effects);
         }
-        Some(prototype)
+        Some((prototype, effects))
     }
 
     /// Find team prototype by name
@@ -511,8 +476,8 @@ impl TeamFactory {
 
     /// C++ TeamPrototype ctor/dtor + initTeam owner lookup (Team.cpp:216-223, 799-800).
     fn controller_for_prototype(&self, prototype: &TeamPrototype) -> Option<u32> {
-        let mut host = CompatibilityTeamCatalogHost;
         self.catalog
-            .controller_for_prototype_with_host(prototype, &mut host)
+            .admitted_prototype_controller(prototype.get_name().as_str())
+            .flatten()
     }
 }

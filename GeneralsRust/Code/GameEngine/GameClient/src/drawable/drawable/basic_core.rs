@@ -336,7 +336,10 @@ impl BasicDrawable {
                     self.pose.position,
                     manager.get_listener_position(),
                 ) {
-                    let handle = manager.add_audio_event(&event);
+                    let handle = manager.add_audio_event_with_locality(
+                        &event,
+                        &game_engine::common::audio::AudioSubmissionLocality::without_player(),
+                    );
                     event.set_playing_handle(handle);
                 }
             }
@@ -634,33 +637,8 @@ impl BasicDrawable {
         } else {
             self.logic_frame.wrapping_add(frames_left as u32)
         };
-        if let Some(info) = self.icon_info.as_mut()
-            && info.icons.get(&IconType::Emoticon)
-                .and_then(|icon| icon.anim2d_template_name()) == Some(template_name)
-        {
-            info.keep_till_frame.insert(IconType::Emoticon, deadline);
-            return;
-        }
-        let _ = self.set_emoticon(template_name, deadline.wrapping_sub(self.logic_frame));
-    }
-
-    pub fn set_emoticon(
-        &mut self,
-        template_name: &str,
-        duration_frames: u32,
-    ) -> Result<(), String> {
-        let icon = Anim2DIcon::from_template_name(
-            template_name,
-            &mut game_engine::common::random_value::RandomState::default(),
-        )?;
-        let current_frame = self.logic_frame;
-        self.get_icon_info_mut().set_icon(
-            IconType::Emoticon,
-            Arc::new(icon),
-            duration_frames,
-            current_frame,
-        );
-        Ok(())
+        self.get_icon_info_mut()
+            .show_until(IconType::Emoticon, template_name, deadline);
     }
 
     /// Update cached frame for time-based drawable state

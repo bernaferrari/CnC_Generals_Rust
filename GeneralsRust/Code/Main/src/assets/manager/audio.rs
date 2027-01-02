@@ -11,7 +11,7 @@ use anyhow::{Result, anyhow};
 
 impl AssetManager {
     /// Bind the TheAudio of the engine that owns these assets.
-    pub fn bind_engine_audio(&mut self, audio: gamelogic::helpers::TheAudio) {
+    pub fn bind_engine_audio(&mut self, audio: std::sync::Arc<game_engine::common::common_services::CommonServices>) {
         self.audio_manager.bind_engine_audio(audio);
     }
 

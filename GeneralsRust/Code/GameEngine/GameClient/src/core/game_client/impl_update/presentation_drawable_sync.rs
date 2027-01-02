@@ -722,10 +722,9 @@ impl GameClient {
             e.visual_template_name.as_str()
         };
         if e.module_admission.authored_template().is_none() {
-            if let Some(data) = leftover_science_model_data(visual) {
-                if tick_live_host_science_model_hide(visual, Some(&data)) {
-                    drawable.set_drawable_hidden(true);
-                }
+            let science = science_of_model(visual);
+            if science.is_some() && e.hides_science_model(science) {
+                drawable.set_drawable_hidden(true);
             }
         }
         // Authored science gates its actual typed module at doDrawModule, not

@@ -531,7 +531,6 @@ impl GameLogic {
             }
             self.admit_direct_map_ai_controllers(difficulty);
         }
-        self.sync_legacy_player_list_from_sides();
         self.transfer_side_build_lists_to_players();
         let mut effects = native
             .as_mut()
@@ -593,149 +592,6 @@ impl GameLogic {
             has_height_map,
             blend_tiles: blend_tile_data,
         }))
-    }
-
-    // Temporary compatibility publication while actual native ScoreScreen,
-    // honors, science/rank and observer readers still consume Core PlayerList.
-    // Receiving Main Player remains authoritative; remove only with those readers.
-    pub(in super::super) fn sync_legacy_player_list_from_side_dicts(&self, side_dicts: &[Dict]) {
-        let mut logic_list = LogicPlayerList::new();
-
-        for (index, dict) in side_dicts.iter().enumerate() {
-            let player_name = dict.get_ascii_string(key_player_name());
-            let faction = dict.get_ascii_string(key_player_faction());
-            let display_name = dict.get_unicode_string(key_player_display_name());
-            let host_id = self
-                .host_player_id_for_side_index(index as u32)
-                .unwrap_or(index as u32);
-            let admitted = self.roster.players.get(&host_id);
-            let is_human = admitted.map_or_else(
-                || dict.get_bool(key_player_is_human()),
-                |player| player.is_human,
-            );
-
-            // The temporary Core adapter gets facts from the receiving world.
-            // Retain the old nonblocking lookup only for unconverted callers.
-            let template_from_store = match &self.definitions.player_setup.player_template_definitions {
-                Some(store) => store
-                    .find_template(&faction)
-                    .map(LogicPlayerTemplate::from_common),
-                None => try_get_player_template_store().and_then(|store| {
-                    store
-                        .find_template(&faction)
-                        .map(LogicPlayerTemplate::from_common)
-                }),
-            };
-            let template = template_from_store.unwrap_or_else(|| {
-                let mut template = LogicPlayerTemplate::new(player_name.clone());
-                template.side = faction.clone();
-                template.base_side = faction.clone();
-                template.display_name = if display_name.is_empty() {
-                    player_name.clone()
-                } else {
-                    display_name.clone()
-                };
-                template
-            });
-
-            let mut player = LogicPlayer::new_for_world(host_id as i32, &self.services.world_services);
-            if !player_name.is_empty() {
-                player.set_player_name_key(NameKeyGenerator::name_to_key(&player_name));
-            }
-            player.set_display_name(if display_name.is_empty() {
-                if player_name.is_empty() {
-                    "Neutral".to_string()
-                } else {
-                    player_name.clone()
-                }
-            } else {
-                display_name
-            });
-            player.set_side(&faction);
-            player.set_base_side(faction);
-            player.set_difficulty(LogicGameDifficulty::Normal);
-
-            let player_type = if player_name.is_empty() {
-                LogicPlayerType::Neutral
-            } else if is_human {
-                LogicPlayerType::Human
-            } else {
-                LogicPlayerType::Computer
-            };
-            player.set_player_type(
-                player_type,
-                admitted.is_some_and(|player| player.map_side.is_skirmish_ai),
-            );
-            player.init(Arc::new(template));
-            player.init_from_dict_defaults();
-            player.apply_handicap_from_dict(dict);
-            // C++ Player.cpp:859 m_mpStartIndex = d->getInt(TheKey_multiplayerStartIndex).
-            // Host leftover PlayerList must carry this so SKIRMISH_TECH_BUILDING
-            // [Skirmish]MyInnerPerimeter qualifies to InnerPerimeter{start+1}.
-            if dict.get_type(key_multiplayer_start_index()).is_some() {
-                player.set_mp_start_index(dict.get_int(key_multiplayer_start_index()));
-            }
-            if dict.get_type(key_player_color()).is_some() {
-                let color = (dict.get_int(key_player_color()) as u32) | 0xff00_0000;
-                let night = if dict.get_type(key_player_night_color()).is_some() {
-                    (dict.get_int(key_player_night_color()) as u32) | 0xff00_0000
-                } else {
-                    color
-                };
-                let to_color = |argb: u32| {
-                    generals_game_domain::primitives::Color::new(
-                        ((argb >> 16) & 0xff) as u8,
-                        ((argb >> 8) & 0xff) as u8,
-                        (argb & 0xff) as u8,
-                        ((argb >> 24) & 0xff) as u8,
-                    )
-                };
-                player.set_colors(to_color(color), to_color(night));
-            }
-            if dict.get_type(key_player_start_money()).is_some() {
-                // C++ Player.cpp:1007-1009 deposits map playerStartMoney.
-                player
-                    .get_money_mut()
-                    .deposit_money(dict.get_int(key_player_start_money()));
-            }
-            logic_list.add_player(Arc::new(RwLock::new(player)));
-
-            if self.local_player_id() == Some(host_id)
-                || (self.local_player_id().is_none()
-                    && is_human
-                    && logic_list.get_local_player_index() < 0)
-            {
-                logic_list.set_local_player_index(host_id as i32);
-            }
-        }
-
-        // C++ PlayerList.cpp:167-199 — apply playerAllies / playerEnemies after
-        // every side exists so name lookup can resolve.
-        apply_logic_player_list_relationships(&mut logic_list, side_dicts);
-
-        // The owning world's PlayerList (its WorldServices), not whichever
-        // services happen to be published on this thread.
-        match self.services.world_services.players().try_write() {
-            Ok(mut guard) => *guard = logic_list,
-            Err(_) => {
-                log::warn!(
-                    "Fast legacy runtime sync skipped PlayerList write (ThePlayerList busy)"
-                );
-            }
-        }
-    }
-
-    pub(in super::super) fn sync_legacy_player_list_from_sides(&self) {
-        let sides_guard = &self.definitions.player_setup.prepared_map_sides;
-
-        let side_dicts: Vec<Dict> = (0..sides_guard.get_num_sides())
-            .filter_map(|index| {
-                sides_guard
-                    .get_side_info(index)
-                    .map(|side| side.get_dict().clone())
-            })
-            .collect();
-        self.sync_legacy_player_list_from_side_dicts(&side_dicts);
     }
 
     pub(in super::super) fn add_host_players_as_sides(
@@ -1134,6 +990,16 @@ impl GameLogic {
         }
     }
 
+    /// Where a map's team definition places the team: at the oldest waypoint
+    /// that carries the name of its home.
+    pub(in super::super) fn team_home(&self, team: &Dict) -> Option<Vec3> {
+        let key = game_engine::common::well_known_keys::key_team_home();
+        team.get_type(key)?;
+        let terrain = crate::read_or_recover(self.services.world_services.terrain());
+        let home = terrain.waypoints().oldest_by_name(&team.get_ascii_string(key))?;
+        Some(*home.get_location())
+    }
+
     #[cfg(test)]
     pub(in super::super) fn sync_legacy_team_factory_from_team_dicts(
         &mut self,
@@ -1156,9 +1022,7 @@ impl GameLogic {
         }
         {
             let mut factory = crate::lock_factory(&self.team_factory);
-            let mut catalog_host =
-                gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
-            factory.reset_with_host(&mut catalog_host);
+            factory.reset();
         }
         // TeamFactory reset retires every Team identity. Clear only this
         // receiving world's Player bindings before definitions are rebuilt.
@@ -1191,6 +1055,7 @@ impl GameLogic {
                         .find(|player| player.is_reserved_neutral())
                 })
                 .map(|player| player.id);
+            let home = self.team_home(dict);
             let default_player_id = self.roster.players.values().find_map(|player| {
                 (self.default_host_team_instance_name(Some(player.id), player.team) == name)
                     .then_some(player.id)
@@ -1207,15 +1072,13 @@ impl GameLogic {
                 } else {
                     std::collections::HashSet::new()
                 };
-                let mut catalog_host =
-                    gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
-                let Some((_, effects)) = factory.init_team_owned_with_effects_and_host(
+                let Some((_, effects)) = factory.init_team_at_home(
                     name.clone().into(),
                     owner.clone().into(),
                     singleton,
                     Some(dict),
                     controller,
-                    &mut catalog_host,
+                    home,
                 ) else {
                     return false;
                 };

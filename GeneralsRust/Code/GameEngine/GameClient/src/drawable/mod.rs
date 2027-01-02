@@ -12,7 +12,7 @@ pub use crate::drawable_info::{DrawableInfo, ExtraRenderFlags};
 pub use drawable::{
     BasicDrawable, BoneData, Color, DrawModule, Drawable, DrawableDowncast, DrawableExt,
     DrawableId, DrawableOverlayData, DrawableStatus, DrawableType, DrawableXferVisualSnapshot,
-    EnvelopeState, FXListRef, ICoord2D, INVALID_DRAWABLE_ID, IRegion2D, Icon, IconInfo, IconType,
+    EnvelopeState, FXListRef, ICoord2D, INVALID_DRAWABLE_ID, IRegion2D, IconInfo, IconType,
     LocoInfo, LogicDrawModuleSnapshotAdapter, Matrix4, StealthLook, TerrainDecalType, TintEnvelope,
     TintStatus, Vector3, WheelInfo, capture_drawable_module_state, restore_drawable_module_state,
 };

@@ -212,8 +212,8 @@ impl CnCGameEngine {
         }
         if active != self.sound.subsystem_audio_has_focus {
             self.sound.subsystem_audio_has_focus = active;
-            let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.services.world_services);
-            let _ = self.application.subsystem_manager.notify_audio_focus_change(active, &audio);
+            let common = self.game_logic.services.world_services.common();
+            let _ = self.application.subsystem_manager.notify_audio_focus_change(active, common);
         }
     }
 

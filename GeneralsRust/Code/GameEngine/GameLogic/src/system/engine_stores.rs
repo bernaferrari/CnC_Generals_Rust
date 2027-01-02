@@ -20,9 +20,6 @@ use std::sync::{Arc, Mutex, RwLock, OnceLock};
 
 /// Per-world session flags formerly process atomics on `TheGameLogic` bridge.
 pub struct SessionLogicFlags {
-    pub(crate) game_paused: AtomicBool,
-    pub(crate) game_pause_music: AtomicBool,
-    pub(crate) radar_attack_glow: AtomicBool,
     /// C++ ScriptGroup default-name counter (was process SCRIPT_GROUP_ID).
     pub script_group_name_id: AtomicU32,
     /// 0 = not inside GameLogic::update; else frame.saturating_add(1).
@@ -33,9 +30,6 @@ pub struct SessionLogicFlags {
 impl Default for SessionLogicFlags {
     fn default() -> Self {
         Self {
-            game_paused: AtomicBool::new(false),
-            game_pause_music: AtomicBool::new(false),
-            radar_attack_glow: AtomicBool::new(false),
             script_group_name_id: AtomicU32::new(0),
             in_update_frame_plus_one: AtomicU32::new(0),
             next_command_id: AtomicU32::new(1),
@@ -91,14 +85,10 @@ pub struct WorldServices {
     /// logic-side draws); isolated per world, not Common's shared stream.
     client_random: parking_lot::Mutex<game_engine::common::random_value::RandomState>,
     logic_managers: WorldLogicManagers,
-    players: Arc<RwLock<crate::player::PlayerList>>,
     eva: Arc<Mutex<EvaState>>,
     control_bar_ui_hooks: Arc<Mutex<Option<std::sync::Arc<dyn crate::control_bar::ControlBarUiHooks>>>>,
     /// C++ GameLogic::m_controlBarOverrides of this world (shared with its ControlBar).
     control_bar_overrides: crate::control_bar::ControlBarOverrides,
-    game_pause_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>>,
-    observer_audio_locality_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>>,
-    observer_audio_view_hooks: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>>,
     particle_system_manager: Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>>,
     animation_metadata_hook: parking_lot::Mutex<Option<crate::helpers::AnimationMetadataHook>>,
     terrain_decal_client: parking_lot::Mutex<Option<std::sync::Arc<dyn crate::object::draw::TerrainDecalClient>>>,
@@ -153,7 +143,6 @@ impl WorldServices {
     }
 
     fn with_common(common: Arc<CommonServices>) -> Self {
-        let players = Arc::new(RwLock::new(crate::player::PlayerList::new()));
         let team_factory = crate::team::TeamFactoryHandle::new();
         let selection = Arc::new(RwLock::new(crate::commands::selection::SelectionManager::new()));
         let logic_managers = WorldLogicManagers::default();
@@ -169,13 +158,9 @@ impl WorldServices {
             common,
             client_random: parking_lot::Mutex::new(Default::default()),
             logic_managers,
-            players,
             eva: Arc::new(Mutex::new(EvaState::new_enabled())),
             control_bar_ui_hooks: Arc::new(Mutex::new(None)),
             control_bar_overrides: Default::default(),
-            game_pause_hooks: parking_lot::Mutex::new(None),
-            observer_audio_locality_hooks: parking_lot::Mutex::new(None),
-            observer_audio_view_hooks: parking_lot::Mutex::new(None),
             particle_system_manager: Mutex::new(None),
             animation_metadata_hook: parking_lot::Mutex::new(None),
             terrain_decal_client: parking_lot::Mutex::new(None),
@@ -265,13 +250,6 @@ impl WorldServices {
     pub fn common(&self) -> &Arc<CommonServices> {
         &self.common
     }
-    pub fn players(&self) -> &Arc<RwLock<crate::player::PlayerList>> {
-        &self.players
-    }
-    pub fn select_local_player(&self, index: crate::player::PlayerIndex) {
-        crate::write_or_recover(&self.players)
-            .select_local_player_in(index, &self.common.application);
-    }
 
     pub(crate) fn eva(&self) -> &Arc<Mutex<EvaState>> {
         &self.eva
@@ -283,21 +261,6 @@ impl WorldServices {
     }
     pub(crate) fn control_bar_overrides(&self) -> &crate::control_bar::ControlBarOverrides {
         &self.control_bar_overrides
-    }
-    pub(crate) fn game_pause_hooks(
-        &self,
-    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::GamePauseHooks>>> {
-        &self.game_pause_hooks
-    }
-    pub(crate) fn observer_audio_locality_hooks(
-        &self,
-    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioLocalityHooks>>> {
-        &self.observer_audio_locality_hooks
-    }
-    pub(crate) fn observer_audio_view_hooks(
-        &self,
-    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
-        &self.observer_audio_view_hooks
     }
     pub(crate) fn particle_system_manager(
         &self,

@@ -3,7 +3,6 @@
 use super::{GameLogic, Player};
 use game_engine::common::rts::ScienceType;
 use generals_sim::science::{FallbackScienceCatalog, normalize_science_name};
-use std::sync::{Arc, RwLock};
 
 impl GameLogic {
     fn with_fallback_science_catalog<R>(
@@ -37,47 +36,24 @@ impl GameLogic {
         player: &Player,
         name: &str,
     ) -> Option<i32> {
-        let canonical = normalize_science_name(name);
-        self.fallback_science_purchase(player, &canonical)
-            .map(|(cost, _)| cost)
-    }
-
-    fn fallback_science_purchase(
-        &self,
-        player: &Player,
-        name: &str,
-    ) -> Option<(i32, Option<ScienceType>)> {
-        if player.is_science_disabled(name) || player.is_science_hidden(name) {
+        let name = normalize_science_name(name);
+        if player.is_science_disabled(&name) || player.is_science_hidden(&name) {
             return None;
         }
-        let (cost, science) = self.with_fallback_science_catalog(|catalog| {
-            let cost = catalog.purchase_cost(
+        self.with_fallback_science_catalog(|catalog| {
+            catalog.purchase_cost(
                 &player.unlocked_sciences,
                 player.science_purchase_points,
-                name,
-            )?;
-            Some((cost, catalog.science_id(name)))
-        })?;
-        let id = science.or_else(|| {
-            crate::lock_or_recover(&self.services.world_services.common().name_key_namespace)
-                .key_for_name(name)
-                .map(|key| key as ScienceType)
-        });
-        if let Some(id) = id
-            && let Some(legacy) = self.fallback_control_bar_player(player.id)
-            && let Ok(legacy) = legacy.read()
-            && (legacy.is_science_disabled(id) || legacy.is_science_hidden(id))
-        {
-            return None;
-        }
-        Some((cost, id))
+                &name,
+            )
+        })
     }
 
     pub(super) fn purchase_fallback_player_science(&mut self, id: u32, name: &str) -> bool {
-        let Some((cost, science)) = self
+        let Some(cost) = self
             .roster.players
             .get(&id)
-            .and_then(|player| self.fallback_science_purchase(player, name))
+            .and_then(|player| self.fallback_player_science_purchase_cost(player, name))
         else {
             return false;
         };
@@ -87,57 +63,7 @@ impl GameLogic {
         player.science_purchase_points -= cost;
         let learned = player.unlock_science(name);
         player.academy_stats.record_generals_points_spent(cost);
-        let points = player.science_purchase_points;
-        if learned {
-            self.project_fallback_purchase_to_control_bar(id, name, science, points);
-        }
         learned
-    }
-
-    // The fallback ControlBar still reads the Core roster. Project inside the
-    // receiving world, and never substitute a different local Player for id.
-    fn fallback_control_bar_player(
-        &self,
-        id: u32,
-    ) -> Option<Arc<RwLock<gamelogic::player::Player>>> {
-        let roster = self.services.world_services.players().read().ok()?;
-        roster
-            .get_player(id as gamelogic::player::PlayerIndex)
-            .cloned()
-    }
-
-    fn project_fallback_purchase_to_control_bar(
-        &self,
-        id: u32,
-        name: &str,
-        science: Option<ScienceType>,
-        points: i32,
-    ) {
-        let science = science.unwrap_or_else(|| {
-            crate::lock_or_recover(&self.services.world_services.common().name_key_namespace)
-                .name_to_key(name) as ScienceType
-        });
-        let (legacy, local) = {
-            let Ok(roster) = self.services.world_services.players().read() else {
-                return;
-            };
-            let index = id as gamelogic::player::PlayerIndex;
-            (
-                roster.get_player(index).cloned(),
-                roster.get_local_player_index() == index,
-            )
-        };
-        let Some(legacy) = legacy else {
-            return;
-        };
-        let Ok(mut legacy) = legacy.write() else {
-            return;
-        };
-        legacy.add_science_impl_for_world(science, Some(&self.services.world_services), self.timing.frame);
-        legacy.project_native_science_purchase_points(
-            points,
-            local.then_some(self.services.world_services.as_ref()),
-        );
     }
 }
 

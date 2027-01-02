@@ -90,8 +90,6 @@ fn fast_chunky_sync_fail_opens_when_legacy_globals_are_busy_case() {
     let _terrain = terrain_logic.write().expect("hold THE_TERRAIN_LOGIC");
     let sides_list = gamelogic::system::engine_stores::active_services();
     let _sides = sides_list.sides().write().expect("hold THE_SIDES_LIST");
-    let player_list = gamelogic::player::ThePlayerList();
-    let _players = player_list.write().expect("hold ThePlayerList");
     let file_system = game_engine::common::system::file_system::get_file_system();
     let _fs = file_system.lock().expect("hold FileSystem");
 
@@ -102,7 +100,6 @@ fn fast_chunky_sync_fail_opens_when_legacy_globals_are_busy_case() {
     // isolated child proves the sync returns while all five remain held, while
     // keeping a lock failure local to this test process.
     drop(_fs);
-    drop(_players);
     drop(_sides);
     drop(_terrain);
 }

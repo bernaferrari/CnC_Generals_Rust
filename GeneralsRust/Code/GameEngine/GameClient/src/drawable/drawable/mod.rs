@@ -64,7 +64,8 @@ pub use types::{
     format_under_construction_desc, health_bar_colors,
 };
 
-pub use icons::{Anim2DIcon, DrawableIconArchive, Icon, IconInfo, IconType};
+pub(crate) use icons::HudIconCanvas;
+pub use icons::{Anim2DIcon, DrawableIconArchive, IconInfo, IconType};
 pub(crate) use icons::DrawableIconTemplates;
 
 pub use tint_envelope::{

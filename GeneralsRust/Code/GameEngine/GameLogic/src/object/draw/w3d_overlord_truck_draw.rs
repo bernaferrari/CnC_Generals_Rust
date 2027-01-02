@@ -33,23 +33,6 @@ impl W3DOverlordTruckDraw {
             .on_created_with_receiving_sounds(landing, powerslide);
     }
 
-    pub fn tick_live_host_dust_with_receiving_sounds(
-        &mut self,
-        physics: TruckDrawLivePhysics,
-        hidden: bool,
-    ) {
-        self.base
-            .tick_live_host_with_receiving_sounds(physics, hidden);
-    }
-
-    pub fn tick_live_host_dust(
-        &mut self,
-        template_name: &str,
-        physics: TruckDrawLivePhysics,
-        hidden: bool,
-    ) {
-        self.base.tick_live_host(template_name, physics, hidden);
-    }
 }
 impl Module for W3DOverlordTruckDraw {
     fn validate_initialization(&self) -> Result<(), String> {
@@ -94,6 +77,10 @@ impl Module for W3DOverlordTruckDraw {
 impl DrawModule for W3DOverlordTruckDraw {
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DOverlordTruckDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn truck(&mut self) -> Option<&mut W3DTruckDraw> {
+        Some(&mut self.base)
     }
 
     fn on_created_with_receiving_sounds(

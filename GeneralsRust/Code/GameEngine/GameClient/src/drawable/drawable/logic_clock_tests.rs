@@ -85,12 +85,15 @@ fn repeated_overlay_keeps_restored_emoticon_and_uses_the_observed_game_clock() {
     drawable.set_current_frame(500);
     let mut template = Anim2DTemplate::new(AsciiString::from("Signal"));
     template.allocate_images(4);
-    let icon: Arc<dyn Icon> = Arc::new(Anim2DIcon::new(
+    let icon = Anim2DIcon::new(
         Arc::new(parking_lot::RwLock::new(template)),
         None,
         &mut Default::default(),
-    ));
-    drawable.get_icon_info_mut().set_icon(IconType::Emoticon, Arc::clone(&icon), 5, 10);
+    );
+    let mut started = drawable.capture_xfer_visuals();
+    started.overlay_icons = vec![("Emoticon".into(), 5, "Signal".into(), 2)];
+    drop(icon);
+    drawable.apply_xfer_visuals(&started);
     let mut overlay = crate::core::PresentationDrawableSync {
         draw_logic_frame: 33,
         emoticon_name: "Signal".into(),
@@ -103,5 +106,8 @@ fn repeated_overlay_keeps_restored_emoticon_and_uses_the_observed_game_clock() {
     drawable.apply_presentation_overlay(&overlay, None);
     let info = drawable.get_icon_info_mut();
     assert_eq!(info.keep_till_frame[&IconType::Emoticon], 40);
-    assert!(Arc::ptr_eq(&info.icons[&IconType::Emoticon], &icon));
+    assert_eq!(
+        drawable.capture_xfer_visuals().overlay_icons,
+        [("Emoticon".into(), 40, "Signal".into(), 2)]
+    );
 }

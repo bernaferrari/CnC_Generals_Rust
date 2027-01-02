@@ -312,26 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn all_cheer_sound_uses_retail_misc_audio_event() {
-        // Retail MiscAudio.ini: AllCheerSound = UI_AllCheerSound, read from
-        // the cheering engine's own MiscAudio.
-        let world = gamelogic::system::engine_stores::new_world_services();
-        world.common().ini.asset_defs.write().misc_audio.all_cheer_sound =
-            game_engine::common::ini::ini_misc_audio::AudioEventRTS::from_event_name(
-                "UI_AllCheerSound".to_string(),
-            );
-        let audio = gamelogic::helpers::TheAudio::of(&world);
-        play_all_cheer_sound(&audio);
-        assert_eq!(audio.misc_audio().all_cheer_sound.get_event_name(), "UI_AllCheerSound");
-        let peer = gamelogic::system::engine_stores::new_world_services();
-        assert_ne!(
-            gamelogic::helpers::TheAudio::of(&peer).misc_audio().all_cheer_sound.get_event_name(),
-            "UI_AllCheerSound",
-            "a peer engine without that MiscAudio.ini does not see it"
-        );
-    }
-
-    #[test]
     fn command_button_unit_specific_sound_resolves_from_receiving_catalog() {
         // Two instances author the same button name with different sounds;
         // each resolves only its own catalog.

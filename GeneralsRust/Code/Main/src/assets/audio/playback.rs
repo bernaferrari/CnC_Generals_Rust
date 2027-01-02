@@ -118,12 +118,12 @@ pub struct AudioManager {
     cleanup_accumulator: f32,
     /// TheAudio of the engine owning these assets; unbound assets have no
     /// TheAudio to route authored events through.
-    engine_audio: Option<gamelogic::helpers::TheAudio>,
+    engine_audio: Option<std::sync::Arc<game_engine::common::common_services::CommonServices>>,
 }
 
 impl AudioManager {
     /// Bind the TheAudio of the engine that owns these assets.
-    pub fn bind_engine_audio(&mut self, audio: gamelogic::helpers::TheAudio) {
+    pub fn bind_engine_audio(&mut self, audio: std::sync::Arc<game_engine::common::common_services::CommonServices>) {
         self.engine_audio = Some(audio);
     }
 
@@ -353,7 +353,7 @@ impl AudioManager {
         }
     }
 
-    pub(in crate::assets) fn engine_audio(&self) -> Option<&gamelogic::helpers::TheAudio> {
+    pub(in crate::assets) fn engine_audio(&self) -> Option<&std::sync::Arc<game_engine::common::common_services::CommonServices>> {
         self.engine_audio.as_ref()
     }
 }

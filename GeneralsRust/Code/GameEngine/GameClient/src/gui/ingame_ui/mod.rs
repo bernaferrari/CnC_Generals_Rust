@@ -13,7 +13,7 @@ pub use live_hud::{LiveCountdownStyle, LiveHud};
 use crate::game_text::GameText;
 use crate::gui::control_bar::PromotionScreenRequest;
 use crate::system::SubsystemInterface;
-use game_engine::common::audio::AudioEventRts;
+use game_engine::common::audio::play_interface_sound;
 use game_engine::common::system::critical_section::write_or_recover;
 use game_engine::common::system::radar::RadarPresentation;
 use game_engine::common::world_animation::WorldAnimationPresentation;
@@ -145,11 +145,6 @@ impl InGameUi {
         self.logic_world().map(|world| world.shroud_control())
     }
 
-    /// C++ `TheAudio` of the engine this UI receives.
-    pub fn the_audio(&self) -> Option<gamelogic::helpers::TheAudio> {
-        self.logic_world().map(|world| gamelogic::helpers::TheAudio::of(&world))
-    }
-
     pub fn admit_game_text(&mut self, store: Arc<RwLock<GameText>>) {
         self.game_text = Some(store);
     }
@@ -253,13 +248,11 @@ impl InGameUi {
         if typed == 0 {
             return;
         }
-        let Some(audio) = self.the_audio() else {
+        let Some(world) = self.logic_world() else {
             return;
         };
-        let event =
-            AudioEventRts::with_event_name("MilitarySubtitlesTyping");
         for _ in 0..typed {
-            let _ = audio.add_audio_event(&event);
+            play_interface_sound(world.common(), "MilitarySubtitlesTyping");
         }
     }
 }

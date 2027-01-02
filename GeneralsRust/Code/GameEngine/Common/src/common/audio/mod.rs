@@ -9,6 +9,7 @@ mod audio_paths;
 pub mod audio_request;
 
 pub mod dynamic_audio_event_info;
+mod engine_audio;
 pub mod map_ambient;
 #[cfg(any(not(target_arch = "wasm32"), feature = "audio"))]
 pub mod retail_adpcm;
@@ -26,6 +27,8 @@ pub use audio_cache::AudioFileCache;
 pub use audio_request::{AudioRequest, RequestData, RequestType};
 
 pub use dynamic_audio_event_info::{BitFlags, DynamicAudioEventInfo, OverriddenFields};
+
+pub use engine_audio::{play_interface_sound, with_engine_audio};
 
 pub use game_audio::{
     AHSV_STOP_THE_MUSIC, AHSV_STOP_THE_MUSIC_FADE, AudioLocalityRelationship,

@@ -40,17 +40,6 @@ fn action_chain(player: &str) -> ScriptAction {
 }
 
 
-fn install_foreign_player(id: u32, name: &str) {
-    let mut player = gamelogic::player::Player::new(id as i32);
-    player.set_player_name_key(
-        game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name),
-    );
-    gamelogic::player::player_list()
-        .write()
-        .unwrap()
-        .add_player(std::sync::Arc::new(std::sync::RwLock::new(player)));
-}
-
 fn owner_world() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
     world.add_player(
@@ -223,7 +212,6 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
         module_path!(),
         "authored_player_ai_actions_ignore_foreign_same_id_controller",
         || {
-            install_foreign_player(1, "ScriptAiOwner");
             let (mut first, id) = owner_world();
             let (second, other_id) = owner_world();
             assert_eq!(id, other_id);
@@ -257,7 +245,6 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
         module_path!(),
         "missing_main_ai_player_is_authoritative_even_when_core_player_exists",
         || {
-            install_foreign_player(2, "OnlyCorePlayer");
             let (mut world, id) = owner_world();
             let owned_before =
                 serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())

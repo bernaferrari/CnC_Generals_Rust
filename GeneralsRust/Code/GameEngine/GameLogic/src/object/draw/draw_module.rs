@@ -181,6 +181,11 @@ pub trait DrawModule: Module {
 
     /// Original unbound creation callback with receiving template sounds.
     /// Modules without truck-family sound slots keep the plain creation callback.
+    /// The truck part of this model, if it is one.
+    fn truck(&mut self) -> Option<&mut super::W3DTruckDraw> {
+        None
+    }
+
     fn on_created_with_receiving_sounds(
         &mut self,
         _landing: Option<&str>,

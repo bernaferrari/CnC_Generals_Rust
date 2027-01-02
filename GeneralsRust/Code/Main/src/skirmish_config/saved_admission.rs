@@ -29,10 +29,8 @@ pub(crate) struct SavedSkirmishAdmission {
 }
 
 /// The map's original scripts remain installed. Only the runtime controller
-/// and the PlayerList used by client and script queries change at takeover.
+/// changes at takeover.
 pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
-    use gamelogic::player::{GameDifficulty, PlayerType};
-
     let Some(branch) = world.definitions.player_setup.initial_skirmish_admission.as_deref() else {
         return;
     };
@@ -45,15 +43,10 @@ pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
             (
                 slot.slot_index as u32,
                 slot.is_human,
-                match slot.ai_difficulty.as_deref() {
-                    Some("Easy") => GameDifficulty::Easy,
-                    Some("Hard" | "Brutal") => GameDifficulty::Hard,
-                    _ => GameDifficulty::Normal,
-                },
             )
         })
         .collect();
-    for (id, human, level) in slots {
+    for (id, human) in slots {
         let Some(player) = world.get_player_mut(id) else {
             continue;
         };
@@ -62,22 +55,6 @@ pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
         }
         player.is_human = human;
         player.map_side.is_skirmish_ai = !human;
-        if let Ok(list) = world.services.world_services.players().read()
-            && let Some(core) = list.get_player(id as i32)
-            && let Ok(mut player) = core.write()
-        {
-            player.set_player_type(
-                if human {
-                    PlayerType::Human
-                } else {
-                    PlayerType::Computer
-                },
-                !human,
-            );
-            if !human {
-                player.set_difficulty(level);
-            }
-        }
     }
 }
 

@@ -250,8 +250,8 @@ fn live_icons_keep_animation_identity_with_and_without_a_deadline() {
         None,
         &mut Default::default(),
     );
-    // hud_icon_for_draw installs the animation without a keep frame.
-    drawable.get_icon_info_mut().icons.insert(IconType::DefaultHeal, Arc::new(icon));
+    // Drawing installs the animation without a keep frame.
+    drawable.get_icon_info_mut().icons.insert(IconType::DefaultHeal, icon);
     let mut visuals = drawable.capture_xfer_visuals();
     assert_eq!(visuals.overlay_icons, [("DefaultHeal".into(), 0, "MedicPulse".into(), 0)]);
     visuals.overlay_icons = vec![("Emoticon".into(), 25, "Signal".into(), 3)];

@@ -1,10 +1,10 @@
-use gamelogic::player::GameDifficulty;
 use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, Player, Team};
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
+use generals_sim::scripting::frame::AIDifficulty;
 
 fn difficulty_scripts() -> Box<ScriptList> {
     let mut list = ScriptList::new();
@@ -56,8 +56,8 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
 
     let source_engine = generals_main::game_logic::detached_script_interpreter();
     let peer_engine = generals_main::game_logic::detached_script_interpreter();
-    source_engine.frame_mut().difficulty = GameDifficulty::Easy.into();
-    peer_engine.frame_mut().difficulty = GameDifficulty::Easy.into();
+    source_engine.frame_mut().difficulty = AIDifficulty::Easy;
+    peer_engine.frame_mut().difficulty = AIDifficulty::Easy;
     source_engine
         .install_script_list(1, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();

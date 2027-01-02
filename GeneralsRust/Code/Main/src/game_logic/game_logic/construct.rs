@@ -823,7 +823,6 @@ mod ownership_tests {
         use game_engine::common::{dict::Dict, well_known_keys::key_team_home};
         use game_engine::map_data::{MapData, MapWaypoint};
         use glam::Vec3 as Coord3D;
-        use gamelogic::team::WorldTeamCatalogHost;
 
         let seed_home = |world: &GameLogic, location| {
             let mut map = MapData::new();
@@ -857,18 +856,17 @@ mod ownership_tests {
         let mut dict = Dict::new();
         dict.set_ascii_string(key_team_home(), "SharedHome");
         for (world, expected) in [(&second, second_home), (&first, first_home)] {
-            let mut host = WorldTeamCatalogHost::new(&world.services.world_services);
             let (prototype, _) = world
                 .team_factory
                 .lock()
                 .unwrap()
-                .init_team_owned_with_effects_and_host(
+                .init_team_at_home(
                     "HomeTeam".into(),
                     "".into(),
                     false,
                     Some(&dict),
                     None,
-                    &mut host,
+                    world.team_home(&dict),
                 )
                 .unwrap();
             assert!(prototype.has_home_location());

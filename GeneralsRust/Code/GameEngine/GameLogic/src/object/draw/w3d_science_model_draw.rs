@@ -1,10 +1,9 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::player::ThePlayerList;
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
-use generals_presentation::draw::{ReceivingSciencePlayer, science_model_is_hidden};
+use generals_presentation::draw::{ReceivingSciencePlayer};
 use std::any::Any;
 
 pub(crate) use game_engine::common::thing::draw_module_data::W3DScienceModelDrawModuleData;
@@ -119,55 +118,12 @@ impl DrawModule for W3DScienceModelDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DScienceModelDraw);
 
-/// C++ `W3DScienceModelDraw::doDrawModule` hide gate.
-/// Invalid science or an active local player lacking it hides the mesh.
-/// Observers (inactive local player) still draw. Missing leftover player list
-/// fails open so observers/headless keep drawing.
-pub(crate) fn leftover_science_model_should_hide(science: ScienceType) -> bool {
-    if science == SCIENCE_INVALID {
-        return true;
-    }
-    let __player_list_arc = ThePlayerList();
-        __player_list_arc.read()
-        .ok()
-        .and_then(|list| list.get_local_player().cloned())
-        .and_then(|player| {
-            player.read().ok().map(|player| {
-                science_model_is_hidden(science, player.is_player_active(), || {
-                    player.has_science(science)
-                })
-            })
-        })
-        .unwrap_or(false)
-}
-
-/// Leftover INI `RequiredScience` for a live presentation template.
-pub fn leftover_science_model_data(template_name: &str) -> Option<ModuleDataHandle> {
-    if template_name.is_empty() {
-        return None;
-    }
-    let Ok(guard) = game_engine::common::thing::get_thing_factory() else {
-        return None;
-    };
-    let factory = guard.as_ref()?;
-    let template = factory.find_effective_template(template_name)?;
-    for entry in template.get_draw_module_info().iter() {
-        if entry.data.is::<W3DScienceModelDrawModuleData>() {
-            return Some(entry.data.clone());
-        }
-    }
-    None
-}
-
-/// Leftover-tick `W3DScienceModelDraw::doDrawModule` hide residual for live host.
-pub fn tick_live_host_science_model_hide(
-    template_name: &str,
-    data: Option<&ModuleDataHandle>,
-) -> bool {
-    // Invalid or missing science hides the model before the local player
-    // query. A visibility query must not issue a second, unbound Draw.
-    match data {
-        Some(data) => required_science(data),
-        None => leftover_science_model_data(template_name).as_ref().and_then(required_science),
-    }.is_none_or(leftover_science_model_should_hide)
+/// The science a template's model is drawn for, if it has such a model.
+pub fn science_of_model(template_name: &str) -> Option<ScienceType> {
+    let guard = game_engine::common::thing::get_thing_factory().ok()?;
+    let template = guard.as_ref()?.find_effective_template(template_name)?;
+    template
+        .get_draw_module_info()
+        .iter()
+        .find_map(|entry| required_science(&entry.data))
 }

@@ -323,18 +323,11 @@ fn test_icon_info() {
     crate::test_support::ensure_ambient_host();
     let mut icon_info = IconInfo::new();
 
-    // Mock icon implementation
-    #[derive(Debug)]
-    struct MockIcon;
-    impl Icon for MockIcon {
-        fn as_any(&self) -> &dyn std::any::Any {
-            self
-        }
-
-        fn render(&self, _position: Vector3, _size: Vector3, _renderer: &mut crate::gui::UIRenderer) {}
-    }
-
-    let icon = Arc::new(MockIcon);
+    let icon = Anim2DIcon::new(
+        Arc::new(parking_lot::RwLock::new(game_engine::common::ini::Anim2DTemplate::new("Heal".into()))),
+        None,
+        &mut Default::default(),
+    );
     icon_info.set_icon(IconType::DefaultHeal, icon, 10, 0);
 
     assert!(icon_info.icons.contains_key(&IconType::DefaultHeal));

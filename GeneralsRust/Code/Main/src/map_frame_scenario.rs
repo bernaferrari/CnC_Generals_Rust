@@ -208,7 +208,6 @@ pub struct LoneEagleSkirmishFingerprint {
     pub frames_advanced: u32,
     pub frame_after: u32,
     pub object_count: usize,
-    pub players_ptr: usize,
     pub sides_ptr: usize,
     pub map_loaded: bool,
     pub order_overlay: Option<String>,
@@ -311,7 +310,6 @@ fn fingerprint_lone_eagle_skirmish(
         frame_crcs.push(logic.logic_crc());
     }
     let after = logic.get_frame();
-    let players_ptr = std::sync::Arc::as_ptr(logic.services.world_services.players()) as usize;
     let sides_ptr = std::sync::Arc::as_ptr(logic.services.world_services.sides()) as usize;
     let order_overlay = services
         .map_string_overlay()
@@ -322,7 +320,6 @@ fn fingerprint_lone_eagle_skirmish(
         frames_advanced: after.saturating_sub(before),
         frame_after: after,
         object_count: logic.host_objects().registered_len(),
-        players_ptr,
         sides_ptr,
         map_loaded: true,
         order_overlay,
@@ -434,7 +431,7 @@ pub fn run_parallel_lone_eagle_skirmishes() -> Result<(), String> {
     }
 
     let got = run_lone_eagle_pair(&assets, FRAMES, seed, [0, 0])?;
-    if got[0].players_ptr == got[1].players_ptr || got[0].sides_ptr == got[1].sides_ptr {
+    if got[0].sides_ptr == got[1].sides_ptr {
         return Err(format!("worlds must be distinct owners: {got:?}"));
     }
     if !(got[0].map_loaded && got[1].map_loaded) {
@@ -450,7 +447,7 @@ pub fn run_parallel_lone_eagle_skirmishes() -> Result<(), String> {
     if !(got[0].map_loaded && got[1].map_loaded) {
         return Err(format!("diverge maps must load: {got:?}"));
     }
-    if got[0].players_ptr == got[1].players_ptr || got[0].sides_ptr == got[1].sides_ptr {
+    if got[0].sides_ptr == got[1].sides_ptr {
         return Err(format!("diverge worlds must be distinct: {got:?}"));
     }
     if got[0].order_overlay == got[1].order_overlay {

@@ -35,7 +35,6 @@ pub mod damage;
 pub mod effects;
 pub mod locomotor;
 pub mod path;
-pub mod player;
 pub mod polygon_trigger;
 pub mod supply_system;
 pub mod waypoint;
@@ -67,7 +66,6 @@ pub use weapon::initialize_weapon_store;
 pub use weapon::with_weapon_store;
 pub use weapon::with_weapon_store_mut;
 
-pub use player::player_list;
 
 // Re-export singleton stubs from helpers for gameplay systems
 

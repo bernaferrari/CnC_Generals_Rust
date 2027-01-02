@@ -994,7 +994,7 @@ impl SubsystemManager {
     pub fn notify_audio_focus_change(
         &mut self,
         active: bool,
-        audio: &gamelogic::helpers::TheAudio,
+        common: &std::sync::Arc<game_engine::common::common_services::CommonServices>,
     ) -> Result<()> {
         info!(
             "🔊 Notifying audio subsystem of focus change: {}",
@@ -1002,11 +1002,13 @@ impl SubsystemManager {
         );
 
         // C++ WinMain.cpp:451-464 WM_ACTIVATE → TheAudio->loseFocus/regainFocus.
-        if active {
-            audio.regain_focus();
-        } else {
-            audio.lose_focus();
-        }
+        game_engine::common::audio::with_engine_audio(common, |audio| {
+            if active {
+                audio.regain_focus();
+            } else {
+                audio.lose_focus();
+            }
+        });
 
         Ok(())
     }

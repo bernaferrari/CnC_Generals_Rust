@@ -117,9 +117,15 @@ impl GameLogic {
                 index
             }
             Some(_) => return false,
-            None => gamelogic::player::PLAYER_INDEX_INVALID,
+            None => generals_game_domain::primitives::PLAYER_INDEX_INVALID,
         };
-        self.services.world_services.select_local_player(index);
+        // C++ MessageStream.cpp:38 stamps each new message with the local player.
+        self.services
+            .world_services
+            .common()
+            .application
+            .message_local_player_index
+            .store(index, Ordering::Relaxed);
         self.roster.local_player_id = player_id;
         true
     }

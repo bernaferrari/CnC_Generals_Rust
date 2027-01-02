@@ -139,9 +139,7 @@ impl GameLogic {
                     .validate_creation_snapshot()
                     .map_err(|reason| invalid(&reason))?;
             }
-            let mut catalog_host =
-                gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
-            factory.reset_with_host(&mut catalog_host);
+            factory.reset();
         }
         self.clear_all_players();
         for mut player in candidates {

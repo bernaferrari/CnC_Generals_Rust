@@ -43,24 +43,6 @@ impl W3DTankTruckDraw {
             .on_created_with_receiving_sounds(landing, powerslide);
     }
 
-    pub fn tick_live_host_dust_with_receiving_sounds(
-        &mut self,
-        physics: TruckDrawLivePhysics,
-        hidden: bool,
-    ) {
-        self.base
-            .tick_live_host_with_receiving_sounds(physics, hidden);
-    }
-
-    pub fn tick_live_host_dust(
-        &mut self,
-        template_name: &str,
-        physics: TruckDrawLivePhysics,
-        hidden: bool,
-    ) {
-        self.base.tick_live_host(template_name, physics, hidden);
-    }
-
     pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
     }
@@ -176,6 +158,10 @@ impl Module for W3DTankTruckDraw {
 impl DrawModule for W3DTankTruckDraw {
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DTankTruckDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn truck(&mut self) -> Option<&mut W3DTruckDraw> {
+        Some(&mut self.base)
     }
 
     fn on_created_with_receiving_sounds(

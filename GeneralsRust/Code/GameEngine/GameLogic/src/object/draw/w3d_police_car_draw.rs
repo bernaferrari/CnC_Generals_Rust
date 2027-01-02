@@ -50,24 +50,6 @@ impl W3DPoliceCarDraw {
             .on_created_with_receiving_sounds(landing, powerslide);
     }
 
-    pub fn tick_live_host_dust_with_receiving_sounds(
-        &mut self,
-        physics: TruckDrawLivePhysics,
-        hidden: bool,
-    ) {
-        self.base
-            .tick_live_host_with_receiving_sounds(physics, hidden);
-    }
-
-    pub fn tick_live_host_dust(
-        &mut self,
-        template_name: &str,
-        physics: TruckDrawLivePhysics,
-        hidden: bool,
-    ) {
-        self.base.tick_live_host(template_name, physics, hidden);
-    }
-
     /// Leftover C++ `doDrawModule` light residual driven by live host pose.
     fn tick_live_light(&mut self, position: [f32; 3]) {
         let frames = self.base.anim_frame_count();
@@ -145,6 +127,10 @@ impl Module for W3DPoliceCarDraw {
 impl DrawModule for W3DPoliceCarDraw {
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DPoliceCarDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn truck(&mut self) -> Option<&mut W3DTruckDraw> {
+        Some(&mut self.base)
     }
 
     fn on_created_with_receiving_sounds(

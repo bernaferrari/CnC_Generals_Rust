@@ -139,6 +139,20 @@ impl PresentationModuleAdmission {
     }
 }
 
+impl PresentationDrawableSync {
+    /// A model that needs a science stays hidden from players without it.
+    pub(crate) fn hides_science_model(&self, science: Option<game_engine::common::rts::ScienceType>) -> bool {
+        use game_engine::common::rts::SCIENCE_INVALID;
+        match science {
+            None | Some(SCIENCE_INVALID) => true,
+            Some(science) => self
+                .receiving_science_player
+                .as_ref()
+                .is_some_and(|player| player.should_hide(science)),
+        }
+    }
+}
+
 /// Wave 963: presentation → drawable sync residual (host path, no dual-world registry).
 #[derive(Debug, Clone)]
 pub struct PresentationDrawableSync {

@@ -147,7 +147,6 @@ pub struct SystemStores {
     pub animated_sound_mgr: Arc<AnimatedSoundMgr>,
     pub audio_hooks: ParkingMutex<AudioHooks>,
     /// GameLogic's default audio resolvers are installed once per receiving service bag.
-    pub game_logic_audio_resolvers_installed: std::sync::OnceLock<()>,
     pub play_failure_reports: ParkingMutex<std::collections::HashMap<String, String>>,
     /// Rodio default output stream slot (non-wasm). Stored as opaque mutex payload
     /// so system_stores does not depend on rodio types at the type level.
@@ -210,7 +209,6 @@ impl SystemStores {
             live_audio_file_cache: Arc::new(AudioFileCache::new(16 * 1024 * 1024)),
             animated_sound_mgr: Arc::new(AnimatedSoundMgr::new()),
             audio_hooks: ParkingMutex::new(AudioHooks::default()),
-            game_logic_audio_resolvers_installed: std::sync::OnceLock::new(),
             play_failure_reports: ParkingMutex::new(std::collections::HashMap::new()),
             rodio_stream_slot: ParkingMutex::new(None),
             speech_registry: Arc::new(ParkingRwLock::new(std::collections::HashMap::<String, Speech>::new())),

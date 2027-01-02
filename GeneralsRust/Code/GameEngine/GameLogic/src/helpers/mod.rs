@@ -13,19 +13,6 @@ use crate::common::{ Bool, Coord3D, Int, ObjectID, Real, Relationship,
 };
 use crate::error::GameLogicError as GameError;
 use crate::object::draw::w3d_tree_draw::W3DTreeDrawModuleData;
-use game_engine::common::audio::audio_event_rts::{
-    AudioEventOwnerResolver, register_audio_event_owner_resolver,
-};
-use game_engine::common::audio::game_audio::{
-    AudioLocalityRelationship, AudioLocalityResolver, AudioViewResolver, get_global_audio_manager,
-    initialize_global_audio_manager, register_audio_locality_resolver,
-    register_audio_view_resolver,
-};
-use game_engine::common::audio::game_sounds::{
-    AudioShroudResolver, register_audio_shroud_resolver,
-};
-use game_engine::common::audio::{AudioEventRts, Coord3D as EngineCoord3D};
-use generals_game_domain::audio::AudioAffect as EngineAudioAffect;
 use game_engine::common::system::radar::get_radar_system;
 use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemplate;
 use std::collections::HashMap;
@@ -37,11 +24,9 @@ mod random;
 pub use random::*;
 
 include!("lookup.rs");
-include!("audio.rs");
 include!("game_logic.rs");
 include!("particles.rs");
 include!("game_client.rs");
-include!("globals.rs");
 pub(crate) use generals_presentation::draw::IdleWorkerEvents;
 
 include!("leftover.rs");

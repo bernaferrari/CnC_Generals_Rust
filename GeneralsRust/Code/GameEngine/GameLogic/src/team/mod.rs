@@ -7,7 +7,7 @@
 //! Split into focused submodules by team concern.
 
 use crate::common::*;
-use crate::player::{PLAYER_INDEX_INVALID, player_list};
+use generals_game_domain::primitives::PLAYER_INDEX_INVALID;
 use generals_sim::scripting::program::Script;
 use crate::waypoint::WaypointId;
 use std::any::Any;
@@ -23,14 +23,13 @@ include!("team_identity.rs");
 include!("team_state.rs");
 mod state_owned;
 use generals_sim::scripting::team_scripts::{TeamScriptHooks, TeamScriptState};
-use generals_sim::team_catalog::{TeamCatalogHost, TeamIdAllocator, TeamPrototypeCatalog};
+use generals_sim::team_catalog::{TeamIdAllocator, TeamPrototypeCatalog};
 use generals_sim::team_instance::TeamInstanceRoster;
 pub use generals_sim::team::*;
 pub(crate) use generals_sim::scripting::team_scripts::TeamStateObservation;
 pub(crate) use generals_sim::scripting::team_scripts::TeamStateStep;
 include!("team_members.rs");
 include!("team_actions.rs");
-include!("catalog_host.rs");
 include!("factory.rs");
 include!("factory_access.rs");
 mod roster_restore;

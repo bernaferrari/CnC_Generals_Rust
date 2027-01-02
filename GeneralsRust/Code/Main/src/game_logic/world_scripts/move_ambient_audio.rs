@@ -375,29 +375,6 @@ impl GameLogic {
     }
 
     #[cfg(test)]
-    /// C++ `ScriptActions::doSoundPlayFromNamed` — one TheAudio add, no second enqueue.
-    pub fn play_sound_from_named(&mut self, sound: &str, unit_name: &str) -> bool {
-        if sound.is_empty() || unit_name.is_empty() {
-            return false;
-        }
-        let Some(id) = self
-            .host_object_id_by_script_name(unit_name)
-            .or_else(|| self.host_named_unit_id(unit_name))
-            .or_else(|| self.find_object_id_by_name(unit_name))
-        else {
-            return false;
-        };
-        {
-            let audio = gamelogic::helpers::TheAudio::of(&self.services.world_services);
-            let mut event = game_engine::common::audio::AudioEventRts::with_event_name(sound);
-            event.set_object_id(id.0);
-            event.set_is_logical_audio(true);
-            let _ = audio.add_audio_event(&event);
-        }
-        true
-    }
-
-    #[cfg(test)]
     /// C++ `Drawable::enableAmbientSoundFromScript`.
     pub fn enable_object_sound_from_script(&mut self, unit_name: &str, enable: bool) -> bool {
         let Some(id) = self
@@ -616,34 +593,6 @@ mod tests {
             "Damaged body must start SoundAmbientDamaged: {:?}",
             logic.queued_audio_events
         );
-    }
-
-    #[test]
-    fn sound_play_named_hits_the_audio_once() {
-        let mut logic = GameLogic::new();
-        let mut tmpl = ThingTemplate::new("AmericaInfantryRanger");
-        tmpl.add_kind_of(KindOf::Infantry);
-        logic
-            .definitions.templates
-            .insert("AmericaInfantryRanger".to_string(), tmpl);
-        let id = logic
-            .create_object(
-                "AmericaInfantryRanger",
-                Team::USA,
-                Vec3::new(20.0, 0.0, 30.0),
-            )
-            .expect("ranger");
-        if let Some(obj) = logic.objects.get_mut(&id) {
-            obj.identity.name = "NamedScout".into();
-        }
-        logic.queued_audio_events.clear();
-        assert!(logic.play_sound_from_named("UnitCheer", "NamedScout"));
-        assert!(
-            logic.queued_audio_events.is_empty(),
-            "C++ doSoundPlayFromNamed is one TheAudio add, no presentation queue: {:?}",
-            logic.queued_audio_events
-        );
-        assert!(!logic.play_sound_from_named("UnitCheer", "MissingUnit"));
     }
 
     #[test]

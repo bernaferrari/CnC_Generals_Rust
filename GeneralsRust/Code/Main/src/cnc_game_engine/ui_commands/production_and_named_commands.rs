@@ -643,9 +643,7 @@ impl CnCGameEngine {
                 }
                 // C++ CommandXlat.cpp:3473 — play MiscAudio AllCheerSound
                 // before appending MSG_DO_CHEER.
-                play_all_cheer_sound(&gamelogic::helpers::TheAudio::of(
-                    &self.game_logic.services.world_services,
-                ));
+                play_all_cheer_sound(self.game_logic.services.world_services.common());
             }
             crate::command_system::CommandType::RemoveBeacon
                 if !self.host_command_xlat_multiplayer_meta() =>
@@ -751,8 +749,16 @@ fn named_command_is_single_use(definitions: &game_engine::common::ini::command_d
 
 /// C++ CommandXlat.cpp:3473 — `TheAudio->addAudioEvent(&m_allCheerSound)`
 /// of the engine whose player cheers.
-fn play_all_cheer_sound(audio: &gamelogic::helpers::TheAudio) {
-    let _ = audio.add_audio_event(&audio.misc_audio().all_cheer_sound);
+fn play_all_cheer_sound(common: &std::sync::Arc<game_engine::common::common_services::CommonServices>) {
+    let event = common
+        .ini
+        .asset_defs
+        .read()
+        .misc_audio
+        .all_cheer_sound
+        .playable_event_name()
+        .to_owned();
+    game_engine::common::audio::play_interface_sound(common, &event);
 }
 
 fn special_power_pending_options(power: &crate::command_system::SpecialPowerType) -> u32 {

@@ -47,62 +47,16 @@ impl AudioFormat {
     }
 }
 
-/// Build leftover `AudioEventRts` for TheAudio, keeping world pose or object.
-///
-/// `position_host_yup` is Main Y-up `(x, height, z_ground)`. Leftover / C++
-/// Coord3D is Z-up `(x, y_ground, z_height)` so Miles `playSample3D` pans.
-/// `object_id` is C++ `setObjectID` — `OwnerType::Object` so leftover follows
-/// the unit each frame. Object wins over a static pose (`setPosition` is a
-/// no-op once the owner is `OT_Object`).
-pub fn world_sfx_event(
-    event_name: &str,
-    position_host_yup: Option<(f32, f32, f32)>,
-    object_id: Option<u32>,
-) -> game_engine::common::audio::AudioEventRts {
-    let mut event = game_engine::common::audio::AudioEventRts::with_event_name(event_name);
-    if let Some(id) = object_id.filter(|&id| id != 0) {
-        event.set_object_id(id);
-    } else if let Some((x, y, z)) = position_host_yup {
-        let leftover = game_engine::common::system::geometry::host_yup_to_cpp_zup(x, y, z);
-        event.set_position(&leftover);
-    }
-    event
-}
-
-/// Leftover Miles is constructed (`THE_AUDIO`). Culled events stay silent.
-pub fn leftover_the_audio_is_live() -> bool {
-    game_engine::common::audio::game_audio::get_global_audio_manager().is_some()
-}
-
-/// C++ `TheAudio->addAudioEvent` (`AudioManager::addAudioEvent`, GameAudio.cpp).
-///
-/// Live UI/SFX play API. Routes only when Common `AudioManager` already has a
-/// live handle (`get_global_audio_manager`). Special values
-/// (`AHSV_NO_SOUND`/`AHSV_ERROR`/…) are treated as “no handle”.
+/// Play an interface sound if the engine already has its mixer, and return the
+/// handle of the sound that will be heard.
 pub fn play_sound_through_the_audio(
-    audio: &gamelogic::helpers::TheAudio,
+    common: &std::sync::Arc<game_engine::common::common_services::CommonServices>,
     event_name: &str,
 ) -> Option<u32> {
-    play_sound_through_the_audio_at(audio, event_name, None, None)
-}
-
-/// Same as [`play_sound_through_the_audio`] with a world pose / object owner.
-/// `audio` is the TheAudio of the engine that plays it.
-pub fn play_sound_through_the_audio_at(
-    audio: &gamelogic::helpers::TheAudio,
-    event_name: &str,
-    position_host_yup: Option<(f32, f32, f32)>,
-    object_id: Option<u32>,
-) -> Option<u32> {
-    game_engine::common::audio::game_audio::get_global_audio_manager()?;
-    let event = world_sfx_event(event_name, position_host_yup, object_id);
-    let handle = audio.add_audio_event(&event);
-    // C++ `AHSV_FIRST_HANDLE` is 1000; sentinels occupy the 0xFFFF_FFF0 band.
-    if (1000..0xFFFF_FFF0).contains(&handle) {
-        Some(handle)
-    } else {
-        None
-    }
+    game_engine::common::audio::game_audio::get_audio_manager_in(common)?;
+    let handle = game_engine::common::audio::play_interface_sound(common, event_name);
+    // Real handles start at 1000; the topmost values are reasons for silence.
+    (1000..0xFFFF_FFF0).contains(&handle).then_some(handle)
 }
 
 /// Delivery through the already selected native service with immutable
@@ -242,41 +196,4 @@ mod tests {
         assert!((mid - 0.375).abs() < 1.0e-5);
     }
 
-    #[test]
-    fn world_sfx_event_keeps_host_pose_as_cpp_z_up() {
-        use game_engine::common::audio::{Coord3D, OwnerType};
-        let event = world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), None);
-        assert_eq!(event.owner_type, OwnerType::Positional);
-        assert_eq!(
-            event.get_position().copied(),
-            Some(Coord3D::new(10.0, 20.0, 4.0))
-        );
-        let ui = world_sfx_event("GUIClick", None, None);
-        assert_eq!(ui.owner_type, OwnerType::Invalid);
-        assert!(ui.get_position().is_none());
-    }
-
-    #[test]
-    fn world_sfx_event_stamps_object_id_as_owner() {
-        use game_engine::common::audio::{Coord3D, OwnerType};
-        let event = world_sfx_event("VoiceSelect", Some((10.0, 4.0, 20.0)), Some(42));
-        assert_eq!(event.owner_type, OwnerType::Object);
-        assert_eq!(event.object_id, 42);
-        assert_eq!(
-            event.position_of_audio,
-            Coord3D::ZERO,
-            "C++ setPosition is a no-op once owner is OT_Object"
-        );
-        let zero = world_sfx_event("Explosion", Some((10.0, 4.0, 20.0)), Some(0));
-        assert_eq!(zero.owner_type, OwnerType::Positional);
-        assert_eq!(zero.object_id, u32::MAX);
-    }
-
-    #[test]
-    fn leftover_the_audio_is_live_matches_global_manager() {
-        assert_eq!(
-            leftover_the_audio_is_live(),
-            game_engine::common::audio::game_audio::get_global_audio_manager().is_some()
-        );
-    }
 }

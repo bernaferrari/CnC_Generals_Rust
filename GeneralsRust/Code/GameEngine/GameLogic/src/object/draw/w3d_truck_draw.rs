@@ -1,9 +1,8 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::helpers::{ TheAudio,
-    TheParticleSystemManager,
-};
+use crate::helpers::TheParticleSystemManager;
+use game_engine::common::audio::{AudioEventRts, AudioSubmissionLocality};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
@@ -22,6 +21,28 @@ fn truck_data(data: &dyn ModuleData) -> Option<&W3DTruckDrawModuleData> {
         .or_else(|| Some(&any.downcast_ref::<super::W3DPoliceCarDrawModuleData>()?.base))
 }
 
+/// Where the sounds of a truck are heard, and by whom.
+#[derive(Clone, Copy)]
+pub struct TruckVoice<'a> {
+    pub position: [f32; 3],
+    pub locality: &'a AudioSubmissionLocality,
+}
+
+impl TruckVoice<'_> {
+    fn play(self, sound: Option<&AudioEventRts>) -> u32 {
+        let Some((mut sound, audio)) = sound
+            .cloned()
+            .zip(game_engine::common::audio::game_audio::get_global_audio_manager())
+        else {
+            return 0;
+        };
+        let [x, y, z] = self.position;
+        sound.set_position(&game_engine::common::system::Coord3D::new(x, y, z));
+        game_engine::common::system::critical_section::lock_or_recover(&audio)
+            .add_audio_event_with_locality(&sound, self.locality)
+    }
+}
+
 pub struct W3DTruckDraw {
     data: ModuleDataHandle,
     base: W3DModelDraw,
@@ -31,8 +52,8 @@ pub struct W3DTruckDraw {
     effects_initialized: bool,
     was_airborne: bool,
     is_powersliding: bool,
-    landing_sound: Option<game_engine::common::audio::AudioEventRts>,
-    powerslide_sound: Option<game_engine::common::audio::AudioEventRts>,
+    landing_sound: Option<AudioEventRts>,
+    powerslide_sound: Option<AudioEventRts>,
     powerslide_handle: u32,
     last_live_speed: Real,
 }
@@ -72,12 +93,6 @@ impl W3DTruckDraw {
         self.base.peek_hlod_live_child_states_for_owner(object_id)
     }
 
-    /// C++ `TheAudio` of the engine that owns this drawable's Object.
-    fn owner_audio(&self) -> Option<TheAudio> {
-        let owner_id = self.base.owner_id()?;
-        None
-    }
-
     pub(crate) fn anim_frame_count(&self) -> i32 {
         self.base.anim_frame_count()
     }
@@ -92,8 +107,8 @@ impl W3DTruckDraw {
         powerslide: Option<&str>,
     ) {
         self.base.on_object_created();
-        self.landing_sound = landing.map(game_engine::common::audio::AudioEventRts::with_event_name);
-        self.powerslide_sound = powerslide.map(game_engine::common::audio::AudioEventRts::with_event_name);
+        self.landing_sound = landing.map(AudioEventRts::with_event_name);
+        self.powerslide_sound = powerslide.map(AudioEventRts::with_event_name);
     }
 
     /// Bind `TruckLandingSound` / `TruckPowerslideSound` from leftover ThingFactory.
@@ -117,7 +132,7 @@ impl W3DTruckDraw {
             && let Some(sound) = template.get_per_unit_sound(&String::from("TruckLandingSound")) {
                 let name = sound.get_event_name();
                 if !name.is_empty() {
-                    self.landing_sound = Some(game_engine::common::audio::AudioEventRts::with_event_name(name));
+                    self.landing_sound = Some(AudioEventRts::with_event_name(name));
                 }
             }
         if self.powerslide_sound.is_none()
@@ -125,7 +140,7 @@ impl W3DTruckDraw {
             {
                 let name = sound.get_event_name();
                 if !name.is_empty() {
-                    self.powerslide_sound = Some(game_engine::common::audio::AudioEventRts::with_event_name(name));
+                    self.powerslide_sound = Some(AudioEventRts::with_event_name(name));
                 }
             }
     }
@@ -217,6 +232,7 @@ impl W3DTruckDraw {
         template_name: &str,
         mut physics: TruckDrawLivePhysics,
         hidden: bool,
+        voice: Option<TruckVoice<'_>>,
     ) {
         if hidden {
             self.enable_emitters(false);
@@ -231,7 +247,7 @@ impl W3DTruckDraw {
             physics.accel_x = delta;
             physics.accel_y = 0.0;
         }
-        self.tick_live_host_with_receiving_sounds(physics, hidden);
+        self.tick_live_host_with_receiving_sounds(physics, hidden, voice);
     }
 
     /// Native caller already supplied this receiving template's sounds at creation.
@@ -239,18 +255,30 @@ impl W3DTruckDraw {
         &mut self,
         physics: TruckDrawLivePhysics,
         hidden: bool,
+        voice: Option<TruckVoice<'_>>,
     ) {
         if hidden {
             self.enable_emitters(false);
             return;
         }
-        self.tick_live(physics);
+        self.tick_live(physics, voice);
     }
+    fn stop_powerslide_sound(&mut self) {
+        let handle = std::mem::take(&mut self.powerslide_handle);
+        if handle != 0
+            && let Some(audio) = game_engine::common::audio::game_audio::get_global_audio_manager()
+        {
+            game_engine::common::system::critical_section::lock_or_recover(&audio)
+                .remove_audio_event(handle);
+        }
+    }
+
     /// C++ `W3DTruckDraw::doDrawModule` dust/dirt/powerslide + landing/slide audio.
-    pub(crate) fn tick_live(&mut self, physics: TruckDrawLivePhysics) {
+    fn tick_live(&mut self, physics: TruckDrawLivePhysics, voice: Option<TruckVoice<'_>>) {
         if self.base.is_hidden() || self.base.fully_obscured_by_shroud() {
             self.enable_emitters(false);
             self.is_powersliding = false;
+            self.stop_powerslide_sound();
             return;
         }
         const ACCEL_THRESHOLD: Real = 0.01;
@@ -285,13 +313,8 @@ impl W3DTruckDraw {
                             ps.set_particle_system_burst_count_multiplier(id, factor * SIZE_CAP);
                             ps.trigger_particle_system(id);
                         }
-                        if let (Some(audio), Some(mut sound)) =
-                            (self.owner_audio(), self.landing_sound.clone())
-                        {
-                            if let Some(owner_id) = self.base.owner_id() {
-                                sound.set_object_id(owner_id);
-                            }
-                            audio.add_audio_event(&sound);
+                        if let Some(voice) = voice {
+                            voice.play(self.landing_sound.as_ref());
                         }
                     } else if (!accelerating || speed > 2.0)
                         && let Some(id) = self.dirt_effect {
@@ -316,18 +339,11 @@ impl W3DTruckDraw {
             self.enable_emitters(false);
         }
 
-        if let Some(audio) = self.owner_audio() {
-            if !was_powersliding && self.is_powersliding {
-                if let Some(mut sound) = self.powerslide_sound.clone() {
-                    if let Some(owner_id) = self.base.owner_id() {
-                        sound.set_object_id(owner_id);
-                    }
-                    self.powerslide_handle = audio.add_audio_event(&sound);
-                }
-            } else if was_powersliding && !self.is_powersliding && self.powerslide_handle != 0 {
-                audio.remove_audio_event(self.powerslide_handle);
-                self.powerslide_handle = 0;
-            }
+        if !was_powersliding && self.is_powersliding {
+            self.powerslide_handle =
+                voice.map_or(0, |voice| voice.play(self.powerslide_sound.as_ref()));
+        } else if !self.is_powersliding {
+            self.stop_powerslide_sound();
         }
         self.was_airborne = physics.airborne;
         self.last_live_speed = physics.speed;
@@ -337,6 +353,7 @@ impl W3DTruckDraw {
 impl Drop for W3DTruckDraw {
     fn drop(&mut self) {
         self.toss_emitters();
+        self.stop_powerslide_sound();
     }
 }
 
@@ -386,6 +403,10 @@ impl Module for W3DTruckDraw {
 impl DrawModule for W3DTruckDraw {
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DTruckDraw::bind_owner_id(self, owner_id);
+    }
+
+    fn truck(&mut self) -> Option<&mut W3DTruckDraw> {
+        Some(self)
     }
 
     fn on_created_with_receiving_sounds(

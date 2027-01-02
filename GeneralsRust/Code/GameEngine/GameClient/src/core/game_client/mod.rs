@@ -57,8 +57,7 @@ use game_engine::common::thing::draw_module_data::{ W3DScienceModelDrawModuleDat
 use gamelogic::object::draw::{
     W3DDebrisDraw, W3DLaserDraw, W3DModelDraw, W3DOverlordAircraftDraw,
     W3DOverlordTankDraw, W3DOverlordTruckDraw, W3DPoliceCarDraw, W3DScienceModelDraw, W3DTankDraw,
-    W3DTankTruckDraw, W3DTreeDraw, W3DTruckDraw, leftover_science_model_data,
-    tick_live_host_science_model_hide,
+    W3DTankTruckDraw, W3DTreeDraw, W3DTruckDraw, science_of_model,
 };
 
 // Live `crate::core::game_client` module (C++ GameClient.cpp).
