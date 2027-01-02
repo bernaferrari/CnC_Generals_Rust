@@ -127,10 +127,6 @@ impl<'effects> UiEffects<'effects> {
         self.script_display_and_mouse().0
     }
 
-    pub fn cursor_mouse_mut(&mut self) -> Option<&mut Mouse> {
-        self.cursor_mouse.as_deref_mut()
-    }
-
     pub fn receiving_campaign_manager_mut(&mut self) -> Option<&mut CampaignManager> {
         self.campaign_manager.as_deref_mut()
     }

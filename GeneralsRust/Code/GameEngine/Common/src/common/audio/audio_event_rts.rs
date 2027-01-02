@@ -1139,59 +1139,6 @@ impl AudioEventRts {
         self.uninterruptable
     }
 
-    pub fn sound_candidates(&self) -> Vec<String> {
-        let mut candidates = Vec::new();
-        if let Some(info) = self.event_info.as_ref() {
-            for name in &info.sounds {
-                if !name.is_empty() {
-                    candidates.push(name.clone());
-                }
-            }
-            for name in &info.attack_sounds {
-                if !name.is_empty() {
-                    candidates.push(name.clone());
-                }
-            }
-            for name in &info.decay_sounds {
-                if !name.is_empty() {
-                    candidates.push(name.clone());
-                }
-            }
-            if candidates.is_empty() && !info.filename.is_empty() {
-                candidates.push(info.filename.clone());
-            }
-        }
-        if candidates.is_empty() && !self.event_name.is_empty() {
-            candidates.push(self.event_name.clone());
-        }
-        candidates
-    }
-
-    pub fn resolve_filename(&self) -> Option<String> {
-        let audio_type = self
-            .event_info
-            .as_ref()
-            .map(|info| info.sound_type)
-            .unwrap_or(AudioType::SoundEffect);
-        let prefix = self.generate_filename_prefix(audio_type, false);
-        let extension = self.generate_filename_extension(audio_type);
-
-        for candidate in self.sound_candidates() {
-            let trimmed = candidate.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if trimmed.contains('/') || trimmed.contains('\\') {
-                return Some(trimmed.to_string());
-            }
-            if trimmed.contains('.') {
-                return Some(format!("{prefix}{trimmed}"));
-            }
-            return Some(format!("{prefix}{trimmed}{extension}"));
-        }
-        None
-    }
-
     // Owner-bound state is resolved through optional runtime hooks.
     pub fn get_current_position(&mut self) -> Option<&Coord3D> {
         match self.owner_type {
@@ -1666,5 +1613,4 @@ mod tests {
         let music_ext = event.generate_filename_extension(AudioType::Music);
         assert_eq!(music_ext, "");
     }
-
 }

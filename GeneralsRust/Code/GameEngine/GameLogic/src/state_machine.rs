@@ -98,7 +98,6 @@ impl<A: StateMachineAI + ?Sized> StateUpdate<'_, A> {
 }
 
 impl<A: StateMachineAI + ?Sized> StateStep<'_, A> {
-
     fn finish(self) -> StateReturnType {
         let Self {
             machine,
@@ -728,19 +727,6 @@ impl State {
         }
     }
 
-    /// Get the machine goal position
-    pub fn get_machine_goal_position(&self) -> Option<Coord3D> {
-        if let Some(pos) = self
-            .machine
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-            .and_then(|arc| arc.try_lock().ok().map(|guard| guard.get_goal_position()))
-        {
-            return Some(pos);
-        }
-        self.goal_position_copied
-    }
-
     /// Get the state machine reference.
     pub fn get_machine(&self) -> Result<Arc<Mutex<StateMachine>>, String> {
         self.machine
@@ -1117,15 +1103,6 @@ impl StateMachine {
         self.control.current_state_id = None;
         self.control.sleep_till = 0;
         self.control.internal_clear();
-    }
-
-    /// Change the current state of the machine
-    pub fn set_current_state(&mut self, new_state_id: StateId) -> StateReturnType {
-        if self.control.locked {
-            return StateReturnType::Continue;
-        }
-
-        self.internal_set_state(new_state_id)
     }
 
     /// [`set_current_state`](Self::set_current_state) with the owner AI loaned to

@@ -137,72 +137,6 @@ impl Drawable {
         self.audio.ambient_sound_enabled && self.audio.ambient_sound_enabled_from_script
     }
 
-    pub(super) fn mangle_custom_audio_name(&self, base_name: &str) -> String {
-        // C++ parity: leading space avoids colliding with INI-defined names.
-        format!(" CUSTOM {} {}", self.drawable_id, base_name)
-    }
-
-    /// Audio facade of the owning object's world when known, otherwise the
-    /// same thread-published catalog fallback direct manager access used.
-    pub(super) fn audio_for_catalog(&self) -> TheAudio {
-        self.object_ref
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-            .and_then(|object| {
-                object
-                    .read()
-                    .ok()
-                    .and_then(|object| TheAudio::of_object(&object))
-            })
-            .unwrap_or_else(TheAudio::thread_fallback)
-    }
-
-    pub(super) fn set_custom_sound_ambient_dynamic_info_internal(
-        &mut self,
-        custom_info: DynamicAudioEventInfo,
-        restart_sound: bool,
-    ) {
-        self.clear_custom_sound_ambient(false);
-
-        let info_name = custom_info.audio_event_info.audio_name.clone();
-        let info_copy = custom_info.audio_event_info.clone();
-        let audio = self.audio_for_catalog();
-        audio.register_audio_event_info(info_copy.clone());
-        let registered_info = audio.find_audio_event_info(&info_name);
-
-        self.audio.custom_sound_ambient_off = false;
-        self.audio.custom_sound_ambient_dynamic_info = Some(custom_info);
-        self.audio.custom_sound_ambient_info =
-            registered_info.or_else(|| Some(Arc::new(info_copy)));
-
-        if restart_sound && self.is_ambient_sound_enabled_effective()
-            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
-                && let Ok(obj_guard) = object.read() {
-                    let time_of_day = TheGlobalData::get()
-                        .map(|data| data.get_time_of_day())
-                        .unwrap_or(TimeOfDay::Day);
-                    self.start_ambient_sound(&obj_guard, time_of_day);
-                }
-    }
-
-    pub fn set_custom_sound_ambient_dynamic_info(
-        &mut self,
-        mut custom_info: DynamicAudioEventInfo,
-    ) {
-        let custom_name = self.mangle_custom_audio_name(&custom_info.audio_event_info.audio_name);
-        custom_info.override_audio_name(&custom_name);
-        self.set_custom_sound_ambient_dynamic_info_internal(custom_info, true);
-    }
-
-    pub fn set_custom_sound_ambient_off(&mut self) {
-        self.clear_custom_sound_ambient(false);
-        self.audio.custom_sound_ambient_off = true;
-    }
-
-    pub fn is_custom_sound_ambient_off(&self) -> Bool {
-        self.audio.custom_sound_ambient_off
-    }
-
     fn is_permanent_ambient_sound(info: &AudioEventInfo) -> bool {
         // C++ AudioEventInfo::isPermanentSound: AC_LOOP && loopCount==0
         (info.control & AC_LOOP) != 0 && info.loop_count == 0
@@ -334,20 +268,6 @@ impl Drawable {
             self.audio.ambient_sound_handle = audio.add_audio_event_for_owner(&audio_event, object);
             self.audio.ambient_sound_audio = Some(audio);
         }
-    }
-
-    pub fn clear_custom_sound_ambient(&mut self, restart_sound: bool) {
-        self.audio.custom_sound_ambient_info = None;
-        self.audio.custom_sound_ambient_dynamic_info = None;
-        self.audio.custom_sound_ambient_off = false;
-        if restart_sound && self.is_ambient_sound_enabled_effective()
-            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
-                && let Ok(obj_guard) = object.read() {
-                    let time_of_day = TheGlobalData::get()
-                        .map(|data| data.get_time_of_day())
-                        .unwrap_or(TimeOfDay::Day);
-                    self.start_ambient_sound(&obj_guard, time_of_day);
-                }
     }
 
     pub fn stop_ambient_sound(&mut self) {

@@ -45,7 +45,6 @@ impl TurretAI {
     pub fn get_current_state_id(&self) -> Option<u32> {
         None
     }
-
 }
 
 pub struct TurretStateMachine {
@@ -62,10 +61,5 @@ impl TurretStateMachine {
     pub fn turret(&self) -> Option<&TurretAI> {
         self.turret.as_ref()
     }
-
-    pub fn take_turret(&mut self) -> Option<TurretAI> {
-        self.turret.take()
-    }
-
 }
 

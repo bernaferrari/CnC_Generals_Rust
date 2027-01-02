@@ -86,14 +86,6 @@ fn game_client_factory_slot() -> crate::common::owned_lock::OwnedMutexGuard<Opti
     services.system.game_client_factory.lock_arc()
 }
 
-/// Register a runtime factory that builds the concrete `GameClient` bridge.
-pub fn register_game_client_factory(
-    factory: impl Fn() -> SubsystemResult<Box<dyn GameClientInterface>> + Send + Sync + 'static,
-) {
-    let mut slot = game_client_factory_slot();
-    *slot = Some(Arc::new(factory));
-}
-
 fn create_registered_game_client() -> Option<SubsystemResult<Box<dyn GameClientInterface>>> {
     let factory = game_client_factory_slot().clone()?;
     Some(factory())
@@ -769,10 +761,6 @@ impl GameEngine {
         }
     }
 
-    pub fn get_quitting(&self) -> bool {
-        self.quitting
-    }
-
     pub fn data_paths(&self) -> &[String] {
         &self.config.data_paths
     }
@@ -788,10 +776,6 @@ impl GameEngine {
     pub fn set_frames_per_second_limit(&mut self, fps: u32) {
         self.config.max_fps = fps;
         info!("Frame rate limit set to: {} FPS", fps);
-    }
-
-    pub fn get_frames_per_second_limit(&self) -> u32 {
-        self.config.max_fps
     }
 
     /// C++ `GameLODManager::findDynamicLODLevel(averageFPS)`.

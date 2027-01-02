@@ -36,10 +36,6 @@ use generals_sim::chinook::{
 use generals_sim::chinook::{ChinookAi, ChinookAiState, ChinookFlightStatus, ChinookFreeToExit};
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const COMBAT_CHINOOK_LOGIC_FPS: f32 = 30.0;
-
 /// C++ `AirF_AmericaVehicleChinook` TransportContain `Slots = 8`.
 pub const COMBAT_CHINOOK_TRANSPORT_SLOTS: usize = 8;
 /// Retail PassengersAllowedToFire.
@@ -204,7 +200,6 @@ impl HostCombatChinookRegistry {
     pub fn record_pdl_fire(&mut self) {
         self.pdl_fires = self.pdl_fires.saturating_add(1);
     }
-
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

@@ -7,53 +7,6 @@
 use crate::common::rts::AsciiString;
 use crate::common::system::{SubsystemInterface, SubsystemResult, SubsystemState};
 
-/// Terrain class enumeration matching C++ TerrainClass enum.
-/// Must be kept in sync with terrainTypeNames[].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[repr(u32)]
-pub enum TerrainClass {
-    #[default]
-    None = 0,
-    Desert1,
-    Desert2,
-    Desert3,
-    EasternEurope1,
-    EasternEurope2,
-    EasternEurope3,
-    Swiss1,
-    Swiss2,
-    Swiss3,
-    Snow1,
-    Snow2,
-    Snow3,
-    Dirt,
-    Grass,
-    Transition,
-    Rock,
-    Sand,
-    Cliff,
-    Wood,
-    BlendEdges,
-    LiveDesert,
-    DryDesert,
-    AccentSand,
-    TropicalBeach,
-    BeachPark,
-    RuggedMountain,
-    CobblestoneGrass,
-    AccentGrass,
-    Residential,
-    RuggedSnow,
-    FlatSnow,
-    Field,
-    Asphalt,
-    Concrete,
-    China,
-    AccentRock,
-    Urban,
-    NumClasses,
-}
-
 /// Terrain class name table matching C++ terrainTypeNames[].
 pub const TERRAIN_TYPE_NAMES: &[&str] = &[
     "NONE",
@@ -133,7 +86,6 @@ impl TerrainType {
     pub fn set_texture(&mut self, texture: AsciiString) {
         self.texture = texture;
     }
-
 }
 
 impl Default for TerrainType {

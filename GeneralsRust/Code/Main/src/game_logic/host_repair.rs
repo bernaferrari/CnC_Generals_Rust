@@ -17,10 +17,6 @@ use generals_game_domain::math::PortableMath as _;
 use crate::game_logic::buildings::BuildingType;
 use glam::Vec3;
 
-/// Logic frames per second residual.
-#[cfg(test)]
-pub const REPAIR_LOGIC_FPS: f32 = 30.0;
-
 /// Host residual flat HP/sec fallback for dozer structure repair and pad vehicle repair
 /// when max-health context is unavailable.
 ///

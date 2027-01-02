@@ -36,10 +36,6 @@ pub use crate::game_logic::host_neutron_shell::{
     is_nuke_cannon_template, should_apply_neutron_blast,
 };
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const NUKE_CANNON_LOGIC_FPS: f32 = 30.0;
-
 /// Retail NukeCannonGun PrimaryDamage.
 #[cfg(test)]
 pub const NUKE_CANNON_PRIMARY_DAMAGE: f32 = 400.0;

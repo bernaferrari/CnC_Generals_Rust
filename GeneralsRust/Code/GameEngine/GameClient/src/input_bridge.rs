@@ -182,25 +182,4 @@ pub enum CursorMode {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A test context that pretends the world origin is at (0,0,0) and the
-    /// ground object with ID 42 lives at pixel (100, 200).
-    #[derive(Debug, Clone)]
-    struct TestContext {
-        ground_object_id: Option<u32>,
-    }
-
-    impl TestContext {
-        fn new() -> Self {
-            Self {
-                ground_object_id: Some(42),
-            }
-        }
-        fn without_objects() -> Self {
-            Self {
-                ground_object_id: None,
-            }
-        }
-    }
-
 }

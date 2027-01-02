@@ -33,9 +33,9 @@ pub mod hud;
 pub mod hud_state;
 pub mod layout_manager;
 pub use layout_manager::{
-    simulate_main_menu_layout_clear, simulate_main_menu_layout_create,
-    simulate_main_menu_layout_hit_test_single_player, simulate_main_menu_layout_prepare_default,
-    UILayoutManager, MAIN_MENU_LAYOUT_BUTTON_NAMES, MAIN_MENU_LAYOUT_CHROME_NAMES,
+    
+    
+    UILayoutManager, 
 };
 pub mod loading_screen;
 pub mod main_menu;
@@ -137,7 +137,6 @@ impl Screen {
             }
         }
     }
-
 }
 
 /// UI colors matching the original Generals theme
@@ -257,7 +256,6 @@ pub mod sounds {
 
 /// Common UI helper functions
 pub mod utils {
-
     /// Convert screen coordinates to UI coordinates
     pub fn screen_to_ui(screen_pos: (i32, i32), screen_size: (u32, u32)) -> (f32, f32) {
         let (x, y) = screen_pos;
@@ -464,7 +462,6 @@ impl UIRenderContext {
             clip_rect: None,
         });
     }
-
 }
 
 /// Font management for UI text rendering

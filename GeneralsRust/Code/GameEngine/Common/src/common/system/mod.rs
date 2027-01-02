@@ -24,7 +24,6 @@ pub mod geometry;
 pub mod install_layout;
 pub mod kind_of;
 pub mod linked_list;
-pub mod list;
 pub mod local_file;
 pub mod local_file_system;
 pub mod mouse;

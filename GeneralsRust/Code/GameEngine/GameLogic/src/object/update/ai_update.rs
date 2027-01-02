@@ -801,10 +801,6 @@ pub mod jet_ai_update {
             false
         }
 
-        pub fn desired_locomotor_set(&self) -> Option<LocomotorSetType> {
-            None
-        }
-
         pub fn is_reloading(&self) -> bool {
             false
         }

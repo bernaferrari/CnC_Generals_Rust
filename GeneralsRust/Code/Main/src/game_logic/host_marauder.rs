@@ -26,10 +26,6 @@ use super::Weapon;
 #[cfg(test)]
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const MARAUDER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary base weapon.
 pub const MARAUDER_TANK_GUN: &str = "MarauderTankGun";
 /// Retail CRATEUPGRADE_ONE weapon (faster fire).

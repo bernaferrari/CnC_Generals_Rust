@@ -30,10 +30,6 @@
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second residual.
-#[cfg(test)]
-pub const STEALTH_FIGHTER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail science that gates Stealth Fighter production.
 pub const SCIENCE_STEALTH_FIGHTER: &str = "SCIENCE_StealthFighter";
 

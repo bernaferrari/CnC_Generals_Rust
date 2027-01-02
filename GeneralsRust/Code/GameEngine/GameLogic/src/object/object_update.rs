@@ -259,16 +259,6 @@ impl Object {
             .map(|entry| (Arc::clone(&entry.module), entry.initial_wake_frame))
     }
 
-    /// Live update-module proxies registered at object create (C++ behavior modules).
-    pub fn update_module_registrations(
-        &self,
-    ) -> impl ExactSizeIterator<Item = &UpdateModulePtr> + '_ {
-        self.installed
-            .updates
-            .iter()
-            .map(|registration| &registration.module)
-    }
-
     /// Check if object is moving
     pub fn is_moving(&self) -> bool {
         if let Some(ai) = &self.installed.ai
@@ -537,54 +527,6 @@ impl Object {
             && let Ok(mut guard) = drawable.write() {
                 guard.set_animation_frame(frame);
             }
-    }
-
-    /// Fire an object event to the scripting system
-    pub(super) fn fire_object_event(&self, event: GameEvent) {
-        let event_manager = get_event_manager();
-        if let Err(e) = event_manager.fire_event(event) {
-            log::warn!("Failed to fire object event for object {}: {}", self.id, e);
-        }
-    }
-
-    /// Fire object destroyed event
-    pub fn fire_destroyed_event(&self, killer_id: Option<ObjectID>) {
-        let template_name = self.get_template_name().to_string();
-        let controlling_player_id = self.get_controlling_player_id();
-
-        let mut event = GameEvent::new(
-            GameEventType::UnitDestroyed,
-            format!("Object {} destroyed", self.id),
-        )
-        .with_source_object(self.id)
-        .with_priority(ScriptPriority::High)
-        .with_parameter(
-            "template_name".to_string(),
-            ScriptValue::String(template_name),
-        )
-        .with_parameter(
-            "position".to_string(),
-            ScriptValue::Coord3D([
-                self.pose.geometry.position.x,
-                self.pose.geometry.position.y,
-                self.pose.geometry.position.z,
-            ]),
-        );
-
-        if let Some(player_id) = controlling_player_id {
-            event = event.with_player(player_id).with_parameter(
-                "owner_player".to_string(),
-                ScriptValue::Int(player_id as i64),
-            );
-        }
-
-        if let Some(killer) = killer_id {
-            event = event
-                .with_target_object(killer)
-                .with_parameter("killer_id".to_string(), ScriptValue::ObjectId(killer));
-        }
-
-        self.fire_object_event(event);
     }
 
     /// Clear and set model condition flags atomically

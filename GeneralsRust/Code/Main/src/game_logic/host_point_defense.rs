@@ -7,10 +7,6 @@
 //! its random post-kill/out-of-range delay is zero, without recursively firing.
 //! Snapshot and beam/FX parity still require runtime verification.
 
-/// Logic frames per second residual.
-#[cfg(test)]
-pub const PDL_LOGIC_FPS: f32 = 30.0;
-
 /// Retail PrimaryTargetTypes residual name list (all carriers).
 #[cfg(test)]
 pub const PDL_PRIMARY_TARGET_TYPES: &[&str] = &["BALLISTIC_MISSILE", "SMALL_MISSILE"];

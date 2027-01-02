@@ -13,8 +13,6 @@ use std::sync::OnceLock;
 
 /// Maximum control bar scheme image layers (matches C++ MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS)
 const MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS: usize = 6;
-/// Foreground image layer boundary (layers 0-2 are foreground, 3-5 are background)
-const CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS: usize = 3;
 
 /// Default from ControlBarScheme.cpp and ControlBar.cpp.
 pub const DEFAULT_BUILD_UP_CLOCK_COLOR: u32 = 0x6400_0000;
@@ -83,72 +81,6 @@ impl ControlBarSchemeManager {
         self.marker_base_captured = true;
     }
 
-    pub fn draw_background_with(
-        &self,
-        offset: ICoord2D,
-        draw: &mut dyn FnMut(&str, i32, i32, i32, i32),
-    ) {
-        let Some(scheme) = self.get_active_scheme() else {
-            return;
-        };
-        // Background layers: iterate layers 5 down to 3 (matches C++ loop)
-        for layer_idx in (CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS as i32
-            ..MAX_CONTROL_BAR_SCHEME_IMAGE_LAYERS as i32)
-            .rev()
-        {
-            for image in &scheme.skin.scheme_images {
-                if image.layer != layer_idx {
-                    continue;
-                }
-                if image.image_name.is_empty() {
-                    continue;
-                }
-                let sx = (image.position.x as f32 * self.multiplier_x) as i32 + offset.x;
-                let sy = (image.position.y as f32 * self.multiplier_y) as i32 + offset.y;
-                let ex = ((image.position.x + image.size.x) as f32 * self.multiplier_x) as i32
-                    + offset.x;
-                let ey = ((image.position.y + image.size.y) as f32 * self.multiplier_y) as i32
-                    + offset.y;
-                (draw)(&image.image_name, sx, sy, ex, ey);
-            }
-        }
-    }
-
-    pub fn draw_foreground_with(
-        &self,
-        offset: ICoord2D,
-        draw: &mut dyn FnMut(&str, i32, i32, i32, i32),
-    ) {
-        let Some(scheme) = self.get_active_scheme() else {
-            return;
-        };
-        // Foreground layers: iterate layers 2 down to 0 (matches C++ loop)
-        for layer_idx in (0..CONTROL_BAR_SCHEME_FOREGROUND_IMAGE_LAYERS as i32).rev() {
-            for image in &scheme.skin.scheme_images {
-                if image.layer != layer_idx {
-                    continue;
-                }
-                if image.image_name.is_empty() {
-                    continue;
-                }
-                let sx = (image.position.x as f32 * self.multiplier_x) as i32 + offset.x;
-                let sy = (image.position.y as f32 * self.multiplier_y) as i32 + offset.y;
-                let ex = ((image.position.x + image.size.x) as f32 * self.multiplier_x) as i32
-                    + offset.x;
-                let ey = ((image.position.y + image.size.y) as f32 * self.multiplier_y) as i32
-                    + offset.y;
-                (draw)(&image.image_name, sx, sy, ex, ey);
-            }
-        }
-    }
-
-    /// Add a scheme image to the active scheme
-    pub fn add_scheme_image(&mut self, image: SchemeImage) {
-        if let Some(scheme) = self.get_active_scheme_mut() {
-            scheme.skin.scheme_images.push(image);
-        }
-    }
-
     /// A new display size invalidates the marker base captured in display
     /// coordinates. Stage changes alone must never reset this anchor.
     pub fn resize_display(&mut self, width: i32, height: i32) {
@@ -165,11 +97,6 @@ impl ControlBarSchemeManager {
     pub fn set_multiplier(&mut self, x: f32, y: f32) {
         self.multiplier_x = x;
         self.multiplier_y = y;
-    }
-
-    /// Get the current multiplier
-    pub fn get_multiplier(&self) -> (f32, f32) {
-        (self.multiplier_x, self.multiplier_y)
     }
 
     /// Find a control bar scheme by name
@@ -288,12 +215,6 @@ impl ControlBarSchemeManager {
         self.active_scheme
             .as_ref()
             .and_then(|name| self.schemes.get(name))
-    }
-
-    /// Get the active control bar scheme (mutable)
-    pub fn get_active_scheme_mut(&mut self) -> Option<&mut ControlBarScheme> {
-        let active_name = self.active_scheme.clone()?;
-        self.schemes.get_mut(&active_name)
     }
 
     /// Get the number of schemes

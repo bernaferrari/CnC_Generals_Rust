@@ -14,10 +14,6 @@
 //! - Body residual: MaxHealth **300**, Vision **200**, Shroud **600**,
 //!   BuildCost **1500**, BuildTime **20**s → **600**f.
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const HELIX_LOGIC_FPS: f32 = 30.0;
-
 /// Retail HelixMinigunWeapon template name.
 pub const HELIX_MINIGUN_WEAPON: &str = "HelixMinigunWeapon";
 

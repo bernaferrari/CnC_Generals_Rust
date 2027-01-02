@@ -28,10 +28,6 @@ use crate::game_logic::host_overlord_addons::is_overlord_tank_template;
 use glam::Vec3;
 use std::collections::HashSet;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const OVERLORD_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const OVERLORD_TANK_GUN: &str = "OverlordTankGun";
 /// Retail Tank General variant (same residual numbers as base OverlordTankGun).

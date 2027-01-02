@@ -24,10 +24,6 @@ use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const RANGER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const RANGER_RIFLE_WEAPON: &str = "RangerAdvancedCombatRifle";
 /// Retail secondary flashbang weapon.

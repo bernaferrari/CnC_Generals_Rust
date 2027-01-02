@@ -312,24 +312,6 @@ impl TheGameLogic {
         Self::set_rank_points_to_add_at_game_start(rank_points);
     }
 
-    pub fn prepare_new_game_with_load_screen_hooks(
-        game_mode: Int,
-        difficulty: Int,
-        rank_points: Int,
-        mut hooks: Option<&mut dyn LoadScreenHooks>,
-    ) -> Result<(), String> {
-        Self::begin_preparation(difficulty);
-        if let Some(hooks) = hooks.as_deref_mut() {
-            hooks.ensure_background_window()?;
-        }
-        Self::configure_game_mode(game_mode, rank_points);
-        if game_mode != crate::system::game_logic::GAME_SHELL
-            && let Some(hooks) = hooks {
-                hooks.hide_shell()?;
-            }
-        Ok(())
-    }
-
     /// Start a prepared game (C++ parity: GameLogic::startNewGame(FALSE)).
     pub fn start_new_game(is_load_game: Bool) -> Result<(), String> {
         Self::start_new_game_with_load_screen_hooks(is_load_game, None)
@@ -710,24 +692,6 @@ impl TheGameLogic {
     /// Set hulk max lifetime override (used by scripting)
     pub fn set_hulk_max_lifetime_override(lifetime: Int) {
         session().session_flags().hulk_max_lifetime_override.store(lifetime, Ordering::Relaxed);
-    }
-
-    /// Compatibility entry point for callers without an Object borrow.
-    pub fn register_update_module(
-        object_id: ObjectID,
-        module: UpdateModulePtr,
-        wake_frame: UnsignedInt,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let world = crate::system::engine_stores::try_active_services().ok_or("no live world")?;
-        crate::system::game_logic::Schedule::register(
-            &world.schedule,
-            object_id,
-            module,
-            wake_frame,
-            world.logic_frame(),
-            world.object_registry(),
-        )?;
-        Ok(())
     }
 
     pub fn unregister_update_module(

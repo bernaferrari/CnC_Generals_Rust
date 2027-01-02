@@ -229,55 +229,6 @@ pub fn compute_individual_destination(
     Vec3::new(group_dest.x + dx, group_dest.y, group_dest.z + dz)
 }
 
-fn translation_plan(
-    members: &[GroupMovementFacts],
-    destination: Vec3,
-    mut clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
-    max_blocked: usize,
-) -> Option<Vec<(ObjectId, Vec3)>> {
-    if members.len() < 2 || !destination.is_finite() || members.iter().any(|m| {
-        !m.receives_move() || !m.can_move || m.aircraft || m.mob_nexus
-            || !m.doing_ground_movement || !m.position.is_finite()
-    }) {
-        return None;
-    }
-    let group = evaluate_group_bounds_center(members)?;
-    let delta = (destination - group.center).with_y(0.);
-    let pitch = members.iter().map(|m| 2. * m.bounding_radius)
-        .fold(PATHFIND_CELL_SIZE_F, f32::max);
-    let extent = (group.max - group.min).max_element();
-    if extent > 3. * pitch * (members.len() as f32).sqrt()
-        || delta.length() > extent.max(12. * PATHFIND_CELL_SIZE_F) * 1.5
-    {
-        return None;
-    }
-    let mut deferred = Vec::new();
-    let mut goals = Vec::with_capacity(members.len());
-    for m in members {
-        let goal = (m.position + delta).with_y(destination.y);
-        if clear(m.id, m.position, goal) {
-            goals.push((m.id, goal));
-        } else if deferred.len() >= max_blocked {
-            return None;
-        } else {
-            deferred.push((m.id, goal));
-        }
-    }
-    goals.extend(deferred);
-    Some(goals)
-}
-
-/// Local rank-preserving translation for enhanced player movement. Up to half
-/// of the group may be momentarily obstructed; obstructed members keep their
-/// translated goals but dispatch after the clear members.
-pub fn local_group_goals(
-    members: &[GroupMovementFacts],
-    destination: Vec3,
-    clear: impl FnMut(ObjectId, Vec3, Vec3) -> bool,
-) -> Option<Vec<(ObjectId, Vec3)>> {
-    translation_plan(members, destination, clear, members.len() / 2)
-}
-
 /// Room a foot soldier keeps to the next man.
 const MAN_ROOM: f32 = 10.;
 
@@ -1781,5 +1732,4 @@ mod tests {
             3
         );
     }
-
 }

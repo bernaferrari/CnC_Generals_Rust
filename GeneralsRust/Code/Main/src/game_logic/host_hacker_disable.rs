@@ -28,10 +28,6 @@ use crate::game_logic::host_hacker_income::is_hacker_template;
 // Re-export template matcher for integration call sites.
 pub use crate::game_logic::host_hacker_income::is_hacker_template as is_hacker_disable_unit;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const HACKER_DISABLE_LOGIC_FPS: f32 = 30.0;
-
 /// Retail special power template.
 #[cfg(test)]
 pub const SPECIAL_ABILITY_HACKER_DISABLE_BUILDING: &str = "SpecialAbilityHackerDisableBuilding";

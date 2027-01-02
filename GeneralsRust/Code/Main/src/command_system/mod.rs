@@ -16,7 +16,7 @@ pub(in crate::command_system) use std::time::{Duration, SystemTime};
 mod helpers;
 pub use helpers::*;
 pub use generals_sim::command::{
-    CommandEvaluateType, CommandResult, CommandType, DropTarget, GameCommand, GuardTarget,
+    CommandResult, CommandType, DropTarget, GameCommand, GuardTarget,
     ModifierKeys, PowerTarget, SpecialPowerType, WeaponSlot, WeaponTarget,
     special_power_type_from_template_name,
 };

@@ -31,10 +31,7 @@ pub(super) const W3D_CHUNK_MATERIAL_INFO: u32 = 0x00000028;
 pub(super) const W3D_CHUNK_SHADERS: u32 = 0x00000029;
 pub(super) const W3D_CHUNK_VERTEX_MATERIALS: u32 = 0x0000002A;
 pub(super) const W3D_CHUNK_VERTEX_MATERIAL: u32 = 0x0000002B;
-pub(super) const W3D_CHUNK_VERTEX_MATERIAL_NAME: u32 = 0x0000002C;
 pub(super) const W3D_CHUNK_VERTEX_MATERIAL_INFO: u32 = 0x0000002D;
-pub(super) const W3D_CHUNK_VERTEX_MAPPER_ARGS0: u32 = 0x0000002E;
-pub(super) const W3D_CHUNK_VERTEX_MAPPER_ARGS1: u32 = 0x0000002F;
 // Obsolete v3 material chunks from w3d_obsolete.h (still used by shipped content).
 pub(super) const W3D_CHUNK_MATERIALS3: u32 = 0x00000015;
 pub(super) const W3D_CHUNK_MATERIAL3: u32 = 0x00000016;
@@ -45,7 +42,7 @@ pub(super) const W3D_CHUNK_MAP3_FILENAME: u32 = 0x0000001A;
 pub(super) const W3D_CHUNK_TEXTURES: u32 = 0x00000030; // FIXED: Was 0x32
 pub(super) const W3D_CHUNK_TEXTURE: u32 = 0x00000031; // FIXED: Was 0x33
 pub(super) const W3D_CHUNK_TEXTURE_NAME: u32 = 0x00000032; // FIXED: Was 0x34
-pub(super) const W3D_CHUNK_TEXTURE_INFO: u32 = 0x00000033; // FIXED: Was 0x35
+// FIXED: Was 0x35
 pub(super) const W3D_CHUNK_MATERIAL_PASS: u32 = 0x00000038;
 pub(super) const W3D_CHUNK_VERTEX_MATERIAL_IDS: u32 = 0x00000039;
 pub(super) const W3D_CHUNK_SHADER_IDS: u32 = 0x0000003A;

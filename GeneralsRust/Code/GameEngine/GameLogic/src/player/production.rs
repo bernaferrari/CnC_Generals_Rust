@@ -358,37 +358,6 @@ impl Player {
         }
     }
 
-    /// C++ `Player::processSelectTeamGameMessage` (`Player.cpp:3654-3678`).
-    pub fn process_select_team_game_message(&mut self, hotkey_num: Int) {
-        if hotkey_num < 0 || (hotkey_num as usize) >= NUM_HOTKEY_SQUADS {
-            return;
-        }
-        let Some(squad) = self.squads[hotkey_num as usize].as_mut() else {
-            return;
-        };
-        let ids = squad.get_live_object_ids();
-        let selection = self.current_selection.get_or_insert_with(Squad::new);
-        selection.clear_squad();
-        for object_id in ids {
-            selection.add_object_id(object_id);
-        }
-    }
-
-    /// C++ `Player::processAddTeamGameMessage` (`Player.cpp:3684-3703`).
-    pub fn process_add_team_game_message(&mut self, hotkey_num: Int) {
-        if hotkey_num < 0 || (hotkey_num as usize) >= NUM_HOTKEY_SQUADS {
-            return;
-        }
-        let Some(squad) = self.squads[hotkey_num as usize].as_mut() else {
-            return;
-        };
-        let ids = squad.get_live_object_ids();
-        let selection = self.current_selection.get_or_insert_with(Squad::new);
-        for object_id in ids {
-            selection.add_object_id(object_id);
-        }
-    }
-
     /// Return the current selection as an AIGroup (matches C++ Player::getCurrentSelectionAsAIGroup).
     pub fn get_current_selection_as_ai_group(&mut self, group: &mut AIGroup) {
         if let Some(selection) = &mut self.current_selection {
@@ -469,11 +438,6 @@ impl Player {
     // use them unconditionally. In release without internal features they always return
     // false (production-safe). Toggles remain debug/internal-only.
 
-    #[cfg(any(debug_assertions, feature = "internal"))]
-    pub fn toggle_ignore_prereqs(&mut self) {
-        self.demo_ignore_prereqs = !self.demo_ignore_prereqs;
-    }
-
     pub fn ignores_prereqs(&self) -> Bool {
         #[cfg(any(debug_assertions, feature = "internal"))]
         {
@@ -483,27 +447,6 @@ impl Player {
         {
             false
         }
-    }
-
-    #[cfg(any(debug_assertions, feature = "internal"))]
-    pub fn toggle_free_build(&mut self) {
-        self.demo_free_build = !self.demo_free_build;
-    }
-
-    pub fn builds_for_free(&self) -> Bool {
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
-            self.demo_free_build
-        }
-        #[cfg(not(any(debug_assertions, feature = "internal")))]
-        {
-            false
-        }
-    }
-
-    #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
-    pub fn toggle_instant_build(&mut self) {
-        self.demo_instant_build = !self.demo_instant_build;
     }
 
     pub fn builds_instantly(&self) -> Bool {

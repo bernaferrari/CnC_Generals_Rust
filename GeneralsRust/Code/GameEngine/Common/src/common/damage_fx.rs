@@ -27,8 +27,6 @@ pub enum VeterancyLevel {
     Hero = 3,
 }
 
-pub const LEVEL_FIRST: VeterancyLevel = VeterancyLevel::Regular;
-pub const LEVEL_LAST: VeterancyLevel = VeterancyLevel::Hero;
 pub const LEVEL_COUNT: usize = 4;
 
 /// Damage types
@@ -42,8 +40,6 @@ pub trait Object {
 pub trait FXList: Send + Sync {
     fn do_fx_obj(&self, victim: Option<&dyn Object>, source: Option<&dyn Object>);
 }
-
-pub type ConstFxListPtr = Option<std::sync::Arc<dyn FXList>>;
 
 /// Damage FX structure for a specific damage type and veterancy level
 #[derive(Clone)]

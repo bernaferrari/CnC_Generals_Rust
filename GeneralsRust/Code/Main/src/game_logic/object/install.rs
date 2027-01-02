@@ -248,12 +248,6 @@ impl Object {
         )
     }
 
-    /// C++ ActiveBody::canBeSubdued (`SubdualDamageCap > 0`).
-    #[inline]
-    pub fn can_be_subdued(&self) -> bool {
-        generals_sim::object::body_damage::active_body_can_be_subdued(self.active_body_ledger.subdual_damage_cap)
-    }
-
     /// C++ ActiveBody::internalAddSubdualDamage + onSubdualChange.
     pub fn apply_subdual_damage(
         &mut self,

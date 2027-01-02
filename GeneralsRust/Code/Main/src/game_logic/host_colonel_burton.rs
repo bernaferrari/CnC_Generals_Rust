@@ -26,10 +26,6 @@ use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BURTON_LOGIC_FPS: f32 = 30.0;
-
 /// Retail PrimaryDamage base (sniper).
 pub const BURTON_SNIPER_DAMAGE: f32 = 40.0;
 /// Retail AttackRange (sniper).
@@ -79,8 +75,6 @@ pub const BURTON_UNIQUE_CHARGE_TARGETS: bool = true;
 pub const BURTON_CHARGE_UNPACK_TIME_FRAMES: u32 = 165;
 /// Retail FleeRangeAfterCompletion.
 pub const BURTON_FLEE_RANGE_AFTER_CHARGE: f32 = 100.0;
-/// Retail SpecialObjectsPersistWhenOwnerDies timed (Yes).
-pub const BURTON_TIMED_PERSIST_WHEN_OWNER_DIES: bool = true;
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).
 #[cfg(test)]

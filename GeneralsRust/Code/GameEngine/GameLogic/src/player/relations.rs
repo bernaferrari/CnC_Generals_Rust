@@ -90,11 +90,6 @@ impl Player {
         matches!(self.get_relationship(that_player), Relationship::Allies)
     }
 
-    /// Check if this player is enemy with another player
-    pub fn is_enemy_with_player(&self, that_player: &Player) -> Bool {
-        matches!(self.get_relationship(that_player), Relationship::Enemies)
-    }
-
     /// Check if this player is enemy with a team
     pub fn is_enemy_with_team(&self, that_team: &Team) -> Bool {
         matches!(

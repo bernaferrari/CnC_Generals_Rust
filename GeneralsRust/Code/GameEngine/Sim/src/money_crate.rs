@@ -53,13 +53,6 @@ pub const DOLLAR_CRATE_1000_OBJECT: &str = "1000DollarCrate";
 /// Retail 2500DollarCrate object name residual.
 pub const DOLLAR_CRATE_2500_OBJECT: &str = "2500DollarCrate";
 
-/// Retail crate GeometryMajorRadius residual.
-pub const MONEY_CRATE_GEOMETRY_MAJOR_RADIUS: f32 = 12.0;
-/// Retail crate GeometryMinorRadius residual.
-pub const MONEY_CRATE_GEOMETRY_MINOR_RADIUS: f32 = 12.0;
-/// Retail crate GeometryHeight residual.
-pub const MONEY_CRATE_GEOMETRY_HEIGHT: f32 = 12.0;
-
 /// Retail SuperweaponCrateDrop Payload residual (`200DollarCrate 10`).
 pub const SUPERWEAPON_CRATE_DROP_COUNT: u32 = 10;
 /// Retail 200DollarCrate MoneyProvided residual.

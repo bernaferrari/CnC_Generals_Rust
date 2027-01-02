@@ -46,7 +46,6 @@ impl WinTimeStamp {
             high_time_stamp: 0,
         }
     }
-
 }
 
 impl Default for WinTimeStamp {
@@ -201,10 +200,7 @@ impl MapMetaData {
     pub fn set_waypoint(&mut self, name: String, position: Coord3D) {
         self.waypoints.insert(name, position);
     }
-
 }
-
-/// Field parsing functions for MapMetaDataReader
 
 fn ini_map_cache_cell() -> crate::common::owned_lock::ProjectedRwLock<
     crate::common::ini_stores::WorldIniDefs,
@@ -644,8 +640,6 @@ pub(crate) fn lookup_game_text(tag: &str) -> Option<String> {
     slot.as_ref().and_then(|provider| (provider)(tag))
 }
 
-/// Initialize the global map cache
-
 /// Get reference to global map cache
 /// Get mutable reference to global map cache
 fn parse_map_cache_metadata(
@@ -891,7 +885,6 @@ mod tests {
         }
     }
 
-    const SINK_CALLBACK_FIXTURE: &str = "sinkcallbackvisible.map";
     use std::sync::OnceLock;
 
     struct SinkCallbackCacheSlot(OnceLock<RwLock<MapCache>>);
@@ -899,7 +892,6 @@ mod tests {
         type Target = OnceLock<RwLock<MapCache>>;
         fn deref(&self) -> &Self::Target { &self.0 }
     }
-    static SINK_CALLBACK_CACHE: SinkCallbackCacheSlot = SinkCallbackCacheSlot(OnceLock::new());
 
     #[test]
     fn test_field_parse_table() {

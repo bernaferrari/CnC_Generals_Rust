@@ -309,7 +309,6 @@ impl Region3D {
             && self.lo.y < query.y
             && query.y < self.hi.y
     }
-
 }
 
 /// Locomotor surface type mask (matching C++ LocomotorSurfaceTypeMask)
@@ -390,14 +389,6 @@ impl std::fmt::Display for PlayerId {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GeometryExtentModType {
-    Type,
-    Major,
-    Minor,
-    Height,
-}
-
 /// Axis-aligned bounding box
 #[derive(Debug, Clone, Copy)]
 pub struct AABox {
@@ -436,7 +427,6 @@ impl Percentage {
     pub fn value(self) -> f32 {
         self.0
     }
-
 }
 
 /// Formation ID (matching C++ `FormationID`).
@@ -562,13 +552,13 @@ bitflags::bitflags! {
         const NONE = 0;
         const FROM_TEMPLATE = 1 << 0;      // Create from thing template
         const FROM_SAVE_DATA = 1 << 1;     // Loading from save game
-        const EDITOR_OBJECT = 1 << 2;      // Editor-created object
-        const SCRIPTED = 1 << 3;           // Created by script
+// Editor-created object
+// Created by script
         const NO_DRAWABLE = 1 << 4;        // Don't create drawable
         const NO_AI = 1 << 5;             // Don't create AI modules
-        const TEMPORARY = 1 << 6;          // Temporary object
-        const NO_PHYSICS = 1 << 7;         // Don't apply physics
-        const NO_COLLISION = 1 << 8;       // Don't check collisions
+// Temporary object
+// Don't apply physics
+// Don't check collisions
         const IGNORE_PREREQUISITES = 1 << 9; // Ignore build prerequisites
         const DEFER_CONSTRUCTION_FOOTPRINT = 1 << 10; // Classify after placement.
     }
@@ -633,34 +623,6 @@ pub enum PlayerType {
     Computer = 1,
     Observer = 2,
     Neutral = 3,
-}
-
-/// Information about current selection - matches C++ SelectionInfo.
-#[derive(Debug, Clone, Default)]
-pub struct SelectionInfo {
-    // Current selection counts
-    pub current_count_enemies: Int,
-    pub current_count_civilians: Int,
-    pub current_count_mine: Int,
-    pub current_count_mine_infantry: Int,
-    pub current_count_mine_buildings: Int,
-    pub current_count_friends: Int,
-
-    // New selection counts (for preview)
-    pub new_count_enemies: Int,
-    pub new_count_civilians: Int,
-    pub new_count_mine: Int,
-    pub new_count_mine_buildings: Int,
-    pub new_count_friends: Int,
-    pub new_count_garrisonable_buildings: Int,
-    pub new_count_crates: Int,
-
-    // Selection flags
-    pub select_enemies: Bool,
-    pub select_civilians: Bool,
-    pub select_mine: Bool,
-    pub select_mine_buildings: Bool,
-    pub select_friends: Bool,
 }
 
 /// Command priority levels - matches C++ command system.

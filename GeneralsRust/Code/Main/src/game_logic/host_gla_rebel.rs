@@ -23,10 +23,6 @@
 use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const REBEL_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const REBEL_MACHINE_GUN: &str = "GLARebelMachineGun";
 /// Retail Upgrade_GLAAPBullets.

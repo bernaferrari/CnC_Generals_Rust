@@ -24,10 +24,6 @@
 use super::Weapon;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const TOMAHAWK_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const TOMAHAWK_MISSILE_WEAPON: &str = "TomahawkMissileWeapon";
 

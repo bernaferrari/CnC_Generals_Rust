@@ -262,10 +262,6 @@ pub fn suicide_bike_damage_at(distance_from_bike: f32) -> f32 {
     }
 }
 
-/// Logic frames per second residual.
-#[cfg(test)]
-pub const COMBAT_CYCLE_LOGIC_FPS: f32 = 30.0;
-
 /// Convert residual msec → logic frames @ 30 FPS.
 #[cfg(test)]
 pub fn combat_cycle_ms_to_frames(ms: u32) -> u32 {

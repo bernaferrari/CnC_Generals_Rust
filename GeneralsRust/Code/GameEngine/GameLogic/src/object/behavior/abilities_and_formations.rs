@@ -346,14 +346,6 @@ pub mod battle_plan_update {
     stub_module_wrapper!(BattlePlanUpdateModule, BattlePlanUpdate);
 
     impl BattlePlanUpdateModule {
-        pub fn active_battle_plan(&self) -> BattlePlanStatus {
-            BattlePlanStatus::None
-        }
-
-        pub fn battle_plan_command_option(&self) -> SpecialPowerCommandOptions {
-            SpecialPowerCommandOptions::NONE
-        }
-
         pub(crate) fn on_delete_with_owner(
             &mut self,
             _owner: &mut Object,

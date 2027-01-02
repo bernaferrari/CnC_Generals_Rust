@@ -26,10 +26,6 @@
 use super::Weapon;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const TECHNICAL_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary base weapon.
 pub const TECHNICAL_MACHINE_GUN: &str = "TechnicalMachineGunWeapon";
 /// Retail CRATEUPGRADE_ONE weapon (50-cal residual cannon).

@@ -56,19 +56,6 @@ impl AcademyStats {
         }
     }
 
-    /// Record unit built with type tracking
-    pub fn record_unit_built(&mut self, unit_type: &str) {
-        *self.units_built.entry(unit_type.to_string()).or_insert(0) += 1;
-    }
-
-    /// Record building built with type tracking
-    pub fn record_building_built(&mut self, building_type: &str) {
-        *self
-            .buildings_built
-            .entry(building_type.to_string())
-            .or_insert(0) += 1;
-    }
-
     /// C++ AcademyStats.cpp:469-479 recordIncome. `now` is the driving
     /// match's logic frame. C++ computes `m_lastIncomeFrame - now` in
     /// unsigned arithmetic (wrapping), then keeps the maximum.
@@ -147,29 +134,6 @@ impl AcademyStats {
     pub fn record_double_click_attack_move_order_given(&mut self) {
         self.double_click_attack_move_orders_given =
             self.double_click_attack_move_orders_given.saturating_add(1);
-    }
-
-    /// ScoreScreen War School: leftover academy_stats stay empty unless leftover
-    /// live notify (radar / sciences / upgrades / battle plan) is applied here.
-    pub fn apply_live_notify_snapshot(
-        &mut self,
-        researched_radar: bool,
-        generals_points_spent: Int,
-        upgrades_purchased: Int,
-        chose_a_strategy: bool,
-    ) {
-        if researched_radar {
-            self.researched_radar = true;
-        }
-        if generals_points_spent > self.generals_points_spent {
-            self.generals_points_spent = generals_points_spent;
-        }
-        if upgrades_purchased > self.upgrades_purchased {
-            self.upgrades_purchased = upgrades_purchased;
-        }
-        if chose_a_strategy {
-            self.chose_a_strategy_for_center = true;
-        }
     }
 
     /// C++ AcademyStats::calculateAcademyAdvice — fill ScoreScreen war-school tips.
@@ -276,19 +240,6 @@ impl ScoreKeeper {
             ScoreKindOf::Vehicle => 9,
             ScoreKindOf::Aircraft => 10,
         }
-    }
-
-    pub fn get_total_score(&self) -> Int {
-        let mut score =
-            self.units_built * 100 + self.supplies_collected + self.buildings_built * 100;
-        for (index, units_destroyed) in self.units_destroyed_by_player.iter().enumerate() {
-            if index as PlayerIndex == self.my_player_idx {
-                continue;
-            }
-            score += *units_destroyed * 100;
-            score += self.buildings_destroyed_by_player[index] * 100;
-        }
-        score
     }
 
     pub fn add_money_earned(&mut self, amount: u32) {

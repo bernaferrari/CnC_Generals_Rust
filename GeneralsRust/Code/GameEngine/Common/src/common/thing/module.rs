@@ -49,7 +49,6 @@ pub enum ModuleType {
 }
 
 impl ModuleType {
-    pub const FIRST_DRAWABLE_MODULE_TYPE: ModuleType = ModuleType::Draw;
     pub const NUM_MODULE_TYPES: usize = 3;
 }
 

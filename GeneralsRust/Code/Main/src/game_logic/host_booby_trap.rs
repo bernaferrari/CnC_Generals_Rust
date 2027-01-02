@@ -22,10 +22,6 @@ pub use generals_sim::combat::booby_trap::{
     booby_trap_ready,
 };
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BOOBY_LOGIC_FPS: f32 = 30.0;
-
 /// Retail Upgrade_GLAInfantryRebelBoobyTrapAttack.
 pub const UPGRADE_GLA_REBEL_BOOBY_TRAP: &str = "Upgrade_GLAInfantryRebelBoobyTrapAttack";
 /// Retail SpecialAbilityBoobyTrap.

@@ -23,10 +23,6 @@
 use super::Weapon;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const AVENGER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail AvengerTargetDesignator weapon name.
 pub const AVENGER_TARGET_DESIGNATOR: &str = "AvengerTargetDesignator";
 /// Retail AvengerAirLaserOne (turret PRIMARY; residual collapses dual lasers).
@@ -113,7 +109,6 @@ impl HostAvengerRegistry {
     pub fn record_rof_grant(&mut self) {
         self.rof_grants = self.rof_grants.saturating_add(1);
     }
-
 }
 
 /// Whether template is a residual America Avenger AA vehicle.

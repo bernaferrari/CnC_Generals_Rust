@@ -34,10 +34,6 @@
 use super::Weapon;
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BATTLE_MASTER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const BATTLE_MASTER_TANK_GUN: &str = "BattleMasterTankGun";
 /// Retail Tank General Battlemaster primary.

@@ -1,4 +1,4 @@
-use super::draw::{UIFrameBuffers, UiDiagnosticsState};
+use super::draw::{UIFrameBuffers, };
 use super::pipelines::UIInstance;
 use super::text::{TextCanvas, composite_glyph_pixel, prepare_text_canvas};
 use super::*;

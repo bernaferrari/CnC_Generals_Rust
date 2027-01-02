@@ -69,84 +69,6 @@ impl GameLogic {
         }
     }
 
-    /// World-position object pick without exposing object dual-walk to callers.
-    ///
-    /// Selection changes the priority of overlapping targets.
-    /// - with selection: enemy attackable, then friendly selectable, then other
-    /// - without selection: own selectable first, then any other selectable
-    pub fn pick_object_id_at_world(
-        &self,
-        origin: glam::Vec3,
-        player_team: Option<Team>,
-        has_selected_units: bool,
-        base_selection_radius: f32,
-    ) -> Option<ObjectId> {
-        use generals_sim::target_acquisition::{
-            PriorityAcquireCandidate, pick_best_priority_target,
-        };
-
-        let cands: Vec<_> = self
-            .objects
-            .registered()
-            .filter_map(|(&id, obj)| {
-                if !obj.is_alive() {
-                    return None;
-                }
-                let pos = obj.get_position();
-                let distance = (pos - origin).length();
-                let radius = base_selection_radius.max(obj.display.selection_radius);
-                if distance > radius {
-                    return None;
-                }
-                let priority = if has_selected_units {
-                    match player_team {
-                        Some(team)
-                            if obj.team != team
-                                && obj.is_attackable()
-                                && !obj.is_kind_of(KindOf::Unattackable)
-                                && !obj.status.masked =>
-                        {
-                            Some(0)
-                        }
-                        Some(team) if obj.team == team && obj.is_selectable() => Some(1),
-                        _ if obj.is_attackable()
-                            && !obj.is_kind_of(KindOf::Unattackable)
-                            && !obj.status.masked =>
-                        {
-                            Some(2)
-                        }
-                        _ if obj.is_selectable() => Some(3),
-                        _ => None,
-                    }
-                } else {
-                    // C++ SelectionXlat.cpp:181-189 / 679-693: a point click
-                    // may select a lone enemy, civilian, or allied drawable.
-                    match player_team {
-                        Some(team) if obj.team == team && obj.is_selectable() => Some(0),
-                        Some(_) if obj.is_selectable() => Some(1),
-                        None if obj.is_selectable() => Some(0),
-                        _ => None,
-                    }
-                };
-                Some(PriorityAcquireCandidate {
-                    id,
-                    position: pos,
-                    is_alive: true,
-                    priority,
-                })
-            })
-            .collect();
-
-        pick_best_priority_target(
-            ObjectId(0),
-            origin,
-            (origin.x, origin.z),
-            f32::MAX,
-            cands,
-        )
-        .map(|(id, _, _)| id)
-    }
-
     /// C++ `AIUpdateInterface::isAllowedToRespondToAiCommands` Sleep + dead gate.
     /// AI-controlled Sleep units ignore Hunt/Guard/AttackMove until attitude rises.
     fn unit_sleep_mood_blocks_ai_command(&self, id: ObjectId) -> bool {
@@ -240,7 +162,6 @@ impl GameLogic {
             ));
         }
     }
-
 }
 
 #[cfg(test)]

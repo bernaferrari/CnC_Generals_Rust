@@ -168,27 +168,6 @@ fn closer_presentation_pick_along_ray(
     }
 }
 
-fn project_world_to_screen(
-    view_projection: glam::Mat4,
-    position: glam::Vec3,
-    viewport_width: f32,
-    viewport_height: f32,
-) -> Option<glam::Vec2> {
-    let clip = view_projection * position.extend(1.0);
-    if !clip.is_finite() || clip.w <= f32::EPSILON {
-        return None;
-    }
-    let ndc = clip.truncate() / clip.w;
-    if !ndc.is_finite() || !(0.0..=1.0).contains(&ndc.z) {
-        return None;
-    }
-    let screen = glam::Vec2::new(
-        (ndc.x + 1.0) * 0.5 * viewport_width,
-        (1.0 - ndc.y) * 0.5 * viewport_height,
-    );
-    screen.is_finite().then_some(screen)
-}
-
 /// Mirror `InGameUI::selectNextIdleWorker`: only exactly one currently
 /// selected idle worker advances; any empty, multi, or unrelated selection
 /// starts from the first worker.

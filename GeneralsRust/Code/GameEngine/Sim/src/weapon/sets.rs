@@ -1,9 +1,6 @@
 use std::sync::Arc;
 
-use super::{
-    Weapon, WeaponCatalog, WeaponDefinition, WeaponSetType, WeaponSlotType,
-    command_source_mask_allows_weapon,
-};
+use super::{Weapon, WeaponCatalog, WeaponDefinition, WeaponSetType, WeaponSlotType};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WeaponChoicePolicy {
@@ -28,19 +25,6 @@ impl WeaponChoicePolicy {
 
     pub fn preferred_against_mask(&self, slot: u8) -> Option<u128> {
         self.preferred_against_masks.get(usize::from(slot)).copied()
-    }
-
-    pub fn allows_automatic_choice(&self, slot: u8, command_source: u32) -> bool {
-        // WeaponSet.cpp:815-823, including the literal enum-value fallback test.
-        self.command_source_mask(slot)
-            .is_some_and(|mask| command_source_mask_allows_weapon(mask, command_source))
-    }
-
-    pub fn prefers(&self, slot: u8, victim_kinds: u128) -> bool {
-        // WeaponSet.cpp:870 and BitFlags.h:223-237 require every bit.
-        self.preferred_against_masks
-            .get(usize::from(slot))
-            .is_some_and(|&required| required != 0 && victim_kinds & required == required)
     }
 
     /// Apply a declaration in source order, retaining the original +/- rules.
@@ -324,11 +308,6 @@ impl BoundWeaponSets {
             return (WeaponRowIdentity::Mine, row);
         }
         (WeaponRowIdentity::Base, &self.base)
-    }
-
-    pub fn selects_veterancy_specific(&self, flags: u32) -> bool {
-        let (identity, row) = self.select(flags);
-        matches!(identity, WeaponRowIdentity::Conditional(_)) && row.condition_union & 0b111 != 0
     }
 
     pub fn player_upgrade_row(&self, flags: u32) -> Option<&WeaponRow> {

@@ -31,10 +31,6 @@
 use super::Weapon;
 use std::collections::HashSet;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const MIG_LOGIC_FPS: f32 = 30.0;
-
 /// Retail standard MiG primary weapon.
 pub const NAPALM_MISSILE_WEAPON: &str = "NapalmMissileWeapon";
 /// Retail BlackNapalm upgraded primary.

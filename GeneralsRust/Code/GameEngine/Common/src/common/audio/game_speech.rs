@@ -111,7 +111,6 @@ impl Speech {
             interrupt: 0,
         }
     }
-
 }
 
 impl Default for Speech {
@@ -143,15 +142,6 @@ impl SpeechItem {
             speech: None,
             priority: 0,
             timeout: 0,
-        }
-    }
-
-    pub fn with_speech(speech: Speech, priority: Int, timeout: TimeStamp) -> Self {
-        SpeechItem {
-            flags: SpeechItemFlags::None,
-            speech: Some(speech),
-            priority,
-            timeout,
         }
     }
 
@@ -216,68 +206,6 @@ impl Speaker {
     pub fn deinit(&mut self) {
         self.stop();
         // Clean up any audio resources
-    }
-
-    /// Submit speech to play
-    pub fn say_speech(&mut self, speech: Speech, priority: Int, timeout: Int, interrupt: Int) {
-        if !speech.valid {
-            return;
-        }
-
-        // Check if we're already saying this or going to say it
-        if self.is_saying(&speech) || self.is_going_to_say(&speech) {
-            return;
-        }
-
-        let timeout_val = if timeout == 0 {
-            speech.timeout
-        } else {
-            timeout
-        };
-        let priority_val = if priority == 0 {
-            speech.priority
-        } else {
-            priority
-        };
-        let interrupt_val = if interrupt == 0 {
-            speech.interrupt
-        } else {
-            interrupt
-        };
-
-        let mut item = SpeechItem::with_speech(speech, priority_val, timeout_val as TimeStamp);
-
-        if self.paused > 0 {
-            item.set_paused(true);
-        }
-
-        // Calculate actual timeout
-        if timeout_val != 0 {
-            item.timeout = if self.paused > 0 {
-                timeout_val as TimeStamp // Store relative timeout for paused state
-            } else {
-                self.get_current_time() + (timeout_val as TimeStamp)
-            };
-        }
-
-        // Insert based on priority
-        let insert_pos = self
-            .pending
-            .iter()
-            .position(|existing| existing.priority < item.priority)
-            .unwrap_or(self.pending.len());
-        self.pending.insert(insert_pos, item);
-
-        // Handle interruption
-        if interrupt_val != 0 {
-            if let Some(current) = &self.current_speech {
-                if current.priority < priority_val {
-                    // Stop current speech
-                    self.current_speech = None;
-                    self.delay = 0;
-                }
-            }
-        }
     }
 
     pub fn set_priority(&mut self, priority: Int) {
@@ -352,16 +280,6 @@ impl Speaker {
         });
     }
 
-    pub fn is_going_to_say(&self, speech: &Speech) -> Bool {
-        self.pending.iter().any(|item| {
-            if let Some(item_speech) = &item.speech {
-                item_speech.name == speech.name
-            } else {
-                false
-            }
-        })
-    }
-
     pub fn update(&mut self, client_random: &mut crate::common::random_value::RandomState) {
         // Service the speaker - check for completed audio, start new audio, etc.
         let now = self.get_current_time();
@@ -396,15 +314,6 @@ impl Speaker {
     fn remove_expired_items(&mut self, now: TimeStamp) {
         self.pending
             .retain(|item| item.timeout == 0 || item.timeout >= now);
-    }
-
-    fn is_saying(&self, speech: &Speech) -> Bool {
-        if let Some(current) = &self.current_speech {
-            if let Some(current_speech) = &current.speech {
-                return current_speech.name == speech.name;
-            }
-        }
-        false
     }
 
     fn get_current_time(&self) -> TimeStamp {
@@ -542,26 +451,6 @@ impl SpeechManager {
         self.on = true;
     }
 
-    /// Attempt to add a speech to the speech queue
-    pub fn say(&mut self, speech_to_say: &Speech) -> Bool {
-        if self.speakers.is_empty() {
-            return false;
-        }
-
-        let speaker_index = (speech_to_say.priority as usize).min(self.speakers.len() - 1);
-        if let Some(speaker) = self.speakers.get_mut(speaker_index) {
-            speaker.say_speech(
-                speech_to_say.clone(),
-                speech_to_say.priority,
-                speech_to_say.timeout,
-                speech_to_say.interrupt,
-            );
-            return true;
-        }
-
-        false
-    }
-
     pub fn is_on(&self) -> Bool {
         self.on
     }
@@ -620,5 +509,4 @@ mod tests {
         assert_eq!(speaker.buffer_time, 3000);
         assert_eq!(speaker.delay_time, 300);
     }
-
 }

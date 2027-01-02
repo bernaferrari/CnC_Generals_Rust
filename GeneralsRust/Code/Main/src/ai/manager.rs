@@ -690,14 +690,6 @@ impl AIManager {
         }
     }
 
-    /// Called when a game is loaded from save
-    pub fn on_game_loaded(&mut self) {
-        log::info!("AI Manager: Game loaded, reinitializing AI state...");
-        // Save restore also wipes live object pointers in practice; share map-load rebind.
-        self.rebind_after_world_reset();
-        log::info!("AI Manager: Game load initialization complete");
-    }
-
     pub fn resolve_player_id(game_logic: &GameLogic, token: &str) -> Option<u32> {
         let t = token.trim();
         if t.is_empty() {
@@ -822,7 +814,6 @@ impl AIManager {
             .get_mut(&player_id)
             .is_some_and(|ai| ai.build_upgrade(game_logic, upgrade_name))
     }
-
 }
 
 #[cfg(test)]

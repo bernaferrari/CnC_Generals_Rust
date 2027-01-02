@@ -558,17 +558,6 @@ impl AudioEngine {
         Ok(())
     }
 
-    /// Update listener position and orientation
-    pub fn update_listener(
-        &self,
-        listener: AudioListener,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(sender) = &self.command_sender {
-            sender.send(AudioCommand::UpdateListener { listener })?;
-        }
-        Ok(())
-    }
-
     /// Check if a source is currently playing
     pub fn is_playing(&self, handle: AudioHandle) -> bool {
         let state = self.shared.read();
@@ -859,7 +848,6 @@ impl AudioEngine {
             }
         }
     }
-
 }
 
 impl Drop for AudioEngine {

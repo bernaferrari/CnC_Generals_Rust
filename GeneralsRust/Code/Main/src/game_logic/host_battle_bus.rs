@@ -28,10 +28,6 @@
 use super::Weapon;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BATTLE_BUS_LOGIC_FPS: f32 = 30.0;
-
 /// C++ `GLAVehicleBattleBus` TransportContain `Slots = 8`.
 pub const BATTLE_BUS_TRANSPORT_SLOTS: usize = 8;
 /// Retail DamagePercentToUnits (percent).

@@ -37,9 +37,6 @@ pub use crate::message_stream::{
 /// Time of day enumeration
 pub use game_engine::common::thing::module::TimeOfDay;
 
-/// Result type for game message operations
-pub type GameMessageResult<T> = Result<T, Box<dyn Error>>;
-
 /// Subsystem interface trait
 pub trait SubsystemInterface {
     fn init(&mut self) -> Result<(), Box<dyn Error>>;

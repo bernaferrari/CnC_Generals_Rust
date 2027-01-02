@@ -8,12 +8,6 @@
 use std::fmt;
 use std::sync::atomic::Ordering;
 
-/// Invalid translator ID constant
-pub const TRANSLATOR_ID_INVALID: i32 = -1;
-
-/// Unique identifier for message stream translators
-pub type TranslatorID = u32;
-
 /// Object ID type
 pub type ObjectID = u32;
 
@@ -169,7 +163,6 @@ impl GameMessageArgument {
     pub fn new(data: GameMessageArgumentType) -> Self {
         Self { data }
     }
-
 }
 
 /// The various messages which can be sent in a MessageStream

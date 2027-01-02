@@ -66,20 +66,6 @@ impl Object {
         })
     }
 
-    pub(crate) fn set_body_max_health_with_owner(
-        &mut self,
-        max_health: f32,
-        change_type: MaxHealthChangeType,
-    ) -> bool {
-        self.mutate_body(|_, body| body.set_max_health(max_health, change_type))
-            .is_ok()
-    }
-
-    pub(crate) fn set_body_initial_health_with_owner(&mut self, initial_health: i32) -> bool {
-        self.mutate_body(|_, body| body.set_initial_health(initial_health))
-            .is_ok()
-    }
-
     pub fn attempt_healing(
         &mut self,
         amount: Real,
@@ -102,10 +88,6 @@ impl Object {
         _duration: UnsignedInt,
     ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
         Ok(false)
-    }
-
-    pub fn get_sole_healing_benefactor(&self) -> ObjectID {
-        INVALID_ID
     }
 
     pub fn estimate_damage(&self, input: &DamageInfoInput) -> Real {
@@ -138,13 +120,6 @@ impl Object {
     }
 
     pub fn do_status_damage(&mut self, _status: ObjectStatusTypes, _duration: Real) {}
-
-    pub fn do_temp_weapon_bonus(
-        &mut self,
-        _status: WeaponBonusConditionType,
-        _duration: UnsignedInt,
-    ) {
-    }
 
     pub fn get_health_percentage(&self) -> f32 {
         let Some(body) = self

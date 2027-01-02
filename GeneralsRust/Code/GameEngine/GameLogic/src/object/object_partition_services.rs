@@ -365,12 +365,6 @@ impl Object {
             .unwrap_or(true)
     }
 
-    pub fn handle_partition_cell_maintenance_with_services(
-        &mut self,
-        services: &mut ObjectPartitionServices<'_>,
-    ) {
-        self.partition_maintenance(services);
-    }
     pub(super) fn partition_maintenance(&mut self, services: &mut ObjectPartitionServices<'_>) {
         services.position(self.id, *self.get_position());
         self.partition_unlook(services);

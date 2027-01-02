@@ -184,21 +184,6 @@ impl CommandButton {
         }
     }
 
-    /// Construct the minimal command object passed to
-    /// `SpecialPowerUpdateInterface::isPowerCurrentlyInUse` by
-    /// `ControlBar::getCommandAvailability`. Only option bits and the special
-    /// power template are observable to that interface; the availability probe
-    /// is not admitted to any command-set catalog.
-    pub fn availability_probe(
-        options_bits: u32,
-        special_power_template: Option<Arc<crate::object::special_power_template::SpecialPowerTemplate>>,
-    ) -> Self {
-        let mut button = Self::new(String::new(), String::new(), 0);
-        button.options_bits = options_bits;
-        button.special_power_template = special_power_template;
-        button
-    }
-
     pub fn from_common(button: &common_buttons::CommandButton) -> Self {
         let upgrade_template = if button.upgrade.is_empty() {
             None
@@ -266,11 +251,6 @@ impl CommandButton {
         out
     }
 
-    /// Returns an immutable view of the sciences attached to this button.
-    pub fn science_vec(&self) -> &[ScienceType] {
-        &self.required_sciences
-    }
-
     /// Get the button's name
     pub fn get_name(&self) -> &str {
         &self.name
@@ -298,11 +278,6 @@ impl CommandButton {
         self.special_power_template.as_ref()
     }
 
-    /// Get the thing template for unit/build commands.
-    pub fn get_thing_template(&self) -> Option<&Arc<dyn crate::common::ThingTemplate>> {
-        self.thing_template.as_ref()
-    }
-
     /// Get the exact parsed `Object =` identity for commands that name an
     /// object template.  Unlike [`Self::get_thing_template`], this remains
     /// available if the shared template pointer has not resolved yet.
@@ -313,11 +288,6 @@ impl CommandButton {
     /// Get the upgrade template for upgrade commands.
     pub fn get_upgrade_template(&self) -> Option<&Arc<UpgradeTemplate>> {
         self.upgrade_template.as_ref()
-    }
-
-    /// Get the maximum number of shots to fire when a fire-weapon button is used.
-    pub fn get_max_shots_to_fire(&self) -> i32 {
-        self.max_shots_to_fire
     }
 
     /// Get raw command option bits parsed from INI.

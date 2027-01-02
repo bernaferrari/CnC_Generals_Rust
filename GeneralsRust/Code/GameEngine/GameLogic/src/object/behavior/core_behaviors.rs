@@ -34,7 +34,6 @@ pub mod auto_heal_behavior {
         }
 
         pub fn undo_upgrade(&mut self) {}
-        pub fn give_self_upgrade(&mut self) {}
     }
 
     impl BehaviorModuleInterface for AutoHealBehavior {}

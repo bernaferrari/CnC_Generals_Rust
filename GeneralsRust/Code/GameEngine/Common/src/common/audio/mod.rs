@@ -102,9 +102,9 @@ pub use mixing::AudioQuality;
 
 pub use spatial::{Direction3D, Position3D};
 
-pub use assets::{AudioData, AudioFormat, AudioMetadata, CachePriority, SampleFormat};
+pub use assets::{AudioFormat, CachePriority, SampleFormat};
 
-pub use mixing::{AudioEffect, AudioQuality as MixingQuality, Compressor, SimpleReverb};
+pub use mixing::{AudioEffect, AudioQuality as MixingQuality, Compressor, };
 
 // Common type aliases used throughout the audio system
 pub type AsciiString = String;
@@ -154,7 +154,6 @@ mod tests {
         assert!((linear_to_db(1.0) - 0.0).abs() < 0.001);
         assert!((linear_to_db(0.5) + 6.02).abs() < 0.1); // 0.5 linear ≈ -6dB
     }
-
 }
 
 #[cfg(test)]

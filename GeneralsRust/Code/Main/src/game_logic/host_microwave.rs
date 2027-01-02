@@ -53,8 +53,6 @@ pub const HOST_MICROWAVE_EMITTER_DAMAGE: f32 = 8.0;
 pub const HOST_MICROWAVE_EMITTER_RADIUS: f32 = 100.0;
 /// Delay 250ms → 8 frames @ 30 FPS (ceil).
 pub const HOST_MICROWAVE_EMITTER_DELAY_FRAMES: u32 = 8;
-/// Retail emitter FireFX.
-pub const HOST_MICROWAVE_EMITTER_FX: &str = "FX_MicrowaveTankEmitter";
 
 /// Activate / cook audio.
 pub const MICROWAVE_DISABLE_AUDIO: &str = "MicrowaveWeaponLoop";
@@ -245,7 +243,6 @@ impl HostMicrowaveRegistry {
     pub fn record_ally_filter_reject(&mut self) {
         self.ally_filter_rejects = self.ally_filter_rejects.saturating_add(1);
     }
-
 }
 
 #[cfg(test)]

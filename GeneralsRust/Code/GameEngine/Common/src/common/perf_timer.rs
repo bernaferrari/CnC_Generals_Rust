@@ -48,7 +48,6 @@ impl PrecisionTimer {
             .elapsed()
             .as_nanos() as PrecisionTime
     }
-
 }
 
 #[cfg(feature = "perf_timers")]
@@ -115,7 +114,6 @@ pub struct PerfGather {
 
 #[cfg(feature = "perf_timers")]
 impl PerfGather {
-
     /// Create a new performance gatherer backed by an `Arc`
     pub fn new(identifier: &str, net_only: bool) -> Arc<Self> {
         assert!(
@@ -180,7 +178,6 @@ impl PerfGather {
     pub fn reset_all() {
         with_perf_registry(|registry| registry.reset_all());
     }
-
 }
 
 #[cfg(feature = "perf_timers")]
@@ -250,7 +247,6 @@ impl PerfGatherRegistry {
     fn snapshot(&self) -> Vec<Arc<PerfGather>> {
         self.timers.borrow().clone()
     }
-
 }
 
 #[cfg(feature = "perf_timers")]
@@ -290,18 +286,6 @@ macro_rules! declare_perf_timer {
 #[macro_export]
 macro_rules! declare_total_perf_timer {
     ($id:ident) => {
-        #[cfg(feature = "perf_timers")]
-        fn get_total_perf_timer_handle() -> std::sync::Arc<$crate::common::perf_timer::PerfGather> {
-            static INSTANCE: std::sync::OnceLock<
-                std::sync::Arc<$crate::common::perf_timer::PerfGather>,
-            > = std::sync::OnceLock::new();
-
-            INSTANCE
-                .get_or_init(|| {
-                    $crate::common::perf_timer::register_perf_timer(stringify!($id), false)
-                })
-                .clone()
-        }
     };
 }
 
@@ -395,5 +379,4 @@ mod tests {
         assert_eq!(snapshot.call_count, 0);
         assert_eq!(snapshot.running_time_gross, 0);
     }
-
 }

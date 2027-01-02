@@ -95,12 +95,6 @@ macro_rules! stub_factory {
         pub struct $factory;
 
         impl $factory {
-            pub fn create_behavior(
-                _thing: Arc<RwLock<Object>>,
-                _module_data: ModuleDataHandle,
-            ) -> Result<Box<dyn BehaviorModuleInterface>, BoxErr> {
-                Ok(Box::new($beh::default()))
-            }
         }
     };
 }

@@ -262,71 +262,13 @@ impl crate::core::subsystems::InGameUISubsystem {
     ) {
         self.set_pending_place(template_name, source_object_id);
     }
-    pub fn set_pending_special_power(
-        &mut self,
-        power_id: u32,
-        options: u32,
-        source_object_id: u32,
-    ) {
-        self.set_pending_special_power_state(Some(PendingSpecialPower {
-            power_id,
-            options,
-            source_object_id,
-        }));
-    }
     pub fn command_option_need_target(options: u32) -> bool {
         CommandOptions::from_bits_retain(options).needs_target()
-    }
-    fn recorder_playback_active(&self) -> bool {
-        self.recorder_playback_active
-    }
-    fn arm_gui_command_mouse_mode(&mut self, pending: &PendingCommand) {
-        self.set_mouse_mode(MouseMode::GuiCommand);
-        self.set_mouse_cursor(MouseCursor::Arrow);
-        let is_context = pending.options & CommandOptions::CONTEXTMODE_COMMAND.bits() != 0;
-        if !is_context
-            && !pending.radius_cursor_type.is_empty()
-            && !pending.radius_cursor_type.eq_ignore_ascii_case("NONE")
-        {
-            self.set_radius_cursor_active_with_type(&pending.radius_cursor_type);
-        } else {
-            self.set_radius_cursor_none();
-        }
-        (|guard: &mut InGameUIStatusState| guard.mouse_mode_cursor = MouseCursor::Arrow)(
-            &mut self.status,
-        );
     }
     fn restore_default_mouse_mode_after_gui_command(&mut self) {
         self.set_mouse_mode(MouseMode::Default);
         self.set_mouse_cursor(MouseCursor::Arrow);
         self.set_radius_cursor_none();
-    }
-    pub fn set_pending_command_with_visual(
-        &mut self,
-        command_type: game_engine::common::message_stream::CommandType,
-        options: u32,
-        source_object_id: u32,
-        cursor_name: String,
-        invalid_cursor_name: String,
-        radius_cursor_type: String,
-    ) {
-        if self.recorder_playback_active() {
-            return;
-        }
-        let pending = PendingCommand {
-            command_type,
-            options,
-            source_object_id,
-            cursor_name,
-            invalid_cursor_name,
-            radius_cursor_type,
-        };
-        if !Self::command_option_need_target(pending.options) {
-            self.restore_default_mouse_mode_after_gui_command();
-            return;
-        }
-        self.set_pending_command_state(Some(pending.clone()));
-        self.arm_gui_command_mouse_mode(&pending);
     }
     pub fn clear_pending_command(&mut self) {
         self.clear_pending_command_state();
@@ -413,7 +355,6 @@ impl crate::core::subsystems::InGameUISubsystem {
         self.status.guard_hint_stashed_position
     }
 }
-
 
 #[cfg(test)]
 mod promotion_screen_request_tests {

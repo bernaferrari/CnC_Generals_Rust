@@ -1,7 +1,6 @@
 //! CPP Player1776 / Team1593: template counting against a supplied object owner.
 use super::*;
 impl Player {
-
     pub(super) fn count_object_template(
         &self,
         object: &Object,
@@ -23,12 +22,5 @@ impl Player {
                 break;
             }
         }
-    }
-
-    /// Crate-internal exact-owner snapshot for migration ports that resolve
-    /// those IDs against an explicit world registry instead of the legacy
-    /// ambient object lookup.
-    pub(crate) fn owned_object_ids_snapshot(&self) -> Vec<ObjectID> {
-        self.owned_objects.clone()
     }
 }

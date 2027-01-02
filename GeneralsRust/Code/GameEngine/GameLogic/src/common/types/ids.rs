@@ -99,30 +99,4 @@ impl GeometryInfo {
     pub fn get_max_height_below_position(&self) -> Real {
         self.shape.get_max_height_below_position()
     }
-    pub fn tweak_extents(&mut self, kind: GeometryExtentModType, amount: Real) {
-        match kind {
-            GeometryExtentModType::Major => self.shape.width += amount,
-            GeometryExtentModType::Minor => self.shape.depth += amount,
-            GeometryExtentModType::Height => self.shape.height += amount,
-            GeometryExtentModType::Type => {
-                self.shape.geometry_type = match self.shape.geometry_type {
-                    EngineGeometryType::Sphere => EngineGeometryType::Cylinder,
-                    EngineGeometryType::Cylinder => EngineGeometryType::Box,
-                    EngineGeometryType::Box => EngineGeometryType::Sphere,
-                }
-            }
-        }
-        self.shape.calc_bounding_stuff();
-        self.shape.is_small = false;
-    }
-    pub fn get_descriptive_string(&self) -> String {
-        format!(
-            "{}/{}({} {} {})",
-            geometry_type_to_u32(self.shape.geometry_type),
-            self.shape.is_small as u32,
-            self.shape.width,
-            self.shape.depth,
-            self.shape.get_max_height_above_position()
-        )
-    }
 }

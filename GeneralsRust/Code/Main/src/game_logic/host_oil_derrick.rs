@@ -549,19 +549,6 @@ impl HostOilDerrickRegistry {
         self.last_non_neutral_owner.remove(&derrick_id);
     }
 
-    /// Reset deposit schedule after capture (C++ awardInitialCaptureBonus line 98).
-    pub fn reschedule_after_capture(
-        &mut self,
-        derrick_id: ObjectId,
-        current_frame: u32,
-        deposit_interval_frames: u32,
-    ) {
-        self.next_deposit_frame.insert(
-            derrick_id,
-            current_frame.saturating_add(deposit_interval_frames),
-        );
-    }
-
     /// Drop schedule when a derrick is destroyed / gone.
     pub fn forget(&mut self, derrick_id: ObjectId) {
         self.next_deposit_frame.remove(&derrick_id);
@@ -588,7 +575,6 @@ impl HostOilDerrickRegistry {
     pub(crate) fn has_scheduled_deposits(&self) -> bool {
         !self.next_deposit_frame.is_empty()
     }
-
 }
 
 #[cfg(test)]

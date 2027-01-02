@@ -50,7 +50,7 @@ use crate::message_stream::GameMessage;
 use crate::network::{NetworkBridgeHandle, is_network_command_message};
 use crate::system::beacon_display;
 use crate::system::{
-    BeaconNotification, Coord3D, GameMessageResult, SubsystemInterface, TimeOfDay,
+    BeaconNotification, Coord3D, SubsystemInterface, TimeOfDay,
 };
 use crate::video_player::{VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player};
 use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;

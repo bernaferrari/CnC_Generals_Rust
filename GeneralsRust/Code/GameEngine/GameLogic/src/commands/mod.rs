@@ -16,7 +16,7 @@ pub use command_queue::{CommandExecutionState, CommandPriority, CommandQueueMana
 pub use command_processor::{AIManager, GameObject, ObjectManager, PlayerManager};
 pub use selection::{
     ControlGroup, MAX_CONTROL_GROUPS, MAX_SELECTION_SIZE, ObjectInfo, ObjectKind, ObjectLookup,
-    PlayerSelection, SelectedObject, SelectionCriteria, SelectionInfo, SelectionManager,
+    PlayerSelection, SelectedObject, SelectionCriteria, SelectionManager,
     SelectionType, get_selection_manager,
 };
 pub use formation::{Formation, FormationManager, FormationObjectLookup, FormationPosition, FormationSettings, FormationState, FormationTemplate, FormationType};

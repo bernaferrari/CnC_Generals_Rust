@@ -19,21 +19,6 @@ impl GhostObject {
             parent_object_id: INVALID_ID,
         }
     }
-
-    pub fn set_parent(&mut self, parent: Option<Arc<RwLock<Object>>>) {
-        self.parent_object_id = parent
-            .as_ref()
-            .and_then(|arc| arc.read().ok().map(|o| o.get_id()))
-            .unwrap_or(INVALID_ID);
-    }
-
-    pub fn get_parent(&self) -> Option<Arc<RwLock<Object>>> {
-        if self.parent_object_id == INVALID_ID {
-            return None;
-        }
-        TheGameLogic::find_object_by_id(self.parent_object_id)
-    }
-
 }
 
 impl Default for GhostObject {

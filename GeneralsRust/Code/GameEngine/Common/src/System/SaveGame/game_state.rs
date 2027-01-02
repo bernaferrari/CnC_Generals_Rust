@@ -13,13 +13,6 @@ use icu_locale::{Locale, locale};
 // ------------------------------------------------------------------------------------------------
 // Save/Load Layout Type
 // ------------------------------------------------------------------------------------------------
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SaveLoadLayoutType {
-    Invalid = 0,
-    SaveAndLoad,
-    LoadOnly,
-    SaveOnly,
-}
 
 // ------------------------------------------------------------------------------------------------
 // Save File Type
@@ -218,7 +211,6 @@ impl GameState {
     pub fn is_in_save_directory(&self, path: &Path) -> bool {
         path.starts_with(&self.save_directory)
     }
-
 }
 
 #[cfg(test)]

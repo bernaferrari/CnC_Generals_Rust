@@ -22,10 +22,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const PARADROP_LOGIC_FPS: f32 = 30.0;
-
 /// Residual unit count for America Paradrop1 (retail: 5 Rangers in first payload).
 pub const AMERICA_PARADROP_UNIT_COUNT: u32 = 5;
 
@@ -734,7 +730,6 @@ impl HostParadropRegistry {
             }
         }
     }
-
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

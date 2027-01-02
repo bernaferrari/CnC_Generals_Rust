@@ -125,25 +125,6 @@ impl CommandExecutor<'_> {
         self.execute_approach(units, PendingSpecialAbility::SnipeVehicle { target_id })
     }
 
-    pub(super) fn execute_steal_cash_hack(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        self.execute_approach(units, PendingSpecialAbility::StealCashHack { target_id })
-    }
-
-    pub(super) fn execute_disable_vehicle_hack(
-        &mut self,
-        units: &[ObjectId],
-        target_id: ObjectId,
-    ) -> generals_sim::GameLogicResult<CommandResult> {
-        self.execute_approach(
-            units,
-            PendingSpecialAbility::DisableVehicleHack { target_id },
-        )
-    }
-
     pub(super) fn execute_capture_building(
         &mut self,
         units: &[ObjectId],

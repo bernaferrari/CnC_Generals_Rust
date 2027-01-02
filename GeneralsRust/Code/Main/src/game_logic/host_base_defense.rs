@@ -150,8 +150,6 @@ pub const LAZR_PATRIOT_ASSIST_DAMAGE: f32 = 35.0;
 /// Retail assist DelayBetweenShots 250ms → 8 frames @ 30 FPS.
 pub const PATRIOT_ASSIST_DELAY_FRAMES: u32 = 8;
 pub const PATRIOT_ASSIST_CLIP_RELOAD_FRAMES: u32 = 30;
-/// Retail PatriotMissileAssistWeapon `ClipSize`.
-pub const PATRIOT_ASSIST_WEAPON_CLIP_SIZE: u32 = 4;
 pub const PATRIOT_ASSIST_WEAPON: &str = "PatriotMissileAssistWeapon";
 pub const LAZR_PATRIOT_ASSIST_WEAPON: &str = "Lazr_PatriotMissileAssistWeapon";
 pub const SUPW_PATRIOT_ASSIST_WEAPON: &str = "SupW_PatriotMissileAssistWeapon";
@@ -549,8 +547,6 @@ pub const STINGER_SPAWN_NUMBER: u32 = 3;
 /// Retail GLAInfantryStingerSoldier MaxHealth.
 pub const STINGER_SOLDIER_MAX_HEALTH: f32 = 100.0;
 
-/// Residual fire audio for Stinger residual shots.
-pub const STINGER_FIRE_AUDIO: &str = "StingerMissileWeapon";
 /// Retail Upgrade_GLAAPRockets WeaponBonus DAMAGE 125%.
 pub const UPGRADE_GLA_AP_ROCKETS: &str = "Upgrade_GLAAPRockets";
 /// AP Rockets damage multiplier.
@@ -1064,39 +1060,6 @@ pub fn patriot_air_weapon_for_template(
         clip_reload_time: delay_frames_to_reload_secs(PATRIOT_CLIP_RELOAD_FRAMES),
         can_target_air: true,
         can_target_ground: false,
-        projectile_speed: if laser { 999_999.0 } else { 600.0 },
-        pre_attack_delay: 0.0,
-        splash_radius: 0.0,
-        reloading_clip: false,
-        last_bonus_rof: 0.0,
-        suspend_fx_frame: 0,
-        next_fire_frame: 0,
-        reload_started_frame: 0,
-        frame_clock_active: false,
-        frame_clock_status: Default::default(),
-    }
-}
-
-/// Retail Patriot SECONDARY `PatriotMissileAssistWeapon` (Weapon.ini: dmg 25 /
-/// Lazr 35, AttackRange 450, DelayBetweenShots 250, ClipSize 4, ClipReloadTime 1000,
-/// AntiGround + AntiAirborne*). FactionBuilding.ini AssistingWeaponSlot = SECONDARY.
-pub fn patriot_assist_weapon_for_template(
-    template_name: &str,
-    primary_weapon: Option<&str>,
-) -> Weapon {
-    let laser = is_laser_patriot_primary(primary_weapon);
-    Weapon {
-        damage: patriot_assist_damage_for_template(template_name, primary_weapon),
-        range: PATRIOT_ASSIST_RANGE,
-        min_range: 0.0,
-        reload_time: delay_frames_to_reload_secs(PATRIOT_ASSIST_DELAY_FRAMES),
-        last_fire_time: 0.0,
-        last_fire_frame: 0,
-        ammo: Some(PATRIOT_ASSIST_WEAPON_CLIP_SIZE),
-        clip_size: PATRIOT_ASSIST_WEAPON_CLIP_SIZE,
-        clip_reload_time: delay_frames_to_reload_secs(PATRIOT_ASSIST_CLIP_RELOAD_FRAMES),
-        can_target_air: true,
-        can_target_ground: true,
         projectile_speed: if laser { 999_999.0 } else { 600.0 },
         pre_attack_delay: 0.0,
         splash_radius: 0.0,

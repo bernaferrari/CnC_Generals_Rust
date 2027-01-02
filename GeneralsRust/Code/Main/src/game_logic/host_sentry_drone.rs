@@ -11,10 +11,6 @@
 //! - StealthUpdate residual: StealthDelay **2000**ms → **60** frames re-cloak,
 //!   forbidden FIRING_PRIMARY + MOVING residual names.
 
-/// Logic frames per second residual (C++ LOGICFRAMES_PER_SECOND).
-#[cfg(test)]
-pub const SENTRY_LOGIC_FPS: f32 = 30.0;
-
 /// Retail Upgrade_AmericaSentryDroneGun name.
 pub const UPGRADE_AMERICA_SENTRY_DRONE_GUN: &str = "Upgrade_AmericaSentryDroneGun";
 

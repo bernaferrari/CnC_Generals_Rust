@@ -200,11 +200,6 @@ impl GameEvent {
         self
     }
 
-    pub fn with_target_object(mut self, object_id: u32) -> Self {
-        self.target_object = Some(object_id);
-        self
-    }
-
     pub fn with_player(mut self, player_id: u32) -> Self {
         self.player_id = Some(player_id);
         self
@@ -661,7 +656,6 @@ impl NamedObjectTracker {
         state.name_history.clear();
         Ok(())
     }
-
 }
 
 /// Area definition for trigger regions
@@ -684,7 +678,6 @@ pub struct TriggerArea {
 }
 
 impl TriggerArea {
-
     /// Create a new rectangular trigger area
     pub fn new_rectangular(
         name: String,
@@ -976,7 +969,6 @@ impl AreaTracker {
             .filter_map(|(name, area)| trigger_area_aabb(area).map(|aabb| (name.clone(), aabb)))
             .collect()
     }
-
 }
 
 impl Default for NamedObjectTracker {

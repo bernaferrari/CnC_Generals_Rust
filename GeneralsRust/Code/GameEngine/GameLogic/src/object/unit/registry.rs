@@ -10,7 +10,3 @@ use super::imports::*;
 #[derive(Debug)]
 pub struct UnitRegistry {}
 
-pub fn new_unit_registry() -> Arc<StdRwLock<UnitRegistry>> {
-    Arc::new(StdRwLock::new(UnitRegistry {}))
-}
-

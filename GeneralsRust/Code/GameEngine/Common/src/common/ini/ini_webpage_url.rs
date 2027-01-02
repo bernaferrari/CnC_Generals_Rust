@@ -225,19 +225,6 @@ impl WebBrowser {
         self.urls.get(tag.as_str())
     }
 
-    /// Create a new URL entry
-    pub fn make_new_url(&mut self, tag: AsciiString) -> &mut WebBrowserURL {
-        let key = tag.as_str().to_string();
-        let url = WebBrowserURL::new(tag);
-        match self.urls.entry(key) {
-            std::collections::hash_map::Entry::Occupied(mut entry) => {
-                entry.insert(url);
-                entry.into_mut()
-            }
-            std::collections::hash_map::Entry::Vacant(entry) => entry.insert(url),
-        }
-    }
-
     /// Get or create a URL entry
     pub fn get_or_create_url(&mut self, tag: &AsciiString) -> &mut WebBrowserURL {
         self.urls
@@ -249,7 +236,6 @@ impl WebBrowser {
     pub fn clear(&mut self) {
         self.urls.clear();
     }
-
 }
 
 impl Default for WebBrowser {
@@ -494,60 +480,6 @@ impl IniWebpageUrl {
         browser.urls.insert(tag, url);
         Ok(())
     }
-
-    pub fn load_webpage_urls_from_file(path: &Path) -> WebpageUrlResult<usize> {
-        let contents = fs::read_to_string(path).map_err(|err| {
-            WebpageUrlError::ParseError(format!("Failed to read {}: {}", path.display(), err))
-        })?;
-
-        let mut current_tag: Option<AsciiString> = None;
-        let mut properties: HashMap<String, String> = HashMap::new();
-        let mut loaded = 0usize;
-
-        for raw_line in contents.lines() {
-            let line = raw_line.trim();
-            if line.is_empty() || line.starts_with(';') || line.starts_with('#') {
-                continue;
-            }
-
-            if line.eq_ignore_ascii_case("End") {
-                if let Some(tag) = current_tag.take() {
-                    let url =
-                        IniWebpageUrl::parse_webpage_url_block(tag.clone(), properties.clone())?;
-                    IniWebpageUrl::register_webpage_url(url)?;
-                    IniWebpageUrl::parse_webpage_url_definition(tag)?;
-                    loaded += 1;
-                    properties.clear();
-                }
-                continue;
-            }
-
-            if current_tag.is_none() {
-                if let Some(rest) = line
-                    .strip_prefix("WebpageURL")
-                    .or_else(|| line.strip_prefix("WEBPAGEURL"))
-                {
-                    let tag = rest.trim();
-                    if !tag.is_empty() {
-                        current_tag = Some(AsciiString::from(tag));
-                        properties.clear();
-                    }
-                }
-                continue;
-            }
-
-            if let Some((key, value)) = line.split_once('=') {
-                let key = key.trim();
-                let value = value.trim();
-                if !key.is_empty() {
-                    properties.insert(key.to_string(), value.to_string());
-                }
-            }
-        }
-
-        Ok(loaded)
-    }
-
 }
 
 #[cfg(test)]
@@ -713,5 +645,4 @@ mod tests {
         assert!(converted.starts_with("file://"));
         assert!(converted.contains(&format!("\\Data\\{}\\maps/test.html", language.as_str())));
     }
-
 }

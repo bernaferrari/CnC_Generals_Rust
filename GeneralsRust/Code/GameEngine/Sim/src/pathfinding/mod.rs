@@ -50,7 +50,7 @@ mod zones;
 pub use astar::{AStarPathfinder, GroundOptions, OCCUPANCY_REJECT_COST, SearchOptions, SearchPathNode};
 pub use cell::{
     COST_DIAGONAL, COST_ORTHOGONAL, CellFlags, GridCoord, LAYER_LAST, LAYER_WALL,
-    LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask, MAX_FRAMES_AHEAD, MAX_PATH_ITERATIONS,
+    LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask, MAX_FRAMES_AHEAD, 
     MAX_WALL_PIECES, PATHFIND_CELL_SIZE, PATHFIND_CELL_SIZE_F, PATHFIND_CLOSE_ENOUGH, PathfindCell,
     PathfindCellType, PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE,
     SURFACE_WATER, ZONE_IMPASSABLE_COST,
@@ -60,7 +60,7 @@ pub use find_position_sampling::find_position_around_candidates;
 pub use line_traversal::visit_cell_line;
 pub use route::{PathCursor, PathRoute, PathRouteNode, off_map_quick_path, quick_path_points};
 pub use schedule::{
-    PATHFIND_CELLS_PER_FRAME, PATHFIND_QUEUE_LEN, PathRequest,
+    PATHFIND_CELLS_PER_FRAME, PathRequest,
     PathSchedule, QueuedPath,
 };
 

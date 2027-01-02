@@ -22,10 +22,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BUNKER_BUSTER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail upgrade that enables bunker-buster residual on Stealth Fighter missiles.
 pub const UPGRADE_AMERICA_BUNKER_BUSTERS: &str = "Upgrade_AmericaBunkerBusters";
 /// Retail science gate residual for Stealth Fighter.
@@ -205,7 +201,6 @@ impl HostBunkerBusterRegistry {
         self.kill_garrisoned_hits = self.kill_garrisoned_hits.saturating_add(1);
         self.occupants_killed = self.occupants_killed.saturating_add(occupants_killed);
     }
-
 }
 
 #[cfg(test)]

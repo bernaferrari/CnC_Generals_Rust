@@ -116,75 +116,6 @@ impl DisableInfo {
     }
 }
 
-/// Manager for disabled types system
-pub struct DisabledTypesManager {
-    disabled_objects: HashMap<AsciiString, DisableInfo>,
-    disabled_by_type: HashMap<DisableableType, HashSet<AsciiString>>,
-    enabled: bool,
-}
-
-impl Default for DisabledTypesManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl DisabledTypesManager {
-    /// Create a new disabled types manager
-    pub fn new() -> Self {
-        Self {
-            disabled_objects: HashMap::new(),
-            disabled_by_type: HashMap::new(),
-            enabled: true,
-        }
-    }
-
-    /// Enable or disable the entire system
-    pub fn set_enabled(&mut self, enabled: bool) {
-        self.enabled = enabled;
-    }
-
-    /// Check if the system is enabled
-    pub fn is_enabled(&self) -> bool {
-        self.enabled
-    }
-
-    /// Check if an object is disabled
-    pub fn is_disabled(&self, name: &AsciiString) -> bool {
-        self.enabled && self.disabled_objects.contains_key(name)
-    }
-
-    /// Clear all disabled objects
-    pub fn clear_all(&mut self) {
-        self.disabled_objects.clear();
-        self.disabled_by_type.clear();
-    }
-
-    /// Get statistics about disabled objects
-    pub fn get_statistics(&self) -> DisabledTypesStatistics {
-        let mut stats = DisabledTypesStatistics::default();
-
-        stats.total_disabled = self.disabled_objects.len();
-
-        for info in self.disabled_objects.values() {
-            *stats.by_type.entry(info.object_type).or_insert(0) += 1;
-
-            let reason_key = info.reason.as_str().to_string();
-            *stats.by_reason.entry(reason_key).or_insert(0) += 1;
-        }
-
-        stats
-    }
-}
-
-/// Statistics about disabled objects
-#[derive(Debug, Default)]
-pub struct DisabledTypesStatistics {
-    pub total_disabled: usize,
-    pub by_type: HashMap<DisableableType, usize>,
-    pub by_reason: HashMap<String, usize>,
-}
-
 /// C++ startup entrypoint (`initDisabledMasks`).
 ///
 /// C++ initializes `DISABLEDMASK_ALL` by clearing and flipping its thirteen
@@ -222,5 +153,4 @@ mod tests {
         assert_eq!(info.reason, DisableReason::Balance);
         assert_eq!(info.description.as_str(), "Too powerful");
     }
-
 }

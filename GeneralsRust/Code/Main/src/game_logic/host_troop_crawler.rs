@@ -24,10 +24,6 @@
 use super::Weapon;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const TROOP_CRAWLER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail TransportContain Slots.
 pub const TROOP_CRAWLER_TRANSPORT_SLOTS: usize = 8;
 
@@ -136,7 +132,6 @@ impl HostTroopCrawlerRegistry {
     pub fn record_healthy_redeploy(&mut self) {
         self.healthy_redeploys = self.healthy_redeploys.saturating_add(1);
     }
-
 }
 
 /// Whether template is a residual China Troop Crawler vehicle.

@@ -55,11 +55,6 @@ pub fn init_recorder() -> std::sync::Arc<Mutex<Recorder>> {
     ensure_recorder_mutex()
 }
 
-/// Get the instance recorder (creates if needed)
-pub fn get_recorder() -> std::sync::Arc<Mutex<Recorder>> {
-    init_recorder()
-}
-
 /// Execute a closure with mutable access to the recorder owned by `services`.
 pub fn with_recorder_mut_in<R>(
     services: &std::sync::Arc<crate::common::common_services::CommonServices>,

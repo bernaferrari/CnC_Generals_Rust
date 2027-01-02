@@ -150,10 +150,6 @@ impl TintEnvelope {
         self.decay_rate = vec_scale(self.peak_color, recip);
     }
 
-    pub fn sustain(&mut self) {
-        self.state = EnvelopeState::Sustain;
-    }
-
     pub fn release(&mut self) {
         self.state = EnvelopeState::Decay;
     }

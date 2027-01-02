@@ -118,10 +118,6 @@ impl MultiplayerSettings {
         Self::default()
     }
 
-    pub fn set_password(&mut self, password: Option<String>) {
-        self.password = password;
-    }
-
     pub fn has_password(&self) -> bool {
         self.password.is_some()
     }

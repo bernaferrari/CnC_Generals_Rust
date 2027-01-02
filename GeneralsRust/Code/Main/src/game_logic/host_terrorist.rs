@@ -25,10 +25,6 @@
 use super::Weapon;
 use crate::game_logic::host_toxin_tractor::AnthraxFieldTier;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const TERRORIST_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary self-kill trigger weapon.
 pub const TERRORIST_SUICIDE_WEAPON: &str = "TerroristSuicideWeapon";
 /// Retail FireWeaponWhenDead death weapon.

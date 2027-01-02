@@ -77,10 +77,6 @@ impl Weapon {
         status
     }
 
-    pub fn observe_status(&mut self) -> WeaponStatus {
-        self.observe_status_at(TheGameLogic::get_frame())
-    }
-
     pub fn get_percent_ready_to_fire(&self) -> f32 {
         self.get_percent_ready_to_fire_at(TheGameLogic::get_frame())
     }
@@ -107,10 +103,6 @@ impl Weapon {
         } else {
             self.ammo_in_clip
         }
-    }
-
-    pub fn get_remaining_ammo(&self) -> u32 {
-        self.get_remaining_ammo_at(TheGameLogic::get_frame())
     }
 
     pub fn load_ammo_now(&mut self, _source: ObjectId) -> GameLogicResult<()> {

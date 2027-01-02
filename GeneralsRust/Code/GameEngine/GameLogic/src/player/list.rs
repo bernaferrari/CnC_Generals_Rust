@@ -234,22 +234,6 @@ pub fn with_player<R>(player: impl PlayerLookup, f: impl FnOnce(&Player) -> R) -
     Some(f(&guard))
 }
 
-/// Lend player `index` of an explicit roster together with that roster's rank
-/// cap. Rank and skill mutations take the cap of the world lending the Player
-/// (C++ `TheGameLogic->getRankLevelLimit()`), so no second cap is consulted.
-pub fn with_listed_player_mut<R>(
-    list: &RwLock<PlayerList>,
-    index: Int,
-    f: impl FnOnce(&mut Player, Int) -> R,
-) -> Option<R> {
-    let (player, rank_level_limit) = {
-        let list = list.read().ok()?;
-        (list.get_player(index).cloned()?, list.rank_level_limit())
-    };
-    let mut guard = player.write().ok()?;
-    Some(f(&mut guard, rank_level_limit))
-}
-
 /// Run `f` with exclusive access to the addressed player.
 pub fn with_player_mut<R>(
     player: impl PlayerLookup,

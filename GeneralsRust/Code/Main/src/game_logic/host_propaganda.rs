@@ -25,10 +25,6 @@
 use super::ObjectId;
 use std::collections::HashMap;
 
-/// Logic frames per second residual (C++ LOGICFRAMES_PER_SECOND).
-#[cfg(test)]
-pub const PROPAGANDA_LOGIC_FPS: f32 = 30.0;
-
 /// Retail speaker-tower scan radius (ChinaSpeakerTower Radius = 150).
 pub const HOST_PROPAGANDA_TOWER_RADIUS: f32 = 150.0;
 

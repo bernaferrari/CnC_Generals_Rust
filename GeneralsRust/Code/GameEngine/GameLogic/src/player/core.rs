@@ -325,27 +325,6 @@ impl Player {
         }
     }
 
-    /// Count player-owned objects by KindOf masks, matching C++ Player::countObjects.
-    pub fn count_objects_by_kindof(
-        &self,
-        required: KindOfMaskType,
-        forbidden: KindOfMaskType,
-    ) -> Int {
-        if crate::object::registry::OBJECT_REGISTRY.is_empty() {
-            return 0;
-        }
-        let mut count = 0;
-        for &object_id in &self.owned_objects {
-            let _ =
-                crate::object::registry::OBJECT_REGISTRY.with_object(object_id, |object_guard| {
-                    if object_guard.is_kind_of_multi(required, forbidden) {
-                        count += 1;
-                    }
-                });
-        }
-        count
-    }
-
     /// Add an object whose caller already owns or borrowed its Object value.
     /// C++ Object::setOrRestoreTeam passes `this` to becomingTeamMember rather
     /// than finding the same object again by ID.
@@ -707,13 +686,6 @@ impl Player {
         {
             self.player_team_prototypes.remove(index);
         }
-    }
-
-    /// Get the default team ID for this player
-    pub fn get_default_team_id(&self) -> Option<TeamID> {
-        self.default_team
-            .as_ref()
-            .and_then(|team| team.read().ok().map(|t| t.get_id()))
     }
 
     // Getters for core properties

@@ -21,10 +21,6 @@
 use super::{ObjectId, Team};
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BOMB_TRUCK_LOGIC_FPS: f32 = 30.0;
-
 /// Retail special-power template.
 #[cfg(test)]
 pub const BOMB_TRUCK_DISGUISE_SPECIAL_POWER: &str = "SpecialAbilityDisguiseAsVehicle";
@@ -239,7 +235,6 @@ impl HostBombTruckDisguiseRegistry {
     pub fn record_reveal(&mut self) {
         self.reveals = self.reveals.saturating_add(1);
     }
-
 }
 
 #[cfg(test)]

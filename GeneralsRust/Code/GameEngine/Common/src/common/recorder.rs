@@ -45,7 +45,7 @@ mod recording;
 mod services;
 use services::append_game_message_to_the_message_stream;
 pub use services::{
-    get_recorder, init_recorder, with_recorder, with_recorder_in, with_recorder_mut,
+    init_recorder, with_recorder, with_recorder_in, with_recorder_mut,
     with_recorder_mut_in,
 };
 

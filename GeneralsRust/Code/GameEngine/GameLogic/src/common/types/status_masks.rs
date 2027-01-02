@@ -5,9 +5,6 @@
 
 pub use generals_sim::object::ObjectStatusMaskType;
 
-/// Special power mask (matching C++ SpecialPowerMaskType).
-pub use game_engine::special_power_mask_type::SpecialPowerMaskType;
-
 /// Disabled mask (matching C++ DisabledMaskType).
 ///
 /// Definition and inherent helpers hoisted into `Common`

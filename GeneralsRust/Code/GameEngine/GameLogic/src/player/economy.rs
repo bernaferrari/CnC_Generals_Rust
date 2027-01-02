@@ -387,10 +387,6 @@ impl Player {
         self.is_preorder
     }
 
-    pub fn get_list_in_score_screen(&self) -> Bool {
-        self.list_in_score_screen
-    }
-
     /// Score keeping
     pub fn get_score_keeper(&self) -> &ScoreKeeper {
         &self.score_keeper
@@ -489,13 +485,6 @@ impl Player {
         self.add_science_impl(science)
     }
 
-    /// Grant a science for free
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn grant_science(&mut self, science: ScienceType) -> Bool {
-        self.grant_science_impl(science)
-    }
-
     /// Reset sciences to intrinsic + rank-granted
     ///
     /// Delegates to science_management module for full implementation
@@ -515,9 +504,4 @@ impl Player {
     pub fn set_can_build_base(&mut self, can_build: Bool) {
         self.can_build_base = can_build;
     }
-
-    pub fn get_radar_count(&self) -> Int {
-        self.radar_count
-    }
-
 }

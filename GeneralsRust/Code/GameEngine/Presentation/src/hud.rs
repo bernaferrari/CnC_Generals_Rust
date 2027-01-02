@@ -102,22 +102,6 @@ pub fn health_bar_colors(
     ([red, green, 0.0, 1.0], outline)
 }
 
-/// Format the OCL timer text and progress for display.
-///
-/// Returns `(formatted_text, progress_percent)` where:
-/// - `formatted_text` is a "M:SS" string suitable for UI display.
-/// - `progress_percent` is 0.0–100.0.
-pub fn format_ocl_timer_display(total_seconds: u32, percent: f32) -> (String, f32) {
-    let minutes = total_seconds / 60;
-    let seconds = total_seconds % 60;
-    let text = if seconds < 10 {
-        format!("{}:0{}", minutes, seconds)
-    } else {
-        format!("{}:{}", minutes, seconds)
-    };
-    (text, (percent * 100.0).clamp(0.0, 100.0))
-}
-
 /// C++ ControlBarOCLTimer.cpp:71-104 sell / rally / hide choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OclTimerButtonKind {

@@ -36,42 +36,6 @@ impl CommandSystem {
         settings.auto_attack
     }
 
-    /// Select units matching predicate for the player and queue the selection command.
-    pub fn select_units_by_predicate<F>(
-        &mut self,
-        player_id: u32,
-        modifier_keys: ModifierKeys,
-        game_logic: &GameLogic,
-        mut predicate: F,
-    ) -> bool
-    where
-        F: FnMut(ObjectId) -> bool,
-    {
-        // Exact player ownership rather than faction: two USA slots must not
-        // be selected together.
-        if !game_logic.player_exists(player_id) {
-            return false;
-        }
-
-        let units = game_logic.selectable_unit_ids_for_player_where(player_id, predicate);
-
-        if units.is_empty() {
-            return false;
-        }
-
-        let command = self.create_command(
-            CommandType::CreateSelectedGroup {
-                create_new: !modifier_keys.shift,
-                units: units.clone(),
-            },
-            &units,
-            player_id,
-            modifier_keys,
-        );
-        self.queue_command(command);
-        true
-    }
-
     /// Build a command that selects all objects matching the double-clicked target
     pub(super) fn create_select_similar_command(
         &mut self,
@@ -1436,17 +1400,10 @@ impl CommandSystem {
         false
     }
 
-    /// Get current selected units for a player
-    pub fn get_selected_units(&self, player_id: u32, game_logic: &GameLogic) -> Vec<ObjectId> {
-        // Selection via player_selected_objects probe.
-        game_logic.player_selected_objects(player_id)
-    }
-
     /// Clear command queue
     pub fn clear_queue(&mut self) {
         self.command_queue.clear();
     }
-
 }
 
 fn selected_unit_template_names(

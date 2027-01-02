@@ -38,7 +38,6 @@ struct SuperweaponEntry {
 pub struct TheInGameUI;
 
 impl TheInGameUI {
-
     /// Select drawable object.
     pub fn select_drawable(world: Option<&crate::system::engine_stores::WorldServices>, drawable: &Arc<RwLock<crate::object::drawable::Drawable>>) {
         if let Ok(mut guard) = drawable.write() {
@@ -118,16 +117,6 @@ impl TheInGameUI {
     ) {
         if let Some(world) = world {
             Self::display_message_in(world, message);
-        }
-    }
-
-    /// Drain displayed UI messages (C++ `TheInGameUI->message` output; the HUD
-    /// consumes these, tests and hosts use this to observe/clear them).
-    pub fn drain_displayed_messages(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<String> {
-        if let Some(w) = world {
-            std::mem::take(&mut w.in_game_ui().write().messages)
-        } else {
-            Vec::new()
         }
     }
 
@@ -248,22 +237,6 @@ impl TheInGameUI {
         if let Some(w) = world {
             w.in_game_ui().write().idle_workers.add(object.get_id(), player_index);
         }
-    }
-
-    /// Drain pending idle worker add/remove events (matches InGameUI idle worker bookkeeping).
-    pub fn take_idle_worker_events(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<IdleWorkerEvent> {
-        if let Some(w) = world {
-            return w.in_game_ui().write().idle_workers.take();
-        }
-        Vec::new()
-    }
-
-    /// Consume a pending cinematic input-lock request.
-    pub fn take_cinematic_input_lock(world: Option<&crate::system::engine_stores::WorldServices>) -> Option<bool> {
-        if let Some(w) = world {
-            return w.in_game_ui().write().cinematic_input_lock.take();
-        }
-        None
     }
 
     /// C++ `InGameUI::objectChangedTeam` — move superweapon timers with the object.
@@ -439,14 +412,6 @@ impl TheControlBar {
             .session_flags()
             .radar_attack_glow
             .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Consume `world`'s pending glow request (its ControlBar::update).
-    pub fn take_radar_attack_glow_in(world: &crate::system::engine_stores::WorldServices) -> bool {
-        world
-            .session_flags()
-            .radar_attack_glow
-            .swap(false, std::sync::atomic::Ordering::SeqCst)
     }
 }
 
@@ -772,7 +737,6 @@ impl TheEva {
         let mut guard = world.eva().lock().map_err(|_| GameError::LockError)?;
         Ok(std::mem::take(&mut guard.queued))
     }
-
 }
 
 /// TheScriptEngine singleton facade for minimal global script state.
@@ -858,7 +822,6 @@ impl TheScriptEngine {
 pub struct TheVictoryConditions;
 
 impl TheVictoryConditions {
-
     pub fn is_local_allied_victory() -> Bool {
         load_local_allied_victory()
     }

@@ -360,19 +360,6 @@ impl TheGameClient {
         }
     }
 
-    pub fn set_drawable_indicator_color(&self, id: u32, color: Color) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.indicator_color = color;
-            if let Some(drawable) = state.drawable.as_ref()
-                && let Ok(mut guard) = drawable.write() {
-                    guard.set_indicator_color(color);
-                }
-        }
-    }
-
     pub fn set_drawable_position(&self, id: u32, position: &Coord3D) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
@@ -382,26 +369,6 @@ impl TheGameClient {
             if let Some(drawable) = state.drawable.as_ref()
                 && let Ok(mut guard) = drawable.write() {
                     guard.set_transform(Matrix3D::from_translation(*position));
-                }
-        }
-    }
-
-    pub fn set_drawable_orientation(&self, id: u32, orientation: Real) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.orientation = orientation;
-            if let Some(drawable) = state.drawable.as_ref()
-                && let Ok(mut guard) = drawable.write() {
-                    let translation = guard.get_position();
-                    let rotation = glam::Quat::from_rotation_z(orientation);
-                    let transform = Matrix3D::from_scale_rotation_translation(
-                        glam::Vec3::ONE,
-                        rotation,
-                        glam::Vec3::new(translation.x, translation.y, translation.z),
-                    );
-                    guard.set_transform(transform);
                 }
         }
     }
@@ -928,5 +895,4 @@ impl TheGameClient {
             hook(TerrainTreeEvent::Remove(drawable_id));
         }
     }
-
 }

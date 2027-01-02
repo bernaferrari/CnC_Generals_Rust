@@ -159,14 +159,6 @@ impl ThingTemplate {
         self.button_image.as_ref()
     }
 
-    /// C++ `ThingTemplate::getUpgradeCameoName(n)`.
-    pub fn get_upgrade_cameo_name(&self, n: usize) -> AsciiString {
-        self.upgrade_cameo_upgrade_names
-            .get(n)
-            .cloned()
-            .unwrap_or_default()
-    }
-
     /// Authored `UpgradeCameo1..5` slots in C++ declaration order.
     pub fn upgrade_cameo_names(&self) -> [AsciiString; MAX_UPGRADE_CAMEO_UPGRADES] {
         self.upgrade_cameo_upgrade_names.clone()
@@ -196,9 +188,6 @@ impl ThingTemplate {
         }
     }
 
-    pub fn get_display_color(&self) -> Color {
-        self.display_color
-    }
     pub fn get_template_geometry_info(&self) -> &GeometryInfo {
         &self.geometry_info
     }

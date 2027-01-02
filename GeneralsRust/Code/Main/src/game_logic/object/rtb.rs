@@ -182,17 +182,6 @@ impl Object {
         }
     }
 
-    /// Whether the shot just reached an auto-reload clip boundary.
-    ///
-    /// Retail `Weapon::fireWeapon` returns `true` when an auto-reloading
-    /// clip was exhausted and immediately reloaded; callers use that edge to
-    /// release a temporary WeaponSet lock.  The host represents that pending
-    /// reload as an empty `ammo` counter until the next ready fire, so keep
-    /// the equivalent test centralized here.  Manual and return-to-base
-    /// clips intentionally do not report this edge.
-    pub fn auto_reloaded_clip_after_firing(weapon: &Weapon, weapon_name: Option<&str>) -> bool {
-        Self::auto_reloaded_clip_after_firing_selected(weapon, weapon_name, None)
-    }
     pub(super) fn auto_reloaded_clip_after_firing_selected(
         weapon: &Weapon,
         weapon_name: Option<&str>,

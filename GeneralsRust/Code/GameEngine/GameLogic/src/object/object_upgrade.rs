@@ -131,7 +131,6 @@ fn finish_prepared_upgrade(module: &mut dyn Module, prepared: &PreparedUpgrade, 
 }
 
 impl Object {
-
     /// Friend access to a typed module by NameKeyType.
     /// Mirrors C++ `Object::findModule(key)` followed by a static_cast to the
     /// requested type. Searches behaviors first (matching C++ order), then the
@@ -396,17 +395,6 @@ impl Object {
         self.construction.upgrades
     }
 
-    pub fn give_upgrade(&mut self, upgrade_template: &UpgradeTemplate) {
-        let mask = upgrade_template.mask();
-        // Convert UpgradeMask to UpgradeMaskType
-        let mask_bits = UpgradeMaskType::from_bits_retain(mask.bits());
-
-        // Object.cpp:4474–4484 always rechecks after setting the granted bits,
-        // including repeated non-stackable grants and non-null zero-mask input.
-        self.construction.upgrades.insert(mask_bits);
-        self.update_upgrade_modules_from_player();
-    }
-
     /// Recheck installed modules against completed player and object upgrades.
     /// C++ samples guards and the complete key once before the authored-order
     /// loop; synchronous removals do not change the key seen by later modules.
@@ -596,17 +584,6 @@ impl Object {
     /// True while construction percent is `>= 0`. Completed is `-1`; selling is negative.
     pub fn is_under_construction(&self) -> bool {
         self.construction.percent >= 0.0
-    }
-
-    /// C++ parity: Object::hasProductionInQueue()
-    pub fn has_production_in_queue(&self) -> bool {
-        self.get_contain()
-            .map(|c| {
-                c.lock()
-                    .map(|guard| guard.get_contain_count() > 0)
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false)
     }
 
     /// C++ parity: ProductionUpdate.cpp:406/692 pass the controlling player to
@@ -930,5 +907,4 @@ impl Object {
         }
         false
     }
-
 }

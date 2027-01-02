@@ -70,7 +70,6 @@ pub struct WeaponBonusState {
     pub is_receiving_difficulty_bonus: bool,
 }
 
-
 #[derive(Clone, Copy)]
 enum ExtraWeaponBonus<'a> {
     Ambient(Option<&'a str>),
@@ -386,11 +385,6 @@ impl Object {
             base_range,
             self.weapon_bonus_fields_for_slot_with_solo_set(slot, solo_set).1,
         )
-    }
-
-    /// Effective weapon damage with WeaponBonus DAMAGE field.
-    pub fn effective_weapon_damage(&self, base_damage: f32) -> f32 {
-        base_damage * self.weapon_bonus_fields().0
     }
 
     /// Effective reload interval (seconds) with RATE_OF_FIRE bonus.

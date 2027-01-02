@@ -20,5 +20,5 @@ use std::thread::{self, JoinHandle};
 use crate::common::clock::Instant;
 use std::time::Duration;
 
-use crate::common::audio::{AudioFormat, AudioHandle, AudioMetadata, Bool, Real, UnsignedInt};
+use crate::common::audio::{AudioFormat, AudioHandle, Bool, Real, UnsignedInt};
 

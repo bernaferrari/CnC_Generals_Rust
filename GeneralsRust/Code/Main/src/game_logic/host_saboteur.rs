@@ -25,10 +25,6 @@ use game_engine::common::system::kind_of::KindOfMask;
 use generals_sim::crate_pickup::power_plant_sabotage::PowerPlantSabotagePickup;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const SABOTEUR_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SabotagePowerDuration 30000 ms → 900 frames @ 30 FPS.
 pub const SABOTEUR_POWER_DURATION_FRAMES: u32 = 900;
 /// Retail military factory SabotageDuration 30000 ms → 900 frames.

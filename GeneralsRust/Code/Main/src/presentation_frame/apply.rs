@@ -2,8 +2,6 @@ use super::*;
 use generals_presentation::minimap::MinimapCoordinates;
 use crate::game_logic::AudioEventRequest;
 
-
-
 /// Audio event captured at tick end with all GameLogic-owned facts already
 /// resolved so the main/audio thread can admit and play strictly once without
 /// borrowing `GameLogic`.
@@ -633,18 +631,6 @@ impl PresentationFrame {
         n
     }
 
-    /// Dispatch presentation audio directly to the audio subsystem.
-    /// Fail-closed boundary: does **not** mutate GameLogic mid-frame.
-    pub fn dispatch_audio_events_direct(
-        &self,
-        audio: &mut crate::subsystem_manager::AudioManagerSubsystem,
-        receiving_world: &GameLogic,
-        observer_look_at: Option<i32>,
-    ) -> usize {
-        let packet = self.resolve_audio_events_from_logic(receiving_world, observer_look_at);
-        Self::dispatch_pre_resolved_audio_events(audio, packet)
-    }
-
     fn receiving_audio_locality(
         &self,
         logic: &GameLogic,
@@ -857,5 +843,4 @@ impl PresentationFrame {
         self.apply_to_rts_interface(rts);
         self.apply_to_unit_command_panel(command_panel);
     }
-
 }

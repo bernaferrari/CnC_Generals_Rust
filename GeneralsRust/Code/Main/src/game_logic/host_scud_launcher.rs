@@ -77,9 +77,6 @@ pub const SCUD_TOX_DETONATION_OCL: &str = "OCL_PoisonFieldMedium";
 pub const SCUD_POISON_DAMAGE_TYPE: &str = "POISON";
 /// Retail MediumPoisonFieldWeapon DeathType.
 pub const SCUD_POISON_DEATH_TYPE: &str = "POISONED";
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const SCUD_LOGIC_FPS: f32 = 30.0;
 /// Retail BuildCost.
 #[cfg(test)]
 pub const SCUD_BUILD_COST: u32 = 1_200;
@@ -397,7 +394,6 @@ impl HostScudPoisonRegistry {
             .expirations
             .saturating_add((before.saturating_sub(self.active.len())) as u32);
     }
-
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

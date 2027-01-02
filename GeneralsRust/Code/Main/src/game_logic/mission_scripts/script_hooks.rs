@@ -787,14 +787,6 @@ impl MissionScriptHooks {
         std::mem::take(&mut self.queues().messages)
     }
 
-    pub fn drain_sounds(&self) -> Vec<String> {
-        std::mem::take(&mut self.queues().sounds)
-    }
-
-    pub fn drain_sound_events(&self) -> Vec<ScriptSoundEvent> {
-        std::mem::take(&mut self.queues().sound_events)
-    }
-
     /// Take only the five contiguous focus families; preserve later action drains.
     /// Producers and the Main driver run synchronously on the game thread.
     /// Retain the external shared-handler synchronization and recover retained requests.
@@ -939,18 +931,6 @@ impl MissionScriptHooks {
 
     pub fn drain_radar_movie_requests(&self) -> Vec<String> {
         std::mem::take(&mut self.queues().radar_movie_requests)
-    }
-
-    pub fn drain_objective_updates(&self) -> Vec<ObjectiveUpdate> {
-        std::mem::take(&mut self.queues().objective_updates)
-    }
-
-    pub fn drain_effect_requests(&self) -> Vec<ScriptEffectRequest> {
-        std::mem::take(&mut self.queues().effect_requests)
-    }
-
-    pub fn drain_radar_enabled_updates(&self) -> Vec<bool> {
-        std::mem::take(&mut self.queues().radar_enabled_updates)
     }
 
     pub fn drain_radar_forced_updates(&self) -> Vec<bool> {

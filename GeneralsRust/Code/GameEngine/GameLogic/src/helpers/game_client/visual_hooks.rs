@@ -313,7 +313,6 @@ impl DrawableVisualOwner {
         self.world_services()
             .map(|stores| ClientVisualHandle::new(stores).hlod_live_child_port())
     }
-
 }
 
 impl ClientVisualHandle {
@@ -338,11 +337,6 @@ impl ClientVisualHandle {
     /// Narrow shroud mutations pinned to the captured world.
     pub fn shroud_control(&self) -> generals_sim::shroud::ShroudControl {
         self.stores.shroud_control()
-    }
-
-    /// Narrow pause/object-enumeration input pinned to the captured world.
-    pub fn object_draw_port(&self) -> ClientObjectDrawPort {
-        ClientObjectDrawPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow visual-hook invocation input pinned to the captured world.
@@ -373,11 +367,6 @@ impl ClientVisualHandle {
     /// Narrow radius-cursor lookup input pinned to the captured world.
     pub fn radius_cursor_port(&self) -> ClientRadiusCursorPort {
         ClientRadiusCursorPort::new(Arc::clone(&self.stores))
-    }
-
-    /// Narrow control-bar local-player/roster input pinned to the captured world.
-    pub fn control_bar_roster_port(&self) -> ClientControlBarRosterPort {
-        ClientControlBarRosterPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow selection-state operations pinned to the captured world.
@@ -457,10 +446,6 @@ impl ClientVisualHandle {
         crate::system::engine_stores::with_world_services(&self.stores, || {
             TheGameClient::restore_objectless_drawable_in(&self.stores, saved_id, state);
         });
-    }
-
-    pub fn take_weapon_recoils(&self) -> Vec<(ObjectID, f32, f32)> {
-        std::mem::take(&mut *self.stores.client_visuals().weapon_recoils.lock())
     }
 
     /// Frozen latest dynamic-light states in exactly this world. The map is

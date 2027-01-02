@@ -86,7 +86,6 @@ mod identity {
             None
         }
     }
-
 }
 
 mod registry;
@@ -104,7 +103,6 @@ mod types {
         Box,
         Scattered,
     }
-
 }
 
 /// Specialized runtimes selected from one Object's authored modules.
@@ -228,8 +226,6 @@ impl AIUpdateInterface for UnitAIUpdate {
 pub(crate) struct UnitAiStateLoan<'runtime, 'world>(
     PhantomData<(&'runtime mut (), &'world mut ())>,
 );
-
-impl UnitAiStateLoan<'_, '_> {}
 
 impl AiStateRuntime for UnitAiStateLoan<'_, '_> {
     fn set_final_position(&mut self, _position: &Coord3D) {}
@@ -356,7 +352,7 @@ pub fn leftover_should_use_direct_path_for_line_passable_non_final_goal(
 }
 
 pub use identity::Unit;
-pub use registry::{UnitRegistry, new_unit_registry};
+pub use registry::{UnitRegistry, };
 pub use types::FormationType;
 
 #[cfg(test)]

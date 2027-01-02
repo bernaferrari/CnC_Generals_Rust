@@ -42,12 +42,6 @@ impl LiveAssetResolver {
         &self.roots
     }
 
-    /// Return the first existing candidate. Positive lookups are deliberately
-    /// uncached; negative lookups retain the legacy per-key/session behavior.
-    pub fn resolve_file(&mut self, key: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
-        self.lookup(key, |_| candidates.iter().find_map(|path| resolve_regular_file(path)))
-    }
-
     fn lookup(
         &mut self,
         key: &str,

@@ -46,33 +46,4 @@ impl RadarSystem {
     pub fn radar_window(&self) -> Option<RadarWindowGeom> {
         self.radar_window
     }
-
-    /// C++ `Radar::localPixelToRadar`.
-    #[must_use]
-    pub fn local_pixel_to_radar(&self, pixel: &ICoord2D) -> Option<ICoord2D> {
-        let window = self.radar_window?;
-        if window.width <= 0 || window.height <= 0 {
-            return None;
-        }
-        let (ul, lr) = radar_draw_positions(0, 0, window.width, window.height, self.map_extent);
-        if pixel.x < ul.x || pixel.x > lr.x || pixel.y < ul.y || pixel.y > lr.y {
-            return None;
-        }
-        let scaled_width = (lr.x - ul.x).max(1);
-        let scaled_height = (lr.y - ul.y).max(1);
-        if scaled_width >= scaled_height {
-            let x = (pixel.x - ul.x) * RADAR_CELL_WIDTH as i32 / scaled_width;
-            let mut y =
-                (((pixel.y - ul.y) as f32 / scaled_height as f32) * window.height as f32) as i32;
-            y = (window.height - y) * RADAR_CELL_HEIGHT as i32 / window.height;
-            Some(ICoord2D { x, y })
-        } else {
-            let mut x =
-                (((pixel.x - ul.x) as f32 / scaled_width as f32) * window.width as f32) as i32;
-            x = x * RADAR_CELL_WIDTH as i32 / window.width;
-            let y = (window.height - pixel.y) * RADAR_CELL_HEIGHT as i32 / window.height;
-            Some(ICoord2D { x, y })
-        }
-    }
-
 }

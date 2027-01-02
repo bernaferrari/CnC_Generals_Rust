@@ -31,10 +31,6 @@ pub use generals_sim::gps_scrambler::{
 };
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const GPS_SCRAMBLER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SuperweaponGPSScrambler RadiusCursorRadius / GrantStealth FinalRadius.
 pub const HOST_GPS_SCRAMBLER_RADIUS: f32 = 100.0;
 /// Alias for RadiusCursorRadius.

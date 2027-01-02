@@ -7,5 +7,5 @@ pub mod SaveGame;
 pub use SaveGame::{
     CHALLENGE_MAX_SLOTS, CampaignManagerXferState, ChallengeGameInfoXfer,
     ChallengeSlotXfer, GameState, SaveFileType,
-    SaveLoadLayoutType, get_game_state, init_game_state,
+    get_game_state, init_game_state,
 };

@@ -143,9 +143,6 @@ impl Recorder {
     pub fn notify_logic_crc(&mut self, crc: u32, player_index: i32) {
         self.handle_crc_message(crc, player_index, false);
     }
-    pub fn replay_controls_are_hidden(&self) -> bool {
-        self.replay_controls_hidden
-    }
 
     pub fn saw_crc_mismatch(&self) -> bool {
         self.crc_info

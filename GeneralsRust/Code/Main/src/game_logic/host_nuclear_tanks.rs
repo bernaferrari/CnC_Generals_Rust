@@ -82,9 +82,6 @@ pub(in crate::game_logic) const SMALL_RADIATION: RadiationProfile = RadiationPro
 /// Retail SmallRadiationFieldWeapon DamageType.
 #[cfg(test)]
 pub const SMALL_RADIATION_DAMAGE_TYPE: &str = "RADIATION";
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const NUCLEAR_TANKS_LOGIC_FPS: f32 = 30.0;
 /// Retail Upgrade_ChinaNuclearTanks BuildCost.
 #[cfg(test)]
 pub const NUCLEAR_TANKS_UPGRADE_BUILD_COST: u32 = 2_000;
@@ -359,7 +356,6 @@ impl HostNuclearTanksRegistry {
     pub fn prune_expired(&mut self, current_frame: u32) {
         HostSmallRadiationZone::prune(&mut self.active, current_frame, &mut self.radiation_expirations);
     }
-
 }
 
 /// Convert msec residual → logic frames @ 30 FPS (round half-up).

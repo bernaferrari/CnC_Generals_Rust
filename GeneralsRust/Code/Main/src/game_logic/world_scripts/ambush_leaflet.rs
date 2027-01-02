@@ -1180,15 +1180,6 @@ impl GameLogic {
             .is_some_and(|o| o.transit.contained_by.is_some())
     }
 
-    /// C++ construction/structure-repair authority is `KINDOF_DOZER`, not
-    /// the host's broader legacy worker presentation category.
-    #[inline]
-    pub fn unit_is_dozer(&self, id: ObjectId) -> bool {
-        self.objects
-            .get(&id)
-            .is_some_and(|o| o.is_kind_of(KindOf::Dozer))
-    }
-
     /// C++ `Object::isAboveTerrain` gate used by aircraft repair requests.
     /// `airborne_target` is the retained authoritative flight state; when it
     /// is unavailable, accept only a sourced terrain sample showing a strictly
@@ -1402,21 +1393,4 @@ impl GameLogic {
             })
             .collect()
     }
-
-    /// Exact-player variant used by live input selection. The team-based
-    /// probe remains for legacy/script callers that truly have no player id.
-    pub fn selectable_unit_ids_for_player_where(
-        &self,
-        player_id: u32,
-        mut predicate: impl FnMut(ObjectId) -> bool,
-    ) -> Vec<ObjectId> {
-        self.objects
-            .registered()
-            .filter_map(|(&id, obj)| {
-                (obj.owner_player_id == Some(player_id) && obj.is_selectable() && predicate(id))
-                    .then_some(id)
-            })
-            .collect()
-    }
-
 }

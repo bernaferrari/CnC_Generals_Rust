@@ -72,7 +72,6 @@ impl AudioFormat {
     pub fn supported_extensions() -> &'static [&'static str] {
         &["wav", "mp3", "ogg", "flac", "aac", "wma"]
     }
-
 }
 
 /// Audio sample format
@@ -96,82 +95,6 @@ impl SampleFormat {
             Self::F32 => 4,
             Self::F64 => 8,
         }
-    }
-}
-
-/// Audio metadata extracted from files
-#[derive(Debug, Clone)]
-pub struct AudioMetadata {
-    /// Sample rate in Hz
-    pub sample_rate: u32,
-    /// Number of audio channels
-    pub channels: u16,
-    /// Sample format
-    pub sample_format: SampleFormat,
-    /// Total number of sample frames
-    pub frame_count: Option<u64>,
-    /// Duration in seconds
-    pub duration: Option<f64>,
-    /// Average bitrate
-    pub bitrate: Option<u32>,
-    /// File size in bytes
-    pub file_size: u64,
-    /// File modification time
-    pub modified_time: SystemTime,
-    /// Audio format
-    pub format: AudioFormat,
-    /// Title (from metadata)
-    pub title: Option<String>,
-    /// Artist (from metadata)
-    pub artist: Option<String>,
-    /// Album (from metadata)
-    pub album: Option<String>,
-}
-
-/// Audio data storage
-#[derive(Debug, Clone)]
-pub enum AudioData {
-    /// Fully loaded audio data in memory
-    Loaded {
-        samples: Vec<f32>,
-        metadata: AudioMetadata,
-    },
-    /// Streaming audio data (file handle and metadata)
-    Streaming {
-        file_path: PathBuf,
-        metadata: AudioMetadata,
-        current_position: u64,
-    },
-    /// Compressed audio data (still encoded)
-    Compressed {
-        data: Vec<u8>,
-        metadata: AudioMetadata,
-    },
-}
-
-impl AudioData {
-    pub fn metadata(&self) -> &AudioMetadata {
-        match self {
-            Self::Loaded { metadata, .. } => metadata,
-            Self::Streaming { metadata, .. } => metadata,
-            Self::Compressed { metadata, .. } => metadata,
-        }
-    }
-
-    pub fn memory_usage(&self) -> usize {
-        match self {
-            Self::Loaded { samples, .. } => samples.len() * std::mem::size_of::<f32>(),
-            Self::Streaming { .. } => std::mem::size_of::<Self>(),
-            Self::Compressed { data, .. } => data.len(),
-        }
-    }
-
-    pub fn is_streaming(&self) -> bool {
-        matches!(self, Self::Streaming { .. })
-    }
-
-    pub fn is_loaded(&self) -> bool {
-        matches!(self, Self::Loaded { .. })
     }
 }
 
@@ -241,5 +164,4 @@ mod tests {
         assert!(CachePriority::Normal < CachePriority::High);
         assert!(CachePriority::High < CachePriority::Critical);
     }
-
 }

@@ -488,12 +488,6 @@ impl UnitControlSystem {
         closest_result
     }
 
-    /// Update window size and camera aspect ratio
-    pub fn set_window_size(&mut self, width: f32, height: f32) {
-        self.window_size = (width, height);
-        self.camera.set_aspect_ratio(self.window_size);
-    }
-
     /// Update camera from input system
     pub fn update_camera(&mut self, input: &RtsInputSystem) {
         self.camera.update_from_input(input);
@@ -637,75 +631,6 @@ impl UnitControlSystem {
                 self.selected_objects.len(),
                 ground_pos
             );
-        }
-    }
-
-    /// Handle drag selection (box selection)
-    pub fn handle_box_selection(
-        &mut self,
-        start_screen: Vec2,
-        end_screen: Vec2,
-        shift_pressed: bool,
-        game_logic: &mut GameLogic,
-    ) {
-        let mut logic = &mut *game_logic;
-
-        // Convert screen box to world coordinates
-        let start_world = self.screen_to_ground(start_screen);
-        let end_world = self.screen_to_ground(end_screen);
-
-        if let (Some(start), Some(end)) = (start_world, end_world) {
-            let min_x = start.x.min(end.x);
-            let max_x = start.x.max(end.x);
-            let min_z = start.z.min(end.z);
-            let max_z = start.z.max(end.z);
-
-            let mut selected_in_box = Vec::new();
-
-            // Box selection is presentation-only (no live GameLogic dual-read).
-            // C++ SelectionXlat.cpp:628-693 — lone building / enemy / FireBase container.
-            if let Some(frame) = self.presentation_frame.as_ref() {
-                selected_in_box =
-                    frame.box_select_unit_ids(self.local_player_team, min_x, max_x, min_z, max_z);
-            }
-
-            if !selected_in_box.is_empty() {
-                if shift_pressed {
-                    // Add to existing selection
-                    for obj_id in selected_in_box {
-                        if !self.selected_objects.contains(&obj_id) {
-                            self.selected_objects.push(obj_id);
-                        }
-                    }
-                } else {
-                    // Replace selection
-                    self.selected_objects = selected_in_box;
-                }
-
-                // Update game logic selection
-                logic.select_objects(self.player_id, self.selected_objects.clone());
-
-                println!("📦 Box selected {} units", self.selected_objects.len());
-            }
-        }
-    }
-
-    /// Update hover state based on mouse position
-    pub fn update_hover(&mut self, screen_pos: Vec2, game_logic: &mut GameLogic) {
-        let mut logic = &mut *game_logic;
-
-        let new_hovered = self
-            .pick_object_at_screen_pos(screen_pos, logic)
-            .map(|result| result.object_id);
-
-        if self.hovered_object != new_hovered {
-            self.hovered_object = new_hovered;
-
-            if let Some(obj_id) = self.hovered_object
-                && self.debug_mode
-            {
-                println!("🖱️ Hovering over object {}", obj_id);
-            }
         }
     }
 
@@ -903,17 +828,6 @@ impl UnitControlSystem {
         self.control_groups.get(&group_num)
     }
 
-    /// Check if a unit belongs to any control group
-    pub fn get_unit_control_groups(&self, object_id: ObjectId) -> Vec<u8> {
-        let mut groups = Vec::new();
-        for (group_num, control_group) in &self.control_groups {
-            if control_group.objects.contains(&object_id) {
-                groups.push(*group_num);
-            }
-        }
-        groups
-    }
-
     /// Select all player units (Ctrl+A)
     pub fn select_all_units(&mut self, game_logic: &mut GameLogic) {
         // Presentation-only select-all (no live GameLogic dual-read).
@@ -933,11 +847,6 @@ impl UnitControlSystem {
     /// Get currently selected objects
     pub fn get_selected_objects(&self) -> &[ObjectId] {
         &self.selected_objects
-    }
-
-    /// Get hovered object
-    pub fn get_hovered_object(&self) -> Option<ObjectId> {
-        self.hovered_object
     }
 
     /// Check if an object is selected
@@ -973,15 +882,6 @@ impl UnitControlSystem {
         }
     }
 
-    /// Enable/disable debug mode
-    pub fn set_debug_mode(&mut self, enabled: bool) {
-        self.debug_mode = enabled;
-        println!(
-            "Unit control debug mode: {}",
-            if enabled { "ON" } else { "OFF" }
-        );
-    }
-
     /// Issue Stop command to all selected units
     pub fn command_stop(&mut self, game_logic: &mut GameLogic) {
         if self.selected_objects.is_empty() {
@@ -1007,56 +907,6 @@ impl UnitControlSystem {
             self.selected_objects.len()
         );
         self.log_command(&command);
-    }
-
-    /// Issue Hold Position command to all selected units
-    pub fn command_hold_position(&mut self, game_logic: &mut GameLogic) {
-        if self.selected_objects.is_empty() {
-            return;
-        }
-
-        let mut logic = &mut *game_logic;
-
-        for &object_id in &self.selected_objects {
-            let _ = logic.host_object_mut(object_id);
-            if let Some(obj) = logic.objects.get_mut(&object_id) {
-                obj.set_guard_position(
-                    None,
-                    logic.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut logic.queued_audio_events),
-                );
-            }
-        }
-
-        println!(
-            "⚓ Hold position command issued to {} units",
-            self.selected_objects.len()
-        );
-    }
-
-    /// Issue Guard command to all selected units
-    pub fn command_guard(&mut self, game_logic: &mut GameLogic) {
-        if self.selected_objects.is_empty() {
-            return;
-        }
-
-        let mut logic = &mut *game_logic;
-
-        for &object_id in &self.selected_objects {
-            let _ = logic.host_object_mut(object_id);
-            if let Some(obj) = logic.objects.get_mut(&object_id) {
-                obj.set_guard_target(
-                    None,
-                    logic.timing.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut logic.queued_audio_events),
-                );
-            }
-        }
-
-        println!(
-            "🛡️ Guard command issued to {} units",
-            self.selected_objects.len()
-        );
     }
 
     // === Command Generation Methods ===

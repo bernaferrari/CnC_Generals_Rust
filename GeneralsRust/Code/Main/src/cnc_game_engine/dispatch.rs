@@ -908,8 +908,6 @@ impl CnCGameEngine {
         )
     }
 
-
-
     /// Physical OS window outer frame for status.txt clicker aim.
     /// Headless always reports zeros — there is no OS window to click.
     /// Coordinates are **points** (CGEvent / Quartz), not retina backing pixels.
@@ -926,8 +924,6 @@ impl CnCGameEngine {
         let h = ((size.height as f64) / scale).round().max(0.0) as u32;
         (x, y, w, h)
     }
-
-
 
     pub(super) fn set_runtime_ui_state_projection(&mut self, screen: Screen) {
         self.host.base_ui_screen = Some(format!("{screen:?}"));
@@ -1075,8 +1071,6 @@ impl CnCGameEngine {
         }
     }
 
-
-
     fn runtime_render_status(&self) -> runtime::RenderStatus {
         let pipeline = &self.render.render_pipeline;
         let (render_size, render_frame_stats) = {
@@ -1156,13 +1150,6 @@ impl CnCGameEngine {
                 .and_then(|(camera, _)| camera.constraint_bounds())
                 .map(|b| [b.x_min, b.x_max, b.z_min, b.z_max]),
         }
-    }
-
-    /// Unknown residual-audit host actions fail closed.
-    /// Default production builds do not compile residual packs; callers pass `false`.
-    #[inline]
-    pub(super) fn host_unknown_action_fail_closed(&self, pack_ok: bool) -> bool {
-        pack_ok
     }
 
     pub(super) fn parse_runtime_host_mode(mode: Option<&str>) -> GameMode {

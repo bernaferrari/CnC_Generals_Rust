@@ -523,10 +523,6 @@ impl WorldServices {
     ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
         &self.observer_audio_view_hooks
     }
-    /// Drain the pending replay-camera pose (receiving client applies once).
-    pub fn take_pending_replay_camera(&self) -> Option<PendingReplayCamera> {
-        self.pending_replay_camera.lock().take()
-    }
     pub(crate) fn scene_submission(
         &self,
     ) -> &Mutex<Option<std::sync::Arc<dyn game_engine::common::system::scene_submission::SceneSubmission>>> {

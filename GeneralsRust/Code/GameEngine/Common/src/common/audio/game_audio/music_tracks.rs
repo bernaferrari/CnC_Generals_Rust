@@ -125,22 +125,6 @@ impl AudioManager {
         let _ = self.add_audio_event(&event);
     }
 
-    /// C++ `MilesAudioManager::isMusicPlaying` (MilesAudioManager.cpp:1355-1366).
-    pub fn is_music_playing(&self) -> Bool {
-        self.active_audio_events.values().any(|event| {
-            event
-                .get_audio_event_info()
-                .is_some_and(|info| info.sound_type == AudioType::Music)
-                && self
-                    .playback_recipient
-                    .with_hook(|hook| {
-                        let handle = event.get_playing_handle();
-                        hook.is_playing(handle) && !hook.is_sink_paused(handle)
-                    })
-                    .unwrap_or(true)
-        })
-    }
-
     /// C++ `MilesAudioManager::hasMusicTrackCompleted` (MilesAudioManager.cpp:1370-1385).
     pub fn has_music_track_completed(&self, track_name: &str, number_of_times: Int) -> Bool {
         self.music_track_completed_selected(track_name, number_of_times, None)

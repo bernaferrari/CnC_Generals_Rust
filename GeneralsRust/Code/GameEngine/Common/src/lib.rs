@@ -19,7 +19,6 @@ pub mod System;
 pub mod common;
 pub mod game_network;
 
-
 pub mod custom_match_preferences;
 pub mod errors;
 pub mod skirmish_preferences;
@@ -46,7 +45,7 @@ pub use System::{
     // Save/Load system
     GameState,
     SaveFileType,
-    SaveLoadLayoutType,
+    
     get_game_state,
     init_game_state,
 };

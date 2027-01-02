@@ -71,10 +71,6 @@ pub struct CommandLineArgs {
 }
 
 impl CommandLineArgs {
-
-
-
-
     /// Only the explicit diagnostic flag can select the virtual compositor.
     pub fn virtual_host(&self) -> bool {
         self.options.contains_key("offscreen")
@@ -639,16 +635,6 @@ impl CommandLineArgs {
             self.width.unwrap_or(800),
             self.height.unwrap_or(600),
         )
-    }
-
-    /// Check if the game should start in developer mode
-    pub fn is_developer_mode(&self) -> bool {
-        self.developer_mode
-    }
-
-    /// Whether the legacy `-displayDebug` overlay should be shown.
-    pub fn wants_debug_overlay(&self) -> bool {
-        self.display_debug_overlay || self.is_developer_mode()
     }
 
     /// Whether the early DX bootstrap path should run.

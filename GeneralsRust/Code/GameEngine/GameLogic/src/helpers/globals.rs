@@ -11,7 +11,6 @@ impl TheWeaponStore {
     pub fn get() -> Option<Self> {
         Some(Self)
     }
-
 }
 
 /// TheGameLODManager singleton - level of detail management (matching C++ TheGameLODManager)
@@ -27,7 +26,6 @@ impl TheGameLODManager {
     pub fn is_debris_skipped() -> bool {
         game_engine::common::ini::is_debris_skipped()
     }
-
 }
 
 /// Hooks for GameClient integration during prepareNewGame.
@@ -48,15 +46,6 @@ fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
     services.game_pause_hooks().lock().clone()
 }
 
-/// Install observer-locality hooks into exactly the receiving world.
-pub fn register_observer_audio_locality_hooks_in(
-    services: &crate::system::engine_stores::WorldServices,
-    hooks: Arc<dyn ObserverAudioLocalityHooks>,
-) -> bool {
-    *services.observer_audio_locality_hooks().lock() = Some(hooks);
-    true
-}
-
 fn observer_audio_locality_hooks() -> Option<Arc<dyn ObserverAudioLocalityHooks>> {
     let services = crate::system::engine_stores::try_active_services()?;
     services.observer_audio_locality_hooks().lock().clone()
@@ -72,14 +61,6 @@ pub fn register_observer_audio_view_hooks_in(
 }
 
 use game_engine::common::system::scene_submission::{SceneModelDesc, SceneSubmission};
-
-pub fn register_scene_submission(impl_: Arc<dyn SceneSubmission>) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
-    *lock_or_recover(services.scene_submission()) = Some(impl_);
-    true
-}
 
 pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
     let services = crate::system::engine_stores::try_active_services()?;

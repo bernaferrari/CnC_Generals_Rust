@@ -17,10 +17,6 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const AMBUSH_LOGIC_FPS: f32 = 30.0;
-
 /// Residual unit count for Rebel Ambush1 (retail SUPERWEAPON_RebelAmbush1 Count = 4).
 pub const GLA_AMBUSH1_UNIT_COUNT: u32 = 4;
 
@@ -446,7 +442,6 @@ impl HostAmbushRegistry {
             }
         }
     }
-
 }
 
 // --- Retail SpecialPower / OCL residual constants ---

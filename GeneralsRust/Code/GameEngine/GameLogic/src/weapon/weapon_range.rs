@@ -63,26 +63,6 @@ impl Weapon {
         })
     }
 
-    /// Weapon.cpp:3034–3106 tests from the top of the source at the
-    /// proposed destination to the target's center, independent of muzzle pose.
-    pub fn is_clear_goal_firing_line_of_sight_terrain(
-        &self,
-        source: ObjectId,
-        goal: &Coord3D,
-        target: ObjectId,
-    ) -> bool {
-        let Some((_, source_geometry)) = Self::range_source(source) else {
-            return false;
-        };
-        let Some((mut center, target_geometry)) = Self::range_source(target) else {
-            return false;
-        };
-        let mut origin = *goal;
-        origin.z += source_geometry.get_max_height_above_position();
-        center.z += target_geometry.get_z_delta_to_center_position();
-        PartitionManager::is_clear_line_of_sight_terrain(None, &origin, None, &center)
-    }
-
     fn range_source(id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
         let object = OBJECT_REGISTRY.get_object(id)?;
         let source = object.try_read().ok()?;

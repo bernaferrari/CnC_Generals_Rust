@@ -55,7 +55,6 @@ impl LocomotorSet {
     pub fn get_active(&self) -> Option<&Locomotor> {
         self.active_locomotor.as_ref().and_then(|n| self.locomotors.get(n))
     }
-    pub fn active_name(&self) -> Option<&str> { self.active_locomotor.as_deref() }
     pub fn len(&self) -> usize { self.locomotors.len() }
     pub fn is_empty(&self) -> bool { self.locomotors.is_empty() }
 }
@@ -110,7 +109,6 @@ impl LocomotorStore {
         let definitions = definitions.read();
         crate::locomotor::ini_bridge::sync_common_store_into(&definitions, self);
     }
-
 }
 
 impl Default for LocomotorStore {

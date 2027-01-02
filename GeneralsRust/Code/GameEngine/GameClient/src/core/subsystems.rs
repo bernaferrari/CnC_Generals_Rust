@@ -2,7 +2,6 @@
 //! provide enough behaviour for non-platform builds while keeping dependencies
 //! minimal.
 
-
 #[cfg(test)]
 mod font_library_tests;
 
@@ -589,20 +588,12 @@ impl InGameUISubsystem {
         self.pending_special_power.clone()
     }
 
-    pub fn set_pending_special_power_state(&mut self, pending: Option<PendingSpecialPower>) {
-        self.pending_special_power = pending;
-    }
-
     pub fn clear_pending_special_power(&mut self) {
         self.pending_special_power = None;
     }
 
     pub fn get_pending_command(&self) -> Option<PendingCommand> {
         self.pending_command.clone()
-    }
-
-    pub fn set_pending_command_state(&mut self, pending: Option<PendingCommand>) {
-        self.pending_command = pending;
     }
 
     pub fn clear_pending_command_state(&mut self) {
@@ -1150,7 +1141,6 @@ impl AudioSubsystem {
         }
         self.direct_handles.clear();
     }
-
 }
 
 impl SubsystemInterface for AudioSubsystem {
@@ -1793,5 +1783,4 @@ mod client_audio_diagnostic_owner_tests {
         mixer.process_request_list();
         assert_eq!(receipts.lock().unwrap().len(), 1);
     }
-
 }

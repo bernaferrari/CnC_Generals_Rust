@@ -51,9 +51,6 @@ pub const MINIGUNNER_CONTINUOUS_FIRE_ONE: u32 = 6;
 pub const MINIGUNNER_CONTINUOUS_FIRE_TWO: u32 = 12;
 /// ContinuousFireCoast 1000ms → 30 frames @ 30 FPS.
 pub const MINIGUNNER_COAST_FRAMES: u32 = 30;
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const MINIGUNNER_LOGIC_FPS: f32 = 30.0;
 /// BuildTime 10s → 300 frames @ 30 FPS.
 pub const MINIGUNNER_BUILD_TIME_FRAMES: u32 = 300;
 

@@ -250,7 +250,6 @@ impl ObjectStatusTypes {
     }
 
     // Legacy C++-style aliases used by in-progress ported call sites.
-    pub const OBJECT_STATUS_IS_ATTACKING: ObjectStatusTypes = ObjectStatusTypes::IsAttacking;
 }
 
 pub use generals_game_domain::VeterancyLevel;

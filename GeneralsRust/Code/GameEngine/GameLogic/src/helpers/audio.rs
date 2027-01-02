@@ -829,10 +829,6 @@ impl TheAudio {
         })
     }
 
-    pub fn add_misc_audio_event(&self, event: &AudioEventRts) -> u32 {
-        self.add_audio_event(event)
-    }
-
     pub fn remove_audio_event(&self, handle: u32) {
         if handle == 0 {
             return;

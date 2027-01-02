@@ -1172,20 +1172,6 @@ impl CombatParticleRegistry {
         self.active_systems.len()
     }
 
-    /// Count active ParticleSysBone systems owned by `owner` without allocating.
-    pub fn active_bone_system_count_for_owner(&self, owner: ObjectId) -> usize {
-        if self.active_systems.is_empty() {
-            return 0;
-        }
-        self.active_systems
-            .values()
-            .filter(|entry| {
-                entry.kind == CombatParticleKind::ParticleSysBone
-                    && entry.source_object == Some(owner)
-            })
-            .count()
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub fn replace_body_auto_particles_with_bones_core(
         &mut self,

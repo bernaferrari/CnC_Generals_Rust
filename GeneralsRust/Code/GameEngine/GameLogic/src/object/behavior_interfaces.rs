@@ -100,15 +100,6 @@ impl BehaviorInterfaceHandle {
         }
     }
 
-    pub(super) fn may_have_flight_deck(&self) -> bool {
-        match &self.kind {
-            BehaviorInterfaceKind::Helper(_) => false,
-            BehaviorInterfaceKind::Template(value) => value.entry.has_flight_deck,
-            #[cfg(any(test, feature = "internal"))]
-            BehaviorInterfaceKind::Injected(_) => true,
-        }
-    }
-
     pub(super) fn has_owned_default_disabled_callback(&self) -> bool {
         match &self.kind {
             // Both implementations inherit BehaviorModuleInterface's actual

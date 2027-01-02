@@ -167,9 +167,6 @@ impl UpgradeTemplate {
     }
 
     // Setters
-    pub fn set_upgrade_type(&mut self, upgrade_type: UpgradeType) {
-        self.upgrade_type = upgrade_type;
-    }
 
     pub fn set_name(&mut self, name: AsciiString) {
         let _ = NameKeyGenerator::name_to_key(&name);

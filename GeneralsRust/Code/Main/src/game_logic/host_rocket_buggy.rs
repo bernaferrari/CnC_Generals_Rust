@@ -20,10 +20,6 @@
 
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const BUGGY_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon template name.
 pub const BUGGY_ROCKET_WEAPON: &str = "BuggyRocketWeapon";
 /// Retail upgraded ammo weapon (clip 12).

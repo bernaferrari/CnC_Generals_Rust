@@ -202,16 +202,6 @@ impl PolygonTrigger {
         self.bounds
     }
 
-    pub fn get_bounds_min(&self) -> ICoord2D {
-        let point = self.get_bounds().lo;
-        ICoord2D::new(point.x, point.y)
-    }
-
-    pub fn get_bounds_max(&self) -> ICoord2D {
-        let point = self.get_bounds().hi;
-        ICoord2D::new(point.x, point.y)
-    }
-
     pub fn get_water_handle(&self) -> Option<WaterHandle> {
         if self.is_water_area {
             Some(WaterHandle::new(self.id))
@@ -470,7 +460,6 @@ mod trigger_enter_exit_tests {
 
     #[test]
     fn polygon_scanlines_match_the_ray_and_refresh_after_edits() {
-
         let points = [
             (-24, -16), (14, -16), (24, -7), (8, -1), (23, 8), (6, 17),
             (-2, 12), (-11, 17), (-24, 8), (-7, -1), (-24, -7), (-24, -16),

@@ -202,21 +202,12 @@ fn get_terrain_unit_moved_hook() -> Option<TerrainUnitMovedHook> {
     services.terrain_unit_moved_hook().lock().clone()
 }
 
-pub fn register_animation_metadata_hook(hook: AnimationMetadataHook) -> bool {
-    let Some(services) = crate::system::engine_stores::try_active_services() else {
-        return false;
-    };
-    *services.animation_metadata_hook().lock() = Some(hook);
-    true
-}
-
 fn get_animation_metadata_hook() -> Option<AnimationMetadataHook> {
     let services = crate::system::engine_stores::try_active_services()?;
     services.animation_metadata_hook().lock().clone()
 }
 
 impl TheParticleSystemManager {
-
     pub fn get() -> Option<&'static Self> {
         static MGR: OnceLock<TheParticleSystemManager> = OnceLock::new();
         Some(MGR.get_or_init(|| TheParticleSystemManager))
@@ -388,7 +379,6 @@ impl TheParticleSystemManager {
             manager.set_particle_system_emission_volume_cylinder_radius(id, radius);
         }
     }
-
 }
 
 /// C++ ObjectCreationList.cpp GenericObjectCreationNugget::doStuffToObj:

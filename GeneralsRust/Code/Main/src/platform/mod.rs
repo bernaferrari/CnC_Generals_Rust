@@ -90,28 +90,6 @@ pub trait WindowMessageHandler {
     }
 }
 
-/// Window message event - abstraction over platform-specific events
-#[derive(Debug)]
-pub enum WindowMessage {
-    FocusChanged {
-        state: ApplicationFocusState,
-        active: bool,
-    },
-    PowerEvent(PowerEvent),
-    SystemCommand(SystemCommand),
-    CloseRequest {
-        session_ending: bool,
-    },
-    Resize(winit::dpi::PhysicalSize<u32>),
-    CursorRequest,
-    PaintRequest,
-    InputFocus {
-        gained: bool,
-    },
-    SessionEnding,
-    Destroyed,
-}
-
 /// Cross-platform window message processor
 pub struct WindowMessageProcessor {
     handler: Box<dyn WindowMessageHandler + Send + Sync>,

@@ -4,8 +4,6 @@ use generals_game_domain::ObjectId;
 use glam::Vec3;
 use std::collections::{HashMap, VecDeque};
 
-/// Original Pathfinder ring size (AIPathfind.h).
-pub const PATHFIND_QUEUE_LEN: usize = 512;
 /// Original per-frame search budget (AIPathfind.cpp).
 pub const PATHFIND_CELLS_PER_FRAME: usize = 5000;
 const ZONE_UPDATE_FREQUENCY: u64 = 300;

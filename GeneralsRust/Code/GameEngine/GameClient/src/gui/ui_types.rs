@@ -16,30 +16,6 @@ pub enum VerticalAlignment {
     Bottom,
 }
 
-/// Input validation modes for text entry
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum ValidationMode {
-    /// Accept all characters
-    None,
-    /// Only numeric characters (0-9)
-    NumericOnly,
-    /// Only alphanumeric characters (a-z, A-Z, 0-9)
-    AlphanumericOnly,
-    /// Only ASCII characters
-    AsciiOnly,
-}
-
-impl ValidationMode {
-    pub fn accepts(self, ch: char) -> bool {
-        match self {
-            Self::None => true,
-            Self::NumericOnly => ch.is_ascii_digit(),
-            Self::AlphanumericOnly => ch.is_alphanumeric(),
-            Self::AsciiOnly => ch.is_ascii(),
-        }
-    }
-}
-
 /// C++ `GetDoubleClickTime()` (`GadgetListBox.cpp:43`). Cached like the retail static.
 pub fn os_double_click_time_ms() -> u64 {
     static CACHED: std::sync::LazyLock<u64> = std::sync::LazyLock::new(|| {
@@ -64,8 +40,5 @@ pub struct GameFont {
     pub name: String,
     pub size: i32,
     pub bold: bool,
-}
-
-impl GameFont {
 }
 

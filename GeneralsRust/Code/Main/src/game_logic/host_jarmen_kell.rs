@@ -29,10 +29,6 @@ use super::Weapon;
 use crate::game_logic::host_red_guard::delay_frames_to_reload_secs;
 use std::collections::HashSet;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const JARMEN_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary sniper weapon.
 pub const JARMEN_KELL_RIFLE: &str = "GLAJarmenKellRifle";
 /// Retail Upgrade_GLAAPBullets (WeaponBonus PLAYER_UPGRADE DAMAGE 125%).

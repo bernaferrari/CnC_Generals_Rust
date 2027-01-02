@@ -1,10 +1,9 @@
 //! Player-mask helpers, delayed sighting entries, and narrow world-owned shroud ports.
 
-use super::{ObjectID, PLAYER_INDEX_INVALID, PlayerIndex, PlayerMask, ShroudManager, ShroudState};
+use super::{ObjectID, PlayerMask, ShroudManager, ShroudState};
 use crate::object::ObjectShroudStatus;
-use game_engine::common::system::radar::RadarSystem;
 use glam::Vec3 as Coord3D;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 
 /// Helper function to check if a player is in a player mask
 pub(super) fn is_player_in_mask(player_id: u32, mask: PlayerMask) -> bool {
@@ -134,40 +133,4 @@ impl ShroudControl {
             .reveal_map_for_player_permanently(player_id);
         Ok(())
     }
-
-    /// CHEAT_ENSHROUD applies undo-then-shroud while holding one world lock,
-    /// preserving the legacy mutation order exactly.
-    pub fn undo_reveal_and_shroud_map_for_player(
-        &self,
-        player_id: u32,
-    ) -> Result<(), ShroudAccessError> {
-        let mut shroud = lock_shroud_manager(&self.manager)?;
-        let _ = shroud.undo_reveal_map_for_player_permanently(player_id);
-        let _ = shroud.shroud_map_for_player(player_id);
-        Ok(())
-    }
-
-    /// Refresh the local player's radar/frame bookkeeping with explicit frame,
-    /// player index, and radar owner. The radar write lock is taken inside the
-    /// shroud lock only when the original refresh would paint a grid.
-    pub fn refresh_local_player(
-        &self,
-        frame: u32,
-        local_index: PlayerIndex,
-        radar: &Arc<RwLock<RadarSystem>>,
-    ) -> Result<(), ShroudAccessError> {
-        let mut shroud = lock_shroud_manager(&self.manager)?;
-        let mut radar_guard = if local_index != PLAYER_INDEX_INVALID && shroud.has_shroud_grid() {
-            radar.write().ok()
-        } else {
-            None
-        };
-        shroud.refresh_shroud_for_local_player_into(
-            frame,
-            local_index,
-            radar_guard.as_deref_mut(),
-        );
-        Ok(())
-    }
-
 }

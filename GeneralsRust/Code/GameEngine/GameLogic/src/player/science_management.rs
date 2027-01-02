@@ -283,34 +283,6 @@ impl Player {
         level_gained
     }
 
-    /// Add points to the local player lent by the receiving world.
-    pub fn add_science_purchase_points_impl_for_world(
-        &mut self,
-        delta: Int,
-        world: Option<&crate::system::engine_stores::WorldServices>,
-    ) {
-        // C++ Player.cpp:2557-2561
-        let old_spp = self.science_purchase_points;
-        self.science_purchase_points += delta;
-        if self.science_purchase_points < 0 {
-            self.science_purchase_points = 0;
-        }
-
-        if old_spp != self.science_purchase_points {
-            if let Some(world) = world {
-                let hooks = world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone());
-                if let Some(hooks) = hooks {
-                    hooks.on_player_science_purchase_points_changed(self.player_index, self.science_purchase_points);
-                }
-            } else if let Some(world) = self.owning_world_services().filter(|_| self.is_local_player()) {
-                let hooks = world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone());
-                if let Some(hooks) = hooks {
-                    hooks.on_player_science_purchase_points_changed(self.player_index, self.science_purchase_points);
-                }
-            }
-        }
-    }
-
     /// Copy native purchase points to the fallback roster used by the ControlBar.
     /// Only the receiving roster's local player may send a HUD notification.
     pub fn project_native_science_purchase_points(
@@ -441,40 +413,6 @@ impl Player {
         true
     }
 
-    /// Grant a science for free (matches C++ Player::grantScience)
-    ///
-    /// This is used by:
-    /// - Crates
-    /// - Scripts
-    /// - Rank-ups (via addScience)
-    ///
-    /// C++ implementation is in Player.cpp lines 2592-2601.
-    ///
-    /// # Parameters
-    /// - `science`: The science to grant
-    ///
-    /// # Returns
-    /// Returns true if the science was granted successfully
-    pub fn grant_science_impl(&mut self, science: ScienceType) -> Bool {
-        use game_engine::common::rts::science::get_science_store;
-
-        // C++ Player.cpp:2594-2598
-        // Check if science is grantable
-        if let Some(science_store) = get_science_store() {
-            if !science_store.is_science_grantable(science) {
-                // Not grantable, can't grant it even via this method
-                // C++ would DEBUG_CRASH here
-                return false;
-            }
-        } else {
-            // No science store, can't validate
-            return false;
-        }
-
-        // C++ Player.cpp:2600
-        self.add_science(science)
-    }
-
     /// Reset sciences to intrinsic + rank-granted sciences (matches C++ Player::resetSciences)
     ///
     /// This is called when:
@@ -542,6 +480,5 @@ impl Player {
     pub fn get_sciences(&self) -> &ScienceVec {
         &self.sciences
     }
-
 }
 

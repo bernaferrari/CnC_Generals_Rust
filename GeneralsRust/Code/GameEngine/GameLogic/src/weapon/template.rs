@@ -74,21 +74,6 @@ impl WeaponTemplate {
         Arc::clone(&self.definition)
     }
 
-    /// Get delay between shots with bonus applied
-    /// C++ Weapon.cpp line 475: WeaponTemplate::getDelayBetweenShots
-    /// Uses GameLogicRandomValue for replay-deterministic randomization.
-    pub fn get_delay_between_shots(&self, bonus: &WeaponBonus) -> i32 {
-        self.get_delay_between_shots_using(bonus, get_game_logic_random_value)
-    }
-
-    fn get_delay_between_shots_using(
-        &self,
-        bonus: &WeaponBonus,
-        random: impl FnOnce(i32, i32) -> i32,
-    ) -> i32 {
-        self.delay_between_shots(bonus, random)
-    }
-
     /// Set the next template for inheritance
     pub fn set_next_template(&mut self, next_template: WeaponTemplate) {
         self.next_template = Some(Box::new(next_template));
@@ -172,29 +157,6 @@ impl WeaponTemplate {
             ..Default::default()
         };
         victim_guard.estimate_damage(&damage_info)
-    }
-
-    /// Resolve the C++ `ProjectileExhaust` particle template for this
-    /// veterancy level. A missing particle definition remains absent: we keep
-    /// its parsed name but never synthesize a generic particle template.
-    pub fn get_projectile_exhaust(
-        &self,
-        level: crate::common::VeterancyLevel,
-    ) -> Option<Arc<ParticleSystemTemplate>> {
-        let index = level as usize;
-        self.projectile_exhaust
-            .get(index)
-            .cloned()
-            .flatten()
-            .or_else(|| {
-                self.projectile_exhaust_names
-                    .get(index)
-                    .and_then(|name| name.as_deref())
-                    .and_then(|name| {
-                        IniParticleSys::find_template_by_name(&AsciiString::from(name))
-                    })
-                    .map(Arc::new)
-            })
     }
 }
 

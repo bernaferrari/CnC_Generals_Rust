@@ -269,13 +269,6 @@ pub enum LegalBuildCode {
 bitflags::bitflags! {
     pub struct LocalLegalToBuildOptions: u32 {
         const TERRAIN_RESTRICTIONS = 0x00000001;
-        const CLEAR_PATH = 0x00000002;
-        const NO_OBJECT_OVERLAP = 0x00000004;
-        const USE_QUICK_PATHFIND = 0x00000008;
-        const SHROUD_REVEALED = 0x00000010;
-        const NO_ENEMY_OBJECT_OVERLAP = 0x00000020;
-        const IGNORE_STEALTHED = 0x00000040;
-        const FAIL_STEALTHED_WITHOUT_FEEDBACK = 0x00000080;
     }
 }
 
@@ -636,7 +629,6 @@ impl BuildAssistant {
         }
         false
     }
-
 }
 
 /// Initialize the build assistant for the published CommonServices instance.
@@ -713,5 +705,4 @@ mod tests {
 
         assert_eq!(result, LegalBuildCode::GenericFailure);
     }
-
 }

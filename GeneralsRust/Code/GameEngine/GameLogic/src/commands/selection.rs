@@ -95,10 +95,6 @@ impl Default for SelectionCriteria {
     }
 }
 
-/// Information about current selection - matches C++ SelectionInfo (hoisted
-/// to `generals_game_domain::primitives`).
-pub use generals_game_domain::primitives::SelectionInfo;
-
 /// A single selected object with metadata
 #[derive(Debug, Clone)]
 pub struct SelectedObject {
@@ -128,7 +124,6 @@ pub struct ControlGroup {
     /// Group center position (for camera focusing)
     pub center_position: Option<Coord3D>,
 }
-
 
 /// Main selection manager for a single player
 pub struct PlayerSelection {
@@ -438,11 +433,6 @@ impl PlayerSelection {
     /// Check if object is selected
     pub fn is_object_selected(&self, object_id: ObjectID) -> bool {
         self.selected_objects.contains_key(&object_id)
-    }
-
-    /// Get selection count
-    pub fn get_selection_count(&self) -> usize {
-        self.selected_objects.len()
     }
 
     /// Create control group from current selection
@@ -797,7 +787,6 @@ impl PlayerSelection {
     pub fn get_last_selection_change(&self) -> UnsignedInt {
         self.last_selection_change
     }
-
 }
 
 /// Global selection manager - manages selection for all players
@@ -872,7 +861,6 @@ impl SelectionManager {
     pub fn get_player_selection_ref(&self, player_id: Int) -> Option<&PlayerSelection> {
         self.player_selections.get(&player_id)
     }
-
 }
 
 impl Default for SelectionManager {
@@ -885,13 +873,6 @@ impl Default for SelectionManager {
 /// Prefer [`get_selection_manager_on`] with the driving WorldServices.
 pub fn get_selection_manager() -> Arc<RwLock<SelectionManager>> {
     Arc::clone(crate::system::engine_stores::active_services().selection())
-}
-
-/// hq-spb88j / hq-lfke6: selection from an explicit WorldServices owner.
-pub fn get_selection_manager_on(
-    services: &crate::system::engine_stores::WorldServices,
-) -> Arc<RwLock<SelectionManager>> {
-    Arc::clone(services.selection())
 }
 
 /// Selection lookup backed by the global `OBJECT_REGISTRY`.
@@ -1005,7 +986,6 @@ impl ExactWorldObjectLookup {
 
 impl ObjectLookup for ExactWorldObjectLookup {
     fn get_object_info(&self, id: ObjectID) -> Option<ObjectInfo> {
-
         use crate::common::KindOf;
         use crate::object::drawable::DrawableArcExt;
 
@@ -1053,7 +1033,6 @@ impl ObjectLookup for ExactWorldObjectLookup {
     }
 
     fn get_objects_in_region(&self, region: &IRegion2D) -> Vec<ObjectID> {
-
         self.registry
             .get_all_object_ids()
             .into_iter()
@@ -1071,24 +1050,20 @@ impl ObjectLookup for ExactWorldObjectLookup {
     }
 
     fn get_all_objects(&self) -> Vec<ObjectID> {
-
         self.registry.get_all_object_ids()
     }
 
     fn get_object_position(&self, id: ObjectID) -> Option<Coord3D> {
-
         self.registry.with_object(id, |guard| *guard.get_position())
     }
 
     fn is_object_alive(&self, id: ObjectID) -> bool {
-
         self.registry
             .with_object(id, |guard| !guard.is_destroyed())
             .unwrap_or(false)
     }
 
     fn is_object_visible_to_player(&self, player_id: Int, object_id: ObjectID) -> bool {
-
         let player_id: u32 = match player_id.try_into() {
             Ok(value) => value,
             Err(_) => return false,
@@ -1099,21 +1074,18 @@ impl ObjectLookup for ExactWorldObjectLookup {
     }
 
     fn is_object_detected_by_player(&self, _player_id: Int, object_id: ObjectID) -> bool {
-
         self.registry
             .with_object(object_id, |guard| guard.is_detected())
             .unwrap_or(false)
     }
 
     fn get_object_owner(&self, id: ObjectID) -> Option<Int> {
-
         self.registry.with_object(id, |guard| {
             guard.get_controlling_player_id().map(|p| p as Int)
         })?
     }
 
     fn get_object_kind(&self, id: ObjectID) -> Option<ObjectKind> {
-
         use crate::common::KindOf;
 
         self.registry.with_object(id, |guard| {
@@ -1131,7 +1103,6 @@ impl ObjectLookup for ExactWorldObjectLookup {
     }
 
     fn can_player_control(&self, player_id: Int, object_id: ObjectID) -> bool {
-
         use crate::common::KindOf;
 
         self.registry
@@ -1172,7 +1143,6 @@ impl ObjectLookup for ExactWorldObjectLookup {
     }
 
     fn set_object_selected(&self, object_id: ObjectID, selected: bool) {
-
         let _ = self.registry.with_object_mut(object_id, |guard| {
             if let Some(drawable) = guard.get_drawable()
                 && let Ok(mut drawable_guard) = drawable.write() {
@@ -1187,7 +1157,6 @@ impl ObjectLookup for ExactWorldObjectLookup {
     }
 
     fn resolve_selection_target(&self, object_id: ObjectID) -> ObjectID {
-
         use crate::common::types::ObjectStatusMaskType;
         use crate::modules::ContainModuleInterfaceExt;
 

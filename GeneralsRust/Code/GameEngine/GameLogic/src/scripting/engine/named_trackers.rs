@@ -94,17 +94,6 @@ impl ScriptEngine {
             .subtract_from_timer_millisecond_script_seconds(name, seconds)
     }
 
-    /// Start the normal win/lose timer.
-    ///
-    /// C++ `FRAMES_TO_SHOW_WIN_LOSE_MESSAGE` is 120 logic frames.  This is
-    /// interior state so script actions can start the timer while the active
-    /// engine is lexically scoped, without trying to lock the global engine
-    /// again.
-    pub fn start_end_game_timer(&self) {
-        self.runtime.frame_mut().mission_timers.start_end_game();
-        log::info!("End game timer started");
-    }
-
     /// C++ ScriptActions::closeWindows ScriptActions.cpp:156-163.
     pub fn close_windows(&self, suppress_new_windows: bool) {
         self.runtime
@@ -155,11 +144,6 @@ impl ScriptEngine {
     /// C++ ScriptActions.cpp:174/208/232/250 TheCampaignManager->SetVictorious.
     pub fn set_campaign_victorious(&self, victorious: bool) {
         self.runtime.presentation().set_campaign_victorious(victorious);
-    }
-
-    /// Live campaign victory flag last set by doVictory/doDefeat.
-    pub fn is_campaign_victorious(&self) -> bool {
-        self.runtime.presentation().campaign_victorious()
     }
 
     /// Check if game is ending
@@ -246,11 +230,6 @@ impl ScriptEngine {
     /// Get fade value
     pub fn get_fade_value(&self) -> f32 {
         self.runtime.frame().fade.value
-    }
-
-    /// Read the receiving interpreter's tracked music name.
-    pub fn get_current_track_name(&self) -> String {
-        self.runtime.current_track_name()
     }
 
     /// Set current track name

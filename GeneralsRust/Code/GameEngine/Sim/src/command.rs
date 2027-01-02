@@ -545,14 +545,6 @@ pub enum CommandResult {
     BuildingBlocked,
 }
 
-/// Command evaluation mode
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum CommandEvaluateType {
-    DoCommand,
-    DoHint,
-    EvaluateOnly,
-}
-
 /// A complete game command with metadata
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GameCommand {

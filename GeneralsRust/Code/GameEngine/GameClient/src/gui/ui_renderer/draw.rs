@@ -45,7 +45,6 @@ pub(super) struct UIFrameBuffers {
 }
 
 impl UIFrameBuffers {
-
     #[inline]
     fn reserve_draw(
         &mut self,
@@ -96,23 +95,6 @@ impl UIFrameBuffers {
             base_vertex + 2,
             base_vertex + 3,
         ]);
-    }
-
-    /// Append a triangle (`3` vertices, `3` pre-offset indices) with zero heap allocations.
-    #[inline]
-    fn push_triangle(
-        &mut self,
-        vertices: [UIVertex; 3],
-        texture: Option<Arc<TextureView>>,
-        blend_mode: UIBlendMode,
-        z_order: f32,
-    ) {
-        let Some(base_vertex) = self.reserve_draw(3, 3, texture, blend_mode, z_order) else {
-            return;
-        };
-        self.queued_vertices.extend_from_slice(&vertices);
-        self.queued_indices
-            .extend_from_slice(&[base_vertex, base_vertex + 1, base_vertex + 2]);
     }
 
     /// Append an arbitrary mesh directly into the persistent frame buffers with zero heap allocations.
@@ -189,11 +171,6 @@ impl UIFrameBuffers {
         self.open = false;
     }
 }
-
-/// Diagnostic output is bounded independently for each receiving renderer.
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct UiDiagnosticsState {}
 
 #[inline]
 fn quad_vertices(rect: UIRect, tex_rect: UIRect, color: [f32; 4], z_order: f32) -> [UIVertex; 4] {
@@ -471,30 +448,6 @@ impl UIRenderer {
             UIBlendMode::Alpha,
             z_order,
         );
-    }
-
-    /// Draw a solid triangle.
-    pub fn draw_triangle(&mut self, p0: Vec2, p1: Vec2, p2: Vec2, color: [f32; 4], z_order: f32) {
-        let vertices = [
-            UIVertex {
-                position: [p0.x, p0.y, z_order],
-                tex_coord: [0.0, 0.0],
-                color,
-            },
-            UIVertex {
-                position: [p1.x, p1.y, z_order],
-                tex_coord: [0.0, 0.0],
-                color,
-            },
-            UIVertex {
-                position: [p2.x, p2.y, z_order],
-                tex_coord: [0.0, 0.0],
-                color,
-            },
-        ];
-
-        self.frame_buffers
-            .push_triangle(vertices, None, UIBlendMode::Alpha, z_order);
     }
 
     pub(super) fn apply_scissor_from(&mut self, first: usize, scissor: Option<UIRect>) {

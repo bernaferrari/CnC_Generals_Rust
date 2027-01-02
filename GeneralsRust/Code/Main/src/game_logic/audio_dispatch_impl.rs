@@ -749,15 +749,6 @@ pub fn is_generic_eva_sfx_name(name: &str) -> bool {
     name.starts_with("EVA_")
 }
 
-/// C++ MiscAudio `TerroristInCar*Voice` (CommandXlat.cpp:690-728).
-pub fn terrorist_in_car_voice_event(
-    misc: &game_engine::common::ini::ini_misc_audio::MiscAudio,
-    slot: UnitVoiceSlot,
-) -> Option<String> {
-    let token = terrorist_in_car_voice_token(slot)?;
-    car_voice_event(misc, token).map(str::to_owned)
-}
-
 fn car_voice_event<'a>(
     misc: &'a game_engine::common::ini::ini_misc_audio::MiscAudio,
     token: &str,

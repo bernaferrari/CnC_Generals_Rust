@@ -46,21 +46,6 @@ pub struct Upgrade {
 // C++ Reference: Upgrade.h lines 83-120, Upgrade.cpp lines 53-82
 // =====================================================================
 
-/// Upgrade status type - matches C++ UpgradeStatusType (Upgrade.h lines 25-30)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum UpgradeStatusType {
-    Invalid = 0,
-    InProduction = 1,
-    Complete = 2,
-}
-
-impl Default for UpgradeStatusType {
-    fn default() -> Self {
-        UpgradeStatusType::Invalid
-    }
-}
-
 // ------------------------------------------------------------------------------------------------
 // Snapshotable implementation for CppUpgrade
 // C++ Reference: Upgrade.cpp lines 53-82

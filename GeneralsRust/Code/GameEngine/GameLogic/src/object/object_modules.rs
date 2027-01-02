@@ -357,15 +357,6 @@ impl Object {
         self.installed.contain.clone()
     }
 
-    pub fn set_contain(&mut self, contain: Option<Arc<Mutex<dyn ContainModuleInterface>>>) {
-        self.installed.contain = contain;
-    }
-
-    /// Whether this object currently holds occupants.
-    pub fn is_transporting(&self) -> Bool {
-        self.has_contained_objects()
-    }
-
     pub fn get_stealth(&self) -> Option<StealthUpdateHandle> {
         self.installed
             .stealth
@@ -458,37 +449,6 @@ impl Object {
                     .map(&mut func)
             });
 
-            if result.is_some() {
-                return result;
-            }
-        }
-        None
-    }
-
-    pub fn with_overcharge_behavior_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnMut(
-            &mut dyn crate::object::behavior::behavior_module::OverchargeBehaviorInterface,
-        ) -> R,
-    {
-        let mut func = func;
-        for entry in &self.installed.entries {
-            let result = entry
-                .with_module(|module| module.get_overcharge_behavior_interface().map(&mut func));
-
-            if result.is_some() {
-                return result;
-            }
-        }
-
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let result = {
-                let Ok(mut guard) = behavior.access() else {
-                    continue;
-                };
-                guard.get_overcharge_behavior_interface().map(&mut func)
-            };
             if result.is_some() {
                 return result;
             }
@@ -682,42 +642,8 @@ impl Object {
         None
     }
 
-    pub fn get_object_exit_interface(&self) -> Option<ExitInterfaceHandle> {
-        for entry in &self.installed.entries {
-            let has_exit =
-                entry.with_module(|module| module.get_production_exit_behavior().is_some());
-            if has_exit {
-                return Some(ExitInterfaceHandle::module(Arc::clone(entry)));
-            }
-        }
-
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let has_exit = {
-                let Ok(mut guard) = behavior.access() else {
-                    continue;
-                };
-                guard.get_update_exit_interface().is_some()
-            };
-
-            if has_exit {
-                return Some(ExitInterfaceHandle::behavior(behavior));
-            }
-        }
-
-        if let Some(contain) = &self.installed.contain {
-            return Some(ExitInterfaceHandle::contain(Arc::clone(contain)));
-        }
-
-        None
-    }
-
     pub fn get_physics(&self) -> Option<PhysicsInterfaceHandle> {
         self.installed.physics.clone()
-    }
-
-    pub fn set_physics(&mut self, physics: Option<impl Into<PhysicsInterfaceHandle>>) {
-        self.installed.physics = physics.map(Into::into);
     }
 
     /// Iterate over modules that advertise a given interface mask.
@@ -1068,7 +994,6 @@ impl Object {
     pub fn get_dock_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
         self.find_behavior_interface(|behavior| behavior.get_dock_update_interface().is_some())
     }
-
 }
 
 fn compatibility_repulsors_enabled() -> bool {

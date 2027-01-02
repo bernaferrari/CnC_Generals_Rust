@@ -21,10 +21,6 @@ use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const EMERGENCY_REPAIR_LOGIC_FPS: f32 = 30.0;
-
 /// Retail SuperweaponEmergencyRepair RadiusCursorRadius (= 100).
 /// Also matches RepairVehiclesInArea_InvisibleMarker AutoHealBehavior Radius.
 pub const HOST_EMERGENCY_REPAIR_RADIUS: f32 = 100.0;

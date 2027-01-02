@@ -48,7 +48,6 @@ bitflags! {
         const RIDER7 = 1u64 << ObjectStatusTypes::Rider7 as u32;
         const RIDER8 = 1u64 << ObjectStatusTypes::Rider8 as u32;
         const FAERIE_FIRE = 1u64 << ObjectStatusTypes::FaerieFire as u32;
-        const MISSILE_KILLING_SELF = 1u64 << ObjectStatusTypes::MissileKillingSelf as u32;
         const REASSIGN_PARKING = 1u64 << ObjectStatusTypes::ReassignParking as u32;
         const BOOBY_TRAPPED = 1u64 << ObjectStatusTypes::BoobyTrapped as u32;
         const IMMOBILE = 1u64 << ObjectStatusTypes::Immobile as u32;

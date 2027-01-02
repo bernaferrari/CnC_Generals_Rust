@@ -24,7 +24,7 @@ use crate::common::*;
 pub use crate::waypoint::Waypoint;
 pub use generals_sim::pathfinding::{
     LAYER_LAST, LAYER_WALL, LAYER_Z_CLOSE_ENOUGH_F, LocomotorSurfaceTypeMask, MAX_WALL_PIECES,
-    PATHFIND_CELL_SIZE, PATHFIND_CELL_SIZE_F, PATHFIND_CLOSE_ENOUGH, PATHFIND_QUEUE_LEN,
+    PATHFIND_CELL_SIZE, PATHFIND_CELL_SIZE_F, PATHFIND_CLOSE_ENOUGH, 
     PathfindLayerEnum, SURFACE_AIR, SURFACE_CLIFF, SURFACE_GROUND, SURFACE_RUBBLE, SURFACE_WATER,
 };
 
@@ -56,7 +56,6 @@ impl LocomotorSet {
     pub fn get_radius(&self) -> f32 {
         self.radius
     }
-
 }
 
 /// Convert world coordinates to pathfinding grid coordinates

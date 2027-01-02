@@ -82,26 +82,4 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
-
-    /// A test dispatch that records what was played.
-    struct TestDispatch {
-        calls: Mutex<Vec<String>>,
-    }
-
-    impl GameplayAudioDispatch for TestDispatch {
-        fn play_positional_sound(&self, event_name: &str, x: f32, y: f32, z: f32) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("3d:{}:{},{},{}", event_name, x, y, z));
-        }
-
-        fn play_2d_sound(&self, event_name: &str) {
-            self.calls
-                .lock()
-                .unwrap()
-                .push(format!("2d:{}", event_name));
-        }
-    }
-
 }

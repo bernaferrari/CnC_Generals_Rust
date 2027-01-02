@@ -404,13 +404,6 @@ fn ocl_store_cell() -> game_engine::common::owned_lock::ProjectedRwLock<
     crate::system::engine_stores::active_services().ocl_store()
 }
 
-/// Initialize the per-world store
-pub fn init_object_creation_list_store() {
-    let cell = ocl_store_cell();
-    let mut store = cell.write();
-    *store = Some(ObjectCreationListStore::new());
-}
-
 /// Compatibility: callers that expected a 'static guard should switch to the projected handle API.
 pub fn get_object_creation_list_store() -> game_engine::common::owned_lock::ProjectedRwLock<
     crate::system::engine_stores::WorldDefStores,
@@ -491,7 +484,6 @@ fn admit_object_creation_lists(
     parsed: Vec<(String, ObjectCreationList)>,
     only_if_empty: bool,
 ) -> usize {
-
     let count_loaded = parsed.len();
 
     let ocl_lock = services.ocl_store();

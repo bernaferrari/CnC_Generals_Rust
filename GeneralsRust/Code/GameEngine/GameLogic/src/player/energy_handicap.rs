@@ -158,10 +158,6 @@ impl PlayerHandicap {
         }
     }
 
-    pub fn get_cost_multiplier(&self) -> Real {
-        self.cost_multiplier
-    }
-
     pub fn get_build_time_multiplier(&self) -> Real {
         self.build_time_multiplier
     }

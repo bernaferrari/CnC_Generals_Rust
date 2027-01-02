@@ -76,16 +76,8 @@ pub fn key_object_aggressiveness() -> NameKeyType {
     NameKeyGenerator::name_to_key("objectAggressiveness")
 }
 
-pub fn key_object_recruitable_ai() -> NameKeyType {
-    NameKeyGenerator::name_to_key("objectRecruitableAI")
-}
-
 pub fn key_object_selectable() -> NameKeyType {
     NameKeyGenerator::name_to_key("objectSelectable")
-}
-
-pub fn key_object_stopping_distance() -> NameKeyType {
-    NameKeyGenerator::name_to_key("objectStoppingDistance")
 }
 
 pub fn key_object_enabled() -> NameKeyType {

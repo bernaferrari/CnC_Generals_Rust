@@ -217,12 +217,6 @@ impl GameLogic {
 
     pub fn new() -> Self { Self::default() }
 
-    pub fn new_with_engine_stores(engine_stores: Arc<EngineStores>) -> Self {
-        let mut logic = Self::new_with_world_services(Arc::clone(engine_stores.services()));
-        logic.pathfinding_owner = Some(engine_stores);
-        logic
-    }
-
     pub(crate) fn new_with_world_services(services: Arc<WorldServices>) -> Self {
         let mut logic = Self::with_partition(Arc::clone(&services.logic_managers().partition));
         logic.control_bar_overrides = Arc::clone(services.control_bar_overrides());

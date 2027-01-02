@@ -706,12 +706,6 @@ impl InGameUI {
         self.handle_radius_cursor(input, ui);
     }
 
-    pub fn post_draw(&mut self, frame: u32, eva: &mut crate::eva::Eva) {
-        self.clock.current_frame = frame;
-        self.update_superweapon_timers(frame, eva);
-        self.update_named_timers();
-    }
-
     /// C++: drawPlacementCursor() — renders ghost building at the given
     /// position using the placement template's drawable. Tints green if
     /// placeable, red if blocked.

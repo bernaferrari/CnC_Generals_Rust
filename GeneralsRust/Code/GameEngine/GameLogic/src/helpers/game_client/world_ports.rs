@@ -53,18 +53,6 @@ impl ClientObjectDrawPort {
     pub fn has_objects(&self) -> bool {
         !self.stores.object_registry().is_empty()
     }
-
-    /// Drawable candidates in the same order as `OBJECT_REGISTRY.get_all_objects()`.
-    /// Missing object read guards and missing drawable links are skipped here,
-    /// exactly as the legacy client draw loop skipped them.
-    pub fn drawable_candidates_in_object_order(&self) -> Vec<Arc<RwLock<Drawable>>> {
-        self.stores
-            .object_registry()
-            .get_all_objects()
-            .into_iter()
-            .filter_map(|object| object.read().ok().and_then(|obj| obj.get_drawable()))
-            .collect()
-    }
 }
 
 /// Narrow object-resolution input exposed to GameClient FX dispatch for one
@@ -331,24 +319,6 @@ impl ClientScriptActionPort {
             sum_y / divisor,
             sum_z / divisor,
         ))
-    }
-
-    /// Clear this world's player selection for the cinematic-input-disable
-    /// branch. C++ disables input through `TheInGameUI->deselectAllDrawables`;
-    /// this port pins Rust's existing selection-manager realization of that
-    /// branch instead of asking the active selection manager.
-    pub fn clear_player_selection(&self, player_id: Int) -> bool {
-        self.stores
-            .selection()
-            .write()
-            .ok()
-            .and_then(|mut manager| {
-                manager.get_player_selection(player_id).map(|selection| {
-                    selection.clear_selection();
-                    true
-                })
-            })
-            .unwrap_or(false)
     }
 
     /// C++ object resolution plus `Drawable::enableAmbientSound` for

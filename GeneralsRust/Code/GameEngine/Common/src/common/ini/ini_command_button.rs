@@ -382,7 +382,6 @@ impl CommandButton {
         ];
         PARSE_TABLE
     }
-
 }
 
 /// Control bar manager for handling command buttons
@@ -584,13 +583,6 @@ fn ini_control_bar_cell() -> crate::common::owned_lock::ProjectedRwLock<
 
 pub fn initialize_control_bar() {
     let _ = ini_control_bar_cell();
-}
-
-/// Published-catalog read for the GameClient ControlBar callers that have not
-/// yet received their instance's `CommandDefinitions`. Scheduled for deletion.
-pub fn get_control_bar()
--> Option<ProjectedReadGuard<crate::common::ini_stores::UiIniDefs, ControlBar>> {
-    Some(loading_control_bar_read())
 }
 
 pub fn parse_command_button_definition(ini: &mut INI) -> INIResult<()> {

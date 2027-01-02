@@ -18,10 +18,6 @@
 //! - Sniper AP upgrade WeaponBonus DAMAGE **125%**
 //! - No pack/unpack (not a SpecialAbility unit residual)
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const PATHFINDER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail sniper PrimaryDamage.
 #[cfg(test)]
 pub const PATHFINDER_SNIPER_DAMAGE: f32 = 100.0;

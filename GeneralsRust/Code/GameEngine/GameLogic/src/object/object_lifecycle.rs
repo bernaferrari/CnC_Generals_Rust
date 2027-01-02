@@ -653,10 +653,6 @@ impl Object {
         self.construction.producer
     }
 
-    pub fn set_producer_id(&mut self, producer_id: ObjectID) {
-        self.construction.producer = producer_id;
-    }
-
     // Team management
 
     pub fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
@@ -1016,66 +1012,6 @@ impl Object {
             }
     }
 
-    /// Handle object death - called when health reaches zero
-    /// This is the entry point for death - it sets up the death state and then calls on_die()
-    pub fn handle_death(&mut self, damage_info: Option<&DamageInfo>) {
-        self.handle_death_with_destroy(damage_info, None);
-    }
-
-    pub(super) fn handle_death_with_destroy(
-        &mut self,
-        damage_info: Option<&DamageInfo>,
-        destroy: Option<&mut dyn FnMut(&mut Object)>,
-    ) {
-        // Prevent multiple death calls
-        if self.is_effectively_dead() {
-            return;
-        }
-
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
-            if self.has_died_already {
-                log::warn!("Object {} died multiple times!", self.id);
-                return;
-            }
-        }
-
-        // Mark as effectively dead immediately to prevent recursive death
-        self.set_effectively_dead(true);
-
-        // OBJECT_STATUS_DESTROYED is set later in GameLogic::destroyObject.
-
-        log::debug!("Object {} is dying (health reached 0)", self.id);
-
-        // Fire destruction event
-        let killer_id = damage_info
-            .map(|d| d.input.source_id)
-            .filter(|&id| id != INVALID_ID);
-        self.fire_destroyed_event(killer_id);
-
-        // Call the main on_die method which handles all object-level death logic
-        // If we have damage_info, call on_die; otherwise create a default one
-        if let Some(damage) = damage_info {
-            self.on_die_with_destroy(damage, destroy);
-        } else {
-            // Create a default damage info for death without damage
-            let default_damage = DamageInfo {
-                input: DamageInfoInput {
-                    damage_type: DamageType::Unresistable,
-                    death_type: DeathType::Normal,
-                    amount: 0.0,
-                    kill: true,
-                    source_id: INVALID_ID,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            self.on_die_with_destroy(&default_damage, destroy);
-        }
-
-        log::debug!("Object {} death processing complete", self.id);
-    }
-
     /// Call OnDie hooks on all modules that support the die interface
     fn call_on_die_hooks(
         &mut self,
@@ -1139,48 +1075,6 @@ impl Object {
                     && let Err(error) = contain.on_die_with_owner(self, damage_info) {
                         log::warn!("Object {} contain on_die failed: {}", self.id, error);
                     }
-    }
-
-    /// Check health and trigger death if needed
-    /// Returns true if the object died
-    ///
-    /// C++ Reference: Object.cpp lines 1862-1892 (death check after attemptDamage)
-    ///
-    /// # Arguments
-    /// * `damage_info` - Optional mutable reference to damage info (to set killed_target flag)
-    ///
-    /// # Returns
-    /// * `true` - Object died and death was handled
-    /// * `false` - Object is still alive
-    ///
-    /// # Behavior
-    /// - Checks if health <= 0
-    /// - Awards experience to attacker if this is a kill
-    /// - Calls handle_death() to process death
-    /// - Sets killed_target flag in damage_info if object died
-    pub fn check_health_and_die(&mut self, damage_info: Option<&mut DamageInfo>) -> bool {
-        if self.is_effectively_dead() {
-            if let Some(info) = damage_info {
-                info.output.killed_target = true;
-            }
-            return true;
-        }
-
-        let current_health = self.get_health();
-
-        if current_health <= 0.0 {
-            // Process death
-            self.handle_death(damage_info.as_deref());
-
-            // Mark that we killed the target
-            if let Some(info) = damage_info {
-                info.output.killed_target = true;
-            }
-
-            return true;
-        }
-
-        false
     }
 
     //=========================================================================

@@ -96,7 +96,6 @@ pub use generals_save::FORMAT_VERSION as SAVE_FILE_VERSION;
 
 /// Extension for the versioned GeneralsRust save archive.
 pub const SAVE_EXTENSION: &str = "sav";
-pub const REPLAY_EXTENSION: &str = "rep";
 
 // A slot is a single profile-local stem on every supported platform.
 // Explicit file APIs, such as metadata import, take a Path instead.

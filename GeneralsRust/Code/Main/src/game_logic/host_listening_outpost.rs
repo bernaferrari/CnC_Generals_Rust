@@ -22,10 +22,6 @@
 use super::Weapon;
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const LISTENING_OUTPOST_LOGIC_FPS: f32 = 30.0;
-
 /// Retail StealthDetectorUpdate DetectionRange.
 pub const LISTENING_OUTPOST_DETECTION_RANGE: f32 = 300.0;
 
@@ -134,7 +130,6 @@ impl HostListeningOutpostRegistry {
     pub fn record_initial_payload_dock(&mut self) {
         self.initial_payload_docks = self.initial_payload_docks.saturating_add(1);
     }
-
 }
 
 #[inline]

@@ -45,7 +45,6 @@ bitflags! {
         const OPTION_THREE = 0x00008000;
         const NOT_QUEUEABLE = 0x00010000;
         const SINGLE_USE_COMMAND = 0x00020000;
-        const COMMAND_FIRED_BY_SCRIPT = 0x00040000;
         const SCRIPT_ONLY = 0x00080000;
         const IGNORES_UNDERPOWERED = 0x00100000;
         const USES_MINE_CLEARING_WEAPONSET = 0x00200000;

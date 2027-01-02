@@ -133,16 +133,8 @@ impl GeneralPersona {
         &self.bio_strategy
     }
 
-    pub fn set_bio_strategy(&mut self, strategy: String) {
-        self.bio_strategy = strategy;
-    }
-
     pub fn bio_rank(&self) -> &str {
         &self.bio_rank
-    }
-
-    pub fn set_bio_rank(&mut self, rank: String) {
-        self.bio_rank = rank;
     }
 
     pub fn bio_class_number(&self) -> &str {
@@ -157,16 +149,8 @@ impl GeneralPersona {
         self.bio_portrait_small.as_deref()
     }
 
-    pub fn set_bio_portrait_small(&mut self, portrait: Option<String>) {
-        self.bio_portrait_small = portrait;
-    }
-
     pub fn bio_portrait_large(&self) -> Option<&str> {
         self.bio_portrait_large.as_deref()
-    }
-
-    pub fn set_bio_portrait_large(&mut self, portrait: Option<String>) {
-        self.bio_portrait_large = portrait;
     }
 
     pub fn portrait_movie_left_name(&self) -> &str {
@@ -240,7 +224,6 @@ impl GeneralPersona {
     pub fn name_sound(&self) -> &str {
         &self.name_sound
     }
-
 }
 
 impl Default for GeneralPersona {

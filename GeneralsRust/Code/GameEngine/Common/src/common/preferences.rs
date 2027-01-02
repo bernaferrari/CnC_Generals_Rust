@@ -400,22 +400,6 @@ impl QuickmatchPreferences {
             .unwrap_or(0)
     }
 
-    pub fn set_max_disconnects(&mut self, val: i32) {
-        self.prefs.set_int("MaxDisconnects", val);
-    }
-
-    pub fn get_max_disconnects(&self) -> i32 {
-        self.prefs.get_int_or("MaxDisconnects", 0)
-    }
-
-    pub fn get_max_points(&self) -> i32 {
-        self.prefs.get_int_or("MaxPoints", 1000)
-    }
-
-    pub fn get_min_points(&self) -> i32 {
-        self.prefs.get_int_or("MinPoints", 0)
-    }
-
     pub fn set_num_players(&mut self, val: i32) {
         self.prefs.set_int("NumPlayers", val);
     }
@@ -548,26 +532,6 @@ impl CustomMatchPreferences {
         self.prefs.get_bool_or("UseSystemMapDir", true)
     }
 
-    pub fn set_uses_system_map_dir(&mut self, val: bool) {
-        self.prefs.set_bool("UseSystemMapDir", val);
-    }
-
-    pub fn uses_long_game_list(&self) -> bool {
-        true
-    }
-
-    pub fn set_uses_long_game_list(&mut self, val: bool) {
-        self.prefs.set_bool("UseLongGameList", val);
-    }
-
-    pub fn allows_observers(&self) -> bool {
-        self.prefs.get_bool_or("AllowObservers", true)
-    }
-
-    pub fn set_allows_observers(&mut self, val: bool) {
-        self.prefs.set_bool("AllowObservers", val);
-    }
-
     pub fn get_disallow_asian_text(&self) -> bool {
         if let Some(value) = self.prefs.get_string("DisallowAsianText") {
             return value.eq_ignore_ascii_case("1");
@@ -646,18 +610,6 @@ impl CustomMatchPreferences {
             .set_string("StartingCash", cash.count_money().to_string());
     }
 
-    pub fn get_factions_limited(&self) -> bool {
-        self.prefs
-            .get_string("LimitArmies")
-            .map(|value| value.eq_ignore_ascii_case("yes"))
-            .unwrap_or(false)
-    }
-
-    pub fn set_factions_limited(&mut self, val: bool) {
-        self.prefs
-            .set_string("LimitArmies", if val { "Yes" } else { "No" }.to_string());
-    }
-
     pub fn get_use_stats(&self) -> bool {
         self.prefs
             .get_string("UseStats")
@@ -726,51 +678,6 @@ pub fn default_starting_cash() -> u32 {
             .or_else(|| choices.first())
             .map_or(10_000, |choice| choice.money.count_money())
     })
-}
-
-/// GameSpy miscellaneous preferences (locale, cached stats, QuickMatch settings).
-#[derive(Debug)]
-pub struct GameSpyMiscPreferences {
-    prefs: UserPreferences,
-}
-
-impl GameSpyMiscPreferences {
-    pub fn new() -> Self {
-        let profile_id = get_gamespy_info()
-            .and_then(|info| info.lock().ok().map(|guard| guard.get_local_profile_id()))
-            .unwrap_or(0);
-        let mut prefs = UserPreferences::new();
-        let filename = format!("GeneralsOnline/GSMiscPref{profile_id}.ini");
-        let _ = prefs.load_from_file(&filename);
-        Self { prefs }
-    }
-
-    pub fn get_locale(&self) -> i32 {
-        self.prefs.get_int("Locale").unwrap_or(0)
-    }
-
-    pub fn set_locale(&mut self, value: i32) {
-        self.prefs.set_int("Locale", value);
-    }
-
-    pub fn get_cached_stats(&self) -> String {
-        self.prefs
-            .get_string("CachedStats")
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    pub fn get_quick_match_res_locked(&self) -> bool {
-        self.prefs.get_bool("QMResLock").unwrap_or(false)
-    }
-
-    pub fn get_max_messages_per_update(&self) -> i32 {
-        self.prefs.get_int("MaxMessagesPerUpdate").unwrap_or(100)
-    }
-
-    pub fn write(&mut self) {
-        let _ = self.prefs.save_to_file();
-    }
 }
 
 #[cfg(test)]
@@ -864,5 +771,4 @@ mod tests {
         );
         get_player_template_store_mut().clear();
     }
-
 }

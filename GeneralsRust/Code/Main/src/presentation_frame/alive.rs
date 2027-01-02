@@ -337,16 +337,6 @@ impl PresentationFrame {
         self.alive_selectable_friendly_filtered_ids(player_team, |_| true)
     }
 
-    /// Retail SELECT_HERO: friendly selectable heroes from snapshot.
-    pub fn alive_selectable_friendly_hero_ids(
-        &self,
-        player_team: crate::game_logic::Team,
-    ) -> Vec<ObjectId> {
-        self.alive_selectable_friendly_filtered_ids(player_team, |o| {
-            o.kind_of.contains(&crate::game_logic::KindOf::Hero)
-        })
-    }
-
     fn selectable_local_objects(&self) -> impl Iterator<Item = &RenderableObject> {
         self.objects.iter().filter(|o| {
             self.is_owned_by_local(o)

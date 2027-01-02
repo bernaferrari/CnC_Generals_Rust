@@ -91,12 +91,6 @@ pub fn font_point_size(font: &GameFont) -> i32 {
     font.desc.size
 }
 
-/// C++ parity: `GameFont::height` accessor — pixel height of the font.
-#[inline]
-pub fn font_height(font: &GameFont) -> i32 {
-    font.height
-}
-
 /// C++ parity: `GameFont::bold` accessor.
 #[inline]
 pub fn font_is_bold(font: &GameFont) -> bool {

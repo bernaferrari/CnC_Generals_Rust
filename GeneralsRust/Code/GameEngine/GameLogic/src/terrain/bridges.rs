@@ -267,36 +267,4 @@ impl TerrainLogic {
         }
         false
     }
-
-    /// Gets the attack points for a bridge.
-    ///
-    /// Bridges have two targetable points at either end. This method calculates
-    /// those points based on the bridge's geometry.
-    ///
-    /// Reference: TerrainLogic.cpp lines 1905-1934 getBridgeAttackPoints()
-    pub fn get_bridge_attack_points(
-        &self,
-        bridge_id: ObjectID,
-        attack_info: &mut BridgeAttackInfo,
-    ) {
-        if let Some(bridge) = self.map.geometry.bridges
-            .iter()
-            .find(|bridge| bridge.get_bridge_info().bridge_object_id == bridge_id)
-        {
-            bridge.get_bridge_info().attack_points(attack_info);
-            return;
-        }
-
-        // Fallback: C++ TerrainLogic.cpp:1936-1937 uses the bridge OBJECT position,
-        // not the map origin, when no Bridge list entry matches the object ID.
-        if let Some(bridge_obj) = crate::helpers::TheGameLogic::find_object_by_id(bridge_id)
-            && let Ok(guard) = bridge_obj.read() {
-                let pos = *guard.get_position();
-                attack_info.attack_point1 = pos;
-                attack_info.attack_point2 = pos;
-                return;
-            }
-        attack_info.attack_point1 = Coord3D::origin();
-        attack_info.attack_point2 = Coord3D::origin();
-    }
 }

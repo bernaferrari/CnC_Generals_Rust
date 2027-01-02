@@ -1,21 +1,5 @@
 use super::*;
 
-struct ForeignAttachedAudioOwner;
-impl crate::common::audio::audio_event_rts::AudioEventOwnerResolver for ForeignAttachedAudioOwner {
-    fn resolve_object_position(&self, _: u32) -> Option<Coord3D> {
-        panic!("receiving attached event queried a foreign object position")
-    }
-    fn resolve_drawable_position(&self, _: u32) -> Option<Coord3D> {
-        panic!("receiving attached event queried a foreign drawable position")
-    }
-    fn resolve_object_player_index(&self, _: u32) -> Option<i32> {
-        panic!("receiving attached event queried a foreign object owner")
-    }
-    fn resolve_drawable_player_index(&self, _: u32) -> Option<i32> {
-        panic!("receiving attached event queried a foreign drawable owner")
-    }
-}
-
 struct ForeignView;
 impl AudioViewResolver for ForeignView {
     fn get_tactical_view_position(&self) -> Coord3D {

@@ -1,6 +1,5 @@
 use gamelogic::helpers::TheScriptEngine;
 
-pub const SHELL_SCRIPT_HOOK_MAIN_MENU_EXIT_SELECTED: i32 = 15;
 pub const SHELL_SCRIPT_HOOK_SKIRMISH_OPENED: i32 = 23;
 pub const SHELL_SCRIPT_HOOK_SKIRMISH_CLOSED: i32 = 24;
 pub const SHELL_SCRIPT_HOOK_TOTAL: i32 = 29;

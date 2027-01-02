@@ -22,8 +22,6 @@ fn shell_motion_period(state: GameState, published: Option<GameMode>) -> Option<
     (state == GameState::Menu && published == Some(GameMode::Shell))
         .then_some(HEADLESS_LOGIC_INTERVAL)
 }
-/// C++ `TheW3DFrameLengthInMsec` / `W3D_FRAME_LENGTH_MS`.
-pub(super) const W3D_FRAME_LENGTH_MS: u32 = 33;
 /// C++ `W3DDisplay::draw` `minTime = 30` present cap (busy-wait `< minTime-1`).
 pub(super) const W3D_DRAW_MIN_TIME_MS: u32 = 30;
 

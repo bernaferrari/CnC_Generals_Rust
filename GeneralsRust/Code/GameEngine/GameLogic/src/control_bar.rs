@@ -189,7 +189,6 @@ impl ControlBarBridge {
             )
         }))
     }
-
 }
 
 /// Rebuild `world`'s bridge from the CommandButton/CommandSet catalog owned by
@@ -308,16 +307,6 @@ pub fn mark_ui_dirty_in(
 /// generals_presentation::hooks under hq-z1ahpj.1; re-exported so
 /// `gamelogic::control_bar::ControlBarUiHooks` keeps resolving).
 pub use generals_presentation::hooks::ControlBarUiHooks;
-
-/// Install `world`'s live ControlBar UI hooks (C++ the GameEngine's own
-/// `TheControlBar`); no other world is touched.
-pub fn register_control_bar_ui_hooks_in(
-    world: &crate::system::engine_stores::WorldServices,
-    hooks: Arc<dyn ControlBarUiHooks>,
-) {
-    let mut slot = crate::lock_or_recover(world.control_bar_ui_hooks());
-    *slot = Some(hooks);
-}
 
 /// C++ `TheControlBar->markUIDirty()` from code running for `object`: the
 /// ControlBar of the world it was assembled in.

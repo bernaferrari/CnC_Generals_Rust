@@ -166,67 +166,6 @@ pub fn eva_event_audio_name(event: EvaEvent) -> String {
     format!("EVA_{}", eva_event_table_token(event))
 }
 
-/// C++ table token lookup for debug input; no event registry or mutable state.
-pub fn eva_event_from_table_token(token: &str) -> Option<EvaEvent> {
-    use EvaEvent::*;
-    match token.trim().to_ascii_uppercase().as_str() {
-        "LOWPOWER" => Some(LowPower),
-        "INSUFFICIENTFUNDS" => Some(InsufficientFunds),
-        "SUPERWEAPONDETECTED_OWN_PARTICLECANNON" => Some(SuperweaponDetectedOwnParticleCannon),
-        "SUPERWEAPONDETECTED_OWN_NUKE" => Some(SuperweaponDetectedOwnNuke),
-        "SUPERWEAPONDETECTED_OWN_SCUDSTORM" => Some(SuperweaponDetectedOwnScudStorm),
-        "SUPERWEAPONDETECTED_ALLY_PARTICLECANNON" => Some(SuperweaponDetectedAllyParticleCannon),
-        "SUPERWEAPONDETECTED_ALLY_NUKE" => Some(SuperweaponDetectedAllyNuke),
-        "SUPERWEAPONDETECTED_ALLY_SCUDSTORM" => Some(SuperweaponDetectedAllyScudStorm),
-        "SUPERWEAPONDETECTED_ENEMY_PARTICLECANNON" => Some(SuperweaponDetectedEnemyParticleCannon),
-        "SUPERWEAPONDETECTED_ENEMY_NUKE" => Some(SuperweaponDetectedEnemyNuke),
-        "SUPERWEAPONDETECTED_ENEMY_SCUDSTORM" => Some(SuperweaponDetectedEnemyScudStorm),
-        "SUPERWEAPONLAUNCHED_OWN_PARTICLECANNON" => Some(SuperweaponLaunchedOwnParticleCannon),
-        "SUPERWEAPONLAUNCHED_OWN_NUKE" => Some(SuperweaponLaunchedOwnNuke),
-        "SUPERWEAPONLAUNCHED_OWN_SCUDSTORM" => Some(SuperweaponLaunchedOwnScudStorm),
-        "SUPERWEAPONLAUNCHED_ALLY_PARTICLECANNON" => Some(SuperweaponLaunchedAllyParticleCannon),
-        "SUPERWEAPONLAUNCHED_ALLY_NUKE" => Some(SuperweaponLaunchedAllyNuke),
-        "SUPERWEAPONLAUNCHED_ALLY_SCUDSTORM" => Some(SuperweaponLaunchedAllyScudStorm),
-        "SUPERWEAPONLAUNCHED_ENEMY_PARTICLECANNON" => Some(SuperweaponLaunchedEnemyParticleCannon),
-        "SUPERWEAPONLAUNCHED_ENEMY_NUKE" => Some(SuperweaponLaunchedEnemyNuke),
-        "SUPERWEAPONLAUNCHED_ENEMY_SCUDSTORM" => Some(SuperweaponLaunchedEnemyScudStorm),
-        "SUPERWEAPONREADY_OWN_PARTICLECANNON" => Some(SuperweaponReadyOwnParticleCannon),
-        "SUPERWEAPONREADY_OWN_NUKE" => Some(SuperweaponReadyOwnNuke),
-        "SUPERWEAPONREADY_OWN_SCUDSTORM" => Some(SuperweaponReadyOwnScudStorm),
-        "SUPERWEAPONREADY_ALLY_PARTICLECANNON" => Some(SuperweaponReadyAllyParticleCannon),
-        "SUPERWEAPONREADY_ALLY_NUKE" => Some(SuperweaponReadyAllyNuke),
-        "SUPERWEAPONREADY_ALLY_SCUDSTORM" => Some(SuperweaponReadyAllyScudStorm),
-        "SUPERWEAPONREADY_ENEMY_PARTICLECANNON" => Some(SuperweaponReadyEnemyParticleCannon),
-        "SUPERWEAPONREADY_ENEMY_NUKE" => Some(SuperweaponReadyEnemyNuke),
-        "SUPERWEAPONREADY_ENEMY_SCUDSTORM" => Some(SuperweaponReadyEnemyScudStorm),
-        "BUILDINGLOST" => Some(BuildingLost),
-        "BASEUNDERATTACK" => Some(BaseUnderAttack),
-        "ALLYUNDERATTACK" => Some(AllyUnderAttack),
-        "BEACONDETECTED" => Some(BeaconDetected),
-        "ENEMYBLACKLOTUSDETECTED" => Some(EnemyBlackLotusDetected),
-        "ENEMYJARMENKELLDETECTED" => Some(EnemyJarmenKellDetected),
-        "ENEMYCOLONELBURTONDETECTED" => Some(EnemyColonelBurtonDetected),
-        "OWNBLACKLOTUSDETECTED" => Some(OwnBlackLotusDetected),
-        "OWNJARMENKELLDETECTED" => Some(OwnJarmenKellDetected),
-        "OWNCOLONELBURTONDETECTED" => Some(OwnColonelBurtonDetected),
-        "UNITLOST" => Some(UnitLost),
-        "GENERALLEVELUP" => Some(GeneralLevelUp),
-        "VEHICLESTOLEN" => Some(VehicleStolen),
-        "BUILDINGSTOLEN" => Some(BuildingStolen),
-        "CASHSTOLEN" => Some(CashStolen),
-        "UPGRADECOMPLETE" => Some(UpgradeComplete),
-        "BUILDINGBEINGSTOLEN" => Some(BuildingBeingStolen),
-        "BUILDINGSABOTAGED" => Some(BuildingSabotaged),
-        "SUPERWEAPONLAUNCHED_OWN_GPS_SCRAMBLER" => Some(SuperweaponLaunchedOwnGpsScrambler),
-        "SUPERWEAPONLAUNCHED_ALLY_GPS_SCRAMBLER" => Some(SuperweaponLaunchedAllyGpsScrambler),
-        "SUPERWEAPONLAUNCHED_ENEMY_GPS_SCRAMBLER" => Some(SuperweaponLaunchedEnemyGpsScrambler),
-        "SUPERWEAPONLAUNCHED_OWN_SNEAK_ATTACK" => Some(SuperweaponLaunchedOwnSneakAttack),
-        "SUPERWEAPONLAUNCHED_ALLY_SNEAK_ATTACK" => Some(SuperweaponLaunchedAllySneakAttack),
-        "SUPERWEAPONLAUNCHED_ENEMY_SNEAK_ATTACK" => Some(SuperweaponLaunchedEnemySneakAttack),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 #[path = "eva_announcement_owner_tests.rs"]
 mod eva_announcement_owner_tests;

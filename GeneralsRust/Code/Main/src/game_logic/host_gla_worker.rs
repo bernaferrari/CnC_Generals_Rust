@@ -15,10 +15,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const WORKER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail upgrade name.
 pub const UPGRADE_GLA_WORKER_SHOES: &str = "Upgrade_GLAWorkerShoes";
 

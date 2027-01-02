@@ -65,10 +65,6 @@ impl ProductionEntry {
             exit_door: ExitDoorType::NoneAvailable,
         }
     }
-
-    pub fn one_production_successful(&mut self) {
-        self.production_quantity_produced += 1;
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -96,15 +92,6 @@ impl ProductionUpdate {
     }
 
     pub fn cancel_upgrade(&mut self, _upgrade: &UpgradeTemplate, _ctx: &mut UpdateContext<'_>) {}
-
-    pub fn queue_create_unit(
-        &mut self,
-        _unit_type: &dyn ThingTemplate,
-        _production_id: ProductionID,
-        _ctx: &mut UpdateContext<'_>,
-    ) -> bool {
-        false
-    }
 
     pub fn update(&mut self, _ctx: &mut UpdateContext<'_>) -> UpdateSleepTime {
         UpdateSleepTime::Forever

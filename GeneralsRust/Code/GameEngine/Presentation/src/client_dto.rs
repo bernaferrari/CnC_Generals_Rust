@@ -8,31 +8,6 @@ use generals_game_domain::primitives::{
     Color, Coord3D, Int, Matrix3D, ObjectID, PlayerIndex, ProductionType, Real, ScienceType,
     UnsignedInt,
 };
-use generals_game_domain::VeterancyLevel;
-
-/// C++ `CommandAvailability` reduced to plain values for the client control bar.
-///
-/// The enum order and names mirror `ControlBarCommand.cpp`; presentation maps
-/// `NotReady` plus the inverse-clock percent separately because C++ draws that
-/// clock as a side effect of availability evaluation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientControlBarCommandAvailability {
-    Hidden,
-    Restricted,
-    NotReady,
-    CantAfford,
-    Available,
-    Active,
-}
-
-/// Result of one owner-world `getCommandAvailability` evaluation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ClientControlBarCommandAvailabilityResult {
-    pub availability: ClientControlBarCommandAvailability,
-    /// C++ `GadgetButtonDrawInverseClock` percent for fire-weapon and
-    /// special-power `COMMAND_NOT_READY` results.
-    pub inverse_clock_percent: Option<u8>,
-}
 
 /// Production queue entry snapshot for the client control bar.
 ///
@@ -60,55 +35,6 @@ pub struct ClientControlBarProductionScan {
     pub queue_size: usize,
     pub first_progress: Option<Real>,
     pub entries: Vec<ClientControlBarProductionEntry>,
-}
-
-/// Contain/garrison scan for one object in one admitted logic world.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ClientControlBarContainScan {
-    pub displayed_on_control_bar: bool,
-    pub garrisonable: bool,
-    pub max_capacity: usize,
-    pub contain_max: Int,
-    pub contain_count: UnsignedInt,
-    pub pip_max: Int,
-    pub pip_full: Int,
-    pub contained_object_ids: Vec<ObjectID>,
-}
-
-/// Selected-object scan used by the exact-world control bar.
-///
-/// C++ `ControlBar::evaluateContextUI`, `setPortraitByObject`,
-/// `populateStructureInventory`, and `populateMultiSelect` inspect the same
-/// selected object through the game instance that owns the UI. This snapshot
-/// carries only the plain values those branches consume. `locally_controlled`
-/// is evaluated by comparing the object's controlling player ID with this
-/// world's local player index (Object.cpp:1667-1672), never by asking a
-/// process-active player list.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarObjectScan {
-    pub object_id: ObjectID,
-    pub template_name: String,
-    pub command_set_name: String,
-    pub controlling_player_id: Option<UnsignedInt>,
-    pub locally_controlled: bool,
-    pub neutral_to_local_player: bool,
-    pub sold: bool,
-    pub under_construction: bool,
-    pub ignored_in_gui: bool,
-    pub show_portrait_when_controlled: bool,
-    pub disabled_unmanned: bool,
-    pub veterancy_level: VeterancyLevel,
-    pub contain: Option<ClientControlBarContainScan>,
-}
-
-/// Occupant scan for structure-inventory portraits.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ClientControlBarOccupantScan {
-    pub object_id: ObjectID,
-    pub template_name: String,
-    pub button_image: String,
-    pub veterancy_level: VeterancyLevel,
-    pub can_rappel: bool,
 }
 
 /// Multi-select command-set scan for one selected object.
@@ -244,32 +170,6 @@ pub struct ClientSelectionObjectFact {
 pub struct ClientSelectionCycleTarget {
     pub object_id: ObjectID,
     pub position: Coord3D,
-}
-
-/// Semantic voice command input for one exact logic world.
-///
-/// GameClient owns `GameMessageType`; GameLogic must not depend on that client
-/// type. These variants preserve the branches already present in the Rust port
-/// of C++ `pickAndPlayUnitVoiceResponse` (`CommandXlat.cpp:271-731`). Only
-/// strings and object IDs cross back into GameClient.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClientVoiceCommand {
-    Supply,
-    Select,
-    Unload,
-    Repair,
-    CombatDrop,
-    Enter,
-    Move,
-    Salvage,
-    Build,
-    ForceAttackGround,
-    Attack,
-    Guard,
-    HackInternet,
-    SwitchWeapons(u32),
-    SpecialPower,
-    Unsupported,
 }
 
 /// Frozen tactical-view inputs consumed by gameplay audio for one world.

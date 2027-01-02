@@ -494,23 +494,6 @@ impl ModuleTemplate {
     }
 }
 
-/// Compatibility registration on the retained factory owner. Local rules owners
-/// use `ModuleFactory::register_override`; no thread-local startup table exists.
-pub fn register_module_override(
-    name: &str,
-    module_type: ModuleType,
-    create_proc: NewModuleProc,
-    create_data_proc: NewModuleDataProc,
-) -> Result<(), String> {
-    if name.is_empty() {
-        return Err("module override name cannot be empty".to_owned());
-    }
-    let mut guard = get_module_factory().map_err(|_| "Failed to lock module factory")?;
-    guard
-        .get_or_insert_with(ModuleFactory::new)
-        .register_override(name, module_type, create_proc, create_data_proc)
-}
-
 impl ModuleFactory {
     /// Registers the descriptors advertised by a `ThingTemplate`.
     ///
@@ -697,17 +680,6 @@ impl ModuleFactory {
             format!("Module '{name}' ({module_type:?}) initialization failed: {error}")
         })?;
         Ok(module)
-    }
-
-    /// Fork immutable constructor registrations into a new explicit content owner.
-    /// Existing runtime ModuleData is not copied into the new owner's retention list.
-    pub fn receiving_catalog(
-        &self,
-        namespace: crate::common::name_key_generator::NameKeyNamespace,
-    ) -> Self {
-        let mut catalog = self.clone_catalog();
-        catalog.runtime_name_keys = Some(namespace);
-        catalog
     }
 
     /// Fork retained definitions once per identity for a separate session.
@@ -1264,5 +1236,4 @@ mod tests {
     }
 
     // Stub template ordering tests removed: missing modules now hard-fail instead of stubbing.
-
 }

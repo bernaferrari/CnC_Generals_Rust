@@ -32,10 +32,6 @@ use crate::game_logic::host_red_guard::{
 };
 use glam::Vec3;
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const TANK_HUNTER_LOGIC_FPS: f32 = 30.0;
-
 /// Retail primary weapon.
 pub const TANK_HUNTER_MISSILE_WEAPON: &str = "ChinaInfantryTankHunterMissileLauncher";
 

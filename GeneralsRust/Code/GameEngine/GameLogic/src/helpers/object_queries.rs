@@ -473,38 +473,6 @@ impl ThePartitionManager {
         closest_id
     }
 
-    /// Get the closest object in range using 2D distance that satisfies a filter.
-    /// Mirrors C++ `FROM_CENTER_2D` selection for closest-object queries.
-    pub fn get_closest_object_2d<F>(
-        &self,
-        pos: &Coord3D,
-        radius: Real,
-        mut filter: F,
-    ) -> Option<ObjectID>
-    where
-        F: FnMut(&crate::object::Object) -> bool,
-    {
-        let candidate_ids = self.get_objects_in_range(pos, radius);
-        let mut closest_id = None;
-        let mut min_dist_sqr = radius * radius + 1.0;
-
-        for id in candidate_ids {
-            let _ = OBJECT_REGISTRY.with_object(id, |obj| {
-                if filter(obj) {
-                    let obj_pos = obj.get_position();
-                    let dx = obj_pos.x - pos.x;
-                    let dy = obj_pos.y - pos.y;
-                    let dist_sqr = dx * dx + dy * dy;
-                    if dist_sqr < min_dist_sqr {
-                        min_dist_sqr = dist_sqr;
-                        closest_id = Some(id);
-                    }
-                }
-            });
-        }
-        closest_id
-    }
-
     /// Get distance squared between two objects
     /// Matches C++ PartitionManager::getDistanceSquared
     pub fn get_distance_squared(

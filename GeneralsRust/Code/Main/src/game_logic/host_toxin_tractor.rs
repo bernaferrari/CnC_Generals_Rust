@@ -267,10 +267,6 @@ pub const TOXIN_ANTHRAX_POOL_AUDIO: &str = "AnthraxPoolAmbientLoop";
 #[cfg(test)]
 pub const TOXIN_POISON_AUDIO: &str = "ToxicPoolAmbientLoop";
 
-/// Logic frames per second residual.
-#[cfg(test)]
-pub const TOXIN_LOGIC_FPS: f32 = 30.0;
-
 /// Anthrax residual combat tier (Beta = stock upgrade; Gamma = Chem general).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum AnthraxFieldTier {

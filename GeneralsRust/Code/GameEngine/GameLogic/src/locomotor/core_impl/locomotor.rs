@@ -67,15 +67,6 @@ impl Locomotor {
         speed.min(self.max_speed)
     }
 
-    pub fn get_max_lift(&self, condition: BodyDamageType) -> Real {
-        let lift = if loco_is_condition_better(condition, movement_penalty_damage_state()) {
-            self.template.lift
-        } else {
-            heal_damaged_stat(self.template.lift_damaged, self.template.lift)
-        };
-        lift.min(self.max_lift)
-    }
-
     pub fn get_braking(&self) -> Real {
         if self.template.braking > self.max_braking { self.max_braking } else { self.template.braking }
     }
@@ -92,7 +83,6 @@ impl Locomotor {
     pub fn is_braking(&self) -> bool { (self.flags & FLAG_IS_BRAKING) != 0 }
     pub fn is_moving_backwards(&self) -> bool { (self.flags & FLAG_MOVING_BACKWARDS) != 0 }
     pub fn is_climbing(&self) -> bool { (self.flags & FLAG_CLIMBING) != 0 }
-    pub fn set_close_enough_dist(&mut self, dist: Real) { self.close_enough_dist = dist; }
     pub fn get_close_enough_dist(&self) -> Real { self.close_enough_dist }
     pub fn set_precise_z_pos(&mut self, enable: bool) { self.set_flag(FLAG_PRECISE_Z_POS, enable); }
     pub fn set_allow_invalid_position(&mut self, enable: bool) { self.set_flag(FLAG_ALLOW_INVALID_POS, enable); }

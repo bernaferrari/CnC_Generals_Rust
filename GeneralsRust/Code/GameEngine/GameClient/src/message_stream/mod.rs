@@ -13,7 +13,6 @@ pub mod message_serialization;
 pub mod message_stream;
 pub mod place_event_confirm;
 pub use place_event_confirm::*;
-pub mod window_xlat;
 
 // Re-export main types for convenience
 pub use command_list::*;
@@ -22,4 +21,3 @@ pub use command_router::*;
 pub use game_message::*;
 pub use message_serialization::*;
 pub use message_stream::*;
-pub use window_xlat::*;

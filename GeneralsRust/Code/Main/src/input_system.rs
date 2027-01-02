@@ -330,41 +330,6 @@ impl RtsInputSystem {
             .insert(Key::Character("m".into()), RtsCommand::ToggleMusic);
     }
 
-    /// Process window events from winit
-    pub fn handle_window_event(&mut self, event: &WindowEvent, _window: &Window) -> bool {
-        match event {
-            WindowEvent::KeyboardInput { event, .. } => self.handle_keyboard_input(event),
-            WindowEvent::MouseInput { state, button, .. } => {
-                self.handle_mouse_input(*button, *state);
-                true
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                let new_pos = Vec2::new(position.x as f32, position.y as f32);
-                let delta = (new_pos - self.mouse_state.position) * self.mouse_sensitivity;
-                self.mouse_state.delta = delta;
-                self.mouse_state.position = new_pos;
-
-                // Handle drag selection
-                self.update_drag_selection();
-                true
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                match delta {
-                    winit::event::MouseScrollDelta::LineDelta(_, y) => {
-                        self.mouse_state.wheel_delta = *y;
-                        self.handle_mouse_wheel(*y);
-                    }
-                    winit::event::MouseScrollDelta::PixelDelta(pos) => {
-                        self.mouse_state.wheel_delta = pos.y as f32 / 120.0; // Convert to line delta
-                        self.handle_mouse_wheel(self.mouse_state.wheel_delta);
-                    }
-                }
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// Handle keyboard input
     fn handle_keyboard_input(&mut self, event: &KeyEvent) -> bool {
         match event.state {
@@ -505,23 +470,6 @@ impl RtsInputSystem {
             log::debug!("Double-click detected - selecting similar units");
             self.command_events
                 .push_back(RtsCommandEvent::DoubleClickSelectSimilar { screen_pos: pos });
-        }
-    }
-
-    /// Update drag selection
-    fn update_drag_selection(&mut self) {
-        if let Some(drag_start) = self.mouse_state.drag_start {
-            let distance = (self.mouse_state.position - drag_start).length();
-
-            if distance > self.drag_threshold && !self.mouse_state.is_dragging {
-                self.mouse_state.is_dragging = true;
-                self.selection_state.is_box_selecting = true;
-                log::debug!("Started drag selection");
-            }
-
-            if self.mouse_state.is_dragging {
-                self.selection_state.selection_box_current = self.mouse_state.position;
-            }
         }
     }
 
@@ -728,11 +676,6 @@ impl RtsInputSystem {
         }
     }
 
-    /// Drain all queued command events for processing by higher-level systems.
-    pub fn drain_command_events(&mut self) -> Vec<RtsCommandEvent> {
-        self.command_events.drain(..).collect()
-    }
-
     /// Check if a key is currently pressed
     pub fn is_key_pressed(&self, key: &Key) -> bool {
         self.keys_pressed.contains(key)
@@ -753,11 +696,6 @@ impl RtsInputSystem {
         self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
     }
 
-    /// Get current mouse position
-    pub fn get_mouse_position(&self) -> Vec2 {
-        self.mouse_state.position
-    }
-
     /// Get current camera state
     pub fn get_camera(&self) -> &CameraController {
         &self.camera_controller
@@ -766,21 +704,6 @@ impl RtsInputSystem {
     /// Get current selection state
     pub fn get_selection(&self) -> &SelectionState {
         &self.selection_state
-    }
-
-    /// Get mutable selection reference
-    pub fn get_selection_mut(&mut self) -> &mut SelectionState {
-        &mut self.selection_state
-    }
-
-    /// Get left mouse button state
-    pub fn get_left_button_state(&self) -> ButtonState {
-        self.mouse_state.left_button
-    }
-
-    /// Get right mouse button state
-    pub fn get_right_button_state(&self) -> ButtonState {
-        self.mouse_state.right_button
     }
 
     /// Convert screen coordinates to world coordinates
@@ -798,17 +721,6 @@ impl RtsInputSystem {
             0.0,
             ndc_y * self.camera_controller.zoom + self.camera_controller.position.z,
         )
-    }
-
-    /// Get selection box for rendering
-    pub fn get_selection_box(&self) -> Option<(Vec2, Vec2)> {
-        if self.selection_state.is_box_selecting {
-            self.selection_state
-                .selection_box_start
-                .map(|start| (start, self.selection_state.selection_box_current))
-        } else {
-            None
-        }
     }
 
     /// Reset input system (for new games/maps)

@@ -42,9 +42,7 @@ impl Default for DataChunkHeader {
 bitflags::bitflags! {
     pub struct ChunkFlags: u32 {
         const COMPRESSED = 0x00000001;
-        const ENCRYPTED = 0x00000002;
         const CACHED = 0x00000004;
-        const READ_ONLY = 0x00000008;
         const DIRTY = 0x00000010;
     }
 }
@@ -225,7 +223,6 @@ impl DataChunk {
     pub fn is_empty(&self) -> bool {
         self.data.is_empty()
     }
-
 }
 
 #[cfg(test)]

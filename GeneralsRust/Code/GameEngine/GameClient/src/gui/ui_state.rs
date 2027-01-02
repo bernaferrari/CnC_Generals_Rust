@@ -207,11 +207,6 @@ impl UiOwner {
         &self.state.network_compat
     }
 
-    /// Bind or clear this client's inverted UI callback port.
-    pub fn set_session_port(&self, port: Option<Arc<dyn ClientUiCallbackPort>>) {
-        *self.state.session_port.borrow_mut() = port;
-    }
-
     pub fn session_port(&self) -> Option<Arc<dyn ClientUiCallbackPort>> {
         self.state.session_port.borrow().clone()
     }

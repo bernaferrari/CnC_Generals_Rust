@@ -22,10 +22,6 @@
 //! - Authored FireWeaponUpdate uses its own weapon and the latest slot shot.
 //!   The legacy missile residual is only used without an authored update module.
 
-/// Logic frames per second (host fixed step).
-#[cfg(test)]
-pub const ECM_LOGIC_FPS: f32 = 30.0;
-
 /// Retail ECMTankMissileJammer PrimaryDamageRadius (= 150).
 /// Vehicle-disabler beam uses [`ECM_VEHICLE_DISABLER_ATTACK_RANGE`] (200).
 pub const HOST_ECM_JAM_RADIUS: f32 = 150.0;
@@ -35,8 +31,6 @@ pub const ECM_MISSILE_JAMMER_DELAY_FRAMES: u32 = 20;
 /// C++ MissileAIUpdate.cpp:56 `DistanceScatterWhenJammed` default.
 #[cfg(test)]
 pub const ECM_MISSILE_JAM_SCATTER_RADIUS: f32 = 75.0;
-/// Retail ECMTankVehicleDisabler AttackRange.
-pub const ECM_VEHICLE_DISABLER_ATTACK_RANGE: f32 = 200.0;
 /// Retail ECMTankVehicleDisabler PrimaryDamage.
 #[cfg(test)]
 pub const ECM_VEHICLE_DISABLER_PRIMARY_DAMAGE: f32 = 24.0;
@@ -72,8 +66,6 @@ pub const ECM_TANK_VEHICLE_MARKERS: &[&str] = &[
 pub fn ecm_ms_to_frames(ms: u32) -> u32 {
     crate::host_math::host_ms_to_frames_round_div(ms)
 }
-
-/// Whether template is a residual ECM tank / frequency jammer source.
 
 /// C++ `MissileAIUpdate::projectileNowJammed` (MissileAIUpdate.cpp:793-794):
 /// `targetPosition.x += GameLogicRandomValue(-scatter, scatter)` then the same

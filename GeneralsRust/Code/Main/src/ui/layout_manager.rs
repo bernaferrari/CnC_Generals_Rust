@@ -108,11 +108,6 @@ impl UIElement {
         }
     }
 
-    pub fn with_text(mut self, text: &str) -> Self {
-        self.text = text.to_string();
-        self
-    }
-
     pub fn with_font(mut self, font_name: &str, size: f32) -> Self {
         self.font_name = font_name.to_string();
         self.font_size = size;
@@ -549,88 +544,6 @@ impl UILayoutManager {
 
         buttons
     }
-
-}
-
-/// Retail MainMenu.wnd primary button names.
-pub const MAIN_MENU_LAYOUT_BUTTON_NAMES: &[&str] = &[
-    "ButtonSinglePlayer",
-    "ButtonMultiplayer",
-    "ButtonLoadReplay",
-    "ButtonOptions",
-    "ButtonCredits",
-    "ButtonExit",
-    "ButtonUSA",
-    "ButtonGLA",
-    "ButtonChina",
-    "ButtonChallenge",
-    "ButtonSkirmish",
-    "ButtonSingleBack",
-    "ButtonOnline",
-    "ButtonNetwork",
-    "ButtonMultiBack",
-    "ButtonLoadGame",
-    "ButtonReplay",
-    "ButtonLoadReplayBack",
-    "ButtonEasy",
-    "ButtonMedium",
-    "ButtonHard",
-    "ButtonDiffBack",
-];
-
-/// Retail MainMenu shell chrome element names.
-pub const MAIN_MENU_LAYOUT_CHROME_NAMES: &[&str] = &[
-    "MainMenuBackground",
-    "MainMenuRuler",
-    "MainMenuTitle",
-    "MapBorder2",
-    "MapBorder",
-    "MapBorder1",
-    "MapBorder3",
-    "MapBorder4",
-    "StaticTextSelectDifficulty",
-];
-
-/// Create MainMenu layout at 800x600 and verify retail button/chrome names (no WGPU).
-pub fn simulate_main_menu_layout_create() -> bool {
-    let mut layout = UILayoutManager::new(800.0, 600.0);
-    let buttons = layout.create_main_menu_layout();
-    let button_n = MAIN_MENU_LAYOUT_BUTTON_NAMES
-        .iter()
-        .filter(|name| buttons.contains_key(**name))
-        .count();
-    button_n == MAIN_MENU_LAYOUT_BUTTON_NAMES.len()
-        && MAIN_MENU_LAYOUT_CHROME_NAMES
-            .iter()
-            .all(|name| buttons.contains_key(*name) || layout.get_element_by_name(name).is_some())
-}
-
-/// No process-wide layout latch remains; kept for overlay command compatibility.
-pub fn simulate_main_menu_layout_clear() -> bool {
-    true
-}
-
-/// Hit-test Single Player button at default 800x600 layout.
-pub fn simulate_main_menu_layout_hit_test_single_player() -> bool {
-    let mut layout = UILayoutManager::new(800.0, 600.0);
-    let buttons = layout.create_main_menu_layout();
-    let Some(&id) = buttons.get("ButtonSinglePlayer") else {
-        return false;
-    };
-    let Some(elem) = layout.get_element(id) else {
-        return false;
-    };
-    let c = elem.rect.center();
-    let hit = layout.find_element_at_position(c.x, c.y);
-    hit == Some(id)
-}
-
-/// Create + hit-test composite.
-pub fn simulate_main_menu_layout_prepare_default() -> bool {
-    if !simulate_main_menu_layout_create() {
-        return false;
-    }
-    simulate_main_menu_layout_hit_test_single_player()
 }
 
 #[cfg(test)]

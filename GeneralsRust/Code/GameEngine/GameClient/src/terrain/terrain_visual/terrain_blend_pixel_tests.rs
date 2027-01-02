@@ -895,19 +895,6 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-enum RoadReceiverPass {
-    Weathered(bool),
-    Placement(f32),
-    OuterGrid,
-    PlacementEdge(f32),
-    Lit,
-    ProjectedShadow,
-    Shroud,
-    ExploredRelief,
-    Unexplored,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 fn assert_road_pixel(road: [u8; 4], expected: [u8; 3]) {
     assert_eq!(road[3], 255);
     // The native UNORM blend may round to an adjacent channel value when

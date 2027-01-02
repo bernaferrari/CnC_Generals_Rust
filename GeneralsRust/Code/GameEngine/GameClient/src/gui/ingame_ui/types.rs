@@ -109,7 +109,6 @@ impl MilitarySubtitle {
     pub fn visible_lines(&self) -> &[String] {
         &self.display_lines
     }
-
 }
 
 /// C++: InGameUI::FloatingTextData (InGameUI.h)
@@ -644,12 +643,6 @@ impl SelectionState {
         self.selected.len()
     }
 
-    pub fn set_group(&mut self, group: usize, selection: Vec<DrawableID>) {
-        if group < 10 {
-            self.selection_groups[group] = selection;
-        }
-    }
-
     pub fn get_group(&self, group: usize) -> Option<&[DrawableID]> {
         if group < 10 {
             Some(&self.selection_groups[group])
@@ -676,8 +669,6 @@ impl SelectionState {
         is_double
     }
 }
-
-/// Building placement preview state
 
 /// C++ m_placeIcon[] entry — 3D placement ghost drawable.
 #[derive(Debug, Clone)]
@@ -811,7 +802,6 @@ impl Minimap {
         let rect = UIRect::new(self.position.x, self.position.y, self.size.x, self.size.y);
         rect.contains(screen_pos.x, screen_pos.y)
     }
-
 }
 
 /// Resource display HUD

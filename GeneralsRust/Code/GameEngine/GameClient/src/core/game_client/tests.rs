@@ -18,7 +18,7 @@ mod tests {
     use crate::drawable::Drawable;
 use crate::message_stream::game_message::GameMessageType;
     use crate::network::is_network_command_message;
-    use crate::system::{Coord3D, GameMessageResult};
+    use crate::system::{Coord3D, };
     use game_engine::common::thing::{
         ThingFactory as CommonThingFactory, get_thing_factory, init_thing_factory,
     };

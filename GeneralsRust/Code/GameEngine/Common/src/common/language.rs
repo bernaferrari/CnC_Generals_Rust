@@ -83,13 +83,6 @@ impl LanguageId {
             LanguageId::Unknown => "Unknown",
         }
     }
-
-    /// Check if this language uses right-to-left text
-    pub fn is_rtl(self) -> bool {
-        // None of the supported languages use RTL, but this could be extended
-        false
-    }
-
 }
 
 /// Get the current language
@@ -215,63 +208,7 @@ impl Language {
         }
         lookup.to_string()
     }
-
-    /// Format localized string with indexed (`{0}`, `{1}`, ...) and C/CSF
-    /// printf-style (`%d`, `%s`, `%u`, `%i`, `%02d`, `%2.2d`, `%%`) replacements.
-    pub fn format_localized_string(key: &str, args: &[&str]) -> String {
-        let mut result = Self::get_localized_string(key);
-        for (i, arg) in args.iter().enumerate() {
-            result = result.replace(&format!("{{{}}}", i), arg);
-        }
-        if !result.contains('%') || args.is_empty() {
-            return result;
-        }
-        let mut formatted = String::with_capacity(result.len());
-        let bytes = result.as_bytes();
-        let mut idx = 0usize;
-        let mut arg_index = 0usize;
-        while idx < bytes.len() {
-            if bytes[idx] == b'%' && idx + 1 < bytes.len() {
-                if bytes[idx + 1] == b'%' {
-                    formatted.push('%');
-                    idx += 2;
-                    continue;
-                }
-                let mut scan = idx + 1;
-                while scan < bytes.len()
-                    && matches!(
-                        bytes[scan],
-                        b'-' | b'+' | b' ' | b'#' | b'0'..=b'9' | b'.' | b'l' | b'h'
-                    )
-                {
-                    scan += 1;
-                }
-                if scan < bytes.len()
-                    && matches!(
-                        bytes[scan],
-                        b'd' | b'i' | b'u' | b's' | b'S' | b'f' | b'g' | b'x' | b'X' | b'c'
-                    )
-                {
-                    if let Some(arg) = args.get(arg_index) {
-                        formatted.push_str(arg);
-                        arg_index += 1;
-                        idx = scan + 1;
-                        continue;
-                    }
-                }
-            }
-            let Some(ch) = result[idx..].chars().next() else {
-                break;
-            };
-            formatted.push(ch);
-            idx += ch.len_utf8();
-        }
-        formatted
-    }
 }
-
-/// Game-specific string utility macros/functions
-/// These correspond to the C++ macros in the original header
 
 /// String operations (using standard Rust string operations)
 pub trait GameString {

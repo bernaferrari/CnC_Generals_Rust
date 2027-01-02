@@ -323,10 +323,6 @@ pub fn gattling_coast_spin_down(
     Some((GattlingFireLevel::Base, 0))
 }
 
-/// Logic frames per second residual.
-#[cfg(test)]
-pub const GATTLING_LOGIC_FPS: f32 = 30.0;
-
 /// Convert residual msec → logic frames @ 30 FPS.
 #[cfg(test)]
 pub fn gattling_ms_to_frames(ms: u32) -> u32 {
