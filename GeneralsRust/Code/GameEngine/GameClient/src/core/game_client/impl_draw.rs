@@ -122,7 +122,6 @@ impl GameClient {
     }
 
     fn draw_ingame_post_draw_hud(&mut self, frame: u32, counts: &mut LiveInGameHudDrawCounts) {
-        use crate::display::view::{Point3, with_tactical_view_ref};
         use crate::gui::ingame_ui::argb_to_rgba;
         use glam::Vec2;
 
@@ -162,6 +161,7 @@ impl GameClient {
                     .then_some(pos)
             })
             .collect();
+        let camera = self.render.drawable_icon_camera.as_ref();
         if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             let (screen_w, screen_h) = renderer.screen_size();
             let screen_w = if screen_w == 0 {
@@ -225,13 +225,12 @@ impl GameClient {
                 if alpha == 0 || !clear {
                     continue;
                 }
-                let [x, y, z] = text.position;
-                let Some(screen) = with_tactical_view_ref(|view| {
-                    view.world_to_screen(&Point3::new(x, y, z))
-                        .map(|pt| (pt.x as f32, pt.y as f32 - text.rise_at(self.frame)))
-                }) else {
+                let Some((x, y)) =
+                    camera.and_then(|camera| camera.project_on_screen(text.position))
+                else {
                     continue;
                 };
+                let screen = (x, y - text.rise_at(self.frame));
                 let (r, g, b, _) = text.color;
                 let color = [r, g, b, alpha].map(|channel| f32::from(channel) / 255.0);
                 let drop = [0.0, 0.0, 0.0, color[3]];
@@ -243,27 +242,16 @@ impl GameClient {
 
             // C++ InGameUI::updateAndDrawWorldAnimations (InGameUI.cpp:5323-5418).
             let mut badges = Vec::new();
-            let zoom_scale = if world_anims.is_empty() {
-                1.0
-            } else {
-                with_tactical_view_ref(|view| {
-                    let zoom = view.zoom();
-                    if zoom > 0.0 {
-                        view.max_zoom() / zoom
-                    } else {
-                        1.0
-                    }
-                })
-            };
+            let zoom_scale = camera.map_or(1.0, |camera| camera.icon_scale());
             for (animation, prepared) in world_anims.iter().zip(&prepared_animations) {
                 let Some(pos) = *prepared else {
                     continue;
                 };
-                let world = Point3::new(pos[0], pos[1], pos[2]);
                 let alpha = self
                     .effects.owned_world_animations
                     .visible_alpha(animation, animation_logic_frame);
-                let Some(screen) = with_tactical_view_ref(|view| view.world_to_screen(&world))
+                let Some((screen_x, screen_y)) =
+                    camera.and_then(|camera| camera.project_on_screen(pos))
                 else {
                     continue;
                 };
@@ -273,8 +261,8 @@ impl GameClient {
                     let Some(image) = def.frames.iter().flatten()
                         .find_map(|name| owner.images.find_image_by_name(name)) else { continue };
                     if let Some((rect, opacity)) = world_animation_draw_geometry(
-                        screen.x as f32,
-                        screen.y as f32,
+                        screen_x,
+                        screen_y,
                         image.get_image_width(),
                         image.get_image_height(),
                         zoom_scale,
@@ -287,8 +275,8 @@ impl GameClient {
                 }
                 self.effects.owned_world_animations.draw(
                     animation,
-                    screen.x as f32,
-                    screen.y as f32,
+                    screen_x,
+                    screen_y,
                     zoom_scale,
                     alpha,
                     animation_logic_frame,
@@ -330,6 +318,7 @@ impl GameClient {
                         || overlay.caption.as_ref().is_some_and(|c| !c.is_empty()))
             });
 
+        let camera = self.render.drawable_icon_camera.as_ref();
         let display_facts = self.scripts.display.fx().draw_facts();
         let mut animated = Vec::new();
         counts.icon_overlays = 0;
@@ -339,7 +328,7 @@ impl GameClient {
                 let overlay = &drawable.overlay_data;
                 let Some(region) = overlay.health_region else {
                     draw_cpp_construct_percent(renderer, overlay);
-                    draw_cpp_drawable_caption(renderer, overlay);
+                    draw_cpp_drawable_caption(renderer, overlay, camera);
                     continue;
                 };
                 let bar_x = region.lo.x as f32;
@@ -469,7 +458,7 @@ impl GameClient {
                     }
                 }
 
-                draw_cpp_drawable_caption(renderer, overlay);
+                draw_cpp_drawable_caption(renderer, overlay, camera);
 
                 // Keep the second pass in drawable order without cloning captions
                 // or looking drawables up again for each animated icon.
@@ -602,21 +591,19 @@ fn draw_overlay_anim2d_icons(
 fn draw_cpp_drawable_caption(
     renderer: &mut crate::gui::ui_renderer::UIRenderer,
     overlay: &crate::drawable::drawable::DrawableOverlayData,
+    camera: Option<&crate::drawable::drawable::DrawableIconCamera>,
 ) {
-    use crate::display::view::{Point3, with_tactical_view_ref};
     use crate::gui::ui_renderer::UIRect;
     use glam::Vec2;
 
     let Some(caption) = overlay.caption.as_deref().filter(|c| !c.is_empty()) else {
         return;
     };
-    let Some(world) = overlay.caption_world.map(|p| Point3::new(p[0], p[1], p[2])) else {
-        return;
-    };
-    let Some(screen) = with_tactical_view_ref(|view| {
-        view.world_to_screen(&world)
-            .map(|pt| (pt.x as f32, pt.y as f32))
-    }) else {
+    let Some((screen, true)) = overlay
+        .caption_world
+        .zip(camera)
+        .and_then(|(world, camera)| camera.project(world.into()))
+    else {
         return;
     };
     // C++ constructor defaults (InGameUI.cpp:1017-1020): Arial 10 white.
@@ -630,8 +617,8 @@ fn draw_cpp_drawable_caption(
     let char_w = point_size * 0.6;
     let text_w = caption.len() as f32 * char_w;
     let text_h = point_size;
-    let x = screen.0 - text_w * 0.5;
-    let y = screen.1;
+    let x = screen.x as f32 - text_w * 0.5;
+    let y = screen.y as f32;
     let _ = renderer.draw_rect(
         UIRect::new(x - 1.0, y - 1.0, text_w + 2.0, text_h + 2.0),
         [0.0, 0.0, 0.0, 125.0 / 255.0],

@@ -674,15 +674,7 @@ fn apply_frame_overlays(
         .floating_texts
         .iter()
         .filter(|ft| ft.is_active_at(pres.frame.0))
-        .map(|ft| {
-            game_client::gui::ingame_ui::FloatingText {
-                text: ft.text.clone(),
-                position: ft.position.to_array(),
-                color: ft.color_rgba,
-                spawn_frame: ft.spawn_frame,
-                timeout_frames: ft.timeout_frame.saturating_sub(ft.spawn_frame).max(1),
-            }
-        })
+        .map(|ft| ft.native())
         .collect();
     client.set_floating_texts(floating);
     let world_anims = pres

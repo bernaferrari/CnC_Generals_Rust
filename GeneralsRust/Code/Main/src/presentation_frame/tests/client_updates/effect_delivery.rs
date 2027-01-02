@@ -337,6 +337,9 @@ fn presentation_frame_freezes_floating_text_and_world_anim() {
     );
     assert_eq!(cash.vanish_alpha_at(frame), 1.0);
     assert_eq!(cash.vanish_alpha_at(frame + 15), 0.5);
+    // The client checks fog and projects with X and Y on the ground.
+    #[cfg(feature = "game_client")]
+    assert_eq!(cash.native().position[..2], [5.0, 6.0]);
     let anim = &snap.world_anims()[0];
     assert_eq!(anim.z_rise_per_second, 15.0);
     assert_eq!(snap.floating_texts().len(), 2);

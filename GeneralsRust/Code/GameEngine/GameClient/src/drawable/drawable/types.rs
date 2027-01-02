@@ -536,4 +536,17 @@ impl DrawableIconCamera {
         let on_screen = (-1.0..=1.0).contains(&ndc.x) && (-1.0..=1.0).contains(&ndc.y);
         Some((screen, on_screen))
     }
+
+    /// C++ `View::worldToScreen` for a Z-up point: nothing when it is off screen.
+    pub(crate) fn project_on_screen(&self, [x, y, z]: [f32; 3]) -> Option<(f32, f32)> {
+        let (screen, on_screen) = self.project(glam::Vec3::new(x, z, y))?;
+        on_screen.then_some((screen.x as f32, screen.y as f32))
+    }
+
+    /// C++ `getMaxZoom() / getZoom()`: world icons shrink as the camera pulls back.
+    pub(crate) fn icon_scale(&self) -> f32 {
+        /// `View::init` (View.cpp:78).
+        const MAX_ZOOM: f32 = 1.3;
+        if self.zoom > 0.0 { MAX_ZOOM / self.zoom } else { 1.0 }
+    }
 }

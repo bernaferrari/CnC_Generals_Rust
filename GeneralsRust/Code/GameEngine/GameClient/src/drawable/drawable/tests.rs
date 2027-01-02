@@ -582,6 +582,28 @@ fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() 
 }
 
 #[test]
+fn world_texts_and_badges_follow_the_players_camera() {
+    use game_engine::common::message_stream::ScreenProjectionCamera;
+
+    let camera = DrawableIconCamera::new(
+        ScreenProjectionCamera {
+            view_matrix: glam::Mat4::IDENTITY.to_cols_array(),
+            projection_matrix: glam::Mat4::IDENTITY.to_cols_array(),
+            camera_position: [0.0; 3],
+            viewport_origin: [11, 23],
+            viewport_size: [200, 100],
+        },
+        2.6,
+        1.0,
+    );
+    // Ground X and Y come first; the height moves the point up the screen.
+    assert_eq!(camera.project_on_screen([0.5, 0.25, 0.0]), Some((161.0, 73.0)));
+    assert_eq!(camera.project_on_screen([0.5, 0.25, 0.5]), Some((161.0, 48.0)));
+    assert_eq!(camera.project_on_screen([1.5, 0.25, 0.0]), None);
+    assert_eq!(camera.icon_scale(), 0.5);
+}
+
+#[test]
 fn compute_health_region_falls_back_to_seeded_region_without_object() {
     crate::test_support::ensure_ambient_host();
     if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(

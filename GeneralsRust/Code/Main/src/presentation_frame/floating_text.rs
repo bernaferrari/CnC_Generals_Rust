@@ -68,6 +68,19 @@ impl PresentationFloatingText {
         }
     }
 
+    /// The text as the client draws it. Main is Y-up; the client's shroud
+    /// lookup and projection are Z-up.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn native(&self) -> game_client::gui::ingame_ui::FloatingText {
+        game_client::gui::ingame_ui::FloatingText {
+            text: self.text.clone(),
+            position: [self.position.x, self.position.z, self.position.y],
+            color: self.color_rgba,
+            spawn_frame: self.spawn_frame,
+            timeout_frames: self.timeout_frame.saturating_sub(self.spawn_frame).max(1),
+        }
+    }
+
     /// True while the presentation residual still draws the entry.
     ///
     /// Visibility follows the linear vanish window: alpha stays 1.0 through

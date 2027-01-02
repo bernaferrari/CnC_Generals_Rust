@@ -34,7 +34,6 @@ use crate::core::subsystems::{
     create_mouse,
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
-use crate::display::view::with_tactical_view_ref;
 use crate::drawable::*;
 use crate::effects::{DecalManager, EffectsConfig};
 use crate::fx_list::init_fx_list_store;
