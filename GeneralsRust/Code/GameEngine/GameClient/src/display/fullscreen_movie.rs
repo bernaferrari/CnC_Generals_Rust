@@ -2,7 +2,7 @@
 
 use super::display_fx;
 use crate::game_text::GameText;
-use crate::gui::display_string::{DisplayStringHandle, get_display_string_manager};
+use crate::gui::display_string::DisplayString;
 use crate::gui::font::{FontDesc, get_font_library};
 use crate::video_buffer::{SoftwareVideoBuffer, VideoBuffer, VideoBufferType};
 use crate::video_stream::VideoStreamInterface;
@@ -16,7 +16,6 @@ pub(crate) struct FullscreenMovie {
     copyright_hold_time_ms: i32,
     movie_start_time: Option<Instant>,
     copyright_start_time: Option<Instant>,
-    copyright_display_string: Option<DisplayStringHandle>,
 }
 impl Default for FullscreenMovie {
     fn default() -> Self {
@@ -26,7 +25,6 @@ impl Default for FullscreenMovie {
             copyright_hold_time_ms: -1,
             movie_start_time: None,
             copyright_start_time: None,
-            copyright_display_string: None,
         }
     }
 }
@@ -61,9 +59,6 @@ impl FullscreenMovie {
         if let Some((stream, _)) = self.playing.take() {
             stream.close();
         }
-        if let Some(display_string) = self.copyright_display_string.take() {
-            get_display_string_manager().free_display_string(display_string);
-        }
         fx.clear_movie_frame();
         fx.set_copyright_overlay(None);
         self.movie_hold_time_ms = -1;
@@ -76,9 +71,7 @@ impl FullscreenMovie {
         self.playing.is_some()
     }
 
-    fn ensure_copyright_display_string(&mut self, fx: &mut display_fx::DisplayFxState) {
-        let mut manager = get_display_string_manager();
-        let display_string = manager.new_display_string();
+    fn show_copyright(&mut self, fx: &mut display_fx::DisplayFxState) {
         let (font_name, font_size, font_bold) = {
             let language = crate::global_language::get_global_language_data();
             let lang = language.read().ok();
@@ -97,8 +90,8 @@ impl FullscreenMovie {
             }
         };
         let (text_w, text_h) = {
-            let mut display_string_mut = display_string.borrow_mut();
-            display_string_mut.set_text(GameText::fetch("GUI:EACopyright"));
+            let mut text = DisplayString::new();
+            text.set_text(GameText::fetch("GUI:EACopyright"));
             let font_desc = FontDesc::new(&font_name, font_size, font_bold);
             let font_library_handle = get_font_library();
             let mut font_library = match font_library_handle.lock() {
@@ -106,9 +99,9 @@ impl FullscreenMovie {
                 Err(poisoned) => poisoned.into_inner(),
             };
             if let Ok(font) = font_library.get_font(&font_desc) {
-                display_string_mut.set_font(font);
+                text.set_font(font);
             }
-            display_string_mut.get_size()
+            text.get_size()
         };
         fx.set_copyright_overlay(Some(display_fx::CopyrightOverlay {
             text: GameText::fetch("GUI:EACopyright"),
@@ -116,7 +109,6 @@ impl FullscreenMovie {
             height: text_h.max(font_size) as f32,
             font_size: font_size.max(1) as f32,
         }));
-        self.copyright_display_string = Some(display_string);
         self.copyright_start_time = Some(Instant::now());
     }
 
@@ -149,7 +141,7 @@ impl FullscreenMovie {
 
             if self.copyright_hold_time_ms >= 0 || self.movie_hold_time_ms >= 0 {
                 if self.copyright_start_time.is_none() && self.copyright_hold_time_ms >= 0 {
-                    self.ensure_copyright_display_string(fx);
+                    self.show_copyright(fx);
                 }
 
                 let now = Instant::now();

@@ -1,6 +1,5 @@
 use super::*;
 use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
-use gamelogic::helpers::TheGameLogic;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 
 fn authored_mode(mode: i32) -> ScriptAction {

@@ -162,12 +162,12 @@ impl ClientData {
     ) -> GameClientResult<Box<dyn Module>> {
         Ok(match self {
             Self::Laser(data) => Box::new(GameClient::make_owned_laser_module(name_key, data)?),
-            Self::Beacon(data) => match owner {
-                Some((id, frame)) => {
-                    Box::new(BeaconClientUpdateModule::new_at_with_module_data(name_key, data, id, frame))
-                }
-                None => Box::new(BeaconClientUpdateModule::new_with_module_data(name_key, data, INVALID_ID)),
-            },
+            Self::Beacon(data) => {
+                let (id, frame) = owner.unwrap_or((INVALID_ID, 0));
+                Box::new(BeaconClientUpdateModule::new_with_module_data(
+                    name_key, data, id, frame,
+                ))
+            }
             Self::Sway(data) => Box::new(SwayClientUpdateModule::new_with_module_data(
                 name_key,
                 data,

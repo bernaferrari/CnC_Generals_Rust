@@ -197,7 +197,7 @@ pub trait Drawable: std::fmt::Debug + Send + Sync + DrawableDowncast {
         &self,
         renderer: &mut crate::gui::UIRenderer,
         _draw_group_info: &crate::draw_group_info::DrawGroupInfo,
-        _strings: &mut crate::gui::display_string::DisplayStringManager,
+        _labels: &mut crate::gui::GroupLabels,
     ) -> Result<(), Box<dyn Error>> {
         Ok(())
     }

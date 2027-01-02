@@ -3,15 +3,11 @@
 //! Provides a C++-style DisplayString with word-wrap, hotkey highlighting,
 //! and basic size measurement.
 
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::Vec2;
 
 use crate::message_stream::game_message::IRegion2D;
-use crate::system::SubsystemInterface;
-use gamelogic::helpers::TheGameLogic;
 
 use crate::draw_group_info::DrawGroupInfo;
 use crate::game_text::GameText;
@@ -19,21 +15,9 @@ use crate::game_text::GameText;
 use super::font::{FontDesc, GameFont, get_font_library};
 use super::ui_renderer::{UIRect, UIRenderer};
 
-pub type DisplayStringHandle = Rc<RefCell<DisplayString>>;
-
 const DEFAULT_FONT_NAME: &str = "Arial";
 const DEFAULT_FONT_SIZE: i32 = 12;
 const DEFAULT_FONT_BOLD: bool = false;
-/// C++ W3DDisplayStringManager reclaims the render resources of strings not
-/// rendered for this many frames (W3DDisplayStringManager.cpp:163; the
-/// original shipped 60 — 300 keeps long-lived menu/hud strings from
-/// rebuilding their layout every few seconds of invisibility).
-const RENDER_RESOURCE_CLEANUP_FRAMES: u32 = 300;
-
-/// C++ update() inspects a bounded checkpointed window of strings per call
-/// instead of sweeping the whole list (W3DDisplayStringManager.cpp:167-170).
-const LRU_STRINGS_PER_UPDATE: usize = 10;
-
 /// Hotkey glyph placement, resolved once per layout rebuild: the wrapped
 /// line the hotkey char falls on, its char index within that line, and the
 /// measured prefix width used as its x offset. Caches the one measurement
@@ -59,7 +43,6 @@ pub struct DisplayString {
     cached_line_widths: Vec<i32>,
     cached_line_x_offsets: Vec<i32>,
     cached_hotkey: Option<HotkeyPlacement>,
-    last_resource_frame: u32,
     cached_size: (i32, i32),
     dirty: bool,
 }
@@ -137,7 +120,6 @@ impl DisplayString {
             cached_line_widths: Vec::new(),
             cached_line_x_offsets: Vec::new(),
             cached_hotkey: None,
-            last_resource_frame: 0,
             cached_size: (0, 0),
             dirty: true,
         }
@@ -171,7 +153,6 @@ impl DisplayString {
         self.cached_line_widths.clear();
         self.cached_line_x_offsets.clear();
         self.cached_hotkey = None;
-        self.last_resource_frame = 0;
         self.cached_size = (0, 0);
         self.dirty = true;
     }
@@ -252,27 +233,6 @@ impl DisplayString {
         self.cached_size
     }
 
-    /// C++ `W3DDisplayString::usingResources` (W3DDisplayString.h:87): stamp
-    /// the frame on which render resources were last consumed so the
-    /// manager's lazy LRU can reclaim them after a period of disuse.
-    pub fn using_resources(&mut self, frame: u32) {
-        self.last_resource_frame = frame;
-    }
-
-    /// C++ update() resource reclaim (W3DDisplayStringManager.cpp:177-194):
-    /// drop the cached layout so the next draw rebuilds it, and zero the
-    /// stamp so the string is ignored by future sweeps until it renders
-    /// again.
-    fn free_render_resources(&mut self) {
-        self.cached_lines.clear();
-        self.cached_line_widths.clear();
-        self.cached_line_x_offsets.clear();
-        self.cached_hotkey = None;
-        self.cached_size = (0, 0);
-        self.dirty = true;
-        self.last_resource_frame = 0;
-    }
-
     pub fn draw(
         &mut self,
         x: i32,
@@ -306,30 +266,6 @@ impl DisplayString {
         drop_color: u32,
         x_drop: i32,
         y_drop: i32,
-    ) {
-        self.draw_with_renderer_at_frame(
-            renderer,
-            x,
-            y,
-            color,
-            drop_color,
-            x_drop,
-            y_drop,
-            TheGameLogic::get_frame(),
-        );
-    }
-
-    /// Explicit frame-accepting draw path that avoids querying `TheGameLogic::get_frame()`.
-    pub fn draw_with_renderer_at_frame(
-        &mut self,
-        renderer: &mut UIRenderer,
-        x: i32,
-        y: i32,
-        color: u32,
-        drop_color: u32,
-        x_drop: i32,
-        y_drop: i32,
-        frame: u32,
     ) {
         let registered_font = match self.font.as_ref() {
             Some(font) => renderer.registered_font(&font.desc),
@@ -476,10 +412,6 @@ impl DisplayString {
             }
         }
 
-        // C++ W3DDisplayString::draw stamps resource use on every render
-        // (W3DDisplayString.cpp:205-207) so the manager's LRU can reclaim
-        // render data from strings that stop being drawn.
-        self.using_resources(frame);
     }
 
     fn resolve_font(&self) -> Arc<GameFont> {
@@ -787,194 +719,39 @@ fn color_to_rgba(color: u32) -> [f32; 4] {
     [r, g, b, a]
 }
 
-/// DisplayString manager/factory.
-pub struct DisplayStringManager {
-    strings: Vec<DisplayStringHandle>,
-    group_numerals: [Option<DisplayStringHandle>; 10],
-    formation_letter: Option<DisplayStringHandle>,
-    default_font: Option<Arc<GameFont>>,
-    /// C++ `m_currentCheckpoint`: resume point of the lazy LRU sweep so each
-    /// update inspects a bounded window instead of the whole list
-    /// (W3DDisplayStringManager.cpp:157-160, 204).
-    current_checkpoint: Option<DisplayStringHandle>,
+/// The control group numbers and the formation letter drawn beside units.
+#[derive(Default)]
+pub struct GroupLabels {
+    numerals: [DisplayString; 10],
+    formation: DisplayString,
 }
 
-fn apply_draw_group_style(handle: &DisplayStringHandle, text: String, info: &DrawGroupInfo) {
-    let mut display = handle.borrow_mut();
-    display.set_text(text);
+impl GroupLabels {
+    pub fn numeral(&mut self, number: u8, info: &DrawGroupInfo) -> Option<&mut DisplayString> {
+        let label = self.numerals.get_mut(usize::from(number))?;
+        Some(styled(label, &format!("NUMBER:{number}"), info))
+    }
+
+    pub fn formation(&mut self, info: &DrawGroupInfo) -> &mut DisplayString {
+        styled(&mut self.formation, "LABEL:FORMATION", info)
+    }
+}
+
+fn styled<'a>(
+    label: &'a mut DisplayString,
+    text: &str,
+    info: &DrawGroupInfo,
+) -> &'a mut DisplayString {
+    label.set_text(GameText::fetch(text));
     let desc = FontDesc::new(&info.font_name, info.font_size, info.font_is_bold);
-    if let Ok(font) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&desc) {
-        display.set_font(font);
-    }
-}
-
-impl DisplayStringManager {
-    pub fn new() -> Self {
-        Self {
-            strings: Vec::new(),
-            group_numerals: std::array::from_fn(|_| None),
-            formation_letter: None,
-            default_font: None,
-            current_checkpoint: None,
-        }
-    }
-
-    pub fn new_display_string(&mut self) -> DisplayStringHandle {
-        let mut display_string = DisplayString::new();
-        if let Some(font) = self.default_font.clone() {
-            display_string.set_font(font);
-        }
-        let handle = Rc::new(RefCell::new(display_string));
-        self.strings.push(handle.clone());
-        handle
-    }
-
-    pub fn free_display_string(&mut self, handle: DisplayStringHandle) {
-        self.strings.retain(|entry| !Rc::ptr_eq(entry, &handle));
-    }
-
-    /// Checkpointed lazy LRU ported from W3DDisplayStringManager.cpp:150-205:
-    /// walk up to `LRU_STRINGS_PER_UPDATE` strings per call from the last
-    /// checkpoint, freeing render resources of strings whose last render is
-    /// more than `RENDER_RESOURCE_CLEANUP_FRAMES` frames ago. The frame is a
-    /// parameter (C++ reads TheGameClient->getFrame()) so tests can drive
-    /// the clock deterministically.
-    pub fn update_to_frame(&mut self, curr_frame: u32) {
-        let start = self
-            .current_checkpoint
-            .as_ref()
-            .and_then(|checkpoint| {
-                self.strings
-                    .iter()
-                    .position(|string| Rc::ptr_eq(string, checkpoint))
-            })
-            .unwrap_or(0);
-
-        let mut index = start;
-        while index < self.strings.len() && index - start < LRU_STRINGS_PER_UPDATE {
-            let mut string = self.strings[index].borrow_mut();
-            if string.last_resource_frame != 0
-                && curr_frame.saturating_sub(string.last_resource_frame)
-                    > RENDER_RESOURCE_CLEANUP_FRAMES
-            {
-                string.free_render_resources();
-            }
-            index += 1;
-        }
-
-        // Park on the first unvisited string; None restarts at the head on
-        // the next call, matching the C++ checkpoint-at-list-end behavior.
-        self.current_checkpoint = self.strings.get(index).cloned();
-    }
-
-    pub fn get_group_numeral_string(&mut self, numeral: i32, info: &DrawGroupInfo) -> Option<DisplayStringHandle> {
-        let idx = numeral.clamp(0, 9) as usize;
-        if let Some(existing) = self.group_numerals[idx].as_ref() {
-            apply_draw_group_style(existing, GameText::fetch(&format!("NUMBER:{idx}")), info);
-            return Some(existing.clone());
-        }
-
-        let handle = self.new_display_string();
-        apply_draw_group_style(&handle, GameText::fetch(&format!("NUMBER:{idx}")), info);
-        self.group_numerals[idx] = Some(handle.clone());
-        Some(handle)
-    }
-
-    pub fn get_formation_letter_string(&mut self, info: &DrawGroupInfo) -> Option<DisplayStringHandle> {
-        if let Some(existing) = self.formation_letter.as_ref() {
-            apply_draw_group_style(existing, GameText::fetch("LABEL:FORMATION"), info);
-            return Some(existing.clone());
-        }
-
-        let handle = self.new_display_string();
-        apply_draw_group_style(&handle, GameText::fetch("LABEL:FORMATION"), info);
-        self.formation_letter = Some(handle.clone());
-        Some(handle)
-    }
-}
-
-impl Default for DisplayStringManager {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl SubsystemInterface for DisplayStringManager {
-    fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        if self.default_font.is_none() {
-            let desc = FontDesc::new(DEFAULT_FONT_NAME, DEFAULT_FONT_SIZE, DEFAULT_FONT_BOLD);
-            if let Ok(font) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&desc) {
-                self.default_font = Some(font);
-            }
-        }
-        Ok(())
-    }
-
-    fn update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        // C++ W3DDisplayStringManager::update (W3DDisplayStringManager.cpp:
-        // 150-205): lazy LRU sweep over the string list.
-        self.update_to_frame(TheGameLogic::get_frame());
-        Ok(())
-    }
-
-    fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        self.current_checkpoint = None;
-        for string in &self.strings {
-            string.borrow_mut().reset();
-        }
-        Ok(())
-    }
-}
-
-// Owned on UiOwner.display_string_manager (live peel / cfg(test) TLS).
-#[cfg(test)]
-thread_local! {
-    static TEST_DISPLAY_STRING_MANAGER: RefCell<DisplayStringManager> =
-        RefCell::new(DisplayStringManager::new());
-}
-
-fn with_display_string_manager_mut<R>(f: impl FnOnce(&mut DisplayStringManager) -> R) -> R {
-    let mut f = Some(f);
-    #[cfg(test)]
+    if let Ok(font) = get_font_library()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get_font(&desc)
     {
-        return TEST_DISPLAY_STRING_MANAGER.with(|slot| {
-            f.take().expect("display string")(&mut slot.borrow_mut())
-        });
+        label.set_font(font);
     }
-    #[cfg(not(test))]
-    {
-        // No live client: ephemeral manager (standalone callers without GameClient).
-        f.take().expect("display string")(&mut DisplayStringManager::new())
-    }
-}
-
-pub struct DisplayStringManagerAccess;
-
-impl DisplayStringManagerAccess {
-
-    pub fn new_display_string(&mut self) -> DisplayStringHandle {
-        with_display_string_manager_mut(|manager| manager.new_display_string())
-    }
-
-    pub fn free_display_string(&mut self, handle: DisplayStringHandle) {
-        with_display_string_manager_mut(|manager| manager.free_display_string(handle));
-    }
-
-    pub fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        with_display_string_manager_mut(|manager| manager.init())
-    }
-
-    pub fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        with_display_string_manager_mut(|manager| manager.reset())
-    }
-
-    pub fn update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        with_display_string_manager_mut(|manager| manager.update())
-    }
-}
-
-pub fn get_display_string_manager() -> DisplayStringManagerAccess {
-    DisplayStringManagerAccess
+    label
 }
 
 #[cfg(test)]
@@ -1081,57 +858,6 @@ mod tests {
         // Redrawing (and re-entering the layout gate) adds no measurements.
         assert_eq!(string.get_size(), string.cached_size);
         assert_eq!(measures.load(Ordering::SeqCst), after_layout);
-    }
-
-    #[test]
-    fn lru_reclaims_stale_strings_in_checkpoint_windows() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = DisplayStringManager::new();
-        let mut handles = Vec::new();
-        for _ in 0..12 {
-            handles.push(manager.new_display_string());
-        }
-        // A string that laid out but never rendered: stamp 0 means "uses no
-        // resources" and must be ignored by the sweep (C++ :177).
-        let never_rendered = manager.new_display_string();
-        for handle in &handles {
-            let mut string = handle.borrow_mut();
-            string.set_text("stale");
-            let _ = string.get_size();
-            string.using_resources(100);
-        }
-        {
-            let mut string = never_rendered.borrow_mut();
-            string.set_text("idle");
-            let _ = string.get_size();
-        }
-
-        // At exactly the threshold the cache survives (C++ uses strict >).
-        manager.update_to_frame(400);
-        assert!(handles.iter().all(|handle| !handle.borrow().dirty));
-
-        // Frame 401: only the checkpoint window (10 strings) is reclaimed
-        // per update — never a mass sweep.
-        manager.update_to_frame(401);
-        for handle in handles.iter().skip(10) {
-            assert!(handle.borrow().dirty, "window strings free first");
-        }
-        for handle in handles.iter().take(10) {
-            assert!(!handle.borrow().dirty);
-        }
-        assert!(!never_rendered.borrow().dirty);
-
-        // The next update resumes from the checkpoint and reclaims the rest;
-        // freed strings rebuild on demand afterwards.
-        manager.update_to_frame(401);
-        for handle in handles.iter().take(10) {
-            let mut string = handle.borrow_mut();
-            assert!(string.dirty);
-            assert!(string.cached_lines.is_empty());
-            string.update_layout_cache();
-            assert!(!string.dirty, "freed strings rebuild on demand");
-        }
-        assert!(!never_rendered.borrow().dirty);
     }
 
     #[test]

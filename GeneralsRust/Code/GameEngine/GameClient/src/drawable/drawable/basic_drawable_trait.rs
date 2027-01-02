@@ -260,7 +260,7 @@ impl Drawable for BasicDrawable {
         &self,
         renderer: &mut crate::gui::UIRenderer,
         info: &crate::draw_group_info::DrawGroupInfo,
-        strings: &mut crate::gui::display_string::DisplayStringManager,
+        labels: &mut crate::gui::GroupLabels,
     ) -> Result<(), Box<dyn Error>> {
         let overlay = &self.overlay_data;
         if !overlay.queue_ui_text || self.visibility.fully_obscured_by_shroud {
@@ -275,24 +275,21 @@ impl Drawable for BasicDrawable {
                 color = u32::from_be_bytes([255, r as u8, g as u8, b as u8]);
             }
         }
-        let mut draw = |handle: &crate::gui::display_string::DisplayStringHandle, origin: ICoord2D| {
-            Self::draw_caption_string(
-                handle, origin.x, origin.y, color, info.color_for_text_drop_shadow,
-                &info.font_name, info.font_size, info.font_is_bold,
+        let mut draw = |text: &mut crate::gui::DisplayString, origin: ICoord2D| {
+            text.draw_with_drop(
+                origin.x, origin.y, color, info.color_for_text_drop_shadow,
                 info.drop_shadow_offset_x, info.drop_shadow_offset_y, renderer,
             );
         };
         if let Some(number) = overlay.group_numeral
-            && let Some(text) = strings.get_group_numeral_string(i32::from(number), info)
+            && let Some(text) = labels.numeral(number as u8, info)
         {
-            draw(&text, group_label_origin(region, info));
+            draw(text, group_label_origin(region, info));
         }
-        if overlay.show_formation
-            && let Some(text) = strings.get_formation_letter_string(info)
-        {
+        if overlay.show_formation {
             // Drawable.cpp:3154 uses 1.3 times the projected half-width.
             let center_x = region.lo.x + (region.width() as f32 * 0.45).round() as i32;
-            draw(&text, ICoord2D::new(
+            draw(labels.formation(info), ICoord2D::new(
                 center_x + (region.width() as f32 * 0.65) as i32 + 10,
                 (region.lo.y + region.hi.y + 1) / 2,
             ));

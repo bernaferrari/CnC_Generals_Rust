@@ -190,9 +190,7 @@ impl CnCGameEngine {
                 debug!("Menu update_internal: calling gc.update_pre_draw_ui");
             }
             let _ = gc.update_pre_draw_ui();
-            // C++ GameClient.cpp:719-741 — TerrainVisual + DisplayStringManager.
             gc.update_terrain_visual();
-            let _ = gc.update_display_string_manager();
         }
 
         self.complete_receiving_menu_host_requests()?;

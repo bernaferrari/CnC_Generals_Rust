@@ -59,7 +59,7 @@ jobs:
           cargo test --locked --manifest-path "$manifest"
           if [[ -n "$REVIEW_BASE" && "$REVIEW_BASE" != 0000000000000000000000000000000000000000 ]]; then
             baseline=$(mktemp -d)
-            git archive "$REVIEW_BASE:GeneralsRust" Code | tar -x -C "$baseline"
+            git archive "$REVIEW_BASE" Code | tar -x -C "$baseline"
             git diff --relative --name-only -z --diff-filter=ACMR "$REVIEW_BASE" HEAD -- 'Code/*.rs' |
               cargo run --locked --release --manifest-path "$manifest" -- "$baseline"
           fi

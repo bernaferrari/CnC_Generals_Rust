@@ -3,7 +3,6 @@ use super::*;
 use game_engine::common::bit_flags::{ ModelConditionFlags,
 };
 use game_engine::common::ini::{ get_global_data};
-use gamelogic::helpers::TheGameLogic;
 use generals_sim::scripting::frame::TFade;
 
 use generals_game_domain::primitives::NUM_HOTKEY_SQUADS;

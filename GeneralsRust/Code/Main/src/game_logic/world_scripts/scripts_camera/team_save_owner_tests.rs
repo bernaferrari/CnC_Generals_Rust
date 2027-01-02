@@ -209,12 +209,13 @@ fn retained_snapshots_restore_their_own_rosters_in_either_order() {
 #[test]
 fn inactive_singleton_keeps_its_saved_head_and_does_not_activate_on_restore() {
     let (mut source, first, second) = world();
+    // Defining a singleton team creates its only instance.
+    source.team_factory.lock().unwrap().set_next_team_id(10);
     definition(&source, true);
     release_members(&mut source, first, second);
     {
         let mut factory = source.team_factory.lock().unwrap();
-        factory.set_next_team_id(10);
-        let team = factory.create_inactive_team("SavedRoster").unwrap();
+        let team = factory.find_team("SavedRoster").unwrap();
         team.write().unwrap().add_member(second.0);
     }
     let snapshot = SnapshotBuilder::new()

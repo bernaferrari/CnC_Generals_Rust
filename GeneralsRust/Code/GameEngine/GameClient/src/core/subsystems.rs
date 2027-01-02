@@ -41,49 +41,6 @@ impl SubsystemInterface for FontLibrarySubsystem {
     }
 }
 
-/// Display string manager wrapper for legacy UI text.
-#[derive(Default)]
-pub struct DisplayStringManagerSubsystem;
-
-impl DisplayStringManagerSubsystem {
-    pub fn new() -> Self {
-        Self
-    }
-
-    pub fn post_process_load(
-        &mut self,
-        info: &crate::draw_group_info::DrawGroupInfo,
-        manager: &mut crate::gui::display_string::DisplayStringManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        // Prime shared display strings after the receiving core systems are up.
-        for numeral in 0..=9 {
-            let _ = manager.get_group_numeral_string(numeral, info);
-        }
-        let _ = manager.get_formation_letter_string(info);
-        Ok(())
-    }
-}
-
-impl SubsystemInterface for DisplayStringManagerSubsystem {
-    fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let mut manager = crate::gui::display_string::get_display_string_manager();
-        manager.init()?;
-        Ok(())
-    }
-
-    fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let mut manager = crate::gui::display_string::get_display_string_manager();
-        manager.reset()?;
-        Ok(())
-    }
-
-    fn update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        let mut manager = crate::gui::display_string::get_display_string_manager();
-        manager.update()?;
-        Ok(())
-    }
-}
-
 /// Video player subsystem state.
 pub struct VideoPlayerSubsystem {
     slot: VideoPlayerHandle,

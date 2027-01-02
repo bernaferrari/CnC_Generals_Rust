@@ -240,9 +240,6 @@ impl CnCGameEngine {
         if let Err(e) = self.control.game_client.init_game_subsystems() {
             warn!("GameClient game subsystems init failed: {}", e);
         }
-        if let Err(e) = self.control.game_client.post_process_display_strings() {
-            warn!("GameClient post-process display strings failed: {}", e);
-        }
         // init_display_subsystems loaded GameText; publish its completed
         // immutable labels before any native event can open ReplayMenu.
         self.admit_replay_menu_application_metadata();

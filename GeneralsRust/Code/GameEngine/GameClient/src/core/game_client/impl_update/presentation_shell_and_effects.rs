@@ -99,7 +99,6 @@ impl GameClient {
         if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             renderer.finish_client_presentation();
         }
-        self.update_display_string_manager()?;
         self.pump_message_stream_to_receiving_owner(recorder, receive)?;
         self.timing.rendered_object_count = 0;
         Ok(())

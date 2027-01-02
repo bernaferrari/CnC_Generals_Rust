@@ -96,6 +96,12 @@ impl ScriptExecutionDriver for Callback<'_> {
     fn initialize_named_cache(&mut self) -> Option<()> {
         Some(())
     }
+    fn update_team_states(
+        &mut self,
+        interpreter: &ScriptInterpreter,
+    ) -> Option<generals_sim::GameLogicResult<()>> {
+        HostScriptExecutionDriver::new(self.world).update_team_states(interpreter)
+    }
     fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
         HostScriptExecutionDriver::new(self.world).after_action()?;
         if !self.changed {

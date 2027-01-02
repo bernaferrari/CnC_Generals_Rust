@@ -68,7 +68,7 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     assert_eq!(run(&mut source, &source_engine, 1), [false, false, true]);
     assert_eq!(run(&mut peer, &peer_engine, 1), [true, false, false]);
     source.set_ai_difficulty(1, generals_game_domain::AIDifficulty::Easy);
-    peer_engine.frame_mut().difficulty = GameDifficulty::Hard.into();
+    peer_engine.frame_mut().difficulty = AIDifficulty::Hard;
     assert_eq!(run(&mut source, &source_engine, 2), [true, false, false]);
     assert_eq!(run(&mut peer, &peer_engine, 2), [false, false, true]);
 
@@ -76,7 +76,7 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     // script in a world that has not admitted its roster yet.
     let mut world = GameLogic::new();
     let engine = generals_main::game_logic::detached_script_interpreter();
-    engine.frame_mut().difficulty = GameDifficulty::Hard.into();
+    engine.frame_mut().difficulty = AIDifficulty::Hard;
     engine
         .install_script_list(0, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();

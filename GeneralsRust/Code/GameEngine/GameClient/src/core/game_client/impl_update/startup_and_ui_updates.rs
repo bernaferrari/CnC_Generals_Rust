@@ -16,11 +16,6 @@ impl GameClient {
         Ok(())
     }
 
-    pub fn update_display_string_manager(&self) -> GameClientResult<()> {
-        crate::display_string_manager::update_display_string_manager()
-            .map_err(|err| GameClientError::SubsystemError(format!("{err}")))
-    }
-
     fn set_frame_rate(&mut self, duration_per_frame: Duration) -> GameClientResult<()> {
         if duration_per_frame.is_zero() {
             return Err(GameClientError::InvalidOperation(

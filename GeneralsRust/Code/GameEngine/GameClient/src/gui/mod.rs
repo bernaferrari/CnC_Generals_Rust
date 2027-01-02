@@ -44,7 +44,7 @@ pub use campaign_playthrough::{
     run_retail_campaign_and_challenge_playthrough, start_challenge_playthrough,
 };
 pub use challenge_generals::NUM_GENERALS;
-pub use display_string::{DisplayString, DisplayStringHandle, DisplayStringManager};
+pub use display_string::{DisplayString, GroupLabels};
 pub use font::{
     FontData, FontDesc, FontError, FontLibrary, FontMetrics, GameFont, get_font_library,
 };

@@ -409,15 +409,11 @@ impl GameClient {
             self.drawables.text_bearing_drawables.clear();
             return Ok(());
         };
-        self.ui.ui_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
-            for &drawable_id in &self.drawables.text_bearing_drawables {
-                if let Some(drawable) = self.drawables.drawable_map.get(&drawable_id) {
-                    drawable.draw_ui_text(renderer, &draw_group_info, strings)?;
-                }
+        for drawable_id in std::mem::take(&mut self.drawables.text_bearing_drawables) {
+            if let Some(drawable) = self.drawables.drawable_map.get(&drawable_id) {
+                drawable.draw_ui_text(renderer, &draw_group_info, &mut self.ui.group_labels)?;
             }
-            Ok(())
-        })?;
-        self.drawables.text_bearing_drawables.clear();
+        }
         Ok(())
     }
 

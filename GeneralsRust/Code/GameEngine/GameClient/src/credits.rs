@@ -9,7 +9,7 @@ use game_engine::common::language::Language;
 
 use crate::color::{Color, game_get_color_components, game_make_color};
 use crate::global_language::get_global_language_data;
-use crate::gui::display_string::{DisplayString, DisplayStringHandle};
+use crate::gui::display_string::DisplayString;
 use crate::gui::font::{FontDesc, GameFont};
 use std::sync::Arc;
 
@@ -43,8 +43,6 @@ pub struct CreditsLine {
     second_text: String,
     use_second: bool,
     done: bool,
-    display_string: Option<DisplayStringHandle>,
-    second_display_string: Option<DisplayStringHandle>,
     pos_x: i32,
     pos_y: i32,
     height: i32,
@@ -82,8 +80,6 @@ impl CreditsLine {
             second_text: String::new(),
             use_second: false,
             done: false,
-            display_string: None,
-            second_display_string: None,
             pos_x: 0,
             pos_y: 0,
             height: 0,
@@ -148,9 +144,6 @@ impl CreditsManager {
     }
 
     pub fn reset(&mut self) {
-        for line in &mut self.credit_lines {
-            Self::free_display_strings(line);
-        }
         self.displayed_lines.clear();
         self.is_finished = false;
         self.credit_index = 0;
@@ -207,9 +200,7 @@ impl CreditsManager {
                 y_test = line.pos_y + (line.height + CREDIT_SPACE_OFFSET) * offset_end;
                 let remove =
                     (self.scroll_down && y_test > end) || (!self.scroll_down && y_test < end);
-                if remove {
-                    Self::free_display_strings(line);
-                } else {
+                if !remove {
                     kept.push_back(index);
                 }
             }
@@ -390,33 +381,25 @@ impl CreditsManager {
                 .or_else(|_| GameFont::new(self.normal_font.clone()))
                 .map(Arc::new)
                 .ok();
-            let make_string = |text: &str| {
+            let measure = |text: &str| {
                 let mut display = DisplayString::new();
                 if let Some(font) = &font {
                     display.set_font(font.clone());
                 }
                 display.set_text(text.to_owned());
-                let size = display.get_size();
-                (DisplayStringHandle::new(std::cell::RefCell::new(display)), size)
+                display.get_size()
             };
             if !line.text.is_empty() {
-                let (display, (width, height)) = make_string(&line.text);
+                let (width, height) = measure(&line.text);
                 line.height = height;
                 line.pos_x = display_width / 2 - width / 2;
-                line.display_string = Some(display);
             }
             if line.use_second && !line.second_text.is_empty() {
-                let (display, (_, height)) = make_string(&line.second_text);
+                let (_, height) = measure(&line.second_text);
                 line.height = height;
-                line.second_display_string = Some(display);
             }
         }
         line.pos_y = start + line.height * offset_start;
-    }
-
-    fn free_display_strings(line: &mut CreditsLine) {
-        line.display_string = None;
-        line.second_display_string = None;
     }
 
     fn to_display_text(text: &str, localize: &impl Fn(&str) -> String) -> String {

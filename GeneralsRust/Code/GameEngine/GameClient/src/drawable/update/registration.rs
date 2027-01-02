@@ -71,6 +71,7 @@ fn beacon_client_update_module_factory(
         NameKeyGenerator::name_to_key("BeaconClientUpdate"),
         module_data,
         resolve_owner_id(&thing),
+        0,
     ))
 }
 

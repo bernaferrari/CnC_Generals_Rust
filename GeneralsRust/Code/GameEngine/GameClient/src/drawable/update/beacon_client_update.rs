@@ -2,7 +2,6 @@
 // Ported from C++ BeaconClientUpdate.cpp/.h.
 
 use generals_game_domain::primitives::{ ObjectID, UnsignedInt};
-use gamelogic::helpers::{TheGameLogic,};
 use game_engine::common::thing::module::{
     Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
@@ -22,19 +21,6 @@ impl BeaconClientUpdateModule {
     }
 
     pub fn new_with_module_data(
-        module_name_key: NameKeyType,
-        module_data: ModuleDataHandle,
-        owner_id: ObjectID,
-    ) -> Self {
-        Self::new_at_with_module_data(
-            module_name_key,
-            module_data,
-            owner_id,
-            TheGameLogic::get_frame(),
-        )
-    }
-
-    pub fn new_at_with_module_data(
         module_name_key: NameKeyType,
         module_data: ModuleDataHandle,
         owner_id: ObjectID,
@@ -105,7 +91,7 @@ mod tests {
         data.frames_between_radar_pulses = 90;
         data.radar_pulse_duration = 12;
         let handle = ModuleDataHandle::new(data);
-        let module = BeaconClientUpdateModule::new_with_module_data(11, handle.clone(), 22);
+        let module = BeaconClientUpdateModule::new_with_module_data(11, handle.clone(), 22, 0);
         assert!(ModuleDataHandle::ptr_eq(&module.module_data, &handle));
         let config = module.module_data.read().get_beacon_client_update_config().unwrap();
         assert_eq!(config.frames_between_radar_pulses, 90);

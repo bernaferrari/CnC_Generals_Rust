@@ -10,7 +10,6 @@ use game_engine::common::system::critical_section::{
 pub struct SubsystemManager {
     input_mouse: Option<crate::input::Mouse>,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
-    display_strings: Option<Arc<Mutex<DisplayStringManagerSubsystem>>>,
     in_game_ui: Option<InGameUi>,
     video_player: Option<Arc<Mutex<VideoPlayerSubsystem>>>,
 }
@@ -22,7 +21,6 @@ impl SubsystemManager {
         Self {
             input_mouse: None,
             font_library: None,
-            display_strings: None,
             in_game_ui: None,
             video_player: None,
         }
@@ -45,9 +43,6 @@ impl SubsystemManager {
         }
 
 
-        if let Some(ref display_strings) = self.display_strings {
-            lock_or_recover(display_strings).reset()?;
-        }
 
         if let Some(ref video) = self.video_player {
             lock_or_recover(video).reset()?;

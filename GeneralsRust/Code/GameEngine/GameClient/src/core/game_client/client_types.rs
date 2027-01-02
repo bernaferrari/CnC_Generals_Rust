@@ -18,6 +18,7 @@ impl Default for ClientStoreDefs {
 
 pub(crate) struct ClientUi {
     ui_renderer: Option<crate::gui::UIRenderer>,
+    group_labels: crate::gui::GroupLabels,
     /// Text, shell, lobby and screen state of this client.
     ui_owner: crate::gui::ui_state::UiOwner,
     receiving_ui_images: Option<crate::display::image::ImageCollection>,

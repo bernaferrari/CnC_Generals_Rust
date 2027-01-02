@@ -17,6 +17,7 @@ impl GameClient {
         Ok(Self {
             ui: ClientUi {
                 ui_renderer: None,
+                group_labels: Default::default(),
                 ui_owner,
                 receiving_ui_images: None,
                 draw_group_info: None,
@@ -148,7 +149,6 @@ impl GameClient {
         self.init_input_subsystems()?;
         self.init_display_subsystems()?;
         self.init_game_subsystems()?;
-        self.post_process_display_strings()?;
         self.reset_message_stream()?;
         self.init_network_bridge();
         self.init_recorder_bridge();
@@ -490,12 +490,6 @@ impl GameClient {
         }
 
 
-        if self.subsystem_manager.display_strings.is_none() {
-            let mut display_strings = DisplayStringManagerSubsystem::new();
-            display_strings.init()?;
-            self.subsystem_manager.display_strings = Some(Arc::new(Mutex::new(display_strings)));
-        }
-
         log::debug!("init_display_subsystems done");
         Ok(())
     }
@@ -603,22 +597,6 @@ impl GameClient {
             self.subsystem_manager.video_player = Some(Arc::new(Mutex::new(video_player)));
         }
 
-        Ok(())
-    }
-
-    pub fn post_process_display_strings(&mut self) -> GameClientResult<()> {
-        let draw_group_info = self.ensure_draw_group_info();
-        let draw_group_info = read_or_recover(&draw_group_info);
-        if let Some(display_strings) = self.subsystem_manager.display_strings.as_ref() {
-            let mut display_strings = display_strings.lock().map_err(|_| {
-                GameClientError::SubsystemError(
-                    "Display string manager lock poisoned during post-process load".to_string(),
-                )
-            })?;
-            self.ui.ui_owner.with_display_string_manager_mut(|manager| {
-                display_strings.post_process_load(&draw_group_info, manager)
-            })?;
-        }
         Ok(())
     }
 

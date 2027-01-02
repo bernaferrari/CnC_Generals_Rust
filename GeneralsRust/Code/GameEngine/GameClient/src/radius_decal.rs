@@ -12,7 +12,6 @@ use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, Unsig
 use game_engine::common::thing::radius_decal_data::{
     SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL,
 };
-use gamelogic::helpers::TheGameLogic;
 use glam::Vec3;
 use parking_lot::Mutex;
 use std::sync::{Arc, RwLock as StdRwLock};

@@ -114,32 +114,4 @@ impl BasicDrawable {
         self.tint.previous_status = self.tint.status;
     }
 
-    pub(super) fn draw_caption_string(
-        text_handle: &crate::gui::display_string::DisplayStringHandle,
-        x: i32,
-        y: i32,
-        color: u32,
-        drop_color: u32,
-        font_name: &str,
-        font_size: i32,
-        font_is_bold: bool,
-        drop_shadow_offset_x: i32,
-        drop_shadow_offset_y: i32,
-        renderer: &mut crate::gui::UIRenderer,
-    ) {
-        let mut text = text_handle.borrow_mut();
-        let font_desc = FontDesc::new(font_name, font_size, font_is_bold);
-        if let Ok(font) = lock_or_recover(&get_font_library()).get_font(&font_desc) {
-            text.set_font(font);
-        }
-        text.draw_with_drop(
-            x,
-            y,
-            color,
-            drop_color,
-            drop_shadow_offset_x,
-            drop_shadow_offset_y,
-            renderer,
-        );
-    }
 }

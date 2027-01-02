@@ -6,7 +6,6 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::game_text::GameText;
-use crate::gui::display_string::DisplayStringManager;
 use crate::gui::lan_setup::LanSetup;
 use crate::gui::skirmish_setup::SkirmishSetup;
 
@@ -150,7 +149,6 @@ struct UiOwnerState {
     lan_setup: Arc<Mutex<LanSetup>>,
     /// Client-owned network state (offline stub queues, or the real services).
     network_compat: crate::NetworkState,
-    display_strings: RefCell<DisplayStringManager>,
 }
 
 /// Shared handle to one client's UI state.
@@ -167,16 +165,8 @@ impl UiOwner {
                 skirmish_setup: Arc::default(),
                 lan_setup: Arc::default(),
                 network_compat: crate::NetworkState::new(),
-                display_strings: RefCell::new(DisplayStringManager::new()),
             }),
         }
-    }
-
-    pub(crate) fn with_display_string_manager_mut<R>(
-        &self,
-        f: impl FnOnce(&mut DisplayStringManager) -> R,
-    ) -> R {
-        f(&mut self.state.display_strings.borrow_mut())
     }
 
     /// This client's `TheSkirmishGameInfo` lobby.
