@@ -518,7 +518,7 @@ mod tests {
         assert!(script.enabled);
         assert!(script.parameters.is_empty());
 
-        script.set_parameter("param1".to_string(), "value1".to_string());
+        script.parameters.insert("param1".to_string(), "value1".to_string());
         assert_eq!(script.get_parameter("param1"), Some(&"value1".to_string()));
         assert_eq!(script.get_parameter("nonexistent"), None);
     }

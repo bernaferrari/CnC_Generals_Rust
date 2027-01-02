@@ -247,10 +247,10 @@ jobs:
           grep -Fq 'high_refresh_drive_keeps_thirty_logic_ticks_per_second ... ok' "$RUNNER_TEMP/headless-main.log"
           grep -Fq 'command_previews_leave_completed_money_and_audio_for_one_capture ... ok' "$RUNNER_TEMP/headless-main.log"
 
-      - name: Test renderer integration without GameClient or a GPU adapter
+      - name: Test renderer integration without a GPU adapter
         shell: bash
         run: |
-          cargo test --locked -p generals_main --no-default-features --features renderer --lib -- \
+          cargo test --locked -p generals_main --lib -- \
             graphics::laser_segment_upload::tests:: native_semantic_audio_limit_is_shared \
             --color never --format pretty --test-threads=1 | tee "$RUNNER_TEMP/renderer.log"
           grep -Fq 'packs_projectile_stream_trail_segments ... ok' "$RUNNER_TEMP/renderer.log"

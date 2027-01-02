@@ -188,10 +188,8 @@ class NativeLinkDirectives(unittest.TestCase):
         script = Path(__file__).resolve().parents[1] / "build.rs"
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "build-script"
-            for renderer, client in ((False, False), (True, False), (True, True)):
+            for client in (False, True):
                 flags = []
-                if renderer:
-                    flags.extend(["--cfg", 'feature="renderer"'])
                 if client:
                     flags.extend(["--cfg", 'feature="game_client"'])
                 subprocess.run(["rustc", "--edition=2024", script, "-o", binary, *flags], check=True)
@@ -201,16 +199,16 @@ class NativeLinkDirectives(unittest.TestCase):
                     ("linux", ("X11", "Xi", "Xrandr"), ("asound",)),
                     ("windows", (), ()),
                 ):
-                    with self.subTest(target=target, renderer=renderer, client=client):
+                    with self.subTest(target=target, client=client):
                         env = dict(os.environ, CARGO_CFG_TARGET_OS=target, CARGO_CFG_TARGET_ARCH="x86_64")
                         lines = subprocess.check_output([binary], env=env, text=True).splitlines()
                         for library in graphics:
-                            self.assertEqual(f"cargo:rustc-link-lib={library}" in lines, renderer)
+                            self.assertEqual(f"cargo:rustc-link-lib={library}" in lines, client)
                         for library in audio:
                             self.assertEqual(f"cargo:rustc-link-lib={library}" in lines, client)
                         if target == "windows":
                             self.assertNotIn("cargo:rustc-link-arg=/SUBSYSTEM:WINDOWS", lines)
                             self.assertEqual(
                                 "cargo:rustc-link-arg-bin=generals=/SUBSYSTEM:WINDOWS" in lines,
-                                renderer,
+                                client,
                             )

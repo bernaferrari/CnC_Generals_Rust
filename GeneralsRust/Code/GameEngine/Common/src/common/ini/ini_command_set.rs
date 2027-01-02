@@ -556,7 +556,7 @@ mod tests {
 
         // Add a command set
         let command_set = manager.new_command_set("TestSet".to_string());
-        command_set.add_button("TestButton".to_string()).unwrap();
+        command_set.set_button_at_position(0, "TestButton".to_string()).unwrap();
 
         assert_eq!(manager.count(), 1);
 
@@ -576,7 +576,7 @@ mod tests {
 
         // Create base command set
         let base_set = manager.new_command_set("TestSet".to_string());
-        base_set.add_button("Button1".to_string()).unwrap();
+        base_set.set_button_at_position(0, "Button1".to_string()).unwrap();
         let base_set_copy = base_set.clone();
 
         // Create override
@@ -590,8 +590,8 @@ mod tests {
         let mut command_set = CommandSet::new("TestSet".to_string());
 
         // Valid set
-        command_set.add_button("Button1".to_string()).unwrap();
-        command_set.add_button("Button2".to_string()).unwrap();
+        command_set.set_button_at_position(0, "Button1".to_string()).unwrap();
+        command_set.set_button_at_position(1, "Button2".to_string()).unwrap();
         assert!(command_set.validate().is_ok());
 
         // C++ CommandSet::parseCommandButton stores per-slot pointers and allows

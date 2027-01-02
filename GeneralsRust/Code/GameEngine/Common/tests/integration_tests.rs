@@ -82,14 +82,3 @@ fn test_threading_thread_pool() {
     assert_eq!(counter.load(Ordering::SeqCst), 20);
 }
 
-#[test]
-fn test_os_display_modes() {
-    let mode = os_display::DisplayMode::new(1920, 1080, 32, 60);
-    assert_eq!(mode.width, 1920);
-    assert_eq!(mode.height, 1080);
-    assert_eq!(mode.aspect_ratio(), 16.0 / 9.0);
-
-    let mode_4_3 = os_display::DisplayMode::new(1024, 768, 32, 60);
-    assert_eq!(mode_4_3.aspect_ratio(), 4.0 / 3.0);
-}
-

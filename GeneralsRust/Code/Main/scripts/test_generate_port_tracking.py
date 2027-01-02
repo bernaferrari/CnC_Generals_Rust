@@ -109,11 +109,11 @@ class GeneratePortTrackingTests(unittest.TestCase):
 
     def test_ai_states_hint_targets_the_canonical_runtime_module(self) -> None:
         key = ("Source", "GameLogic/AI/AIStates.cpp")
-        destination = "GameLogic/src/ai/states/mod.rs"
+        destination = "Sim/src/object/ai/states.rs"
         self.assertEqual(tracking.MANUAL_CPP_TO_RUST[key], destination)
         engine_root = SCRIPT_DIR.parents[2] / "Code/GameEngine"
         self.assertTrue((engine_root / destination).is_file())
-        self.assertFalse((engine_root / "GameLogic/src/ai/ai_states").exists())
+        self.assertFalse((engine_root / "GameLogic/src/ai").exists())
 
     def test_production_hint_destinations_exist_in_repository(self) -> None:
         engine_root = SCRIPT_DIR.parents[2] / "Code/GameEngine"

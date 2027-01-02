@@ -51,6 +51,10 @@ impl ScriptExecutionDriver for Headless {
     fn initialize_named_cache(&mut self) -> Option<()> {
         Some(())
     }
+
+    fn update_team_states(&mut self, _: &ScriptInterpreter) -> Option<GameLogicResult<()>> {
+        Some(Ok(()))
+    }
 }
 
 fn run(
@@ -150,6 +154,10 @@ struct SideWorld {
 }
 
 impl ScriptExecutionDriver for SideWorld {
+    fn initialize_named_cache(&mut self) -> Option<()> {
+        Some(())
+    }
+
     fn side_script_current_player(&self, side: usize) -> ScriptOwnerQuery<Option<String>> {
         ScriptOwnerQuery::Present((side == 1).then(|| "AuthoredSide".into()))
     }

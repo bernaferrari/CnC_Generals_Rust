@@ -141,12 +141,10 @@ mod tests {
     #[test]
     fn test_disable_info() {
         let name = AsciiString::from("TestUnit");
-        let info = DisableInfo::new(name.clone(), DisableableType::Unit, DisableReason::Balance)
-            .with_description(AsciiString::from("Too powerful"));
+        let info = DisableInfo::new(name.clone(), DisableableType::Unit, DisableReason::Balance);
 
         assert_eq!(info.name, name);
         assert_eq!(info.object_type, DisableableType::Unit);
         assert_eq!(info.reason, DisableReason::Balance);
-        assert_eq!(info.description.as_str(), "Too powerful");
     }
 }

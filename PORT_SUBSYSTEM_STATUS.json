@@ -1,91 +1,129 @@
 {
-  "generated_at_utc": "2027-01-02T10:27:34.444392+00:00",
-  "inputs": {
-    "cpp_include_root": "GeneralsMD/Code/GameEngine/Include",
-    "cpp_source_root": "GeneralsMD/Code/GameEngine/Source",
-    "rust_root": "GeneralsRust/Code/GameEngine"
+  "input_digest": "68e78a8995599326aef869880f51e15dd0f6df711671f5e793ac138a339fa20a",
+  "metric_contract": {
+    "behavior_requires_explicit_evidence": true,
+    "candidate_mapping_is_reviewed": false,
+    "inventory_is_behavior_parity": false,
+    "test_shim_telemetry_credit_implementation": false
   },
-  "source": "generate_port_tracking.py",
-  "subsystems": {
-    "Common": {
-      "include": {
-        "found": 96,
-        "found_by_basename": 7,
-        "missing": 35,
-        "parity_percent": 74.64,
-        "total": 138
+  "schema_version": 1,
+  "source": "GeneralsRust/Code/Main/scripts/generate_port_provenance.py",
+  "summary": {
+    "all_inventory_entries": 2961,
+    "behavior_evidence": {
+      "by_confidence": {
+        "exact": 2,
+        "tolerance": 0
       },
-      "source": {
-        "found": 113,
-        "found_by_basename": 5,
-        "missing": 14,
-        "parity_percent": 89.39,
-        "total": 132
+      "by_evidence_scope": {
+        "original_cpp": 2
+      },
+      "by_provenance_scope": {
+        "game_engine": {
+          "units_with_records": 5,
+          "verified_units": 2
+        },
+        "game_engine_device": {
+          "units_with_records": 2,
+          "verified_units": 0
+        },
+        "libraries": {
+          "units_with_records": 0,
+          "verified_units": 0
+        },
+        "main": {
+          "units_with_records": 0,
+          "verified_units": 0
+        },
+        "tools": {
+          "units_with_records": 0,
+          "verified_units": 0
+        }
+      },
+      "informational_records": 6,
+      "rejected_records": 4,
+      "units_with_records": 7,
+      "unmatched_units": [],
+      "verified_units": 2
+    },
+    "behavior_verified": 2,
+    "blockers_by_kind": {
+      "duplicate_implementation_destination": 213,
+      "missing_mapping": 967,
+      "no_reachable_implementation": 999,
+      "ownership_range": 5,
+      "ownership_symbol": 49,
+      "stale_mapped_path": 6,
+      "unreviewed_mapping": 1372,
+      "unreviewed_source_range_ownership": 44,
+      "unreviewed_symbol_ownership": 1388
+    },
+    "by_scope": {
+      "game_engine": {
+        "behavior_evidence_units": 5,
+        "behavior_verified": 2,
+        "deferred_network": 47,
+        "reachable_implementation_candidates": 282,
+        "required": 539,
+        "reviewed_path_implementations": 12,
+        "source_range_ownership_reviewed": 1,
+        "symbol_ownership_reviewed": 1,
+        "translation_units": 586
+      },
+      "game_engine_device": {
+        "behavior_evidence_units": 2,
+        "behavior_verified": 0,
+        "deferred_network": 0,
+        "reachable_implementation_candidates": 19,
+        "required": 103,
+        "reviewed_path_implementations": 0,
+        "source_range_ownership_reviewed": 0,
+        "symbol_ownership_reviewed": 0,
+        "translation_units": 103
+      },
+      "libraries": {
+        "behavior_evidence_units": 0,
+        "behavior_verified": 0,
+        "deferred_network": 0,
+        "reachable_implementation_candidates": 66,
+        "required": 378,
+        "reviewed_path_implementations": 0,
+        "source_range_ownership_reviewed": 0,
+        "symbol_ownership_reviewed": 0,
+        "translation_units": 378
+      },
+      "main": {
+        "behavior_evidence_units": 0,
+        "behavior_verified": 0,
+        "deferred_network": 0,
+        "reachable_implementation_candidates": 1,
+        "required": 1,
+        "reviewed_path_implementations": 0,
+        "source_range_ownership_reviewed": 0,
+        "symbol_ownership_reviewed": 0,
+        "translation_units": 1
+      },
+      "tools": {
+        "behavior_evidence_units": 0,
+        "behavior_verified": 0,
+        "deferred_network": 0,
+        "reachable_implementation_candidates": 44,
+        "required": 368,
+        "reviewed_path_implementations": 0,
+        "source_range_ownership_reviewed": 0,
+        "symbol_ownership_reviewed": 0,
+        "translation_units": 368
       }
     },
-    "GameClient": {
-      "include": {
-        "found": 44,
-        "found_by_basename": 2,
-        "missing": 48,
-        "parity_percent": 48.94,
-        "total": 94
-      },
-      "source": {
-        "found": 45,
-        "found_by_basename": 2,
-        "missing": 100,
-        "parity_percent": 31.97,
-        "total": 147
-      }
-    },
-    "GameLogic": {
-      "include": {
-        "found": 57,
-        "found_by_basename": 67,
-        "missing": 144,
-        "parity_percent": 46.27,
-        "total": 268
-      },
-      "source": {
-        "found": 51,
-        "found_by_basename": 65,
-        "missing": 143,
-        "parity_percent": 44.79,
-        "total": 259
-      }
-    },
-    "GameNetwork": {
-      "include": {
-        "found": 52,
-        "found_by_basename": 0,
-        "missing": 0,
-        "parity_percent": 100.0,
-        "total": 52
-      },
-      "source": {
-        "found": 47,
-        "found_by_basename": 0,
-        "missing": 0,
-        "parity_percent": 100.0,
-        "total": 47
-      }
-    },
-    "Precompiled": {
-      "include": {
-        "found": 0,
-        "found_by_basename": 0,
-        "missing": 1,
-        "parity_percent": 0.0,
-        "total": 1
-      },
-      "source": {
-        "found": 0,
-        "found_by_basename": 0,
-        "missing": 1,
-        "parity_percent": 0.0,
-        "total": 1
-      }
-    }
+    "deferred_network_translation_units": 47,
+    "duplicate_implementation_destinations": 99,
+    "orphan_ownership_records": 0,
+    "reachable_implementation_candidates": 390,
+    "required_translation_units": 1389,
+    "reviewed_path_implementations": 12,
+    "source_range_ownership_reviewed": 1,
+    "strict_blockers": 5043,
+    "symbol_ownership_reviewed": 1,
+    "translation_units": 1436
   }
 }
