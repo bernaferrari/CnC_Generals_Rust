@@ -20,7 +20,6 @@ mod command_hints;
 mod combat;
 pub use combat::{CombatObservations, SceneCapture};
 mod command_frame;
-#[cfg(feature = "game_client")]
 pub use command_frame::{
     CasterCommands, CommandAim, CommandFrame, CommandOffer, PromotionOffer, accepts_command_object,
     is_superweapon,
