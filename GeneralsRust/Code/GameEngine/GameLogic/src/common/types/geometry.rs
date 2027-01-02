@@ -9,9 +9,7 @@
 // sim-owned re-exports remain here — generals_game_domain sits below
 // generals_sim in the dep graph, so these cannot live there.
 
-pub use generals_sim::object::BodyDamageType;
+pub(crate) use generals_sim::object::BodyDamageType;
 
-pub use generals_sim::terrain::{BRIDGE_MAX_TOWERS, BridgeTowerType, Region2D};
 
-/// Map dimensions and scaling constants (matching C++ definitions)
-pub use generals_sim::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
+pub(crate) use generals_sim::terrain::MAP_XY_FACTOR;

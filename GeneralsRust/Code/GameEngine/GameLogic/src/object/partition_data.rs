@@ -6,7 +6,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::common::{Coord3D, KindOf, MAX_PLAYER_COUNT, ObjectShroudStatus, Relationship};
+use crate::common::{KindOf, MAX_PLAYER_COUNT, ObjectShroudStatus, Relationship};
 use crate::object::Object;
 use crate::object::collide::partition_coi::{do_circle_fill, do_rect_fill, do_small_fill};
 use crate::object::collide::partition_manager::{CellCoord, world_partition_manager, PartitionManager};
@@ -21,7 +21,7 @@ use game_engine::common::system::radar::CellShroudStatus;
 /// requires Sync, so this history remains atomic. It is not a concurrency design
 /// for the simulation. No write-only status cache is maintained here.
 #[derive(Debug)]
-pub struct PartitionData {
+pub(crate) struct PartitionData {
     ever_seen_by_player: [AtomicBool; MAX_PLAYER_COUNT],
 }
 
@@ -32,14 +32,14 @@ impl Default for PartitionData {
 }
 
 impl PartitionData {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             ever_seen_by_player: std::array::from_fn(|_| AtomicBool::new(false)),
         }
     }
 
     /// C++ `PartitionData::getShroudedStatus`.
-    pub fn get_shrouded_status(&self, player_index: i32, object: &Object) -> ObjectShroudStatus {
+    pub(crate) fn get_shrouded_status(&self, player_index: i32, object: &Object) -> ObjectShroudStatus {
         if player_index < 0 || player_index as usize >= MAX_PLAYER_COUNT {
             return ObjectShroudStatus::Clear;
         }

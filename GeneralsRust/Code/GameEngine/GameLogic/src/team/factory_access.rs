@@ -5,7 +5,7 @@
 
 pub type TeamFactoryGuard<'a> =
     generals_sim::team_factory_access::TeamFactoryGuard<'a, TeamFactory>;
-pub type TeamFactoryMutex = generals_sim::team_factory_access::TeamFactoryMutex<TeamFactory>;
+pub(crate) type TeamFactoryMutex = generals_sim::team_factory_access::TeamFactoryMutex<TeamFactory>;
 
 impl generals_sim::team_factory_access::TeamFactoryCallbacks for TeamFactory {
     type Batch = TeamFactoryDeferredEffects;
@@ -72,7 +72,7 @@ impl TeamFactoryHandle {
         self.inner.begin_stage()
     }
 
-    pub fn save_stage_active(&self) -> bool {
+    pub(crate) fn save_stage_active(&self) -> bool {
         self.inner.stage_active()
     }
 
@@ -156,20 +156,13 @@ impl TeamFactoryHandle {
 
     /// Mark a team's trigger-area edge flag without flushing factory callbacks.
     /// Returns false when the team ID is not present.
-    pub fn mark_team_entered_exited(&self, team_id: TeamID) -> bool {
+    pub(crate) fn mark_team_entered_exited(&self, team_id: TeamID) -> bool {
         let Some(team) = self.resolve_team_without_flushing(team_id) else {
             return false;
         };
         let mut team = crate::write_or_recover(&team);
         team.set_entered_exited();
         true
-    }
-
-    /// Read a team's trigger-area edge flag without flushing factory callbacks.
-    pub fn team_entered_or_exited(&self, team_id: TeamID) -> Option<bool> {
-        let team = self.resolve_team_without_flushing(team_id)?;
-        let team = crate::read_or_recover(&team);
-        Some(team.did_enter_or_exit())
     }
 
     /// Copy only real available definitions for a detached logical restore.
@@ -334,7 +327,7 @@ impl TeamFactoryDeferredEffects {
 /// (`WorldServices::team_factory`). There is no process-wide factory; a
 /// caller outside a published world has no TeamFactory, as in C++ before
 /// GameEngine::init creates the subsystem.
-pub fn get_team_factory() -> Arc<TeamFactoryMutex> {
+pub(crate) fn get_team_factory() -> Arc<TeamFactoryMutex> {
     Arc::clone(
         &crate::system::engine_stores::active_services()
             .team_factory()
@@ -342,24 +335,6 @@ pub fn get_team_factory() -> Arc<TeamFactoryMutex> {
     )
 }
 
-/// Convenience alias for C++ compatibility
-pub use get_team_factory as TheTeamFactory;
-
-/// Extension trait for Arc<RwLock<Team>> to provide helper methods
-pub trait TeamArcExt {
-    fn get_relationship(&self, that_team: &Team) -> Relationship;
-}
-
-impl TeamArcExt for Arc<RwLock<Team>> {
-    /// Get relationship between this team and another team
-    fn get_relationship(&self, that_team: &Team) -> Relationship {
-        if let Ok(guard) = self.read() {
-            guard.get_relationship(that_team)
-        } else {
-            Relationship::Neutral
-        }
-    }
-}
 
 impl generals_sim::scripting::context::TeamTriggerEdges for TeamFactoryHandle {
     fn mark_team_trigger_edge(&self, team_id: TeamID) {

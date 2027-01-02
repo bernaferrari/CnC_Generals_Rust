@@ -5,13 +5,9 @@
 
 impl ScriptEngine {
     const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
-    /// Roster associated with this interpreter at construction.
-    pub fn players(&self) -> &Arc<RwLock<crate::player::PlayerList>> {
-        &self.players
-    }
 
     /// The world that built this engine, while it lives.
-    pub fn owning_world_services(
+    pub(crate) fn owning_world_services(
         &self,
     ) -> Option<Arc<crate::system::engine_stores::WorldServices>> {
         self.owner_world.upgrade()
@@ -24,13 +20,6 @@ impl ScriptEngine {
     /// C++ this engine's host facts: the snapshot of the world that built it.
     pub(crate) fn host_query(&self) -> crate::scripting::HostScriptQuery {
         crate::scripting::HostScriptQuery::from_world(self.owning_world_services())
-    }
-
-    /// A script engine on a fresh private world. It never adopts the world
-    /// published on the calling thread; callers that belong to a world use
-    /// [`Self::new_with_services`] with that world.
-    pub fn new() -> GameLogicResult<Self> {
-        Self::new_with_services(&crate::system::engine_stores::new_world_services())
     }
 
     /// Fixture/probe convenience: build on the world published on this
@@ -51,7 +40,7 @@ impl ScriptEngine {
     }
 
     /// Build on the specified world and its name namespace.
-    pub fn new_with_services(
+    pub(crate) fn new_with_services(
         services: &std::sync::Arc<crate::system::engine_stores::WorldServices>,
     ) -> GameLogicResult<Self> {
         let mut names = crate::lock_or_recover(&services.common().name_key_namespace);
@@ -69,7 +58,7 @@ impl ScriptEngine {
     }
 
     /// Attach the legacy callbacks to a session interpreter without resetting it.
-    pub fn from_interpreter(
+    pub(crate) fn from_interpreter(
         services: &Arc<crate::system::engine_stores::WorldServices>,
         runtime: ScriptInterpreter,
     ) -> Self {
@@ -84,30 +73,9 @@ impl ScriptEngine {
         }
     }
 
-    pub fn into_interpreter(self) -> ScriptInterpreter {
-        self.runtime
-    }
-
     /// Owned snapshot — never a borrow into `UnsafeCell`.
-    pub fn get_current_player_name(&self) -> Option<String> {
+    pub(crate) fn get_current_player_name(&self) -> Option<String> {
         self.runtime.current_player()
-    }
-
-    pub fn get_calling_team_id(&self) -> Option<TeamID> {
-        self.runtime.calling_team()
-    }
-
-    pub fn get_condition_team_id(&self) -> Option<TeamID> {
-        self.runtime.condition_team()
-    }
-
-    pub fn get_condition_team_name(&self) -> Option<String> {
-        self.standalone_team_name(self.get_condition_team_id())
-    }
-
-    fn standalone_team_name(&self, id: Option<TeamID>) -> Option<String> {
-        let team = self.standalone_team_by_id(id?)?;
-        team.read().ok().map(|team| team.get_name().to_string())
     }
 
     fn standalone_team_by_id(&self, id: TeamID) -> Option<Arc<RwLock<crate::team::Team>>> {
@@ -125,7 +93,7 @@ impl ScriptEngine {
 
     /// C++ friend_executeAction scopes the actual team and its controller,
     /// preserving conditionTeam. No borrow survives synchronous callbacks.
-    pub fn friend_execute_action(&self, action: &ScriptAction, team_id: Option<TeamID>) {
+    pub(crate) fn friend_execute_action(&self, action: &ScriptAction, team_id: Option<TeamID>) {
         let mut driver = CanonicalScriptExecutionDriver;
         self.friend_execute_action_with_driver(
             action,
@@ -135,7 +103,7 @@ impl ScriptEngine {
         );
     }
 
-    pub fn friend_execute_action_with_driver(
+    pub(crate) fn friend_execute_action_with_driver(
         &self,
         action: &ScriptAction,
         team_id: Option<TeamID>,
@@ -151,7 +119,7 @@ impl ScriptEngine {
         }
     }
 
-    pub fn friend_execute_action_with_driver_checked(
+    pub(crate) fn friend_execute_action_with_driver_checked(
         &self,
         action: &ScriptAction,
         team_id: Option<TeamID>,
@@ -163,18 +131,7 @@ impl ScriptEngine {
         })
     }
 
-    /// Set temporary runtime context used by external script evaluation helpers.
-    ///
-    /// Returns the previous `(current_player, condition_team)` tuple so callers can restore it.
-    pub fn set_external_eval_context(
-        &mut self,
-        current_player: Option<String>,
-        condition_team: Option<TeamID>,
-    ) -> (Option<String>, Option<TeamID>) {
-        self.runtime.swap_evaluation_context(current_player, condition_team)
-    }
-
-    pub fn set_frame_object_count_changed(&self, frame: u32) {
+    pub(crate) fn set_frame_object_count_changed(&self, frame: u32) {
         self.runtime.set_object_count_changed_frame(frame);
     }
 
@@ -195,51 +152,8 @@ impl ScriptEngine {
         )
     }
 
-    pub fn clear_script_lists(&mut self) {
-        self.runtime.clear_script_lists();
-    }
-
-    /// Enable or disable matching script and group declarations in original order.
-    pub fn set_script_active_by_name(&self, script_name: &str, active: bool) -> bool {
-        let updated = self.runtime.sides().set_active(script_name, active);
-        self.notify_script_activation(script_name, active);
-        updated
-    }
-
-    fn notify_script_activation(&self, script_name: &str, active: bool) {
-        self.runtime
-            .presentation()
-            .notify_script_activation(script_name, active);
-    }
-
-    /// Execute a subroutine script or subroutine group by name.
-    ///
-    /// Matches C++ `ScriptEngine::callSubroutine`: group lookup by name takes precedence over
-    /// direct script lookup by name.
-    ///
-    /// Nested actions re-enter the borrowed interpreter synchronously.
-    pub fn execute_subroutine_by_name(&self, name: &str) -> GameLogicResult<bool> {
-        let mut driver = CanonicalScriptExecutionDriver;
-        self.execute_subroutine_by_name_with_driver(
-            name,
-            ScriptContext::at_frame(self.owning_logic_frame()),
-            &mut driver,
-        )
-    }
-
-    pub fn execute_subroutine_by_name_with_driver(
-        &self,
-        name: &str,
-        context: ScriptContext,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<bool> {
-        self.with_script_program(context, driver, |runtime, frame, program| {
-            runtime.call_subroutine(name, frame, program)
-        })
-    }
-
     /// Find a script by name and return a clone (non-subroutine allowed).
-    pub fn find_script_clone_by_name(&self, name: &str) -> Option<Script> {
+    pub(crate) fn find_script_clone_by_name(&self, name: &str) -> Option<Script> {
         self.runtime.find_script_clone_by_name(name)
     }
 
@@ -248,84 +162,7 @@ impl ScriptEngine {
         self.runtime.sides().find_script(name, false, Script::duplicate_definition)
     }
 
-    pub fn get_object_count(&self, player_index: i32, type_name: &str) -> i32 {
-        self.runtime.frame().object_count(player_index, type_name)
-    }
-
-    pub fn set_object_count(&self, player_index: i32, type_name: &str, count: i32) {
-        self.runtime.frame_mut().set_object_count(player_index, type_name, count);
-    }
-
-    /// Get a named ObjectTypes list (matches C++ ScriptEngine::getObjectTypes).
-    pub fn get_object_types(&self, name: &str) -> Option<ObjectTypes> {
-        self.runtime.frame().object_types.get(name).cloned()
-    }
-
-    /// Register or replace a named ObjectTypes list.
-    pub fn set_object_types(&self, name: String, types: ObjectTypes) {
-        self.runtime.frame_mut().object_types.insert(name, types);
-    }
-
-    pub fn get_attack_info(&self, name: &str) -> Option<AttackPriorityInfo> {
-        self.runtime.attack_priorities().get(name).map(|row| (**row).clone())
-    }
-
-    /// Immutable row used across the combat and interpreter update boundaries.
-    pub fn shared_attack_info(&self, name: &str) -> Option<Arc<AttackPriorityInfo>> {
-        self.runtime.attack_priorities().get(name).cloned()
-    }
-
-    pub fn set_object_attack_priority_set(&self, object_id: ObjectID, set_name: &str) {
-        self.runtime.attack_priorities_mut().assign(object_id, set_name);
-    }
-
-    pub fn clear_object_attack_priority_set(&self, object_id: ObjectID) {
+    pub(crate) fn clear_object_attack_priority_set(&self, object_id: ObjectID) {
         self.runtime.attack_priorities_mut().remove_assignment(object_id);
-    }
-
-    pub fn get_object_attack_priority_set(&self, object_id: ObjectID) -> Option<String> {
-        self.runtime.attack_priorities().assigned_set(object_id).map(str::to_owned)
-    }
-
-    fn template_matches_kind(template: &EngineThingTemplate, kind: KindOf) -> bool {
-        for idx in kind_of_indices(kind) {
-            if template.is_kind_of((*idx) as u64) {
-                return true;
-            }
-        }
-        false
-    }
-
-    pub fn set_priority_thing(&self, set_name: &str, type_or_list: &str, priority: i32) -> bool {
-        self.set_priority_thing_with_lookup(set_name, type_or_list, priority, |name| {
-            TheThingFactory::find_template(name).map(|template| template.get_name().to_string())
-        })
-    }
-
-    /// CPP SetPriorityThing uses the driving session's effective content definitions.
-    /// Named lists preserve their prefix writes when a later template is absent.
-    pub(crate) fn set_priority_thing_with_lookup(
-        &self,
-        set_name: &str,
-        type_or_list: &str,
-        priority: i32,
-        template_name: impl FnMut(&str) -> Option<String>,
-    ) -> bool {
-        self.runtime.set_priority_thing(set_name, type_or_list, priority, template_name)
-    }
-
-    pub fn set_priority_kind(&self, set_name: &str, kind: KindOf, priority: i32) -> bool {
-        self.runtime.set_priority_for_templates(set_name, priority, || {
-            legacy_priority_template_names(|template| Self::template_matches_kind(template, kind))
-        })
-    }
-
-    pub fn set_priority_default(&self, set_name: &str, priority: i32) -> bool {
-        self.runtime.set_priority_default(set_name, priority)
-    }
-
-    /// Reset the script engine
-    pub fn reset(&mut self) {
-        self.runtime.reset();
     }
 }

@@ -1,11 +1,10 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DSupplyDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DSupplyDrawModuleData;
 
 pub struct W3DSupplyDraw {
     data: ModuleDataHandle,
@@ -14,9 +13,6 @@ pub struct W3DSupplyDraw {
     last_number_shown: i32,
 }
 impl W3DSupplyDraw {
-    pub fn new(data: W3DSupplyDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
@@ -25,12 +21,8 @@ impl W3DSupplyDraw {
             last_number_shown: 0,
         }
     }
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
-    }
-
-    pub fn total_bones(&self) -> i32 {
-        self.total_bones
     }
 }
 impl Module for W3DSupplyDraw {
@@ -172,17 +164,6 @@ impl ObjectDrawInterface for W3DSupplyDraw {
         self.base.update_particle_bones_with_receiver(receiver)
     }
 
-    fn client_only_get_render_obj_info(
-        &self,
-        pos: &mut Coord3D,
-        r: &mut Real,
-        transform: &mut Matrix3D,
-    ) -> bool {
-        self.base.client_only_get_render_obj_info(pos, r, transform)
-    }
-    fn client_only_get_render_obj_bound_box(&self, boundbox: &mut BoundingBox) -> bool {
-        self.base.client_only_get_render_obj_bound_box(boundbox)
-    }
     fn client_only_get_render_obj_bone_transform(
         &self,
         bone_name: &AsciiString,
@@ -218,42 +199,6 @@ impl ObjectDrawInterface for W3DSupplyDraw {
             max_bones,
         )
     }
-    fn get_current_bone_positions(
-        &self,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize {
-        self.base.get_current_bone_positions(
-            bone_name_prefix,
-            start_index,
-            positions,
-            transforms,
-            max_bones,
-        )
-    }
-    fn get_projectile_launch_offset(
-        &self,
-        condition: &ModelConditionFlags,
-        weapon_slot: usize,
-        barrel_index: i32,
-        launch_pos: &mut Matrix3D,
-        turret_type: TurretType,
-        turret_rot_pos: &mut Coord3D,
-        turret_pitch_pos: &mut Coord3D,
-    ) -> bool {
-        self.base.get_projectile_launch_offset(
-            condition,
-            weapon_slot,
-            barrel_index,
-            launch_pos,
-            turret_type,
-            turret_rot_pos,
-            turret_pitch_pos,
-        )
-    }
     fn prepare_projectile_launch_offset(
         &self,
         condition: &ModelConditionFlags,
@@ -273,54 +218,6 @@ impl ObjectDrawInterface for W3DSupplyDraw {
         self.base.cache_projectile_attachment(bone, offset)
     }
 
-    fn update_projectile_clip_status(
-        &mut self,
-        shots_remaining: u32,
-        max_shots: u32,
-        weapon_slot: usize,
-    ) {
-        self.base
-            .update_projectile_clip_status(shots_remaining, max_shots, weapon_slot);
-    }
-    fn update_supply_status(&mut self, max_supply: i32, current_supply: i32) {
-        self.base.update_supply_status(max_supply, current_supply);
-        if max_supply <= 0 {
-            return;
-        }
-        let Some(prefix) = draw_data::<W3DSupplyDrawModuleData>(&self.data)
-            .map(|data| data.supply_bone_prefix.clone()) else {return};
-        if self.total_bones == -1 {
-            let mut positions = vec![Coord3D::origin(); 1024];
-            let mut transforms = vec![Matrix3D::IDENTITY; 1024];
-            self.total_bones = self.base.get_pristine_bone_positions(
-                &self.base.last_model_conditions(),
-                prefix.as_str(),
-                1,
-                &mut positions,
-                &mut transforms,
-                1024,
-            ) as i32;
-            self.last_number_shown = self.total_bones;
-        }
-        let ratio = (current_supply as Real) / (max_supply as Real);
-        let bones_to_show = ((self.total_bones as Real) * ratio).ceil() as i32;
-        let bones_to_show = bones_to_show.min(self.total_bones);
-        if bones_to_show == self.last_number_shown {
-            return;
-        }
-        let low = self.last_number_shown.min(bones_to_show);
-        let high = self.last_number_shown.max(bones_to_show);
-        let hide = bones_to_show < self.last_number_shown;
-        let entries = ((low + 1)..=high)
-            .map(|index| (format!("{prefix}{index:02}"), hide))
-            .collect();
-        self.base.merge_unsaved_subobject_hides(entries);
-        self.base.update_sub_objects();
-        self.last_number_shown = bones_to_show;
-    }
-    fn set_hidden(&mut self, hidden: bool) {
-        ObjectDrawInterface::set_hidden(&mut self.base, hidden);
-    }
     fn replace_model_condition_state(&mut self, condition: &ModelConditionFlags) {
         self.base.replace_model_condition_state(condition);
     }
@@ -340,30 +237,5 @@ impl ObjectDrawInterface for W3DSupplyDraw {
         self.base.replace_indicator_color(color);
     }
 
-    fn handle_weapon_fire_fx(
-        &mut self,
-        weapon_slot: usize,
-        barrel_index: i32,
-        fx: Option<&crate::effects::FXList>,
-        victim_pos: &Coord3D,
-        weapon_speed: f32,
-        damage_radius: f32,
-        source_pose: Option<&super::draw_module::WeaponFireFxSource>,
-        live_bone: Option<&crate::common::Matrix3D>,
-    ) -> bool {
-        self.base.handle_weapon_fire_fx(
-            weapon_slot,
-            barrel_index,
-            fx,
-            victim_pos,
-            weapon_speed,
-            damage_radius,
-            source_pose,
-            live_bone,
-        )
-    }
-    fn get_barrel_count(&self, weapon_slot: usize) -> i32 {
-        self.base.get_barrel_count(weapon_slot)
-    }
 }
 super::drawable_archive::delegate_model_continuation!(W3DSupplyDraw);

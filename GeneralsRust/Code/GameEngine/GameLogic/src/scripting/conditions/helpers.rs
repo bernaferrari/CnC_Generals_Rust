@@ -32,7 +32,8 @@ pub struct HostTechBuildingCensus {
     pub off_map: bool,
 }
 
-pub use generals_sim::scripting::world::{HostScriptPlayerCensus, HostScriptQueryObject};
+pub(crate) use generals_sim::scripting::world::HostScriptPlayerCensus;
+pub(crate) use generals_sim::scripting::world::HostScriptQueryObject;
 
 /// C++ the evaluating engine's TheScriptEngine host facts: the snapshot of the
 /// world whose scripts are being evaluated. A query of no world has no facts.
@@ -43,7 +44,7 @@ pub struct HostScriptQuery {
 
 impl HostScriptQuery {
     /// The world whose facts these are (none for a worldless query).
-    pub fn world(&self) -> Option<&Arc<crate::system::engine_stores::WorldServices>> {
+    pub(crate) fn world(&self) -> Option<&Arc<crate::system::engine_stores::WorldServices>> {
         self.world.as_ref()
     }
 
@@ -77,22 +78,18 @@ impl HostScriptQuery {
         self.with_mut(|slot| *slot = snap);
     }
 
-    pub fn clear_host_script_query_snapshot(&self) {
-        self.with_mut(|slot| *slot = HostScriptQuerySnapshot::default());
-    }
-
     pub fn host_script_named_unit_id(&self, name: &str) -> Option<u32> {
         self.with_mut(|slot| slot.named_unit_id(name))
     }
 
     /// True when a host snapshot was injected (any named/team/object/area/tech row).
-    pub fn host_script_query_has_any(&self) -> bool {
+    pub(crate) fn host_script_query_has_any(&self) -> bool {
         self.with_mut(|slot| slot.has_any())
     }
 
     /// C++ AIGroup::isIdle / isGroupAiDead over host snapshot members.
     /// Empty group is idle and dead (vacuous C++ loops).
-    pub fn host_team_sequential_status(&self, team_name: &str) -> (bool, bool) {
+    pub(crate) fn host_team_sequential_status(&self, team_name: &str) -> (bool, bool) {
         let ids = self.host_script_team_member_ids(team_name);
         if ids.is_empty() {
             return (true, true);
@@ -117,61 +114,15 @@ impl HostScriptQuery {
         (idle, all_dead)
     }
 
-    pub fn host_script_query_object(&self, name: &str) -> Option<HostScriptQueryObject> {
-        if name.is_empty() {
-            return None;
-        }
-        self.with_mut(|slot| {
-            let snap = slot;
-            if let Some(obj) = snap
-                .objects
-                .iter()
-                .find(|o| o.name.eq_ignore_ascii_case(name))
-            {
-                return Some(obj.clone());
-            }
-            let id = snap
-                .named
-                .iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(name))
-                .map(|(_, id)| *id)?;
-            snap.objects.iter().find(|o| o.id == id).cloned()
-        })
-    }
-
-    pub fn host_script_query_object_by_id(&self, id: u32) -> Option<HostScriptQueryObject> {
+    pub(crate) fn host_script_query_object_by_id(&self, id: u32) -> Option<HostScriptQueryObject> {
         self.with_mut(|slot| slot.object_by_id(id).cloned())
     }
 
-    /// C++ evaluateBuildingEntered on the host snapshot (no leftover contain).
-    /// None = named building missing from snapshot.
-    pub fn host_building_entered_by_player(&self, building_name: &str, player_name: &str) -> Option<bool> {
-        let obj = self.host_script_query_object(building_name)?;
-        if !obj.has_contain {
-            return Some(false);
-        }
-        if obj.player_who_entered.is_empty() {
-            return Some(false);
-        }
-        Some(obj.player_who_entered.eq_ignore_ascii_case(player_name))
-    }
-
-    pub fn host_script_team_unit_ids(&self, team: u32) -> Vec<u32> {
+    pub(crate) fn host_script_team_unit_ids(&self, team: u32) -> Vec<u32> {
         self.with_mut(|slot| slot.team_unit_ids(team).to_vec())
     }
 
-    /// Live host Player census for leftover/live script player conditions.
-    pub fn host_query_player_census(&self, player_name: &str) -> Option<HostScriptPlayerCensus> {
-        // PlayerList::findPlayerWithNameKey ultimately compares the canonical
-        // authored name key; unlike other string-backed query maps, this key is
-        // intentionally exact and case-sensitive.
-        if player_name.is_empty() {
-            return None;
-        }
-        self.with_mut(|slot| slot.player_census.get(player_name).cloned())
-    }
-
-    pub fn host_script_team_member_ids(&self, team_name: &str) -> Vec<u32> {
+    pub(crate) fn host_script_team_member_ids(&self, team_name: &str) -> Vec<u32> {
         if team_name.is_empty() {
             return Vec::new();
         }
@@ -211,13 +162,7 @@ impl HostScriptQuery {
     }
 }
 
-/// Host XZ → C++ trigger XY (`Object.cpp:2572-2574`, host Y-up).
-pub fn host_xz_to_trigger_point(x: f32, z: f32) -> crate::common::ICoord3D {
-    crate::common::ICoord3D::new(x as i32, z as i32, 0)
-}
-
-pub use generals_sim::scripting::{HostObjectTriggerPersist, HostTriggerSlotPersist};
-pub use generals_sim::scripting::context::ScriptTriggerWorld as HostTriggerWorld;
+pub(crate) use generals_sim::scripting::context::ScriptTriggerWorld as HostTriggerWorld;
 
 pub fn host_object_did_enter(
     world: &HostTriggerWorld,
@@ -240,7 +185,7 @@ pub fn host_object_did_exit(
 bitflags::bitflags! {
     /// Ground and air bits authored by World Builder in a SurfacesAllowed parameter.
     #[derive(Clone, Copy)]
-    pub struct ScriptSurfacesAllowed: u32 {
+    pub(crate) struct ScriptSurfacesAllowed: u32 {
         const GROUND = 0x01;
         const AIR = 0x02;
     }

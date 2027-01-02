@@ -4,7 +4,7 @@ use super::*;
 
 /// The driving Drawable and its currently borrowed module entry.
 /// Neither reference is retained; construction cannot publish ambient state.
-pub struct DrawableRenderOwner<'a> {
+pub(crate) struct DrawableRenderOwner<'a> {
     drawable: &'a Drawable,
     current: &'a DrawModuleEntry,
 }

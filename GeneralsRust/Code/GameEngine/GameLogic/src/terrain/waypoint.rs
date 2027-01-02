@@ -32,24 +32,4 @@ impl TerrainLogic {
     pub fn get_trigger_areas(&self) -> &PolygonTriggerList {
         self.map.regions.triggers()
     }
-
-    /// The standalone script engine tracks map polygons by name.
-    pub(super) fn register_map_trigger_areas(&self) {
-        for trigger in self.regions().triggers().get_triggers() {
-            Self::register_polygon_area(trigger.get_trigger_name().as_str());
-        }
-    }
-
-    pub fn add_trigger_area(&mut self, trigger: PolygonTrigger) {
-        let name = trigger.get_trigger_name().clone();
-        self.map.regions.add_trigger(trigger);
-        Self::register_polygon_area(name.as_str());
-    }
-
-    fn register_polygon_area(name: &str) {
-        let area_tracker = crate::scripting::engine::get_area_tracker();
-        if let Err(err) = area_tracker.register_polygon_area(name) {
-            log::warn!("Failed to register polygon trigger area '{name}' with script tracker: {err}");
-        }
-    }
 }

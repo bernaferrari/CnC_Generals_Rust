@@ -3,29 +3,8 @@
 // Split from `modules.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-/// Slow death behavior interface
-pub trait SlowDeathBehaviorInterface: Send + Sync {
-    /// Check if slow death is active
-    fn is_slow_death_active(&self) -> bool;
-    /// Get slow death phase
-    /// Begin slow death process
-    fn begin_slow_death(
-        &mut self,
-        damage_info: &DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-    /// Get probability modifier for slow death
-    fn get_probability_modifier(&self, damage_info: &DamageInfo) -> Int;
-    /// Check if die is applicable
-    fn is_die_applicable(&self, damage_info: &DamageInfo) -> bool;
-    fn get_slow_death_phase(&self) -> u32;
-}
-
 /// Spawn behavior interface
-pub trait SpawnBehaviorInterface: Send + Sync {
-    /// Get number of spawned objects
-    fn get_spawn_count(&self) -> u32;
-    /// Get spawn object by index
-    fn get_spawn_object(&self, index: u32) -> Option<ObjectID>;
+pub(crate) trait SpawnBehaviorInterface: Send + Sync {
     /// C++ `SpawnBehaviorInterface::orderSlavesDisabledUntil`.
     fn order_slaves_disabled_until(
         &mut self,
@@ -43,179 +22,15 @@ pub trait SpawnBehaviorInterface: Send + Sync {
     }
 }
 
-/// Horde update interface (API used by group behavior and modules)
-pub use game_engine::common::thing::module::{HordeUpdateInterface, PowerPlantUpdateInterface};
 
-pub use game_engine::common::thing::module::RailedTransportDockUpdateInterface;
-
-pub trait HackInternetAIUpdateInterface: Send + Sync {
-    fn is_hacking(&self) -> bool;
-    fn is_hacking_packing_or_unpacking(&self) -> bool;
-}
-
-pub trait AssaultTransportAIUpdateInterface: Send + Sync {
-    fn begin_assault(&mut self, designated_target: Option<ObjectID>);
-}
-
-pub trait DeliverPayloadAIUpdateInterface: Send + Sync {
-    fn get_target_pos(&self) -> &Coord3D;
-    fn get_move_to_pos(&self) -> &Coord3D;
-    fn is_delivering_payload(&self) -> Bool;
-    fn is_allowed_to_respond_to_ai_commands(&self) -> Bool;
-}
-
-/// Slaved update interface
-pub trait SlavedUpdateInterface {
-    fn slaved_update(&mut self, object_id: ObjectID, delta_time: Real);
-
-    /// Current slaver/master object, if any.
-    fn slaver_id(&self) -> Option<ObjectID> {
-        None
-    }
-
-    /// Called when this object becomes enslaved to a master
-    fn on_enslave(
-        &mut self,
-        _master_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(()) // Default implementation does nothing
-    }
-
-    /// Returns true if this slave is self-tasking (managing its own AI)
-    fn is_self_tasking(&self) -> bool {
-        false // Default implementation returns false
-    }
-
-    /// Called when the slaver/master dies
-    fn on_slaver_die(
-        &mut self,
-        _damage_info: Option<&DamageInfo>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(()) // Default implementation does nothing
-    }
-
-    /// Called when the slaver/master takes damage
-    fn on_slaver_damage(
-        &mut self,
-        _damage_info: &mut DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(()) // Default implementation does nothing
-    }
-}
+pub(crate) use game_engine::common::thing::module::RailedTransportDockUpdateInterface;
 
 /// Disabled type enumeration (re-exported from common::types)
-pub use crate::common::types::DisabledType;
+pub(crate) use crate::common::types::DisabledType;
 
-/// Damage module interface
-pub trait DamageModuleInterface: Send + Sync {
-    fn receive_damage(&mut self, object_id: ObjectID, damage: &DamageInfo) -> Real;
-    /// Called when damage is received
-    fn on_damage(
-        &mut self,
-        _damage_info: &mut DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(()) // Default implementation does nothing
-    }
-    /// Called when healing is received
-    fn on_healing(
-        &mut self,
-        _damage_info: &mut DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(()) // Default implementation does nothing
-    }
-    /// Called when body damage state changes
-    fn on_body_damage_state_change(
-        &mut self,
-        _damage_info: &DamageInfo,
-        _old_state: BodyDamageType,
-        _new_state: BodyDamageType,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(()) // Default implementation does nothing
-    }
-}
-
-/// Exit interface
-pub trait ExitInterface {
-    fn can_exit(&self, object_id: ObjectID) -> bool;
-    fn exit(&mut self, object_id: ObjectID) -> bool;
-    fn get_rally_point(&self) -> Result<Option<Coord3D>, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(None)
-    }
-
-    /// C++ `ExitInterface::getExitPosition`. ParkingPlace returns `HeliPark01`.
-    fn get_exit_position(&self, _exit_position: &mut Coord3D) -> bool {
-        false
-    }
-
-    /// C++ `ExitInterface::getNaturalRallyPoint`. ParkingPlace returns `HeliPark01`.
-    fn get_natural_rally_point(&self, _rally_point: &mut Coord3D, _offset: bool) -> bool {
-        false
-    }
-
-    // Additional methods needed by SpawnBehavior
-    fn reserve_door_for_exit(
-        &mut self,
-        _spawner: Option<&crate::object::Object>,
-        _spawn: Option<&crate::object::Object>,
-    ) -> ExitDoorType {
-        DOOR_NONE_AVAILABLE
-    }
-
-    fn unreserve_door_for_exit(&mut self, _door: ExitDoorType) {
-        // Default implementation does nothing
-    }
-
-    fn exit_object_via_door(
-        &mut self,
-        _obj_id: ObjectID,
-        _door: ExitDoorType,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    /// Special tunnel-network style exit that preserves the passenger's current AI state.
-    fn exit_object_in_a_hurry(
-        &mut self,
-        _obj_id: ObjectID,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn exit_object_by_budding(
-        &mut self,
-        _obj_id: ObjectID,
-        _host_id: Option<ObjectID>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    /// C++ ExitInterface::useSpawnRallyPoint. Default false; DefaultProductionExit authors it.
-    fn use_spawn_rally_point(&self) -> bool {
-        false
-    }
-
-    /// C++ `ExitInterface::isExitBusy`. OpenContain / TunnelContain is FALSE.
-    fn is_exit_busy(&self) -> bool {
-        false
-    }
-
-}
-
-/// Exit door identity is shared with the Common module seam.
-pub use game_engine::common::thing::module::ExitDoorType;
 
 // Module constants - using enum variants
-pub const UPDATE_SLEEP_FOREVER: UpdateSleepTime = UpdateSleepTime::Forever;
-pub const UPDATE_SLEEP_NONE: UpdateSleepTime = UpdateSleepTime::None;
-pub const UPDATE_SLEEP: UpdateSleepTime = UpdateSleepTime::Frames(1);
-
-/// Module interface mask constants
-pub const MODULEINTERFACE_UPDATE: u32 = 1 << 0;
-pub const MODULEINTERFACE_DIE: u32 = 1 << 1;
-pub const MODULEINTERFACE_DAMAGE: u32 = 1 << 2;
 
 // Disabled types
-pub const DISABLED_HELD: DisabledType = DisabledType::Held;
 
 // Door constants
-pub const DOOR_NONE_AVAILABLE: ExitDoorType = ExitDoorType::None;

@@ -2,79 +2,70 @@
 //! C++ AI.cpp TAiData/SkillSet/AISideInfo; mutations require the owning AI borrow.
 use super::Real;
 use crate::build_list_info::BuildListInfo;
-mod ini_adapter;
 mod snapshot;
-pub(super) use ini_adapter::convert_ai_data;
 
 // Parsed side definitions already own all five skill sets. AIPlayer.cpp:2963
 // consumes only the populated prefix of each set.
-pub use game_engine::common::ini::{AiSideInfo, SkillSet};
+pub(crate) use game_engine::common::ini::AiSideInfo;
 
 // AI side build list
 #[derive(Debug, Clone)]
-pub struct AiSideBuildList {
-    pub side: String,
-    pub build_list: Option<Box<BuildListInfo>>,
+pub(crate) struct AiSideBuildList {
+    pub(crate) side: String,
+    pub(crate) build_list: Option<Box<BuildListInfo>>,
 }
 
 impl AiSideBuildList {
-    pub fn new(side: String) -> Self {
-        Self {
-            side,
-            build_list: None,
-        }
-    }
-
 }
 
 // AI configuration data
 #[derive(Debug, Clone)]
-pub struct AiData {
-    pub structure_seconds: Real,
-    pub team_seconds: Real,
-    pub resources_wealthy: i32,
-    pub resources_poor: i32,
-    pub force_idle_frames_count: u32,
-    pub structures_wealthy_mod: Real,
-    pub team_wealthy_mod: Real,
-    pub structures_poor_mod: Real,
-    pub team_poor_mod: Real,
-    pub team_resources_to_build: Real,
-    pub guard_inner_modifier_ai: Real,
-    pub guard_outer_modifier_ai: Real,
-    pub guard_inner_modifier_human: Real,
-    pub guard_outer_modifier_human: Real,
-    pub guard_chase_unit_frames: u32,
-    pub guard_enemy_scan_rate: u32,
-    pub guard_enemy_return_scan_rate: u32,
-    pub wall_height: Real,
-    pub alert_range_modifier: Real,
-    pub aggressive_range_modifier: Real,
-    pub attack_priority_distance_modifier: Real,
-    pub skirmish_group_fudge_value: Real,
-    pub max_recruit_distance: Real,
-    pub skirmish_base_defense_extra_distance: Real,
-    pub repulsed_distance: Real,
-    pub enable_repulsors: bool,
-    pub force_skirmish_ai: bool,
-    pub rotate_skirmish_bases: bool,
-    pub attack_uses_line_of_sight: bool,
-    pub attack_ignore_insignificant_buildings: bool,
-    pub min_infantry_for_group: i32,
-    pub min_vehicles_for_group: i32,
-    pub min_distance_for_group: Real,
-    pub distance_requires_group: Real,
-    pub min_clump_density: Real,
-    pub infantry_pathfind_diameter: i32,
-    pub vehicle_pathfind_diameter: i32,
-    pub rebuild_delay_seconds: i32,
-    pub supply_center_safe_radius: Real,
-    pub ai_dozer_bored_radius_modifier: Real,
-    pub ai_crushes_infantry: bool,
-    pub max_retaliate_distance: Real,
-    pub retaliate_friends_radius: Real,
-    pub side_info: Vec<AiSideInfo>,
-    pub side_build_lists: Vec<AiSideBuildList>,
+pub(crate) struct AiData {
+    pub(crate) structure_seconds: Real,
+    pub(crate) team_seconds: Real,
+    pub(crate) resources_wealthy: i32,
+    pub(crate) resources_poor: i32,
+    pub(crate) force_idle_frames_count: u32,
+    pub(crate) structures_wealthy_mod: Real,
+    pub(crate) team_wealthy_mod: Real,
+    pub(crate) structures_poor_mod: Real,
+    pub(crate) team_poor_mod: Real,
+    pub(crate) team_resources_to_build: Real,
+    pub(crate) guard_inner_modifier_ai: Real,
+    pub(crate) guard_outer_modifier_ai: Real,
+    pub(crate) guard_inner_modifier_human: Real,
+    pub(crate) guard_outer_modifier_human: Real,
+    pub(crate) guard_chase_unit_frames: u32,
+    pub(crate) guard_enemy_scan_rate: u32,
+    pub(crate) guard_enemy_return_scan_rate: u32,
+    pub(crate) wall_height: Real,
+    pub(crate) alert_range_modifier: Real,
+    pub(crate) aggressive_range_modifier: Real,
+    pub(crate) attack_priority_distance_modifier: Real,
+    pub(crate) skirmish_group_fudge_value: Real,
+    pub(crate) max_recruit_distance: Real,
+    pub(crate) skirmish_base_defense_extra_distance: Real,
+    pub(crate) repulsed_distance: Real,
+    pub(crate) enable_repulsors: bool,
+    pub(crate) force_skirmish_ai: bool,
+    pub(crate) rotate_skirmish_bases: bool,
+    pub(crate) attack_uses_line_of_sight: bool,
+    pub(crate) attack_ignore_insignificant_buildings: bool,
+    pub(crate) min_infantry_for_group: i32,
+    pub(crate) min_vehicles_for_group: i32,
+    pub(crate) min_distance_for_group: Real,
+    pub(crate) distance_requires_group: Real,
+    pub(crate) min_clump_density: Real,
+    pub(crate) infantry_pathfind_diameter: i32,
+    pub(crate) vehicle_pathfind_diameter: i32,
+    pub(crate) rebuild_delay_seconds: i32,
+    pub(crate) supply_center_safe_radius: Real,
+    pub(crate) ai_dozer_bored_radius_modifier: Real,
+    pub(crate) ai_crushes_infantry: bool,
+    pub(crate) max_retaliate_distance: Real,
+    pub(crate) retaliate_friends_radius: Real,
+    pub(crate) side_info: Vec<AiSideInfo>,
+    pub(crate) side_build_lists: Vec<AiSideBuildList>,
 }
 
 impl Default for AiData {
@@ -130,18 +121,4 @@ impl Default for AiData {
 }
 
 impl AiData {
-    pub fn add_side_info(&mut self, info: AiSideInfo) {
-        self.side_info.push(info);
-    }
-
-    pub fn add_faction_build_list(&mut self, build_list: AiSideBuildList) {
-        // Check if we already have a build list for this side
-        for existing in &mut self.side_build_lists {
-            if existing.side == build_list.side {
-                existing.build_list = build_list.build_list;
-                return;
-            }
-        }
-        self.side_build_lists.push(build_list);
-    }
 }

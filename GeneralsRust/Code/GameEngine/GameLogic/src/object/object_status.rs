@@ -2,7 +2,6 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-#![allow(unused_imports)]
 
 use super::object_impl_imports::*;
 use super::*;
@@ -36,92 +35,13 @@ impl ObjectFlags {
 }
 
 impl Object {
-    pub fn is_airborne_target(&self) -> bool {
-        self.test_status(ObjectStatusTypes::AirborneTarget)
-    }
 
-    pub fn get_status_bits(&self) -> ObjectStatusMaskType {
+    pub(crate) fn get_status_bits(&self) -> ObjectStatusMaskType {
         self.flags.status
     }
 
-    pub fn test_status(&self, bit: ObjectStatusTypes) -> bool {
+    pub(crate) fn test_status(&self, bit: ObjectStatusTypes) -> bool {
         self.flags.status.test(bit)
-    }
-
-    pub fn check_and_detonate_booby_trap(&self, victim: Option<&Object>) -> bool {
-        const BOOBY_TRAP_SCAN_RANGE: Real = 25.0;
-
-        if !self.test_status(ObjectStatusTypes::BoobyTrapped) {
-            return false;
-        }
-
-        let scan_radius =
-            BOOBY_TRAP_SCAN_RANGE + self.get_geometry_info().get_bounding_circle_radius();
-        let pos = *self.get_position();
-
-        let Some(partition) = crate::helpers::ThePartitionManager::get() else {
-            return false;
-        };
-
-        let mut nearest: Option<(f32, ObjectID)> = None;
-        for object_id in partition.get_objects_in_range(&pos, scan_radius) {
-            let Some(booby_arc) = crate::helpers::TheGameLogic::find_object_by_id(object_id) else {
-                continue;
-            };
-            let Ok(booby_guard) = booby_arc.read() else {
-                continue;
-            };
-            if !booby_guard.is_kind_of(KindOf::BoobyTrap) {
-                continue;
-            }
-            if booby_guard.is_off_map() != self.is_off_map() {
-                continue;
-            }
-            if booby_guard.get_producer_id() != self.id {
-                continue;
-            }
-            let other_pos = *booby_guard.get_position();
-            let dx = other_pos.x - pos.x;
-            let dy = other_pos.y - pos.y;
-            let dist2 = dx * dx + dy * dy;
-            if nearest.map(|(best, _)| dist2 < best).unwrap_or(true) {
-                nearest = Some((dist2, object_id));
-            }
-        }
-
-        let Some((_, nearest_id)) = nearest else {
-            return false;
-        };
-        let Some(booby_arc) = crate::helpers::TheGameLogic::find_object_by_id(nearest_id) else {
-            return false;
-        };
-        let Ok(booby_guard) = booby_arc.read() else {
-            return false;
-        };
-        let Some(module) = booby_guard.find_update_module("StickyBombUpdate") else {
-            return false;
-        };
-        if let Some(victim_obj) = victim {
-            let allied = booby_guard.get_controlling_player().and_then(|player| {
-                let team = victim_obj.get_team()?;
-                let team_guard = team.read().ok()?;
-                player.read().ok().map(|guard| {
-                    guard.get_relationship_with_team(&team_guard) == Relationship::Allies
-                })
-            });
-            if allied == Some(true) {
-                return false;
-            }
-        }
-        drop(booby_guard);
-        let mut detonated = false;
-        module.with_module(|module| {
-            if let Some(sticky_bomb) = module.get_sticky_bomb_control_interface() {
-                sticky_bomb.detonate();
-                detonated = true;
-            }
-        });
-        detonated
     }
 
     /// Set object status bits with proper side effects
@@ -141,7 +61,7 @@ impl Object {
     /// - Compares old status with new status
     /// - Applies special effects based on which status bits changed
     /// - Updates partition cells if visibility-related status changed
-    pub fn set_status(&mut self, object_status: ObjectStatusMaskType, set: bool) {
+    pub(crate) fn set_status(&mut self, object_status: ObjectStatusMaskType, set: bool) {
         use crate::common::types::ObjectStatusTypes;
 
         let old_status = self.flags.status;
@@ -310,16 +230,16 @@ impl Object {
         }
     }
 
-    pub fn clear_status(&mut self, object_status: ObjectStatusMaskType) {
+    pub(crate) fn clear_status(&mut self, object_status: ObjectStatusMaskType) {
         self.set_status(object_status, false);
     }
 
     // Script status management
-    pub fn test_script_status_bit(&self, bit: ObjectScriptStatusBit) -> bool {
+    pub(crate) fn test_script_status_bit(&self, bit: ObjectScriptStatusBit) -> bool {
         (self.flags.script & (bit as u8)) != 0
     }
 
-    pub fn set_script_status(&mut self, bit: ObjectScriptStatusBit, set: bool) {
+    pub(crate) fn set_script_status(&mut self, bit: ObjectScriptStatusBit, set: bool) {
         // Only these two script transitions affect visibility and disable timers.
         let Some(kind) = self.flags.set_script(bit, set) else {
             return;
@@ -332,54 +252,22 @@ impl Object {
         }
     }
 
-    pub fn clear_script_status(&mut self, bit: ObjectScriptStatusBit) {
+    pub(crate) fn clear_script_status(&mut self, bit: ObjectScriptStatusBit) {
         self.set_script_status(bit, false);
     }
 
-    pub fn is_undetected_defector(&self) -> bool {
+    pub(crate) fn is_undetected_defector(&self) -> bool {
         self.flags
             .has_private(ObjectPrivateStatusBits::UndetectedDefector)
     }
 
-    pub fn set_undetected_defector_flag(&mut self, value: bool) {
-        self.flags
-            .set_private(ObjectPrivateStatusBits::UndetectedDefector, value);
-    }
-
-    pub fn set_undetected_defector(&mut self, value: bool) {
-        self.set_undetected_defector_flag(value);
-    }
-
-    pub fn friend_set_undetected_defector(&mut self, value: bool) {
-        self.set_undetected_defector_flag(value);
-    }
-
     // Geometry and positioning
-    pub fn get_geometry_info(&self) -> &GeometryInfo {
+    pub(crate) fn get_geometry_info(&self) -> &GeometryInfo {
         &self.pose.geometry
     }
 
-    /// Clear selection for all players.
-    pub fn deselect_all(&mut self) {
-        let _ = crate::helpers::TheGameLogic::deselect_object(
-            self,
-            crate::common::PLAYERMASK_ALL,
-            false,
-        );
-    }
-
-    /// Convenience: is the object flagged as a vehicle?
-    pub fn is_vehicle(&self) -> bool {
-        self.is_kind_of(KindOf::Vehicle)
-    }
-
-    /// Convenience: is the object flagged as a structure?
-    pub fn is_structure(&self) -> bool {
-        self.is_kind_of(KindOf::Structure)
-    }
-
     /// C++ Object::isFactionStructure(): any KINDOF_FS bit marks a faction structure.
-    pub fn is_faction_structure(&self) -> bool {
+    pub(crate) fn is_faction_structure(&self) -> bool {
         self.is_any_kind_of(&[
             KindOf::Factory,
             KindOf::FSBaseDefense,
@@ -398,92 +286,20 @@ impl Object {
         ])
     }
 
-    /// C++ Object::isNonFactionStructure().
-    pub fn is_non_faction_structure(&self) -> bool {
-        self.is_structure() && !self.is_faction_structure()
-    }
-
-    pub fn is_kind_of(&self, kind: KindOf) -> bool {
+    pub(crate) fn is_kind_of(&self, kind: KindOf) -> bool {
         self.thing_template.is_kind_of(kind)
     }
 
-    pub fn is_any_kind_of(&self, kinds: &[KindOf]) -> bool {
+    pub(crate) fn is_any_kind_of(&self, kinds: &[KindOf]) -> bool {
         kinds.iter().any(|kind| self.is_kind_of(*kind))
     }
 
     // Selection
-    pub fn is_selectable(&self) -> bool {
-        if self.is_kind_of(KindOf::AlwaysSelectable) {
-            return true;
-        }
-
-        self.flags.selectable
-            && !self.test_status(ObjectStatusTypes::Unselectable)
-            && !self.is_effectively_dead()
-    }
-
-    pub fn is_mass_selectable(&self) -> bool {
-        self.is_selectable() && !self.is_kind_of(KindOf::Structure)
-    }
-
-    /// Check if this object is mobile (not immobile and not disabled).
-    /// C++ Reference: Object.cpp line 2878 (Object::isMobile)
-    pub fn is_mobile(&self) -> bool {
-        if self.is_kind_of(KindOf::Immobile) {
-            return false;
-        }
-        if self.is_disabled() {
-            return false;
-        }
-        true
-    }
-
-    /// Get radar priority for this object.
-    /// C++ Reference: Object.cpp line 6240 (Object::getRadarPriority)
-    pub fn get_radar_priority(&self) -> crate::common::RadarPriorityType {
-        use crate::common::RadarPriorityType;
-
-        // Start with template default
-        let mut priority = self.get_template().get_radar_priority();
-
-        // If invalid, infer from object properties (C++ lines 6254-6267)
-        if priority == RadarPriorityType::Invalid {
-            // Garrisonable objects show as structures
-            if self
-                .get_contain()
-                .and_then(|contain| contain.lock().ok().map(|guard| guard.is_garrisonable()))
-                .unwrap_or(false)
-            {
-                priority = RadarPriorityType::Structure;
-            }
-
-            // Capturable objects show as structures
-            if self.is_kind_of(KindOf::Capturable) {
-                priority = RadarPriorityType::Structure;
-            }
-        }
-
-        // Carbombs show as units (C++ line 6270)
-        if self.test_status(crate::common::ObjectStatusTypes::IsCarBomb) {
-            priority = RadarPriorityType::Unit;
-        }
-
-        priority
-    }
 
     /// Check if object is effectively dead
-    pub fn is_effectively_dead(&self) -> bool {
+    pub(crate) fn is_effectively_dead(&self) -> bool {
         self.flags
             .has_private(ObjectPrivateStatusBits::EffectivelyDead)
-    }
-
-    /// Mark object as effectively dead
-    pub(crate) fn set_effectively_dead(&mut self, dead: bool) {
-        self.flags
-            .set_private(ObjectPrivateStatusBits::EffectivelyDead, dead);
-        if dead {
-            self.on_die_remove_from_radar();
-        }
     }
 
     /// Get the KindOf mask for this object
@@ -491,7 +307,7 @@ impl Object {
     ///
     /// # Returns
     /// A bitmask representing the kinds/types this object belongs to
-    pub fn get_kind_of(&self) -> KindOfMask {
+    pub(crate) fn get_kind_of(&self) -> KindOfMask {
         let mut mask: KindOfMask = 0;
         for kind in crate::common::ALL_KIND_OF {
             if self.is_kind_of(*kind) {
@@ -501,40 +317,11 @@ impl Object {
         mask
     }
 
-    pub fn is_kind_of_mask(&self, mask: KindOfMask) -> bool {
-        (self.get_kind_of() & mask) != 0
-    }
-
-    /// Check required/forbidden KindOf masks (C++ isKindOfMulti).
-    pub fn is_kind_of_multi(&self, required: KindOfMaskType, forbidden: KindOfMaskType) -> bool {
-        let kinds = self.get_kind_of();
-        if required != crate::common::KIND_OF_MASK_NONE && (kinds & required) != required {
-            return false;
-        }
-        if forbidden != crate::common::KIND_OF_MASK_NONE && (kinds & forbidden) != 0 {
-            return false;
-        }
-        true
-    }
-
     // ========================================================================
     // MISCELLANEOUS (5 methods)
     // ========================================================================
 
-    pub fn is_salvage_crate(&self) -> bool {
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            let Ok(guard) = behavior.access() else {
-                continue;
-            };
-            if guard.get_module_name() == "SalvageCrateCollide" {
-                return true;
-            }
-        }
-        false
-    }
-
-    pub fn is_hero(&self) -> bool {
+    pub(crate) fn is_hero(&self) -> bool {
         // Wave 264: empty dual-world → fail-closed.
         if dual_world_registry_unavailable() {
             return false;

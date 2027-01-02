@@ -15,11 +15,6 @@ impl TerrainLogic {
         &mut self.map.geometry.height_map
     }
 
-    /// Every admitted map is either the canonical unloaded tuple or a full grid.
-    pub fn validate_height_map(&self) -> Result<(), String> {
-        self.map.geometry.height_map.validate()
-    }
-
     pub fn height_revision(&self) -> u64 {
         self.map.geometry.height_map.revision()
     }
@@ -47,55 +42,6 @@ impl TerrainLogic {
     /// from the same snapshot; no ambient world is notified here.
     pub fn restore_active_boundary_from_snapshot(&mut self, boundary: i32) {
         self.map.geometry.boundaries.restore(boundary);
-    }
-
-    /// Flatten terrain under a building/object.
-    /// Reference: C++ TerrainLogic::flattenTerrain() in TerrainLogic.cpp
-    ///
-    /// Computes the average height under the object's footprint, then lowers
-    /// all terrain cells within the footprint to that average. Only lowers,
-    /// never raises — matching C++ setRawMapHeight behavior.
-    pub fn flatten_terrain(&mut self, obj: &Arc<RwLock<Object>>) {
-        if let Err(error) = self.flatten_terrain_with_effects(obj, &mut compatibility_height_change)
-        {
-            log::error!("standalone terrain flatten: {error}");
-        }
-    }
-    pub fn flatten_terrain_with_effects(
-        &mut self,
-        obj: &Arc<RwLock<Object>>,
-        effect: &mut impl FnMut(TerrainHeightChange),
-    ) -> Result<(), String> {
-        let obj_guard = crate::read_or_recover(obj);
-        if obj_guard.get_geometry_info().get_is_small() {
-            return Ok(());
-        }
-
-        let pos = obj_guard.get_position();
-        let geom = obj_guard.get_geometry_info();
-
-        match geom.get_geometry_type() {
-            EngineGeometryType::Box => {
-                self.flatten_terrain_box_at_with_effects(
-                    pos.x,
-                    pos.y,
-                    obj_guard.get_orientation(),
-                    geom.get_major_radius(),
-                    geom.get_minor_radius(),
-                    effect,
-                )?;
-            }
-            EngineGeometryType::Sphere | EngineGeometryType::Cylinder => {
-                self.flatten_terrain_at_with_effects(
-                    pos.x,
-                    pos.y,
-                    geom.get_major_radius(),
-                    effect,
-                )?;
-            }
-        }
-
-        Ok(())
     }
 
     pub fn flatten_terrain_box_at_with_effects(
@@ -138,12 +84,3 @@ impl TerrainLogic {
 
 // Legacy native compatibility delivery. Main flatten_and_snap still reaches
 // this wrapper; explicit receiving native effects remain tracked by hq-x3l7v.
-fn compatibility_height_change(change: TerrainHeightChange) {
-    if let Some(visual) = crate::helpers::TheTerrainVisual::get() {
-        visual.set_raw_map_height(
-            change.playable_x,
-            change.playable_y,
-            change.requested_height,
-        );
-    }
-}

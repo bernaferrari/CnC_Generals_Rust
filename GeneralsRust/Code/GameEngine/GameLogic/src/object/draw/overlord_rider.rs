@@ -77,7 +77,7 @@ fn republish_rider_on_container(owner_id: ObjectID, rider_id: ObjectID) {
 
 /// C++ `riderDraw->setColorTintEnvelope(*getDrawable()->getColorTintEnvelope())`
 /// then `notifyDrawableDependencyCleared()` + `draw(NULL)`.
-pub fn draw_overlord_rider(owner_id: ObjectID, time: &crate::helpers::DrawTimeObservation) {
+pub(crate) fn draw_overlord_rider(owner_id: ObjectID, time: &crate::helpers::DrawTimeObservation) {
     let Some(rider_id) = rider_id_of(owner_id) else {
         return;
     };
@@ -122,7 +122,7 @@ pub fn draw_overlord_rider(owner_id: ObjectID, time: &crate::helpers::DrawTimeOb
 }
 
 /// C++ `setHidden` propagates `setDrawableHidden(h)` to the rider.
-pub fn set_overlord_rider_hidden(owner_id: ObjectID, hidden: bool) {
+pub(crate) fn set_overlord_rider_hidden(owner_id: ObjectID, hidden: bool) {
     let Some(rider_id) = rider_id_of(owner_id) else {
         return;
     };

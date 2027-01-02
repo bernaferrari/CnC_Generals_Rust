@@ -7,22 +7,22 @@ use std::sync::Arc;
 
 /// One HLOD child after this frame's live hierarchy walk (hoisted to
 /// `generals_presentation::client_dto`).
-pub use generals_presentation::client_dto::HlodLiveChildState;
+pub(crate) use generals_presentation::client_dto::HlodLiveChildState;
 
 /// Inputs the optional renderer-owned capture adapter needs at commit time.
-pub struct HlodLiveChildCaptureRequest<'a> {
-    pub object_id: ObjectID,
-    pub model_name: &'a str,
-    pub bone_overrides: &'a [BoneOverrideState],
-    pub sub_object_visibility: &'a [SubObjectVisibilityState],
-    pub animation_name: Option<&'a str>,
-    pub animation_time: f32,
+pub(crate) struct HlodLiveChildCaptureRequest<'a> {
+    pub(crate) object_id: ObjectID,
+    pub(crate) model_name: &'a str,
+    pub(crate) bone_overrides: &'a [BoneOverrideState],
+    pub(crate) sub_object_visibility: &'a [SubObjectVisibilityState],
+    pub(crate) animation_name: Option<&'a str>,
+    pub(crate) animation_time: f32,
 }
 
-pub type HlodLiveChildCaptureHook =
+pub(crate) type HlodLiveChildCaptureHook =
     Arc<dyn Fn(&HlodLiveChildCaptureRequest<'_>) -> Option<Vec<HlodLiveChildState>> + Send + Sync>;
 
-pub fn try_capture_hlod_live_child_states_in(
+pub(crate) fn try_capture_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     request: &HlodLiveChildCaptureRequest<'_>,
 ) -> Option<Vec<HlodLiveChildState>> {
@@ -30,7 +30,7 @@ pub fn try_capture_hlod_live_child_states_in(
     hook(request)
 }
 
-pub fn publish_hlod_live_child_states_in(
+pub(crate) fn publish_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,
     states: Vec<HlodLiveChildState>,
@@ -40,7 +40,7 @@ pub fn publish_hlod_live_child_states_in(
     }
 }
 
-pub fn peek_hlod_live_child_states_in(
+pub(crate) fn peek_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,
 ) -> Option<Vec<HlodLiveChildState>> {

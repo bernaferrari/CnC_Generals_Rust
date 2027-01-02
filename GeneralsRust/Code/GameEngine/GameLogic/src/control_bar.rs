@@ -3,14 +3,6 @@ use std::sync::RwLock;
 
 use crate::command_button::{CommandButton, CommandSet, MAX_COMMANDS_PER_SET};
 use crate::upgrade::center::UpgradeCenter;
-use crate::commands::command::CommandType;
-use crate::common::KindOf;
-use crate::common::types::ControlBarInterface;
-use crate::object_manager::get_object_manager;
-use crate::player::player_list;
-use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::rts::{CommandSetHandle, PlayerHandle, ThingTemplateHandle};
-use game_engine::rts::academy_stats::AcademyTemplateContext;
 use std::sync::Arc;
 
 #[derive(Debug, Clone)]
@@ -29,36 +21,7 @@ pub struct ControlBarBridge {
 
 /// C++ `GameLogic::m_controlBarOverrides`, shared by a world's GameLogic and
 /// the CommandSets of that world's ControlBar (key: `'0'+slot` + set name).
-pub type ControlBarOverrides = Arc<RwLock<generals_sim::command::ControlBarOverrides>>;
-
-/// Result of resolving a `UNIT_BUILD` authorization through the live parsed
-/// CommandButton/CommandSet/Object catalog.
-///
-/// `Unavailable` deliberately means that the shared catalog has not supplied
-/// an identity for this producer yet.  Callers may use their legacy fallback
-/// in that one case.  Once a producer resolves to a parsed CommandSet,
-/// `Rejected` is fail-closed: no inferred factory family or button-name
-/// convention is consulted.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParsedUnitBuildAuthorization {
-    Unavailable,
-    Rejected,
-    Authorized,
-}
-
-/// Match the typed GameLogic operation and exact Object template identity of
-/// one parsed CommandButton.
-///
-/// The C++ GUI uses `UNIT_BUILD` as the operation and `Object = <template>`
-/// as the target.  Keeping that pair separate prevents a similarly named
-/// button, or a prefix/suffix of a template name, from granting production.
-fn is_exact_unit_build_identity(
-    command_type: CommandType,
-    object_template: Option<&str>,
-    requested_template: &str,
-) -> bool {
-    command_type == CommandType::QueueUnitCreate && object_template == Some(requested_template)
-}
+pub(crate) type ControlBarOverrides = Arc<RwLock<generals_sim::command::ControlBarOverrides>>;
 
 impl ControlBarBridge {
     /// Share this bridge's name-keyed catalog with every CommandSet. C++
@@ -83,13 +46,13 @@ impl ControlBarBridge {
 
     /// Build from the CommandButton/CommandSet catalog owned by `common`
     /// (C++ ControlBar.cpp:1060-1120: the engine's own ControlBar parses them).
-    pub fn build_from_common(
+    pub(crate) fn build_from_common(
         common: &game_engine::common::common_services::CommonServices,
     ) -> Result<Self, String> {
         Self::build_from_common_using(common, CommandButton::from_common)
     }
 
-    pub fn build_from_common_with_upgrade_definitions(
+    pub(crate) fn build_from_common_with_upgrade_definitions(
         common: &game_engine::common::common_services::CommonServices,
         upgrade_definitions: &UpgradeCenter,
     ) -> Result<Self, String> {
@@ -161,34 +124,6 @@ impl ControlBarBridge {
             self.buttons_by_name.get(uppercase.as_str())
         })
     }
-
-    pub fn find_command_set_by_name(&self, name: &str) -> Option<&CommandSet> {
-        self.command_sets.get(name)
-    }
-
-    /// Whether this bridge was constructed from a non-empty parsed retail
-    /// CommandButton + CommandSet catalog.
-    fn has_resolved_command_set_catalog(&self) -> bool {
-        !self.buttons_by_name.is_empty() && !self.command_sets.is_empty()
-    }
-
-    /// Check one producer CommandSet against an exact requested Object
-    /// template.  `None` means the exact CommandSet identity is absent; it
-    /// does not perform a case fold or an alias lookup.
-    fn exact_unit_build_authorization(
-        &self,
-        command_set_name: &str,
-        requested_template: &str,
-    ) -> Option<bool> {
-        let command_set = self.command_sets.get(command_set_name)?;
-        Some(command_set.buttons.iter().flatten().any(|button| {
-            is_exact_unit_build_identity(
-                button.get_command_type(),
-                button.get_object_template_name(),
-                requested_template,
-            )
-        }))
-    }
 }
 
 /// Rebuild `world`'s bridge from the CommandButton/CommandSet catalog owned by
@@ -218,83 +153,8 @@ pub fn control_bar_bridge_for_world(
     world.control_bar_bridge().read().clone()
 }
 
-/// C++ `TheControlBar` of the GameEngine that owns `object`: the ControlBar of
-/// the world it was assembled in. An Object of no world has no ControlBar.
-pub(crate) fn control_bar_bridge_for(
-    object: &crate::object::Object,
-) -> Option<Arc<ControlBarBridge>> {
-    let world = object.owning_world_services()?;
-    control_bar_bridge_in(&world)
-}
-
-/// `world`'s ControlBar (C++ `TheControlBar` of that GameEngine).
-pub fn control_bar_bridge_in(
-    world: &crate::system::engine_stores::WorldServices,
-) -> Option<Arc<ControlBarBridge>> {
-    world.control_bar_bridge().read().clone()
-}
-
-/// Authorize a producer/template pair from the parsed retail CommandSet
-/// catalog used by GameClient's ControlBar.
-///
-/// The lookup boundary is intentionally narrow and exact:
-/// `ThingTemplate::<producer>.CommandSet` -> resolved CommandSet -> typed
-/// `QueueUnitCreate` button -> `Object = <producible>`.  Missing catalog data
-/// is reported separately so Main can retain its compatibility fallback only
-/// while startup data is unavailable.
-pub fn parsed_unit_build_authorization(
-    world: &crate::system::engine_stores::WorldServices,
-    producer_template: &str,
-    producible_template: &str,
-) -> ParsedUnitBuildAuthorization {
-    if producer_template.is_empty() || producible_template.is_empty() {
-        return ParsedUnitBuildAuthorization::Rejected;
-    }
-
-    // Do not use `TheThingFactory::find_template` here: that convenience API
-    // may initialize a fallback factory on a miss.  Production authorization
-    // must only read the currently loaded, exact retail template identity.
-    let command_set_name = {
-        let Ok(factory_guard) = game_engine::common::thing::get_thing_factory() else {
-            return ParsedUnitBuildAuthorization::Unavailable;
-        };
-        let Some(factory) = factory_guard.as_ref() else {
-            return ParsedUnitBuildAuthorization::Unavailable;
-        };
-        if factory.first_template().is_none() {
-            return ParsedUnitBuildAuthorization::Unavailable;
-        }
-        let Some(producer) = factory.find_effective_template(producer_template) else {
-            // The shared source has no exact identity for this producer (for
-            // example a test-only template), so it cannot supersede Main's
-            // compatibility path.
-            return ParsedUnitBuildAuthorization::Unavailable;
-        };
-        let name = producer.get_command_set_string().as_str();
-        if name.is_empty() {
-            return ParsedUnitBuildAuthorization::Rejected;
-        }
-        name.to_string()
-    };
-
-    // The ControlBar of the world authorizing the build.
-    let Some(bridge) = world.control_bar_bridge().read().clone() else {
-        return ParsedUnitBuildAuthorization::Unavailable;
-    };
-    if !bridge.has_resolved_command_set_catalog() {
-        return ParsedUnitBuildAuthorization::Unavailable;
-    }
-
-    match bridge.exact_unit_build_authorization(&command_set_name, producible_template) {
-        Some(true) => ParsedUnitBuildAuthorization::Authorized,
-        // Once the producer supplied an exact CommandSet identity, a missing
-        // set or target is an explicit denial, never a guessed factory match.
-        Some(false) | None => ParsedUnitBuildAuthorization::Rejected,
-    }
-}
-
 /// Notify `world`'s ControlBar UI that its state needs a refresh.
-pub fn mark_ui_dirty_in(
+pub(crate) fn mark_ui_dirty_in(
     hooks: &std::sync::Mutex<Option<Arc<dyn ControlBarUiHooks>>>,
 ) {
     let hooks = crate::lock_or_recover(hooks).clone();
@@ -306,7 +166,7 @@ pub fn mark_ui_dirty_in(
 /// Hooks for notifying the live UI to refresh control bar state (moved to
 /// generals_presentation::hooks under hq-z1ahpj.1; re-exported so
 /// `gamelogic::control_bar::ControlBarUiHooks` keeps resolving).
-pub use generals_presentation::hooks::ControlBarUiHooks;
+pub(crate) use generals_presentation::hooks::ControlBarUiHooks;
 
 /// C++ `TheControlBar->markUIDirty()` from code running for `object`: the
 /// ControlBar of the world it was assembled in.
@@ -323,10 +183,3 @@ pub(crate) fn mark_ui_dirty_from(
     }
 }
 
-impl ControlBarInterface for ControlBarBridge {
-    fn find_command_set(&self, name: &str) -> Option<&dyn std::any::Any> {
-        self.command_sets
-            .get(name)
-            .map(|set| set as &dyn std::any::Any)
-    }
-}

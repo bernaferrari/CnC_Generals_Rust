@@ -7,4 +7,3 @@
 //! `doUnitGarrisonNearestBuilding` / `doUnitExitBuilding` /
 //! `doPlayerGarrisonAllBuildings` / `doPlayerExitAllBuildings`.
 
-pub use generals_sim::scripting::world::HostScriptGarrisonEnterExitRequest;

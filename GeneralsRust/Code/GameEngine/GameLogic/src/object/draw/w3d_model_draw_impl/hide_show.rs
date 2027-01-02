@@ -28,32 +28,6 @@ fn compose_hide_show_list(
     composed
 }
 
-/// C++ `doHideShowProjectileObjects`: numbered launch bones only when the
-/// authored hide-show name is empty; otherwise a single mesh toggled by hideCount.
-fn projectile_clip_hide_show(
-    hide_show_name: &str,
-    launch_bone_name: &str,
-    shots_remaining: u32,
-    max_shots: u32,
-) -> Vec<HideShowSubObjInfo> {
-    let hide_count = max_shots.saturating_sub(shots_remaining);
-    if hide_show_name.is_empty() {
-        (0..max_shots)
-            .map(|projectile_index| HideShowSubObjInfo {
-                sub_obj_name: AsciiString::from(
-                    format!("{}{:02}", launch_bone_name, projectile_index + 1).as_str(),
-                ),
-                hide: (projectile_index + 1) <= hide_count,
-            })
-            .collect()
-    } else {
-        vec![HideShowSubObjInfo {
-            sub_obj_name: AsciiString::from(hide_show_name),
-            hide: hide_count > 0,
-        }]
-    }
-}
-
 fn muzzle_flash_sub_object_name(prefix: &str, barrel_index: usize) -> String {
     // C++ hides `Get_Sub_Object_On_Bone(muzzleFlashBone)` only. The numbered
     // mesh is that child. The bare prefix is a different sub-object.
@@ -70,25 +44,6 @@ impl W3DModelDraw {
         let with_unsaved = compose_hide_show_list(&with_clip, &self.unsaved_subobject_hides);
         let with_saved = compose_hide_show_list(&with_unsaved, &self.sub_object_vec);
         compose_hide_show_list(&with_saved, &self.muzzle_flash_hides)
-    }
-
-    pub fn merge_unsaved_subobject_hides(&mut self, entries: Vec<(String, bool)>) {
-        for (name, hide) in entries {
-            if name.is_empty() {
-                continue;
-            }
-            if let Some(entry) = self.unsaved_subobject_hides.iter_mut().find(|entry| {
-                entry.sub_obj_name.as_str().eq_ignore_ascii_case(&name)
-            }) {
-                entry.hide = hide;
-            } else {
-                self.unsaved_subobject_hides.push(HideShowSubObjInfo {
-                    sub_obj_name: AsciiString::from(name.as_str()),
-                    hide,
-                });
-            }
-        }
-        self.sub_objects_dirty = true;
     }
 
     fn note_muzzle_flash(&mut self, name: &str, show: bool) {
@@ -150,31 +105,5 @@ impl W3DModelDraw {
             muzzle_flash_sub_object_name(prefix, barrel_index)
         };
         self.note_muzzle_flash(&name, !hidden);
-    }
-
-    fn apply_projectile_clip_status(
-        &mut self,
-        shots_remaining: u32,
-        max_shots: u32,
-        weapon_slot: usize,
-    ) {
-        if weapon_slot >= WEAPONSLOT_COUNT || max_shots < shots_remaining {
-            return;
-        }
-        if self.model_data().is_none_or(|data| (data.projectile_bone_feedback_enabled_slots & (1u32 << weapon_slot)) == 0) {
-            return;
-        }
-        let Some(state) = self.current_state() else {
-            return;
-        };
-        let entries = projectile_clip_hide_show(
-            state.weapon_projectile_hide_show_bone[weapon_slot].as_str(),
-            state.weapon_projectile_launch_bone[weapon_slot].as_str(),
-            shots_remaining,
-            max_shots,
-        );
-        drop(state);
-        self.projectile_clip_hides[weapon_slot] = entries;
-        self.sub_objects_dirty = true;
     }
 }

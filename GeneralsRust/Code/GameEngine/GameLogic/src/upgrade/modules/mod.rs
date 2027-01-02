@@ -20,16 +20,3 @@ pub mod weapon_bonus;
 pub mod weapon_set;
 
 // Re-export main types
-pub use armor::ArmorUpgrade;
-pub use cost_modifier::CostModifierUpgrade;
-pub use experience_scalar::ExperienceScalarUpgrade;
-pub use locomotor_set::LocomotorSetUpgrade;
-pub use max_health::MaxHealthUpgrade;
-pub use model_condition::ModelConditionUpgrade;
-pub use object_creation::ObjectCreationUpgrade;
-pub use status_bits::StatusBitsUpgrade;
-pub use stealth::StealthUpgrade;
-pub use subobjects::SubObjectsUpgrade;
-pub use upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
-pub use weapon_bonus::WeaponBonusUpgrade;
-pub use weapon_set::WeaponSetUpgrade;

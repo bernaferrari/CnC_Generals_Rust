@@ -3,35 +3,9 @@
 // Split from `modules.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-/// Matches C++ FAST_AS_POSSIBLE constant in AIUpdate.h.
-pub const FAST_AS_POSSIBLE: Real = 999_999.0;
-
-/// Update module trait for per-frame updates
-pub trait UpdateModule: Send + Sync + std::fmt::Debug {
-    fn update(&mut self, object_id: ObjectID, delta_time: Real);
-    fn is_enabled(&self) -> bool;
-    fn set_enabled(&mut self, enabled: bool);
-}
-
-/// Damage module interface
-pub trait DamageModule: Send + Sync {}
-
 /// Upgrade module interface. Eligibility queries may initialize owned caches;
 /// callers lend the same mutable module used to apply an upgrade.
-pub trait UpgradeModuleInterface: Send + Sync {
-    fn can_upgrade(&mut self, upgrade_mask: UpgradeMaskType) -> bool {
-        let _ = upgrade_mask;
-        true
-    }
-
-    fn apply_upgrade(&mut self, upgrade_mask: UpgradeMaskType) -> bool {
-        let _ = upgrade_mask;
-        false
-    }
-
-    fn remove_upgrade(&mut self, upgrade_mask: UpgradeMaskType) {
-        let _ = upgrade_mask;
-    }
+pub(crate) trait UpgradeModuleInterface: Send + Sync {
 
     /// Notify module that its owning object is being deleted.
     fn on_delete(&mut self, object: &mut Object) {
@@ -48,134 +22,12 @@ pub trait UpgradeModuleInterface: Send + Sync {
     }
 }
 
-/// Collision module interface
-pub trait CollideModuleInterface: Send + Sync {
-    fn on_collision(&mut self, object_id: ObjectID, other_id: ObjectID);
-
-    /// Railroad collision identification (matches C++ CollideModuleInterface::isRailroad).
-    fn is_railroad(&self) -> bool {
-        false
-    }
-}
-
-/// Create module interface for object creation
-pub trait CreateModuleInterface: Send + Sync {
-    fn on_create(&mut self, object_id: ObjectID);
-}
-
-/// Die module interface for object destruction
-pub trait DieModuleInterface: Send + Sync {
-    fn on_die(
-        &mut self,
-        damage: &DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
-
-    /// Called when the object is explicitly destroyed (mirrors C++ DestroyModuleInterface bridge)
-    fn on_destroy(
-        &mut self,
-        _reason: DestroyReason,
-        _object_id: ObjectID,
-        _killer: Option<ObjectID>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    /// Optional creator metadata hook used by SpecialPowerCompletionDie.
-    fn set_creator(&mut self, creator_id: ObjectID) {
-        let _ = creator_id;
-    }
-
-    /// Optional script-engine notification hook used by SpecialPowerCompletionDie.
-    /// Returns true when this module handled the notification.
-    fn notify_script_engine_with_player_index(&self, _player_index: Option<usize>) -> bool {
-        false
-    }
-}
-
 /// Destroy module interface
-pub trait DestroyModuleInterface: Send + Sync {
+pub(crate) trait DestroyModuleInterface: Send + Sync {
     fn on_destroy(&mut self, object_id: ObjectID);
 }
 
-pub use game_engine::common::thing::module::{DockUpdateInterface, SupplyTruckDockControl};
-
-/// Production update interface for building units
-pub trait ProductionUpdateInterface: Send + Sync {
-    /// Check if can produce a specific unit/upgrade
-    fn can_produce(&self, template_name: &str) -> bool;
-
-    /// Start production of a unit/upgrade
-    fn start_production(
-        &mut self,
-        template_name: String,
-        player_id: ObjectID,
-    ) -> Result<(), String>;
-
-    /// Cancel production at queue index
-    fn cancel_production(&mut self, index: usize) -> Result<(), String>;
-
-    /// Get current queue size
-    fn get_queue_size(&self) -> usize;
-
-    /// Snapshot queue entries for UI/debug consumers.
-    ///
-    /// Default returns an empty list for implementations that do not expose
-    /// queue internals.
-    fn get_queue_entries(&self) -> Vec<crate::object::production::queue::BuildQueueEntry> {
-        Vec::new()
-    }
-
-    /// Check if any queued or active production entry is an upgrade.
-    fn has_any_upgrade_in_queue(&self) -> bool {
-        false
-    }
-
-    /// C++ `ProductionUpdateInterface::isUpgradeInQueue`.
-    fn is_upgrade_in_queue(&self, upgrade_name: &str) -> bool {
-        self.get_queue_entries().iter().any(|entry| {
-            entry.production_type == crate::object::production::queue::ProductionType::Upgrade
-                && entry.template_name.eq_ignore_ascii_case(upgrade_name)
-        })
-    }
-
-    /// Get production progress (0.0 to 1.0)
-    fn get_production_progress(&self) -> f32;
-
-    /// Check if currently producing
-    fn is_producing(&self) -> bool;
-
-    /// Pause production
-    fn pause_production(&mut self);
-
-    /// Resume production
-    fn resume_production(&mut self);
-
-    /// Hold or release a production door open (matches C++ setHoldDoorOpen).
-    fn set_hold_door_open(&mut self, _exit_door: usize, _hold_it: bool) {}
-}
-
-/// Projectile update interface for projectiles
-pub trait ProjectileUpdateInterface {
-    fn projectile_update(&mut self, object_id: ObjectID, delta_time: Real);
-
-    /// Return the launcher credited for projectile damage.
-    fn projectile_get_launcher_id(&self) -> ObjectID {
-        INVALID_ID
-    }
-
-    /// Notify projectile it has been jammed (matches C++ ProjectileUpdateInterface::projectileNowJammed).
-    fn projectile_now_jammed(&mut self) {
-        let _ = self;
-    }
-
-    /// Schedule missile diversion after countermeasure decoy delay.
-    fn set_frames_till_countermeasure_diversion_occurs(
-        &mut self,
-        _frames: UnsignedInt,
-        _current_frame: UnsignedInt,
-    ) {
-    }
-}
+pub(crate) use game_engine::common::thing::module::DockUpdateInterface;
 
 /// Update module interface for general updates (matching C++ UpdateModuleInterface).
 ///
@@ -184,4 +36,4 @@ pub trait ProjectileUpdateInterface {
 /// `get_update_module_interface()` accessor — the Rust counterpart of the C++
 /// `DynamicInterfaceCast(ModuleInterfaceType::UPDATE)` interface query. The
 /// `crate::modules::UpdateModuleInterface` path is unchanged for callers.
-pub use game_engine::common::thing::update_module::UpdateModuleInterface;
+pub(crate) use game_engine::common::thing::update_module::UpdateModuleInterface;

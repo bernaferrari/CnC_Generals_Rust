@@ -12,34 +12,5 @@ pub mod destroy_module;
 pub mod keep_object_die;
 
 // Re-export all destroy modules for convenience
-pub use destroy_module::*;
-pub use keep_object_die::{KeepObjectDie, KeepObjectDieModuleData};
 
-use crate::common::ModuleData as LegacyModuleData;
-use crate::modules::DestroyModuleInterface;
-use crate::object::Object;
-use std::any::Any;
-use std::fmt::Debug;
-use std::sync::{Arc, RwLock};
-
-/// Base trait for destroy module data
-/// (matches C++ ModuleData base class for DestroyModule)
-pub trait DestroyModuleData: LegacyModuleData + Debug {
-    /// Downcast to Any for type inspection
-    fn as_any(&self) -> &dyn Any;
-}
-
-/// Destroy module base trait
-/// (matches C++ DestroyModule base class)
-pub trait DestroyModule: Send + Sync + Debug {
-    /// Called when object is being destroyed
-    /// (matches C++ DestroyModuleInterface::onDestroy)
-    fn on_destroy(&mut self, object: &mut Object);
-
-    /// Get the destroy interface for this module
-    fn get_destroy_interface(&self) -> Option<&dyn DestroyModuleInterface>;
-
-    /// Get the destroy interface as mutable
-    fn get_destroy_interface_mut(&mut self) -> Option<&mut dyn DestroyModuleInterface>;
-}
 

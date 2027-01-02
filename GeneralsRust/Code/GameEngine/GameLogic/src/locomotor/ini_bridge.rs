@@ -45,7 +45,7 @@ fn map_priority(src: game_engine::common::ini::LocomotorPriority) -> LocomotorPr
 
 /// Build a GameLogic template from the Common INI store, converting omitted-field
 /// defaults to the C++ ctor and applying skipped unit converters.
-pub fn from_common_ini_template(
+pub(crate) fn from_common_ini_template(
     src: &game_engine::common::ini::LocomotorTemplate,
 ) -> LocomotorTemplate {
     let mut dest = LocomotorTemplate::new(src.name.to_string());
@@ -130,7 +130,7 @@ pub fn from_common_ini_template(
 }
 
 /// Register every authored definition in `common` into the live store.
-pub fn sync_common_store_into(
+pub(crate) fn sync_common_store_into(
     common: &game_engine::common::ini::ini_locomotor::LocomotorStore,
     store: &LocomotorStore,
 ) {
@@ -142,10 +142,3 @@ pub fn sync_common_store_into(
     }
 }
 
-/// Convert a single authored definition of `common` by retail name.
-pub fn convert_named(
-    common: &game_engine::common::ini::ini_locomotor::LocomotorStore,
-    name: &str,
-) -> Option<LocomotorTemplate> {
-    common.find_template(name).map(from_common_ini_template)
-}

@@ -12,7 +12,6 @@ use crate::{GameLogicError, GameLogicResult};
 
 use super::masks_enums::*;
 use super::template::WeaponTemplate;
-use super::weapon_instance::Weapon;
 use super::weapon_instance_combat::LiveProjectile;
 use crate::system::engine_stores::WorldServices;
 use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyNamespace};
@@ -47,10 +46,10 @@ pub struct WeaponStore {
     host_bootstrap_admission: HostBootstrapAdmission,
 }
 
-pub use super::weapon_instance_combat::WeaponDelayedDamageInfo;
+pub(crate) use super::weapon_instance_combat::WeaponDelayedDamageInfo;
 
 impl WeaponStore {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             projectiles: Vec::new(),
             defenses: Default::default(),
@@ -63,12 +62,6 @@ impl WeaponStore {
             imported: None,
             host_bootstrap_admission: HostBootstrapAdmission::Pending,
         }
-    }
-
-    pub fn init(&mut self) -> GameLogicResult<()> {
-        let world = receiving_world()?;
-        self.synchronize(world.common(), catalog(&world));
-        Ok(())
     }
 
     fn matches(&self, source: &ParsedWeapons) -> bool {
@@ -128,16 +121,6 @@ impl WeaponStore {
         self.streams.clear();
     }
 
-    /// Reset the weapon store.
-    pub fn reset(&mut self) -> GameLogicResult<()> {
-        self.weapon_templates.clear();
-        self.template_order.clear();
-        self.clear_pending_fire();
-        self.imported = None;
-        self.host_bootstrap_admission = HostBootstrapAdmission::Pending;
-        Ok(())
-    }
-
     /// Whether Main completed fallback admission into this exact store.
     /// Query together with the requested definition under the existing borrow.
     pub fn host_bootstrap_is_complete(&self) -> bool {
@@ -148,88 +131,6 @@ impl WeaponStore {
     /// Constructing or resetting a store leaves admission pending.
     pub fn mark_host_bootstrap_complete(&mut self) {
         self.host_bootstrap_admission = HostBootstrapAdmission::Complete;
-    }
-
-    /// Preserve insertion order and release the definition lock before damage
-    /// can dispatch callbacks or schedule a second impact.
-    pub fn resolve_due(world: &Arc<WorldServices>, frame: u32) -> GameLogicResult<()> {
-        // PointDefenseLaserUpdate fires a temporary weapon before the
-        // projectile callback, so lethal intercepts suppress this tick's hit.
-        let mut result = super::point_defense::update(world, frame);
-        let (mut due, mut flying, has_streams) = {
-            let cell = world.weapon_store();
-            let mut guard = cell.write();
-            let Some(store) = guard.as_mut() else {
-                return Ok(());
-            };
-            let due = store
-                .delayed_damage_info
-                .extract_if(.., |hit| hit.frame <= frame)
-                .collect::<Vec<_>>();
-            (
-                due,
-                std::mem::take(&mut store.projectiles),
-                !store.streams.is_empty(),
-            )
-        };
-        if !flying.is_empty() || has_streams {
-            // A target lookup or a damage callback must not re-enter the store.
-            let contacts = super::interception::ContactScene::capture(world, &flying);
-            flying.retain_mut(
-                |shot| match shot.advance(world, frame, &contacts, &mut due) {
-                    Ok(alive) => alive,
-                    Err(crate::object::ObjectError::WeaponImpactBusy) => true,
-                    Err(err) => {
-                        result = Err(GameLogicError::ModuleError(err.to_string()));
-                        false
-                    }
-                },
-            );
-            let presentation = {
-                let cell = world.weapon_store();
-                let mut guard = cell.write();
-                let store = guard.as_mut().ok_or_else(|| {
-                    GameLogicError::ModuleError("weapon store removed in flight".into())
-                })?;
-                flying.append(&mut store.projectiles);
-                store.projectiles = flying;
-                (!store.streams.is_empty()).then(|| {
-                    let live = store
-                        .projectiles
-                        .iter()
-                        .map(LiveProjectile::sample)
-                        .collect();
-                    store.streams.refresh(&live, frame)
-                })
-            };
-            if let Some(presentation) = presentation {
-                presentation.publish(world);
-            }
-            due.sort_by_key(|impact| impact.frame);
-        }
-        // A contended target can retry after its guard drops. Never replay
-        // completed impacts or let one failed hit discard the rest of a volley.
-        let mut deferred = Vec::new();
-        for impact in due {
-            match impact.resolve(world) {
-                Ok(()) => (),
-                Err(crate::object::ObjectError::WeaponImpactBusy) => deferred.push(impact),
-                Err(error) if result.is_ok() => {
-                    result = Err(GameLogicError::ModuleError(error.to_string()))
-                }
-                Err(error) => log::warn!("additional weapon impact failed: {error}"),
-            }
-        }
-        if !deferred.is_empty() {
-            let cell = world.weapon_store();
-            let mut guard = cell.write();
-            let store = guard.as_mut().ok_or_else(|| {
-                GameLogicError::ModuleError("weapon store removed during delivery".into())
-            })?;
-            deferred.append(&mut store.delayed_damage_info);
-            store.delayed_damage_info = deferred;
-        }
-        result
     }
 
     /// Find weapon template by name.
@@ -255,15 +156,6 @@ impl WeaponStore {
             .iter()
             .find(|key| key.eq_ignore_ascii_case(name))
             .and_then(|key| self.find_weapon_template(key))
-    }
-
-    /// Create a new weapon instance
-    pub fn allocate_new_weapon(
-        &self,
-        template: &Arc<WeaponTemplate>,
-        weapon_slot: WeaponSlotType,
-    ) -> Weapon {
-        Weapon::new(Arc::clone(template), weapon_slot)
     }
 
     /// Add a new weapon template. Assigns a NameKey when the leftover key is 0.
@@ -296,18 +188,6 @@ impl WeaponStore {
             self.template_order.push(name);
         }
         template
-    }
-
-    pub fn get_template_count(&self) -> usize {
-        self.weapon_templates.len()
-    }
-
-    pub fn get_delayed_damage_count(&self) -> usize {
-        self.delayed_damage_info.len()
-    }
-
-    pub fn get_template_names(&self) -> Vec<String> {
-        self.template_order.clone()
     }
 }
 
@@ -538,11 +418,6 @@ where
     F: FnOnce(&mut WeaponStore) -> R,
 {
     receiving_world()?.with_weapon_store_mut(f)
-}
-
-pub fn shutdown_weapon_store() -> GameLogicResult<()> {
-    *receiving_world()?.weapon_store().write() = None;
-    Ok(())
 }
 
 fn bonus_field_from_index(index: usize) -> Option<WeaponBonusField> {

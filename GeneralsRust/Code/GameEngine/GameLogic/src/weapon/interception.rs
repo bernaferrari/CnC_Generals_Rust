@@ -3,7 +3,6 @@
 //! to the existing WeaponSet targeting and Body damage paths.
 
 mod contact;
-pub(super) use contact::ContactScene;
 
 use super::{WeaponTemplate, weapon_instance_combat::impact_lock_error};
 use crate::common::{Coord3D, ObjectID};
@@ -150,22 +149,6 @@ impl FlightActor {
         if let Some(registry) = self.registry.upgrade() {
             registry.register_object(self.id, &self.object);
         }
-    }
-
-    /// Lock before advancing so a contended actor can retry this whole frame.
-    pub(super) fn live(
-        &self,
-    ) -> Result<Option<std::sync::RwLockWriteGuard<'_, Object>>, ObjectError> {
-        let current = self.registry.upgrade().and_then(|r| r.get_object(self.id));
-        if !current.is_some_and(|actor| Arc::ptr_eq(&actor, &self.object)) {
-            return Ok(None);
-        }
-        let actor = self.object.try_write().map_err(impact_lock_error)?;
-        if actor.is_destroyed() || actor.is_effectively_dead() || Self::read_health(&actor)? <= 0.0
-        {
-            return Ok(None);
-        }
-        Ok(Some(actor))
     }
 }
 

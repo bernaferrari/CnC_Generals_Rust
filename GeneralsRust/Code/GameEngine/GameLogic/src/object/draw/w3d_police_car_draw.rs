@@ -2,13 +2,13 @@ use super::draw_module::*;
 use super::w3d_truck_draw::*;
 use crate::common::*;
 use crate::helpers::{
-    TheGameClient, TheGameLogic, create_scene_point_light, fade_scene_point_light,
+    create_scene_point_light, fade_scene_point_light,
     update_scene_point_light,
 };
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DPoliceCarDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DPoliceCarDrawModuleData;
 
 pub struct W3DPoliceCarDraw {
     data: ModuleDataHandle,
@@ -41,7 +41,7 @@ impl W3DPoliceCarDraw {
     }
 
     /// Live host dust/dirt/powerslide on the embedded truck draw.
-    pub fn on_created_with_receiving_sounds(
+    pub(crate) fn on_created_with_receiving_sounds(
         &mut self,
         landing: Option<&str>,
         powerslide: Option<&str>,
@@ -68,9 +68,6 @@ impl W3DPoliceCarDraw {
         self.base.tick_live_host(template_name, physics, hidden);
     }
 
-    pub fn cur_frame(&self) -> Real {
-        self.cur_frame
-    }
     /// Leftover C++ `doDrawModule` light residual driven by live host pose.
     fn tick_live_light(&mut self, position: [f32; 3]) {
         let frames = self.base.anim_frame_count();

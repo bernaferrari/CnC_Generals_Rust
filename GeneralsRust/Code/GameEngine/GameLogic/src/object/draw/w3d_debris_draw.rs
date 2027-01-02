@@ -7,18 +7,18 @@
 
 use generals_game_domain::math::PortableMath as _;
 use super::draw_module::{
-    DebrisDrawInterface, DrawModule, DrawModuleBindingContext, DrawModuleData, ModelDrawContext,
+    DebrisDrawInterface, DrawModule, DrawModuleBindingContext, ModelDrawContext,
     ShadowType,
 };
 use crate::common::*;
 use crate::effects::FXList;
 use crate::helpers::{TheGameClient, TheGameLogic};
 use generals_presentation::draw::{ModelDrawState, TerrainDecalDesc};
-use game_engine::common::thing::module::{Module, ModuleData};
+use game_engine::common::thing::module::{Module,};
 use log::debug;
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DDebrisDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DDebrisDrawModuleData;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DebrisAnimState {
@@ -94,9 +94,6 @@ pub struct W3DDebrisDraw {
 }
 
 impl W3DDebrisDraw {
-    pub fn new(data: W3DDebrisDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(data))
-    }
 
     pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
         Self {
@@ -123,7 +120,7 @@ impl W3DDebrisDraw {
         }
     }
 
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
         if self.model_created && self.shadow_type != ShadowType::None {
             self.allocate_debris_shadow();
@@ -223,30 +220,6 @@ impl W3DDebrisDraw {
         );
         let angle = transform_mtx.x_axis.y.p_atan2(transform_mtx.x_axis.x);
         visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
-    }
-
-    pub fn model_name(&self) -> &AsciiString {
-        &self.model_name
-    }
-
-    pub fn model_color(&self) -> Color {
-        self.model_color
-    }
-
-    pub fn shadow_type(&self) -> ShadowType {
-        self.shadow_type
-    }
-
-    pub fn anim_initial(&self) -> &AsciiString {
-        &self.anim_initial
-    }
-
-    pub fn anim_flying(&self) -> &AsciiString {
-        &self.anim_flying
-    }
-
-    pub fn anim_final(&self) -> &AsciiString {
-        &self.anim_final
     }
 
     fn transition_to_flying(&mut self) {

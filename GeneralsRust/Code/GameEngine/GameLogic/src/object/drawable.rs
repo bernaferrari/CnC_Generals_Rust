@@ -30,47 +30,40 @@ mod drawable_update;
 
 pub(crate) use drawable_deletion::retire_object_drawable;
 pub(crate) use drawable_extensions::DrawableThingHandle;
-pub use drawable_extensions::{DrawableArcExt, DrawableExt, ProjectileLaunchOffset};
-pub use drawable_render_owner::DrawableRenderOwner;
+pub use drawable_extensions::DrawableArcExt;
+pub(crate) use drawable_render_owner::DrawableRenderOwner;
 
 use crate::common::ObjectID;
-use game_engine::common::audio::AudioEventRts;
 use crate::common::audio::TimeOfDay;
 use crate::common::*;
-use crate::effects::FXList;
-use crate::helpers::TheAudio;
 use generals_presentation::draw::ModelDrawSourceIdentity;
 use crate::helpers::{
-    DrawableVisualOwner, TheGameClient, TheGameLogic, TheGlobalData,
+    DrawableVisualOwner, TheGameClient, TheGlobalData,
 };
-use crate::object::body::body_module::BodyDamageType;
 use crate::object::draw::draw_module::{
-    DebrisDrawInterface, DrawModule, DrawModuleBindingContext, ModelDrawContext,
-    ObjectDrawInterface, RGBColor, ShadowType,
+    DrawModule, ModelDrawContext,
+    ObjectDrawInterface, RGBColor,
 };
 use crate::object::draw::{
-    TerrainDecalType, W3DDebrisDraw, W3DDebrisDrawModuleData, object_should_animate,
+    TerrainDecalType, object_should_animate,
 };
 use crate::player::ThePlayerList;
-use game_engine::bit_flags::create_model_condition_flags;
 use game_engine::common::audio::AudioEventInfo;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{
-    Drawable as ModuleDrawableTrait, Module, ModuleData, ModuleDataHandle, ModuleInterfaceType,
+    Drawable as ModuleDrawableTrait, Module, ModuleDataHandle, ModuleInterfaceType,
     Object as ModuleObjectTrait, Thing as ModuleThing,
 };
-use glam::{EulerRot, Quat};
-use log::warn;
-use std::any::Any;
+use glam::EulerRot;
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 /// Types of drawable objects
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DrawableType {
+pub(crate) enum DrawableType {
     Static,    // Static model (buildings, props)
     Animated,  // Animated model (units, creatures)
     Particle,  // Particle system
@@ -84,31 +77,16 @@ pub enum DrawableType {
 
 /// Level of detail for rendering optimization
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LevelOfDetail {
+pub(crate) enum LevelOfDetail {
     High = 0,     // Full detail
     Medium = 1,   // Reduced detail
     Low = 2,      // Low detail
     Impostor = 3, // Billboard impostor
 }
 
-/// Animation states for drawable objects
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AnimationState {
-    Idle,
-    Moving,
-    Attacking,
-    Dying,
-    Dead,
-    BeingBuilt,
-    BeingRepaired,
-    Damaged,
-    Celebrating,
-    Custom(u32), // Custom animation ID
-}
-
 /// Stealth look state, mirroring C++ Drawable::StealthLookType behavior.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StealthLookType {
+pub(crate) enum StealthLookType {
     None,
     Invisible,
     VisibleFriendly,
@@ -122,7 +100,7 @@ pub enum StealthLookType {
 // Rendering flags for special visual effects
 bitflags::bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-    pub struct RenderFlags: u32 {
+    pub(crate) struct RenderFlags: u32 {
         const NONE = 0;
         const CAST_SHADOW = 1 << 0;
         const RECEIVE_SHADOW = 1 << 1;
@@ -151,78 +129,58 @@ bitflags::bitflags! {
 
 /// Tint status bits (mirrors GameClient Drawable tint flags).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TintStatus(u32);
+pub(crate) struct TintStatus(u32);
 
 impl TintStatus {
-    pub const NONE: Self = Self(0x00000000);
-    pub const DISABLED: Self = Self(0x00000001);
-    pub const POISONED: Self = Self(0x00000004);
-    pub const GAINING_SUBDUAL_DAMAGE: Self = Self(0x00000008);
-    pub const FRENZY: Self = Self(0x00000010);
+    pub(crate) const NONE: Self = Self(0x00000000);
+    pub(crate) const DISABLED: Self = Self(0x00000001);
+    pub(crate) const FRENZY: Self = Self(0x00000010);
 
-    pub fn is_set(&self, flag: Self) -> bool {
+    pub(crate) fn is_set(&self, flag: Self) -> bool {
         (self.0 & flag.0) != 0
     }
 
-    pub fn set(&mut self, flag: Self) {
+    pub(crate) fn set(&mut self, flag: Self) {
         self.0 |= flag.0;
     }
 
-    pub fn clear(&mut self, flag: Self) {
+    pub(crate) fn clear(&mut self, flag: Self) {
         self.0 &= !flag.0;
     }
 }
 
-/// Material properties for rendering
-#[derive(Debug, Clone)]
-pub struct Material {
-    pub diffuse_texture: Option<String>,
-    pub normal_texture: Option<String>,
-    pub specular_texture: Option<String>,
-    pub emissive_texture: Option<String>,
-    pub diffuse_color: Color,
-    pub specular_color: Color,
-    pub emissive_color: Color,
-    pub shininess: Real,
-    pub transparency: Real,
-    pub reflectivity: Real,
-    pub texture_scale: Coord2D,
-    pub texture_offset: Coord2D,
-    pub animation_rate: Real,
-}
-
 /// Bone data for skeletal animation
 #[derive(Debug, Clone)]
-pub struct BoneData {
-    pub name: String,
-    pub parent_index: i32,
-    pub transform: Matrix3D,
-    pub inverse_bind_pose: Matrix3D,
+pub(crate) struct BoneData {
+    pub(crate) name: String,
+    pub(crate) parent_index: i32,
+    pub(crate) transform: Matrix3D,
+    pub(crate) inverse_bind_pose: Matrix3D,
 }
 
 /// Animation clip data
 #[derive(Debug, Clone)]
-pub struct AnimationClip {
-    pub name: String,
-    pub duration: Real,
-    pub loop_animation: bool,
-    pub keyframes: Vec<AnimationKeyframe>,
-    pub events: Vec<AnimationEvent>,
+pub(crate) struct AnimationClip {
+    pub(crate) name: String,
+    pub(crate) duration: Real,
+    pub(crate) loop_animation: bool,
+    pub(crate) keyframes: Vec<AnimationKeyframe>,
+    pub(crate) events: Vec<AnimationEvent>,
 }
 
 /// Animation keyframe
 #[derive(Debug, Clone)]
-pub struct AnimationKeyframe {
-    pub time: Real,
-    pub bone_transforms: Vec<Matrix3D>,
+pub(crate) struct AnimationKeyframe {
+    pub(crate) time: Real,
+    pub(crate) bone_transforms: Vec<Matrix3D>,
 }
 
 /// Animation event (for triggering sound effects, particles, etc.)
 #[derive(Debug, Clone)]
-pub struct AnimationEvent {
-    pub time: Real,
-    pub event_type: String,
-    pub parameters: HashMap<String, String>,
+pub(crate) struct AnimationEvent {
+    pub(crate) time: Real,
+    pub(crate) event_type: String,
+    pub(crate) parameters: HashMap<String, String>,
 }
 
 struct DrawModuleEntry {
@@ -272,10 +230,6 @@ impl DrawModuleEntry {
         self.interface_mask
     }
 
-    fn data(&self) -> &ModuleDataHandle {
-        &self.module_data
-    }
-
     fn with_module<F, R>(&self, func: F) -> R
     where
         F: FnOnce(&mut dyn Module) -> R,
@@ -322,32 +276,6 @@ impl Default for LegacyTintEnvelope {
 }
 
 impl LegacyTintEnvelope {
-
-    fn play(
-        &mut self,
-        color: Coord3D,
-        attack_frames: u32,
-        decay_frames: u32,
-        sustain_at_peak: bool,
-    ) {
-        self.peak_color = color;
-        self.current_color = color;
-        self.affect = true;
-        self.sustain_counter = if sustain_at_peak { 1 } else { 0 };
-        self.env_state = if attack_frames > 0 { 1 } else { 2 };
-        let attack = attack_frames.max(1) as f32;
-        let decay = decay_frames.max(1) as f32;
-        self.attack_rate = Coord3D::new(color.x / attack, color.y / attack, color.z / attack);
-        self.decay_rate = Coord3D::new(color.x / decay, color.y / decay, color.z / decay);
-    }
-
-    fn rest(&mut self) {
-        self.affect = false;
-        self.sustain_counter = 0;
-        self.env_state = 0;
-        self.current_color = Coord3D::new(0.0, 0.0, 0.0);
-        self.peak_color = Coord3D::new(0.0, 0.0, 0.0);
-    }
 }
 
 /// Original Drawable constructor callbacks execute before Object association.
@@ -503,12 +431,11 @@ where
     });
 }
 
-const AC_LOOP: u32 = 0x00000001;
 const VERY_TRANSPARENT_MATERIAL_PASS_OPACITY: Real = 0.001;
 const MATERIAL_PASS_OPACITY_FADE_SCALAR: Real = 0.8;
 
 #[derive(Debug, Clone)]
-pub struct DrawableModuleHandle {
+pub(crate) struct DrawableModuleHandle {
     entry: Arc<DrawModuleEntry>,
 }
 
@@ -517,55 +444,11 @@ impl DrawableModuleHandle {
         Self { entry }
     }
 
-    pub fn name(&self) -> &AsciiString {
-        self.entry.name()
-    }
-
-    pub fn tag(&self) -> &AsciiString {
-        self.entry.tag()
-    }
-
-    pub fn interface_mask(&self) -> ModuleInterfaceType {
-        self.entry.mask()
-    }
-
-    pub fn with_module<F, R>(&self, func: F) -> R
+    pub(crate) fn with_module<F, R>(&self, func: F) -> R
     where
         F: FnOnce(&mut dyn Module) -> R,
     {
         self.entry.with_module(func)
-    }
-
-    pub fn with_module_data<F, R>(&self, func: F) -> R
-    where
-        F: FnOnce(&dyn ModuleData) -> R,
-    {
-        func(&*self.entry.data().read())
-    }
-
-    pub fn with_object_draw_interface<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnOnce(&mut dyn ObjectDrawInterface) -> R,
-    {
-        self.entry.with_object_draw_interface(func)
-    }
-
-    pub fn module_name_key(&self) -> NameKeyType {
-        self.entry
-            .with_module(|module| module.get_module_name_key())
-    }
-
-    pub fn module_tag_key(&self) -> NameKeyType {
-        self.entry
-            .with_module(|module| module.get_module_tag_name_key())
-    }
-
-    pub fn with_module_downcast<T: 'static, F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnOnce(&mut T) -> R,
-    {
-        self.entry
-            .with_module(|module| (module as &mut dyn Any).downcast_mut::<T>().map(func))
     }
 }
 
@@ -631,118 +514,75 @@ pub struct Drawable {
 
 /// Animation blending information
 #[derive(Debug, Clone)]
-pub struct AnimationBlend {
-    pub animation_name: String,
-    pub weight: Real,
-    pub fade_time: Real,
-    pub current_fade: Real,
+pub(crate) struct AnimationBlend {
+    pub(crate) animation_name: String,
+    pub(crate) weight: Real,
+    pub(crate) fade_time: Real,
+    pub(crate) current_fade: Real,
 }
 
 /// Bounding box for culling and collision
 #[derive(Debug, Clone)]
-pub struct BoundingBox {
-    pub min: Coord3D,
-    pub max: Coord3D,
+pub(crate) struct BoundingBox {
+    pub(crate) min: Coord3D,
+    pub(crate) max: Coord3D,
 }
 
 /// Bounding sphere for culling
 #[derive(Debug, Clone)]
-pub struct BoundingSphere {
-    pub center: Coord3D,
-    pub radius: Real,
+pub(crate) struct BoundingSphere {
+    pub(crate) center: Coord3D,
+    pub(crate) radius: Real,
 }
 
 /// Particle system attachment
 #[derive(Debug, Clone)]
-pub struct ParticleSystem {
-    pub name: String,
-    pub bone_attachment: Option<String>,
-    pub offset: Coord3D,
-    pub is_active: bool,
-    pub parameters: HashMap<String, Real>,
+pub(crate) struct ParticleSystem {
+    pub(crate) name: String,
+    pub(crate) bone_attachment: Option<String>,
+    pub(crate) offset: Coord3D,
+    pub(crate) is_active: bool,
+    pub(crate) parameters: HashMap<String, Real>,
 }
 
 /// Attachment for weapons, effects, etc.
 #[derive(Debug, Clone)]
-pub struct Attachment {
-    pub drawable: Arc<RwLock<Drawable>>,
-    pub bone_name: String,
-    pub offset: Coord3D,
-    pub rotation: Coord3D,
-    pub scale: Coord3D,
-}
-
-/// Damage state visualization
-#[derive(Debug, Clone)]
-pub struct DamageState {
-    pub health_threshold: Real,
-    pub model_override: Option<String>,
-    pub texture_overrides: HashMap<String, String>,
-    pub particle_effects: Vec<String>,
-    pub color_tint: Color,
-    pub alpha_override: Option<Real>,
+pub(crate) struct Attachment {
+    pub(crate) drawable: Arc<RwLock<Drawable>>,
+    pub(crate) bone_name: String,
+    pub(crate) offset: Coord3D,
+    pub(crate) rotation: Coord3D,
+    pub(crate) scale: Coord3D,
 }
 
 /// Selection circle visualization
 #[derive(Debug, Clone)]
-pub struct SelectionCircle {
-    pub radius: Real,
-    pub color: Color,
-    pub texture: String,
-    pub animation_speed: Real,
-}
-
-/// Health bar visualization
-#[derive(Debug, Clone)]
-pub struct HealthBar {
-    pub offset: Coord3D,
-    pub size: Coord2D,
-    pub background_color: Color,
-    pub health_color: Color,
-    pub border_color: Color,
-    pub always_visible: bool,
+pub(crate) struct SelectionCircle {
+    pub(crate) radius: Real,
+    pub(crate) color: Color,
+    pub(crate) texture: String,
+    pub(crate) animation_speed: Real,
 }
 
 /// Visual effect instance
 #[derive(Debug, Clone)]
-pub struct VisualEffect {
-    pub effect_type: String,
-    pub bone_attachment: Option<String>,
-    pub offset: Coord3D,
-    pub scale: Real,
-    pub color: Color,
-    pub parameters: HashMap<String, Real>,
+pub(crate) struct VisualEffect {
+    pub(crate) effect_type: String,
+    pub(crate) bone_attachment: Option<String>,
+    pub(crate) offset: Coord3D,
+    pub(crate) scale: Real,
+    pub(crate) color: Color,
+    pub(crate) parameters: HashMap<String, Real>,
 }
 
 /// Timed visual effect
 #[derive(Debug, Clone)]
-pub struct TimedEffect {
-    pub effect: VisualEffect,
-    pub duration: Real,
-    pub elapsed_time: Real,
-    pub fade_in_time: Real,
-    pub fade_out_time: Real,
-}
-
-/// Sound attached to the drawable
-#[derive(Debug, Clone)]
-pub struct AttachedSound {
-    pub sound_name: String,
-    pub bone_attachment: Option<String>,
-    pub offset: Coord3D,
-    pub volume: Real,
-    pub pitch: Real,
-    pub loop_sound: bool,
-    pub is_playing: bool,
-}
-
-/// Screen-space effect
-#[derive(Debug, Clone)]
-pub struct ScreenEffect {
-    pub effect_type: String,
-    pub intensity: Real,
-    pub duration: Real,
-    pub parameters: HashMap<String, Real>,
+pub(crate) struct TimedEffect {
+    pub(crate) effect: VisualEffect,
+    pub(crate) duration: Real,
+    pub(crate) elapsed_time: Real,
+    pub(crate) fade_in_time: Real,
+    pub(crate) fade_out_time: Real,
 }
 
 impl ModuleDrawableTrait for Drawable {
@@ -761,37 +601,3 @@ impl ModuleThing for Drawable {
     }
 }
 
-fn interpolate_bone_transforms(previous: &[Matrix3D], next: &[Matrix3D], t: Real) -> Vec<Matrix3D> {
-    let len = previous.len().max(next.len());
-    let mut transforms = Vec::with_capacity(len);
-    for index in 0..len {
-        let prev = previous.get(index).copied();
-        let next = next.get(index).copied();
-        transforms.push(match (prev, next) {
-            (Some(prev), Some(next)) => interpolate_transform(prev, next, t),
-            (Some(prev), None) => prev,
-            (None, Some(next)) => next,
-            (None, None) => Matrix3D::IDENTITY,
-        });
-    }
-    transforms
-}
-
-fn interpolate_transform(previous: Matrix3D, next: Matrix3D, t: Real) -> Matrix3D {
-    let (prev_scale, prev_rotation, prev_translation) = previous.to_scale_rotation_translation();
-    let (next_scale, next_rotation, next_translation) = next.to_scale_rotation_translation();
-
-    let scale = prev_scale.lerp(next_scale, t);
-    let rotation = normalized_slerp(prev_rotation, next_rotation, t);
-    let translation = prev_translation.lerp(next_translation, t);
-    Matrix3D::from_scale_rotation_translation(scale, rotation, translation)
-}
-
-fn normalized_slerp(previous: Quat, next: Quat, t: Real) -> Quat {
-    let rotation = previous.slerp(next, t);
-    if rotation.is_finite() {
-        rotation
-    } else {
-        Quat::IDENTITY
-    }
-}

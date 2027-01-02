@@ -1,5 +1,4 @@
 //! Script data, execution, and match-owned query interfaces.
-#![allow(ambiguous_glob_reexports)]
 
 use std::collections::HashMap;
 use std::fmt;
@@ -14,16 +13,18 @@ pub mod executor;
 pub mod host_script_garrison;
 
 pub use conditions::*;
-pub use conditions::{HostObjectTriggerPersist, HostScriptPlayerCensus, HostScriptQueryObject, HostScriptQuerySnapshot, HostTechBuildingCensus, HostTriggerSlotPersist, host_object_did_enter, host_object_did_exit};
+pub(crate) use conditions::HostScriptQueryObject;
+pub use conditions::HostScriptQuerySnapshot;
+pub use conditions::HostTechBuildingCensus;
+pub use conditions::host_object_did_enter;
+pub use conditions::host_object_did_exit;
 pub use core::*;
 pub use engine::*;
 pub use events::*;
-pub use executor::*;
-pub use host_script_garrison::*;
 
 /// Script execution priority levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum ScriptPriority {
+pub(crate) enum ScriptPriority {
     /// Background/ambient scripts
     Low = 0,
     /// Normal event scripts
@@ -38,7 +39,7 @@ pub enum ScriptPriority {
 
 /// Script value types
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum ScriptValue {
+pub(crate) enum ScriptValue {
     /// Null/None value
     Null,
     /// Boolean value
@@ -64,27 +65,6 @@ pub enum ScriptValue {
 }
 
 impl ScriptValue {
-    pub fn as_string(&self) -> Option<&str> {
-        match self {
-            ScriptValue::String(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    pub fn as_bool(&self) -> Option<bool> {
-        match self {
-            ScriptValue::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-
-    pub fn as_int(&self) -> Option<i64> {
-        match self {
-            ScriptValue::Int(i) => Some(*i),
-            ScriptValue::Float(f) => Some(*f as i64),
-            _ => None,
-        }
-    }
 }
 
 impl fmt::Display for ScriptValue {

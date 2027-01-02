@@ -3,83 +3,11 @@
 //! `use super::*` in children only sees public parent items. This module
 //! re-exports the parent crate-imports and private helpers those methods need.
 
-#![allow(unused_imports)]
 
-pub(super) use super::{
-    ArmorSetFlag, BehaviorModuleHandle, BehaviorModuleProxy, CrushSquishTestType, ModuleEntry,
-    ModuleUpdateProxy, ObjectPrivateStatusBits, ObjectScriptStatusBit, PartitionData, RadarObject,
-    SightingInfo, armor_upgrade_mut, compat_upgrade_interface_mut, cost_modifier_upgrade_mut,
-    die_module_wrapper_mut, dual_world_registry_unavailable, experience_scalar_upgrade_mut,
-    initial_update_wake_frame, max_health_upgrade_mut, minefield_behavior_module_mut,
-    module_with_downcast, ownerless_die_interface_mut, passengers_fire_upgrade_mut,
-    power_plant_upgrade_mut, radar_upgrade_mut, remove_upgrade_module, status_bits_upgrade_mut,
-    subobjects_upgrade_mut, upgrade_module_can_upgrade, weapon_bonus_upgrade_mut,
+pub(super) use super::{ ModuleEntry, RadarObject, dual_world_registry_unavailable,
 };
 
-pub(super) use parking_lot::Mutex as ParkingMutex;
-pub(super) use std::any::Any;
-pub(super) use std::collections::HashMap;
-pub(super) use std::fmt;
-pub(super) use std::sync::{Arc, Mutex, RwLock, Weak};
 
-pub(super) use game_engine::common::thing::module_factory::{
-    ModuleFactory, get_module_factory, init_module_factory,
-};
-pub(super) use game_engine::common::{audio::AudioPriority, audio::dynamic_audio_event_info::DynamicAudioEventInfo, name_key_generator::NameKeyGenerator, thing::module::{self as engine_module, Drawable as ModuleDrawableTrait, Module, ModuleData, ModuleInterfaceType, ModuleType, Object as ModuleObjectTrait, Thing as ModuleThing, TimeOfDay}};
-pub(super) use log::warn;
 
-pub(super) use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
-pub(super) use crate::common::types::ControlBarInterface;
-pub(super) use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
-pub(super) use game_engine::common::game_common::FOREVER;
-pub(super) use glam::{EulerRot, Mat4};
 
-pub(super) use crate::contain_module_overrides::ContainModuleDataKind;
 
-pub(super) use super::CommandSource;
-pub(super) use crate::GameLogicResult;
-pub(super) use crate::ai::AIGroup;
-pub(super) use crate::attack::{AbleToAttackType, CanAttackResult};
-pub(super) use crate::common::ArmorSetType;
-pub(super) use crate::common::types::WeaponBonusConditionType;
-pub(super) use crate::damage::{
-    DamageInfo, DamageInfoInput, DamageType, DeathType, HUGE_DAMAGE_AMOUNT,
-};
-pub(super) use crate::experience::ExperienceTracker;
-pub(super) use crate::helpers::{FiringTracker, ObjectHeldHelper, TheGameLogic, ThePartitionManager};
-pub(super) use crate::modules::{
-    AIAttitudeType, AIUpdateInterface, AIUpdateInterfaceExt, BehaviorModuleInterface,
-    BodyModuleInterface, BodyModuleInterfaceExt, CollideModuleInterface, ContainModuleInterface,
-    CountermeasuresBehaviorInterface, CreateModuleInterface, DamageModule, DestroyModuleInterface,
-    DieModuleInterface, DockUpdateInterface, ExitInterface, PhysicsBehavior,
-    PowerPlantUpdateInterface, ProductionUpdateInterface, ProjectileUpdateInterface,
-    RailedTransportDockUpdateInterface, SlavedUpdateInterface, SleepyUpdatePhase,
-    SpawnBehaviorInterface, SpawnBehaviorInterfaceExt, SpecialAbilityUpdate,
-    SpecialPowerModuleInterface, SpecialPowerModuleInterfaceExt, SpecialPowerUpdateInterface,
-    UpdateModule, UpdateModuleInterface, UpdateModulePtr, UpdateSleepTime, UpgradeModuleInterface,
-};
-pub(super) use crate::object::behavior::flight_deck_behavior::FlightDeckBehaviorModule;
-pub(super) use crate::object::behavior::queue_production_exit_behavior::QueueProductionExitBehaviorModule;
-pub(super) use crate::object::behavior::special_ability_update::SpecialAbilityUpdate as SpecialAbilityUpdateBehavior;
-pub(super) use crate::object::body::body_module::MaxHealthChangeType;
-pub(super) use crate::object::die::DieModuleWrapper;
-pub(super) use crate::object::drawable::{
-    Drawable, DrawableExt, DrawableModuleHandle, DrawableThingHandle,
-};
-pub(super) use crate::object::helper::{ObjectDefectionHelper, ObjectRepulsorHelper, ObjectSMCHelper, ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper};
-pub(super) use crate::object::registry::OBJECT_REGISTRY;
-pub(super) use crate::object::special_power_types::{SpecialPowerMask, SpecialPowerType};
-pub(super) use crate::object_creation_list::nuggets::INVALID_ANGLE;
-pub(super) use crate::player::{Player, PlayerIndex, PlayerType, player_list};
-pub(super) use crate::scripting::engine::get_event_manager;
-pub(super) use crate::scripting::events::{GameEvent, GameEventType};
-pub(super) use crate::scripting::{ScriptPriority, ScriptValue};
-pub(super) use crate::stealth_update::StealthUpdateHandle;
-pub(super) use crate::team::{Team, TeamID};
-pub(super) use crate::upgrade::UpgradeTemplate;
-pub(super) use crate::upgrade::center::get_upgrade_center;
-pub(super) use crate::weapon::{
-    Weapon, WeaponAntiMask, WeaponBonusConditionType as WeaponModuleBonusConditionType,
-    WeaponChoiceCriteria, WeaponLockType, WeaponSet, WeaponSetFlags, WeaponSetType, WeaponSlotType,
-    WeaponStatus,
-};

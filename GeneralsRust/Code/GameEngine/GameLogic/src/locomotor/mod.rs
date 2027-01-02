@@ -7,7 +7,6 @@
 #[path = "core_impl/mod.rs"]
 pub mod core;
 pub mod ini_bridge;
-pub mod path_following;
 
 // Re-export main types
-pub use core::*;
+pub(crate) use core::*;

@@ -19,37 +19,36 @@ use game_engine::common::ini::ini_ai_data::{self, AIDataStore};
 use game_engine::common::owned_lock::ProjectedRwLock;
 use game_engine::common::system::upgrade as common_upgrade;
 use parking_lot::RwLock as ParkingRwLock;
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicUsize};
-use std::sync::{Arc, LazyLock, Mutex, RwLock, OnceLock};
+use std::sync::{Arc, Mutex, RwLock, OnceLock};
 
 /// Per-world session flags formerly process atomics on `TheGameLogic` bridge.
 pub struct SessionLogicFlags {
-    pub game_paused: AtomicBool,
-    pub game_pause_music: AtomicBool,
-    pub intro_movie_playing: AtomicBool,
-    pub start_new_game_requested: AtomicBool,
-    pub game_start_rank_points: AtomicI32,
-    pub global_difficulty: AtomicI32,
-    pub local_allied_victory: AtomicBool,
-    pub local_allied_defeat: AtomicBool,
-    pub single_alliance_remaining: AtomicBool,
-    pub victory_flags_from_live: AtomicBool,
-    pub local_player_defeated: AtomicBool,
-    pub hulk_max_lifetime_override: AtomicI32,
-    pub input_enabled: AtomicBool,
-    pub radar_attack_glow: AtomicBool,
-    pub script_temp_group_id: AtomicU32,
+    pub(crate) game_paused: AtomicBool,
+    pub(crate) game_pause_music: AtomicBool,
+    pub(crate) intro_movie_playing: AtomicBool,
+    pub(crate) start_new_game_requested: AtomicBool,
+    pub(crate) game_start_rank_points: AtomicI32,
+    pub(crate) global_difficulty: AtomicI32,
+    pub(crate) local_allied_victory: AtomicBool,
+    pub(crate) local_allied_defeat: AtomicBool,
+    pub(crate) single_alliance_remaining: AtomicBool,
+    pub(crate) victory_flags_from_live: AtomicBool,
+    pub(crate) local_player_defeated: AtomicBool,
+    pub(crate) hulk_max_lifetime_override: AtomicI32,
+    pub(crate) input_enabled: AtomicBool,
+    pub(crate) radar_attack_glow: AtomicBool,
+    pub(crate) script_temp_group_id: AtomicU32,
     /// C++ ScriptGroup default-name counter (was process SCRIPT_GROUP_ID).
-    pub script_group_name_id: AtomicU32,
+    pub(crate) script_group_name_id: AtomicU32,
     /// 0 = not inside GameLogic::update; else frame.saturating_add(1).
-    pub in_update_frame_plus_one: AtomicU32,
-    pub rogue_eva_disable_warned: AtomicBool,
-    pub next_formation_id: AtomicU32,
+    pub(crate) in_update_frame_plus_one: AtomicU32,
+    pub(crate) rogue_eva_disable_warned: AtomicBool,
+    pub(crate) next_formation_id: AtomicU32,
     pub next_command_id: AtomicU32,
-    pub object_manager_reset_count: AtomicUsize,
-    pub next_drawable_id: AtomicU32,
+    pub(crate) object_manager_reset_count: AtomicUsize,
+    pub(crate) next_drawable_id: AtomicU32,
 }
 
 impl Default for SessionLogicFlags {
@@ -88,17 +87,17 @@ impl Default for SessionLogicFlags {
 /// is receiving-client state, so the logic-side dispatch publishes plain
 /// values here and the owning client applies them on its next update.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PendingReplayCamera {
-    pub position: [f32; 3],
-    pub angle: f32,
-    pub pitch: f32,
-    pub zoom: f32,
+pub(crate) struct PendingReplayCamera {
+    pub(crate) position: [f32; 3],
+    pub(crate) angle: f32,
+    pub(crate) pitch: f32,
+    pub(crate) zoom: f32,
     /// C++ `TheMouse->getMouseCursor()` integer recorded with the pose.
-    pub cursor: i32,
+    pub(crate) cursor: i32,
     /// C++ `LookAtTranslator::m_currentPos` pixel recorded with the pose.
-    pub pixel: (i32, i32),
+    pub(crate) pixel: (i32, i32),
     /// C++ `GameMessage::getPlayerIndex()` — original issuing player.
-    pub player_index: i32,
+    pub(crate) player_index: i32,
 }
 
 /// Per-world renderer/visual hook callbacks consolidated under one lock.
@@ -117,29 +116,29 @@ struct EngineHooks {
 
 /// Ghost object managers consolidated under one lock (2 -> 1).
 /// `map_boundary.rs` locks both together via [`WorldServices::ghosts`].
-pub struct GhostObjectStores {
-    pub ghost_objects: crate::object::ghost_object::GhostObjectManager,
-    pub w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager,
+pub(crate) struct GhostObjectStores {
+    pub(crate) ghost_objects: crate::object::ghost_object::GhostObjectManager,
+    pub(crate) w3d_ghost_objects: crate::object::w3d_ghost_object::W3DGhostObjectManager,
 }
 
 /// Per-world definition & overlay stores consolidated under one lock (7 -> 1).
 /// Callers must drop guards before calling helpers that may lock another store
 /// (e.g., `parse_object_creation_lists_from_str` runs before locking `ocl_store`).
 pub struct WorldDefStores {
-    pub weapon_store: Option<crate::weapon::WeaponStore>,
-    pub ocl_store: Option<crate::object_creation_list::store::ObjectCreationListStore>,
-    pub special_power_store: crate::object::special_power_template::SpecialPowerStore,
-    pub tech_tree: crate::upgrade::prerequisites::TechTree,
-    pub rank_info_store: crate::system::rank_info::RankInfoStore,
-    pub map_string_overlay: std::collections::HashMap<String, String>,
-    pub armor_definitions: generals_sim::armor::ArmorDefinitions,
+    pub(crate) weapon_store: Option<crate::weapon::WeaponStore>,
+    pub(crate) ocl_store: Option<crate::object_creation_list::store::ObjectCreationListStore>,
+    pub(crate) special_power_store: crate::object::special_power_template::SpecialPowerStore,
+    pub(crate) tech_tree: crate::upgrade::prerequisites::TechTree,
+    pub(crate) rank_info_store: crate::system::rank_info::RankInfoStore,
+    pub(crate) map_string_overlay: std::collections::HashMap<String, String>,
+    pub(crate) armor_definitions: generals_sim::armor::ArmorDefinitions,
 }
 
 /// Presentation UI bridge state and visual hooks consolidated under one lock (3 -> 1).
 /// All accessors are pure leaf reads/clones/swaps; lock guards drop before any
 /// callback execution or old-`Arc` drop.
 #[derive(Default)]
-pub struct PresentationBridgeStores {
+pub(crate) struct PresentationBridgeStores {
     in_game_ui: InGameUIState,
     control_bar_bridge: Option<std::sync::Arc<crate::control_bar::ControlBarBridge>>,
     hooks: EngineHooks,
@@ -250,7 +249,7 @@ fn common_in_publishing_application() -> Arc<CommonServices> {
 }
 impl WorldServices {
     /// Snapshot engine content; fresh mutable per-world services. Inert.
-    pub fn new_for_world() -> Self {
+    pub(crate) fn new_for_world() -> Self {
         Self::with_common(fresh_common_for_world())
     }
 
@@ -346,14 +345,11 @@ impl WorldServices {
         services.object_registry.bind_owning_scripts(services.scripts.engine());
         services
     }
-    pub fn set_reentrant_locomotor_snapshot(
+    pub(crate) fn set_reentrant_locomotor_snapshot(
         &self,
         snapshot: Option<crate::locomotor::LocomotorSet>,
     ) {
         *self.reentrant_locomotor_snapshot.lock() = snapshot;
-    }
-    pub fn reentrant_locomotor_snapshot(&self) -> Option<crate::locomotor::LocomotorSet> {
-        self.reentrant_locomotor_snapshot.lock().clone()
     }
     pub(crate) fn core_ai(&self) -> Option<Arc<RwLock<AI>>> {
         self.core_ai.upgrade()
@@ -393,33 +389,15 @@ impl WorldServices {
     pub(crate) fn client_visuals(&self) -> &ClientVisualState {
         &self.client_visuals
     }
-    pub(crate) fn deliver_terrain_water(&self, update: crate::helpers::TerrainWaterUpdate<'_>) {
-        let receiver = self
-            .client_visuals
-            .terrain_water_receiver
-            .lock()
-            .clone();
-        if let Some(receiver) = receiver {
-            receiver(update);
-        }
-    }
     /// Client-side random integer (visual only). C++ RandomValue.cpp:189-196:
     /// only a wrapping delta == 0 (hi == lo - 1) skips the draw; wider inverted
     /// ranges still consume one, reproduced inside `next_int`.
-    pub fn client_random_value(&self, lo: i32, hi: i32) -> i32 {
+    pub(crate) fn client_random_value(&self, lo: i32, hi: i32) -> i32 {
         self.client_random.lock().next_int(lo, hi)
     }
     /// Client-side random real (visual only); `hi <= lo` returns `hi` without a draw.
     pub fn client_random_value_real(&self, lo: f32, hi: f32) -> f32 {
         self.client_random.lock().next_real(lo, hi)
-    }
-    /// Snapshot this world's client random stream for a synchronous client FX pass.
-    pub fn snapshot_client_random(&self) -> game_engine::common::random_value::RandomState {
-        self.client_random.lock().clone()
-    }
-    /// Store the updated client random stream after a synchronous client FX pass.
-    pub fn store_client_random(&self, state: game_engine::common::random_value::RandomState) {
-        *self.client_random.lock() = state;
     }
     pub(crate) fn radar_updates(&self) -> &Mutex<VecDeque<RadarUpdate>> {
         &self.radar_updates
@@ -446,20 +424,9 @@ impl WorldServices {
         self.object_ids.0.store(next_id, Relaxed);
     }
 
-    pub(crate) fn allocate_projectile_id(&self) -> crate::common::ObjectID {
-        // Imported actors can predate the ID cursor. The factory and weapon
-        // callbacks otherwise draw from one sequence even inside a logic tick.
-        loop {
-            let id = self.object_ids.allocate();
-            if !self.object_registry.contains(id) {
-                return id;
-            }
-        }
-    }
-
     /// C++ `TheGameLogic->getFrame()` of this world: the frame of an update in
     /// flight on it, else its own GameLogic's frame (0 before one is bound).
-    pub fn logic_frame(&self) -> u32 {
+    pub(crate) fn logic_frame(&self) -> u32 {
         let plus = self
             .session_flags
             .in_update_frame_plus_one
@@ -487,7 +454,7 @@ impl WorldServices {
             .select_local_player_in(index, &self.common.application);
     }
 
-    pub fn objects(&self) -> &Arc<RwLock<crate::object_manager::ObjectManager>> {
+    pub(crate) fn objects(&self) -> &Arc<RwLock<crate::object_manager::ObjectManager>> {
         &self.objects
     }
     pub(crate) fn in_game_ui(&self) -> ProjectedRwLock<PresentationBridgeStores, InGameUIState> {
@@ -537,14 +504,6 @@ impl WorldServices {
         &self,
     ) -> &Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>> {
         &self.particle_system_manager
-    }
-    pub(crate) fn scorch_hook(&self) -> &parking_lot::Mutex<Option<crate::helpers::ScorchHook>> {
-        &self.scorch_hook
-    }
-    pub(crate) fn terrain_unit_moved_hook(
-        &self,
-    ) -> &parking_lot::Mutex<Option<crate::helpers::TerrainUnitMovedHook>> {
-        &self.terrain_unit_moved_hook
     }
     pub(crate) fn terrain_tree_hook(
         &self,
@@ -626,15 +585,6 @@ impl WorldServices {
     pub fn sides(&self) -> &Arc<RwLock<generals_sim::sides::SidesList>> {
         &self.sides
     }
-    pub(crate) fn w3d_ghost_objects(
-        &self,
-    ) -> ProjectedRwLock<GhostObjectStores, crate::object::w3d_ghost_object::W3DGhostObjectManager> {
-        ProjectedRwLock::new(
-            Arc::clone(&self.ghosts),
-            |stores| &stores.w3d_ghost_objects,
-            |stores| &mut stores.w3d_ghost_objects,
-        )
-    }
     pub(crate) fn pending_team_script_events(
         &self,
     ) -> &Mutex<Vec<crate::team::PendingTeamScriptEvent>> {
@@ -675,9 +625,6 @@ impl WorldServices {
             |stores| &mut stores.armor_definitions,
         )
     }
-    pub(crate) fn ocl_defaults_initialized(&self) -> &OnceLock<()> {
-        &self.ocl_defaults_initialized
-    }
     pub(crate) fn special_power_store(
         &self,
     ) -> ProjectedRwLock<WorldDefStores, crate::object::special_power_template::SpecialPowerStore> {
@@ -708,18 +655,6 @@ impl WorldServices {
             Arc::clone(&self.def_stores),
             |stores| &stores.weapon_store,
             |stores| &mut stores.weapon_store,
-        )
-    }
-    pub(crate) fn ocl_store(
-        &self,
-    ) -> ProjectedRwLock<
-        WorldDefStores,
-        Option<crate::object_creation_list::store::ObjectCreationListStore>,
-    > {
-        ProjectedRwLock::new(
-            Arc::clone(&self.def_stores),
-            |stores| &stores.ocl_store,
-            |stores| &mut stores.ocl_store,
         )
     }
     pub(crate) fn hlod_live_child_capture_hook(
@@ -829,7 +764,7 @@ impl WorldServices {
     }
 }
 /// Standalone Core runtime; AI is mandatory, never optional or deferred.
-pub struct EngineStores {
+pub(crate) struct EngineStores {
     upgrade_center: Arc<RwLock<UpgradeCenter>>,
     services: Arc<WorldServices>,
     ai: Arc<RwLock<AI>>,
@@ -839,51 +774,34 @@ pub struct EngineStores {
 use crate::{read_or_recover, write_or_recover};
 
 impl EngineStores {
-    pub fn new_for_world() -> Self {
-        let snapshot = read_or_recover(&ini_ai_data::process_lifetime_ai_data_store()).clone();
-        let ai = Arc::new(RwLock::new(AI::new()));
-        let mut services = WorldServices::new_for_world();
-        services.core_ai = Arc::downgrade(&ai);
-        Self {
-            upgrade_center: Arc::new(RwLock::new(
-                read_or_recover(&common_upgrade::process_lifetime_upgrade_center()).clone(),
-            )),
-            services: Arc::new(services),
-            ai,
-            ai_data: Arc::new(RwLock::new(snapshot)),
-        }
-    }
-    pub fn services(&self) -> &Arc<WorldServices> {
+    pub(crate) fn services(&self) -> &Arc<WorldServices> {
         &self.services
     }
-    pub fn upgrade_center(&self) -> &Arc<RwLock<UpgradeCenter>> {
+    pub(crate) fn upgrade_center(&self) -> &Arc<RwLock<UpgradeCenter>> {
         &self.upgrade_center
     }
-    pub fn shroud(&self) -> &Arc<Mutex<ShroudManager>> {
-        self.services.shroud()
-    }
-    pub fn ai(&self) -> &Arc<RwLock<AI>> {
+    pub(crate) fn ai(&self) -> &Arc<RwLock<AI>> {
         &self.ai
     }
 
-    pub fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
+    pub(crate) fn ai_data(&self) -> &Arc<RwLock<AIDataStore>> {
         &self.ai_data
     }
 }
 /// Published ambient owner (Core AI runtime or Main world services).
 #[derive(Clone)]
-pub enum PublishedOwner {
+pub(crate) enum PublishedOwner {
     Core(Arc<EngineStores>),
     Services(Arc<WorldServices>),
 }
 impl PublishedOwner {
-    pub fn services(&self) -> &Arc<WorldServices> {
+    pub(crate) fn services(&self) -> &Arc<WorldServices> {
         match self {
             Self::Core(core) => core.services(),
             Self::Services(services) => services,
         }
     }
-    pub fn same(&self, other: &Self) -> bool {
+    pub(crate) fn same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Core(a), Self::Core(b)) => Arc::ptr_eq(a, b),
             (Self::Services(a), Self::Services(b)) => Arc::ptr_eq(a, b),
@@ -941,12 +859,6 @@ fn stack_head() -> Option<PublishedOwner> {
 }
 fn stack_push(owner: PublishedOwner) -> BindingId {
     SCOPED_ACTIVE.with(|stack| stack.borrow_mut().push(owner))
-}
-fn stack_remove_last(owner: &PublishedOwner) {
-    let removed = SCOPED_ACTIVE.with(|stack| {
-        stack.borrow_mut().remove_last(|entry| entry.same(owner))
-    });
-    drop(removed);
 }
 fn stack_prior_core_ai_data() -> Option<Arc<RwLock<AIDataStore>>> {
     SCOPED_ACTIVE.with(|stack| {
@@ -1023,7 +935,7 @@ fn required_owner() -> PublishedOwner {
     owner
 }
 #[track_caller]
-pub fn active() -> Arc<EngineStores> {
+pub(crate) fn active() -> Arc<EngineStores> {
     match required_owner() {
         PublishedOwner::Core(core) => core,
         PublishedOwner::Services(_) => {
@@ -1041,9 +953,6 @@ pub fn active_services() -> Arc<WorldServices> {
 fn is_published(owner: &PublishedOwner) -> bool {
     stack_head().is_some_and(|head| head.same(owner))
 }
-pub fn is_active(core: &Arc<EngineStores>) -> bool {
-    is_published(&PublishedOwner::Core(Arc::clone(core)))
-}
 pub fn is_services_active(services: &Arc<WorldServices>) -> bool {
     is_published(&PublishedOwner::Services(Arc::clone(services)))
 }
@@ -1052,12 +961,6 @@ fn install(owner: PublishedOwner) -> Option<PublishedOwner> {
     let prior = stack_head();
     stack_push(owner);
     prior
-}
-pub fn install_active(core: Arc<EngineStores>) -> Option<Arc<EngineStores>> {
-    install(PublishedOwner::Core(core)).and_then(|owner| match owner {
-        PublishedOwner::Core(core) => Some(core),
-        PublishedOwner::Services(_) => None,
-    })
 }
 pub fn install_services(services: Arc<WorldServices>) {
     let _ = install(PublishedOwner::Services(services));
@@ -1070,19 +973,6 @@ fn rebind_exposed_services() {
         // Common is already exposed. Only the parser and upgrade slots need rebinding.
         restored.bind_common_slots();
     }
-}
-
-/// End one active installation. An owner buried by a replacement is retired.
-pub fn uninstall_services(services: &Arc<WorldServices>) -> bool {
-    let owner = PublishedOwner::Services(Arc::clone(services));
-    if !is_published(&owner) {
-        retire_services(services);
-        return false;
-    }
-    stack_remove_last(&owner);
-    common_services::remove_common_services(services.common());
-    rebind_exposed_services();
-    true
 }
 
 /// GameLogic destruction ends every installation of this world. In particular,
@@ -1167,28 +1057,19 @@ fn with_owner<R>(owner: PublishedOwner, f: impl FnOnce() -> R) -> R {
     };
     f()
 }
-pub fn with_active_stores<R>(core: &Arc<EngineStores>, f: impl FnOnce() -> R) -> R {
-    with_owner(PublishedOwner::Core(Arc::clone(core)), f)
-}
 /// Temporary synchronous service-only publication for legacy presentation.
 /// This never publishes an AI owner or writes the Common AIData parser slot.
 pub fn with_world_services<R>(services: &Arc<WorldServices>, f: impl FnOnce() -> R) -> R {
     with_owner(PublishedOwner::Services(Arc::clone(services)), f)
 }
-pub fn new_for_world() -> Arc<EngineStores> {
-    Arc::new(EngineStores::new_for_world())
-}
 pub fn new_world_services() -> Arc<WorldServices> {
     Arc::new(WorldServices::new_for_world())
 }
-pub fn upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
+pub(crate) fn upgrade_center() -> Arc<RwLock<UpgradeCenter>> {
     Arc::clone(active().upgrade_center())
 }
-pub fn shroud_manager() -> Arc<Mutex<ShroudManager>> {
-    Arc::clone(active_services().shroud())
-}
 
-pub fn the_ai() -> Arc<RwLock<AI>> {
+pub(crate) fn the_ai() -> Arc<RwLock<AI>> {
     Arc::clone(active().ai())
 }
 
@@ -1360,18 +1241,4 @@ impl Default for ObjectIds {
 
 impl ObjectIds {
     pub(super) fn next(&self) -> u32 { self.0.load(std::sync::atomic::Ordering::Relaxed) }
-    pub(super) fn reset(&self) { self.0.store(1, std::sync::atomic::Ordering::Relaxed); }
-    pub(super) fn observe(&self, id: u32) {
-        self.0
-            .fetch_max(id.saturating_add(1), std::sync::atomic::Ordering::Relaxed);
-    }
-    pub(super) fn allocate(&self) -> u32 {
-        use std::sync::atomic::Ordering::Relaxed;
-        loop {
-            let id = self.next();
-            if self.0.compare_exchange_weak(id, id.wrapping_add(1).max(1), Relaxed, Relaxed).is_ok() {
-                return id;
-            }
-        }
-    }
 }

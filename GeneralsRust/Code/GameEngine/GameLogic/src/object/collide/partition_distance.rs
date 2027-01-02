@@ -4,13 +4,13 @@ use super::Coord3D;
 use super::collision_geometry::GeometryInfo;
 
 /// C++ `HUGE_DIST` (`PartitionManager.h:45`).
-pub const HUGE_DIST: f32 = 1_000_000.0;
+pub(crate) const HUGE_DIST: f32 = 1_000_000.0;
 
 /// C++ `DistanceCalculationType` (`PartitionManager.h:121-127`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u32)]
 #[derive(Default)]
-pub enum DistanceCalculationType {
+pub(crate) enum DistanceCalculationType {
     /// `FROM_CENTER_2D` — object center, XY only.
     #[default]
     FromCenter2D = 0,
@@ -26,7 +26,7 @@ pub enum DistanceCalculationType {
 /// Distance from `center` to a candidate (no source object).
 ///
 /// Matches `theDistCalcProcs[dc](pos, NULL, otherPos, otherObj, ...)`.
-pub fn distance_from_position(
+pub(crate) fn distance_from_position(
     center: &Coord3D,
     other_pos: &Coord3D,
     other_geom: &GeometryInfo,
@@ -64,7 +64,7 @@ pub fn distance_from_position(
 /// True when the computed distance is `<= radius` (inclusive, matching
 /// C++ `abDistSqr < maxDistSqr` for the open interval is not used by
 /// `find_objects_in_radius` which historically accepted `dist_sqr <= radius_sqr`).
-pub fn within_radius(
+pub(crate) fn within_radius(
     center: &Coord3D,
     other_pos: &Coord3D,
     other_geom: &GeometryInfo,

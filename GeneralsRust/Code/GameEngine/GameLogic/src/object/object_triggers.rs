@@ -2,69 +2,16 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-#![allow(unused_imports)]
 
-use super::object_impl_imports::*;
 use super::*;
 use generals_game_domain::math::PortableMath as _;
 
 // Matrix3D.cpp:226 / WWMath::Atan2 promotes both float components to the
 // double libm call and casts its result back to float. atan2f can differ by
 // one ULP even at the signed -PI boundary.
-pub(super) fn cpp_matrix_z_rotation(matrix: &Matrix3D) -> Real {
-    (matrix.x_axis.y as f64).p_atan2(matrix.x_axis.x as f64) as Real
-}
 
 // Common/System/GameCommon.cpp27-42: -PI belongs to the +PI boundary.
 // Callers admitting saved input validate finite/canonical angles first.
-pub(super) fn normalize_orientation_angle(mut angle: Real) -> Real {
-    let pi = std::f32::consts::PI;
-    while angle > pi {
-        angle -= 2.0 * pi;
-    }
-    while angle <= -pi {
-        angle += 2.0 * pi;
-    }
-    angle
-}
-
-/// Object.cpp:1683-1697 uses a strict per-axis threshold.
-fn is_position_different(old: Coord3D, next: Coord3D) -> bool {
-    (old.x - next.x).abs() > 0.01 || (old.y - next.y).abs() > 0.01 || (old.z - next.z).abs() > 0.01
-}
-
-fn active_compatibility_extent(terrain: &crate::terrain::TerrainLogic) -> crate::common::Region3D {
-    let extent = terrain.get_extent();
-    if extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y {
-        return extent;
-    }
-    let extent = terrain.get_maximum_pathfind_extent();
-    if extent.hi.x > extent.lo.x && extent.hi.y > extent.lo.y {
-        return extent;
-    }
-    crate::common::Region3D::new(
-        crate::common::Coord3D::new(-1.0, -1.0, 0.0),
-        crate::common::Coord3D::new(50001.0, 50001.0, 0.0),
-    )
-}
-
-/// Resolve the active extent before a compatibility pose mutation. Unlike the
-/// older best-effort refresh, this path reports an owned terrain borrow failure
-/// so the caller can leave the pose and OFF_MAP bit untouched.
-fn checked_receiving_terrain_extent(
-    object: &Object,
-) -> Result<Option<crate::common::Region3D>, String> {
-    let Some(services) = object.observation_services() else {
-        return Ok(None);
-    };
-    let terrain = services
-        .terrain()
-        .try_read()
-        .map_err(|_| "Object position terrain is already borrowed")?;
-    // Keep the existing maximum-boundary/unloaded fallback when no active map
-    // extent is installed, but never use it in place of a valid active extent.
-    Ok(Some(active_compatibility_extent(&terrain)))
-}
 
 impl ObjectPose {
     pub(super) fn new(geometry: GeometryInfo) -> Self {
@@ -76,168 +23,15 @@ impl ObjectPose {
             layer: PathfindLayerEnum::Ground,
         }
     }
-
-    fn commit(
-        &mut self,
-        matrix: &Matrix3D,
-        cached_pose: Option<(Coord3D, Real)>,
-        height: Real,
-    ) -> (bool, bool) {
-        // Thing.cpp:226-241 copies the rows directly. Translation does not
-        // require decomposition: finite shear/singular bases are valid rows.
-        let (translation, new_angle) = cached_pose
-            .unwrap_or_else(|| (matrix.w_axis.truncate(), cpp_matrix_z_rotation(matrix)));
-        let old_pos = self.geometry.position;
-        let old_angle = self.geometry.angle;
-        self.matrix = *matrix;
-        self.geometry.position = translation;
-        self.geometry.angle = new_angle;
-        self.geometry.height_above_terrain = height;
-
-        let pos_diff = is_position_different(old_pos, translation);
-        let ang_diff = (old_angle - new_angle).abs() > 0.01;
-        (pos_diff, ang_diff)
-    }
 }
 
 impl Object {
     /// Get unit direction vector in 2D (x, y) based on the object's facing angle.
     /// Returns (cos(angle), sin(angle)) representing the forward direction.
     /// C++ Reference: Object::getUnitDirectionVector2D
-    pub fn get_unit_direction_vector_2d(&self) -> (f32, f32) {
+    pub(crate) fn get_unit_direction_vector_2d(&self) -> (f32, f32) {
         let angle = self.pose.geometry.angle;
         (angle.p_cos(), angle.p_sin())
-    }
-
-    /// Convert bone local position to world position/transform
-    /// Takes optional bone position and optional transform matrix
-    /// Returns a Matrix3D representing the world transform
-    /// C++ Reference: Object.cpp - bone coordinate transformation
-    pub fn convert_bone_pos_to_world_pos(
-        &self,
-        bone_pos: Option<&Coord3D>,
-        transform: Option<&Matrix3D>,
-    ) -> Matrix3D {
-        let object_transform = self.get_transform_matrix();
-        // Thing.cpp317-335 computes matrix and point independently. The bone
-        // matrix already contains its translation; applying the point again
-        // doubles that offset (and can rotate it a second time).
-        if let Some(local) = transform {
-            object_transform * *local
-        } else if let Some(pos) = bone_pos {
-            let mut world_transform = object_transform;
-            world_transform.w_axis = object_transform.transform_point3(*pos).extend(1.0);
-            world_transform
-        } else {
-            object_transform
-        }
-    }
-
-    /// C++ Thing::setTransformMatrix. Detached compatibility callers retain
-    /// the current facade, with rejected terrain borrows reported at the edge.
-    pub fn set_transform_matrix(&mut self, matrix: &Matrix3D) {
-        if let Err(error) = self.set_transform_matrix_with_trigger_context(
-            matrix,
-            None,
-            &mut self.trigger_notifier(),
-        ) {
-            warn!("Object {} transform rejected: {error}", self.id);
-        }
-    }
-
-    /// The object-load caller already borrows its driving GameLogic. Observe
-    /// the receiving terrain before writing any pose or firing a callback.
-    pub(super) fn set_transform_matrix_with_trigger_context(
-        &mut self,
-        matrix: &Matrix3D,
-        frame: Option<UnsignedInt>,
-        changed: &mut dyn FnMut(ObjectID),
-    ) -> Result<(), String> {
-        let position = matrix.w_axis.truncate();
-        let services = self.observation_services();
-        let (height, extent) = if let Some(services) = services {
-            let terrain = services
-                .terrain()
-                .try_read()
-                .map_err(|_| "Object transform terrain is already borrowed")?;
-            let ground = crate::helpers::TheTerrainLogic::get_layer_height_in(
-                &terrain,
-                position.x,
-                position.y,
-                self.pose.layer,
-            );
-            let extent = is_position_different(self.pose.geometry.position, position)
-                .then(|| active_compatibility_extent(&terrain));
-            (position.z - ground, extent)
-        } else {
-            (position.z, None)
-        };
-        self.set_transform_matrix_with_pose_and_extent(
-            matrix, None, frame, changed, height, extent,
-        );
-        Ok(())
-    }
-
-    fn set_transform_matrix_with_pose_and_extent(
-        &mut self,
-        matrix: &Matrix3D,
-        cached_pose: Option<(Coord3D, Real)>,
-        frame: Option<UnsignedInt>,
-        changed: &mut dyn FnMut(ObjectID),
-        height: Real,
-        extent: Option<crate::common::Region3D>,
-    ) {
-        let (pos_diff, ang_diff) = self.apply_transform_local(matrix, cached_pose, height);
-        if pos_diff || ang_diff {
-            self.react_contain_to_transform();
-            self.sync_compatibility_collision_pose(Some(self.pose.geometry.angle));
-        }
-        if pos_diff {
-            self.set_trigger_area_flags_with_context(frame, changed);
-            // C++ reactToTransformChange refreshes OFF_MAP from active bounds.
-            if let Some(extent) = extent {
-                self.refresh_off_map_status(&extent);
-            }
-        }
-    }
-
-    /// Object.cpp:1740–1772 dirties the moving actor's own partition membership.
-    fn sync_compatibility_collision_pose(&self, angle: Option<Real>) {
-        let Some(world) = self.observation_services() else {
-            return;
-        };
-        let Ok(mut collision) = world.logic_managers().collision.write() else {
-            return;
-        };
-        let position = self.pose.geometry.position;
-        let collision_pos =
-            crate::object::collide::Coord3D::new(position.x, position.y, position.z);
-        let result = match angle {
-            Some(angle) => collision.update_object_pose(self.id, collision_pos, angle),
-            None => collision.update_object_position(self.id, collision_pos),
-        };
-        if result.is_err() {
-            let geometry = Self::collision_geometry_from_bounds(
-                &self.pose.geometry,
-                self.get_template_geometry_type(),
-            );
-            let _ = collision.register_object(self.id, collision_pos, geometry, None);
-        }
-    }
-
-    /// The identical local transform phase used by both service adapters.
-    fn apply_transform_local(
-        &mut self,
-        matrix: &Matrix3D,
-        cached_pose: Option<(Coord3D, Real)>,
-        height: Real,
-    ) -> (bool, bool) {
-        let changed = self.pose.commit(matrix, cached_pose, height);
-        if let Some(drawable) = &self.drawable
-            && let Ok(mut drawable) = drawable.write() {
-                drawable.set_transform(*matrix);
-            }
-        changed
     }
 
     /// Inert factory construction: install pose without admitting effects.
@@ -246,114 +40,9 @@ impl Object {
         self.pose.geometry.position = *position;
     }
 
-    pub fn get_multi_logical_bone_matrix(
-        &self,
-        bone_prefix: &str,
-        max_bones: usize,
-    ) -> Vec<Matrix3D> {
-        let Some(drawable) = &self.drawable else {
-            return Vec::new();
-        };
-        let Ok(draw_guard) = drawable.read() else {
-            return Vec::new();
-        };
-        let positions = draw_guard.get_pristine_bone_positions(bone_prefix, 1, max_bones);
-        let transforms = draw_guard.get_pristine_bone_transforms(bone_prefix, 1, max_bones);
-        let count = positions.len().min(transforms.len());
-        let mut world = Vec::with_capacity(count);
-        for i in 0..count {
-            world.push(
-                self.convert_bone_pos_to_world_pos(Some(&positions[i]), Some(&transforms[i])),
-            );
-        }
-        world
-    }
-
-    /// Get single logical bone position on turret (C++ Object::getSingleLogicalBonePositionOnTurret).
-    pub fn get_single_logical_bone_position_on_turret(
-        &self,
-        turret: TurretType,
-        bone_name: &str,
-    ) -> (bool, Coord3D, Matrix3D) {
-        let mut position = *self.get_position();
-        let mut transform = self.get_transform_matrix();
-
-        let Some(drawable) = &self.drawable else {
-            return (false, position, transform);
-        };
-        let Some(ai) = self.get_ai_update_interface() else {
-            return (false, position, transform);
-        };
-
-        let Ok(draw_guard) = drawable.read() else {
-            return (false, position, transform);
-        };
-
-        let launch =
-            draw_guard.projectile_launch_offset(crate::common::WeaponSlotType::Primary, 1, turret);
-        let Some(launch) = launch else {
-            return (false, position, transform);
-        };
-
-        let bone_positions = draw_guard.get_pristine_bone_positions(bone_name, 0, 1);
-        if bone_positions.len() != 1 {
-            return (false, position, transform);
-        }
-        let bone_pos = bone_positions[0];
-
-        let (turret_rotation, _) = ai
-            .lock()
-            .ok()
-            .and_then(|guard| guard.get_turret_rot_and_pitch(turret))
-            .unwrap_or((0.0, 0.0));
-
-        let bone_offset = Matrix3D::from_translation(bone_pos);
-        let turn_adjustment = Matrix3D::from_translation(launch.turret_rot_pos)
-            * Matrix3D::from_rotation_z(turret_rotation)
-            * Matrix3D::from_translation(-launch.turret_rot_pos);
-
-        let bone_logic_transform = turn_adjustment * bone_offset;
-        let world_transform = self.convert_bone_pos_to_world_pos(None, Some(&bone_logic_transform));
-        let (_, _, translation) = world_transform.to_scale_rotation_translation();
-        position = translation;
-        transform = world_transform;
-
-        (true, position, transform)
-    }
-
-    fn turret_firepoint_matrix_at_yaw(
-        &self,
-        bone_name: &str,
-        turret_rotation: f32,
-    ) -> Option<Matrix3D> {
-        let drawable = self.drawable.as_ref()?;
-        let draw_guard = drawable.read().ok()?;
-        let launch = draw_guard.projectile_launch_offset(
-            crate::common::WeaponSlotType::Primary,
-            1,
-            TurretType::Primary,
-        )?;
-        let bone_positions = draw_guard.get_pristine_bone_positions(bone_name, 0, 1);
-        if bone_positions.len() != 1 {
-            return None;
-        }
-        let bone_offset = Matrix3D::from_translation(bone_positions[0]);
-        let turn_adjustment = Matrix3D::from_translation(launch.turret_rot_pos)
-            * Matrix3D::from_rotation_z(turret_rotation)
-            * Matrix3D::from_translation(-launch.turret_rot_pos);
-        let bone_logic_transform = turn_adjustment * bone_offset;
-        Some(self.convert_bone_pos_to_world_pos(None, Some(&bone_logic_transform)))
-    }
-
     /// Get object position
     pub fn get_position(&self) -> &Coord3D {
         &self.pose.geometry.position
-    }
-
-    pub fn get_template_geometry_type(
-        &self,
-    ) -> Option<game_engine::system::geometry::GeometryType> {
-        self.thing_template.get_template_geometry_type()
     }
 
     /// Get object orientation (radians)
@@ -363,21 +52,15 @@ impl Object {
 
     /// Tiny fudge so "on ground" (z ~= layer height) is not treated as airborne.
     /// C++ Thing::isAboveTerrain uses `getHeightAboveTerrain() > 0.0f`.
-    pub const ABOVE_TERRAIN_SLOP: Real = 0.0;
-
-    /// C++ Thing::isAboveTerrain comparison: `z > ground height + slop`.
-    #[inline]
-    pub fn is_above_terrain_height(z: Real, ground_height: Real) -> bool {
-        z > ground_height + Self::ABOVE_TERRAIN_SLOP
-    }
+    pub(crate) const ABOVE_TERRAIN_SLOP: Real = 0.0;
 
     /// Get height above the terrain.
-    pub fn get_height_above_terrain(&self) -> Real {
+    pub(crate) fn get_height_above_terrain(&self) -> Real {
         self.pose.geometry.height_above_terrain
     }
 
     /// C++ Object::calculateHeightAboveTerrain (Object.cpp:2751).
-    pub fn calculate_height_above_terrain(&self) -> Real {
+    pub(crate) fn calculate_height_above_terrain(&self) -> Real {
         let pos = self.get_position();
         let Some(world) = self.observation_services() else {
             return pos.z;
@@ -398,7 +81,7 @@ impl Object {
 
     /// Returns true if the object is well above the ground plane. Matches the C++ helper used
     /// by crates to prevent airborne pickups.
-    pub fn is_significantly_above_terrain(&self) -> bool {
+    pub(crate) fn is_significantly_above_terrain(&self) -> bool {
         crate::object::die::is_significantly_above_terrain_height(
             self.get_height_above_terrain(),
             crate::object::die::current_gravity(),
@@ -420,323 +103,9 @@ impl Object {
             .unwrap_or(false)
     }
 
-    /// Set object position
-    pub fn set_position(&mut self, position: &Coord3D) -> Result<(), String> {
-        let moved = is_position_different(self.pose.geometry.position, *position);
-
-        let services = self
-            .observation_services()
-            .ok_or("Object pose requires a live world")?;
-        // Bounds and altitude describe the same receiving terrain, and both
-        // must be available before pose or any transform callbacks change.
-        let terrain = services
-            .terrain()
-            .try_read()
-            .map_err(|_| "Object position terrain is already borrowed")?;
-        let height_at_pose = |position: Coord3D| {
-            position.z
-                - crate::helpers::TheTerrainLogic::get_layer_height_in(
-                    &terrain,
-                    position.x,
-                    position.y,
-                    self.pose.layer,
-                )
-        };
-        if self.is_kind_of(KindOf::StickToTerrainSlope) {
-            let mut matrix = Matrix3D::IDENTITY;
-            terrain.align_on_terrain(self.pose.geometry.angle, position, true, &mut matrix);
-            let height = height_at_pose(matrix.w_axis.truncate());
-            let extent = active_compatibility_extent(&terrain);
-            drop(terrain);
-            self.set_transform_matrix_with_pose_and_extent(
-                &matrix,
-                None,
-                None,
-                &mut self.trigger_notifier(),
-                height,
-                Some(extent),
-            );
-            return Ok(());
-        }
-        // Object.cpp only refreshes OFF_MAP after a component crosses 0.01.
-        let extent = moved.then(|| active_compatibility_extent(&terrain));
-        let height = height_at_pose(*position);
-        drop(terrain);
-        self.pose.matrix.w_axis = position.extend(1.0);
-        self.pose.geometry.position = *position;
-        self.pose.geometry.height_above_terrain = height;
-        self.sync_compatibility_collision_pose(None);
-        if !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert) {
-            let area_tracker = crate::scripting::engine::get_area_tracker();
-            let event_manager = crate::scripting::engine::get_event_manager();
-            if let Err(err) = area_tracker.update_object_position(
-                self.id,
-                [position.x, position.y, position.z],
-                &event_manager,
-            ) {
-                warn!(
-                    "Failed to update area tracker for object {}: {}",
-                    self.id, err
-                );
-            }
-        }
-
-        if let Some(drawable) = &self.drawable
-            && let Ok(mut drawable) = drawable.write() {
-                let mut matrix = crate::drawable::Drawable::get_transform(&*drawable);
-                matrix.w_axis = glam::Vec4::new(position.x, position.y, position.z, 1.0);
-                drawable.set_transform(matrix);
-            }
-        if moved {
-            self.set_trigger_area_flags_for_change_in_position();
-            self.react_contain_to_transform();
-            // Object.cpp:1764-1771 — same OFF_MAP refresh as the transform path.
-            if let Some(extent) = extent.as_ref() {
-                self.refresh_off_map_status(extent);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn react_contain_to_transform(&mut self) {
-        let use_turret = self
-            .installed
-            .contain
-            .as_ref()
-            .and_then(|contain| contain.try_lock().ok())
-            .is_some_and(|guard| guard.passengers_in_turret());
-        let ai_held = use_turret
-            && self
-                .get_ai_update_interface()
-                .is_some_and(|ai| ai.try_lock().is_err());
-        let bones = if use_turret && self.cached_main_turret_valid {
-            let yaw = self.cached_main_turret_yaw;
-            let mut turret_bones = Vec::new();
-            for index in 1..=32 {
-                let name = format!("FIREPOINT{index:02}");
-                let Some(matrix) = self.turret_firepoint_matrix_at_yaw(&name, yaw) else {
-                    break;
-                };
-                turret_bones.push(matrix);
-            }
-            Some(turret_bones)
-        } else if use_turret && ai_held {
-            None
-        } else if use_turret {
-            let mut turret_bones = Vec::new();
-            for index in 1..=32 {
-                let name = format!("FIREPOINT{index:02}");
-                let (found, _, matrix) =
-                    self.get_single_logical_bone_position_on_turret(TurretType::Primary, &name);
-                if !found {
-                    break;
-                }
-                turret_bones.push(matrix);
-            }
-            Some(turret_bones)
-        } else {
-            Some(self.get_multi_logical_bone_matrix("FIREPOINT", 32))
-        };
-        let position = self.pose.geometry.position;
-        if let Some(bones) = bones {
-            if let Some(contain) = &self.installed.contain
-                && let Ok(mut guard) = contain.try_lock() {
-                    if let Some(hidden) = guard.drawable_hidden_after_transform()
-                        && let Some(drawable) = self.get_drawable() {
-                            drawable.set_drawable_hidden(hidden);
-                        }
-                    guard.redeploy_riders_at(&position, &bones);
-                }
-        } else if let Some(contain) = &self.installed.contain
-            && let Ok(guard) = contain.try_lock()
-                && let Some(hidden) = guard.drawable_hidden_after_transform()
-                    && let Some(drawable) = self.get_drawable() {
-                        drawable.set_drawable_hidden(hidden);
-                    }
-    }
-
-    /// Update trigger area flags when object position changes.
-    /// C++ Reference: Object.cpp lines 2542-2651
-    ///
-    /// This method:
-    /// - Skips projectiles and inert objects (they don't trigger areas)
-    /// - Checks for exited/entered trigger areas
-    /// - Updates integer position tracking for efficient trigger checks
-    pub(super) fn set_trigger_area_flags_for_change_in_position(&mut self) {
-        self.set_trigger_area_flags_with_context(None, &mut self.trigger_notifier());
-    }
-
-    /// Loading supplies its own callback while it already holds the logic lock.
-    /// Ordinary movement notifies the world that owns the trigger list.
-    fn trigger_notifier(&self) -> impl FnMut(ObjectID) + use<> {
-        let logic = self
-            .observation_services()
-            .and_then(|world| world.object_registry().owning_logic());
-        move |id| {
-            if id != INVALID_ID
-                && let Some(logic) = &logic
-                && let Ok(mut logic) = logic.lock()
-            {
-                logic.queue_objects_changed_trigger_areas(id);
-            }
-        }
-    }
-
-    fn set_trigger_area_flags_with_context(
-        &mut self,
-        frame: Option<UnsignedInt>,
-        changed: &mut dyn FnMut(ObjectID),
-    ) {
-        if self.is_kind_of(KindOf::Projectile) || self.is_kind_of(KindOf::Inert) {
-            return;
-        }
-
-        let pos = self.get_position();
-        let new_i_pos = ICoord3D {
-            x: pos.x as Int,
-            y: pos.y as Int,
-            z: 0, // Trigger areas compare on xy only
-        };
-
-        // C++ lines 2554-2556: Didn't move enough to change integer position
-        if self.trigger_areas.at(new_i_pos) {
-            return;
-        }
-
-        // C++ Object.cpp:2580-2583 notifyTerrainObjectMoved for infantry/vehicle.
-        if !self.is_kind_of(KindOf::Immobile)
-            && (self.is_kind_of(KindOf::Infantry) || self.is_kind_of(KindOf::Vehicle))
-            && let Some(client) = crate::helpers::TheGameClient::get()
-        {
-            client.notify_terrain_object_moved_from(self);
-        }
-
-        let Some(services) = self.observation_services() else {
-            return;
-        };
-        let now = frame.unwrap_or_else(|| services.logic_frame());
-        for _ in 0..self.trigger_areas.move_to(new_i_pos, now) {
-            self.notify_trigger_change(changed);
-        }
-
-        // Only copy polygons on entry. Drop the read guard before callbacks.
-        let entries = {
-            let Ok(terrain) = services.terrain().read() else {
-                return;
-            };
-            self.trigger_areas
-                .enter_all(terrain.get_trigger_areas().get_triggers(), now)
-        };
-        for _ in 0..entries {
-            self.notify_trigger_change(changed);
-        }
-    }
-
-    fn notify_trigger_change(&self, changed: &mut dyn FnMut(ObjectID)) {
-        if let Some(team) = self.get_team()
-            && let Ok(mut team) = team.write()
-        {
-            team.set_entered_exited();
-        }
-        changed(self.id);
-    }
-
-    pub fn did_enter_or_exit(&self) -> bool {
-        !self.is_kind_of(KindOf::Inert)
-            && self
-                .observation_services()
-                .is_some_and(|world| self.trigger_areas.changed_recently(world.logic_frame()))
-    }
-
-    pub fn did_enter(&self, trigger: &PolygonTrigger) -> bool {
-        self.did_enter_or_exit() && self.trigger_areas.entered(trigger)
-    }
-
-    pub fn did_exit(&self, trigger: &PolygonTrigger) -> bool {
-        self.did_enter_or_exit() && self.trigger_areas.exited(trigger)
-    }
-
-    pub(crate) fn collision_geometry_from_bounds(
-        info: &crate::common::GeometryInfo,
-        template_type: Option<game_engine::system::geometry::GeometryType>,
-    ) -> crate::object::collide::collision_geometry::GeometryInfo {
-        let dx = info.bounds().max.x - info.bounds().min.x;
-        let dy = info.bounds().max.y - info.bounds().min.y;
-        let dz = info.bounds().max.z - info.bounds().min.z;
-        let radius = (dx.max(dy) * 0.5).max(0.01);
-        let height = dz.max(0.01);
-        let is_small = radius < 1.0;
-        match template_type {
-            Some(game_engine::system::geometry::GeometryType::Sphere) => {
-                crate::object::collide::collision_geometry::GeometryInfo::new_sphere(
-                    radius, is_small,
-                )
-            }
-            Some(game_engine::system::geometry::GeometryType::Box) => {
-                crate::object::collide::collision_geometry::GeometryInfo::new_box(
-                    dx.max(0.01),
-                    dy.max(0.01),
-                    is_small,
-                )
-                .with_z_height(height)
-            }
-            Some(game_engine::system::geometry::GeometryType::Cylinder) => {
-                crate::object::collide::collision_geometry::GeometryInfo::new_cylinder(
-                    radius, height, is_small,
-                )
-            }
-            None => {
-                if height <= radius * 0.5 {
-                    crate::object::collide::collision_geometry::GeometryInfo::new_sphere(
-                        radius, is_small,
-                    )
-                } else {
-                    crate::object::collide::collision_geometry::GeometryInfo::new_cylinder(
-                        radius, height, is_small,
-                    )
-                }
-            }
-        }
-    }
-
-    /// Set object orientation (stored on geometry info; rendering updates occur elsewhere).
-    pub fn set_orientation(&mut self, angle: Real) -> Result<(), String> {
-        let position = self.pose.matrix.w_axis.truncate();
-        let mut matrix = Matrix3D::from_translation(position) * Matrix3D::from_rotation_z(angle);
-        let position_changed = is_position_different(self.pose.geometry.position, position);
-        let extent = if self.is_kind_of(KindOf::StickToTerrainSlope) {
-            let services = self
-                .observation_services()
-                .ok_or("Object pose requires a live world")?;
-            let terrain = services
-                .terrain()
-                .try_read()
-                .map_err(|_| "Object orientation terrain is already borrowed")?;
-            terrain.align_on_terrain(angle, &position, true, &mut matrix);
-            position_changed.then(|| active_compatibility_extent(&terrain))
-        } else if position_changed {
-            checked_receiving_terrain_extent(self)?
-        } else {
-            None
-        };
-        // Thing.cpp:174-219 aligns the matrix but retains its pre-alignment
-        // position and the existing altitude caches.
-        let height = self.pose.geometry.height_above_terrain;
-        self.set_transform_matrix_with_pose_and_extent(
-            &matrix,
-            Some((position, normalize_orientation_angle(angle))),
-            None,
-            &mut self.trigger_notifier(),
-            height,
-            extent,
-        );
-        Ok(())
-    }
-
     /// C++ `Object::isOffMap` — the private OFF_MAP status bit, updated by
     /// the transform paths and `friend_notifyOfNewMapBoundary`.
-    pub fn is_off_map(&self) -> bool {
+    pub(crate) fn is_off_map(&self) -> bool {
         self.flags.private & (ObjectPrivateStatusBits::OffMap as u8) != 0
     }
 
@@ -752,34 +121,13 @@ impl Object {
         self.calculate_height_above_terrain() > Self::ABOVE_TERRAIN_SLOP
     }
 
-    /// Get the transform matrix for this object
-    /// C++ Reference: Object.cpp - Transform matrix accessor
-    ///
-    /// # Returns
-    /// The transformation matrix for this object (position, rotation, scale)
-    pub fn get_transform_matrix(&self) -> Mat4 {
-        self.pose.matrix
-    }
-
     //=========================================================================
     // Object API helpers used by modules
     //=========================================================================
 
     /// C++ `Object::getLayer` (Object.h:380).
-    pub fn get_layer(&self) -> PathfindLayerEnum {
+    pub(crate) fn get_layer(&self) -> PathfindLayerEnum {
         self.pose.layer
-    }
-
-    /// C++ `Object::setLayer` (Object.cpp:2699-2714).
-    ///
-    /// OCL `PreserveLayer` / `ON_GROUND_ALIGNED` call this so debris stays on
-    /// the source object's pathfind layer (bridge/wall) instead of dropping to
-    /// ground. Pathfinder occupancy is refreshed when TheAI is available.
-    pub fn set_layer(&mut self, layer: PathfindLayerEnum) {
-        if layer == self.pose.layer {
-            return;
-        }
-        self.pose.layer = layer;
     }
 }
 

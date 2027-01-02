@@ -27,7 +27,7 @@ use std::sync::{Arc, RwLock};
 /// locks, or missing objects fail closed by skipping that input rather than
 /// consulting a process-active world.
 #[derive(Clone)]
-pub struct ExactWorldPlayerRoster {
+pub(crate) struct ExactWorldPlayerRoster {
     players: Arc<RwLock<PlayerList>>,
     team_factory: TeamFactoryHandle,
     objects: Arc<ObjectRegistry>,
@@ -54,7 +54,7 @@ impl ExactWorldPlayerRoster {
     /// or sorted. Membership is returned even when an object has already left
     /// the registry; object-resolving consumers decide how to treat that miss,
     /// just as C++ callback filters decide which visited objects they accept.
-    pub fn player_object_ids_in_cpp_order(&self, player_index: PlayerIndex) -> Option<Vec<ObjectID>> {
+    pub(crate) fn player_object_ids_in_cpp_order(&self, player_index: PlayerIndex) -> Option<Vec<ObjectID>> {
         let player = self
             .players
             .read()
@@ -90,7 +90,7 @@ impl ExactWorldPlayerRoster {
     /// misses are still reported as IDs here; use
     /// [`Self::iterate_player_objects_in_cpp_order`] when object existence is
     /// part of the query.
-    pub fn iterate_player_object_ids_in_cpp_order(
+    pub(crate) fn iterate_player_object_ids_in_cpp_order(
         &self,
         player_index: PlayerIndex,
         mut func: impl FnMut(ObjectID),
@@ -105,7 +105,7 @@ impl ExactWorldPlayerRoster {
     /// Resolve each roster ID in this provider's owning world and invoke
     /// `func` in C++ visitation order. Objects absent from that exact world's
     /// registry are skipped; no active-world object manager is consulted.
-    pub fn iterate_player_objects_in_cpp_order(
+    pub(crate) fn iterate_player_objects_in_cpp_order(
         &self,
         player_index: PlayerIndex,
         mut func: impl FnMut(ObjectID, &crate::object::Object),

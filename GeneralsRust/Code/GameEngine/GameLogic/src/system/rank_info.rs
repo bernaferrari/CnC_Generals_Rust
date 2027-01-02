@@ -7,16 +7,12 @@
 
 use crate::common::UnicodeString;
 use game_engine::common::rts::ScienceType;
-use game_engine::common::system::subsystem_interface::{
-    SubsystemError, SubsystemInterface, SubsystemResult, SubsystemState,
+use game_engine::common::system::subsystem_interface::{ SubsystemState,
 };
-use std::any::Any;
-use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
-use std::time::Duration;
 
 /// Handle to a world's projected rank store or a standalone fixture store.
 #[derive(Clone)]
-pub enum RankStoreHandle {
+pub(crate) enum RankStoreHandle {
     Projected(
         game_engine::common::owned_lock::ProjectedRwLock<
             crate::system::engine_stores::WorldDefStores,
@@ -35,7 +31,7 @@ impl Default for RankStoreHandle {
 }
 
 /// Read guard over a [`RankStoreHandle`].
-pub enum RankStoreReadGuard<'a> {
+pub(crate) enum RankStoreReadGuard<'a> {
     Projected(parking_lot::MappedRwLockReadGuard<'a, RankInfoStore>),
     Standalone(parking_lot::RwLockReadGuard<'a, RankInfoStore>),
 }
@@ -53,7 +49,7 @@ impl std::ops::Deref for RankStoreReadGuard<'_> {
 }
 
 impl RankStoreHandle {
-    pub fn read(&self) -> RankStoreReadGuard<'_> {
+    pub(crate) fn read(&self) -> RankStoreReadGuard<'_> {
         match self {
             Self::Projected(lock) => RankStoreReadGuard::Projected(lock.read()),
             Self::Standalone(lock) => RankStoreReadGuard::Standalone(lock.read()),
@@ -79,7 +75,7 @@ impl RankStoreHandle {
 /// the catalog of the world that created it, so rank math never resolves a
 /// catalog through whichever world is published on the current thread.
 #[derive(Clone, Default)]
-pub struct RankCatalog {
+pub(crate) struct RankCatalog {
     authored: std::sync::Arc<parking_lot::RwLock<game_engine::common::ini_stores::GameplayIniDefs>>,
     store: RankStoreHandle,
 }
@@ -94,31 +90,22 @@ impl std::fmt::Debug for RankCatalog {
 
 impl RankCatalog {
     /// The catalog owned by `world`.
-    pub fn for_world(world: &crate::system::engine_stores::WorldServices) -> Self {
+    pub(crate) fn for_world(world: &crate::system::engine_stores::WorldServices) -> Self {
         Self {
             authored: std::sync::Arc::clone(&world.common().ini.gameplay_defs),
             store: RankStoreHandle::Projected(world.rank_info_store()),
         }
     }
 
-    /// A catalog holding exactly `rows` and no authored `Rank.ini` source
-    /// (unit fixtures and players that belong to no world).
-    pub fn from_rows(rows: RankInfoStore) -> Self {
-        Self {
-            authored: Default::default(),
-            store: RankStoreHandle::Standalone(std::sync::Arc::new(parking_lot::RwLock::new(rows))),
-        }
-    }
-
     /// The rank rows, refreshed from this world's authored `Rank.ini`.
-    pub fn store(&self) -> RankStoreHandle {
+    pub(crate) fn store(&self) -> RankStoreHandle {
         sync_rank_store(&self.authored.read().rank, &self.store);
         self.store.clone()
     }
 }
 
 /// Synchronize the receiving world's effective INI rank definitions.
-pub fn rank_info_store_for_world(
+pub(crate) fn rank_info_store_for_world(
     world: &crate::system::engine_stores::WorldServices,
 ) -> RankStoreHandle {
     RankCatalog::for_world(world).store()
@@ -153,18 +140,18 @@ fn sync_rank_store(
 
 /// Rank descriptor exported by the subsystem.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RankInfo {
-    pub rank_name: UnicodeString,
-    pub skill_points_needed: i32,
-    pub science_purchase_points_granted: i32,
-    pub sciences_granted: Vec<ScienceType>,
+pub(crate) struct RankInfo {
+    pub(crate) rank_name: UnicodeString,
+    pub(crate) skill_points_needed: i32,
+    pub(crate) science_purchase_points_granted: i32,
+    pub(crate) sciences_granted: Vec<ScienceType>,
     is_override: bool,
     next_override: Option<Box<RankInfo>>,
 }
 
 impl RankInfo {
     /// Construct a rank descriptor using the legacy defaults.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             rank_name: UnicodeString::new(),
             skill_points_needed: 0,
@@ -175,16 +162,11 @@ impl RankInfo {
         }
     }
 
-    pub fn mark_as_override(&mut self) {
+    pub(crate) fn mark_as_override(&mut self) {
         self.is_override = true;
     }
 
-    /// Whether this descriptor overrides a base rank definition.
-    pub fn is_override(&self) -> bool {
-        self.is_override
-    }
-
-    pub fn get_final_override(&self) -> &RankInfo {
+    pub(crate) fn get_final_override(&self) -> &RankInfo {
         match &self.next_override {
             Some(next) => next.get_final_override(),
             None => self,
@@ -197,10 +179,6 @@ impl RankInfo {
             None => self,
         }
     }
-
-    pub fn delete_overrides(&mut self) {
-        self.next_override = None;
-    }
 }
 
 impl Default for RankInfo {
@@ -211,7 +189,7 @@ impl Default for RankInfo {
 
 /// Load-mode flag indicating whether the incoming definition is a new entry or an override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RankDefinitionMode {
+pub(crate) enum RankDefinitionMode {
     /// Create a brand new rank (load type `INI_LOAD_NORMAL` in the original code).
     Create,
     /// Override an existing rank definition (`INI_LOAD_CREATE_OVERRIDES`).
@@ -220,27 +198,16 @@ pub enum RankDefinitionMode {
 
 /// Data produced by INI parsing for a single rank definition.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RankDefinition {
-    pub rank: usize,
-    pub rank_name: UnicodeString,
-    pub skill_points_needed: i32,
-    pub science_purchase_points_granted: i32,
-    pub sciences_granted: Vec<ScienceType>,
-    pub mode: RankDefinitionMode,
+pub(crate) struct RankDefinition {
+    pub(crate) rank: usize,
+    pub(crate) rank_name: UnicodeString,
+    pub(crate) skill_points_needed: i32,
+    pub(crate) science_purchase_points_granted: i32,
+    pub(crate) sciences_granted: Vec<ScienceType>,
+    pub(crate) mode: RankDefinitionMode,
 }
 
 impl RankDefinition {
-    /// Convenience constructor mirroring the C++ parsing workflow.
-    pub fn new(rank: usize, mode: RankDefinitionMode) -> Self {
-        Self {
-            rank,
-            rank_name: UnicodeString::new(),
-            skill_points_needed: 0,
-            science_purchase_points_granted: 0,
-            sciences_granted: Vec::new(),
-            mode,
-        }
-    }
 }
 
 /// Rank subsystem responsible for storing all defined ranks.
@@ -252,7 +219,7 @@ pub struct RankInfoStore {
 
 impl RankInfoStore {
     /// Create a fresh store with no ranks defined.
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             rank_infos: Vec::new(),
             state: SubsystemState::Uninitialized,
@@ -260,16 +227,11 @@ impl RankInfoStore {
     }
 
     /// Reset the store, removing any overrides and definitions.
-    pub fn clear(&mut self) {
+    pub(crate) fn clear(&mut self) {
         self.rank_infos.clear();
     }
 
-    /// Number of rank levels (1-based for APIs that mirror the C++ version).
-    pub fn get_rank_level_count(&self) -> usize {
-        self.rank_infos.len()
-    }
-
-    pub fn get_rank_info(&self, level: usize) -> Option<&RankInfo> {
+    pub(crate) fn get_rank_info(&self, level: usize) -> Option<&RankInfo> {
         if level == 0 {
             return None;
         }
@@ -282,7 +244,7 @@ impl RankInfoStore {
     ///
     /// This mirrors `RankInfoStore::friend_parseRankDefinition` from the C++ sources,
     /// enforcing the same monotonic creation rule and update semantics.
-    pub fn apply_rank_definition(&mut self, definition: RankDefinition) -> Result<(), String> {
+    pub(crate) fn apply_rank_definition(&mut self, definition: RankDefinition) -> Result<(), String> {
         match definition.mode {
             RankDefinitionMode::Create => self.apply_new_rank(definition),
             RankDefinitionMode::Override => self.apply_override(definition),
@@ -340,43 +302,3 @@ impl Default for RankInfoStore {
     }
 }
 
-impl SubsystemInterface for RankInfoStore {
-    fn name(&self) -> &str {
-        "RankInfoStore"
-    }
-
-    fn init(&mut self) -> SubsystemResult<()> {
-        self.clear();
-        self.state = SubsystemState::Running;
-        Ok(())
-    }
-
-    fn update(&mut self, _delta_time: Duration) -> SubsystemResult<()> {
-        Ok(())
-    }
-
-    fn shutdown(&mut self) -> SubsystemResult<()> {
-        self.clear();
-        self.state = SubsystemState::Shutdown;
-        Ok(())
-    }
-
-    fn state(&self) -> SubsystemState {
-        self.state
-    }
-
-    fn reset(&mut self) -> SubsystemResult<()> {
-        for info in &mut self.rank_infos {
-            info.delete_overrides();
-        }
-        Ok(())
-    }
-
-    fn as_any(&self) -> &(dyn Any + Send + Sync) {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut (dyn Any + Send + Sync) {
-        self
-    }
-}

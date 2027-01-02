@@ -3,11 +3,11 @@
 use serde::{Deserialize, Serialize};
 
 /// Audio handle type
-pub type AudioHandle = u32;
+pub(crate) type AudioHandle = u32;
 
 /// Time of day enumeration
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TimeOfDay {
+pub(crate) enum TimeOfDay {
     Morning,
     Day,
     Evening,

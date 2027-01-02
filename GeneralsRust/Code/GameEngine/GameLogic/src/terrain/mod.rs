@@ -11,21 +11,14 @@
 //! - Line of sight calculations
 //! - Terrain flattening for buildings
 
-use crate::ai::pathfind_complete::GridCoord;
 use crate::ai::the_ai;
-use crate::common::CoordOrigin;
 use crate::common::*;
-use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::object::*;
 use crate::path::PathfindLayerEnum;
-use crate::path::{LAYER_Z_CLOSE_ENOUGH_F, PATHFIND_CELL_SIZE_F};
-use crate::physics::{SurfaceType, TerrainQuery};
+use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
 #[cfg(test)]
 use crate::system::map_loader::MapWaypoint;
-use game_engine::system::geometry::GeometryType as EngineGeometryType;
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
@@ -36,16 +29,13 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-pub use generals_sim::terrain::{CAMERA_WAYPOINT_PATH_LIMIT, WAYPOINT_PATH_LIMIT};
 use generals_sim::terrain::{TerrainGeometry, TerrainMap, WaypointGraph};
 
-/// Retain the original string representation at the legacy API boundary.
-pub type Waypoint = generals_sim::terrain::Waypoint<AsciiString>;
-
-pub use generals_sim::terrain::{BridgeAttackInfo, BridgeInfo};
+pub use generals_sim::terrain::BridgeAttackInfo;
+pub(crate) use generals_sim::terrain::BridgeInfo;
 
 /// Legacy names and layer ordinals cross the terrain adapter unchanged.
-pub type Bridge = generals_sim::terrain::Bridge<AsciiString, PathfindLayerEnum>;
+pub(crate) type Bridge = generals_sim::terrain::Bridge<AsciiString, PathfindLayerEnum>;
 
 /// Main terrain logic system
 pub struct TerrainLogic {
@@ -67,21 +57,19 @@ mod geometry;
 mod map_height;
 mod query;
 mod terrain_ops;
-pub use generals_sim::terrain::TerrainHeightChange;
+pub(crate) use generals_sim::terrain::TerrainHeightChange;
 
 mod water;
-pub use generals_sim::terrain::{TerrainDynamicWaterSnapshotEntry, WaterHandle, WaterHeightChange};
+pub(crate) use generals_sim::terrain::TerrainDynamicWaterSnapshotEntry;
 mod waypoint;
 
 // Keep the wrapper's original public path (`crate::terrain::TerrainQueryWrapper`).
-pub use query::TerrainQueryWrapper;
 
 // These geometry helpers are shared by the legacy Bridge implementation above and the
 // split behavior modules. They remain private to the terrain subsystem.
-use geometry::path_with_map_variants;
 
 /// The published world's terrain logic (C++ `TheTerrainLogic`).
-pub fn get_terrain_logic() -> Arc<RwLock<TerrainLogic>> {
+pub(crate) fn get_terrain_logic() -> Arc<RwLock<TerrainLogic>> {
     Arc::clone(crate::system::engine_stores::active_services().terrain())
 }
 

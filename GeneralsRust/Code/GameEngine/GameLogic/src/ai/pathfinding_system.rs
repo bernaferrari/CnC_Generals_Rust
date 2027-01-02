@@ -4,13 +4,11 @@
 //! removed: path computation belongs to the classic owned pathfinder
 //! (`ai/pathfind_complete`, C++ AIPathfind.cpp).
 
-use crate::common::{Coord3D, Real};
-
 
 /// Movement layers for different unit types
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
-pub enum PathfindLayerEnum {
+pub(crate) enum PathfindLayerEnum {
     Invalid = 0,
     Ground = 1,
     Top = 2,
@@ -79,50 +77,3 @@ impl PathfindLayerEnum {
 // PATH STRUCTURES
 // ============================================================================
 
-/// Waypoint in a path
-#[derive(Debug, Clone)]
-pub struct PathWaypoint {
-    /// Position in world coordinates
-    pub position: Coord3D,
-    /// Movement layer at this waypoint
-    pub layer: PathfindLayerEnum,
-    /// Distance along path from start
-    pub distance: f32,
-}
-
-/// Complete path result
-#[derive(Debug, Clone)]
-pub struct Path {
-    /// Waypoints making up the path
-    pub waypoints: Vec<PathWaypoint>,
-    /// Total path cost
-    pub total_cost: f32,
-    /// Whether path is complete or partial
-    pub complete: bool,
-    /// Whether path is optimized
-    pub optimized: bool,
-    /// Frame when path was created
-    pub created_frame: u32,
-}
-
-impl Path {
-    /// Get total path length
-    pub fn length(&self) -> f32 {
-        if let Some(last) = self.waypoints.last() {
-            last.distance
-        } else {
-            0.0
-        }
-    }
-
-    /// Get number of waypoints
-    pub fn waypoint_count(&self) -> usize {
-        self.waypoints.len()
-    }
-
-    /// Get first waypoint
-    pub fn first_waypoint(&self) -> Option<&PathWaypoint> {
-        self.waypoints.first()
-    }
-
-}

@@ -39,14 +39,8 @@ pub struct TeamPrototypeControllerTransfer {
 }
 
 impl HostTeamDeletion {
-    pub fn id(&self) -> TeamID {
-        self.id
-    }
     pub fn name(&self) -> &str {
         &self.name
-    }
-    pub fn members(&self) -> &[ObjectID] {
-        &self.members
     }
 }
 
@@ -58,7 +52,7 @@ impl Default for TeamFactory {
 
 impl TeamFactory {
     /// Create new team factory
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             catalog: TeamPrototypeCatalog::new(),
             team_ids: TeamIdAllocator::new(),
@@ -77,11 +71,6 @@ impl TeamFactory {
         let mut candidate = Self::new();
         candidate.catalog = self.catalog.detached_definition_catalog(names)?;
         Ok(candidate)
-    }
-
-    /// Initialize team factory
-    pub fn init(&mut self) {
-        self.reset();
     }
 
     /// Reset team factory
@@ -103,7 +92,7 @@ impl TeamFactory {
     }
 
     /// Update team factory (called each frame)
-    pub fn update(&mut self, q: &crate::scripting::HostScriptQuery) {
+    pub(crate) fn update(&mut self, q: &crate::scripting::HostScriptQuery) {
         // Update all teams
         for team_arc in self.teams.values() {
             if let Ok(mut team) = team_arc.write() {
@@ -195,64 +184,6 @@ impl TeamFactory {
         for team_id in teams_to_remove {
             self.team_about_to_be_deleted(team_id);
         }
-    }
-
-    /// Initialize a team from configuration
-    pub fn init_team(
-        &mut self,
-        name: AsciiString,
-        owner: AsciiString,
-        is_singleton: Bool,
-        dict: Option<&Dict>,
-    ) -> Option<Arc<TeamPrototype>> {
-        let mut host = CompatibilityTeamCatalogHost;
-        self.init_team_with_host(name, owner, is_singleton, dict, &mut host)
-    }
-
-    /// Initialize a compatibility definition through an explicit world port.
-    fn init_team_with_host(
-        &mut self,
-        name: AsciiString,
-        owner: AsciiString,
-        is_singleton: Bool,
-        dict: Option<&Dict>,
-        host: &mut dyn TeamCatalogHost,
-    ) -> Option<Arc<TeamPrototype>> {
-        self.init_team_with_controller_and_host(name, owner, is_singleton, dict, None, None, host)
-    }
-
-    /// Map/session admission never publishes to the compatibility PlayerList.
-    pub fn init_team_owned(
-        &mut self,
-        name: AsciiString,
-        owner: AsciiString,
-        is_singleton: Bool,
-        dict: Option<&Dict>,
-        controller: Option<u32>,
-    ) -> Option<Arc<TeamPrototype>> {
-        let mut host = CompatibilityTeamCatalogHost;
-        self.init_team_owned_with_host(name, owner, is_singleton, dict, controller, &mut host)
-    }
-
-    /// Map/session admission through the owning world's explicit catalog port.
-    fn init_team_owned_with_host(
-        &mut self,
-        name: AsciiString,
-        owner: AsciiString,
-        is_singleton: Bool,
-        dict: Option<&Dict>,
-        controller: Option<u32>,
-        host: &mut dyn TeamCatalogHost,
-    ) -> Option<Arc<TeamPrototype>> {
-        self.init_team_with_controller_and_host(
-            name,
-            owner,
-            is_singleton,
-            dict,
-            Some(controller),
-            None,
-            host,
-        )
     }
 
     /// CPP initTeam singleton creation executes its null-team action before
@@ -374,7 +305,7 @@ impl TeamFactory {
         self.list_team_prototypes_in_admission_order()
     }
 
-    pub fn list_team_prototypes_in_admission_order(&self) -> Vec<Arc<TeamPrototype>> {
+    pub(crate) fn list_team_prototypes_in_admission_order(&self) -> Vec<Arc<TeamPrototype>> {
         self.catalog.list_team_prototypes_in_admission_order()
     }
 
@@ -503,29 +434,6 @@ impl TeamFactory {
         self.team_ids.set_next(next_team_id);
     }
 
-    /// C++ `TheTeamFactory->createTeamOnPrototype` + `Team::setID`.
-    pub fn create_team_on_prototype_with_id(
-        &mut self,
-        prototype: &TeamPrototype,
-        team_id: TeamID,
-    ) -> Option<Arc<RwLock<Team>>> {
-        if let Some(existing) = self.instances().find_by_id(team_id) {
-            return Some(existing);
-        }
-
-        let name = prototype.get_name().to_string();
-        let team = Arc::new(RwLock::new(Team::new(name.clone().into(), team_id)));
-        if let Ok(mut team_guard) = team.write() {
-            team_guard.set_prototype_recruitable(prototype.is_ai_recruitable());
-            team_guard.apply_template_script_hooks(prototype);
-        }
-        let controller = self.controller_for_prototype(prototype);
-        team.write().ok()?.set_controlling_player_id(controller);
-        self.admit_team_instance(team_id, team.clone());
-        self.team_ids.observe_in_use(team_id);
-        Some(team)
-    }
-
     /// Replace a prototype after xfer mutates template fields stored by value.
     pub fn replace_team_prototype(&mut self, prototype: TeamPrototype) {
         self.catalog.replace_team_prototype(prototype);
@@ -533,13 +441,6 @@ impl TeamFactory {
 
     fn find_existing_team_by_name(&self, name: &str) -> Option<Arc<RwLock<Team>>> {
         self.teams.first_for_prototype(name)
-    }
-
-    /// Create team from prototype name
-    pub fn create_team(&mut self, name: &str) -> Option<Arc<RwLock<Team>>> {
-        let team = self.create_inactive_team(name)?;
-        team.write().ok()?.set_active();
-        Some(team)
     }
 
     /// Create inactive team
@@ -636,7 +537,7 @@ impl TeamFactory {
     /// and make every concrete instance observe the new controller. Return
     /// all sibling rosters for owner-cache refresh and the selected instance's
     /// roster separately for callbacks whose C++ iteration is selected-Team-only.
-    pub fn transfer_team_prototype_controller(
+    pub(crate) fn transfer_team_prototype_controller(
         &mut self,
         team_id: TeamID,
         controller: u32,
@@ -718,7 +619,7 @@ impl TeamFactory {
     }
 
     /// Notify that team is about to be deleted
-    pub fn team_about_to_be_deleted(&mut self, team_id: TeamID) {
+    pub(crate) fn team_about_to_be_deleted(&mut self, team_id: TeamID) {
         let team_arc = self.teams.get(&team_id).cloned();
         let team_name = team_arc
             .as_ref()
@@ -740,7 +641,7 @@ impl TeamFactory {
             }
 
         // C++ Team::~Team — notify scripts, then every Player::preTeamDestroy.
-        if let Some(name) = &team_name
+        if let Some(_name) = &team_name
             && let Ok(mut engine) = get_script_engine().write()
                 && let Some(engine) = engine.as_mut() {
                     engine.notify_of_team_destruction(team_id);

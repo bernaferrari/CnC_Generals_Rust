@@ -1,8 +1,6 @@
 //! Object disable timers, propagation, effects and invulnerability (Object.cpp).
 
-#![allow(unused_imports)]
 
-use super::object_impl_imports::*;
 use super::*;
 use crate::object::behavior::auto_heal_behavior::AutoHealBehavior;
 use crate::object::update::ai_update::dozer_ai_update::DozerTask;
@@ -54,19 +52,16 @@ impl DisableState {
 }
 
 impl Object {
-    pub fn get_disabled_flags(&self) -> DisabledMaskType {
-        self.disables.flags
-    }
 
-    pub fn is_disabled(&self) -> bool {
+    pub(crate) fn is_disabled(&self) -> bool {
         self.disables.flags.any()
     }
 
-    pub fn is_disabled_by_type(&self, disabled_type: DisabledType) -> bool {
+    pub(crate) fn is_disabled_by_type(&self, disabled_type: DisabledType) -> bool {
         self.disables.flags.test(disabled_type)
     }
 
-    pub fn set_disabled(&mut self, disabled_type: DisabledType) {
+    pub(crate) fn set_disabled(&mut self, disabled_type: DisabledType) {
         // C++ Object.cpp:2044-2047: setDisabled is exactly the FOREVER form of
         // setDisabledUntil, including power pauses, containment propagation,
         // spawn-slave propagation, the deadline slot, and the edge callback.
@@ -75,7 +70,7 @@ impl Object {
 
     /// C++ Object.cpp:2050–2187. Repeated requests can still have audio or
     /// unmanned effects even when the timer is unchanged.
-    pub fn set_disabled_until(&mut self, kind: DisabledType, frame: UnsignedInt) {
+    pub(crate) fn set_disabled_until(&mut self, kind: DisabledType, frame: UnsignedInt) {
         let Some(index) = kind.index() else { return };
         // An elapsed deadline ends an existing reason. Starting a pause here
         // would leave no active flag for expiry to clear and resume later.
@@ -118,7 +113,7 @@ impl Object {
     }
 
     /// An explicit clear also settles other reasons due on this frame.
-    pub fn clear_disabled(&mut self, kind: DisabledType) -> bool {
+    pub(crate) fn clear_disabled(&mut self, kind: DisabledType) -> bool {
         if !self.clear_disable_reason(kind) {
             return false;
         }
@@ -167,7 +162,7 @@ impl Object {
         true
     }
 
-    pub fn check_disabled_status(&mut self) {
+    pub(crate) fn check_disabled_status(&mut self) {
         self.expire_disables(self.observation_frame());
     }
 
@@ -325,7 +320,6 @@ impl Object {
             dozer_ai.cancel_task(task);
         }
     }
-
 }
 
 #[cfg(test)]

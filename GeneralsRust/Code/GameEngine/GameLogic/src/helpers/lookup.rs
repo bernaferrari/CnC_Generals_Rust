@@ -77,44 +77,6 @@ impl EngineThingTemplateAdapter {
         }
     }
 
-    pub(crate) fn build_facility_context(
-        &self,
-        player: &crate::player::Player,
-    ) -> Option<generals_sim::production::build_cost::BuildFacilityContext> {
-        if self.inner.get_build_completion() != BuildCompletionType::AppearsAtRallyPoint {
-            return None;
-        }
-
-        if self.inner.get_prereq_count() == 0 {
-            return None;
-        }
-
-        let prereq = self.inner.get_prereq(0)?;
-        let candidates = prereq.get_all_possible_build_facility_templates(32);
-        if candidates.is_empty() {
-            return None;
-        }
-
-        for handle in candidates {
-            let Some(template) = TheThingFactory::find_template_by_id(handle.value()) else {
-                continue;
-            };
-
-            let mut counts = [0i32; 1];
-            player.count_objects_by_thing_template(&[template], false, false, &mut counts);
-            if counts[0] > 0 {
-                return Some(
-                    generals_sim::production::build_cost::BuildFacilityContext {
-                        facility_count: counts[0],
-                        appears_at_rally_point: true,
-                    },
-                );
-            }
-        }
-
-        None
-    }
-
     fn kind_index(kind: crate::common::KindOf) -> Option<u32> {
         kind.cpp_bit()
     }
@@ -134,13 +96,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         }
     }
 
-    fn get_display_name(&self) -> &str {
-        self.inner.get_display_name().as_str()
-    }
 
-    fn structure_rubble_height(&self) -> Option<u8> {
-        self.inner.structure_rubble_height()
-    }
 
     fn get_template_geometry_info(&self) -> crate::common::GeometryInfo {
         self.geometry
@@ -148,13 +104,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 
     fn get_template_geometry_type(&self) -> Option<game_engine::system::geometry::GeometryType> {
         Some(self.inner.get_template_geometry_info().geometry_type)
-    }
-    fn random_offset_on_perimeter(&self) -> Option<(crate::common::Real, crate::common::Real)> {
-        let offset = self
-            .inner
-            .get_template_geometry_info()
-            .make_random_offset_on_perimeter();
-        Some((offset.x, offset.y))
     }
 
     fn calc_vision_range(&self) -> crate::common::Real {
@@ -165,25 +114,10 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.calc_shroud_clearing_range()
     }
 
-    fn get_raw_transport_slot_count(&self) -> crate::common::UnsignedByte {
-        self.inner.get_raw_transport_slot_count()
-    }
 
-    fn is_enter_guard(&self) -> bool {
-        self.inner.is_enter_guard()
-    }
 
-    fn is_hijack_guard(&self) -> bool {
-        self.inner.is_hijack_guard()
-    }
 
-    fn is_build_facility(&self) -> bool {
-        self.inner.is_build_facility()
-    }
 
-    fn get_command_set_string(&self) -> &crate::common::AsciiString {
-        &self.command_set_string
-    }
 
     fn get_energy_production(&self) -> crate::common::Int {
         self.inner.get_energy_production()
@@ -202,183 +136,20 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 
     // ThingTemplate.cpp:182–185. The Drawable chooses damaged-state fallback
     // after resolving these separate authored slots.
-    fn get_sound_ambient(&self) -> Option<game_engine::common::audio::AudioEventRts> {
-        self.inner
-            .get_sound_ambient()
-            .map(Self::convert_audio_event)
-    }
 
-    fn get_sound_ambient_damaged(&self) -> Option<game_engine::common::audio::AudioEventRts> {
-        self.inner
-            .get_sound_ambient_damaged()
-            .map(Self::convert_audio_event)
-    }
 
-    fn get_sound_ambient_really_damaged(&self) -> Option<game_engine::common::audio::AudioEventRts> {
-        self.inner
-            .get_sound_ambient_really_damaged()
-            .map(Self::convert_audio_event)
-    }
 
-    fn get_sound_ambient_rubble(&self) -> Option<game_engine::common::audio::AudioEventRts> {
-        self.inner
-            .get_sound_ambient_rubble()
-            .map(Self::convert_audio_event)
-    }
 
-    fn get_voice_attack(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_voice_attack()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_voice_attack_special(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_voice_attack_special()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_voice_attack_air(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_voice_attack_air()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_voice_created(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_voice_created()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_voice_task_complete(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_voice_task_complete()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_voice_defect(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_voice_defect()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn is_equivalent_to(&self, other: &dyn crate::common::ThingTemplate) -> bool {
-        if self.get_name() == other.get_name() {
-            return true;
-        }
-        if let Some(other_adapter) = other.as_any().downcast_ref::<EngineThingTemplateAdapter>() {
-            return self.inner.is_equivalent_to(&other_adapter.inner);
-        }
-        let other_name = other.get_name();
-        self.inner
-            .get_build_variations()
-            .iter()
-            .any(|variation| variation.eq_ignore_ascii_case(other_name.as_str()))
-    }
 
-    fn get_sound_move_start(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_sound_move_start()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_sound_move_start_damaged(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_sound_move_start_damaged()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_sound_move_loop(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_sound_move_loop()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
-    fn get_sound_move_loop_damaged(&self) -> game_engine::common::audio::AudioEventRts {
-        self.inner
-            .get_sound_move_loop_damaged()
-            .map(|sound| {
-                let event_name = if !sound.event_name.is_empty() {
-                    sound.event_name.clone()
-                } else {
-                    sound.filename_to_load.clone()
-                };
-                game_engine::common::audio::AudioEventRts::with_event_name(event_name.as_str())
-            })
-            .unwrap_or_default()
-    }
 
     fn is_kind_of(&self, kind: crate::common::KindOf) -> bool {
         let Some(idx) = Self::kind_index(kind) else {
@@ -390,9 +161,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
             .unwrap_or(false)
     }
 
-    fn get_id(&self) -> u32 {
-        self.inner.get_template_id() as u32
-    }
 
     fn weapon_template_sets(
         &self,
@@ -415,9 +183,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_fence_width()
     }
 
-    fn get_fence_x_offset(&self) -> crate::common::Real {
-        self.inner.get_fence_x_offset()
-    }
 
     fn get_experience_value(&self, level: usize) -> crate::common::Int {
         self.inner.get_experience_value(level)
@@ -427,37 +192,13 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_skill_point_value(level)
     }
 
-    fn get_experience_required(&self, level: usize) -> crate::common::Int {
-        self.inner.get_experience_required(level)
-    }
 
-    fn is_trainable(&self) -> bool {
-        self.inner.is_trainable()
-    }
 
-    fn get_build_time(&self) -> crate::common::Real {
-        self.inner.get_build_time()
-    }
 
-    fn get_placement_view_angle(&self) -> crate::common::Real {
-        self.inner.get_placement_view_angle()
-    }
 
-    fn get_buildable_status(&self) -> Option<game_engine::common::thing::BuildableStatus> {
-        Some(self.inner.get_buildable())
-    }
 
-    fn get_production_prerequisites(&self) -> &[game_engine::common::rts::ProductionPrerequisite] {
-        self.inner.get_prereqs()
-    }
 
-    fn get_max_simultaneous_of_type(&self) -> u32 {
-        self.inner.get_max_simultaneous_of_type() as u32
-    }
 
-    fn get_max_simultaneous_link_key(&self) -> u32 {
-        self.inner.get_max_simultaneous_link_key()
-    }
 
     fn get_threat_value(&self) -> UnsignedInt {
         self.inner.get_threat_value() as UnsignedInt
@@ -467,17 +208,8 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         self.inner.get_shroud_reveal_to_all_range()
     }
 
-    fn get_occlusion_delay(&self) -> u32 {
-        self.inner.get_occlusion_delay()
-    }
 
-    fn get_crusher_level(&self) -> u32 {
-        self.inner.get_crusher_level() as u32
-    }
 
-    fn get_crushable_level(&self) -> u32 {
-        self.inner.get_crushable_level() as u32
-    }
 
     fn calc_cost_to_build(&self, player: Option<&dyn std::any::Any>) -> crate::common::Int {
         let Some(player) = player.and_then(|p| p.downcast_ref::<crate::player::Player>()) else {
@@ -489,28 +221,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         calc.calc_cost_to_build(self.get_build_cost(), &mods)
     }
 
-    fn calc_time_to_build(&self, player: Option<&dyn std::any::Any>) -> crate::common::Int {
-        let Some(player) = player.and_then(|p| p.downcast_ref::<crate::player::Player>()) else {
-            let frames = (self.get_build_time() * crate::common::LOGICFRAMES_PER_SECOND as f32)
-                .round() as i32;
-            return frames.max(0);
-        };
 
-        let mods = crate::common::types::build_time_modifiers(self, player, self.kindof_mask);
-        let global_mods =
-            crate::object::production::module_build_rules();
-        let calc =
-            generals_sim::production::build_cost::BuildCostCalculator::with_modifiers(
-                global_mods,
-            );
-        let facility_context = self.build_facility_context(player);
-        calc.calc_time_to_build(self.get_build_time(), &mods, facility_context.as_ref())
-            as crate::common::Int
-    }
-
-    fn module_descriptors(&self) -> ModuleDescriptorSet {
-        self.inner.module_descriptors()
-    }
 
     fn get_draw_module_info(&self) -> &[crate::common::TemplateModuleInfo] {
         &self.draw_modules
@@ -524,26 +235,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
         &self.behavior_modules
     }
 
-    fn get_radar_priority(&self) -> crate::common::RadarPriorityType {
-        // Both layers now preserve the C++ RadarPriorityType discriminants.
-        match self.inner.get_radar_priority() {
-            game_engine::common::thing::thing_template::RadarPriorityType::Invalid => {
-                crate::common::RadarPriorityType::Invalid
-            }
-            game_engine::common::thing::thing_template::RadarPriorityType::NotOnRadar => {
-                crate::common::RadarPriorityType::NotOnRadar
-            }
-            game_engine::common::thing::thing_template::RadarPriorityType::Structure => {
-                crate::common::RadarPriorityType::Structure
-            }
-            game_engine::common::thing::thing_template::RadarPriorityType::Unit => {
-                crate::common::RadarPriorityType::Unit
-            }
-            game_engine::common::thing::thing_template::RadarPriorityType::LocalUnitOnly => {
-                crate::common::RadarPriorityType::LocalUnitOnly
-            }
-        }
-    }
 
     fn get_shadow_type_bits(&self) -> u32 {
         self.inner.get_shadow_type().bits() as u32
@@ -571,61 +262,12 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 // host-local crc32fast of the Common 6-word state.
 
 /// TheThingFactory singleton - object creation factory (matching C++ TheThingFactory)
-pub struct TheThingFactory;
+pub(crate) struct TheThingFactory;
 
 impl TheThingFactory {
-    /// Get a reference to TheThingFactory
-    pub fn get() -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(Self)
-    }
-
-    fn resolve_build_variation_name(
-        template: &std::sync::Arc<dyn crate::common::ThingTemplate>,
-    ) -> String {
-        let mut template_name = template.get_name().to_string();
-        let adapter = template
-            .as_any()
-            .downcast_ref::<EngineThingTemplateAdapter>();
-        if let Some(adapter) = adapter {
-            let variations = adapter.inner.get_build_variations();
-            if !variations.is_empty() {
-                let max = (variations.len().saturating_sub(1)) as Int;
-                let index = if max == 0 {
-                    0
-                } else {
-                    get_game_logic_random_value(0, max)
-                } as usize;
-                if let Some(candidate) = variations.get(index)
-                    && let Some(variation) = Self::find_template(candidate.as_str()) {
-                        template_name = variation.get_name().to_string();
-                    }
-            }
-        }
-        template_name
-    }
-
-    /// Returns true if `candidate_name` is one of `template`'s build variations.
-    /// Mirrors C++ Team.cpp helper `isInBuildVariations(...)`.
-    pub fn has_build_variation_name(
-        template: &std::sync::Arc<dyn crate::common::ThingTemplate>,
-        candidate_name: &str,
-    ) -> bool {
-        let Some(adapter) = template
-            .as_any()
-            .downcast_ref::<EngineThingTemplateAdapter>()
-        else {
-            return false;
-        };
-
-        adapter
-            .inner
-            .get_build_variations()
-            .iter()
-            .any(|variation| variation.as_str() == candidate_name)
-    }
 
     /// Find template by name using the shared ThingFactory.
-    pub fn find_template_in(
+    pub(crate) fn find_template_in(
         common: &game_engine::common::common_services::CommonServices,
         name: &str,
     ) -> Option<Arc<dyn crate::common::ThingTemplate>> {
@@ -637,423 +279,11 @@ impl TheThingFactory {
         Some(Arc::new(EngineThingTemplateAdapter::new(template)))
     }
 
-    pub fn find_master_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        game_engine::common::thing::template_lookup::find_master_template_or_initialize(name.as_ref())
-            .map(adapt_owned_thing_template)
-    }
-
-    pub fn find_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
+    pub(crate) fn find_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
         game_engine::common::thing::template_lookup::find_template_or_initialize(name.as_ref())
             .map(adapt_owned_thing_template)
-    }
-
-    pub fn build_facility_context_for(
-        name: &str,
-        player: &crate::player::Player,
-    ) -> Option<generals_sim::production::build_cost::BuildFacilityContext> {
-        let factory_guard = get_thing_factory().ok()?;
-        let factory = factory_guard.as_ref()?;
-        let template = factory.find_effective_template(name)?;
-        if template.get_build_completion() != BuildCompletionType::AppearsAtRallyPoint {
-            return None;
-        }
-        if template.get_prereq_count() == 0 {
-            return None;
-        }
-        let prereq = template.get_prereq(0)?;
-        let handle = prereq.get_existing_build_facility_template_with_counter(
-            |handles, ignore_dead, counts| {
-                for (index, handle) in handles.iter().enumerate() {
-                    counts[index] = 0;
-                    let Some(facility) = Self::find_template_by_id(handle.value()) else {
-                        continue;
-                    };
-                    let mut one = [0i32; 1];
-                    player.count_objects_by_thing_template(
-                        &[facility],
-                        ignore_dead,
-                        false,
-                        &mut one,
-                    );
-                    counts[index] = one[0];
-                }
-            },
-        )?;
-        let facility = Self::find_template_by_id(handle.value())?;
-        let mut counts = [0i32; 1];
-        player.count_objects_by_thing_template(&[facility], false, false, &mut counts);
-        if counts[0] <= 0 {
-            return None;
-        }
-        Some(
-            generals_sim::production::build_cost::BuildFacilityContext {
-                facility_count: counts[0],
-                appears_at_rally_point: true,
-            },
-        )
-    }
-
-    /// Find template by name WITHOUT lazy-initializing the shared factory.
-    ///
-    /// C++ presentation reads TheThingFactory only after the startup INI
-    /// load (GameLogic::init); a frame-build must never bootstrap the whole
-    /// Object INI tree from a render-time lookup.  `find_template` keeps the
-    /// on-demand rebuild for script/creation paths; presentation-side helpers
-    /// use this initialized-only variant so headless logic frames neither pay
-    /// the full INI scan nor mutate process-global gating state mid-run.
-    pub fn find_template_initialized(
-        name: impl AsRef<str>,
-    ) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        let key = crate::common::AsciiString::from(name.as_ref());
-        let factory_guard = get_thing_factory().ok()?;
-        let factory = factory_guard.as_ref()?;
-        let template = factory.find_effective_template(key.as_str())?;
-        Some(Arc::new(EngineThingTemplateAdapter::new(template)))
-    }
-
-    /// Find template by ID using the shared ThingFactory.
-    pub fn find_template_by_id(id: u32) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        let Ok(factory_guard) = get_thing_factory() else {
-            return None;
-        };
-        let factory = factory_guard.as_ref()?;
-        let template = factory.find_by_template_id(id as u16)?;
-        Some(Arc::new(EngineThingTemplateAdapter::new(template)))
-    }
-
-    /// Create new object from template (C++ statusBits default empty).
-    pub fn new_object(
-        &self,
-        template: std::sync::Arc<dyn crate::common::ThingTemplate>,
-        team: &crate::team::Team,
-    ) -> Result<
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        self.new_object_with_status(template, team, crate::common::ObjectStatusMaskType::NONE)
-    }
-
-    /// C++ `ThingFactory::newObject(tmplate, team, statusBits)` — status is set
-    /// on `friend_createObject` **before** `CreateModuleInterface::onCreate`.
-    pub fn new_object_with_status(
-        &self,
-        template: std::sync::Arc<dyn crate::common::ThingTemplate>,
-        team: &crate::team::Team,
-        status_bits: crate::common::ObjectStatusMaskType,
-    ) -> Result<
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        use crate::object_manager::ObjectCreationFlags;
-        use crate::object_manager::get_object_manager;
-        use crate::team::get_team_factory;
-
-        let template_name = Self::resolve_build_variation_name(&template);
-
-        let published_team_factory = get_team_factory();
-        let team_arc = published_team_factory
-            .lock()
-            .ok()
-            .and_then(|factory| factory.instances().find_by_id(team.get_id()));
-
-        let mut flags = ObjectCreationFlags::from_template();
-        flags.status_mask = status_bits;
-
-        let object_id = get_object_manager()
-            .write()
-            .map_err(|_| "ObjectManager lock poisoned")?
-            .create_object(&template_name, Coord3D::new(0.0, 0.0, 0.0), team_arc, flags)
-            .map_err(|e| e.to_string())?;
-
-        let base = get_object_manager()
-            .read()
-            .map_err(|_| "ObjectManager lock poisoned")?
-            .with_object(object_id, |instance| instance.base())
-            .ok_or_else(|| "Created object not found in ObjectManager".to_string())?;
-
-        register_created_object_with_partition(&base);
-        Ok(base)
-    }
-
-    /// Create new object while preserving the exact team handle supplied by the caller.
-    ///
-    /// C++ ThingFactory receives a Team pointer directly. This helper is for call sites
-    /// that still hold the owning Arc and must not re-resolve by TeamFactory ID.
-    pub fn new_object_with_team_handle(
-        &self,
-        template: std::sync::Arc<dyn crate::common::ThingTemplate>,
-        team: std::sync::Arc<std::sync::RwLock<crate::team::Team>>,
-    ) -> Result<
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        self.new_object_with_team_handle_and_status(
-            template,
-            team,
-            crate::common::ObjectStatusMaskType::NONE,
-        )
-    }
-
-    /// C++ `ThingFactory::newObject` with an explicit statusBits mask.
-    pub fn new_object_with_team_handle_and_status(
-        &self,
-        template: std::sync::Arc<dyn crate::common::ThingTemplate>,
-        team: std::sync::Arc<std::sync::RwLock<crate::team::Team>>,
-        status_bits: crate::common::ObjectStatusMaskType,
-    ) -> Result<
-        std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-        Box<dyn std::error::Error + Send + Sync>,
-    > {
-        self.new_object_with_team_handle_and_factory_flags(
-            template,
-            Some(team),
-            status_bits,
-            crate::object::object_factory::ObjectCreationFlags::NONE,
-            None,
-        )
-    }
-
-    pub(crate) fn new_object_with_borrowed_head(
-        &self,
-        template: Arc<dyn crate::common::ThingTemplate>,
-        team: Option<Arc<RwLock<crate::team::Team>>>,
-        borrowed_head: &mut crate::object::Object,
-    ) -> Result<Arc<RwLock<crate::object::Object>>, Box<dyn std::error::Error + Send + Sync>> {
-        self.new_object_with_team_handle_and_factory_flags(
-            template,
-            team,
-            crate::common::ObjectStatusMaskType::NONE,
-            crate::object::object_factory::ObjectCreationFlags::NONE,
-            Some(borrowed_head),
-        )
-    }
-
-    pub(crate) fn new_object_with_team_handle_and_factory_flags(
-        &self,
-        template: Arc<dyn crate::common::ThingTemplate>,
-        team: Option<Arc<RwLock<crate::team::Team>>>,
-        status_bits: crate::common::ObjectStatusMaskType,
-        factory_flags: crate::object::object_factory::ObjectCreationFlags,
-        borrowed_head: Option<&mut crate::object::Object>,
-    ) -> Result<Arc<RwLock<crate::object::Object>>, Box<dyn std::error::Error + Send + Sync>> {
-        use crate::object_manager::ObjectCreationFlags;
-        use crate::object_manager::get_object_manager;
-
-        let template_name = Self::resolve_build_variation_name(&template);
-
-        let mut flags = ObjectCreationFlags::from_template();
-        flags.status_mask = status_bits;
-
-        let object_id = get_object_manager()
-            .write()
-            .map_err(|_| "ObjectManager lock poisoned")?
-            .create_object_with_factory_flags(
-                &template_name,
-                Coord3D::new(0.0, 0.0, 0.0),
-                team,
-                flags,
-                factory_flags,
-                borrowed_head,
-            )
-            .map_err(|e| e.to_string())?;
-
-        let base = get_object_manager()
-            .read()
-            .map_err(|_| "ObjectManager lock poisoned")?
-            .with_object(object_id, |instance| instance.base())
-            .ok_or_else(|| "Created object not found in ObjectManager".to_string())?;
-
-        register_created_object_with_partition(&base);
-        Ok(base)
-    }
-
-}
-
-/// C++ `ThingFactory::newObject` — `ThePartitionManager->registerObject`.
-fn register_created_object_with_partition(
-    object: &std::sync::Arc<std::sync::RwLock<crate::object::Object>>,
-) {
-    let Ok(guard) = object.read() else {
-        return;
-    };
-    let Some(partition) = crate::helpers::ThePartitionManager::get() else {
-        return;
-    };
-    partition.register_object_at(guard.get_id(), *guard.get_position());
-}
-
-/// Startup adapter to the canonical Common authored definitions.
-pub struct TheFXListStore;
-
-impl TheFXListStore {
-    pub fn lookup_fx_list(name: &str) -> Option<FXList> {
-        game_engine::common::ini::ini_fx_list::get_fx_list_store()
-            .find_fx_list(name)
-            .map(|definition| FXList::from_authored_name(&definition.name))
-    }
-
-    pub fn find_fx_list(name: &str) -> Option<FXList> {
-        Self::lookup_fx_list(name)
-    }
-
-}
-
-/// TheObjectCreationListStore singleton - object creation list storage (matching C++ TheObjectCreationListStore)
-pub struct TheObjectCreationListStore;
-
-impl TheObjectCreationListStore {
-    pub fn get() -> Option<&'static Self> {
-        static STORE: TheObjectCreationListStore = TheObjectCreationListStore;
-        Some(&STORE)
-    }
-
-    /// Find object creation list.
-    pub fn find_object_creation_list(
-        name: &str,
-    ) -> Option<Arc<crate::object_creation_list::store::ObjectCreationList>> {
-        crate::object_creation_list::store::ensure_default_object_creation_lists_loaded();
-        let key = normalize_resource_name(name);
-        let store_cell = crate::object_creation_list::store::get_object_creation_list_store();
-        let store = store_cell.read();
-        store
-            .as_ref()
-            .and_then(|store| store.find_object_creation_list(&key))
-    }
-
-    /// Register an object creation list for later lookup.
-    pub fn register_object_creation_list(
-        name: &str,
-        ocl: crate::object_creation_list::store::ObjectCreationList,
-    ) -> Arc<crate::object_creation_list::store::ObjectCreationList> {
-        let key = normalize_resource_name(name);
-        let cell = crate::object_creation_list::store::get_object_creation_list_store_mut();
-        cell.write().get_or_insert_default().register_ocl(key, ocl)
-    }
-
-}
-
-fn normalize_resource_name(name: &str) -> String {
-    name.trim().trim_matches('"').to_string()
-}
-
-/// Simple text lookup helper emulating the legacy localization queries.
-pub struct TheGameText;
-
-fn parse_map_string_file(contents: &str, out: &mut HashMap<String, String>) {
-    let mut current_key: Option<String> = None;
-    let mut current_value = String::new();
-
-    for raw_line in contents.lines() {
-        let line = raw_line.trim();
-        if line.is_empty() || line.starts_with("//") {
-            continue;
-        }
-        if line.eq_ignore_ascii_case("END") {
-            if let Some(key) = current_key.take() {
-                out.insert(key, current_value.clone());
-            }
-            current_value.clear();
-            continue;
-        }
-        if line.starts_with('"') {
-            let mut value = line.trim_matches('"').to_string();
-            value = unescape_map_string_value(&value);
-            if !current_value.is_empty() {
-                current_value.push('\n');
-            }
-            current_value.push_str(&value);
-            continue;
-        }
-        current_key = Some(line.to_string());
-    }
-}
-
-fn unescape_map_string_value(value: &str) -> String {
-    let mut out = String::new();
-    let mut chars = value.chars();
-    while let Some(ch) = chars.next() {
-        if ch == '\\' {
-            match chars.next() {
-                Some('n') => out.push('\n'),
-                Some('r') => out.push('\r'),
-                Some('t') => out.push('\t'),
-                Some('"') => out.push('"'),
-                Some('\\') => out.push('\\'),
-                Some(other) => {
-                    out.push('\\');
-                    out.push(other);
-                }
-                None => out.push('\\'),
-            }
-        } else {
-            out.push(ch);
-        }
-    }
-    out
-}
-
-impl TheGameText {
-
-    /// `TheGameText` of `world`; with no owning world there is no catalog,
-    /// so the label stays as its own text (GameText.cpp missing-label rule).
-    pub fn fetch_from(
-        world: Option<&Arc<crate::system::engine_stores::WorldServices>>,
-        key: &str,
-    ) -> String {
-        match world {
-            Some(world) => world.fetch_game_text(key),
-            None => key.trim().to_string(),
-        }
     }
 }
 
 impl crate::system::engine_stores::WorldServices {
-    /// C++ `GameTextManager::fetch` (GameText.cpp:1235-1269) against this
-    /// world: the CSF table of its CommonServices first, then the map strings
-    /// this world admitted. Missing labels keep the label text.
-    pub fn fetch_game_text(&self, key: &str) -> String {
-        let key = key.trim();
-        if key.is_empty() {
-            return String::new();
-        }
-        let lookup = key.strip_prefix("LOC:").unwrap_or(key);
-        let csf = game_engine::common::language::Language::get_localized_string_in(self.common(), key);
-        if csf != lookup && csf != key {
-            return csf;
-        }
-        let overlay_lock = self.map_string_overlay();
-        let overlay = overlay_lock.read();
-        overlay
-            .get(key)
-            .or_else(|| overlay.get(lookup))
-            .cloned()
-            .unwrap_or(csf)
-    }
-
-    /// C++ `GameTextManager::initMapStringFile` (GameText.cpp:1100) for this
-    /// world's map: replaces only this world's map strings. The bytes come from
-    /// the loose file or the read-only archive file system.
-    pub fn init_map_string_file(&self, path: &str) -> Result<(), String> {
-        let bytes = std::fs::read(path).or_else(|_| {
-            let fs_arc = get_file_system();
-            let mut fs = fs_arc
-                .lock()
-                .map_err(|_| std::io::Error::other("FileSystem mutex poisoned"))?;
-            let mut file = fs
-                .open_file(path, FileAccess::READ.combine(FileAccess::BINARY))
-                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, path))?;
-            file.read_entire_and_close()
-        });
-
-        let contents = bytes
-            .map(|raw| String::from_utf8_lossy(&raw).into_owned())
-            .map_err(|err| format!("Failed reading map string file '{}': {err}", path))?;
-
-        let overlay_lock = self.map_string_overlay();
-        let mut overlay = overlay_lock.write();
-        overlay.clear();
-        parse_map_string_file(&contents, &mut overlay);
-        Ok(())
-    }
-
 }

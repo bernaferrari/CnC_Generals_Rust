@@ -7,13 +7,8 @@
 //! Original C++ Author: Colin Day, September 2002
 //! Rust conversion: 2025
 
-pub mod bone_fx_damage;
 pub mod damage_module;
 pub mod transition_damage_fx;
 
 // Re-export main types
-pub use bone_fx_damage::BoneFXDamage;
-pub use damage_module::{DamageModule, DamageModuleData};
-pub use transition_damage_fx::{
-    TransitionDamageFX, TransitionDamageFXModule, TransitionDamageFXModuleData,
-};
+pub(crate) use damage_module::DamageModuleData;

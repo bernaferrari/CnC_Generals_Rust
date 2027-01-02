@@ -194,7 +194,7 @@ fn legacy_priority_template_names(
 
 impl ScriptEngine {
     /// Supply standalone callbacks for the lifetime of one compatibility walk.
-    pub fn with_script_program<R>(
+    pub(crate) fn with_script_program<R>(
         &self,
         context: ScriptContext,
         driver: &mut dyn ScriptExecutionDriver,

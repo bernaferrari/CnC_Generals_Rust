@@ -2,9 +2,7 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-#![allow(unused_imports)]
 
-use super::object_impl_imports::*;
 use super::*;
 
 mod damage_healing;

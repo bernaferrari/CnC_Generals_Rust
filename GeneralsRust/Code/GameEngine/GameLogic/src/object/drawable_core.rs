@@ -7,7 +7,7 @@ use super::*;
 
 impl Drawable {
     /// Create a new Drawable
-    pub fn new(
+    pub(crate) fn new(
         drawable_id: DrawableID,
         object_id: ObjectID,
         model_name: String,
@@ -47,22 +47,10 @@ impl Drawable {
         }
     }
 
-    /// Allocate a drawable ID from this world's session counter.
-    pub fn allocate_drawable_id() -> DrawableID {
-        Self::allocate_drawable_id_in(&crate::system::engine_stores::active_services())
-    }
-
     pub(crate) fn allocate_drawable_id_in(
         world: &crate::system::engine_stores::WorldServices,
     ) -> DrawableID {
         allocate_local_drawable_id(&world.session_flags().next_drawable_id)
-    }
-
-    /// Get the next drawable-id counter value.
-    pub fn get_drawable_id_counter() -> DrawableID {
-        normalize_drawable_id(crate::system::engine_stores::active_services()
-            .session_flags()
-            .next_drawable_id.load(Ordering::Relaxed))
     }
 
     /// Advance the receiving counter past an ID restored from a snapshot.
@@ -76,22 +64,22 @@ impl Drawable {
             .fetch_max(restored.saturating_add(1), Ordering::Relaxed);
     }
 
-    pub fn get_drawable_id(&self) -> DrawableID {
+    pub(crate) fn get_drawable_id(&self) -> DrawableID {
         self.drawable_id
     }
 
-    pub fn set_drawable_id(&mut self, drawable_id: DrawableID) {
+    pub(crate) fn set_drawable_id(&mut self, drawable_id: DrawableID) {
         // Drawable.cpp:4100-4119 assigns the incoming id verbatim; Object::xfer
         // relies on that exact behavior to restore INVALID_DRAWABLE_ID (zero).
         self.drawable_id = drawable_id;
     }
 
-    pub fn get_object_id(&self) -> ObjectID {
+    pub(crate) fn get_object_id(&self) -> ObjectID {
         self.object_id
     }
 
     /// Register a draw module instance with the drawable.
-    pub fn add_module(
+    pub(crate) fn add_module(
         &mut self,
         interface_mask: ModuleInterfaceType,
         name: AsciiString,
@@ -126,25 +114,6 @@ impl Drawable {
         DrawableModuleHandle::new(entry)
     }
 
-    /// C++ `Drawable::getDrawModules()` — DRAW-interface modules (possibly empty).
-    pub fn draw_modules(&self) -> Vec<DrawableModuleHandle> {
-        self.modules_with_interface(ModuleInterfaceType::DRAW)
-    }
-
-    /// C++ `Drawable::getBarrelCount`. Walks draw modules; at least 1.
-    pub fn get_barrel_count(&self, slot: crate::weapon::WeaponSlotType) -> i32 {
-        let index = match slot {
-            crate::weapon::WeaponSlotType::Primary => 0,
-            crate::weapon::WeaponSlotType::Secondary => 1,
-            crate::weapon::WeaponSlotType::Tertiary => 2,
-        };
-        self.draw_entries()
-            .filter_map(|entry| entry.with_object_draw_interface(|draw| draw.get_barrel_count(index)))
-            .max()
-            .unwrap_or(1)
-            .max(1)
-    }
-
     /// Bind the visual world at drawable creation, before weapon callbacks can
     /// enqueue recoil. No active-world lookup occurs when the weapon fires.
     pub(crate) fn bind_visual_owner(&mut self, owner: DrawableVisualOwner) {
@@ -162,7 +131,7 @@ impl Drawable {
     }
 
     /// Iterate every registered DRAW module, matching C++ `getDrawModules()` walks.
-    pub fn for_each_draw_module_mut<F>(&self, mut func: F)
+    pub(crate) fn for_each_draw_module_mut<F>(&self, mut func: F)
     where
         F: FnMut(&mut dyn DrawModule),
     {
@@ -172,36 +141,31 @@ impl Drawable {
     }
 
     /// Enable or disable sway effects (used by topple logic).
-    pub fn set_swaying_enabled(&mut self, enabled: bool) {
+    pub(crate) fn set_swaying_enabled(&mut self, enabled: bool) {
         self.animation.swaying_enabled = enabled;
     }
 
     /// Set tint status bit(s) on this drawable.
-    pub fn set_tint_status(&mut self, status_bits: TintStatus) {
+    pub(crate) fn set_tint_status(&mut self, status_bits: TintStatus) {
         self.tint.status.set(status_bits);
     }
 
-    /// Get current color tint.
-    pub fn get_tint_color(&self) -> Color {
-        self.material.color_tint
-    }
-
     /// C++ `Drawable::setColorTintEnvelope` — copy the full envelope curve.
-    pub fn copy_color_tint_envelope_from(&mut self, other: &Drawable) {
+    pub(crate) fn copy_color_tint_envelope_from(&mut self, other: &Drawable) {
         self.tint.color_tint_envelope = other.tint.color_tint_envelope.clone();
         self.material.color_tint = other.material.color_tint;
         self.tint.status = other.tint.status;
     }
 
     /// C++ overlord aircraft copies only when `getColorTintEnvelope()` is non-null.
-    pub fn copy_color_tint_envelope_if_present(&mut self, other: &Drawable) {
+    pub(crate) fn copy_color_tint_envelope_if_present(&mut self, other: &Drawable) {
         if other.tint.color_tint_envelope.is_some() {
             self.copy_color_tint_envelope_from(other);
         }
     }
 
     /// C++ `Drawable::getShouldAnimate(considerPower)`.
-    pub fn get_should_animate(&self, consider_power: bool) -> bool {
+    pub(crate) fn get_should_animate(&self, consider_power: bool) -> bool {
         // CPP Drawable.cpp:604 uses the bound Object pointer, never an ID lookup.
         let Some(object) = self.get_object() else {
             return true;
@@ -212,71 +176,11 @@ impl Drawable {
         object_should_animate(&obj, consider_power)
     }
 
-    /// C++ Drawable::setInstanceScale — pulse drawables grow via this, not identity snap.
-    pub fn set_instance_scale(&mut self, scale: Real) {
-        self.pose.instance_scale = scale;
-    }
-
-    pub fn get_instance_scale(&self) -> Real {
+    pub(crate) fn get_instance_scale(&self) -> Real {
         self.pose.instance_scale
     }
 
-    /// C++ Drawable::colorTint — lock a saturated tint on the pulse drawable.
-    pub fn color_tint(&mut self, color: Option<Color>) {
-        const TINT_COLOR_LOCKED: u32 = 0x00000004;
-        if let Some(color) = color {
-            self.color_flash(Some(color), 0, 0, true);
-            self.set_drawable_status(TINT_COLOR_LOCKED);
-            self.material.color_tint = color;
-        } else {
-            if self.tint.color_tint_envelope.is_none() {
-                self.tint.color_tint_envelope = Some(LegacyTintEnvelope::default());
-            }
-            if let Some(envelope) = self.tint.color_tint_envelope.as_mut() {
-                envelope.rest();
-            }
-            self.clear_drawable_status(TINT_COLOR_LOCKED);
-            self.material.color_tint = Color::white();
-        }
-    }
-
-    /// C++ Drawable::colorFlash(color, decayFrames, attackFrames, sustainAtPeak).
-    pub fn color_flash(
-        &mut self,
-        color: Option<Color>,
-        decay_frames: u32,
-        attack_frames: u32,
-        sustain_at_peak: bool,
-    ) {
-        const TINT_COLOR_LOCKED: u32 = 0x00000004;
-        if self.tint.color_tint_envelope.is_none() {
-            self.tint.color_tint_envelope = Some(LegacyTintEnvelope::default());
-        }
-        let rgb = color.unwrap_or(Color::white());
-        let peak = Coord3D::new(
-            rgb.r as f32 / 255.0,
-            rgb.g as f32 / 255.0,
-            rgb.b as f32 / 255.0,
-        );
-        if let Some(envelope) = self.tint.color_tint_envelope.as_mut() {
-            envelope.play(peak, attack_frames, decay_frames, sustain_at_peak);
-        }
-        self.clear_drawable_status(TINT_COLOR_LOCKED);
-    }
-
-    pub fn set_time_of_day(&mut self, time_of_day: TimeOfDay) {
-        match time_of_day {
-            TimeOfDay::Night => self.set_model_condition_state(ModelConditionFlags::NIGHT),
-            _ => self.clear_model_condition_state(ModelConditionFlags::NIGHT),
-        }
-
-        if let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
-            && let Ok(obj_guard) = object.read() {
-                self.start_ambient_sound(&obj_guard, time_of_day);
-            }
-    }
-
-    pub fn set_indicator_color(&mut self, color: Color) {
+    pub(crate) fn set_indicator_color(&mut self, color: Color) {
         self.tint.indicator_color = color;
         let packed = ((color.r as i32) << 16) | ((color.g as i32) << 8) | (color.b as i32);
         let facts = self.model_draw_context();
@@ -287,17 +191,13 @@ impl Drawable {
         });
     }
 
-    pub fn get_indicator_color(&self) -> Color {
-        self.tint.indicator_color
-    }
-
     /// Clear tint status bit(s) on this drawable.
-    pub fn clear_tint_status(&mut self, status_bits: TintStatus) {
+    pub(crate) fn clear_tint_status(&mut self, status_bits: TintStatus) {
         self.tint.status.clear(status_bits);
     }
 
     /// Test tint status bit(s).
-    pub fn test_tint_status(&self, status_bits: TintStatus) -> bool {
+    pub(crate) fn test_tint_status(&self, status_bits: TintStatus) -> bool {
         self.tint.status.is_set(status_bits)
     }
 
@@ -320,24 +220,12 @@ impl Drawable {
         self.draw_entries().next()
     }
 
-    /// Return draw modules that advertise the requested interface.
-    pub fn modules_with_interface(
-        &self,
-        interface: ModuleInterfaceType,
-    ) -> Vec<DrawableModuleHandle> {
-        self.entries_with_interface(interface)
-            .cloned()
-            .map(DrawableModuleHandle::new)
-            .collect()
-    }
-
     /// Retrieve all registered drawable modules.
-    pub fn modules(&self) -> Vec<DrawableModuleHandle> {
+    pub(crate) fn modules(&self) -> Vec<DrawableModuleHandle> {
         self.modules
             .iter()
             .cloned()
             .map(DrawableModuleHandle::new)
             .collect()
     }
-
 }

@@ -3,8 +3,7 @@ use super::w3d_model_draw::*;
 use crate::common::*;
 use crate::helpers::TheGameLogic;
 use crate::object::registry::OBJECT_REGISTRY;
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
@@ -12,7 +11,7 @@ fn find_object(id: ObjectID) -> Option<Arc<RwLock<crate::object::Object>>> {
     TheGameLogic::find_object_by_id(id).or_else(|| OBJECT_REGISTRY.get_object(id))
 }
 
-pub use game_engine::common::thing::draw_module_data::W3DDependencyModelDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DDependencyModelDrawModuleData;
 
 pub struct W3DDependencyModelDraw {
     data: ModuleDataHandle,
@@ -20,9 +19,6 @@ pub struct W3DDependencyModelDraw {
     dependency_cleared: bool,
 }
 impl W3DDependencyModelDraw {
-    pub fn new(data: W3DDependencyModelDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
@@ -30,7 +26,7 @@ impl W3DDependencyModelDraw {
             dependency_cleared: false,
         }
     }
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
     }
     fn adjusted_transform(&self, transform_mtx: &Matrix3D) -> Matrix3D {
@@ -247,17 +243,6 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
         self.base.update_particle_bones_with_receiver(receiver)
     }
 
-    fn client_only_get_render_obj_info(
-        &self,
-        pos: &mut Coord3D,
-        r: &mut Real,
-        transform: &mut Matrix3D,
-    ) -> bool {
-        self.base.client_only_get_render_obj_info(pos, r, transform)
-    }
-    fn client_only_get_render_obj_bound_box(&self, boundbox: &mut BoundingBox) -> bool {
-        self.base.client_only_get_render_obj_bound_box(boundbox)
-    }
     fn client_only_get_render_obj_bone_transform(
         &self,
         bone_name: &AsciiString,
@@ -293,42 +278,6 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
             max_bones,
         )
     }
-    fn get_current_bone_positions(
-        &self,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize {
-        self.base.get_current_bone_positions(
-            bone_name_prefix,
-            start_index,
-            positions,
-            transforms,
-            max_bones,
-        )
-    }
-    fn get_projectile_launch_offset(
-        &self,
-        condition: &ModelConditionFlags,
-        weapon_slot: usize,
-        barrel_index: i32,
-        launch_pos: &mut Matrix3D,
-        turret_type: TurretType,
-        turret_rot_pos: &mut Coord3D,
-        turret_pitch_pos: &mut Coord3D,
-    ) -> bool {
-        self.base.get_projectile_launch_offset(
-            condition,
-            weapon_slot,
-            barrel_index,
-            launch_pos,
-            turret_type,
-            turret_rot_pos,
-            turret_pitch_pos,
-        )
-    }
     fn prepare_projectile_launch_offset(
         &self,
         condition: &ModelConditionFlags,
@@ -348,21 +297,6 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
         self.base.cache_projectile_attachment(bone, offset)
     }
 
-    fn update_projectile_clip_status(
-        &mut self,
-        shots_remaining: u32,
-        max_shots: u32,
-        weapon_slot: usize,
-    ) {
-        self.base
-            .update_projectile_clip_status(shots_remaining, max_shots, weapon_slot);
-    }
-    fn update_supply_status(&mut self, max_supply: i32, current_supply: i32) {
-        self.base.update_supply_status(max_supply, current_supply);
-    }
-    fn set_hidden(&mut self, hidden: bool) {
-        ObjectDrawInterface::set_hidden(&mut self.base, hidden);
-    }
     fn notify_draw_module_dependency_cleared(&mut self) {
         self.dependency_cleared = true;
     }
@@ -385,31 +319,6 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
         self.base.replace_indicator_color(color);
     }
 
-    fn handle_weapon_fire_fx(
-        &mut self,
-        weapon_slot: usize,
-        barrel_index: i32,
-        fx: Option<&crate::effects::FXList>,
-        victim_pos: &Coord3D,
-        weapon_speed: f32,
-        damage_radius: f32,
-        source_pose: Option<&super::draw_module::WeaponFireFxSource>,
-        live_bone: Option<&crate::common::Matrix3D>,
-    ) -> bool {
-        self.base.handle_weapon_fire_fx(
-            weapon_slot,
-            barrel_index,
-            fx,
-            victim_pos,
-            weapon_speed,
-            damage_radius,
-            source_pose,
-            live_bone,
-        )
-    }
-    fn get_barrel_count(&self, weapon_slot: usize) -> i32 {
-        self.base.get_barrel_count(weapon_slot)
-    }
 }
 use super::drawable_archive::DrawableContinuation;
 use generals_presentation::drawable_state::DrawableModuleState;

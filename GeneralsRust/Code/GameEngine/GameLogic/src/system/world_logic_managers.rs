@@ -11,23 +11,23 @@ use crate::system::beacon_manager::BeaconManager;
 use std::sync::{Arc, Mutex, RwLock};
 
 /// Bundle of GameLogic subsystem managers owned by one world/session.
-pub struct WorldLogicManagers {
-    pub beacon: Arc<Mutex<BeaconManager>>,
-    pub command_queue: Arc<Mutex<CommandQueueManager>>,
+pub(crate) struct WorldLogicManagers {
+    pub(crate) beacon: Arc<Mutex<BeaconManager>>,
+    pub(crate) command_queue: Arc<Mutex<CommandQueueManager>>,
     /// C++ `TheThingFactory` object-creation side (`ObjectFactory`).
-    pub object_factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
+    pub(crate) object_factory: Arc<RwLock<crate::object::object_factory::ObjectFactory>>,
     /// Construction progress tracking for this world's buildings.
-    pub construction: RwLock<crate::object::production::construction::ConstructionManager>,
+    pub(crate) construction: RwLock<crate::object::production::construction::ConstructionManager>,
     /// C++ `TheCrateSystem` runtime templates.
-    pub crates: Arc<RwLock<crate::object::crate_system::CrateSystem>>,
+    pub(crate) crates: Arc<RwLock<crate::object::crate_system::CrateSystem>>,
     /// Collision broadphase for this world's objects.
-    pub collision: Arc<RwLock<crate::object::collide::CollisionSystem>>,
+    pub(crate) collision: Arc<RwLock<crate::object::collide::CollisionSystem>>,
     /// Skirmish AI player integration (C++ `TheAI` player list side).
-    pub ai_integration: Arc<RwLock<Option<crate::ai::integration::AiIntegrationManager>>>,
+    pub(crate) ai_integration: Arc<RwLock<Option<crate::ai::integration::AiIntegrationManager>>>,
     /// C++ `ThePartitionManager` cell grid for this world.
-    pub partition: Arc<RwLock<crate::object::collide::partition_manager::PartitionManager>>,
+    pub(crate) partition: Arc<RwLock<crate::object::collide::partition_manager::PartitionManager>>,
     /// Collide-module dispatch table for this world's objects.
-    pub collision_manager: Arc<crate::object::collide::CollisionManager>,
+    pub(crate) collision_manager: Arc<crate::object::collide::CollisionManager>,
 }
 
 impl WorldLogicManagers {

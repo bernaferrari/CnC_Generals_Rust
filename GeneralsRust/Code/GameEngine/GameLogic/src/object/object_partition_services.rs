@@ -1,5 +1,4 @@
 //! Shared Object.cpp look/unlook and influence phases with explicit native owners.
-use super::object_impl_imports::*;
 use super::*;
 use crate::object::collide::PartitionManager;
 use crate::object_manager::ObjectManager;
@@ -90,36 +89,13 @@ enum VisionClock {
 /// Already admitted services. Construct before mutating the passenger; no
 /// mutable store or controller is discovered during the callback (except the
 /// documented lazy ambient bridge).
-pub struct ObjectPartitionServices<'a> {
+pub(crate) struct ObjectPartitionServices<'a> {
     owners: VisionOwners<'a>,
     masks: VisionMasks,
     container_garrisonable: bool,
     look_enabled: bool,
 }
 impl<'a> ObjectPartitionServices<'a> {
-    pub fn new(
-        partition: &'a mut PartitionManager,
-        shroud: &'a mut ShroudManager,
-        objects: &'a mut ObjectManager,
-        players: &crate::player::PlayerList,
-        controller: Option<(&Arc<RwLock<Player>>, &Player)>,
-        container_garrisonable: bool,
-        frame: u32,
-        unlook_persist_frames: u32,
-    ) -> Self {
-        Self {
-            masks: VisionMasks::capture(controller, players).unwrap_or_default(),
-            owners: VisionOwners::Borrowed {
-                partition,
-                shroud,
-                objects,
-                frame,
-                unlook_persist_frames,
-            },
-            container_garrisonable,
-            look_enabled: true,
-        }
-    }
 
     fn partition(&mut self) -> Option<&mut PartitionManager> {
         match &mut self.owners {

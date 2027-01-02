@@ -7,74 +7,6 @@ impl TheGameClient {
         Some(&CLIENT)
     }
 
-    fn terrain_unit_moved_info(object: &Object, frame: u32) -> TerrainUnitMovedInfo {
-        let pos = *object.get_position();
-        let (dir_x, dir_y) = object.get_unit_direction_vector_2d();
-        let geom = object.get_geometry_info();
-        TerrainUnitMovedInfo {
-            object_id: object.get_id(),
-            x: pos.x,
-            y: pos.y,
-            z: pos.z,
-            dir_x,
-            dir_y,
-            major_radius: geom.get_major_radius(),
-            minor_radius: geom.get_minor_radius(),
-            is_box: false,
-            crusher_level: object.get_crusher_level() as i32,
-            immobile: object.is_kind_of(crate::common::KindOf::Immobile),
-            frame,
-        }
-    }
-
-    fn dispatch_terrain_unit_moved(&self, info: TerrainUnitMovedInfo) {
-        if let Some(hook) = get_terrain_unit_moved_hook() {
-            hook(info);
-        }
-    }
-
-    /// Notify the renderer immediately using the object already owned by the
-    /// caller. This avoids reacquiring the registry lock when movement occurs
-    /// under that object's write guard. The hook remains synchronous and may
-    /// run while that guard is held; callbacks must not re-enter the same object.
-    pub fn notify_terrain_object_moved_from(&self, object: &Object) {
-        let info = Self::terrain_unit_moved_info(object, TheGameLogic::get_frame());
-        self.dispatch_terrain_unit_moved(info);
-    }
-
-    /// C++ `W3DGameClient::createRayEffectByTemplate` visuals from the
-    /// explicit receiving world's ThingFactory namespace.
-    pub fn ray_effect_template_visuals_in(
-        stores: &crate::system::engine_stores::WorldServices,
-        template_name: &str,
-    ) -> Option<RayEffectTemplateVisuals> {
-        let template = TheThingFactory::find_template_in(stores.common(), template_name)?;
-        laser_visuals_from_thing_template(template.as_ref())
-    }
-
-    /// C++ `TheThingFactory->newDrawable` + midpoint + `initLaser`, all in
-    /// the explicitly supplied receiving world.
-    pub fn create_ray_effect_drawable_in(
-        stores: &Arc<crate::system::engine_stores::WorldServices>,
-        template_name: &str,
-        start: &Coord3D,
-        end: &Coord3D,
-    ) -> Option<u32> {
-        let template = TheThingFactory::find_template_in(stores.common(), template_name)?;
-        let id = Self::create_drawable_in(stores, template.as_ref());
-        if id == 0 {
-            return None;
-        }
-        let mid = Coord3D::new(
-            (end.x - start.x) * 0.5 + start.x,
-            (end.y - start.y) * 0.5 + start.y,
-            (end.z - start.z) * 0.5 + start.z,
-        );
-        Self::set_drawable_position_in(stores, id, &mid);
-        Self::init_drawable_laser_in(stores, id, start, end, 0);
-        Some(id)
-    }
-
     fn set_drawable_position_in(
         stores: &crate::system::engine_stores::WorldServices,
         id: u32,
@@ -91,33 +23,7 @@ impl TheGameClient {
         }
     }
 
-    /// C++ `LaserUpdate::initLaser` in the explicit receiving world.
-    fn init_drawable_laser_in(
-        stores: &crate::system::engine_stores::WorldServices,
-        id: u32,
-        start: &Coord3D,
-        end: &Coord3D,
-        growth_frames: i32,
-    ) {
-        let visuals = stores.client_visuals();
-        {
-            let mut map = visuals.drawables.lock();
-            if let Some(state) = map.get_mut(&id) {
-                state.beam_start = Some(*start);
-                state.beam_end = Some(*end);
-                if growth_frames != 0 {
-                    state.laser_growth_frames = Some(growth_frames);
-                    state.laser_growth_start_frame = Some(stores.logic_frame());
-                }
-            }
-        }
-    }
-
-    pub fn create_drawable(&self, template: &dyn crate::common::ThingTemplate) -> u32 {
-        Self::create_drawable_in(&crate::system::engine_stores::active_services(), template)
-    }
-
-    pub fn create_drawable_in(
+    pub(crate) fn create_drawable_in(
         stores: &Arc<crate::system::engine_stores::WorldServices>,
         template: &dyn crate::common::ThingTemplate,
     ) -> u32 {
@@ -250,46 +156,9 @@ impl TheGameClient {
     }
 }
 
-fn laser_visuals_from_thing_template(
-    template: &dyn crate::common::ThingTemplate,
-) -> Option<RayEffectTemplateVisuals> {
-    template
-        .as_any()
-        .downcast_ref::<EngineThingTemplateAdapter>()
-        .and_then(|adapter| {
-            adapter.draw_modules.iter().find_map(|entry| {
-                if !entry.name.as_str().eq_ignore_ascii_case("W3DLaserDraw") {
-                    return None;
-                }
-                let guard = entry.data.read();
-                let data = guard.as_any().downcast_ref::<W3DLaserDrawModuleData>()?;
-                let a = if data.outer_color.a == 0 {
-                    1.0
-                } else {
-                    data.outer_color.a as f32 / 255.0
-                };
-                Some(RayEffectTemplateVisuals {
-                    outer_beam_width: data.outer_beam_width.max(0.05),
-                    color: [
-                        data.outer_color.r as f32 / 255.0,
-                        data.outer_color.g as f32 / 255.0,
-                        data.outer_color.b as f32 / 255.0,
-                        a,
-                    ],
-                    texture_name: data.texture_name.to_string(),
-                    max_intensity_frames: data.max_intensity_frames,
-                    fade_frames: data.fade_frames,
-                })
-            })
-        })
-}
-
 impl TheGameClient {
-    pub fn destroy_drawable(&self, id: u32) {
-        Self::destroy_drawable_in(&crate::system::engine_stores::active_services(), id);
-    }
 
-    pub fn destroy_drawable_in(stores: &Arc<crate::system::engine_stores::WorldServices>, id: u32) {
+    pub(crate) fn destroy_drawable_in(stores: &Arc<crate::system::engine_stores::WorldServices>, id: u32) {
         Self::remove_drawable_in(stores, id, None);
     }
 
@@ -339,20 +208,7 @@ impl TheGameClient {
         }
     }
 
-    pub fn set_drawable_position(&self, id: u32, position: &Coord3D) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.position = *position;
-            if let Some(drawable) = state.drawable.as_ref()
-                && let Ok(mut guard) = drawable.write() {
-                    guard.set_transform(Matrix3D::from_translation(*position));
-                }
-        }
-    }
-
-    pub fn set_drawable_projectile_stream(
+    pub(crate) fn set_drawable_projectile_stream(
         &self,
         id: u32,
         lines: Vec<Vec<Coord3D>>,
@@ -380,7 +236,7 @@ impl TheGameClient {
     /// This clears the previous committed records before the hidden early-out
     /// in `Drawable::draw`, so stale model output cannot survive a hidden,
     /// stealth, or shroud-suppressed frame.
-    pub fn begin_object_model_draw_frame(&self, object_id: ObjectID) {
+    pub(crate) fn begin_object_model_draw_frame(&self, object_id: ObjectID) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if object_id == INVALID_ID {
@@ -398,7 +254,7 @@ impl TheGameClient {
     /// commits its active record only after that module has returned, allowing
     /// Truck/Police subclasses to refine their own base W3D result without
     /// overwriting an earlier module in the same frame.
-    pub fn begin_active_object_model_draw(
+    pub(crate) fn begin_active_object_model_draw(
         &self,
         object_id: ObjectID,
         source: ModelDrawSourceIdentity,
@@ -418,7 +274,7 @@ impl TheGameClient {
     /// Replace the active result of the current draw-module invocation.
     /// Results without an enclosing `begin_active_object_model_draw` are
     /// discarded rather than creating an unbound, guessed association.
-    pub fn set_active_object_model_draw(&self, object_id: ObjectID, model_draw: ModelDrawState) {
+    pub(crate) fn set_active_object_model_draw(&self, object_id: ObjectID, model_draw: ModelDrawState) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if object_id == INVALID_ID {
@@ -437,7 +293,7 @@ impl TheGameClient {
     /// Mutate only the active result of the current draw-module invocation.
     /// In particular, this never exposes previously committed module output to
     /// a wrapper whose base module did not publish a result.
-    pub fn with_active_object_model_draw<R>(
+    pub(crate) fn with_active_object_model_draw<R>(
         &self,
         object_id: ObjectID,
         func: impl FnOnce(&mut ModelDrawState) -> R,
@@ -462,7 +318,7 @@ impl TheGameClient {
         visuals.wheel_info.lock().insert(object_id, info);
     }
 
-    pub fn get_object_wheel_info(&self, object_id: ObjectID) -> Option<DrawWheelInfo> {
+    pub(crate) fn get_object_wheel_info(&self, object_id: ObjectID) -> Option<DrawWheelInfo> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if object_id == INVALID_ID {
@@ -472,7 +328,7 @@ impl TheGameClient {
     }
 
     /// Commit the active output after its enclosing draw module completes.
-    pub fn commit_active_object_model_draw(&self, object_id: ObjectID, logic_drawable_id: u32) {
+    pub(crate) fn commit_active_object_model_draw(&self, object_id: ObjectID, logic_drawable_id: u32) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if object_id == INVALID_ID {
@@ -494,7 +350,7 @@ impl TheGameClient {
 
     /// Read the complete ordered W3D model output for a gameplay object.
     /// The client `DrawableID` map is intentionally not consulted here.
-    pub fn object_model_draws(&self, object_id: ObjectID) -> Vec<ModelDrawState> {
+    pub(crate) fn object_model_draws(&self, object_id: ObjectID) -> Vec<ModelDrawState> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if object_id == INVALID_ID {
@@ -566,7 +422,7 @@ impl TheGameClient {
     /// Remove all retained bridge state for an object that is being destroyed
     /// or rebound.  This is separate from `destroy_drawable`, because a
     /// DrawableID is not an ObjectID.
-    pub fn clear_object_model_draws(&self, object_id: ObjectID) {
+    pub(crate) fn clear_object_model_draws(&self, object_id: ObjectID) {
         Self::clear_object_model_draws_in(
             &crate::system::engine_stores::active_services(),
             object_id,
@@ -590,13 +446,6 @@ impl TheGameClient {
         map.get(&id).cloned()
     }
 
-    /// Wave 1006: dual-world residual — count of host drawable state entries.
-    pub fn drawable_count(&self) -> usize {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        visuals.drawables.lock().len()
-    }
-
     /// Client-only drawables (RallyPointMarker) keyed by leftover drawable state.
     pub fn leftover_drawables_named(&self, template: &str) -> Vec<(u32, DrawableState)> {
         let stores = crate::system::engine_stores::active_services();
@@ -618,7 +467,7 @@ impl TheGameClient {
             return;
         }
         let mut map = visuals.drawables.lock();
-        let Some(mut state) = map.remove(&from) else {
+        let Some(state) = map.remove(&from) else {
             return;
         };
         if let Some(drawable) = state.drawable.as_ref()
@@ -684,11 +533,7 @@ impl TheGameClient {
         }
     }
 
-    pub fn get_drawable_arc(&self, id: u32) -> Option<Arc<RwLock<Drawable>>> {
-        Self::get_drawable_arc_in(&crate::system::engine_stores::active_services(), id)
-    }
-
-    pub fn get_drawable_arc_in(
+    pub(crate) fn get_drawable_arc_in(
         stores: &crate::system::engine_stores::WorldServices,
         id: u32,
     ) -> Option<Arc<RwLock<Drawable>>> {
@@ -702,7 +547,7 @@ impl TheGameClient {
     /// pose (`W3DTreeDraw.cpp:115-127`). Prefer a non-blocking drawable read so
     /// a caller already holding the drawable write lock (set_transform) can
     /// still fall back to the last bridged DRAWABLE_STATE pose.
-    pub fn drawable_pose_for_tree(&self, id: u32) -> Option<(Coord3D, Real, Real)> {
+    pub(crate) fn drawable_pose_for_tree(&self, id: u32) -> Option<(Coord3D, Real, Real)> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if id == INVALID_ID {
@@ -757,19 +602,7 @@ impl TheGameClient {
         );
     }
 
-    pub fn set_drawable_expiration_date_in(
-        stores: &crate::system::engine_stores::WorldServices,
-        id: u32,
-        frame: UnsignedInt,
-    ) {
-        let visuals = stores.client_visuals();
-        let mut map = visuals.drawables.lock();
-        if let Some(state) = map.get_mut(&id) {
-            state.expiration_frame = Some(frame);
-        }
-    }
-
-    pub fn get_animation_metadata(&self, animation_name: &str) -> Option<crate::helpers::AnimationMetadata> {
+    pub(crate) fn get_animation_metadata(&self, animation_name: &str) -> Option<crate::helpers::AnimationMetadata> {
         let hook = get_animation_metadata_hook()?;
         if animation_name.trim().is_empty() {
             return None;
@@ -777,7 +610,7 @@ impl TheGameClient {
         hook(animation_name)
     }
 
-    pub fn add_tree(
+    pub(crate) fn add_tree(
         &self,
         drawable_id: u32,
         location: &Coord3D,
@@ -810,7 +643,7 @@ impl TheGameClient {
         }
     }
 
-    pub fn remove_tree(&self, drawable_id: u32) {
+    pub(crate) fn remove_tree(&self, drawable_id: u32) {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         if drawable_id == INVALID_ID {

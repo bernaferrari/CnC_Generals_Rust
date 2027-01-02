@@ -2,11 +2,10 @@ use generals_presentation::draw::TerrainPropAddRequest;
 use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::{TheGameLogic, TheTerrainVisual};
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DPropDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DPropDrawModuleData;
 
 pub struct W3DPropDraw {
     data: ModuleDataHandle,
@@ -14,9 +13,6 @@ pub struct W3DPropDraw {
     prop_added: bool,
 }
 impl W3DPropDraw {
-    pub fn new(data: W3DPropDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             data,
@@ -24,7 +20,7 @@ impl W3DPropDraw {
             prop_added: false,
         }
     }
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
     }
 
@@ -41,7 +37,7 @@ impl W3DPropDraw {
         Some((position, orientation, scale))
     }
 
-    pub fn react_to_current_transform(
+    pub(crate) fn react_to_current_transform(
         &mut self,
         position: Coord3D,
         orientation: Real,
@@ -86,10 +82,6 @@ impl W3DPropDraw {
             model_name: data.model_name.as_str().to_owned(),
         })
     }
-
-    pub fn prop_added(&self) -> bool {
-        self.prop_added
-    }
 }
 impl Module for W3DPropDraw {
     fn validate_initialization(&self) -> Result<(), String> {
@@ -129,7 +121,7 @@ impl DrawModule for W3DPropDraw {
     fn do_draw_module(
         &mut self,
         _transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
+        _time: &crate::helpers::DrawTimeObservation,
     ) {
         // C++ W3DPropDraw::doDrawModule returns immediately.  The terrain prop is
         // inserted once from reactToTransformChange instead.

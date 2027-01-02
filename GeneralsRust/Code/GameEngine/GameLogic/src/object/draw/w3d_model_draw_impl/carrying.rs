@@ -26,8 +26,4 @@ impl W3DModelDraw {
     fn apply_pending_carrying(&self, conditions: ModelConditionFlags) -> ModelConditionFlags {
         merge_carrying_flag(conditions, self.pending_carrying)
     }
-
-    fn note_supply_carrying(&mut self, current_supply: i32) {
-        self.pending_carrying = Some(current_supply > 0);
-    }
 }

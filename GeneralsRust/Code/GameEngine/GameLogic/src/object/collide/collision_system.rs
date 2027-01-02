@@ -33,27 +33,13 @@
 //!     .unwrap();
 //! ```
 
-use generals_game_domain::math::PortableMath as _;
-use super::collision_geometry::{
-    CollideInfo, CollideLocAndNormal, GeometryInfo, collide_test_dispatch,
-};
-use super::collision_response::{CollisionResponseConfig, CollisionResponseHandler};
+use super::collision_response::{ CollisionResponseHandler};
 use super::partition_manager::PartitionManager;
-use super::{CollisionError, CollisionManager, Coord3D, GameObject, ObjectId, ObjectStatusMask};
-use crate::ai::CommandSourceType;
-use crate::ai::states::AIStateType;
-use crate::common::{Coord3D as GameCoord3D, FormationID, KindOf, ObjectStatusTypes, Real, Vec3D};
-use crate::helpers::TheGameLogic;
-use crate::locomotor::LocomotorPriority;
-use crate::modules::AIUpdateInterfaceExt;
-use crate::object::{CrushSquishTestType, Object};
-use crate::object::registry::OBJECT_REGISTRY;
-use crate::path::PATHFIND_CELL_SIZE_F;
-use std::collections::HashMap;
+use super::{CollisionError, ObjectId,};
 use std::sync::{Arc, RwLock};
 
 /// Main collision system coordinating all collision subsystems
-pub struct CollisionSystem {
+pub(crate) struct CollisionSystem {
     /// C++ `ThePartitionManager`: the world's single manager, shared with
     /// `WorldLogicManagers::partition` (never a private copy).
     partition: Arc<RwLock<PartitionManager>>,
@@ -66,12 +52,12 @@ pub struct CollisionSystem {
 
 impl CollisionSystem {
     /// Create a new collision system
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_partition(Arc::new(RwLock::new(PartitionManager::new())))
     }
 
     /// Build over the world's partition manager.
-    pub fn with_partition(partition: Arc<RwLock<PartitionManager>>) -> Self {
+    pub(crate) fn with_partition(partition: Arc<RwLock<PartitionManager>>) -> Self {
         Self {
             partition,
             response_handler: CollisionResponseHandler::new(),
@@ -80,97 +66,14 @@ impl CollisionSystem {
         }
     }
 
-    fn pm(&self) -> std::sync::RwLockReadGuard<'_, PartitionManager> {
-        crate::read_or_recover(&self.partition)
-    }
-
     fn pm_mut(&self) -> std::sync::RwLockWriteGuard<'_, PartitionManager> {
         crate::write_or_recover(&self.partition)
     }
 
-    /// Register an object with the collision system
-    ///
-    /// # Arguments
-    /// * `id` - Unique object identifier
-    /// * `position` - Initial world position
-    /// * `geometry` - Collision geometry
-    /// * `config` - Optional collision response configuration
-    pub fn register_object(
-        &mut self,
-        id: ObjectId,
-        position: Coord3D,
-        geometry: GeometryInfo,
-        config: Option<CollisionResponseConfig>,
-    ) -> Result<(), CollisionError> {
-        self.pm_mut().register_object(id, position, geometry)?;
-
-        if let Some(cfg) = config {
-            self.set_collision_config(id, cfg);
-        }
-
-        Ok(())
-    }
-
     /// Unregister an object from the collision system
-    pub fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
+    pub(crate) fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
         self.pm_mut().unregister_object(id)?;
         Ok(())
-    }
-
-    /// Update an object's position
-    pub fn update_object_position(
-        &mut self,
-        id: ObjectId,
-        new_position: Coord3D,
-    ) -> Result<(), CollisionError> {
-        self.pm_mut().update_object_position(id, new_position)
-    }
-
-    pub fn update_object_pose(
-        &mut self,
-        id: ObjectId,
-        new_position: Coord3D,
-        angle: f32,
-    ) -> Result<(), CollisionError> {
-        self.pm_mut().update_object_pose(id, new_position, angle)
-    }
-
-    /// Set collision response configuration for an object
-    pub fn set_collision_config(&mut self, _id: ObjectId, _config: CollisionResponseConfig) {}
-
-    /// Get collision statistics
-    pub fn get_statistics(&self) -> CollisionSystemStatistics {
-        let partition_stats = self.pm().get_statistics();
-
-        CollisionSystemStatistics {
-            frame_number: self.frame_number,
-            total_objects: partition_stats.total_objects,
-            total_cells: partition_stats.total_cells,
-            collision_pairs_tested: partition_stats.contact_pairs,
-            collisions_detected: self.collision_count,
-            avg_objects_per_cell: partition_stats.avg_objects_per_cell,
-        }
-    }
-
-    /// Clear all collision data (useful for map transitions)
-    pub fn clear(&mut self) {
-        self.pm_mut().clear();
-        self.collision_count = 0;
-    }
-
-    /// Get the partition manager (for advanced queries)
-    pub fn partition_manager(&self) -> std::sync::RwLockReadGuard<'_, PartitionManager> {
-        self.pm()
-    }
-
-    /// Mutably get the partition manager (cell-change event drain).
-    pub fn partition_manager_mut(&self) -> std::sync::RwLockWriteGuard<'_, PartitionManager> {
-        self.pm_mut()
-    }
-
-    /// Get the response handler (for custom responses)
-    pub fn response_handler(&self) -> &CollisionResponseHandler {
-        &self.response_handler
     }
 }
 
@@ -178,16 +81,5 @@ impl Default for CollisionSystem {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Collision system statistics
-#[derive(Debug, Clone)]
-pub struct CollisionSystemStatistics {
-    pub frame_number: u64,
-    pub total_objects: usize,
-    pub total_cells: usize,
-    pub collision_pairs_tested: usize,
-    pub collisions_detected: usize,
-    pub avg_objects_per_cell: f32,
 }
 

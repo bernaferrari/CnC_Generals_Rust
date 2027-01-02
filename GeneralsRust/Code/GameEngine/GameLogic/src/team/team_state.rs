@@ -164,7 +164,7 @@ impl Team {
     }
 
     /// Note that a team member entered/exited trigger area
-    pub fn set_entered_exited(&mut self) {
+    pub(crate) fn set_entered_exited(&mut self) {
         self.script_state.entered_or_exited = true;
     }
 
@@ -175,7 +175,7 @@ impl Team {
 
     /// Standalone update adapter. The factory is borrowed here, so the caller
     /// delivers collected effects after its team and factory guards end.
-    pub fn update_state(&mut self, q: &crate::scripting::HostScriptQuery) {
+    pub(crate) fn update_state(&mut self, q: &crate::scripting::HostScriptQuery) {
         let Some(world) = q.world() else {
             return;
         };
@@ -251,16 +251,9 @@ impl Team {
         (!name.is_empty() && name != "<none>").then_some(name)
     }
 
-    pub(crate) fn notify_team_of_object_death(
-        &self,
-        world: &crate::system::engine_stores::WorldServices,
-    ) {
-        queue_team_script_event(world, self.id, self.script_on_unit_destroyed.as_str());
-    }
-
     /// Get relationship with another team
     /// Matches C++ Team.cpp:1447 Team::getRelationship
-    pub fn get_relationship(&self, that_team: &Team) -> Relationship {
+    pub(crate) fn get_relationship(&self, that_team: &Team) -> Relationship {
         // C++ Team.cpp:1447-1474 checks the override maps first with no same-team
         // shortcut: a scripted override targeting a same-TeamID team must win.
         // Check for team-specific relationship override first
@@ -290,7 +283,7 @@ impl Team {
     }
 
     /// Get relationship between this team and a player
-    pub fn get_relationship_with_player(&self, player_index: Int) -> Relationship {
+    pub(crate) fn get_relationship_with_player(&self, player_index: Int) -> Relationship {
         // Check for player-specific override
         if let Some(ref player_relations) = self.player_relations
             && let Some(&relationship) = player_relations.get(&player_index) {

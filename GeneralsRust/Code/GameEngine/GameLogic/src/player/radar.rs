@@ -3,7 +3,7 @@ use super::{Player, PlayerIndex};
 
 /// Synchronous facts and audio delivery for a single radar operation. The
 /// implementation belongs to the driving match; Player never selects a world.
-pub trait RadarEdgeServices {
+pub(crate) trait RadarEdgeServices {
     fn has_single_player_been_defeated(&self, player: &Player) -> bool;
     fn client_quiet(&self) -> bool;
     fn in_logic_update(&self) -> bool;
@@ -25,13 +25,13 @@ impl Player {
         }
     }
 
-    pub fn add_radar_owned(&mut self, disable_proof: bool, services: &mut dyn RadarEdgeServices) {
+    pub(crate) fn add_radar_owned(&mut self, disable_proof: bool, services: &mut dyn RadarEdgeServices) {
         let had_radar = self.has_radar();
         self.add_radar(disable_proof);
         self.finish_radar_edge(had_radar, services);
     }
 
-    pub fn remove_radar_owned(
+    pub(crate) fn remove_radar_owned(
         &mut self,
         disable_proof: bool,
         services: &mut dyn RadarEdgeServices,

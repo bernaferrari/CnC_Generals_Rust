@@ -3,16 +3,6 @@
 // Split from `helpers.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct WorldAnimationEntry {
-    pub animation_name: String,
-    pub position: Coord3D,
-    pub fade_on_expire: bool,
-    pub duration_seconds: Real,
-    pub z_rise_per_second: Real,
-    pub created_frame: UnsignedInt,
-}
-
 #[derive(Debug, Default)]
 pub(crate) struct InGameUIState {
     messages: Vec<String>,
@@ -35,92 +25,11 @@ struct SuperweaponEntry {
 }
 
 /// TheInGameUI singleton - in-game user interface (matching C++ TheInGameUI)
-pub struct TheInGameUI;
+pub(crate) struct TheInGameUI;
 
 impl TheInGameUI {
-    /// Select drawable object.
-    pub fn select_drawable(world: Option<&crate::system::engine_stores::WorldServices>, drawable: &Arc<RwLock<crate::object::drawable::Drawable>>) {
-        if let Ok(mut guard) = drawable.write() {
-            guard.set_selected(true);
-            guard.flash_as_selected();
-        }
-        if let Some(w) = world {
-            let frame = TheGameLogic::get_frame();
-            w.in_game_ui().write().last_selection_frame = frame;
-        }
 
-        let object_id = drawable.get_object_id();
-        if object_id != INVALID_ID {
-            let __player_list_arc = crate::player::player_list();
-        if let Ok(list) = __player_list_arc.read() {
-                let local_index = list.get_local_player_index();
-                if local_index != crate::player::PLAYER_INDEX_INVALID {
-                    let selection_manager = crate::commands::selection::get_selection_manager();
-                    let manager_lock = selection_manager.write();
-                    if let Ok(mut manager) = manager_lock
-                        && let Some(selection) = manager.get_player_selection(local_index) {
-                            let _ = selection.select_objects(
-                                vec![object_id],
-                                crate::commands::selection::SelectionType::Add,
-                            );
-                        }
-                }
-            }
-        }
-    }
-
-    /// Deselect drawable object.
-    pub fn deselect_drawable(world: Option<&crate::system::engine_stores::WorldServices>, drawable: &Arc<RwLock<crate::object::drawable::Drawable>>) {
-        if let Ok(mut guard) = drawable.write() {
-            guard.set_selected(false);
-        }
-        if let Some(w) = world {
-            let frame = TheGameLogic::get_frame();
-            w.in_game_ui().write().last_selection_frame = frame;
-        }
-
-        let object_id = drawable.get_object_id();
-        if object_id != INVALID_ID {
-            let __player_list_arc = crate::player::player_list();
-        if let Ok(list) = __player_list_arc.read() {
-                let local_index = list.get_local_player_index();
-                if local_index != crate::player::PLAYER_INDEX_INVALID {
-                    let selection_manager = crate::commands::selection::get_selection_manager();
-                    let manager_lock = selection_manager.write();
-                    if let Ok(mut manager) = manager_lock
-                        && let Some(selection) = manager.get_player_selection(local_index) {
-                            let _ = selection.select_objects(
-                                vec![object_id],
-                                crate::commands::selection::SelectionType::Remove,
-                            );
-                        }
-                }
-            }
-        }
-    }
-
-    /// C++ `TheInGameUI->message` of `world`'s engine.
-    pub fn display_message_in(world: &crate::system::engine_stores::WorldServices, message: &str) {
-        world.in_game_ui().write().messages.push(message.to_string());
-        log::info!("UI Message: {}", message);
-    }
-
-    /// `TheInGameUI->message` of the engine that owns `object`; an Object of
-    /// no world has no InGameUI to show it.
-    pub fn display_message_for(object: &crate::object::Object, message: &str) {
-        Self::display_message_from(object.owning_world_services().as_ref(), message);
-    }
-
-    pub fn display_message_from(
-        world: Option<&Arc<crate::system::engine_stores::WorldServices>>,
-        message: &str,
-    ) {
-        if let Some(world) = world {
-            Self::display_message_in(world, message);
-        }
-    }
-
-    pub fn add_superweapon(
+    pub(crate) fn add_superweapon(
         world: Option<&crate::system::engine_stores::WorldServices>,
         player_index: Int,
         power_name: String,
@@ -152,7 +61,7 @@ impl TheInGameUI {
 
     /// Admit a countdown already observed from its receiving simulation owner.
     /// The native UI store never discovers a Core world to derive its deadline.
-    pub fn add_superweapon_at_ready_frame(
+    pub(crate) fn add_superweapon_at_ready_frame(
         world: Option<&crate::system::engine_stores::WorldServices>,
         player_index: Int,
         power_name: String,
@@ -178,27 +87,8 @@ impl TheInGameUI {
         }
     }
 
-    pub fn remove_superweapon(
-        world: Option<&crate::system::engine_stores::WorldServices>,
-        player_index: Int,
-        power_name: String,
-        object_id: ObjectID,
-        template: &SpecialPowerTemplate,
-    ) {
-        if let Some(w) = world {
-            let ui = w.in_game_ui();
-            let mut state = ui.write();
-            state.superweapons.retain(|entry| {
-                !(entry.player_index == player_index
-                    && entry.object_id == object_id
-                    && entry.template_id == template.get_id()
-                    && entry.power_name == power_name)
-            });
-        }
-    }
-
     /// Remove a worker from the idle worker UI list.
-    pub fn remove_idle_worker(object: &crate::object::Object, player_index: Int) {
+    pub(crate) fn remove_idle_worker(object: &crate::object::Object, player_index: Int) {
         let world = object.owning_world_services();
         let world = world.as_deref();
         if let Some(w) = world {
@@ -207,7 +97,7 @@ impl TheInGameUI {
     }
 
     /// Add a worker to the idle worker UI list.
-    pub fn add_idle_worker(object: &crate::object::Object, player_index: Int) {
+    pub(crate) fn add_idle_worker(object: &crate::object::Object, player_index: Int) {
         let world = object.owning_world_services();
         let world = world.as_deref();
         if let Some(w) = world {
@@ -216,7 +106,7 @@ impl TheInGameUI {
     }
 
     /// C++ `InGameUI::objectChangedTeam` — move superweapon timers with the object.
-    pub fn object_changed_team(world: Option<&crate::system::engine_stores::WorldServices>, object_id: ObjectID, old_player: i32, new_player: i32) {
+    pub(crate) fn object_changed_team(world: Option<&crate::system::engine_stores::WorldServices>, object_id: ObjectID, old_player: i32, new_player: i32) {
         if old_player < 0 || new_player < 0 {
             return;
         }
@@ -232,145 +122,15 @@ impl TheInGameUI {
     }
 }
 
-pub struct TheRadar;
+pub(crate) struct TheRadar;
 
 impl TheRadar {
-    pub fn get() -> Option<&'static Self> {
+    pub(crate) fn get() -> Option<&'static Self> {
         static RADAR: TheRadar = TheRadar;
         Some(&RADAR)
     }
 
-    pub fn create_event(
-        &self,
-        position: &Coord3D,
-        event_type: game_engine::common::system::radar::RadarEventType,
-        seconds_to_live: Real,
-    ) {
-        let radar = get_radar_system();
-        let radar_lock = radar.write();
-        if let Ok(mut guard) = radar_lock {
-            let world_loc = game_engine::system::radar::Coord3D {
-                x: position.x,
-                y: position.y,
-                z: position.z,
-            };
-            guard.create_event(&world_loc, event_type, seconds_to_live);
-        }
-    }
-    /// C++ `Radar::tryEvent` — throttled creation (10s map-wide same-type window).
-    pub fn try_event(
-        &self,
-        event_type: game_engine::common::system::radar::RadarEventType,
-        position: &Coord3D,
-    ) -> bool {
-        let radar = get_radar_system();
-        let radar_lock = radar.write();
-        if let Ok(mut guard) = radar_lock {
-            let world_loc = game_engine::system::radar::Coord3D {
-                x: position.x,
-                y: position.y,
-                z: position.z,
-            };
-            return guard.try_event(event_type, &world_loc);
-        }
-        false
-    }
-
-    pub fn try_infiltration_event(target: Arc<RwLock<Object>>) -> Result<(), GameError> {
-        let Ok(target_guard) = target.read() else {
-            return Err(GameError::LockError);
-        };
-        Self::try_infiltration_event_for_object(&target_guard)
-    }
-
-    /// Borrow-first infiltration radar event (no Arc at the call site).
-    pub fn try_infiltration_event_for_object(target: &Object) -> Result<(), GameError> {
-        if target.is_destroyed() {
-            return Ok(());
-        }
-        // C++ Radar.cpp:1243 — only warn if the victim is the local player.
-        if !target.is_locally_controlled() {
-            return Ok(());
-        }
-
-        let position = *target.get_position();
-        let player_index = target
-            .with_controlling_player(|guard| guard.get_player_index())
-            .unwrap_or(-1);
-        let victim = game_engine::common::system::radar::RadarVictimInfo {
-            is_local_player: true,
-            player_index,
-            ..Default::default()
-        };
-
-        let radar = get_radar_system();
-        if let Ok(mut guard) = radar.write() {
-            let world_loc = game_engine::system::radar::Coord3D {
-                x: position.x,
-                y: position.y,
-                z: position.z,
-            };
-            guard.try_infiltration_event_for(&world_loc, Some(&victim));
-        }
-        // C++ Radar.cpp:1252 TheInGameUI->message of the victim's engine.
-        TheInGameUI::display_message_for(target, "RADAR:Infiltration");
-        Ok(())
-    }
-
-    /// C++ `Radar::tryUnderAttackEvent` — ping + glow + per-kind UI/audio/EVA.
-    pub fn try_under_attack_event(target: Arc<RwLock<Object>>) -> Result<bool, GameError> {
-        let Ok(target_guard) = target.read() else {
-            return Err(GameError::LockError);
-        };
-        Self::try_under_attack_event_for_object(&target_guard)
-    }
-
-    pub fn try_under_attack_event_for_object(target: &Object) -> Result<bool, GameError> {
-        if target.is_destroyed() {
-            return Ok(false);
-        }
-        let position = *target.get_position();
-        let player_index = target
-            .with_controlling_player(|guard| guard.get_player_index())
-            .unwrap_or(-1);
-        let victim = game_engine::common::system::radar::RadarVictimInfo {
-            is_infantry: target.is_kind_of(KindOf::Infantry),
-            is_vehicle: target.is_kind_of(KindOf::Vehicle),
-            is_harvester: target.is_kind_of(KindOf::Harvester),
-            is_structure: target.is_kind_of(KindOf::Structure),
-            is_mp_count_for_victory: target.is_kind_of(KindOf::CountsForVictory),
-            is_local_player: target.is_locally_controlled(),
-            // C++ Radar.cpp:1199 ally EVA needs the local player's relationship;
-            // the damage gate (Object.cpp:1853) only admits local victims, so the
-            // ally branch is unreachable through this engine path.
-            is_ally: false,
-            player_index,
-        };
-        let radar = get_radar_system();
-        let created = if let Ok(mut guard) = radar.write() {
-            let world_loc = game_engine::system::radar::Coord3D {
-                x: position.x,
-                y: position.y,
-                z: position.z,
-            };
-            // C++ TheControlBar / TheEva of the GameEngine that owns the victim.
-            let mut owner = VictimRadarOwner(target.owning_world_services());
-            guard.try_under_attack_event_in(&world_loc, Some(&victim), Some(&mut owner))
-        } else {
-            false
-        };
-        Ok(created)
-    }
-
-    pub fn refresh_terrain(&self) {
-        let radar = get_radar_system();
-        let radar_lock = radar.write();
-        if let Ok(mut guard) = radar_lock {
-            guard.refresh_terrain();
-        }
-    }
-
-    pub fn queue_terrain_refresh(&self) {
+    pub(crate) fn queue_terrain_refresh(&self) {
         let radar = get_radar_system();
         if let Ok(mut guard) = radar.write() {
             guard.queue_terrain_refresh();
@@ -388,36 +148,6 @@ impl TheControlBar {
             .session_flags()
             .radar_attack_glow
             .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-/// The world that admitted a radar victim; an Object of no world has no
-/// ControlBar to glow and no Eva to play.
-struct VictimRadarOwner(Option<Arc<crate::system::engine_stores::WorldServices>>);
-
-impl game_engine::common::system::radar::RadarEventOwner for VictimRadarOwner {
-    fn trigger_radar_attack_glow(&mut self) {
-        if let Some(world) = self.0.as_deref() {
-            TheControlBar::trigger_radar_attack_glow_in(world);
-        }
-    }
-
-    fn show_radar_message(&mut self, message_key: &str) {
-        TheInGameUI::display_message_from(self.0.as_ref(), message_key);
-    }
-
-    fn set_eva_should_play(&mut self, eva_name: &str) {
-        if let Some(event) = radar_eva_event(eva_name) {
-            let _ = TheEva::set_should_play_from(self.0.as_ref(), event);
-        }
-    }
-    fn play_radar_audio(&mut self, event_name: &str, player_index: i32) {
-        if let Some(world) = self.0.as_ref()
-            && let Some(event) =
-                radar_notify_audio_event_for_world(world, event_name, player_index)
-            {
-                TheAudio::of(world).add_audio_event(&event);
-            }
     }
 }
 
@@ -473,85 +203,21 @@ pub(crate) fn radar_notify_audio_event_for_world(
     Some(event)
 }
 
-fn radar_eva_event(eva_name: &str) -> Option<EvaEvent> {
-    match eva_name {
-        "EVA_BaseUnderAttack" => Some(EvaEvent::BaseUnderAttack),
-        "EVA_AllyUnderAttack" => Some(EvaEvent::AllyUnderAttack),
-        _ => None,
-    }
-}
-
-/// C++ `TheTacticalView` camera constraint hook used by SWITCH_BORDER.
-pub struct TheTacticalView;
-
 /// Terrain visual effects bridge (matching C++ TheTerrainVisual).
-pub struct TheTerrainVisual;
+pub(crate) struct TheTerrainVisual;
 
 fn terrain_visuals() -> Arc<crate::system::engine_stores::WorldServices> {
     crate::system::engine_stores::active_services()
 }
 
-/// Register the live GameClient `W3DTerrainVisual::setRawMapHeight` hook.
-pub fn register_terrain_visual_raw_height_hook(hook: Option<fn(i32, i32, i32)>) {
-    terrain_visuals()
-        .client_visuals()
-        .hooks
-        .lock()
-        .terrain_visual_raw_height = hook;
-}
-
-/// Register the live GameClient `staticLightingChanged` hook.
-pub fn register_terrain_visual_lighting_changed_hook(hook: Option<fn()>) {
-    terrain_visuals()
-        .client_visuals()
-        .hooks
-        .lock()
-        .terrain_visual_lighting_changed = hook;
-}
-
-/// Register the live GameClient `TheTerrainRenderObject->addProp` hook.
-pub fn register_terrain_visual_add_prop_hook(hook: Option<fn(u32, [f32; 3], f32, f32, &str)>) {
-    terrain_visuals()
-        .client_visuals()
-        .hooks
-        .lock()
-        .terrain_visual_add_prop = hook;
-}
-
 impl TheTerrainVisual {
-    pub fn get() -> Option<&'static Self> {
+    pub(crate) fn get() -> Option<&'static Self> {
         static VISUAL: OnceLock<TheTerrainVisual> = OnceLock::new();
         Some(VISUAL.get_or_init(|| TheTerrainVisual))
     }
 
-    /// C++ `W3DTerrainVisual::setRawMapHeight` — playable-grid coords.
-    pub fn set_raw_map_height(&self, x: i32, y: i32, height: i32) {
-        let services = terrain_visuals();
-        let hook = services
-            .client_visuals()
-            .hooks
-            .lock()
-            .terrain_visual_raw_height;
-        if let Some(hook) = hook {
-            hook(x, y, height);
-        }
-    }
-
-    /// C++ `HeightMapRenderObjClass::staticLightingChanged`.
-    pub fn static_lighting_changed(&self) {
-        let services = terrain_visuals();
-        let hook = services
-            .client_visuals()
-            .hooks
-            .lock()
-            .terrain_visual_lighting_changed;
-        if let Some(hook) = hook {
-            hook();
-        }
-    }
-
     /// C++ `TheTerrainRenderObject->addProp(drawID, pos, orientation, scale, modelName)`.
-    pub fn add_prop(
+    pub(crate) fn add_prop(
         &self,
         drawable_id: u32,
         position: Coord3D,
@@ -579,53 +245,9 @@ impl TheTerrainVisual {
                 .push((drawable_id, location, angle, scale, model_name.to_string()));
         }
     }
-
-    /// Drain props queued before the GameClient terrain hook was registered.
-    pub fn take_pending_props(&self) -> Vec<(u32, [f32; 3], f32, f32, String)> {
-        terrain_visuals()
-            .client_visuals()
-            .terrain_visual_pending_props
-            .lock()
-            .drain(..)
-            .collect()
-    }
-
-    pub fn add_water_velocity(&self, _x: Real, _y: Real, _velocity: Real, _preferred_height: Real) {
-        let frame = TheGameLogic::get_frame();
-        let services = terrain_visuals();
-        let mut impulses = services.client_visuals().water_velocity_impulses.lock();
-        if impulses.len() >= MAX_WATER_VELOCITY_IMPULSES {
-            impulses.remove(0);
-        }
-        impulses.push((_x, _y, _velocity, _preferred_height, frame));
-
-        log::debug!(
-            "Water velocity impulse at ({:.1}, {:.1}) v={:.2} h={:.2} frame={}",
-            _x,
-            _y,
-            _velocity,
-            _preferred_height,
-            frame
-        );
-    }
-
-    /// Drain leftover `addWaterVelocity` impulses into live `TerrainVisualImpl`.
-    pub fn take_water_velocity_impulses(&self) -> Vec<(Real, Real, Real, Real)> {
-        terrain_visuals()
-            .client_visuals()
-            .water_velocity_impulses
-            .lock()
-            .drain(..)
-            .map(|(x, y, velocity, preferred_height, _frame)| {
-                (x, y, velocity, preferred_height)
-            })
-            .collect()
-    }
 }
 
-const MAX_WATER_VELOCITY_IMPULSES: usize = 128;
-
-pub use generals_sim::eva::EvaEvent;
+pub(crate) use generals_sim::eva::EvaEvent;
 
 #[derive(Debug, Default)]
 pub(crate) struct EvaState {
@@ -645,39 +267,6 @@ impl EvaState {
 pub struct TheEva;
 
 impl TheEva {
-    /// C++ `TheEva->setShouldPlay` on the Eva owned by `world` (Eva.cpp:339-345).
-    /// The flag latches regardless of `m_enabled`; the disabled update
-    /// (Eva.cpp:267-269) returns before the flag clear, so alerts raised while
-    /// disabled fire on re-enable. `set_enabled(false)` clears the pending set
-    /// (Eva.cpp:371-377).
-    pub fn set_should_play_in(
-        world: &crate::system::engine_stores::WorldServices,
-        event: EvaEvent,
-    ) -> Result<(), GameError> {
-        let mut guard = world.eva().lock().map_err(|_| GameError::LockError)?;
-        guard.queued.push(event);
-        Ok(())
-    }
-
-    /// C++ `TheEva->setShouldPlay` from code running for `object`: the Eva of
-    /// the world it was assembled in. An Object of no world plays nothing.
-    pub fn set_should_play_for(
-        object: &crate::object::Object,
-        event: EvaEvent,
-    ) -> Result<(), GameError> {
-        Self::set_should_play_from(object.owning_world_services().as_ref(), event)
-    }
-
-    /// `world`'s Eva; without an owning world there is no Eva to play in.
-    pub fn set_should_play_from(
-        world: Option<&std::sync::Arc<crate::system::engine_stores::WorldServices>>,
-        event: EvaEvent,
-    ) -> Result<(), GameError> {
-        match world {
-            Some(world) => Self::set_should_play_in(world, event),
-            None => Ok(()),
-        }
-    }
 
     /// C++ `Eva::setEnabled` (Eva.cpp:371-377) on `world`'s Eva.
     pub fn set_enabled_in(
@@ -721,12 +310,8 @@ impl TheEva {
 pub struct TheScriptEngine;
 
 impl TheScriptEngine {
-    pub fn is_game_ending() -> Bool {
-        crate::scripting::engine::with_script_engine_ref(|engine| engine.is_game_ending())
-            .unwrap_or(false)
-    }
 
-    pub fn set_global_difficulty(difficulty: Int) {
+    pub(crate) fn set_global_difficulty(difficulty: Int) {
         // This atomic is the standalone bootstrap adapter. A live callback
         // changes only its driving engine, never another game's bootstrap.
         if !crate::scripting::engine::is_script_engine_active() {
@@ -743,94 +328,21 @@ impl TheScriptEngine {
         });
     }
 
-    pub fn get_global_difficulty() -> Int {
-        if crate::scripting::engine::is_script_engine_active() {
-            return crate::scripting::engine::with_script_engine_ref(|engine| {
-                engine.get_global_difficulty() as Int
-            })
-            .unwrap_or(crate::player::GameDifficulty::Normal as Int);
-        }
-        load_global_difficulty()
-    }
-
     pub fn signal_ui_interact(hook_name: &str) {
         let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
             engine.signal_ui_interact(hook_name);
         });
     }
 
-    pub fn notify_of_object_creation_or_destruction() {
+    pub(crate) fn notify_of_object_creation_or_destruction() {
         let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
             engine.notify_of_object_creation_or_destruction();
         });
     }
 
-    pub fn notify_of_completed_video(video_name: &str) {
-        let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
-            engine.notify_of_completed_video(video_name);
-        });
-    }
-
-    pub fn is_video_complete(video_name: &str, remove_from_list: bool) -> bool {
-        crate::scripting::engine::with_script_engine_mut(|engine| {
-            engine.is_video_complete(video_name, remove_from_list)
-        })
-        .unwrap_or(false)
-    }
-
-    pub fn is_time_frozen_script() -> Bool {
-        crate::scripting::engine::with_script_engine_ref(|engine| engine.is_time_frozen_script())
-            .unwrap_or(false)
-    }
-
-    pub fn is_time_frozen_debug() -> Bool {
-        crate::scripting::engine::with_script_engine_ref(|engine| engine.is_time_frozen_debug())
-            .unwrap_or(false)
-    }
-
     pub fn is_time_frozen() -> Bool {
         crate::scripting::engine::with_script_engine_ref(|engine| engine.is_time_frozen())
             .unwrap_or(false)
-    }
-}
-
-/// TheVictoryConditions singleton facade for minimal victory state.
-pub struct TheVictoryConditions;
-
-impl TheVictoryConditions {
-    pub fn is_local_allied_victory() -> Bool {
-        load_local_allied_victory()
-    }
-
-    pub fn is_single_alliance_remaining() -> Bool {
-        load_single_alliance_remaining()
-    }
-
-    pub fn set_local_player_defeated(defeated: Bool) {
-        store_local_player_defeated(defeated);
-    }
-
-    /// C++ `VictoryConditions::isLocalAlliedDefeat`: last alliance standing
-    /// (or observer when that latch is set). Not "all my allies are dead".
-    pub fn is_local_allied_defeat() -> Bool {
-        if load_local_allied_victory() {
-            return false;
-        }
-        if load_victory_flags_from_live() {
-            return load_local_allied_defeat();
-        }
-        leftover_player_list_is_local_allied_defeat()
-    }
-
-    /// C++ `VictoryConditions::isLocalDefeat`: observer never; else latch.
-    pub fn is_local_defeat() -> Bool {
-        if leftover_local_player_is_observer() {
-            return false;
-        }
-        if load_local_player_defeated() {
-            return true;
-        }
-        leftover_local_player_is_individually_defeated()
     }
 }
 
@@ -877,12 +389,6 @@ pub(crate) fn victory_is_local_defeat_in(
         return true;
     }
     local_player_is_individually_defeated_in(stores.players())
-}
-
-/// C++ `isLocalAlliedDefeat` from leftover PlayerList `is_defeated`.
-fn leftover_player_list_is_local_allied_defeat() -> bool {
-    let player_list_arc = crate::player::ThePlayerList();
-    player_list_is_local_allied_defeat_in(&player_list_arc)
 }
 
 fn player_list_is_local_allied_defeat_in(
@@ -939,11 +445,6 @@ fn player_list_is_local_allied_defeat_in(
         && !leftover_players_are_allies(&local, &alive)
 }
 
-fn leftover_local_player_is_observer() -> bool {
-    let player_list_arc = crate::player::ThePlayerList();
-    local_player_is_observer_in(&player_list_arc)
-}
-
 fn local_player_is_observer_in(
     player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
 ) -> bool {
@@ -953,11 +454,6 @@ fn local_player_is_observer_in(
     list.get_local_player()
         .and_then(|player| player.read().ok().map(|guard| guard.is_player_observer()))
         .unwrap_or(false)
-}
-
-fn leftover_local_player_is_individually_defeated() -> bool {
-    let player_list_arc = crate::player::ThePlayerList();
-    local_player_is_individually_defeated_in(&player_list_arc)
 }
 
 fn local_player_is_individually_defeated_in(

@@ -4,7 +4,6 @@ use super::*;
 use crate::object::body::{BodyDamageContext, BodyError, BodyResult};
 
 impl Object {
-    pub fn apply_structure_rubble_pose(&mut self) {}
 
     fn damage_frame(&self) -> u32 {
         self.owning_world_services()
@@ -42,7 +41,7 @@ impl Object {
         Ok(())
     }
 
-    pub fn attempt_damage(
+    pub(crate) fn attempt_damage(
         &mut self,
         damage: &mut DamageInfo,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -66,47 +65,7 @@ impl Object {
         })
     }
 
-    pub fn attempt_healing(
-        &mut self,
-        amount: Real,
-        source: Option<&Object>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let mut packet = DamageInfo::with_simple(
-            amount,
-            source.map_or(INVALID_ID, Object::get_id),
-            DamageType::Healing,
-            DeathType::None,
-        );
-        packet.input.source_template = source.map(|object| object.get_template().clone());
-        self.attempt_damage(&mut packet)
-    }
-
-    pub fn attempt_healing_from_sole_benefactor(
-        &mut self,
-        _amount: Real,
-        _source: Option<&Object>,
-        _duration: UnsignedInt,
-    ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-        Ok(false)
-    }
-
-    pub fn estimate_damage(&self, input: &DamageInfoInput) -> Real {
-        if self.is_effectively_dead()
-            || self.is_destroyed()
-            || (input.damage_type == DamageType::Sniper
-                && self.is_kind_of(KindOf::Structure)
-                && self.is_under_construction())
-        {
-            return 0.0;
-        }
-        self.installed
-            .body
-            .as_ref()
-            .and_then(|body| body.try_lock().ok()?.estimate_damage(input).ok())
-            .unwrap_or(0.0)
-    }
-
-    pub fn kill(&mut self, damage_type: Option<DamageType>, death_type: Option<DeathType>) {
+    pub(crate) fn kill(&mut self, damage_type: Option<DamageType>, death_type: Option<DeathType>) {
         let mut damage = DamageInfo::with_simple(
             self.get_max_health(),
             INVALID_ID,
@@ -119,58 +78,18 @@ impl Object {
         }
     }
 
-    pub fn do_status_damage(&mut self, _status: ObjectStatusTypes, _duration: Real) {}
-
-    pub fn get_health_percentage(&self) -> f32 {
-        let Some(body) = self
-            .installed
-            .body
-            .as_ref()
-            .and_then(|body| body.try_lock().ok())
-        else {
-            return 0.0;
-        };
-        let max = body.get_max_health();
-        if max > 0.0 {
-            body.get_health() / max
-        } else {
-            0.0
-        }
-    }
-
-    pub fn get_health(&self) -> f32 {
+    pub(crate) fn get_health(&self) -> f32 {
         self.installed
             .body
             .as_ref()
             .map_or(0.0, |body| body.get_health())
     }
 
-    pub fn get_last_damage_info(&self) -> Option<DamageInfo> {
-        self.installed.body.as_ref()?.get_last_damage_info()
-    }
-
-    pub fn get_max_health(&self) -> f32 {
+    pub(crate) fn get_max_health(&self) -> f32 {
         self.installed
             .body
             .as_ref()
             .map_or(0.0, |body| body.get_max_health())
-    }
-
-    pub fn set_health(&mut self, health: f32) -> Result<(), ObjectError> {
-        if !health.is_finite() {
-            return Err(ObjectError::InvalidDamage(health));
-        }
-        self.mutate_body(|_, body| body.internal_change_health(health - body.get_health()))
-    }
-
-    pub fn heal(&mut self, amount: f32) -> Result<(), ObjectError> {
-        let mut packet =
-            DamageInfo::with_simple(amount, INVALID_ID, DamageType::Healing, DeathType::None);
-        self.attempt_damage_at(&mut packet, self.damage_frame())
-    }
-
-    pub fn heal_completely(&mut self) -> Result<(), ObjectError> {
-        self.heal((self.get_max_health() - self.get_health()).max(0.0))
     }
 }
 

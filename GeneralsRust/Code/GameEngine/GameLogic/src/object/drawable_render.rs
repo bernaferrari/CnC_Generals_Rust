@@ -144,22 +144,3 @@ impl Drawable {
     }
 }
 
-impl Default for Material {
-    fn default() -> Self {
-        Material {
-            diffuse_texture: None,
-            normal_texture: None,
-            specular_texture: None,
-            emissive_texture: None,
-            diffuse_color: Color::white(),
-            specular_color: Color::white(),
-            emissive_color: Color::black(),
-            shininess: 32.0,
-            transparency: 0.0,
-            reflectivity: 0.0,
-            texture_scale: Coord2D::new(1.0, 1.0),
-            texture_offset: Coord2D::ZERO,
-            animation_rate: 0.0,
-        }
-    }
-}

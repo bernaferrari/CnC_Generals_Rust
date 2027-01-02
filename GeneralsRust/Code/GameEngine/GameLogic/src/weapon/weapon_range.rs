@@ -1,73 +1,8 @@
 //! Pitch and terrain sight checks. Ground range is evaluated together with
 //! the other borrowed weapon eligibility facts in weapon_set_able.
-use super::helpers::ObjectId;
 use super::weapon_instance::Weapon;
-use crate::common::{Coord3D, GeometryInfo};
-use crate::object::Object;
-use crate::object::collide::partition_manager::PartitionManager;
-use crate::object::registry::OBJECT_REGISTRY;
-use generals_sim::weapon::{
-    WeaponPitchPoint, WeaponTargetPitchFacts, target_pitch_is_limited, within_target_pitch,
-};
 
 impl Weapon {
-    pub(super) fn pitch_limited(&self) -> bool {
-        target_pitch_is_limited(
-            self.template.min_target_pitch,
-            self.template.max_target_pitch,
-        )
-    }
-
-    pub fn is_within_target_pitch(&self, source: ObjectId, target: ObjectId) -> bool {
-        if self.is_contact_weapon() || !self.pitch_limited() {
-            return true;
-        }
-        let Some((source_pos, source_geometry)) = Self::range_source(source) else {
-            return false;
-        };
-        let Some((target_pos, target_geometry)) = Self::range_source(target) else {
-            return false;
-        };
-        self.pitch_allows(&source_pos, &source_geometry, &target_pos, &target_geometry)
-    }
-
-    pub(crate) fn is_within_target_pitch_for_objects(
-        &self,
-        source: &Object,
-        target: &Object,
-    ) -> bool {
-        self.pitch_allows(
-            source.get_position(),
-            source.get_geometry_info(),
-            target.get_position(),
-            target.get_geometry_info(),
-        )
-    }
-
-    fn pitch_allows(
-        &self,
-        source: &Coord3D,
-        source_geometry: &GeometryInfo,
-        target: &Coord3D,
-        target_geometry: &GeometryInfo,
-    ) -> bool {
-        within_target_pitch(WeaponTargetPitchFacts {
-            source_position: WeaponPitchPoint::new(source.x, source.y, source.z),
-            source_center_height: source_geometry.get_z_delta_to_center_position(),
-            target_position: WeaponPitchPoint::new(target.x, target.y, target.z),
-            target_height_above: target_geometry.get_max_height_above_position(),
-            target_height_below: target_geometry.get_max_height_below_position(),
-            minimum_pitch: self.template.min_target_pitch,
-            maximum_pitch: self.template.max_target_pitch,
-            contact_weapon: self.is_contact_weapon(),
-        })
-    }
-
-    fn range_source(id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
-        let object = OBJECT_REGISTRY.get_object(id)?;
-        let source = object.try_read().ok()?;
-        Some((*source.get_position(), *source.get_geometry_info()))
-    }
 }
 
 #[cfg(test)]

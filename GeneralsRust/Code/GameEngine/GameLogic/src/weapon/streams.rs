@@ -2,7 +2,7 @@
 //! the stream ID, while the receiving store owns the ring and its lifetime.
 //! Only completed W3D lines cross the presentation boundary.
 
-use super::{WeaponSlotType, WeaponStore, WeaponTemplate};
+use super::{WeaponSlotType, WeaponStore};
 use crate::common::{INVALID_ID, KindOf, ObjectID};
 use crate::helpers::ProjectileStreamState as Geometry;
 use crate::object::Object;
@@ -10,9 +10,8 @@ use crate::object::draw::w3d_projectile_stream_draw::{
     W3DProjectileStreamDrawModuleData as Style, stream_lines,
 };
 use crate::system::engine_stores::WorldServices;
-use generals_game_domain::ObjectId;
 use generals_sim::combat::projectile_stream::{
-    ProjectileStreamState, STREAM_HOLE, skim_stream_points_for_vehicle,
+    ProjectileStreamState, skim_stream_points_for_vehicle,
 };
 use glam::{Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
@@ -49,15 +48,6 @@ impl WeaponStore {
                 .collect(),
             streams: store.streams.visible(),
         }
-    }
-
-    pub fn visible_projectile_streams(world: &WorldServices) -> Vec<VisibleProjectileStream> {
-        let cell = world.weapon_store();
-        let guard = cell.read();
-        guard
-            .as_ref()
-            .map(|store| store.streams.visible())
-            .unwrap_or_default()
     }
 }
 
@@ -129,79 +119,6 @@ impl Streams {
 
     pub(super) fn clear(&mut self) {
         self.active.clear();
-    }
-
-    pub(super) fn add(
-        &mut self,
-        world: &Arc<WorldServices>,
-        weapon: &WeaponTemplate,
-        shooter: ObjectID,
-        slot: WeaponSlotType,
-        prior_stream_id: ObjectID,
-        projectile: ObjectID,
-        start: Vec3,
-        target: Option<ObjectID>,
-        goal: Vec3,
-        frame: u32,
-    ) -> ObjectID {
-        let name = weapon.projectile_stream_name.trim();
-        if name.is_empty() || name.eq_ignore_ascii_case("NONE") || projectile == INVALID_ID {
-            return INVALID_ID;
-        }
-        let Some(actor) = world.object_registry().get_object(shooter) else {
-            return INVALID_ID;
-        };
-        let actor = Arc::downgrade(&actor);
-        let reusable = self.active.get_mut(&prior_stream_id).filter(|stream| {
-            stream.source.shooter == shooter
-                && stream.source.slot == slot
-                && stream.source.actor.ptr_eq(&actor)
-                && stream.state.stream_name == name
-        });
-        let (id, stream) = if let Some(stream) = reusable {
-            (prior_stream_id, stream)
-        } else {
-            let Some(style) = stream_style(world, name) else {
-                return INVALID_ID;
-            };
-            // An imported or wrapped object cursor must never join a shot to
-            // another weapon's surviving stream.
-            let entry = loop {
-                let id = world.allocate_projectile_id();
-                if let std::collections::btree_map::Entry::Vacant(entry) = self.active.entry(id) {
-                    break entry;
-                }
-            };
-            let id = *entry.key();
-            let stream = entry.insert(Stream {
-                source: Arc::new(Source {
-                    shooter,
-                    actor,
-                    slot,
-                    style,
-                }),
-                state: ProjectileStreamState::new(name.to_owned()),
-                visible: None,
-            });
-            (id, stream)
-        };
-        let state = &mut stream.state;
-        let target = target.filter(|&id| id != INVALID_ID).map(ObjectId);
-        // Sim handles changing IDs and changing positions. Switching between
-        // target kinds also breaks a line in ProjectileStreamUpdate::addProjectile.
-        if (target.is_some() && state.target_pos.is_some())
-            || (target.is_none() && state.target_id.is_some() && goal != Vec3::ZERO)
-        {
-            state.add_point(STREAM_HOLE, None, None, frame);
-        }
-        state.add_projectile_point(
-            start,
-            Some(ObjectId(projectile)),
-            target,
-            target.is_none().then_some(goal),
-            frame,
-        );
-        id
     }
 
     /// Refresh the ring in simulation order. Actor reads and draw preparation

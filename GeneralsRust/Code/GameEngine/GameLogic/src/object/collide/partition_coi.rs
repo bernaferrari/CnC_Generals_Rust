@@ -4,7 +4,6 @@
 //! into every overlapping partition cell, not just the cell that contains its center.
 
 use generals_game_domain::math::PortableMath as _;
-use super::collision_geometry::{GeometryInfo, GeometryType};
 use super::partition_manager::{CellCoord, PARTITION_CELL_SIZE};
 
 /// C++ `m_cellSizeInv = (Real)(1.0 / m_cellSize)` (PartitionManager.cpp:2571).
@@ -16,14 +15,14 @@ fn cell_size_inv() -> f32 {
 /// C++ `PartitionManager::worldToCellDist` — `REAL_TO_INT_CEIL(w * m_cellSizeInv)`
 /// (PartitionManager.h:1513-1516).
 #[inline]
-pub fn world_to_cell_dist(world: f32) -> i32 {
+pub(crate) fn world_to_cell_dist(world: f32) -> i32 {
     game_engine::base_type::real_to_int_ceil(world * cell_size_inv())
 }
 
 /// C++ `PartitionManager::worldToCell` without map-origin offset (crate cells
 /// are origin-at-zero, matching `CellCoord::from_world_pos`).
 #[inline]
-pub fn world_to_cell(wx: f32, wy: f32) -> CellCoord {
+pub(crate) fn world_to_cell(wx: f32, wy: f32) -> CellCoord {
     // PartitionManager.h:1506-1510 REAL_TO_INT_FLOOR(w * m_cellSizeInv).
     CellCoord {
         x: game_engine::base_type::real_to_int_floor(wx * cell_size_inv()),
@@ -31,34 +30,9 @@ pub fn world_to_cell(wx: f32, wy: f32) -> CellCoord {
     }
 }
 
-/// C++ `PartitionData::updateCellsTouched` cell list for one object.
-pub fn cells_touched_for_geometry(
-    center_x: f32,
-    center_y: f32,
-    geom: &GeometryInfo,
-    angle: f32,
-) -> Vec<CellCoord> {
-    if geom.is_small() {
-        do_small_fill(center_x, center_y, geom.get_major_radius())
-    } else {
-        match geom.get_geom_type() {
-            GeometryType::Sphere | GeometryType::Cylinder => {
-                do_circle_fill(center_x, center_y, geom.get_major_radius())
-            }
-            GeometryType::Box => do_rect_fill(
-                center_x,
-                center_y,
-                geom.get_major_radius(),
-                geom.get_minor_radius(),
-                angle,
-            ),
-        }
-    }
-}
-
 /// C++ `PartitionData::doSmallFill` — stamp the 1–4 cells covering the
 /// object's bounding square. Radius is clamped to half a partition cell.
-pub fn do_small_fill(center_x: f32, center_y: f32, mut radius: f32) -> Vec<CellCoord> {
+pub(crate) fn do_small_fill(center_x: f32, center_y: f32, mut radius: f32) -> Vec<CellCoord> {
     let half_cell = PARTITION_CELL_SIZE * 0.5;
     if radius > half_cell {
         radius = half_cell;
@@ -78,7 +52,7 @@ pub fn do_small_fill(center_x: f32, center_y: f32, mut radius: f32) -> Vec<CellC
 }
 
 /// C++ `PartitionData::doCircleFill` — Bresenham filled-circle of cells.
-pub fn do_circle_fill(center_x: f32, center_y: f32, radius: f32) -> Vec<CellCoord> {
+pub(crate) fn do_circle_fill(center_x: f32, center_y: f32, radius: f32) -> Vec<CellCoord> {
     let center = world_to_cell(center_x, center_y);
     let mut cell_radius = world_to_cell_dist(radius);
     if cell_radius < 1 {
@@ -105,7 +79,7 @@ pub fn do_circle_fill(center_x: f32, center_y: f32, radius: f32) -> Vec<CellCoor
 }
 
 /// C++ `PartitionData::doRectFill` — rotated rectangle raster at half-cell step.
-pub fn do_rect_fill(
+pub(crate) fn do_rect_fill(
     center_x: f32,
     center_y: f32,
     halfsize_x: f32,

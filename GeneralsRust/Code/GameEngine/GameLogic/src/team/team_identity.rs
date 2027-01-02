@@ -5,7 +5,7 @@
 
 impl Team {
     /// Create a new team with the given ID and name
-    pub fn new(name: AsciiString, id: TeamID) -> Self {
+    pub(crate) fn new(name: AsciiString, id: TeamID) -> Self {
         Self {
             id,
             name,
@@ -37,11 +37,6 @@ impl Team {
         self.id
     }
 
-    /// Set team ID
-    pub fn set_id(&mut self, id: TeamID) {
-        self.id = id;
-    }
-
     /// Get team name
     pub fn get_name(&self) -> &AsciiString {
         &self.name
@@ -53,7 +48,7 @@ impl Team {
     }
 
     /// Set controlling player
-    pub fn set_controlling_player_id(&mut self, player_id: Option<UnsignedInt>) {
+    pub(crate) fn set_controlling_player_id(&mut self, player_id: Option<UnsignedInt>) {
         let members = self.set_controlling_player_id_for_owned_members(player_id);
         if members.is_empty() || dual_world_registry_unavailable() {
             return;
@@ -72,7 +67,7 @@ impl Team {
     /// the driving store's immediate partition/shroud maintenance. No registry
     /// is selected while this team is borrowed.
     #[must_use]
-    pub fn set_controlling_player_id_for_owned_members(
+    pub(crate) fn set_controlling_player_id_for_owned_members(
         &mut self,
         player_id: Option<UnsignedInt>,
     ) -> Vec<ObjectID> {
@@ -95,11 +90,6 @@ impl Team {
         self.state = state;
     }
 
-    /// Set current waypoint ID for this team (matches C++ Team::setCurrentWaypoint).
-    pub fn set_current_waypoint_id(&mut self, waypoint_id: Option<WaypointId>) {
-        self.current_waypoint_id = waypoint_id;
-    }
-
     /// Get current waypoint ID for this team.
     pub fn get_current_waypoint_id(&self) -> Option<WaypointId> {
         self.current_waypoint_id
@@ -114,19 +104,6 @@ impl Team {
     /// Commit a target already admitted by the receiving world's policy.
     pub fn set_receiving_common_target(&mut self, target: ObjectID) {
         self.common_attack_target.store(target, Ordering::Relaxed);
-    }
-
-    /// Whether this team should share a common attack target.
-    pub fn attack_common_target(&self) -> Bool {
-        let team_name = self.get_name().to_string();
-        let published_team_factory = get_team_factory();
-        let Ok(factory) = published_team_factory.lock() else {
-            return true;
-        };
-        factory
-            .find_team_prototype(&team_name)
-            .map(|prototype| prototype.attack_common_target())
-            .unwrap_or(true)
     }
 
     /// Access team member list (read-only).
@@ -235,7 +212,7 @@ impl Team {
     }
 
     /// Copy script hook fields from the team template.
-    pub fn apply_template_script_hooks(&mut self, prototype: &TeamPrototype) {
+    pub(crate) fn apply_template_script_hooks(&mut self, prototype: &TeamPrototype) {
         self.script_on_create = prototype.get_script_on_create().clone();
         self.script_on_idle = prototype.get_script_on_idle().clone();
         self.script_on_enemy_sighted = prototype.get_script_on_enemy_sighted().clone();
@@ -254,7 +231,7 @@ impl Team {
             .unwrap_or(false)
     }
 
-    pub fn disable_generic_script_attempt(&mut self, index: usize) {
+    pub(crate) fn disable_generic_script_attempt(&mut self, index: usize) {
         if let Some(should_attempt) = self.should_attempt_generic_script.get_mut(index) {
             *should_attempt = false;
         }
@@ -268,9 +245,6 @@ impl Team {
             TeamCreationPhase::Failed(reason) => Some(reason),
             _ => None,
         }
-    }
-    pub fn creation_is_running(&self) -> bool {
-        matches!(self.creation_phase, TeamCreationPhase::Running { .. })
     }
     pub fn begin_creation_actions(&mut self) {
         match &mut self.creation_phase {

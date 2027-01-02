@@ -2,9 +2,7 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-#![allow(unused_imports)]
 
-use super::object_impl_imports::*;
 use super::*;
 
 impl Object {
@@ -55,87 +53,4 @@ impl Object {
         }
     }
 
-    /// C++ `Player::becomingTeamMember` AutoDeposit `awardInitialCaptureBonus`.
-    pub(super) fn award_initial_capture_bonus_if_needed(
-        &self,
-        new_owner: Option<Arc<RwLock<Player>>>,
-    ) {
-        let Some(player_arc) = new_owner else {
-            return;
-        };
-        let is_neutral = player_arc
-            .read()
-            .ok()
-            .map(|g| g.get_player_type() == PlayerType::Neutral)
-            .unwrap_or(true);
-        if is_neutral {
-            return;
-        }
-        if let Some(handle) = self.find_update_module("AutoDepositUpdate") {
-            handle.with_module_downcast::<
-                crate::object::behavior::auto_deposit_update::AutoDepositUpdateModule,
-                _,
-                _,
-            >(|module| {
-                module
-                    .behavior_mut()
-                    .award_initial_capture_bonus(Some(player_arc.clone()));
-            });
-        }
-    }
-
-    /// C++ `getVoiceDefect()` after the team switch and before the drawable flash.
-    pub(super) fn defect_play_voice(&self) {
-        let mut voice = self.get_template().get_voice_defect();
-        voice.set_object_id(self.id);
-        if let Some(audio) = crate::helpers::TheAudio::of_object(self) {
-            audio.add_audio_event(&voice);
-        }
-    }
-
-    /// C++ defector timer tick, emitted after the drawable flash.
-    pub(super) fn defect_play_timer_tick(&self) {
-        if let Some(audio) = crate::helpers::TheAudio::of_object(self) {
-            let misc_audio = audio.misc_audio_ini();
-            let sound_name = misc_audio
-                .defector_timer_tick_sound
-                .playable_event_name()
-                .to_string();
-            let mut event =
-                game_engine::common::audio::AudioEventRts::with_event_name(&sound_name);
-            event.set_object_id(self.id);
-            audio.add_audio_event(&event);
-        }
-    }
-
-    /// C++ world walk: every `KINDOF_MINE` whose producer is this object `setTeam`s.
-    pub(super) fn defect_owned_mines(&mut self, new_team: &Arc<RwLock<Team>>) {
-        let mut ids: Vec<ObjectID> = OBJECT_REGISTRY.get_all_object_ids();
-        if let Ok(logic) = crate::system::game_logic::get_game_logic().lock() {
-            for id in logic.get_all_object_ids() {
-                if !ids.contains(id) {
-                    ids.push(*id);
-                }
-            }
-        }
-        for obj_id in ids {
-            if obj_id == self.id {
-                continue;
-            }
-            let Some(mine) = crate::object::registry::OBJECT_REGISTRY.get_object(obj_id)
-            else {
-                continue;
-            };
-            let Ok(mut mine_guard) = mine.write() else {
-                continue;
-            };
-            if !mine_guard.is_kind_of(KindOf::Mine) {
-                continue;
-            }
-            if mine_guard.get_producer_id() != self.id {
-                continue;
-            }
-            let _ = mine_guard.set_team(Some(new_team.clone()));
-        }
-    }
 }

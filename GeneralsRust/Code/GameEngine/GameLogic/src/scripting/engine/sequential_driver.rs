@@ -2,7 +2,7 @@
 
 /// Standalone actor observations retained across a sequential instruction.
 #[doc(hidden)]
-pub struct CoreSequentialActors<'a> {
+pub(crate) struct CoreSequentialActors<'a> {
     engine: &'a ScriptEngine,
     object: Option<crate::object::registry::SharedObjectHandle>,
     team: Option<Arc<RwLock<crate::team::Team>>>,

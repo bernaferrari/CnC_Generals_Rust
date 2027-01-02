@@ -6,16 +6,15 @@ use crate::helpers::{
     BoneOverrideState, DrawWheelInfo, TheAudio, TheGameClient, TheGameLogic,
     TheParticleSystemManager,
 };
-use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
 /// C++ `W3DTruckDraw.cpp:380-614` emitter/audio inputs (hoisted to
 /// `generals_presentation::client_dto`).
-pub use generals_presentation::client_dto::TruckDrawLivePhysics;
+pub(crate) use generals_presentation::client_dto::TruckDrawLivePhysics;
 
-pub use game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DTruckDrawModuleData;
 
 fn truck_data(data: &dyn ModuleData) -> Option<&W3DTruckDrawModuleData> {
     let any = data as &dyn Any;
@@ -84,7 +83,7 @@ impl W3DTruckDraw {
         self.base.bind_owner_id(owner_id);
     }
 
-    pub fn owner_id(&self) -> Option<ObjectID> {
+    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
         self.base.owner_id()
     }
 
@@ -103,21 +102,18 @@ impl W3DTruckDraw {
             .flatten()
     }
 
-    pub fn last_live_speed(&self) -> Real {
-        self.last_live_speed
-    }
-    pub fn has_render_model(&self) -> bool {
+    pub(crate) fn has_render_model(&self) -> bool {
         self.base.has_render_model()
     }
-    pub fn anim_frame_count(&self) -> i32 {
+    pub(crate) fn anim_frame_count(&self) -> i32 {
         self.base.anim_frame_count()
     }
-    pub fn has_bound_animation(&self) -> bool {
+    pub(crate) fn has_bound_animation(&self) -> bool {
         self.base.has_bound_animation()
     }
 
     /// Exact receiving template observation; absent authored sounds remain absent.
-    pub fn on_created_with_receiving_sounds(
+    pub(crate) fn on_created_with_receiving_sounds(
         &mut self,
         landing: Option<&str>,
         powerslide: Option<&str>,
@@ -161,27 +157,27 @@ impl W3DTruckDraw {
             }
     }
 
-    pub fn fully_obscured_by_shroud(&self) -> bool {
+    pub(crate) fn fully_obscured_by_shroud(&self) -> bool {
         self.base.fully_obscured_by_shroud()
     }
 
-    pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
     }
 
-    pub fn set_animation_completion_time(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
         self.base.set_animation_completion_time(num_frames);
     }
 
-    pub fn set_animation_frame(&mut self, frame: i32) {
+    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
         self.base.set_animation_frame(frame);
     }
 
-    pub fn show_sub_object(&mut self, name: &str, show: bool) {
+    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
         self.base.show_sub_object(name, show);
     }
 
-    pub fn update_sub_objects(&mut self) {
+    pub(crate) fn update_sub_objects(&mut self) {
         self.base.update_sub_objects();
     }
 
@@ -292,7 +288,7 @@ impl W3DTruckDraw {
     /// Native caller already supplied this receiving template's sounds at creation.
     pub fn tick_live_host_with_receiving_sounds(
         &mut self,
-        mut physics: TruckDrawLivePhysics,
+        physics: TruckDrawLivePhysics,
         hidden: bool,
     ) {
         if hidden {
@@ -302,7 +298,7 @@ impl W3DTruckDraw {
         self.tick_live(physics);
     }
     /// C++ `W3DTruckDraw::doDrawModule` dust/dirt/powerslide + landing/slide audio.
-    pub fn tick_live(&mut self, physics: TruckDrawLivePhysics) {
+    pub(crate) fn tick_live(&mut self, physics: TruckDrawLivePhysics) {
         if self.base.is_hidden() || self.base.fully_obscured_by_shroud() {
             self.enable_emitters(false);
             self.is_powersliding = false;

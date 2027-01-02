@@ -3,33 +3,29 @@
 //! Mirrors the original `Damage.h` / `Damage.cpp` definitions with full
 //! behavior parity: types, enums, serialization, and helper functions.
 
-use crate::common::{AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, Real, ThingTemplate};
-pub use crate::common::{BodyDamageType, PlayerMaskType};
-pub use generals_sim::damage::{DAMAGE_TYPE_COUNT, DAMAGE_TYPE_FLAG_NAMES, DAMAGE_TYPE_FLAGS_ALL, DEATH_TYPE_FLAGS_ALL, DamageType, DamageTypeFlags, DeathType, DeathTypeFlags, HUGE_DAMAGE_AMOUNT, flag_parsing, get_damage_type_flag, get_death_type_flag, is_health_damaging_damage, is_subdual_damage, set_death_type_flag};
+use crate::common::{Bool, Coord3D, ObjectID, ObjectStatusTypes, Real, ThingTemplate};
+pub(crate) use crate::common::PlayerMaskType;
+pub(crate) use generals_sim::damage::DamageType;
+pub(crate) use generals_sim::damage::DeathType;
+pub(crate) use generals_sim::damage::is_health_damaging_damage;
 use std::sync::Arc;
-
-/// Convenience aliases for body damage states used throughout legacy modules.
-pub const BODY_PRISTINE: BodyDamageType = BodyDamageType::Pristine;
-pub const BODY_DAMAGED: BodyDamageType = BodyDamageType::Damaged;
-pub const BODY_REALLYDAMAGED: BodyDamageType = BodyDamageType::ReallyDamaged;
-pub const BODY_RUBBLE: BodyDamageType = BodyDamageType::Rubble;
 
 /// Inputs that describe the damage being applied (`DamageInfoInput`).
 #[derive(Debug, Clone)]
-pub struct DamageInfoInput {
-    pub source_id: ObjectID,
-    pub source_template: Option<Arc<dyn ThingTemplate>>,
-    pub source_player_mask: PlayerMaskType,
-    pub damage_type: DamageType,
-    pub damage_status_type: ObjectStatusTypes,
-    pub damage_fx_override: DamageType,
-    pub death_type: DeathType,
-    pub amount: Real,
-    pub kill: Bool,
-    pub shock_wave_vector: Coord3D,
-    pub shock_wave_amount: Real,
-    pub shock_wave_radius: Real,
-    pub shock_wave_taper_off: Real,
+pub(crate) struct DamageInfoInput {
+    pub(crate) source_id: ObjectID,
+    pub(crate) source_template: Option<Arc<dyn ThingTemplate>>,
+    pub(crate) source_player_mask: PlayerMaskType,
+    pub(crate) damage_type: DamageType,
+    pub(crate) damage_status_type: ObjectStatusTypes,
+    pub(crate) damage_fx_override: DamageType,
+    pub(crate) death_type: DeathType,
+    pub(crate) amount: Real,
+    pub(crate) kill: Bool,
+    pub(crate) shock_wave_vector: Coord3D,
+    pub(crate) shock_wave_amount: Real,
+    pub(crate) shock_wave_radius: Real,
+    pub(crate) shock_wave_taper_off: Real,
 }
 
 impl Default for DamageInfoInput {
@@ -54,14 +50,14 @@ impl Default for DamageInfoInput {
 
 /// Outputs populated once damage processing completes (`DamageInfoOutput`).
 #[derive(Debug, Clone)]
-pub struct DamageInfoOutput {
-    pub actual_damage_dealt: Real,
-    pub actual_damage_clipped: Real,
-    pub no_effect: Bool,
+pub(crate) struct DamageInfoOutput {
+    pub(crate) actual_damage_dealt: Real,
+    pub(crate) actual_damage_clipped: Real,
+    pub(crate) no_effect: Bool,
     /// Whether this damage killed the target (set by Object::check_health_and_die)
-    pub killed_target: Bool,
+    pub(crate) killed_target: Bool,
     /// Experience points awarded to attacker (set by Object::award_kill_experience)
-    pub experience_awarded: Real,
+    pub(crate) experience_awarded: Real,
 }
 
 impl Default for DamageInfoOutput {
@@ -78,27 +74,23 @@ impl Default for DamageInfoOutput {
 
 /// Combined snapshot describing both the requested damage and the resolved results.
 #[derive(Debug, Clone, Default)]
-pub struct DamageInfo {
-    pub input: DamageInfoInput,
-    pub output: DamageInfoOutput,
+pub(crate) struct DamageInfo {
+    pub(crate) input: DamageInfoInput,
+    pub(crate) output: DamageInfoOutput,
     /// Compatibility field - direct access to amount (same as input.amount)
-    pub amount: Real,
+    pub(crate) amount: Real,
     /// Compatibility field - direct access to damage_type (same as input.damage_type)
-    pub damage_type: DamageType,
+    pub(crate) damage_type: DamageType,
     /// Compatibility field - direct access to death_type (same as input.death_type)
-    pub death_type: DeathType,
+    pub(crate) death_type: DeathType,
     /// Compatibility field - direct access to source_id (same as input.source_id)
-    pub source_id: ObjectID,
+    pub(crate) source_id: ObjectID,
 }
 
 impl DamageInfo {
-    /// Create an empty damage packet (matching the old `DamageInfo::DamageInfo` ctor).
-    pub fn new() -> Self {
-        Self::default()
-    }
 
     /// Create a damage packet with the common parameters used across the codebase.
-    pub fn with_simple(
+    pub(crate) fn with_simple(
         amount: Real,
         source_id: ObjectID,
         damage_type: DamageType,
@@ -118,11 +110,10 @@ impl DamageInfo {
     }
 
     /// Synchronize compatibility fields from input
-    pub fn sync_from_input(&mut self) {
+    pub(crate) fn sync_from_input(&mut self) {
         self.amount = self.input.amount;
         self.damage_type = self.input.damage_type;
         self.death_type = self.input.death_type;
         self.source_id = self.input.source_id;
     }
-
 }

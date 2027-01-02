@@ -154,9 +154,6 @@ pub struct W3DModelDraw {
 }
 
 impl W3DModelDraw {
-    pub fn new(data: W3DModelDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
 
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         let weapon_recoil_info = vec![Vec::new(); WEAPONSLOT_COUNT];
@@ -231,7 +228,7 @@ impl W3DModelDraw {
         }
     }
 
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
         self.seed_hex_color_from_owner();
         self.apply_receives_dynamic_lights();
@@ -259,7 +256,7 @@ impl W3DModelDraw {
         }
     }
 
-    pub fn owner_id(&self) -> Option<ObjectID> {
+    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
         self.owner_id
     }
 
@@ -297,7 +294,7 @@ impl W3DModelDraw {
     }
 
     /// C++ `W3DModelDraw::replaceIndicatorColor`.
-    pub fn replace_indicator_color(&mut self, color: i32) {
+    pub(crate) fn replace_indicator_color(&mut self, color: i32) {
         self.replace_indicator_color_for_drawable(color, None);
     }
 
@@ -363,27 +360,19 @@ impl W3DModelDraw {
         self.hide_all_headlights();
     }
 
-    pub fn hex_color(&self) -> i32 {
-        self.hex_color
-    }
-
-    pub fn fully_obscured_by_shroud(&self) -> bool {
+    pub(crate) fn fully_obscured_by_shroud(&self) -> bool {
         self.fully_obscured_by_shroud
     }
 
-    pub fn is_hidden(&self) -> bool {
+    pub(crate) fn is_hidden(&self) -> bool {
         self.hidden
-    }
-
-    pub fn last_model_conditions(&self) -> ModelConditionFlags {
-        self.last_model_conditions
     }
 
     /// C++ `isAnimationComplete` / `W3DModelDraw` cur-anim finished.
     /// animobj.cpp Is_Animation_Complete reports completion only for
     /// ONCE / ONCE_BACKWARDS; MANUAL (paused or scrubbed) and the looping
     /// modes never complete, so no next-state or idle restart runs.
-    pub fn current_animation_complete(&self) -> bool {
+    pub(crate) fn current_animation_complete(&self) -> bool {
         if self.which_anim_in_cur_state < 0 {
             // No live clip: matches C++ isAnimationComplete(NULL) == true.
             return self.current_anim_complete;
@@ -460,14 +449,14 @@ impl W3DModelDraw {
         }).ok()
     }
 
-    pub fn has_render_model(&self) -> bool {
+    pub(crate) fn has_render_model(&self) -> bool {
         self.current_state()
             .is_some_and(|state| !state.model_name.as_str().is_empty())
     }
-    pub fn anim_frame_count(&self) -> i32 {
+    pub(crate) fn anim_frame_count(&self) -> i32 {
         self.current_anim_num_frames
     }
-    pub fn has_bound_animation(&self) -> bool {
+    pub(crate) fn has_bound_animation(&self) -> bool {
         self.which_anim_in_cur_state >= 0
     }
     fn current_state(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, ModelConditionInfo>> {
@@ -612,7 +601,7 @@ impl W3DModelDraw {
         None
     }
 
-    pub fn bind_receiving_terrain_track(
+    pub(crate) fn bind_receiving_terrain_track(
         &mut self,
         bind: impl FnOnce(&str) -> Option<NativeTerrainTrackBinding>,
     ) -> bool {
@@ -633,14 +622,14 @@ impl W3DModelDraw {
         true
     }
 
-    pub fn receiving_terrain_track(&self) -> Option<&NativeTerrainTrackBinding> {
+    pub(crate) fn receiving_terrain_track(&self) -> Option<&NativeTerrainTrackBinding> {
         match &self.track_handle {
             Some(ModelTerrainTrack::Receiving(binding)) => Some(binding),
             _ => None,
         }
     }
 
-    pub fn track_obscured_by_shroud(&self) -> bool {
+    pub(crate) fn track_obscured_by_shroud(&self) -> bool {
         self.fully_obscured_by_shroud
     }
 
@@ -656,80 +645,6 @@ impl W3DModelDraw {
     fn matrix_z_rotation(matrix: &Matrix3D) -> Real {
         let cols = matrix.to_cols_array();
         cols[1].p_atan2(cols[0])
-    }
-
-    /// C++ `Get_Bone_Index` / `Get_Bone_Transform` then `preMul(inverse)`
-    /// (W3DModelDraw.cpp:3590-3596). Uses the registered W3D HTree hook
-    /// (current anim frame) and the validated pristine cache — never the
-    /// empty GameLogic skeleton.
-    fn lookup_current_client_bone(
-        &self,
-        model: &str,
-        scale: Real,
-        frame: i32,
-        bone_name: &str,
-    ) -> Option<Matrix3D> {
-        if bone_name.is_empty() {
-            return None;
-        }
-        let bind = if !model.is_empty() {
-            let visual_hooks = self.visual_hook_port();
-            let lookup = |bone: &str| {
-                visual_hooks
-                    .as_ref()
-                    .and_then(|hooks| hooks.lookup_pristine_bone(model, scale, frame, bone))
-            };
-            lookup(bone_name)
-                .or_else(|| {
-                    let lower = bone_name.to_ascii_lowercase();
-                    (lower != bone_name).then(|| lookup(&lower)).flatten()
-                })
-                .map(|(_, mtx)| mtx)
-        } else {
-            None
-        };
-        let bind = bind.or_else(|| {
-            self.current_state().and_then(|state| {
-                state
-                    .find_pristine_bone_by_name(bone_name)
-                    .map(|(_, info)| info.transform)
-                    .or_else(|| {
-                        let lower = bone_name.to_ascii_lowercase();
-                        (lower != bone_name)
-                            .then(|| {
-                                state
-                                    .find_pristine_bone_by_name(&lower)
-                                    .map(|(_, info)| info.transform)
-                            })
-                            .flatten()
-                    })
-            })
-        })?;
-        Some(self.captured_bone_or_bind(bone_name, bind))
-    }
-
-    /// C++ `PivotClass::Capture_Update` post-multiplies the control onto the
-    /// posed bone. Turret and recoil controls are local.
-    fn captured_bone_or_bind(&self, bone_name: &str, bind: Matrix3D) -> Matrix3D {
-        let Some(index) = self.current_state().and_then(|state| {
-            state
-                .find_pristine_bone_by_name(bone_name)
-                .or_else(|| {
-                    let lower = bone_name.to_ascii_lowercase();
-                    state.find_pristine_bone_by_name(&lower)
-                })
-                .map(|(_, info)| info.bone_index)
-        }) else {
-            return bind;
-        };
-        if index == 0 {
-            return bind;
-        }
-        self.collect_bone_overrides()
-            .into_iter()
-            .find(|entry| entry.bone_index == index)
-            .map(|entry| bind * entry.transform)
-            .unwrap_or(bind)
     }
 
     /// C++ `Matrix3D::Translate_Z` — post-multiply a local-Z translation.
@@ -755,12 +670,6 @@ impl W3DModelDraw {
         mtx.w_axis.x += rotated.x;
         mtx.w_axis.y += rotated.y;
         mtx.w_axis.z += rotated.z;
-    }
-
-    /// C++ `W3DModelDrawModuleData::getAttachToDrawableBoneOffset`.
-    /// Empty name → no offset. Otherwise always an offset (zero if the bone is missing).
-    fn attach_to_drawable_bone_offset(&self) -> Option<Coord3D> {
-        self.attach_to_drawable_bone_offset_for_owner(None)
     }
 
     fn attach_to_drawable_bone_offset_for_owner(
@@ -890,7 +799,7 @@ impl W3DModelDraw {
     }
 
     /// Show or hide a named sub-object.
-    pub fn show_sub_object(&mut self, name: &str, show: bool) {
+    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
         let normalized_name = name.to_ascii_lowercase();
         if normalized_name.is_empty() {
             return;
@@ -943,7 +852,7 @@ impl W3DModelDraw {
     }
 
     /// Apply pending sub-object visibility updates.
-    pub fn update_sub_objects(&mut self) {
+    pub(crate) fn update_sub_objects(&mut self) {
         self.normalize_sub_object_entries();
         self.sub_objects_dirty = false;
     }
@@ -1325,60 +1234,6 @@ impl W3DModelDraw {
             visual_hooks.projected_decal_layer_height(position.x, position.y, obj.get_layer());
         visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
         visual_hooks.set_terrain_decal_layer_height(owner_id, layer_height);
-    }
-
-    /// C++ hidden render objects use the logic pose; visible objects use the
-    /// live bone transform. Neither branch may acquire the shooter's guard.
-    fn weapon_fire_fx_pose(
-        &self,
-        source_pose: Option<&WeaponFireFxSource>,
-        live_bone: Option<&Matrix3D>,
-        weapon_slot: usize,
-        selected_barrel: usize,
-        fx_bone: i32,
-    ) -> Option<(Coord3D, Matrix3D)> {
-        if fx_bone == 0 {
-            return None;
-        }
-        if self.hidden
-            && let Some(source) = source_pose {
-                return Some((source.position, source.transform));
-            }
-        if let Some(world) = live_bone {
-            return Some((Self::matrix_translation(world), *world));
-        }
-        if self.hidden {
-            return None;
-        }
-        // Retain the port's pristine-bone fallback until a live model supplies
-        // its animated bone. This is not evidence of C++ render-object parity.
-        let state = self.current_state()?;
-        let prefix = state.weapon_fire_fx_bone[weapon_slot].as_str();
-        if prefix.is_empty() {
-            return None;
-        }
-        let source = source_pose?;
-        let name = format!("{prefix}{:02}", selected_barrel + 1);
-        let key = NameKeyGenerator::name_to_key(&name);
-        let local = state.pristine_bones.get(&key)?;
-        let world = source.transform * local.transform;
-        Some((Self::matrix_translation(&world), world))
-    }
-
-    fn fire_owner_weapon_fx(
-        &self,
-        fx: Option<&crate::effects::FXList>,
-        pos: &Coord3D,
-        mtx: Option<&Matrix3D>,
-        victim_pos: Option<&Coord3D>,
-        weapon_speed: Real,
-        damage_radius: Real,
-    ) -> bool {
-        let Some(fx) = fx else {
-            return false;
-        };
-        let _ = fx.do_fx_pos(pos, mtx, weapon_speed, victim_pos, damage_radius);
-        true
     }
 
     fn owner_should_animate(&self, animations_require_power: bool) -> bool {

@@ -4,66 +4,20 @@
 //! scripting infrastructure.  For now we focus on the data that gameplay systems require while
 //! providing helpers that mirror the science gating behaviour used by the control bar.
 
-use crate::action_manager::TheActionManager;
 use crate::common::*;
 use crate::helpers::TheThingFactory;
 use crate::object::special_power_template::find_or_create_special_power_template;
-use crate::object::update::special_power_update::SpecialPowerCommandOption;
 use crate::upgrade::UpgradeTemplate;
 use crate::upgrade::center::{UpgradeCenter, with_upgrade_center};
 use game_engine::common::ini::ini_command_button as common_buttons;
-use game_engine::common::rts::{
-    SCIENCE_INVALID, ScienceAccess, ScienceStore, ScienceType, get_science_store,
-};
+use game_engine::common::rts::ScienceType;
 use std::collections::HashMap;
 use std::sync::Arc;
-
-/// Name-keyed replacement for C++'s resolved `CommandButton*` catalog identity.
-///
-/// The C++ lookup is an exact `AsciiString` comparison.  The uppercase retry is
-/// the narrow compatibility rule already used by the port for legacy callers
-/// that lost the authored capitalization; mixed-case spellings are not folded.
-pub(crate) fn find_button_exact_then_uppercase<'a>(
-    catalog: &'a HashMap<String, CommandButton>,
-    name: &str,
-) -> Option<&'a CommandButton> {
-    catalog.get(name).or_else(|| {
-        let uppercase = name.to_ascii_uppercase();
-        catalog.get(uppercase.as_str())
-    })
-}
-
-/// Trait describing the bits of player state required to evaluate science gating.
-///
-/// The legacy C++ code queries `Player::hasScience`, `isScienceDisabled`, `isScienceHidden`, and
-/// the player's current science purchase points.  We abstract those requirements behind this trait
-/// so call-sites can work with either the Rust `Player` type or test doubles.
-pub trait SciencePlayerAccess: ScienceAccess {
-    /// Returns true when the specified science has been explicitly disabled via scripting.
-    fn is_science_disabled(&self, science: ScienceType) -> bool;
-    /// Returns true when the specified science should be hidden from UI.
-    fn is_science_hidden(&self, science: ScienceType) -> bool;
-    /// Returns the number of remaining purchase points available to the player.
-    fn science_purchase_points(&self) -> i32;
-}
-
-/// Outcome of evaluating a command button's science requirements for a specific player.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ScienceRequirementStatus {
-    pub science: ScienceType,
-    pub owned: bool,
-    pub disabled: bool,
-    pub hidden: bool,
-    pub prereqs_met: bool,
-    pub root_prereqs_met: bool,
-    pub purchase_points: i32,
-    pub cost: i32,
-}
 
 /// Maximum commands per command set
 // Moved to generals_game_domain::primitives under hq-z1ahpj.1; re-exported so
 // `gamelogic::command_button::MAX_COMMANDS_PER_SET` keeps resolving.
-pub use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
+pub(crate) use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 
 /// Core command button data.
 ///
@@ -72,9 +26,9 @@ pub use generals_game_domain::primitives::MAX_COMMANDS_PER_SET;
 /// cross-boundary key is the button's name (`findCommandButton(AsciiString)`).
 #[derive(Debug, Clone)]
 pub struct CommandButton {
-    pub name: String,
-    pub tooltip: String,
-    pub cost: Money,
+    pub(crate) name: String,
+    pub(crate) tooltip: String,
+    pub(crate) cost: Money,
     command_type: crate::commands::command::CommandType,
     /// C++ `CommandButton::m_command` (`PLAYER_UPGRADE` / `OBJECT_UPGRADE`).
     /// Mapped `command_type` stays `QueueUpgrade` for MSG_QUEUE_UPGRADE.
@@ -97,11 +51,11 @@ pub struct CommandButton {
 
 /// Command set - collection of command buttons.
 #[derive(Debug, Clone)]
-pub struct CommandSet {
-    pub name: String,
+pub(crate) struct CommandSet {
+    pub(crate) name: String,
     /// Authored INI slots (C++ `CommandSet::m_command`). Runtime script slot
     /// overrides never mutate this array; they live only in GameLogic's table.
-    pub buttons: Vec<Option<CommandButton>>,
+    pub(crate) buttons: Vec<Option<CommandButton>>,
     /// Name-keyed equivalent of the owning ControlBar catalog C++ uses when a
     /// script override supplies a `CommandButton*`. Shared immutable catalog
     /// storage lets `get_command_button` return a catalog button by reference.
@@ -112,7 +66,7 @@ pub struct CommandSet {
 }
 
 impl CommandSet {
-    pub fn new(name: String) -> Self {
+    pub(crate) fn new(name: String) -> Self {
         Self {
             name,
             buttons: vec![None; MAX_COMMANDS_PER_SET],
@@ -125,48 +79,17 @@ impl CommandSet {
         self.catalog = Some(catalog);
     }
 
-    /// C++ `GameLogic::findControlBarOverride` on this set's own world.
-    fn slot_override(&self, slot: i32) -> SlotOverride {
-        let Some(overrides) = self.overrides.as_ref() else {
-            return SlotOverride::None;
-        };
-        match crate::read_or_recover(overrides).button(&self.name, slot) {
-            None => SlotOverride::None,
-            Some(None) => SlotOverride::Removed,
-            Some(Some(name)) => SlotOverride::Replaced(name.to_owned()),
-        }
-    }
-
-    pub fn set_command_button(&mut self, index: usize, button: Option<CommandButton>) -> bool {
+    pub(crate) fn set_command_button(&mut self, index: usize, button: Option<CommandButton>) -> bool {
         if index >= MAX_COMMANDS_PER_SET {
             return false;
         }
         self.buttons[index] = button;
         true
     }
-
-    /// C++ `CommandSet::getCommandButton` — consult `GameLogic::findControlBarOverride`.
-    ///
-    /// Script-removed slots (`doRemoveCommandBarButton`) return `None` even when
-    /// the INI CommandSet still holds a button. Added/replaced slots resolve
-    /// the override button by name from the ControlBar catalog.
-    pub fn get_command_button(&self, index: usize) -> Option<&CommandButton> {
-        if index >= MAX_COMMANDS_PER_SET {
-            return None;
-        }
-        match self.slot_override(index as i32) {
-            SlotOverride::Removed => None,
-            SlotOverride::Replaced(name) => self
-                .catalog
-                .as_ref()
-                .and_then(|catalog| find_button_exact_then_uppercase(catalog, &name)),
-            SlotOverride::None => self.buttons.get(index).and_then(Option::as_ref),
-        }
-    }
 }
 
 impl CommandButton {
-    pub fn new(name: String, tooltip: String, cost: Money) -> Self {
+    pub(crate) fn new(name: String, tooltip: String, cost: Money) -> Self {
         Self {
             name,
             tooltip,
@@ -184,7 +107,7 @@ impl CommandButton {
         }
     }
 
-    pub fn from_common(button: &common_buttons::CommandButton) -> Self {
+    pub(crate) fn from_common(button: &common_buttons::CommandButton) -> Self {
         let upgrade_template = if button.upgrade.is_empty() {
             None
         } else {
@@ -194,7 +117,7 @@ impl CommandButton {
     }
 
     /// Resolve this parsed button against the receiving world's upgrade catalog.
-    pub fn from_common_with_upgrade_definitions(
+    pub(crate) fn from_common_with_upgrade_definitions(
         button: &common_buttons::CommandButton,
         upgrade_definitions: &UpgradeCenter,
     ) -> Self {
@@ -251,24 +174,9 @@ impl CommandButton {
         out
     }
 
-    /// Get the button's name
-    pub fn get_name(&self) -> &str {
-        &self.name
-    }
-
     /// Get the command type.
     pub fn get_command_type(&self) -> crate::commands::command::CommandType {
         self.command_type
-    }
-
-    /// C++ `getCommandType()` GUI token before MSG mapping.
-    pub fn get_gui_command(&self) -> &str {
-        &self.gui_command
-    }
-
-    /// Get the weapon slot.
-    pub fn get_weapon_slot(&self) -> crate::weapon::WeaponSlotType {
-        self.weapon_slot
     }
 
     /// Get the special power template for the command, if any.
@@ -278,120 +186,10 @@ impl CommandButton {
         self.special_power_template.as_ref()
     }
 
-    /// Get the exact parsed `Object =` identity for commands that name an
-    /// object template.  Unlike [`Self::get_thing_template`], this remains
-    /// available if the shared template pointer has not resolved yet.
-    pub fn get_object_template_name(&self) -> Option<&str> {
-        self.object_template_name.as_deref()
-    }
-
-    /// Get the upgrade template for upgrade commands.
-    pub fn get_upgrade_template(&self) -> Option<&Arc<UpgradeTemplate>> {
-        self.upgrade_template.as_ref()
-    }
-
     /// Get raw command option bits parsed from INI.
     pub fn get_options_bits(&self) -> u32 {
         self.options_bits
     }
-
-    /// Returns true when a command button is ready for use.
-    pub fn is_ready(&self, source_obj: &crate::object::Object) -> bool {
-        if let Some(sp_template) = self.special_power_template.as_ref() {
-            let name = sp_template.get_name();
-            if let Some(ready) = source_obj
-                .with_special_power_module_interface_by_name(name, |module| {
-                    module.get_percent_ready() >= 1.0
-                })
-                && ready {
-                    return true;
-                }
-        }
-
-        if let Some(upgrade) = self.upgrade_template.as_ref()
-            && source_obj.can_produce_upgrade(upgrade)
-                && !has_upgrade_in_production_queue(source_obj, upgrade.get_name().as_str())
-                && source_obj.affected_by_upgrade(upgrade)
-                && !source_obj.has_upgrade(upgrade)
-            {
-                return true;
-            }
-
-        false
-    }
-
-    /// Evaluates science gating with an explicit `ScienceStore` reference.  This is useful for
-    /// tests or tooling that wish to avoid touching the global singleton.
-    pub fn evaluate_science_requirement_with_store<P>(
-        &self,
-        store: &ScienceStore,
-        player: &P,
-    ) -> Option<ScienceRequirementStatus>
-    where
-        P: SciencePlayerAccess,
-    {
-        let science = *self.required_sciences.first().unwrap_or(&SCIENCE_INVALID);
-        if science == SCIENCE_INVALID {
-            return None;
-        }
-
-        let owned = player.has_science(science);
-        let hidden = player.is_science_hidden(science);
-        let disabled = player.is_science_disabled(science);
-        let prereqs_met = store.player_has_prereqs_for_science(player, science);
-        let root_prereqs_met = store.player_has_root_prereqs_for_science(player, science);
-        let cost = store.get_science_purchase_cost(science);
-
-        Some(ScienceRequirementStatus {
-            science,
-            owned,
-            disabled,
-            hidden,
-            prereqs_met,
-            root_prereqs_met,
-            purchase_points: player.science_purchase_points(),
-            cost,
-        })
-    }
 }
 
-impl SciencePlayerAccess for crate::player::Player {
-    fn is_science_disabled(&self, science: ScienceType) -> bool {
-        self.is_science_disabled(science)
-    }
-
-    fn is_science_hidden(&self, science: ScienceType) -> bool {
-        self.is_science_hidden(science)
-    }
-
-    fn science_purchase_points(&self) -> i32 {
-        self.get_science_purchase_points()
-    }
-}
-
-/// C++ ControlBarCommand.cpp:1247-1249 — upgrade buttons are gated on the
-/// SAME upgrade being in this producer's queue (`isUpgradeInQueue`), never on
-/// any other upgrade the producer may be researching.
-fn has_upgrade_in_production_queue(obj: &crate::object::Object, upgrade_name: &str) -> bool {
-    for mut behavior in obj.get_behavior_modules() {
-        let Ok(mut behavior) = behavior.access() else {
-            continue;
-        };
-        let Some(production) = behavior.get_production_update_interface() else {
-            continue;
-        };
-        if production.is_upgrade_in_queue(upgrade_name) {
-            return true;
-        }
-    }
-
-    false
-}
-
-enum SlotOverride {
-    None,
-    Removed,
-    Replaced(String),
-}
-
-pub use common_buttons::map_gui_command_to_command_type;
+pub(crate) use common_buttons::map_gui_command_to_command_type;

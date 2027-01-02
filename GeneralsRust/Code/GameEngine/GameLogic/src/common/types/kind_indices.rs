@@ -5,5 +5,4 @@
 
 // Utility functions
 
-pub use generals_sim::kind_of::classic::kind_of_indices;
 

@@ -525,7 +525,7 @@ impl W3DModelDraw {
     /// Note that you must call this AFTER setting the condition codes.
     ///
     /// Reference: C++ W3DModelDraw.cpp:3748 - setAnimationLoopDuration
-    pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.animation_override.duration_frames = Some(num_frames);
         self.animation_override.completion_frames = None;
         self.next_state_anim_loop_duration = NO_NEXT_DURATION;
@@ -540,7 +540,7 @@ impl W3DModelDraw {
     /// it is included in the completion time.
     ///
     /// Reference: C++ W3DModelDraw.cpp:3774 - setAnimationCompletionTime
-    pub fn set_animation_completion_time(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
         self.animation_override.completion_frames = Some(num_frames);
         self.animation_override.duration_frames = None;
 
@@ -582,7 +582,7 @@ impl W3DModelDraw {
     /// Manually set a drawable's current animation to a specific frame.
     ///
     /// Reference: C++ W3DModelDraw.cpp:3797 - setAnimationFrame
-    pub fn set_animation_frame(&mut self, frame: i32) {
+    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
         self.apply_animation_frame_once(frame);
     }
 

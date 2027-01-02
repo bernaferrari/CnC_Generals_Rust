@@ -3,52 +3,21 @@
 // Split from `helpers.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-/// TheWeaponStore singleton - weapon management system (matching C++ TheWeaponStore)
-pub struct TheWeaponStore;
-
-impl TheWeaponStore {
-    /// Get the weapon store instance
-    pub fn get() -> Option<Self> {
-        Some(Self)
-    }
-}
-
-/// TheGameLODManager singleton - level of detail management (matching C++ TheGameLODManager)
-pub struct TheGameLODManager;
-
-impl TheGameLODManager {
-    /// Get slow death scale factor (matches GameLOD.ini DynamicGameLOD::SlowDeathScale)
-    pub fn get_slow_death_scale() -> Real {
-        game_engine::common::game_lod::get_slow_death_scale() as Real
-    }
-
-    /// C++ `TheGameLODManager->isDebrisSkipped()`.
-    pub fn is_debris_skipped() -> bool {
-        game_engine::common::ini::is_debris_skipped()
-    }
-}
-
 /// Hooks for GameClient integration during prepareNewGame.
 /// Hooks provided by GameClient so pause transitions can mirror the original
 /// C++ cursor/input restore behavior.
-pub trait GamePauseHooks: Send + Sync {
+pub(crate) trait GamePauseHooks: Send + Sync {
     fn on_game_pause_state_changed(&self, paused: Bool);
 }
 
 // Receiving-client hook contracts moved to `generals_presentation::hooks`
 // under hq-z1ahpj.1; re-exported so `gamelogic::helpers::X` keeps resolving.
-pub use generals_presentation::hooks::{
-    LoadScreenHooks, ObserverAudioLocalityHooks, ObserverAudioViewHooks,
-};
+pub(crate) use generals_presentation::hooks::ObserverAudioLocalityHooks;
+pub(crate) use generals_presentation::hooks::ObserverAudioViewHooks;
 
 fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
     let services = crate::system::engine_stores::try_active_services()?;
     services.game_pause_hooks().lock().clone()
-}
-
-fn observer_audio_locality_hooks() -> Option<Arc<dyn ObserverAudioLocalityHooks>> {
-    let services = crate::system::engine_stores::try_active_services()?;
-    services.observer_audio_locality_hooks().lock().clone()
 }
 
 /// Install observer tactical-view hooks into exactly the receiving world.
@@ -60,7 +29,7 @@ pub fn register_observer_audio_view_hooks_in(
     true
 }
 
-use game_engine::common::system::scene_submission::{SceneModelDesc, SceneSubmission};
+use game_engine::common::system::scene_submission::SceneSubmission;
 
 pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
     let services = crate::system::engine_stores::try_active_services()?;
@@ -68,73 +37,26 @@ pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
 }
 
 /// Global data singleton (matches C++ TheGlobalData)
-pub struct TheGlobalData;
+pub(crate) struct TheGlobalData;
 
 impl TheGlobalData {
-    pub fn get() -> Option<&'static Self> {
+    pub(crate) fn get() -> Option<&'static Self> {
         let _ = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         static GLOBAL: TheGlobalData = TheGlobalData;
         Some(&GLOBAL)
     }
 
-    pub fn get_special_power_view_object_name(&self) -> String {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard.balance.special_power_view_object_name.clone()
-    }
-
     /// Check if special powers use delay (matches C++ TheGlobalData->m_specialPowerUsesDelay)
     /// When false (debug/cheat mode), all special powers are instantly ready
-    pub fn get_special_power_uses_delay(&self) -> bool {
+    pub(crate) fn get_special_power_uses_delay(&self) -> bool {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         let guard = data.read();
         guard.balance.special_power_uses_delay
     }
 
-    pub fn solo_player_health_bonus(&self, player_type: usize, difficulty: usize) -> f32 {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let guard = data.read();
-        guard
-            .balance.solo_player_health_bonus_for_difficulty
-            .get(player_type)
-            .and_then(|row| row.get(difficulty))
-            .copied()
-            .unwrap_or(1.0)
-    }
-
-    pub fn get_time_of_day(&self) -> TimeOfDay {
+    pub(crate) fn get_time_of_day(&self) -> TimeOfDay {
         let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
         map_time_of_day(data.read().lighting.time_of_day)
-    }
-
-    pub fn set_time_of_day(&self, value: TimeOfDay) {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        let mapped = match value {
-            TimeOfDay::Morning => IniTimeOfDay::Morning,
-            TimeOfDay::Evening => IniTimeOfDay::Evening,
-            TimeOfDay::Night => IniTimeOfDay::Night,
-            TimeOfDay::Day => IniTimeOfDay::Afternoon,
-        };
-        data.write().set_time_of_day(mapped);
-
-        // Host path: dual-world factory empty — Main presentation owns drawable TOD.
-        if OBJECT_REGISTRY.is_empty() {
-            return;
-        }
-        for obj_id in OBJECT_REGISTRY.get_all_object_ids() {
-            let obj_arc = match OBJECT_REGISTRY.get_object(obj_id) {
-                Some(v) => v,
-                None => continue,
-            };
-            let Ok(obj_guard) = obj_arc.write() else {
-                continue;
-            };
-            if let Some(drawable) = obj_guard.get_drawable()
-                && let Ok(mut draw_guard) = drawable.write() {
-                    draw_guard.set_time_of_day(value);
-                    draw_guard.changed_team(&obj_guard);
-                }
-        }
     }
 }
 

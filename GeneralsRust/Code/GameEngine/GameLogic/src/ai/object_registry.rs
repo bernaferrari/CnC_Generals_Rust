@@ -10,26 +10,9 @@ struct LegacyObjectRegistry {
 }
 
 impl LegacyObjectRegistry {
-    fn register(&mut self, id: ObjectID, object: &Arc<RwLock<Object>>) {
-        self.objects.insert(id, Arc::downgrade(object));
-    }
 
     fn unregister(&mut self, id: ObjectID) {
         self.objects.remove(&id);
-    }
-
-    /// Read-only upgrade without retaining dead weaks (retain deferred to write path).
-    fn get_readonly(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-        self.objects.get(&id).and_then(|entry| entry.upgrade())
-    }
-
-    fn get_and_prune(&mut self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-        if let Some(entry) = self.objects.get(&id)
-            && let Some(obj) = entry.upgrade() {
-                return Some(obj);
-            }
-        self.objects.retain(|_, handle| handle.strong_count() > 0);
-        None
     }
 
     fn len(&self) -> usize {
@@ -69,62 +52,9 @@ impl LegacyObjectRegistryFacade {
             self.set_live_count(store.len());
         }
     }
-
-    #[inline]
-    fn is_empty(&self) -> bool {
-        self.live_count.load(Ordering::Acquire) == 0
-    }
 }
 
 pub(crate) fn new_legacy_object_registry() -> Arc<LegacyObjectRegistryFacade> {
     Arc::new(LegacyObjectRegistryFacade::default())
-}
-
-fn legacy() -> Arc<LegacyObjectRegistryFacade> {
-    Arc::clone(
-        crate::system::engine_stores::active_services()
-            .legacy_object_registry(),
-    )
-}
-
-pub fn register_legacy_object(object: &Arc<RwLock<Object>>) {
-    let registry = legacy();
-    if let Ok(mut guard) = registry.store.write()
-        && let Ok(obj_guard) = object.read() {
-            guard.register(obj_guard.get_id(), object);
-            registry.set_live_count(guard.len());
-        }
-}
-
-pub fn unregister_legacy_object(object_id: ObjectID) {
-    let registry = legacy();
-    if let Ok(mut guard) = registry.store.write() {
-        guard.unregister(object_id);
-        registry.set_live_count(guard.len());
-    }
-}
-
-/// Wave 248: prefer read lock; host empty path skips locks entirely.
-pub fn get_legacy_object(object_id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-    let registry = legacy();
-    if registry.is_empty() {
-        return None;
-    }
-    // Fast path: read lock + upgrade.
-    if let Ok(guard) = registry.store.read() {
-        if let Some(obj) = guard.get_readonly(object_id) {
-            return Some(obj);
-        }
-    } else {
-        return None;
-    }
-    // Slow path: dead weak — prune under write lock.
-    if let Ok(mut guard) = registry.store.write() {
-        let obj = guard.get_and_prune(object_id);
-        registry.set_live_count(guard.len());
-        obj
-    } else {
-        None
-    }
 }
 

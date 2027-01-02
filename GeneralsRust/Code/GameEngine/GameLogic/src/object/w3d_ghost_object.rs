@@ -5,7 +5,7 @@
 //! keeps the device-facing capture hooks that bind `ModelDrawState` and the
 //! per-world `engine_stores` handle, and re-exports the sim owner unchanged.
 
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 pub use generals_sim::w3d_ghost::*;
 
@@ -19,19 +19,19 @@ pub use generals_sim::w3d_ghost::*;
 /// color, or sub-object transform from an asset name.
 #[derive(Debug, Clone)]
 pub struct W3DGhostSnapshotCaptureSource {
-    pub object_id: u32,
-    pub drawable_id: u32,
-    pub drawable_effectively_hidden: bool,
-    pub drawable_transform: Matrix3x4,
-    pub drawable_scale: [f32; 3],
-    pub model_draws: Vec<generals_presentation::draw::ModelDrawState>,
-    pub geometry: ParentGeometrySnapshot,
+    pub(crate) object_id: u32,
+    pub(crate) drawable_id: u32,
+    pub(crate) drawable_effectively_hidden: bool,
+    pub(crate) drawable_transform: Matrix3x4,
+    pub(crate) drawable_scale: [f32; 3],
+    pub(crate) model_draws: Vec<generals_presentation::draw::ModelDrawState>,
+    pub(crate) geometry: ParentGeometrySnapshot,
 }
 
-pub type W3DGhostSnapshotCaptureSourceHook =
+pub(crate) type W3DGhostSnapshotCaptureSourceHook =
     Arc<dyn Fn(u32) -> Option<W3DGhostSnapshotCaptureSource> + Send + Sync>;
 
-pub type W3DGhostSnapshotCaptureHook =
+pub(crate) type W3DGhostSnapshotCaptureHook =
     Arc<dyn Fn(u32) -> Option<W3DGhostSnapshotCapture> + Send + Sync>;
 
 pub fn register_w3d_ghost_snapshot_capture_hook(hook: Option<W3DGhostSnapshotCaptureHook>) {
@@ -49,12 +49,3 @@ pub fn register_w3d_ghost_snapshot_capture_source_hook(
     services.set_w3d_ghost_snapshot_capture_source_hook(hook);
 }
 
-/// Active non-network W3D ghost scene owner used by the runtime hooks and Main
-/// render ingress. Keeping its scene queue separate from the generic
-/// Snapshotable manager preserves the C++ render payload without downcasts.
-pub fn the_w3d_ghost_object_manager() -> game_engine::common::owned_lock::ProjectedRwLock<
-    crate::system::engine_stores::GhostObjectStores,
-    W3DGhostObjectManager,
-> {
-    crate::system::engine_stores::active_services().w3d_ghost_objects()
-}

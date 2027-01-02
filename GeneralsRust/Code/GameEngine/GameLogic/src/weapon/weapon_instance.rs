@@ -2,20 +2,15 @@
 //! firing clock and barrel sequence belong to this particular weapon.
 use std::sync::Arc;
 
-use super::helpers::{INVALID_OBJECT_ID, NO_MAX_SHOTS_LIMIT, ObjectId};
+use super::helpers::ObjectId;
 use super::masks_enums::{
-    WeaponBonus, WeaponBonusConditionFlags, WeaponBonusField, WeaponSlotType, WeaponStatus,
+    WeaponBonus, WeaponBonusConditionFlags, WeaponSlotType, WeaponStatus,
 };
 use super::template::WeaponTemplate;
-use crate::GameLogicResult;
-use crate::common::Coord3D;
-use crate::damage::DamageType;
-use crate::helpers::TheGameLogic;
-use crate::object::Object;
-use generals_sim::weapon::{WeaponInstanceState, WeaponPreFireFacts};
+use generals_sim::weapon::WeaponInstanceState;
 
 #[derive(Debug)]
-pub struct Weapon {
+pub(crate) struct Weapon {
     pub(crate) template: Arc<WeaponTemplate>,
     weapon_slot: WeaponSlotType,
     status: WeaponStatus,
@@ -34,30 +29,8 @@ pub struct Weapon {
 }
 
 impl Weapon {
-    /// Weapon.cpp:1724. Installation supplies the first clip explicitly.
-    pub fn new(template: Arc<WeaponTemplate>, weapon_slot: WeaponSlotType) -> Self {
-        Self {
-            instance: WeaponInstanceState::new(template.shots_per_barrel.max(1) as u32, 1, None),
-            template,
-            weapon_slot,
-            status: WeaponStatus::OutOfAmmo,
-            ammo_in_clip: 0,
-            next_shot_frame: 0,
-            last_reload_started_frame: 0,
-            last_fire_frame: 0,
-            pre_attack_finished: 0,
-            pre_attack_armed: false,
-            max_shot_count: NO_MAX_SHOTS_LIMIT,
-            leech_range_active: false,
-            projectile_stream_id: INVALID_OBJECT_ID,
-        }
-    }
 
-    pub fn get_status(&self) -> WeaponStatus {
-        self.peek_status_at(TheGameLogic::get_frame())
-    }
-
-    pub fn peek_status_at(&self, frame: u32) -> WeaponStatus {
+    pub(crate) fn peek_status_at(&self, frame: u32) -> WeaponStatus {
         if self.pre_attack_armed && frame < self.pre_attack_finished {
             WeaponStatus::PreAttack
         } else if frame < self.next_shot_frame {
@@ -69,67 +42,12 @@ impl Weapon {
         }
     }
 
-    pub fn observe_status_at(&mut self, frame: u32) -> WeaponStatus {
+    pub(crate) fn observe_status_at(&mut self, frame: u32) -> WeaponStatus {
         let status = self.peek_status_at(frame);
         if frame >= self.next_shot_frame && status != WeaponStatus::PreAttack {
             self.status = status;
         }
         status
-    }
-
-    pub fn get_percent_ready_to_fire(&self) -> f32 {
-        self.get_percent_ready_to_fire_at(TheGameLogic::get_frame())
-    }
-
-    pub fn get_percent_ready_to_fire_at(&self, frame: u32) -> f32 {
-        match self.peek_status_at(frame) {
-            WeaponStatus::ReadyToFire => 1.0,
-            WeaponStatus::OutOfAmmo | WeaponStatus::PreAttack => 0.0,
-            WeaponStatus::BetweenFiringShots | WeaponStatus::ReloadingClip => {
-                let duration = self
-                    .next_shot_frame
-                    .saturating_sub(self.last_reload_started_frame);
-                if duration == 0 {
-                    return 1.0;
-                }
-                frame.saturating_sub(self.last_reload_started_frame) as f32 / duration as f32
-            }
-        }
-    }
-
-    pub fn get_remaining_ammo_at(&self, frame: u32) -> u32 {
-        if self.peek_status_at(frame) == WeaponStatus::ReloadingClip {
-            0
-        } else {
-            self.ammo_in_clip
-        }
-    }
-
-    pub fn load_ammo_now(&mut self, _source: ObjectId) -> GameLogicResult<()> {
-        self.load_ammo_at(TheGameLogic::get_frame());
-        Ok(())
-    }
-
-    pub(crate) fn load_ammo_at(&mut self, frame: u32) {
-        self.refill(frame, 0, false);
-    }
-
-    pub(crate) fn reload_ammo_at(&mut self, frame: u32, bonus: &WeaponBonus, shared: bool) {
-        self.refill(frame, self.template.get_clip_reload_time(bonus), shared);
-    }
-
-    pub(crate) fn refill(&mut self, frame: u32, delay: i32, shared: bool) {
-        let size = self.template.clip_size;
-        if !shared && size > 0 && self.ammo_in_clip == size as u32 {
-            return;
-        }
-        self.ammo_in_clip = if size > 0 {
-            size as u32
-        } else {
-            i32::MAX as u32
-        };
-        self.schedule(frame, WeaponStatus::ReloadingClip, delay);
-        self.instance.rebuild_scatter_targets(&self.template);
     }
 
     fn schedule(&mut self, frame: u32, status: WeaponStatus, delay: i32) {
@@ -167,214 +85,36 @@ impl Weapon {
         }
     }
 
-    pub(crate) fn prepare_fire_at(
-        &mut self,
-        frame: u32,
-        bonus: &WeaponBonus,
-        consecutive_shots: i32,
-    ) -> bool {
-        // Object.cpp:1506. Entry may arm the wind-up one frame early.
-        // The cooldown itself still prevents firing until the next tick.
-        let ready_now = self.observe_status_at(frame) == WeaponStatus::ReadyToFire;
-        if !ready_now && self.peek_status_at(frame.saturating_add(1)) != WeaponStatus::ReadyToFire {
-            return false;
-        }
-        if !self.pre_attack_armed {
-            let delay = WeaponPreFireFacts {
-                prefire_type: self.template.prefire_type,
-                pre_attack_delay: self.template.pre_attack_delay,
-                pre_attack_multiplier: bonus.get_field(WeaponBonusField::PreAttack),
-                clip_size: self.template.clip_size,
-                ammo_in_clip: self.ammo_in_clip as i32,
-                consecutive_shots_at_target: consecutive_shots,
-                leech_range_weapon: self.template.is_leech_range_weapon(),
-            }
-            .evaluate_delay();
-            if delay > 0 {
-                self.pre_attack_armed = true;
-                self.pre_attack_finished = frame.wrapping_add_signed(delay);
-                self.leech_range_active |= self.template.is_leech_range_weapon();
-                return false;
-            }
-        }
-        ready_now
-    }
-
-    pub(crate) fn cancel_pre_attack(&mut self) {
-        self.pre_attack_armed = false;
-        self.pre_attack_finished = 0;
-    }
-
-    /// Commit only after delivery has been accepted. An empty clip bypasses
-    /// the shot-delay draw, even for a weapon with randomized delays.
-    pub(crate) fn commit_accepted_shot(
-        &mut self,
-        frame: u32,
-        bonus: &WeaponBonus,
-        random: impl FnOnce(i32, i32) -> i32,
-    ) -> bool {
-        // Weapon::crc retains the last wind-up deadline after delivery.
-        self.pre_attack_armed = false;
-        self.leech_range_active |= self.template.is_leech_range_weapon();
-        self.last_fire_frame = frame;
-        self.ammo_in_clip = self.ammo_in_clip.saturating_sub(1);
-        self.max_shot_count = self.max_shot_count.saturating_sub(1);
-        self.instance.fired_barrel();
-        self.instance.advance_after_shot();
-        if self.ammo_in_clip > 0 {
-            let delay = self.template.delay_between_shots(bonus, random);
-            self.schedule(frame, WeaponStatus::BetweenFiringShots, delay);
-            false
-        } else if self.template.get_auto_reloads_clip() {
-            self.reload_ammo_at(frame, bonus, false);
-            true
-        } else {
-            self.status = WeaponStatus::OutOfAmmo;
-            self.next_shot_frame = i32::MAX as u32;
-            false
-        }
-    }
-
-    pub fn estimate_weapon_damage(
-        &self,
-        source: ObjectId,
-        target: Option<ObjectId>,
-        position: Option<&Coord3D>,
-    ) -> f32 {
-        if !self.can_estimate_damage(self.get_status()) {
-            return 0.0;
-        }
-        self.template.estimate_weapon_template_damage(
-            source,
-            target,
-            position,
-            &self.source_bonus(source),
-        )
-    }
-
-    pub(crate) fn estimate_weapon_damage_for_objects(
-        &self,
-        source: &Object,
-        target: &Object,
-    ) -> f32 {
-        self.estimate_weapon_damage_for_objects_with_bonus(
-            source,
-            target,
-            &source.weapon_bonus_for(self),
-            self.peek_status_at(
-                source
-                    .owning_world_services()
-                    .map_or(0, |world| world.logic_frame()),
-            ),
-        )
-    }
-
-    pub(crate) fn estimate_weapon_damage_for_objects_with_bonus(
-        &self,
-        source: &Object,
-        target: &Object,
-        bonus: &WeaponBonus,
-        status: WeaponStatus,
-    ) -> f32 {
-        if !self.can_estimate_damage(status) {
-            return 0.0;
-        }
-        self.template
-            .estimate_weapon_template_damage_for_object(source.get_id(), target, bonus)
-    }
-
-    fn can_estimate_damage(&self, status: WeaponStatus) -> bool {
-        status != WeaponStatus::OutOfAmmo || self.template.get_auto_reloads_clip()
-    }
-
     fn source_bonus(&self, source: ObjectId) -> WeaponBonus {
         self.compute_bonus(source, WeaponBonusConditionFlags::new())
     }
 
-    pub(crate) fn get_attack_range_for_object(&self, source: &Object) -> f32 {
-        self.template
-            .get_attack_range(&source.weapon_bonus_for(self))
-    }
-
-    pub fn get_attack_range(&self, source: ObjectId) -> f32 {
-        self.template.get_attack_range(&self.source_bonus(source))
-    }
-
-    pub fn get_minimum_attack_range(&self) -> f32 {
-        self.template.get_minimum_attack_range()
-    }
-
-    pub fn get_clip_reload_time(&self, source: ObjectId) -> i32 {
-        self.template
-            .get_clip_reload_time(&self.source_bonus(source))
-    }
-
-    pub fn get_primary_damage_radius(&self, source: ObjectId) -> f32 {
+    pub(crate) fn get_primary_damage_radius(&self, source: ObjectId) -> f32 {
         self.template
             .get_primary_damage_radius(&self.source_bonus(source))
     }
 
-    pub fn is_damage_weapon(&self) -> bool {
-        self.template.is_damage_weapon()
-    }
-
-    pub fn is_contact_weapon(&self) -> bool {
-        self.template.is_contact_weapon()
-    }
-
-    pub fn get_damage_type(&self) -> DamageType {
-        self.template.get_damage_type()
-    }
-
-    pub fn is_leech_range_active(&self) -> bool {
-        self.leech_range_active
-    }
-
-    pub fn set_leech_range_active(&mut self, active: bool) {
-        self.leech_range_active = active;
-    }
-
-    pub fn set_status(&mut self, status: WeaponStatus) {
+    pub(crate) fn set_status(&mut self, status: WeaponStatus) {
         self.status = status;
     }
 
-    pub fn get_template(&self) -> &Arc<WeaponTemplate> {
+    pub(crate) fn get_template(&self) -> &Arc<WeaponTemplate> {
         &self.template
     }
 
-    pub fn get_weapon_slot(&self) -> WeaponSlotType {
-        self.weapon_slot
-    }
-
-    pub fn get_name(&self) -> &str {
+    pub(crate) fn get_name(&self) -> &str {
         &self.template.name
     }
 
-    pub fn get_possible_next_shot_frame(&self) -> u32 {
-        self.next_shot_frame
-    }
-
-    pub(crate) fn pre_attack_finished_frame(&self) -> u32 {
-        self.pre_attack_finished
-    }
-
-    pub fn get_last_reload_started_frame(&self) -> u32 {
-        self.last_reload_started_frame
-    }
-
-    pub fn get_last_fire_frame(&self) -> u32 {
-        self.last_fire_frame
-    }
-
-    pub fn get_continue_attack_range(&self) -> crate::common::Real {
+    pub(crate) fn get_continue_attack_range(&self) -> crate::common::Real {
         self.template.continue_attack_range
     }
 
-    pub fn get_scatter_radius(&self) -> f32 {
+    pub(crate) fn get_scatter_radius(&self) -> f32 {
         self.template.scatter_radius
     }
 
-    pub fn get_scatter_target_scalar(&self) -> f32 {
+    pub(crate) fn get_scatter_target_scalar(&self) -> f32 {
         self.template.get_scatter_target_scalar()
     }
 }

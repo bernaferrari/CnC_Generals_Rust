@@ -14,7 +14,7 @@ pub struct PlayerList {
     rank_level_limit: Int,
 }
 
-pub use generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT;
+pub(crate) use generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT;
 
 impl PlayerList {
     pub fn new() -> Self {
@@ -23,17 +23,6 @@ impl PlayerList {
             local_player_index: PLAYER_INDEX_INVALID,
             rank_level_limit: DEFAULT_RANK_LEVEL_LIMIT,
         }
-    }
-
-    /// C++ `GameLogic::getRankLevelLimit`.
-    pub fn rank_level_limit(&self) -> Int {
-        self.rank_level_limit
-    }
-
-    /// C++ `GameLogic::setRankLevelLimit` (GameLogic.h:206-209): clamps to 1.
-    /// Changing the cap does not touch any Player's current rank.
-    pub fn set_rank_level_limit(&mut self, level: Int) {
-        self.rank_level_limit = level.max(1);
     }
 
     pub fn add_player(&mut self, player: Arc<RwLock<Player>>) {
@@ -63,7 +52,7 @@ impl PlayerList {
         self.players.get(usize::try_from(index).ok()?)?.as_ref()
     }
 
-    pub fn get_player_count(&self) -> usize {
+    pub(crate) fn get_player_count(&self) -> usize {
         self.iter().count()
     }
 
@@ -100,20 +89,13 @@ impl PlayerList {
         }
     }
 
-    pub fn clear(&mut self) {
-        for slot in &mut self.players {
-            *slot = None;
-        }
-        self.local_player_index = PLAYER_INDEX_INVALID;
-    }
-
-    pub fn iter(&self) -> impl DoubleEndedIterator<Item = &Arc<RwLock<Player>>> {
+    pub(crate) fn iter(&self) -> impl DoubleEndedIterator<Item = &Arc<RwLock<Player>>> {
         // C++ PlayerList walks m_players in index order, independent of the
         // order Rust's sparse compatibility roster admitted the players.
         self.players.iter().filter_map(Option::as_ref)
     }
 
-    pub fn get_neutral_player(&self) -> Option<Arc<RwLock<Player>>> {
+    pub(crate) fn get_neutral_player(&self) -> Option<Arc<RwLock<Player>>> {
         self.iter().find_map(|player| {
             let guard = player.read().ok()?;
             if guard.get_player_type() == PlayerType::Neutral {
@@ -149,47 +131,6 @@ impl Default for PlayerList {
 }
 
 // Provide PlayerManager operations directly on PlayerList for systems that hold the list lock.
-impl crate::commands::command_processor::PlayerManager for PlayerList {
-    fn get_player_resources(
-        &self,
-        player_id: Int,
-    ) -> Option<crate::commands::command_processor::PlayerResources> {
-        let player_arc = self.get_player(player_id).cloned()?;
-        let player = player_arc.read().ok()?;
-        Some(crate::commands::command_processor::PlayerResources {
-            supplies: player.get_money().get_money(),
-            power_available: player.get_energy().production(),
-            power_used: player.get_energy().consumption(),
-        })
-    }
-
-    fn modify_player_resources(&mut self, player_id: Int, supplies: Int, power: Int) {
-        if let Some(player_arc) = self.get_player(player_id).cloned()
-            && let Ok(mut player) = player_arc.write() {
-                let facts = crate::helpers::capture_player_audio_locality(&player, self);
-                player
-                    .get_money_mut_with_locality(facts)
-                    .add_money(supplies);
-                if power > 0 {
-                    player.add_power_production(power);
-                } else if power < 0 {
-                    player.add_power_consumption(-power);
-                }
-            }
-    }
-
-    fn can_player_afford(
-        &self,
-        player_id: Int,
-        cost: &crate::commands::command_processor::ResourceCost,
-    ) -> bool {
-        if let Some(player_arc) = self.get_player(player_id).cloned()
-            && let Ok(player) = player_arc.read() {
-                return player.get_money().can_afford(cost.supplies);
-            }
-        false
-    }
-}
 
 /// Global access to player list (matching C++ ThePlayerList)
 pub fn player_list() -> std::sync::Arc<RwLock<PlayerList>> {
@@ -197,7 +138,7 @@ pub fn player_list() -> std::sync::Arc<RwLock<PlayerList>> {
 }
 
 /// PlayerList when a world/core is published; None if unbound on this thread.
-pub fn try_player_list() -> Option<std::sync::Arc<RwLock<PlayerList>>> {
+pub(crate) fn try_player_list() -> Option<std::sync::Arc<RwLock<PlayerList>>> {
     crate::system::engine_stores::try_active_services()
         .map(|services| std::sync::Arc::clone(services.players()))
 }
@@ -207,7 +148,7 @@ pub use player_list as ThePlayerList;
 
 /// Address accepted by [`with_player`] / [`with_player_mut`]: either a player
 /// index into the shared list or an already-resolved player handle.
-pub trait PlayerLookup {
+pub(crate) trait PlayerLookup {
     fn resolve_player(self) -> Option<Arc<RwLock<Player>>>;
 }
 
@@ -228,242 +169,11 @@ impl PlayerLookup for Arc<RwLock<Player>> {
 /// Run `f` with shared access to the addressed player.
 ///
 /// Returns `None` when the player does not exist or its lock is poisoned.
-pub fn with_player<R>(player: impl PlayerLookup, f: impl FnOnce(&Player) -> R) -> Option<R> {
+pub(crate) fn with_player<R>(player: impl PlayerLookup, f: impl FnOnce(&Player) -> R) -> Option<R> {
     let player = player.resolve_player()?;
     let guard = player.read().ok()?;
     Some(f(&guard))
 }
 
-/// Run `f` with exclusive access to the addressed player.
-pub fn with_player_mut<R>(
-    player: impl PlayerLookup,
-    f: impl FnOnce(&mut Player) -> R,
-) -> Option<R> {
-    let player = player.resolve_player()?;
-    let mut guard = player.write().ok()?;
-    Some(f(&mut guard))
-}
-/// Extension trait for Arc<RwLock<Player>> to provide helper methods
-pub trait PlayerArcExt {
-    fn change_battle_plan(&self, plan_type: BattlePlanType, delta: Int, bonus: &BattlePlanBonuses);
-    fn has_upgrade_complete(&self, upgrade_template: &UpgradeTemplate) -> Bool;
-    fn has_upgrade_in_production(&self, upgrade_template: &UpgradeTemplate) -> Bool;
-    fn add_upgrade(
-        &self,
-        upgrade_template: &UpgradeTemplate,
-        status: crate::upgrade::UpgradeStatus,
-        skip_object_id: Option<ObjectID>,
-    );
-    fn remove_upgrade(&self, upgrade_template: &UpgradeTemplate);
-    fn iterate_objects<F>(&self, func: F) -> Result<(), GameError>
-    where
-        F: FnMut(Arc<RwLock<Object>>) -> Result<(), GameError>;
-    fn iterate_object_ids<F>(&self, func: F) -> Result<(), GameError>
-    where
-        F: FnMut(ObjectID) -> Result<(), GameError>;
-    fn get_player_template(&self) -> Option<Arc<PlayerTemplate>>;
-    fn allowed_to_build(&self, template: &dyn crate::common::ThingTemplate) -> Bool;
-}
-
-impl PlayerArcExt for Arc<RwLock<Player>> {
-    /// Change battle plan count for this player
-    fn change_battle_plan(&self, plan_type: BattlePlanType, delta: Int, bonus: &BattlePlanBonuses) {
-        if let Ok(mut guard) = self.write() {
-            guard.change_battle_plan(plan_type, delta, bonus);
-        }
-    }
-
-    /// Check if player has upgrade complete
-    fn has_upgrade_complete(&self, upgrade_template: &UpgradeTemplate) -> Bool {
-        if let Ok(guard) = self.read() {
-            guard.has_upgrade_complete(upgrade_template)
-        } else {
-            false
-        }
-    }
-
-    /// Check if upgrade is in production
-    fn has_upgrade_in_production(&self, upgrade_template: &UpgradeTemplate) -> Bool {
-        if let Ok(guard) = self.read() {
-            guard.has_upgrade_in_production(upgrade_template)
-        } else {
-            false
-        }
-    }
-
-    /// Add upgrade to player
-    /// Matches C++ Player::addUpgrade
-    fn add_upgrade(
-        &self,
-        upgrade_template: &UpgradeTemplate,
-        status: crate::upgrade::UpgradeStatus,
-        skip_object_id: Option<ObjectID>,
-    ) {
-        // Owned-object roster snapshot taken on completion, for the
-        // C++ onUpgradeCompleted fan-out after the lock is released.
-        let mut completed_roster: Vec<ObjectID> = Vec::new();
-        if let Ok(mut guard) = self.write() {
-            completed_roster = guard.record_upgrade_owned(upgrade_template, status);
-        }
-
-        // C++ Player.cpp:3038 — addUpgrade(COMPLETE) ends with
-        // onUpgradeCompleted, re-checking UpgradeModules on every object the
-        // player owns. Runs after the player write guard is dropped because
-        // the per-object re-check reads this player again.
-        if !completed_roster.is_empty() {
-            on_upgrade_completed_fanout(completed_roster, skip_object_id);
-        }
-    }
-
-    /// Remove upgrade from player
-    /// Matches C++ Player::removeUpgrade
-    fn remove_upgrade(&self, upgrade_template: &UpgradeTemplate) {
-        if let Ok(mut guard) = self.write() {
-            // Remove from upgrade list
-            let upgrade_name = upgrade_template.get_name();
-            guard
-                .upgrade_list
-                .retain(|u| u.get_template().get_name() != upgrade_name);
-
-            // Clear from masks
-            let mask_bit = UpgradeMaskType::from_bits_retain(
-                crate::upgrade::upgrade_mask_for_name(upgrade_name.as_str()).bits(),
-            );
-            guard.upgrades_in_progress &= !mask_bit;
-            guard.upgrades_completed &= !mask_bit;
-        }
-    }
-
-    /// Iterate over the objects owned by this player
-    fn iterate_objects<F>(&self, mut func: F) -> Result<(), GameError>
-    where
-        F: FnMut(Arc<RwLock<Object>>) -> Result<(), GameError>,
-    {
-        if let Ok(guard) = self.read() {
-            // Get all objects owned by this player from the object manager
-            let obj_manager = get_object_manager();
-            if let Ok(manager) = obj_manager.read() {
-                let object_ids =
-                    manager.get_objects_owned_by_player(guard.player_index as UnsignedInt);
-
-                // Iterate through each object and call the function
-                for obj_id in object_ids {
-                    if let Some(obj_arc) = manager.get_object(obj_id) {
-                        // Call the function with the object
-                        if let Ok(obj_instance) = obj_arc.read() {
-                            let base_obj = obj_instance.base();
-                            func(base_obj)?;
-                        }
-                    }
-                }
-            }
-            Ok(())
-        } else {
-            Err(GameLogicError::LockError)
-        }
-    }
-
-    fn iterate_object_ids<F>(&self, mut func: F) -> Result<(), GameError>
-    where
-        F: FnMut(ObjectID) -> Result<(), GameError>,
-    {
-        if let Ok(guard) = self.read() {
-            guard.iterate_object_ids(func)
-        } else {
-            Ok(())
-        }
-    }
-
-    /// Get the player template
-    fn get_player_template(&self) -> Option<Arc<PlayerTemplate>> {
-        if let Ok(guard) = self.read() {
-            guard.get_player_template().cloned()
-        } else {
-            None
-        }
-    }
-
-    /// Check if player is allowed to build the given template
-    fn allowed_to_build(&self, template: &dyn crate::common::ThingTemplate) -> Bool {
-        if let Ok(guard) = self.read() {
-            guard.can_build_template(template)
-        } else {
-            false
-        }
-    }
-}
-
-/// C++ Player::onUpgradeCompleted (Player.cpp:3054-3081): an upgrade just
-/// finished, tell all of the player's objects to re-check their
-/// UpgradeModules (StatusBits/ReplaceObject/WeaponSet and friends).
-///
-/// `skip_object_id` is the object already mutably borrowed by a create hook.
-/// Its init tail re-checks modules, and locking it again would deadlock.
-fn on_upgrade_completed_fanout(object_ids: Vec<ObjectID>, skip_object_id: Option<ObjectID>) {
-    for object_id in object_ids {
-        if Some(object_id) == skip_object_id {
-            continue;
-        }
-        let _ =
-            crate::object::registry::OBJECT_REGISTRY.with_object_mut(object_id, |object_guard| {
-                object_guard.update_upgrade_modules_from_player();
-            });
-    }
-}
-
 impl Player {
-    /// Commit upgrade state and return the original roster for owned fan-out.
-    /// The caller releases this Player borrow before touching its objects.
-    pub(crate) fn record_upgrade_owned(
-        &mut self,
-        upgrade_template: &UpgradeTemplate,
-        status: crate::upgrade::UpgradeStatus,
-    ) -> Vec<ObjectID> {
-        let mut completed_roster = Vec::new();
-        // Create new upgrade instance
-        let upgrade = Upgrade::new(Arc::new(upgrade_template.clone()));
-
-        // Set the status
-        let mut upgrade_mut = upgrade;
-        upgrade_mut.set_status(status);
-
-        // Get the upgrade mask bit for this upgrade
-        let mask_bit = UpgradeMaskType::from_bits_retain(upgrade_template.get_mask().bits());
-        // Update the appropriate mask based on status
-        match status {
-            crate::upgrade::UpgradeStatus::InProduction => {
-                self.upgrades_in_progress |= mask_bit;
-            }
-            crate::upgrade::UpgradeStatus::Complete => {
-                self.upgrades_completed |= mask_bit;
-                // Remove from in-progress if it was there
-                self.upgrades_in_progress &= !mask_bit;
-                // Live leftover add_upgrade notify (host upgrade complete).
-                self.academy_stats.record_upgrade(upgrade_template, false);
-                // Keep PlayerUpgradeManager.active_upgrades in sync: the
-                // per-object re-check reads that mask (C++ reads the same
-                // completed mask via Object::updateUpgradeModules).
-                if let Some(manager) = self.get_upgrade_manager_mut() {
-                    manager.add_completed_upgrade(
-                        upgrade_template.get_name_key(),
-                        upgrade_template.get_mask(),
-                    );
-                }
-                completed_roster = self.get_all_objects();
-            }
-            crate::upgrade::UpgradeStatus::Invalid => {
-                // Do nothing for invalid status
-            }
-        }
-
-        // Add to upgrade list if not already present
-        if !self
-            .upgrade_list
-            .iter()
-            .any(|u| u.get_template().get_name() == upgrade_template.get_name())
-        {
-            self.upgrade_list.push(upgrade_mut);
-        }
-        completed_roster
-    }
 }

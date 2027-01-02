@@ -5,10 +5,10 @@
 
 // Frozen draw records moved to `generals_presentation::draw` under hq-z1ahpj.1;
 // re-exported so `gamelogic::helpers::X` keeps resolving for logic-side users.
-pub use generals_presentation::draw::{
-    BoneOverrideState, DrawWheelInfo, MeshUvOverrideState,
-    RayEffectTemplateVisuals, SubObjectVisibilityState,
-};
+pub(crate) use generals_presentation::draw::BoneOverrideState;
+pub(crate) use generals_presentation::draw::DrawWheelInfo;
+pub(crate) use generals_presentation::draw::MeshUvOverrideState;
+pub(crate) use generals_presentation::draw::SubObjectVisibilityState;
 use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState};
 
 #[derive(Clone, Debug)]
@@ -58,20 +58,20 @@ pub(crate) struct ObjectModelDrawFrameState {
 
 /// Persistent point light (C++ `W3DDynamicLight` used by police cars).
 #[derive(Clone, Debug)]
-pub struct ScenePointLight {
-    pub id: u64,
-    pub pos: [f32; 3],
-    pub ambient: [f32; 3],
-    pub diffuse: [f32; 3],
-    pub far_start: f32,
-    pub far_end: f32,
-    pub enabled: bool,
-    pub fade_remaining: u32,
+pub(crate) struct ScenePointLight {
+    pub(crate) id: u64,
+    pub(crate) pos: [f32; 3],
+    pub(crate) ambient: [f32; 3],
+    pub(crate) diffuse: [f32; 3],
+    pub(crate) far_start: f32,
+    pub(crate) far_end: f32,
+    pub(crate) enabled: bool,
+    pub(crate) fade_remaining: u32,
 }
 
 /// Frozen tactical-view inputs consumed by gameplay audio for one world
 /// (hoisted to `generals_presentation::client_dto`).
-pub use generals_presentation::client_dto::ObserverAudioViewState;
+pub(crate) use generals_presentation::client_dto::ObserverAudioViewState;
 
 /// Light value and its transient fade state share the point-light map's lock.
 #[derive(Clone, Debug)]
@@ -109,7 +109,7 @@ impl ScenePointLightState {
 
 }
 
-use crate::{lock_or_recover, read_or_recover, unwrap_lock_result as into_inner_or_recover};
+use crate::{lock_or_recover, read_or_recover};
 
 const NO_OBSERVER_LOOK_AT: i64 = i64::MIN;
 

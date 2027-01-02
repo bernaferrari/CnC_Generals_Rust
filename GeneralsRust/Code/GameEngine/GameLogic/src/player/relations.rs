@@ -3,7 +3,7 @@ use super::*;
 impl Player {
     /// Get relationship between this player and another player
     /// Matches C++ Player.cpp:542 Player::getRelationship
-    pub fn get_relationship(&self, that_player: &Player) -> Relationship {
+    pub(crate) fn get_relationship(&self, that_player: &Player) -> Relationship {
         self.player_relations
             .map
             .get(&that_player.get_player_index())
@@ -14,7 +14,7 @@ impl Player {
     /// Get relationship between this player and a team
     /// Checks team override first, then player override, then neutral
     /// Matches C++ Player.cpp:542-572 Player::getRelationship(const Team*)
-    pub fn get_relationship_with_team(&self, that_team: &Team) -> Relationship {
+    pub(crate) fn get_relationship_with_team(&self, that_team: &Team) -> Relationship {
         // Check for team-specific relationship override
         if let Some(ref team_relations) = self.team_relations
             && let Some(&relationship) = team_relations.map.get(&that_team.get_id()) {
@@ -37,14 +37,6 @@ impl Player {
         Relationship::Neutral
     }
 
-    /// Set player-to-player relationship
-    /// Matches C++ Player.cpp:575 Player::setPlayerRelationship
-    pub fn set_player_relationship(&mut self, that_player: &Player, relationship: Relationship) {
-        self.player_relations
-            .map
-            .insert(that_player.get_player_index(), relationship);
-    }
-
     /// Set player-to-player relationship by player index.
     /// Thin helper for script actions that only carry resolved player IDs.
     pub fn set_player_relationship_by_index(
@@ -57,27 +49,9 @@ impl Player {
             .insert(that_player_index, relationship);
     }
 
-    /// Set player-to-team relationship override
-    /// Matches C++ Player.cpp:608 Player::setTeamRelationship
-    pub fn set_team_relationship(&mut self, that_team: &Team, relationship: Relationship) {
-        if self.team_relations.is_none() {
-            self.team_relations = Some(TeamRelationMap::new());
-        }
-        if let Some(ref mut team_relations) = self.team_relations {
-            team_relations.map.insert(that_team.get_id(), relationship);
-        }
-    }
-
-    /// Explicit `m_teamRelations` entry only (C++ Player.cpp:548-554).
-    pub fn override_relationship_for_team(&self, that_team: &Team) -> Option<Relationship> {
-        self.team_relations
-            .as_ref()
-            .and_then(|rels| rels.map.get(&that_team.get_id()).copied())
-    }
-
     /// Remove player-to-team relationship override
     /// Matches C++ Player.cpp:618 Player::removeTeamRelationship
-    pub fn remove_team_relationship(&mut self, that_team: &Team) -> Bool {
+    pub(crate) fn remove_team_relationship(&mut self, that_team: &Team) -> Bool {
         if let Some(ref mut team_relations) = self.team_relations {
             team_relations.map.remove(&that_team.get_id()).is_some()
         } else {
@@ -86,84 +60,20 @@ impl Player {
     }
 
     /// Check if this player is allied with another player
-    pub fn is_allied_with_player(&self, that_player: &Player) -> Bool {
+    pub(crate) fn is_allied_with_player(&self, that_player: &Player) -> Bool {
         matches!(self.get_relationship(that_player), Relationship::Allies)
     }
 
     /// Check if this player is enemy with a team
-    pub fn is_enemy_with_team(&self, that_team: &Team) -> Bool {
+    pub(crate) fn is_enemy_with_team(&self, that_team: &Team) -> Bool {
         matches!(
             self.get_relationship_with_team(that_team),
             Relationship::Enemies
         )
     }
 
-    pub fn get_resource_manager(&self) -> Option<&ResourceGatheringManager> {
-        self.resource_manager.as_ref()
-    }
-
-    pub fn get_resource_manager_mut(&mut self) -> Option<&mut ResourceGatheringManager> {
-        self.resource_manager.as_mut()
-    }
-
-    /// Change battle plan count for this player
-    /// Battle plans are strategic bonuses that affect units
-    pub fn change_battle_plan(
-        &mut self,
-        plan_type: BattlePlanType,
-        delta: Int,
-        bonus: &BattlePlanBonuses,
-    ) {
-        self.change_battle_plan_internal(plan_type, delta, bonus, None);
-    }
-
-    fn change_battle_plan_internal(
-        &mut self,
-        plan_type: BattlePlanType,
-        delta: Int,
-        bonus: &BattlePlanBonuses,
-        owner: Option<&mut Object>,
-    ) {
-        let mut add_bonus = false;
-        let mut remove_bonus = false;
-
-        match plan_type {
-            BattlePlanType::Bombard => {
-                self.bombard_battle_plans += delta;
-                if self.bombard_battle_plans == 1 && delta == 1 {
-                    add_bonus = true;
-                } else if self.bombard_battle_plans == 0 && delta == -1 {
-                    remove_bonus = true;
-                }
-            }
-            BattlePlanType::HoldTheLine => {
-                self.hold_the_line_battle_plans += delta;
-                if self.hold_the_line_battle_plans == 1 && delta == 1 {
-                    add_bonus = true;
-                } else if self.hold_the_line_battle_plans == 0 && delta == -1 {
-                    remove_bonus = true;
-                }
-            }
-            BattlePlanType::SearchAndDestroy => {
-                self.search_and_destroy_battle_plans += delta;
-                if self.search_and_destroy_battle_plans == 1 && delta == 1 {
-                    add_bonus = true;
-                } else if self.search_and_destroy_battle_plans == 0 && delta == -1 {
-                    remove_bonus = true;
-                }
-            }
-        }
-
-        if add_bonus {
-            self.apply_battle_plan_bonuses_for_player_objects_internal(bonus, owner);
-        } else if remove_bonus {
-            let inverted = bonus.inverted_for_removal();
-            self.apply_battle_plan_bonuses_for_player_objects_internal(&inverted, owner);
-        }
-    }
-
     /// Total number of active battle plans (matching C++ getNumBattlePlansActive).
-    pub fn get_num_battle_plans_active(&self) -> Int {
+    pub(crate) fn get_num_battle_plans_active(&self) -> Int {
         self.bombard_battle_plans
             + self.hold_the_line_battle_plans
             + self.search_and_destroy_battle_plans
@@ -272,52 +182,19 @@ impl Player {
     }
 
     /// New object or converted object gaining our current battle plan bonuses.
-    pub fn apply_battle_plan_bonuses_for_object(&self, obj: &mut Object) {
+    pub(crate) fn apply_battle_plan_bonuses_for_object(&self, obj: &mut Object) {
         if let Some(bonuses) = &self.battle_plan_bonuses {
             self.local_apply_battle_plan_bonuses_to_object(obj, bonuses);
         }
     }
 
     /// Object has just left our team, so remove its bonuses.
-    pub fn remove_battle_plan_bonuses_for_object(&self, obj: &mut Object) {
+    pub(crate) fn remove_battle_plan_bonuses_for_object(&self, obj: &mut Object) {
         let Some(bonuses) = &self.battle_plan_bonuses else {
             return;
         };
 
         let inverted = bonuses.inverted_for_team_departure();
         self.local_apply_battle_plan_bonuses_to_object(obj, &inverted);
-    }
-
-    fn apply_battle_plan_bonuses_for_player_objects_internal(
-        &mut self,
-        bonus: &BattlePlanBonuses,
-        mut owner: Option<&mut Object>,
-    ) {
-        if let Some(existing) = &mut self.battle_plan_bonuses {
-            existing.armor_scalar *= bonus.armor_scalar;
-            existing.sight_range_scalar *= bonus.sight_range_scalar;
-            existing.bombardment = (existing.bombardment + bonus.bombardment).max(0);
-            existing.hold_the_line = (existing.hold_the_line + bonus.hold_the_line).max(0);
-            existing.search_and_destroy =
-                (existing.search_and_destroy + bonus.search_and_destroy).max(0);
-        } else {
-            self.battle_plan_bonuses = Some(*bonus);
-        }
-
-        // Preserve the owned-object order, including the current owner at its
-        // original position. No list copy or recursive lock is needed for it.
-        for &object_id in &self.owned_objects {
-            if let Some(object) = owner
-                .as_deref_mut()
-                .filter(|object| object.get_id() == object_id)
-            {
-                self.local_apply_battle_plan_bonuses_to_object(object, bonus);
-            } else {
-                let _ =
-                    crate::object::registry::OBJECT_REGISTRY.with_object_mut(object_id, |obj| {
-                        self.local_apply_battle_plan_bonuses_to_object(obj, bonus);
-                    });
-            }
-        }
     }
 }

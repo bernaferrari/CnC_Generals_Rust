@@ -9,15 +9,14 @@
 use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::TheGameClient;
-use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead};
 use generals_presentation::draw::{TerrainTreeAddRequest, TreeModuleData};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DTreeDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DTreeDrawModuleData;
 
 /// Extension methods on [`W3DTreeDrawModuleData`] that produce presentation types.
-pub trait W3DTreeDrawModuleDataExt {
+pub(crate) trait W3DTreeDrawModuleDataExt {
     /// Freeze the fields used by the terrain tree buffer.
     fn terrain_parameters(&self) -> TreeModuleData;
 }
@@ -59,19 +58,12 @@ pub struct W3DTreeDraw {
 }
 
 impl W3DTreeDraw {
-    pub fn new(data: W3DTreeDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             data,
             drawable_id: 0,
             registration: None,
         }
-    }
-
-    pub fn bind_drawable_id(&mut self, drawable_id: u32) {
-        self.drawable_id = drawable_id;
     }
 
     fn unregister_tree(&mut self) {
@@ -85,7 +77,7 @@ impl W3DTreeDraw {
         }
     }
 
-    pub fn is_tree_added(&self) -> bool {
+    pub(crate) fn is_tree_added(&self) -> bool {
         self.registration.is_some()
     }
 
@@ -178,7 +170,7 @@ impl DrawModule for W3DTreeDraw {
     fn do_draw_module(
         &mut self,
         transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
+        _time: &crate::helpers::DrawTimeObservation,
     ) {
         // C++ `doDrawModule` returns immediately. If react never ran, register
         // from the drawable pose (`getScale` == instance scale). Do not use the

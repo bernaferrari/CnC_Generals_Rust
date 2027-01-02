@@ -5,26 +5,19 @@
 
 use super::*;
 
-/// Extension trait for Object to provide Drawable access
-pub trait DrawableExt {
-    /// Get drawable associated with this object
-    fn get_drawable(&self) -> Option<Arc<RwLock<Drawable>>>;
-    fn set_drawable(&mut self, drawable: Option<Arc<RwLock<Drawable>>>);
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct DrawableThingHandle {
     drawable: Weak<RwLock<Drawable>>,
 }
 
 impl DrawableThingHandle {
-    pub fn new(drawable: &Arc<RwLock<Drawable>>) -> Self {
+    pub(crate) fn new(drawable: &Arc<RwLock<Drawable>>) -> Self {
         Self {
             drawable: Arc::downgrade(drawable),
         }
     }
 
-    pub fn upgrade(&self) -> Option<Arc<RwLock<Drawable>>> {
+    pub(crate) fn upgrade(&self) -> Option<Arc<RwLock<Drawable>>> {
         self.drawable.upgrade()
     }
 }
@@ -98,10 +91,10 @@ pub trait DrawableArcExt {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct ProjectileLaunchOffset {
-    pub transform: Matrix3D,
-    pub turret_rot_pos: Coord3D,
-    pub turret_pitch_pos: Coord3D,
+pub(crate) struct ProjectileLaunchOffset {
+    pub(crate) transform: Matrix3D,
+    pub(crate) turret_rot_pos: Coord3D,
+    pub(crate) turret_pitch_pos: Coord3D,
 }
 
 impl DrawableArcExt for Arc<RwLock<Drawable>> {

@@ -11,8 +11,6 @@ include!("contain.rs");
 include!("ai_update.rs");
 
 pub mod ai_native_world;
-pub(crate) mod ai_state_runtime;
-pub mod ai_world;
 include!("ai_update_ext.rs");
 include!("specialized_ai.rs");
 include!("physics.rs");

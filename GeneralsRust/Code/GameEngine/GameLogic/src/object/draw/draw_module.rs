@@ -11,14 +11,16 @@ mod client_particle_bones;
 #[path = "projectile_launch.rs"]
 mod projectile_launch;
 // `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1.
-pub use generals_presentation::draw::{RGBColor, TracerVisualInput};
+pub(crate) use generals_presentation::draw::RGBColor;
+pub(crate) use generals_presentation::draw::TracerVisualInput;
 
-pub use client_particle_bones::{
-    ClientParticleBoneRuntime, ClientParticleStateRuntime, InstalledStateParticleRow,
-    NativeStateParticleContext, NativeStateParticlePreparation,
-};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleInterfaceType, ModuleType};
-pub use projectile_launch::ProjectileLaunchPlan;
+pub(crate) use client_particle_bones::ClientParticleBoneRuntime;
+pub use client_particle_bones::ClientParticleStateRuntime;
+pub(crate) use client_particle_bones::InstalledStateParticleRow;
+pub use client_particle_bones::NativeStateParticleContext;
+pub(crate) use client_particle_bones::NativeStateParticlePreparation;
+use game_engine::common::thing::module::{Module, ModuleData};
+pub(crate) use projectile_launch::ProjectileLaunchPlan;
 use std::any::Any;
 use std::fmt::Debug;
 
@@ -44,7 +46,7 @@ pub(super) fn validate_draw_data<T: ModuleData>(
 
 /// Terrain decal types for ground effects
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TerrainDecalType {
+pub(crate) enum TerrainDecalType {
     Demoralized,
     Horde,
     HordeWithNationalismUpgrade,
@@ -59,7 +61,7 @@ pub enum TerrainDecalType {
 
 /// Shadow types for drawable objects
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ShadowType {
+pub(crate) enum ShadowType {
     None,
     Volume, // 3D shadow volume
     Decal,  // Projected shadow decal
@@ -68,12 +70,11 @@ pub enum ShadowType {
 }
 
 /// Base trait for all DrawModule data
-pub use game_engine::common::thing::module::DrawModuleData;
 
 /// Values borrowed from the driving Drawable for one synchronous callback.
 /// They are never retained by a draw module and do not mirror its runtime.
 #[derive(Debug, Clone, Copy)]
-pub struct ModelDrawContext {
+pub(crate) struct ModelDrawContext {
     pub(crate) instance_scale: Real,
     pub(crate) state_particles: bool,
 }
@@ -84,27 +85,13 @@ pub struct ModelDrawContext {
 /// the world may own presentation drawables and must never be retained by a
 /// module. Legacy ownerless construction leaves it empty.
 #[derive(Debug, Clone)]
-pub struct DrawModuleBindingContext {
+pub(crate) struct DrawModuleBindingContext {
     pub(crate) owner_id: ObjectID,
     pub(crate) indicator_color: Color,
     pub(crate) visual_owner: Option<crate::helpers::DrawableVisualOwner>,
 }
 
 impl DrawModuleBindingContext {
-    pub(crate) fn from_owner(owner: &crate::object::Object) -> Self {
-        let night = crate::helpers::TheGlobalData::get()
-            .map(|data| data.get_time_of_day() == crate::common::audio::TimeOfDay::Night)
-            .unwrap_or(false);
-        Self {
-            owner_id: owner.get_id(),
-            indicator_color: if night {
-                owner.get_night_indicator_color()
-            } else {
-                owner.get_indicator_color()
-            },
-            visual_owner: None,
-        }
-    }
 }
 
 /// Base trait for all Draw Modules
@@ -380,7 +367,7 @@ pub trait DrawModule: Module {
 /// Interface for full object drawing with model conditions
 ///
 /// Reference: ObjectDrawInterface in DrawModule.h
-pub trait ObjectDrawInterface {
+pub(crate) trait ObjectDrawInterface {
     /// Bind this model's receiving terrain track through the client callback.
     /// Type-erased replacement for the concrete W3DModelDraw leak.
     fn bind_receiving_terrain_track(
@@ -433,33 +420,6 @@ pub trait ObjectDrawInterface {
         false
     }
 
-    /// Get render object information (client-only)
-    ///
-    /// WARNING: This method must ONLY be called from the client, NEVER from game logic.
-    ///
-    /// # Arguments
-    /// * `pos` - Output position
-    /// * `bounding_sphere_radius` - Output bounding sphere radius
-    /// * `transform` - Output transform matrix
-    ///
-    /// # Returns
-    /// True if successful, false if render object not available
-    fn client_only_get_render_obj_info(
-        &self,
-        pos: &mut Coord3D,
-        bounding_sphere_radius: &mut Real,
-        transform: &mut Matrix3D,
-    ) -> bool;
-
-    /// Get render object bounding box (client-only)
-    ///
-    /// # Arguments
-    /// * `boundbox` - Output oriented bounding box
-    ///
-    /// # Returns
-    /// True if successful
-    fn client_only_get_render_obj_bound_box(&self, boundbox: &mut BoundingBox) -> bool;
-
     /// Get bone transform by name (client-only)
     ///
     /// # Arguments
@@ -509,50 +469,6 @@ pub trait ObjectDrawInterface {
         max_bones: usize,
     ) -> usize;
 
-    /// Get current bone positions in world space
-    ///
-    /// # Arguments
-    /// * `bone_name_prefix` - Prefix of bone names
-    /// * `start_index` - Starting index
-    /// * `positions` - Output positions
-    /// * `transforms` - Output transforms
-    /// * `max_bones` - Maximum bones to retrieve
-    ///
-    /// # Returns
-    /// Number of bones found
-    fn get_current_bone_positions(
-        &self,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize;
-
-    /// Get projectile launch offset for weapon
-    ///
-    /// # Arguments
-    /// * `condition` - Current model condition
-    /// * `weapon_slot` - Weapon slot index
-    /// * `barrel_index` - Specific barrel to use
-    /// * `launch_pos` - Output launch position
-    /// * `turret_type` - Turret to use for pivot data
-    /// * `turret_rot_pos` - Output turret rotation pivot position
-    /// * `turret_pitch_pos` - Output turret pitch pivot position
-    ///
-    /// # Returns
-    /// True if launch position found
-    fn get_projectile_launch_offset(
-        &self,
-        condition: &ModelConditionFlags,
-        weapon_slot: usize,
-        barrel_index: i32,
-        launch_pos: &mut Matrix3D,
-        turret_type: TurretType,
-        turret_rot_pos: &mut Coord3D,
-        turret_pitch_pos: &mut Coord3D,
-    ) -> bool;
-
     /// Freeze the selected state outputs before querying the driving Drawable.
     /// The returned plan performs no callbacks and never retains module state.
     fn prepare_projectile_launch_offset(
@@ -566,34 +482,6 @@ pub trait ObjectDrawInterface {
     /// Commit a cold query after the caller has released every module guard.
     /// Returns the first cache result, including a missing bone's zero offset.
     fn cache_projectile_attachment(&mut self, bone: &str, offset: Coord3D) -> Coord3D;
-
-    /// Update projectile clip status
-    ///
-    /// Shows/hides projectile geometry based on remaining ammo.
-    ///
-    /// # Arguments
-    /// * `shots_remaining` - Shots left in clip
-    /// * `max_shots` - Maximum shots in clip
-    /// * `weapon_slot` - Weapon slot index
-    fn update_projectile_clip_status(
-        &mut self,
-        shots_remaining: u32,
-        max_shots: u32,
-        weapon_slot: usize,
-    );
-
-    /// Update visual representation of carried supplies
-    ///
-    /// # Arguments
-    /// * `max_supply` - Maximum supply capacity
-    /// * `current_supply` - Current supply amount
-    fn update_supply_status(&mut self, max_supply: i32, current_supply: i32);
-
-    /// Set hidden state
-    ///
-    /// # Arguments
-    /// * `hidden` - True to hide, false to show
-    fn set_hidden(&mut self, hidden: bool);
 
     /// Notify the draw module that a dependent drawable is ready for explicit draw.
     /// Mirrors C++ `ObjectDrawInterface::notifyDrawModuleDependencyCleared`.
@@ -623,50 +511,12 @@ pub trait ObjectDrawInterface {
     fn replace_indicator_color_with_context(&mut self, color: i32, _drawable: &ModelDrawContext) {
         self.replace_indicator_color(color);
     }
-
-    /// Handle weapon fire FX
-    ///
-    /// # Arguments
-    /// * `weapon_slot` - Weapon slot that fired
-    /// * `barrel_index` - Specific barrel that fired
-    /// * `victim_pos` - Position of target
-    ///
-    /// # Returns
-    /// True if FX handled
-    fn handle_weapon_fire_fx(
-        &mut self,
-        weapon_slot: usize,
-        barrel_index: i32,
-        fx: Option<&crate::effects::FXList>,
-        victim_pos: &Coord3D,
-        weapon_speed: f32,
-        damage_radius: f32,
-        source_pose: Option<&WeaponFireFxSource>,
-        live_bone: Option<&crate::common::Matrix3D>,
-    ) -> bool;
-
-    /// Get number of weapon barrels for a slot
-    ///
-    /// # Arguments
-    /// * `weapon_slot` - Weapon slot to query
-    ///
-    /// # Returns
-    /// Number of barrels
-    fn get_barrel_count(&self, weapon_slot: usize) -> i32;
-}
-
-/// Logic pose captured at the firing boundary. Draw modules consume these
-/// values without looking up or locking the live shooter again.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct WeaponFireFxSource {
-    pub position: Coord3D,
-    pub transform: crate::common::Matrix3D,
 }
 
 /// Interface for debris particles
 ///
 /// Reference: DebrisDrawInterface in DrawModule.h
-pub trait DebrisDrawInterface {
+pub(crate) trait DebrisDrawInterface {
     /// Set debris model name and appearance
     ///
     /// # Arguments
@@ -741,7 +591,7 @@ pub trait TracerDrawInterface {
 /// Interface for rope rendering
 ///
 /// Reference: RopeDrawInterface in DrawModule.h
-pub trait RopeDrawInterface {
+pub(crate) trait RopeDrawInterface {
     /// Initialize rope parameters
     fn init_rope_parms(
         &mut self,
@@ -804,13 +654,13 @@ pub trait LaserDrawInterface {
 
 /// Safe O(1) caster bridging `&dyn Module` / `&mut dyn Module` to `dyn DrawModule`
 /// without any concrete `W3D*Draw` type ladder or `unsafe` code.
-pub struct DrawModuleCast {
+pub(crate) struct DrawModuleCast {
     cast_ref: fn(&dyn Module) -> Option<&dyn DrawModule>,
     cast_mut: fn(&mut dyn Module) -> Option<&mut dyn DrawModule>,
 }
 
 impl DrawModuleCast {
-    pub const fn for_type<T: DrawModule + 'static>() -> Self {
+    pub(crate) const fn for_type<T: DrawModule + 'static>() -> Self {
         Self {
             cast_ref: |module| {
                 module
@@ -830,12 +680,12 @@ impl DrawModuleCast {
 
 /// Return a `'static` type-erased cast token for `T: DrawModule + 'static` to
 /// be returned from `Module::draw_module_cast_token`.
-pub fn draw_module_cast_token<T: DrawModule + 'static>() -> Option<&'static dyn Any> {
+pub(crate) fn draw_module_cast_token<T: DrawModule + 'static>() -> Option<&'static dyn Any> {
     Some(&const { DrawModuleCast::for_type::<T>() })
 }
 
 /// Recover `&dyn DrawModule` from any `Module` implementing `draw_module_cast_token`.
-pub fn as_draw_module(module: &dyn Module) -> Option<&dyn DrawModule> {
+pub(crate) fn as_draw_module(module: &dyn Module) -> Option<&dyn DrawModule> {
     let cast = module
         .draw_module_cast_token()?
         .downcast_ref::<DrawModuleCast>()?;
@@ -853,26 +703,3 @@ pub fn as_draw_module_mut(module: &mut dyn Module) -> Option<&mut dyn DrawModule
 // `RGBColor` moved to `generals_presentation::draw` under hq-z1ahpj.1
 // (re-exported at the top of this file).
 
-/// Oriented bounding box
-#[derive(Debug, Clone)]
-pub struct BoundingBox {
-    pub center: Coord3D,
-    pub extents: Coord3D,
-    pub rotation: Matrix3D,
-}
-
-impl BoundingBox {
-    pub fn new() -> Self {
-        Self {
-            center: Coord3D::origin(),
-            extents: Coord3D::new(1.0, 1.0, 1.0),
-            rotation: Matrix3D::IDENTITY,
-        }
-    }
-}
-
-impl Default for BoundingBox {
-    fn default() -> Self {
-        Self::new()
-    }
-}

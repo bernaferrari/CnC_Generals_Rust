@@ -9,19 +9,15 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
 
-use crate::common::KindOf;
 use crate::common::ObjectID;
 use crate::common::types::{Coord3D, Real};
-use crate::object::registry::OBJECT_REGISTRY;
-use crate::player::{GameDifficulty, player_list};
-use crate::system::game_logic::get_game_logic;
-use crate::terrain::get_terrain_logic;
+use crate::player::GameDifficulty;
 
-use super::{AiError, the_ai};
+use super::AiError;
 
 /// Minimal no-op stub replacing the deleted `ai_player::AIPlayer`.
 #[derive(Debug)]
-pub struct AIPlayer {
+pub(crate) struct AIPlayer {
     player_id: u32,
     difficulty: GameDifficulty,
     skillset_selector: i32,
@@ -33,50 +29,18 @@ pub struct AIPlayer {
 }
 
 impl AIPlayer {
-    pub fn new(player_id: u32) -> Self {
-        Self {
-            player_id,
-            difficulty: GameDifficulty::Normal,
-            skillset_selector: -1,
-            team_seconds: 0.0,
-            team_delay: 0,
-            build_delay: 0,
-            structures_to_repair: [None; 2],
-            structures_in_queue: 0,
-        }
-    }
 
-    pub fn update(&mut self) -> Result<(), AiError> {
-        Ok(())
-    }
+    pub(crate) fn new_map(&mut self) {}
 
-    pub fn new_map(&mut self) {}
-
-    pub fn set_ai_difficulty(&mut self, difficulty: GameDifficulty) {
-        self.difficulty = difficulty;
-    }
-
-    pub fn get_ai_difficulty(&self) -> GameDifficulty {
+    pub(crate) fn get_ai_difficulty(&self) -> GameDifficulty {
         self.difficulty
     }
 
-    pub fn select_skillset(&mut self, skillset: i32) {
-        self.skillset_selector = skillset;
-    }
-
-    pub fn set_team_delay_seconds(&mut self, delay: Real) {
-        self.team_seconds = delay.max(0.0);
-    }
-
-    pub fn get_base_center(&self) -> Option<Coord3D> {
-        None
-    }
-
-    pub fn build_ai_base_defense(&mut self, _flank: bool) -> Result<(), AiError> {
+    pub(crate) fn build_ai_base_defense(&mut self, _flank: bool) -> Result<(), AiError> {
         Ok(())
     }
 
-    pub fn build_ai_base_defense_structure(
+    pub(crate) fn build_ai_base_defense_structure(
         &mut self,
         _structure_name: &str,
         _flank: bool,
@@ -84,11 +48,11 @@ impl AIPlayer {
         Ok(())
     }
 
-    pub fn build_specific_ai_building(&mut self, _building_name: &str) -> Result<(), AiError> {
+    pub(crate) fn build_specific_ai_building(&mut self, _building_name: &str) -> Result<(), AiError> {
         Ok(())
     }
 
-    pub fn build_specific_ai_team(
+    pub(crate) fn build_specific_ai_team(
         &mut self,
         _team_name: &str,
         _priority_build: bool,
@@ -96,7 +60,7 @@ impl AIPlayer {
         Ok(())
     }
 
-    pub fn recruit_specific_ai_team(
+    pub(crate) fn recruit_specific_ai_team(
         &mut self,
         _team_name: &str,
         _recruit_radius: Real,
@@ -104,7 +68,7 @@ impl AIPlayer {
         Ok(())
     }
 
-    pub fn build_by_supplies(
+    pub(crate) fn build_by_supplies(
         &mut self,
         _minimum_cash: i32,
         _building_name: &str,
@@ -112,11 +76,11 @@ impl AIPlayer {
         Ok(())
     }
 
-    pub fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
+    pub(crate) fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
         Ok(())
     }
 
-    pub fn build_specific_building_nearest_team(
+    pub(crate) fn build_specific_building_nearest_team(
         &mut self,
         _thing_name: &str,
         _team_name: &str,
@@ -124,141 +88,35 @@ impl AIPlayer {
         Ok(())
     }
 
-    pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
-        let count = self.structures_in_queue as usize;
-        if self.structures_to_repair[..count].contains(&Some(structure_id))
-            || count >= self.structures_to_repair.len()
-        {
-            return Ok(());
-        }
-        self.structures_to_repair[count] = Some(structure_id);
-        self.structures_in_queue += 1;
-        Ok(())
-    }
-
-    pub fn on_structure_produced(
-        &mut self,
-        _factory_id: ObjectID,
-        _structure_id: ObjectID,
-    ) -> Result<(), AiError> {
-        self.team_delay = 0;
-        self.build_delay = 0;
-        Ok(())
-    }
-
-    pub fn is_supply_source_safe(&self, _min_supplies: i32) -> bool {
-        true
-    }
-
-    pub fn is_supply_source_attacked(&mut self) -> bool {
-        false
-    }
-
-    pub fn guard_supply_center(
-        &mut self,
-        _team_name: &str,
-        _min_supplies: i32,
-    ) -> Result<(), AiError> {
-        Ok(())
-    }
-
-    pub fn calc_closest_construction_zone_near_base(
+    pub(crate) fn calc_closest_construction_zone_near_base(
         &self,
         _template_name: &str,
     ) -> Result<Option<Coord3D>, AiError> {
         Ok(None)
     }
 
-    pub fn calc_closest_construction_zone_location(
-        &self,
-        _template_name: &str,
-        _location: &Coord3D,
-    ) -> Result<Option<Coord3D>, AiError> {
-        Ok(None)
-    }
-
-    pub fn compute_superweapon_target(
-        &self,
-        _power_template: &str,
-        _weapon_radius: Real,
-        _player_index: i32,
-    ) -> Result<Option<Coord3D>, AiError> {
-        Ok(None)
-    }
-
-    pub fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
-
-    pub fn capture_continuation(&self) -> generals_sim::ai_player_snapshot::AiPlayerContinuation {
-        generals_sim::ai_player_snapshot::AiPlayerContinuation {
-            player_id: self.player_id,
-            building_teams: Vec::new(),
-            ready_teams: Vec::new(),
-            ready_to_build_team: false,
-            ready_to_build_structure: false,
-            team_timer: 0,
-            structure_timer: 0,
-            build_delay: self.build_delay,
-            team_delay: self.team_delay,
-            team_seconds_bits: self.team_seconds.to_bits(),
-            current_warehouse_id: None,
-            frame_last_building_built: 0,
-            difficulty: self.difficulty as i32,
-            skillset_selector: self.skillset_selector,
-            base_center_bits: [0; 3],
-            base_center_set: false,
-            base_radius_bits: 0.0_f32.to_bits(),
-            structures_to_repair: self.structures_to_repair.to_vec(),
-            repair_dozer: None,
-            structures_in_queue: self.structures_in_queue,
-            dozer_queued_for_repair: false,
-            dozer_is_repairing: false,
-            bridge_timer: 0,
-        }
-    }
+    pub(crate) fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
 }
 
 /// Minimal no-op stub replacing the deleted `skirmish_player::AISkirmishPlayer`.
 #[derive(Debug)]
-pub struct AISkirmishPlayer {
+pub(crate) struct AISkirmishPlayer {
     base: AIPlayer,
 }
 
 impl AISkirmishPlayer {
-    pub fn new(player_id: u32) -> Self {
-        Self {
-            base: AIPlayer::new(player_id),
-        }
-    }
 
-    pub fn update(&mut self) {}
+    pub(crate) fn new_map(&mut self) {}
 
-    pub fn new_map(&mut self) {}
-
-    pub fn set_ai_difficulty(&mut self, difficulty: GameDifficulty) {
-        self.base.set_ai_difficulty(difficulty);
-    }
-
-    pub fn get_ai_difficulty(&self) -> GameDifficulty {
+    pub(crate) fn get_ai_difficulty(&self) -> GameDifficulty {
         self.base.get_ai_difficulty()
     }
 
-    pub fn select_skillset(&mut self, skillset: i32) {
-        self.base.select_skillset(skillset);
-    }
-
-    pub fn set_team_delay_seconds(&mut self, delay_seconds: f32) {
-        self.base.set_team_delay_seconds(delay_seconds);
-    }
-
-    pub fn get_base_center(&self) -> Option<Coord3D> {
-        None
-    }
-
-    pub fn build_base_defense(&mut self, _flank: bool) -> Result<(), AiError> {
+    pub(crate) fn build_base_defense(&mut self, _flank: bool) -> Result<(), AiError> {
         Ok(())
     }
 
-    pub fn build_base_defense_structure(
+    pub(crate) fn build_base_defense_structure(
         &mut self,
         _structure_name: &str,
         _flank: bool,
@@ -266,15 +124,15 @@ impl AISkirmishPlayer {
         Ok(())
     }
 
-    pub fn build_specific_building(&mut self, _building_name: &str) -> Result<(), AiError> {
+    pub(crate) fn build_specific_building(&mut self, _building_name: &str) -> Result<(), AiError> {
         Ok(())
     }
 
-    pub fn build_specific_ai_team_by_name(&mut self, _team_name: &str, _priority_build: bool) {}
+    pub(crate) fn build_specific_ai_team_by_name(&mut self, _team_name: &str, _priority_build: bool) {}
 
-    pub fn recruit_specific_ai_team_by_name(&mut self, _team_name: &str, _recruit_radius: f32) {}
+    pub(crate) fn recruit_specific_ai_team_by_name(&mut self, _team_name: &str, _recruit_radius: f32) {}
 
-    pub fn build_by_supplies(
+    pub(crate) fn build_by_supplies(
         &mut self,
         _minimum_cash: i32,
         _building_name: &str,
@@ -282,11 +140,11 @@ impl AISkirmishPlayer {
         Ok(())
     }
 
-    pub fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
+    pub(crate) fn build_upgrade(&mut self, _upgrade_name: &str) -> Result<(), AiError> {
         Ok(())
     }
 
-    pub fn build_specific_building_nearest_team(
+    pub(crate) fn build_specific_building_nearest_team(
         &mut self,
         _thing_name: &str,
         _team_name: &str,
@@ -294,119 +152,35 @@ impl AISkirmishPlayer {
         Ok(())
     }
 
-    pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
-        self.base.repair_structure(structure_id)
-    }
-
-    pub fn check_bridges(
-        &mut self,
-        _unit: &Arc<RwLock<crate::object::Object>>,
-        _start_waypoint_id: crate::common::WaypointID,
-    ) -> bool {
-        false
-    }
-
-    pub fn on_structure_produced(
-        &mut self,
-        factory_id: ObjectID,
-        structure_id: ObjectID,
-    ) -> Result<(), AiError> {
-        self.base.on_structure_produced(factory_id, structure_id)
-    }
-
-    pub fn is_supply_source_safe(&self, _min_supplies: i32) -> bool {
-        true
-    }
-
-    pub fn is_supply_source_attacked(&mut self) -> bool {
-        false
-    }
-
-    pub fn guard_supply_center(
-        &mut self,
-        _team_name: &str,
-        _min_supplies: i32,
-    ) -> Result<(), AiError> {
-        Ok(())
-    }
-
-    pub fn get_ai_enemy(&mut self) -> Option<Arc<RwLock<crate::player::Player>>> {
+    pub(crate) fn get_ai_enemy(&mut self) -> Option<Arc<RwLock<crate::player::Player>>> {
         None
     }
 
-    pub fn calc_closest_construction_zone_near_base(
+    pub(crate) fn calc_closest_construction_zone_near_base(
         &self,
         _template_name: &str,
     ) -> Result<Option<Coord3D>, AiError> {
         Ok(None)
     }
 
-    pub fn calc_closest_construction_zone_location(
-        &self,
-        _template_name: &str,
-        _location: &Coord3D,
-    ) -> Result<Option<Coord3D>, AiError> {
-        Ok(None)
-    }
-
-    pub fn compute_superweapon_target(
-        &mut self,
-        _power: &crate::object::special_power_template::SpecialPowerTemplate,
-        _pos: &mut Coord3D,
-        _player_index: i32,
-        _weapon_radius: f32,
-    ) -> bool {
-        false
-    }
-
-    pub fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
+    pub(crate) fn ai_pre_team_destroy(&mut self, _deleted: &Arc<RwLock<crate::team::Team>>) {}
 }
 
-pub enum IntegratedAiPlayer {
+pub(crate) enum IntegratedAiPlayer {
     Standard(AIPlayer),
     Skirmish(AISkirmishPlayer),
 }
 
 impl IntegratedAiPlayer {
-    pub fn update(&mut self) -> Result<(), AiError> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.update(),
-            IntegratedAiPlayer::Skirmish(player) => {
-                player.update();
-                Ok(())
-            }
-        }
-    }
 
-    pub fn set_difficulty(&mut self, difficulty: GameDifficulty) {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.set_ai_difficulty(difficulty),
-            IntegratedAiPlayer::Skirmish(player) => player.set_ai_difficulty(difficulty),
-        }
-    }
-
-    pub fn select_skillset(&mut self, skillset: i32) {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.select_skillset(skillset),
-            IntegratedAiPlayer::Skirmish(player) => player.select_skillset(skillset),
-        }
-    }
-
-    pub fn set_team_delay_seconds(&mut self, delay_seconds: f32) {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.set_team_delay_seconds(delay_seconds),
-            IntegratedAiPlayer::Skirmish(player) => player.set_team_delay_seconds(delay_seconds),
-        }
-    }
-
-    pub fn build_base_defense(&mut self, flank: bool) -> Result<(), AiError> {
+    pub(crate) fn build_base_defense(&mut self, flank: bool) -> Result<(), AiError> {
         match self {
             IntegratedAiPlayer::Standard(player) => player.build_ai_base_defense(flank),
             IntegratedAiPlayer::Skirmish(player) => player.build_base_defense(flank),
         }
     }
 
-    pub fn build_base_defense_structure(
+    pub(crate) fn build_base_defense_structure(
         &mut self,
         structure_name: &str,
         flank: bool,
@@ -421,7 +195,7 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn build_specific_building(&mut self, building_name: &str) -> Result<(), AiError> {
+    pub(crate) fn build_specific_building(&mut self, building_name: &str) -> Result<(), AiError> {
         match self {
             IntegratedAiPlayer::Standard(player) => {
                 player.build_specific_ai_building(building_name)
@@ -430,7 +204,7 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn build_specific_ai_team(
+    pub(crate) fn build_specific_ai_team(
         &mut self,
         team_name: &str,
         priority_build: bool,
@@ -446,7 +220,7 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn recruit_specific_ai_team(
+    pub(crate) fn recruit_specific_ai_team(
         &mut self,
         team_name: &str,
         recruit_radius: Real,
@@ -462,7 +236,7 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn build_by_supplies(
+    pub(crate) fn build_by_supplies(
         &mut self,
         minimum_cash: i32,
         building_name: &str,
@@ -477,96 +251,32 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn build_upgrade(&mut self, upgrade_name: &str) -> Result<(), AiError> {
+    pub(crate) fn build_upgrade(&mut self, upgrade_name: &str) -> Result<(), AiError> {
         match self {
             IntegratedAiPlayer::Standard(player) => player.build_upgrade(upgrade_name),
             IntegratedAiPlayer::Skirmish(player) => player.build_upgrade(upgrade_name),
         }
     }
 
-    pub fn repair_structure(&mut self, structure_id: ObjectID) -> Result<(), AiError> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.repair_structure(structure_id),
-            IntegratedAiPlayer::Skirmish(player) => player.repair_structure(structure_id),
-        }
-    }
-
-    /// C++ Player::checkBridges → AISkirmishPlayer::checkBridges (solo AI returns false).
-    pub fn check_bridges(
-        &mut self,
-        unit: &Arc<RwLock<crate::object::Object>>,
-        start_waypoint_id: crate::common::WaypointID,
-    ) -> bool {
-        match self {
-            IntegratedAiPlayer::Standard(_) => false,
-            IntegratedAiPlayer::Skirmish(player) => player.check_bridges(unit, start_waypoint_id),
-        }
-    }
-
-    pub fn on_structure_produced(
-        &mut self,
-        factory_id: ObjectID,
-        structure_id: ObjectID,
-    ) -> Result<(), AiError> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => {
-                player.on_structure_produced(factory_id, structure_id)
-            }
-            IntegratedAiPlayer::Skirmish(player) => {
-                player.on_structure_produced(factory_id, structure_id)
-            }
-        }
-    }
-
-    pub fn is_supply_source_safe(&self, min_supplies: i32) -> bool {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.is_supply_source_safe(min_supplies),
-            IntegratedAiPlayer::Skirmish(player) => player.is_supply_source_safe(min_supplies),
-        }
-    }
-
-    pub fn is_supply_source_attacked(&mut self) -> bool {
-        match self {
-            IntegratedAiPlayer::Standard(player) => player.is_supply_source_attacked(),
-            IntegratedAiPlayer::Skirmish(player) => player.is_supply_source_attacked(),
-        }
-    }
-
-    /// C++ `Player::guardSupplyCenter` → `AIPlayer::guardSupplyCenter`.
-    pub fn guard_supply_center(
-        &mut self,
-        team_name: &str,
-        min_supplies: i32,
-    ) -> Result<(), AiError> {
-        match self {
-            IntegratedAiPlayer::Standard(player) => {
-                player.guard_supply_center(team_name, min_supplies)
-            }
-            IntegratedAiPlayer::Skirmish(player) => {
-                player.guard_supply_center(team_name, min_supplies)
-            }
-        }
-    }
-
-    pub fn new_map(&mut self) {
+    pub(crate) fn new_map(&mut self) {
         match self {
             IntegratedAiPlayer::Standard(player) => player.new_map(),
             IntegratedAiPlayer::Skirmish(player) => player.new_map(),
         }
     }
 
-    pub fn is_skirmish_ai(&self) -> bool {
+    pub(crate) fn is_skirmish_ai(&self) -> bool {
         matches!(self, IntegratedAiPlayer::Skirmish(_))
     }
 
-    pub fn get_ai_difficulty(&self) -> GameDifficulty {
+    pub(crate) fn get_ai_difficulty(&self) -> GameDifficulty {
         match self {
             IntegratedAiPlayer::Standard(player) => player.get_ai_difficulty(),
             IntegratedAiPlayer::Skirmish(player) => player.get_ai_difficulty(),
         }
     }
 
-    pub fn get_ai_enemy_index(&mut self) -> Option<i32> {
+    pub(crate) fn get_ai_enemy_index(&mut self) -> Option<i32> {
         match self {
             IntegratedAiPlayer::Standard(_) => None,
             IntegratedAiPlayer::Skirmish(player) => player
@@ -575,7 +285,7 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn build_specific_building_nearest_team(
+    pub(crate) fn build_specific_building_nearest_team(
         &mut self,
         thing_name: &str,
         team_id: i32,
@@ -591,7 +301,7 @@ impl IntegratedAiPlayer {
         }
     }
 
-    pub fn calc_closest_construction_zone(&self, template_name: &str) -> Option<Coord3D> {
+    pub(crate) fn calc_closest_construction_zone(&self, template_name: &str) -> Option<Coord3D> {
         match self {
             IntegratedAiPlayer::Standard(player) => player
                 .calc_closest_construction_zone_near_base(template_name)
@@ -603,12 +313,11 @@ impl IntegratedAiPlayer {
                 .flatten(),
         }
     }
-
 }
 
 /// Per-player AI controllers (C++ `Player::m_ai`) plus the Common
 /// `AIPlayerInterface` bridges handed to `Player::set_ai`.
-pub struct AiIntegrationManager {
+pub(crate) struct AiIntegrationManager {
     /// AI players by player ID (C++-faithful player controllers)
     ai_players: BTreeMap<u32, IntegratedAiPlayer>,
     /// Common `AIPlayerInterface` handles kept alive for Player::set_ai.
@@ -616,72 +325,11 @@ pub struct AiIntegrationManager {
 }
 
 impl AiIntegrationManager {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             ai_players: BTreeMap::new(),
             player_interfaces: HashMap::new(),
         }
-    }
-
-    /// Drop every AI player and bridge.
-    pub fn initialize(&mut self) -> Result<(), AiError> {
-        self.ai_players.clear();
-        self.player_interfaces.clear();
-        log::info!("AI Integration Manager initialized");
-        Ok(())
-    }
-
-    /// Create enhanced AI player for given player
-    pub fn create_ai_player(&mut self, player_id: u32) -> Result<(), AiError> {
-        player_list()
-            .read()
-            .ok()
-            .and_then(|list| {
-                list.get_player(player_id as crate::player::PlayerIndex)
-                    .cloned()
-            })
-            .ok_or(AiError::InvalidObject)?;
-
-        let is_skirmish = get_game_logic()
-            .lock()
-            .map(|logic| logic.is_in_skirmish_game())
-            .unwrap_or(false);
-
-        let ai_player = if is_skirmish {
-            IntegratedAiPlayer::Skirmish(AISkirmishPlayer::new(player_id))
-        } else {
-            IntegratedAiPlayer::Standard(AIPlayer::new(player_id))
-        };
-        self.ai_players.insert(player_id, ai_player);
-        self.attach_player_interface(player_id);
-
-        log::info!("Created AI player for player {}", player_id);
-        Ok(())
-    }
-
-    fn insert_ai_player(&mut self, player_id: u32, is_skirmish: bool) {
-        let ai_player = if is_skirmish {
-            IntegratedAiPlayer::Skirmish(AISkirmishPlayer::new(player_id))
-        } else {
-            IntegratedAiPlayer::Standard(AIPlayer::new(player_id))
-        };
-        self.ai_players.insert(player_id, ai_player);
-        self.attach_player_interface(player_id);
-    }
-
-    pub fn ensure_ai_player(&mut self, player_id: u32, is_skirmish: bool) {
-        if !self.ai_players.contains_key(&player_id) {
-            self.insert_ai_player(player_id, is_skirmish);
-        }
-    }
-
-    pub fn has_ai_player(&self, player_id: u32) -> bool {
-        self.ai_players.contains_key(&player_id)
-    }
-
-    fn attach_player_interface(&mut self, player_id: u32) {
-        let bridge = Arc::new(AiPlayerBridge { player_id });
-        self.player_interfaces.insert(player_id, bridge.clone());
     }
 
     fn with_player_mut<R>(
@@ -700,21 +348,7 @@ impl AiIntegrationManager {
         self.ai_players.get(&player_id).map(f)
     }
 
-    /// Set AI player difficulty
-    pub fn set_ai_player_difficulty(
-        &mut self,
-        player_id: u32,
-        difficulty: GameDifficulty,
-    ) -> Result<(), AiError> {
-        if let Some(ai_player) = self.ai_players.get_mut(&player_id) {
-            ai_player.set_difficulty(difficulty);
-            Ok(())
-        } else {
-            Err(AiError::InvalidObject)
-        }
-    }
-
-    pub fn with_ai_player_mut<F, R>(&mut self, player_id: u32, f: F) -> Option<R>
+    pub(crate) fn with_ai_player_mut<F, R>(&mut self, player_id: u32, f: F) -> Option<R>
     where
         F: FnOnce(&mut IntegratedAiPlayer) -> R,
     {
@@ -722,55 +356,9 @@ impl AiIntegrationManager {
         Some(f(ai_player))
     }
 
-    /// Notify AI players about a new map load.
-    pub fn new_map(&mut self) -> Result<(), AiError> {
-        for ai_player in self.ai_players.values_mut() {
-            match ai_player {
-                IntegratedAiPlayer::Standard(player) => player.new_map(),
-                IntegratedAiPlayer::Skirmish(player) => player.new_map(),
-            }
-        }
-
-        let ai_store = the_ai();
-        if let Ok(ai_guard) = ai_store.read()
-            && let Some(pathfinder) = ai_guard.pathfinder()
-                && let Ok(mut pf) = pathfinder.write() {
-                    if let Ok(terrain) = get_terrain_logic().read() {
-                        pf.rebuild_from_terrain(&terrain);
-                    }
-
-                    // Host path: empty dual-world registry residual.
-                    if OBJECT_REGISTRY.is_empty() {
-                        return Ok(());
-                    }
-                    for obj_id in OBJECT_REGISTRY.get_all_object_ids() {
-                        let obj_arc = match OBJECT_REGISTRY.get_object(obj_id) {
-                            Some(v) => v,
-                            None => continue,
-                        };
-                        let Ok(obj_guard) = obj_arc.read() else {
-                            continue;
-                        };
-                        if (obj_guard.is_kind_of(KindOf::Structure)
-                            || obj_guard.is_kind_of(KindOf::Building)
-                            || obj_guard.is_kind_of(KindOf::Bridge)
-                            || obj_guard.is_kind_of(KindOf::Barrier))
-                            && let Err(error) = pf.classify_object_footprint(&obj_guard) {
-                                log::error!("Cannot classify object {obj_id}: {error}");
-                            }
-                    }
-                }
-        Ok(())
-    }
-
     // Internal helper methods
 
     // Helper methods removed - functionality moved to public interface
-
-    /// Get number of active AI players
-    pub fn get_ai_player_count(&self) -> usize {
-        self.ai_players.len()
-    }
 }
 
 impl Default for AiIntegrationManager {
@@ -794,20 +382,8 @@ pub(crate) fn replace_ai_integration_for_world_boundary(
     std::mem::replace(&mut *manager, next)
 }
 
-/// Initialize global AI integration manager
-pub fn initialize_ai_integration() -> Result<(), AiError> {
-    let slot = ai_integration_slot();
-    let mut manager_guard = crate::write_or_recover(&slot);
-    let mut manager = AiIntegrationManager::new();
-    manager.initialize()?;
-    *manager_guard = Some(manager);
-
-    log::info!("AI Integration Manager initialized globally");
-    Ok(())
-}
-
 /// Get reference to global AI integration manager
-pub fn with_ai_integration<F, R>(f: F) -> Option<R>
+pub(crate) fn with_ai_integration<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&AiIntegrationManager) -> R,
 {
@@ -815,7 +391,7 @@ where
 }
 
 /// Get mutable reference to global AI integration manager
-pub fn with_ai_integration_mut<F, R>(f: F) -> Option<R>
+pub(crate) fn with_ai_integration_mut<F, R>(f: F) -> Option<R>
 where
     F: FnOnce(&mut AiIntegrationManager) -> R,
 {
@@ -825,7 +401,7 @@ where
 /// Handle that implements Common `AIPlayerInterface` by forwarding into the
 /// live GameLogic AI player owned by `AiIntegrationManager`.
 #[derive(Debug)]
-pub struct AiPlayerBridge {
+pub(crate) struct AiPlayerBridge {
     player_id: u32,
 }
 

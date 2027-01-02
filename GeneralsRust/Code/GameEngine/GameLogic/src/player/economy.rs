@@ -1,14 +1,8 @@
 use super::*;
 
 impl Player {
-    pub fn is_playable_side(&self) -> bool {
-        self.player_template
-            .as_ref()
-            .map(|template| template.is_playable_side())
-            .unwrap_or(false)
-    }
 
-    pub fn get_handicap(&self) -> &PlayerHandicap {
+    pub(crate) fn get_handicap(&self) -> &PlayerHandicap {
         &self.handicap
     }
 
@@ -16,19 +10,8 @@ impl Player {
         self.handicap.read_from_dict(dict);
     }
 
-    pub fn get_money(&self) -> &PlayerMoney {
-        &self.money
-    }
-
     pub fn get_money_mut(&mut self) -> PlayerMoneyMut<'_> {
         PlayerMoneyMut::new(self)
-    }
-
-    pub(crate) fn get_money_mut_with_locality(
-        &mut self,
-        locality: game_engine::common::audio::AudioSubmissionLocality,
-    ) -> PlayerMoneyMut<'_> {
-        PlayerMoneyMut::with_locality(self, locality)
     }
 
     pub fn get_energy(&self) -> &PlayerEnergy {
@@ -38,7 +21,7 @@ impl Player {
     /// Called when power brown-out state changes for this player
     /// Brown-out occurs when power consumption exceeds production
     /// Matches C++ Player::onPowerBrownOutChange
-    pub fn on_power_brown_out_change(&mut self, is_brown_out: bool) -> Result<(), GameError> {
+    pub(crate) fn on_power_brown_out_change(&mut self, is_brown_out: bool) -> Result<(), GameError> {
         self.set_brownout_radar(is_brown_out);
         Self::apply_power_brownout_to_owned_objects(self.player_index, is_brown_out);
         Ok(())
@@ -103,11 +86,11 @@ impl Player {
         self.color
     }
 
-    pub fn get_player_night_color(&self) -> Color {
+    pub(crate) fn get_player_night_color(&self) -> Color {
         self.night_color
     }
 
-    pub fn get_player_type(&self) -> PlayerType {
+    pub(crate) fn get_player_type(&self) -> PlayerType {
         self.player_type
     }
 
@@ -124,11 +107,11 @@ impl Player {
     }
 
     /// Return a bitmask that is unique to this player
-    pub fn get_player_mask(&self) -> PlayerMaskType {
+    pub(crate) fn get_player_mask(&self) -> PlayerMaskType {
         PlayerMaskType::from_bits_truncate(1 << self.player_index)
     }
 
-    pub fn get_player_difficulty(&self) -> GameDifficulty {
+    pub(crate) fn get_player_difficulty(&self) -> GameDifficulty {
         self.difficulty
     }
 
@@ -137,7 +120,7 @@ impl Player {
     }
 
     /// Check if player has the given science
-    pub fn has_science(&self, science: ScienceType) -> Bool {
+    pub(crate) fn has_science(&self, science: ScienceType) -> Bool {
         science != SCIENCE_INVALID && self.sciences.contains(&science)
     }
 
@@ -151,98 +134,6 @@ impl Player {
         science != SCIENCE_INVALID && self.sciences_hidden.contains(&science)
     }
 
-    /// Set science availability
-    pub fn set_science_availability(
-        &mut self,
-        science: ScienceType,
-        availability_type: ScienceAvailabilityType,
-    ) {
-        if science == SCIENCE_INVALID {
-            return;
-        }
-        match availability_type {
-            ScienceAvailabilityType::Available => {
-                self.sciences_disabled.retain(|&s| s != science);
-                self.sciences_hidden.retain(|&s| s != science);
-            }
-            ScienceAvailabilityType::Disabled => {
-                if !self.sciences_disabled.contains(&science) {
-                    self.sciences_disabled.push(science);
-                }
-                self.sciences_hidden.retain(|&s| s != science);
-            }
-            ScienceAvailabilityType::Hidden => {
-                if !self.sciences_hidden.contains(&science) {
-                    self.sciences_hidden.push(science);
-                }
-                self.sciences_disabled.retain(|&s| s != science);
-            }
-        }
-    }
-
-    /// Check if player has upgrade complete
-    /// Matches C++ Player::hasUpgradeComplete
-    pub fn has_upgrade_complete(&self, upgrade_template: &UpgradeTemplate) -> Bool {
-        // C++: m_upgrades*.testForAny(upgradeTemplate->getUpgradeMask()).
-        let mask_value = UpgradeMaskType::from_bits_retain(upgrade_template.get_mask().bits());
-        (self.upgrades_completed & mask_value).bits() != 0
-    }
-
-    /// Check if upgrade is in production
-    /// Matches C++ Player::hasUpgradeInProduction
-    pub fn has_upgrade_in_production(&self, upgrade_template: &UpgradeTemplate) -> Bool {
-        // C++: m_upgrades*.testForAny(upgradeTemplate->getUpgradeMask()).
-        let mask_value = UpgradeMaskType::from_bits_retain(upgrade_template.get_mask().bits());
-        (self.upgrades_in_progress & mask_value).bits() != 0
-    }
-
-    /// Get completed upgrade mask
-    pub fn get_completed_upgrade_mask(&self) -> UpgradeMaskType {
-        self.upgrades_completed
-    }
-
-    /// Add KindOf production cost change (matches C++ Player::addKindOfProductionCostChange)
-    pub fn add_kind_of_production_cost_change(&mut self, kind_of: KindOfMaskType, percent: Real) {
-        for entry in &mut self.kind_of_percent_production_change_list {
-            if entry.kind_of == kind_of && entry.percent == percent {
-                entry.refs = entry.refs.saturating_add(1);
-                return;
-            }
-        }
-
-        self.kind_of_percent_production_change_list
-            .push(KindOfPercentProductionChange {
-                kind_of,
-                percent,
-                refs: 1,
-            });
-    }
-
-    /// Remove KindOf production cost change (matches C++ Player::removeKindOfProductionCostChange)
-    pub fn remove_kind_of_production_cost_change(
-        &mut self,
-        kind_of: KindOfMaskType,
-        percent: Real,
-    ) {
-        let Some(index) = self
-            .kind_of_percent_production_change_list
-            .iter()
-            .position(|entry| entry.kind_of == kind_of && entry.percent == percent)
-        else {
-            log::warn!(
-                "remove_kind_of_production_cost_change missing entry kind_of={} percent={}",
-                kind_of,
-                percent
-            );
-            return;
-        };
-        let entry = &mut self.kind_of_percent_production_change_list[index];
-        entry.refs = entry.refs.saturating_sub(1);
-        if entry.refs == 0 {
-            self.kind_of_percent_production_change_list.remove(index);
-        }
-    }
-
     pub(super) fn lookup_production_change(
         map: &HashMap<String, Real>,
         template_name: &str,
@@ -251,7 +142,7 @@ impl Player {
     }
 
     /// Production cost change percent for this template name (matches C++ Player::getProductionCostChangePercent).
-    pub fn get_production_cost_change_percent(&self, template_name: &str) -> Real {
+    pub(crate) fn get_production_cost_change_percent(&self, template_name: &str) -> Real {
         let Some(template) = self.player_template.as_ref() else {
             return 0.0;
         };
@@ -259,28 +150,8 @@ impl Player {
         Self::lookup_production_change(&template.production_cost_changes, template_name)
     }
 
-    /// Production time change percent for this template name (matches C++ Player::getProductionTimeChangePercent).
-    pub fn get_production_time_change_percent(&self, template_name: &str) -> Real {
-        let Some(template) = self.player_template.as_ref() else {
-            return 0.0;
-        };
-
-        Self::lookup_production_change(&template.production_time_changes, template_name)
-    }
-    /// C++ `Player::getProductionVeterancyLevel`. Defaults to LEVEL_FIRST/Regular.
-    pub fn get_production_veterancy_level(&self, build_template_name: &str) -> VeterancyLevel {
-        let Some(template) = self.player_template.as_ref() else {
-            return VeterancyLevel::Regular;
-        };
-        template
-            .production_veterancy_levels
-            .get(build_template_name)
-            .copied()
-            .unwrap_or(VeterancyLevel::Regular)
-    }
-
     /// Get production cost change based on KindOf mask (matches C++ Player::getProductionCostChangeBasedOnKindOf)
-    pub fn get_production_cost_change_based_on_kind_of(&self, kind_of: KindOfMaskType) -> Real {
+    pub(crate) fn get_production_cost_change_based_on_kind_of(&self, kind_of: KindOfMaskType) -> Real {
         let mut result: Real = 1.0;
         for entry in &self.kind_of_percent_production_change_list {
             // C++ TEST_KINDOFMASK_MULTI requires every authored bit.
@@ -292,37 +163,20 @@ impl Player {
     }
 
     /// Adjust power production/consumption (matches C++ Energy::adjustPower).
-    pub fn adjust_power(&mut self, power_delta: Int, adding: Bool) {
+    pub(crate) fn adjust_power(&mut self, power_delta: Int, adding: Bool) {
         self.energy.adjust_power(power_delta, adding);
         let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
     }
 
-    /// Update sabotage timer for the power grid (matches C++ Energy::setPowerSabotagedTillFrame).
-    pub fn set_power_sabotaged_till_frame(&mut self, frame: UnsignedInt) {
-        self.energy.set_power_sabotaged_till_frame(frame);
-    }
-
-    /// Direct production adjustment with brown-out handling.
-    pub fn add_power_production(&mut self, amount: Int) {
-        self.energy.add_power_production(amount);
-        let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
-    }
-
-    /// Direct consumption adjustment with brown-out handling.
-    pub fn add_power_consumption(&mut self, amount: Int) {
-        self.energy.add_power_consumption(amount);
-        let _ = self.on_power_brown_out_change(!self.energy.has_sufficient_power());
-    }
-
     /// Radar management
-    pub fn add_radar(&mut self, disable_proof: Bool) {
+    pub(crate) fn add_radar(&mut self, disable_proof: Bool) {
         self.radar_count += 1;
         if disable_proof {
             self.disable_proof_radar_count += 1;
         }
     }
 
-    pub fn remove_radar(&mut self, disable_proof: Bool) {
+    pub(crate) fn remove_radar(&mut self, disable_proof: Bool) {
         // C++ Player.cpp:3159-3163: assert total, then decrement signed counts.
         debug_assert!(
             self.radar_count > 0,
@@ -334,15 +188,7 @@ impl Player {
         }
     }
 
-    pub fn disable_radar(&mut self) {
-        self.radar_disabled = true;
-    }
-
-    pub fn enable_radar(&mut self) {
-        self.radar_disabled = false;
-    }
-
-    pub fn has_radar(&self) -> Bool {
+    pub(crate) fn has_radar(&self) -> Bool {
         // C++ Player.cpp:3207-3213: disable-proof radar bypasses the restriction.
         if self.radar_disabled && self.disable_proof_radar_count == 0 {
             return false;
@@ -351,7 +197,7 @@ impl Player {
     }
 
     /// Player state checks
-    pub fn is_local_player(&self) -> Bool {
+    pub(crate) fn is_local_player(&self) -> Bool {
         let __player_list_arc = player_list();
         let Ok(list) = __player_list_arc.read() else {
             return false;
@@ -359,149 +205,25 @@ impl Player {
         list.get_local_player_index() == self.player_index
     }
 
-    pub fn is_player_observer(&self) -> Bool {
+    pub(crate) fn is_player_observer(&self) -> Bool {
         self.is_observer
     }
 
-    pub fn is_player_dead(&self) -> Bool {
+    pub(crate) fn is_player_dead(&self) -> Bool {
         self.is_player_dead
     }
 
     /// Check if player is defeated
     /// Matches C++ Player::isDefeated
-    pub fn is_defeated(&self) -> Bool {
+    pub(crate) fn is_defeated(&self) -> Bool {
         self.is_player_dead
     }
 
-    /// Set player defeated state
-    /// Matches C++ Player::setDefeated
-    pub fn set_defeated(&mut self, defeated: Bool) {
-        self.is_player_dead = defeated;
-    }
-
-    pub fn is_player_active(&self) -> Bool {
+    pub(crate) fn is_player_active(&self) -> Bool {
         !self.is_player_dead && !self.is_observer
     }
 
-    pub fn did_player_preorder(&self) -> Bool {
-        self.is_preorder
-    }
-
-    /// Score keeping
-    pub fn get_score_keeper(&self) -> &ScoreKeeper {
-        &self.score_keeper
-    }
-
-    pub fn get_score_keeper_mut(&mut self) -> &mut ScoreKeeper {
+    pub(crate) fn get_score_keeper_mut(&mut self) -> &mut ScoreKeeper {
         &mut self.score_keeper
-    }
-
-    /// Iterate over the objects owned by this player
-    /// Matches C++ Player::iterateObjects
-    pub fn iterate_objects<F>(&self, mut func: F) -> Result<(), GameError>
-    where
-        F: FnMut(Arc<RwLock<Object>>) -> Result<(), GameError>,
-    {
-        // Get all objects owned by this player from the object manager
-        let obj_manager = get_object_manager();
-        if let Ok(manager) = obj_manager.read() {
-            let object_ids = manager.get_objects_owned_by_player(self.player_index as UnsignedInt);
-
-            // Iterate through each object and call the function
-            for obj_id in object_ids {
-                if let Some(obj_arc) = manager.get_object(obj_id) {
-                    // Call the function with the object
-                    // Note: We need to get the GameObjectInstance's base Object
-                    if let Ok(obj_instance) = obj_arc.read() {
-                        let base_obj = obj_instance.base();
-                        func(base_obj)?;
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    /// ID-first owned-object iteration (no Arc retention at the callback boundary).
-    pub fn iterate_object_ids<F>(&self, mut func: F) -> Result<(), GameError>
-    where
-        F: FnMut(ObjectID) -> Result<(), GameError>,
-    {
-        let obj_manager = get_object_manager();
-        if let Ok(manager) = obj_manager.read() {
-            let object_ids = manager.get_objects_owned_by_player(self.player_index as UnsignedInt);
-            for obj_id in object_ids {
-                // Only yield ids that still resolve.
-                if manager.get_object(obj_id).is_some() {
-                    func(obj_id)?;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Academy stats
-    pub fn get_academy_stats(&self) -> &AcademyStats {
-        &self.academy_stats
-    }
-
-    pub fn get_academy_stats_mut(&mut self) -> &mut AcademyStats {
-        &mut self.academy_stats
-    }
-
-    /// Experience and ranking
-    pub fn get_skill_points(&self) -> Int {
-        self.skill_points
-    }
-
-    pub fn get_science_purchase_points(&self) -> Int {
-        self.science_purchase_points
-    }
-
-    pub fn get_rank_level(&self) -> Int {
-        self.rank_level
-    }
-
-    /// Set rank level, returns true if rank actually changed.
-    ///
-    /// `rank_level_limit` is the owning world's cap (C++
-    /// `TheGameLogic->getRankLevelLimit()`), supplied by whoever lent this
-    /// Player (see [`crate::player::with_listed_player_mut`]).
-    pub fn set_rank_level(&mut self, level: Int, rank_level_limit: Int) -> Bool {
-        self.set_rank_level_impl(level, rank_level_limit)
-    }
-
-    /// Add skill points, returns true if player gained/lost levels.
-    /// `rank_level_limit` is the owning world's cap (see [`Self::set_rank_level`]).
-    pub fn add_skill_points(&mut self, delta: Int, rank_level_limit: Int) -> Bool {
-        self.add_skill_points_impl(delta, rank_level_limit)
-    }
-
-    /// Add a science to the player
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn add_science(&mut self, science: ScienceType) -> Bool {
-        self.add_science_impl(science)
-    }
-
-    /// Reset sciences to intrinsic + rank-granted
-    ///
-    /// Delegates to science_management module for full implementation
-    pub fn reset_sciences(&mut self) {
-        self.reset_sciences_impl();
-    }
-
-    /// Unit and building control
-    pub fn get_can_build_units(&self) -> Bool {
-        self.can_build_units
-    }
-
-    pub fn set_can_build_units(&mut self, can_build: Bool) {
-        self.can_build_units = can_build;
-    }
-
-    pub fn set_can_build_base(&mut self, can_build: Bool) {
-        self.can_build_base = can_build;
     }
 }

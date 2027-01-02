@@ -2,17 +2,9 @@
 
 use super::masks_enums::WeaponBonusConditionFlags;
 
-/// Wave 265: host-only path has no dual-world factory objects.
-#[inline]
-pub(crate) fn dual_world_registry_unavailable() -> bool {
-    crate::object::registry::OBJECT_REGISTRY.is_empty()
-}
-
-pub use generals_sim::weapon::NO_MAX_SHOTS_LIMIT;
 
 /// Object ID type
-pub type ObjectId = u32;
-pub const INVALID_OBJECT_ID: ObjectId = 0;
+pub(crate) type ObjectId = u32;
 
 pub(crate) fn map_common_bonus_flags(
     flags: crate::common::types::WeaponBonusConditionFlags,

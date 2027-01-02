@@ -212,12 +212,12 @@ impl W3DModelDraw {
     }
 
     /// Inspect the installed runtime rather than a mirrored count or query clone.
-    pub fn native_state_particle_count(&self) -> usize {
+    pub(crate) fn native_state_particle_count(&self) -> usize {
         self.particle_systems.len()
     }
 
     /// Match the separate visibility gate even when Draw returns before state work.
-    pub fn set_native_particle_visibility(
+    pub(crate) fn set_native_particle_visibility(
         &mut self,
         hidden: bool,
         fully_obscured: bool,
@@ -236,7 +236,7 @@ impl W3DModelDraw {
 
     /// Retire only this admitted module's systems at the receiving destruction phase.
     /// The receiving manager determines original deferred destruction semantics.
-    pub fn retire_native_state_particles(&mut self, receiver: &mut dyn ClientParticleStateRuntime) {
+    pub(crate) fn retire_native_state_particles(&mut self, receiver: &mut dyn ClientParticleStateRuntime) {
         for id in self.take_particle_systems_for_deletion() {
             receiver.destroy_particle_system(id);
         }
@@ -375,7 +375,7 @@ impl W3DModelDraw {
     /// Selected static-model continuation at the real receiving Draw phase.
     /// Unsupported animation/terrain routes are explicit obligations; never
     /// invoke their ambient services through a seemingly owned particle route.
-    pub fn prepare_state_particles_with_receiver(
+    pub(crate) fn prepare_state_particles_with_receiver(
         &mut self,
         context: &NativeStateParticleContext,
         receiver: &mut dyn ClientParticleStateRuntime,
@@ -453,7 +453,7 @@ impl W3DModelDraw {
         Ok(NativeStateParticlePreparation::Prepared(true))
     }
 
-    pub fn update_bones_for_client_particle_systems(&mut self) -> bool {
+    pub(crate) fn update_bones_for_client_particle_systems(&mut self) -> bool {
         let Some((_, _, drawable)) = self.owner_drawable_handles() else {
             return true;
         };

@@ -2,26 +2,8 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-#![allow(unused_imports)]
 
-use super::object_impl_imports::*;
 use super::*;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum ObjectAssembly {
-    Compatibility,
-    Detached,
-}
-
-/// Constructor registrations owned by a detached compatibility harness catalog.
-/// This catalog is explicit local state: it never initializes or reads the
-/// published CommonServices module factory.
-pub(super) fn configure_harness_module_catalog(
-    catalog: &mut game_engine::common::thing::module_factory::ModuleFactory,
-) -> Result<(), String> {
-    crate::contain_module_overrides::register_module_overrides(catalog)?;
-    crate::contain_module_overrides::register_inert_auto_heal(catalog)
-}
 
 /// Synchronous access to the same object during deletion. The GameLogic path
 /// releases its object guard before callbacks that resolve their owner.
@@ -70,7 +52,7 @@ fn release_destroy_container(owner: &mut DeleteOwner<'_>) {
 fn notify_deleted_module(
     module: &mut dyn engine_module::Module,
     owner: &mut DeleteOwner<'_>,
-    services: Option<&mut (dyn super::ObjectDeletionServices + '_)>,
+    _services: Option<&mut (dyn super::ObjectDeletionServices + '_)>,
 ) {
     if let Some(upgrade) = radar_upgrade_mut(module) {
         owner.with_mut(|object| upgrade.on_delete(object));
@@ -83,14 +65,7 @@ fn notify_deleted_module(
             crate::modules::UpgradeModuleInterface::on_delete(upgrade, object)
         });
     }
-    if let Some(battle_plan) = module
-        .as_any_mut()
-        .downcast_mut::<crate::object::behavior::battle_plan_update::BattlePlanUpdateModule>(
-    ) {
-        owner.with_mut(|object| battle_plan.on_delete_with_owner(object, services));
-    } else {
-        module.on_delete();
-    }
+    module.on_delete();
 }
 
 impl TeamMembership {
@@ -109,148 +84,9 @@ impl TeamMembership {
 }
 
 impl Object {
-    /// Creates a new Object instance with no predetermined ID.
-    pub fn new(
-        thing_template: Arc<dyn ThingTemplate>,
-        object_status_mask: ObjectStatusMaskType,
-        team: Option<Arc<RwLock<Team>>>,
-    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
-        Self::new_with_id(thing_template, INVALID_ID, object_status_mask, team)
-    }
-
-    /// Creates a new Object instance with a specified object ID.
-    pub fn new_with_id(
-        thing_template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        object_status_mask: ObjectStatusMaskType,
-        team: Option<Arc<RwLock<Team>>>,
-    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
-        Self::new_with_id_preparing_ai(thing_template, object_id, object_status_mask, team, false, None, None)
-    }
-
-    /// Factory units prepare their exact AI after module installation and before
-    /// onObjectCreated. Direct Object construction keeps its existing policy.
-    pub(super) fn new_with_id_preparing_ai(
-        thing_template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        object_status_mask: ObjectStatusMaskType,
-        team: Option<Arc<RwLock<Team>>>,
-        prepare_unit_ai: bool,
-        cave_system: Option<crate::object::ObjectWorld>,
-        owner_roster: Option<Arc<RwLock<crate::player::PlayerList>>>,
-    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
-        Self::new_with_id_admission(
-            thing_template,
-            object_id,
-            object_status_mask,
-            team,
-            prepare_unit_ai,
-            ObjectAssembly::Compatibility,
-            None,
-            None,
-            None,
-            cave_system,
-            owner_roster,
-            None,
-            None,
-            None,
-        )
-    }
-
-    pub(super) fn new_with_id_admission(
-        thing_template: Arc<dyn ThingTemplate>,
-        object_id: ObjectID,
-        object_status_mask: ObjectStatusMaskType,
-        team: Option<Arc<RwLock<Team>>>,
-        prepare_unit_ai: bool,
-        assembly: ObjectAssembly,
-        lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
-        body_definitions: Option<Arc<crate::object::body::active_body::BodyDefinitionCatalog>>,
-        module_factory: Option<&game_engine::common::thing::module_factory::ModuleFactory>,
-        cave_system: Option<crate::object::ObjectWorld>,
-        owner_roster: Option<Arc<RwLock<crate::player::PlayerList>>>,
-        module_birth_frame: Option<u32>,
-        repulsors_enabled: Option<bool>,
-        caves: Option<&mut crate::system::cave_system::CaveSystem>,
-    ) -> Result<Arc<RwLock<Self>>, Box<dyn std::error::Error + Send + Sync>> {
-        // set_team runs on the still-unshared object: registration below is
-        // what publishes the id, so the previous uniquely-owned write guard
-        // spelled a lock that protected nothing.
-        let publish = assembly == ObjectAssembly::Compatibility;
-        let mut obj = Self::new_raw(
-            thing_template.clone(),
-            object_id,
-            object_status_mask,
-            if assembly == ObjectAssembly::Detached {
-                team.clone()
-            } else {
-                None
-            },
-        );
-        let constructor_template = obj.thing_template.clone();
-        obj.membership.roster = owner_roster.as_ref().map(Arc::downgrade);
-        obj.owner_world = cave_system.as_ref().map(|world| world.world().clone());
-        obj.ambient_lifecycle_admitted = publish;
-        match assembly {
-            ObjectAssembly::Compatibility => obj.set_team(team)?,
-            ObjectAssembly::Detached => {}
-        }
-
-        // THREAD: register_object below publishes this handle by id through
-        // OBJECT_REGISTRY and the legacy registry; the outer RwLock is that
-        // shared-object contract, not file-owned state.
-        let object_arc = Arc::new(RwLock::new(obj));
-
-        if publish && object_id != INVALID_ID {
-            OBJECT_REGISTRY.register_object(object_id, &object_arc);
-            register_legacy_object(&object_arc);
-        }
-
-        // Legacy convenience constructors own their recipe at the call
-        // boundary. Supplied native births/restores borrow the actual receiving
-        // catalog; module assembly never selects another catalog. Production
-        // ThingFactory birth reaches this constructor through an ObjectFactory
-        // catalog, so a missing catalog here is harness-only.
-        let local_catalog = if module_factory.is_none() {
-            let mut catalog = game_engine::common::thing::module_factory::ModuleFactory::new();
-            configure_harness_module_catalog(&mut catalog)?;
-            for entry in constructor_template.get_behavior_module_info() {
-                catalog.add_module_internal(
-                    None,
-                    None,
-                    engine_module::ModuleType::Behavior,
-                    &entry.name,
-                    entry.interface_flags(),
-                );
-            }
-            Some(catalog)
-        } else {
-            None
-        };
-        if let Err(err) = Self::init_modules_preparing_ai_with_lookup(
-            &object_arc,
-            constructor_template.as_ref(),
-            prepare_unit_ai,
-            lookup,
-            body_definitions.as_ref(),
-            module_factory.or(local_catalog.as_ref()),
-            cave_system,
-            module_birth_frame,
-            repulsors_enabled,
-            caves,
-        ) {
-            if publish && object_id != INVALID_ID {
-                OBJECT_REGISTRY.unregister_object(object_id);
-                unregister_legacy_object(object_id);
-            }
-            return Err(err);
-        }
-
-        Ok(object_arc)
-    }
 
     /// Creates a raw Object instance (internal use)
-    pub fn new_raw(
+    pub(crate) fn new_raw(
         thing_template: Arc<dyn ThingTemplate>,
         object_id: ObjectID,
         object_status_mask: ObjectStatusMaskType,
@@ -310,83 +146,9 @@ impl Object {
         }
     }
 
-    /// onCreate then initObject with nothing between them, for Objects that
-    /// do not join a partition in between. Births that do use `run_on_create`,
-    /// partition registration, then `init_object_after_create`.
-    pub fn init_object(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.run_on_create();
-        self.init_object_after_create();
-        Ok(())
-    }
-
-    /// C++ ThingFactory::newObject (ThingFactory.cpp:303-311): every
-    /// CreateModule's onCreate, before partition registration.
-    pub fn run_on_create(&mut self) {
-        self.install_template_weapons();
-        self.run_create_hooks(false);
-        if self.installed.helpers.firing_tracker.is_none() && self.weapon_set.has_any_weapons() {
-            self.installed.helpers.firing_tracker = Some(Box::new(FiringTracker::new(self.id)));
-        }
-    }
-
-    /// C++ `Object::initObject` (Object.cpp:495), after partition registration.
-    pub fn init_object_after_create(&mut self) {
-        self.init_object_cpp_sequence(None);
-    }
-
-    pub(super) fn install_template_weapons(&mut self) {
-        let world = self.owning_world_services();
-        let sets = self.thing_template.weapon_template_sets();
-        if !self.weapon_set.has_weapon_template_sets()
-            && !sets.is_empty()
-            && let Some(owner) = &world
-        {
-            let store = owner.weapon_store();
-            let definitions = store.read();
-            if let Some(store) = definitions.as_ref() {
-                self.weapon_set.install_template_sets(sets, store, self.id);
-            }
-        }
-        if self.weapon_set.has_weapon_template_sets() {
-            self.weapon_set
-                .refresh(world.map_or(0, |owner| owner.logic_frame()));
-        }
-    }
-
-    /// Notify create modules that construction has completed.
-    pub fn on_build_complete(&mut self) {
-        self.run_create_hooks(true);
-    }
-
-    /// C++ `CreateModule::getObject()` is this `Object`, already mutably borrowed.
-    /// Hooks receive it directly so they do not re-lock or stash a raw pointer.
-    fn run_create_hooks(&mut self, build_complete: bool) {
-        let modules = self.modules_with_interface(ModuleInterfaceType::CREATE);
-        let object_id = self.id;
-        for module in modules {
-            module.with_module(|module| {
-                if let Some(create) = module.get_create_interface() {
-                    if build_complete {
-                        if create.should_do_on_build_complete() {
-                            create.on_build_complete_with_owner(self);
-                        }
-                    } else {
-                        create.on_create_with_owner(self);
-                    }
-                } else {
-                    log::debug!(
-                        "Object {} module '{}' advertises CREATE but has no create interface",
-                        object_id,
-                        module.get_module_name_key()
-                    );
-                }
-            });
-        }
-    }
-
     /// C++ Object::onDestroy: notify modules immediately, retaining their
     /// state and the client association until processDestroyList deletes us.
-    pub fn on_destroy(&mut self) {
+    pub(crate) fn on_destroy(&mut self) {
         Self::on_destroy_with_owner(&mut DeleteOwner::Borrowed(self), None, None);
     }
 
@@ -504,20 +266,6 @@ impl Object {
         self.admission = Arc::downgrade(actor);
     }
 
-    pub(crate) fn is_admitted_as(&self, actor: &Arc<RwLock<Object>>) -> bool {
-        self.admission.ptr_eq(&Arc::downgrade(actor))
-    }
-
-    /// The replacement now owns all ID-indexed services. Only release
-    /// private state of the retired instance held by an outstanding query.
-    pub(crate) fn retire_replaced_instance(&mut self) {
-        self.lifecycle = ObjectLifecycle::Finalized;
-        self.installed.updates.clear();
-        self.installed.release_after_callbacks();
-        self.drawable = None;
-        self.id = INVALID_ID;
-    }
-
     /// Finish logical deletion even if a query Arc keeps Rust storage alive.
     pub(crate) fn finish_destroy_with_game_logic_services(
         &mut self,
@@ -580,20 +328,6 @@ impl Object {
             }
         self.group_id = None;
 
-        // C++ module destructors run here, after team/group cleanup and
-        // before the module list is released.
-        for entry in &self.installed.entries {
-            let worker = entry.with_module(|module| {
-                module
-                    .as_any_mut()
-                    .downcast_mut::<crate::object::behavior::rebuild_hole_behavior::RebuildHoleBehaviorModule>()
-                    .and_then(|hole| hole.behavior_mut().take_worker_for_destructor())
-            });
-            if let Some(worker_id) = worker {
-                service(self.id, ObjectDestroyServiceAction::DestroyObject(worker_id));
-            }
-        }
-
         // C++ deletes modules only after team/group cleanup. Release interface
         // proxies too: each refers to the same module, not an independent state.
         self.installed.release_after_callbacks();
@@ -628,34 +362,26 @@ impl Object {
     }
 
     // Core identification methods
-    pub fn get_id(&self) -> ObjectID {
+    pub(crate) fn get_id(&self) -> ObjectID {
         self.id
     }
 
-    pub fn get_object_id(&self) -> ObjectID {
+    pub(crate) fn get_object_id(&self) -> ObjectID {
         self.id
     }
 
-    pub fn get_name(&self) -> &AsciiString {
+    pub(crate) fn get_name(&self) -> &AsciiString {
         &self.name
     }
 
-    pub fn set_name(&mut self, name: AsciiString) {
-        self.name = name;
-    }
-
-    pub fn is_receiving_difficulty_bonus(&self) -> bool {
-        self.is_receiving_difficulty_bonus
-    }
-
     // Producer/Builder relationships
-    pub fn get_producer_id(&self) -> ObjectID {
+    pub(crate) fn get_producer_id(&self) -> ObjectID {
         self.construction.producer
     }
 
     // Team management
 
-    pub fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
+    pub(crate) fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
         // An admitted team is an identity, not a request to find another
         // session's team with the same serialized id.
         if let Some(team) = self.retained_team() {
@@ -678,13 +404,13 @@ impl Object {
             .find_by_id(id)
     }
 
-    pub fn get_team_id(&self) -> Option<TeamID> {
+    pub(crate) fn get_team_id(&self) -> Option<TeamID> {
         self.membership
             .id
             .or_else(|| Some(self.membership.pin.as_ref()?.read().ok()?.get_id()))
     }
 
-    pub fn set_team(
+    pub(crate) fn set_team(
         &mut self,
         team: Option<Arc<RwLock<Team>>>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -718,18 +444,8 @@ impl Object {
     }
 
     // Status management
-    pub fn is_destroyed(&self) -> bool {
+    pub(crate) fn is_destroyed(&self) -> bool {
         self.test_status(ObjectStatusTypes::Destroyed)
-    }
-
-    pub fn is_alive(&self) -> bool {
-        !self.is_effectively_dead()
-    }
-
-    /// Convenience method for getting ID (alias for get_id())
-    /// Some C++ code uses .id() instead of .get_id()
-    pub fn id(&self) -> ObjectID {
-        self.get_id()
     }
 
     pub(super) fn set_or_restore_team(
@@ -927,7 +643,7 @@ impl Object {
         restoring: bool,
         players: Option<&crate::player::PlayerList>,
         radar: Option<&mut dyn crate::player::RadarEdgeServices>,
-        mut power: Option<&mut dyn crate::player::PowerBrownoutServices>,
+        power: Option<&mut dyn crate::player::PowerBrownoutServices>,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // One player-list read covers both the capture hand-off and the
         // initial-capture-bonus lookup; owners are cloned out so no guard is
@@ -950,7 +666,7 @@ impl Object {
                 Err(_) => (None, None),
             }
         };
-        let capture_bonus_player = if restoring { None } else { new_owner.clone() };
+        let _capture_bonus_player = if restoring { None } else { new_owner.clone() };
         if old_team_id.is_some() && new_team_id.is_some() && !restoring {
             if let Some(radar) = radar {
                 self.on_capture_with_radar_services(old_owner, new_owner, Some(radar));
@@ -966,7 +682,6 @@ impl Object {
         }
 
         if !restoring {
-            self.award_initial_capture_bonus_if_needed(capture_bonus_player);
         }
 
         self.refresh_radar_object_from_state();
@@ -1012,210 +727,10 @@ impl Object {
             }
     }
 
-    /// Call OnDie hooks on all modules that support the die interface
-    fn call_on_die_hooks(
-        &mut self,
-        damage_info: Option<&DamageInfo>,
-        mut destroy: Option<&mut dyn FnMut(&mut Object)>,
-    ) {
-        let mut authored_contain = false;
-        for entry in self.death_callback_entries() {
-            let contain = entry.with_module(|module| {
-                crate::contain_module_overrides::contain_handle_for_module(module)
-            });
-            if let Some(contain) = contain {
-                authored_contain = true;
-                if let Ok(mut contain) = contain.lock()
-                    && let Err(error) = contain.on_die_with_owner(self, damage_info) {
-                        log::warn!("Object {} contain on_die failed: {}", self.id, error);
-                    }
-                continue;
-            }
-            let destroys_actor = entry.with_module(|module| {
-                let Some(damage) = damage_info else {
-                    return false;
-                };
-                // MinefieldBehavior.cpp:500–503 calls destroyObject directly.
-                // GameLogic may visit this same entry during onDelete.
-                if minefield_behavior_module_mut(module).is_some() {
-                    return true;
-                }
-                if let Some(wrapper) = die_module_wrapper_mut(module) {
-                    if let Some(applies) = wrapper.destroy_die_applicable(self, damage) {
-                        return applies;
-                    }
-                    // These die callbacks receive the current parent.
-                    if wrapper.on_rebuild_hole_die_with_owner(self, damage)
-                        || wrapper.on_create_object_die_with_owner(self, damage)
-                    {
-                        return false;
-                    }
-                    let _ = wrapper.on_die(damage);
-                    return false;
-                }
-                if let Some(die_module) = ownerless_die_interface_mut(module) {
-                    let _ = die_module.on_die(damage);
-                }
-                false
-            });
-            if destroys_actor {
-                // GameLogic immediately runs onDestroy/onDelete after this entry loan.
-                if let Some(destroy) = destroy.as_deref_mut() {
-                    destroy(self);
-                } else {
-                    TheGameLogic::destroy_borrowed_object(self);
-                }
-            }
-        }
-        // Unauthored helper fixtures have no tag to visit. Factory-installed
-        // containment always took its original authored position above.
-        if !authored_contain
-            && let Some(contain) = self.installed.contain.clone()
-                && let Ok(mut contain) = contain.lock()
-                    && let Err(error) = contain.on_die_with_owner(self, damage_info) {
-                        log::warn!("Object {} contain on_die failed: {}", self.id, error);
-                    }
-    }
-
     //=========================================================================
     // OBJECT DEATH AND CAPTURE HANDLING
     // C++ Reference: Object.cpp lines 4548-4647 (onDie), 4509-4544 (onCapture)
     //=========================================================================
-
-    /// Central point for onDie logic - called when object dies
-    /// C++ Reference: Object.cpp lines 4548-4647
-    ///
-    /// This method handles all object-level death processing:
-    /// - Notifies all behavior modules via die interface
-    /// - Handles spawner notification
-    /// - Removes from radar
-    /// - Clears terrain decals
-    /// - Notifies team of death
-    /// - Plays EVA notifications for locally controlled units
-    /// - Handles rebuild hole logic for GLA structures
-    ///
-    /// # Arguments
-    /// * `damage_info` - Information about the damage that caused death
-    ///
-    /// # Notes
-    /// - This is called AFTER the object is marked as effectively dead
-    /// - Multiple calls are prevented by has_died_already flag
-    /// - This should only be called internally by handle_death()
-    pub fn on_die(&mut self, damage_info: &DamageInfo) {
-        self.on_die_with_destroy(damage_info, None);
-    }
-
-    fn on_die_with_destroy(
-        &mut self,
-        damage_info: &DamageInfo,
-        destroy: Option<&mut dyn FnMut(&mut Object)>,
-    ) {
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
-            if self.has_died_already {
-                log::error!(
-                    "Object::on_die has been called multiple times for object {}",
-                    self.id
-                );
-                return;
-            }
-        }
-
-        let self_inflicted = damage_info.input.source_id == self.id;
-        self.on_die_detonate_booby_trap();
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
-            self.has_died_already = true;
-        }
-
-        // FIRST, call our die modules
-        log::debug!("Object {} calling die modules", self.id);
-        self.call_on_die_hooks(Some(damage_info), destroy);
-
-        self.on_die_remove_from_radar();
-
-        // Just in case I have been sporting one of those fancy Terrain Decals,
-        // I naturally lose it now, because I'm dead.
-        self.on_die_fade_terrain_decal();
-
-        // Objects that were spawned from something need to tell their spawner that they have died
-        if self.construction.producer != INVALID_ID {
-            let mut spawn_damage = damage_info.clone();
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object_mut(
-                self.construction.producer,
-                |spawner| {
-                    spawner.with_spawn_behavior_full_interface(|spawn_behavior| {
-                        let _ = spawn_behavior.on_spawn_death(self.id, &mut spawn_damage);
-                    });
-                },
-            );
-        }
-
-        // Handle partition cell maintenance
-        self.handle_partition_cell_maintenance();
-
-        // Notify team of object death. The script stays queued for the normal
-        // flush so a busy script engine does not drop every pending team script.
-        if let Some(world) = self.owning_world_services() {
-            let team = self.membership.pin.clone().or_else(|| {
-                world
-                    .team_factory()
-                    .lock()
-                    .ok()?
-                    .instances()
-                    .find_by_id(self.membership.id?)
-            });
-            if let Some(team) = team
-                && let Ok(team) = team.read()
-            {
-                team.notify_team_of_object_death(&world);
-            }
-        }
-
-        // Play EVA notifications for locally controlled units
-        if self.is_locally_controlled() && !self_inflicted {
-            if self.is_kind_of(KindOf::Structure) && self.is_kind_of(KindOf::CountsForVictory) {
-                log::debug!(
-                    "Object {} (structure) lost - EVA notification would play",
-                    self.id
-                );
-                if let Err(err) =
-                    crate::helpers::TheEva::set_should_play_for(self, crate::helpers::EvaEvent::BuildingLost)
-                {
-                    log::warn!(
-                        "Object {} failed to queue building lost EVA event: {:?}",
-                        self.id,
-                        err
-                    );
-                }
-            } else if self.is_kind_of(KindOf::Infantry) || self.is_kind_of(KindOf::Vehicle) {
-                log::debug!(
-                    "Object {} (unit) lost - EVA notification would play",
-                    self.id
-                );
-                if let Err(err) =
-                    crate::helpers::TheEva::set_should_play_for(self, crate::helpers::EvaEvent::UnitLost)
-                {
-                    log::warn!(
-                        "Object {} failed to queue unit lost EVA event: {:?}",
-                        self.id,
-                        err
-                    );
-                }
-                self.on_die_unit_lost_fake_radar();
-            }
-        }
-
-        if let Some(player) = self.get_controlling_player() {
-            let _ = crate::player::with_player(player, |p| {
-                crate::helpers::TheInGameUI::remove_idle_worker(self, p.get_player_index() as Int);
-            });
-        }
-
-        self.on_die_rebuild_hole_transfer();
-
-        log::debug!("Object {} on_die processing complete", self.id);
-    }
 
     /// Virtual flight already owns movement and scheduling. Only install the
     /// authored body and owner identity needed for ordinary targeting/damage.
@@ -1237,35 +752,15 @@ impl Object {
         Ok(actor)
     }
 
-    /// Create an object for save/load when ThingFactory cannot rebuild the template yet.
-    pub fn new_for_xfer_load(id: ObjectID, max_health: f32) -> Self {
-        let template = Arc::new(DefaultThingTemplate::new("XferLoadObject".to_string()));
-        Self::with_initial_body(id, max_health, template)
-    }
-
-    fn with_initial_body(id: ObjectID, max_health: f32, template: Arc<dyn ThingTemplate>) -> Self {
-        use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
-
-        let mut obj = Self::new_raw(template, id, ObjectStatusMaskType::none(), None);
-        let data = ActiveBodyModuleData {
-            max_health,
-            initial_health: max_health,
-            ..Default::default()
-        };
-        obj.installed.body = Some(Arc::new(Mutex::new(ActiveBody::new_with_owner(data, id))));
-        obj.install_ctor_helpers(None);
-        obj
-    }
-
     /// Create a test object for unit tests
     #[cfg(any(test, feature = "internal"))]
-    pub fn new_test(id: ObjectID, max_health: f32) -> Self {
+    pub(crate) fn new_test(id: ObjectID, max_health: f32) -> Self {
         let template = Arc::new(DefaultThingTemplate::new("TestObject".to_string()));
         Self::new_test_from_template(id, max_health, template)
     }
 
     #[cfg(any(test, feature = "internal"))]
-    pub fn new_test_from_template(
+    pub(crate) fn new_test_from_template(
         id: ObjectID,
         max_health: f32,
         template: Arc<dyn ThingTemplate>,

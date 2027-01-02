@@ -4,23 +4,6 @@ use crate::scripting::executor::{ScriptConditionEvaluator};
 use generals_sim::scripting::context::ScriptContext;
 
 impl ScriptEngine {
-    /// Evaluate the supplied runtime script using this interpreter and this
-    /// operation's world inputs. Cached condition state remains in `script`.
-    /// Calling context is restored; conditionTeam retains its separate CPP
-    /// lifetime. No engine/world is published through an active slot or TLS.
-    pub fn evaluate_conditions_with_driver(
-        &self,
-        script: &mut Script,
-        team_id: Option<TeamID>,
-        player_name: Option<&str>,
-        context: ScriptContext,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> bool {
-        self.with_script_program(context, driver, |runtime, frame, program| {
-            runtime.evaluate_call_conditions(script, team_id, player_name, frame, program)
-        })
-        .unwrap_or(false)
-    }
 
     pub(crate) fn evaluate_standalone_conditions_checked(
         &self,

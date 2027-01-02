@@ -12,25 +12,23 @@
 pub use generals_game_domain::primitives::*;
 
 #[derive(Clone)]
-pub struct TemplateModuleInfo {
-    pub name: AsciiString,
-    pub module_tag: AsciiString,
-    pub data: game_engine::common::thing::module::ModuleDataHandle,
-    pub interface_mask: ModuleInterfaceType,
+pub(crate) struct TemplateModuleInfo {
+    pub(crate) name: AsciiString,
+    pub(crate) module_tag: AsciiString,
+    pub(crate) data: game_engine::common::thing::module::ModuleDataHandle,
+    pub(crate) interface_mask: ModuleInterfaceType,
 }
 
 impl TemplateModuleInfo {
-    pub fn interface_flags(&self) -> ModuleInterfaceType {
+    pub(crate) fn interface_flags(&self) -> ModuleInterfaceType {
         self.interface_mask
     }
 }
 
-pub use generals_sim::combat::projectile_flight::build_transform_matrix;
 
 /// Helper trait to enable downcasting from trait objects.
-pub trait AsAny {
+pub(crate) trait AsAny {
     fn as_any(&self) -> &dyn std::any::Any;
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
 }
 
 impl<T: std::any::Any> AsAny for T {
@@ -38,52 +36,5 @@ impl<T: std::any::Any> AsAny for T {
         self
     }
 
-    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
-        self
-    }
 }
 
-/// Module data base trait for all behavior modules
-pub trait ModuleData: AsAny + Send + Sync + std::fmt::Debug + std::any::Any {
-    /// Returns the canonical module type name (mirrors C++ ModuleDataClass::Get_Module_Name).
-    fn get_module_type(&self) -> &str {
-        let full = std::any::type_name::<Self>();
-        full.rsplit("::").next().unwrap_or(full)
-    }
-
-    fn get_radar_update_config(
-        &self,
-    ) -> Option<game_engine::common::thing::module::RadarUpdateConfig> {
-        None
-    }
-
-    fn get_active_shroud_upgrade_config(
-        &self,
-    ) -> Option<game_engine::common::thing::module::ActiveShroudUpgradeConfig> {
-        None
-    }
-
-    fn get_radar_upgrade_config(
-        &self,
-    ) -> Option<game_engine::common::thing::module::RadarUpgradeConfig> {
-        None
-    }
-
-    fn get_dynamic_shroud_clearing_range_update_config(
-        &self,
-    ) -> Option<game_engine::common::thing::module::DynamicShroudClearingRangeUpdateConfig> {
-        None
-    }
-
-    fn get_shroud_crate_collide_config(
-        &self,
-    ) -> Option<game_engine::common::thing::module::ShroudCrateCollideConfig> {
-        None
-    }
-}
-
-impl dyn ModuleData {
-    pub fn downcast_ref<T: 'static>(&self) -> Option<&T> {
-        self.as_any().downcast_ref::<T>()
-    }
-}

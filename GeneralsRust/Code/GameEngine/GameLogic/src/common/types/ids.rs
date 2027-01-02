@@ -20,11 +20,11 @@ pub(crate) fn geometry_type_to_u32(geometry_type: EngineGeometryType) -> u32 {
 /// Original shape state is stored once, using Common's C++ GeometryInfo.
 /// Position and angle are observations of the owning Thing, not shape dimensions.
 #[derive(Debug, Clone, Copy)]
-pub struct GeometryInfo {
-    pub position: Coord3D,
-    pub angle: Real,
-    pub height_above_terrain: Real,
-    pub shape: game_engine::common::system::GeometryInfo,
+pub(crate) struct GeometryInfo {
+    pub(crate) position: Coord3D,
+    pub(crate) angle: Real,
+    pub(crate) height_above_terrain: Real,
+    pub(crate) shape: game_engine::common::system::GeometryInfo,
 }
 
 impl Default for GeometryInfo {
@@ -45,7 +45,7 @@ impl Default for GeometryInfo {
 }
 
 impl GeometryInfo {
-    pub fn bounds(&self) -> AABox {
+    pub(crate) fn bounds(&self) -> AABox {
         AABox {
             min: Coord3D::new(
                 -self.shape.width,
@@ -59,44 +59,28 @@ impl GeometryInfo {
             ),
         }
     }
-    /// Admission of an old bounds adapter into the one canonical shape.
-    pub fn set_bounds(&mut self, bounds: AABox) {
-        self.shape.set(
-            self.shape.geometry_type,
-            self.shape.is_small,
-            bounds.max.z,
-            (bounds.max.x - bounds.min.x) * 0.5,
-            (bounds.max.y - bounds.min.y) * 0.5,
-        );
-    }
-    pub fn get_geometry_type(&self) -> EngineGeometryType {
+    pub(crate) fn get_geometry_type(&self) -> EngineGeometryType {
         self.shape.geometry_type
     }
-    pub fn get_is_small(&self) -> bool {
+    pub(crate) fn get_is_small(&self) -> bool {
         self.shape.is_small
     }
-    pub fn get_bounding_sphere_radius(&self) -> Real {
+    pub(crate) fn get_bounding_sphere_radius(&self) -> Real {
         self.shape.bounding_sphere_radius
     }
-    pub fn get_bounding_circle_radius(&self) -> Real {
+    pub(crate) fn get_bounding_circle_radius(&self) -> Real {
         self.shape.bounding_circle_radius
     }
-    pub fn get_z_delta_to_center_position(&self) -> Real {
-        self.shape.get_z_delta_to_center_position()
-    }
-    pub fn get_major_radius(&self) -> Real {
+    pub(crate) fn get_major_radius(&self) -> Real {
         self.shape.width
     }
-    pub fn get_minor_radius(&self) -> Real {
+    pub(crate) fn get_minor_radius(&self) -> Real {
         self.shape.depth
     }
-    pub fn get_max_height_above_position(&self) -> Real {
+    pub(crate) fn get_max_height_above_position(&self) -> Real {
         self.shape.get_max_height_above_position()
     }
-    pub fn set_max_height_above_position(&mut self, z: Real) {
-        self.shape.set_max_height_above_position(z);
-    }
-    pub fn get_max_height_below_position(&self) -> Real {
+    pub(crate) fn get_max_height_below_position(&self) -> Real {
         self.shape.get_max_height_below_position()
     }
 }

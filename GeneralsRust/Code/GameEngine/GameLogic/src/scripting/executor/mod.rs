@@ -7,20 +7,18 @@ use std::cell::RefCell;
 
 use super::core::{Condition, OrCondition, ScriptAction};
 use super::engine::{
-    CanonicalScriptExecutionDriver, ScriptEngine, ScriptExecutionDriver,
+    ScriptEngine, ScriptExecutionDriver,
 };
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::object_actions::ObjectAction;
 use generals_sim::scripting::player_actions::PlayerAction;
 
-pub use generals_sim::scripting::world::{
-    HostScriptMoneyRequest, HostScriptObjectSoundRequest,
-};
-pub use generals_sim::scripting::{ScriptActionResult, ScriptError};
+pub(crate) use generals_sim::scripting::ScriptActionResult;
+pub(crate) use generals_sim::scripting::ScriptError;
 
 /// Script condition evaluation result.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ScriptConditionResult {
+pub(crate) enum ScriptConditionResult {
     /// Condition is true.
     True,
     /// Condition is false.
@@ -48,55 +46,14 @@ fn condition_truth(result: ScriptConditionResult) -> Result<bool, ScriptError> {
 /// Script action dispatcher compatibility stub.
 ///
 /// C++ Reference: `ScriptActions::executeAction()`.
-pub struct ScriptActionDispatcher<'engine> {
+pub(crate) struct ScriptActionDispatcher<'engine> {
     engine: &'engine ScriptEngine,
 }
 
 impl<'engine> ScriptActionDispatcher<'engine> {
     /// Dispatch synchronously on this engine using caller-owned operation state.
-    pub fn new(engine: &'engine ScriptEngine, _state: &'engine RefCell<ScriptContext>) -> Self {
+    pub(crate) fn new(engine: &'engine ScriptEngine, _state: &'engine RefCell<ScriptContext>) -> Self {
         Self { engine }
-    }
-
-    /// Execute a script action.
-    pub fn execute_action(
-        &mut self,
-        action: &ScriptAction,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        let engine = self.engine;
-        engine.with_active(|| {
-            self.execute_action_with_driver(action, &mut CanonicalScriptExecutionDriver)
-        })
-    }
-
-    pub(crate) fn execute_action_with_driver(
-        &mut self,
-        action: &ScriptAction,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> Result<ScriptActionResult, ScriptError> {
-        use game_engine::common::random_value::{
-            get_game_logic_random_value, get_game_logic_random_value_real,
-        };
-
-        if self.engine.interpreter().try_execute_variable_action(
-            action,
-            |lo, hi| Ok(get_game_logic_random_value(lo, hi)),
-            |lo, hi| Ok(get_game_logic_random_value_real(lo, hi)),
-        )? {
-            return Ok(ScriptActionResult::Success);
-        }
-        if let Some(request) = PlayerAction::decode(action)? {
-            let current = self.engine.get_current_player_name();
-            return request
-                .apply_to(driver, current.as_deref())
-                .unwrap_or_else(|| self.execute_standalone_player_action(request, driver));
-        }
-        if let Some(request) = ObjectAction::decode(action)? {
-            return request
-                .apply_to(driver, self.engine.interpreter())
-                .unwrap_or_else(|| Ok(self.execute_standalone_object_action(request)));
-        }
-        self.execute_legacy_action_with_driver(action, driver)
     }
 
     pub(crate) fn execute_legacy_action_with_driver(
@@ -133,14 +90,14 @@ impl<'engine> ScriptActionDispatcher<'engine> {
 /// Script condition evaluator compatibility stub.
 ///
 /// C++ Reference: `ScriptConditions::evaluateCondition()`.
-pub struct ScriptConditionEvaluator<'engine> {
+pub(crate) struct ScriptConditionEvaluator<'engine> {
     engine: &'engine ScriptEngine,
     state: &'engine RefCell<ScriptContext>,
 }
 
 impl<'engine> ScriptConditionEvaluator<'engine> {
     /// Dispatch synchronously on this engine using caller-owned operation state.
-    pub fn new(engine: &'engine ScriptEngine, state: &'engine RefCell<ScriptContext>) -> Self {
+    pub(crate) fn new(engine: &'engine ScriptEngine, state: &'engine RefCell<ScriptContext>) -> Self {
         Self { engine, state }
     }
 

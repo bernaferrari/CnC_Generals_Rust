@@ -6,7 +6,7 @@
 bitflags! {
     /// Weapon bonus condition flags (matching C++ WeaponBonusConditionFlags)
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-    pub struct WeaponBonusConditionFlags: u32 {
+    pub(crate) struct WeaponBonusConditionFlags: u32 {
         const GARRISONED = 1 << 0;
         const HORDE = 1 << 1;
         const CONTINUOUS_FIRE_MEAN = 1 << 2;
@@ -38,13 +38,6 @@ bitflags! {
 }
 
 impl WeaponBonusConditionFlags {
-    pub fn new() -> Self {
-        Self::none()
-    }
-
-    pub fn none() -> Self {
-        Self::from_bits_truncate(0)
-    }
 
     // The object CRC mask reserves bit 8. The simulation's enum is dense.
     const RESERVED_BIT: u32 = 1 << WeaponBonusConditionType::Enthusiastic as u8;
@@ -60,16 +53,12 @@ impl WeaponBonusConditionFlags {
         let dense = (bits & lower) | ((bits >> 1) & !lower);
         generals_sim::weapon::WeaponBonusConditionFlags::from_bits(u64::from(dense))
     }
-
-    pub fn clear(&mut self, condition: WeaponBonusConditionType) {
-        self.remove(Self::for_condition(condition));
-    }
 }
 
 bitflags! {
     /// Weapon set flags (matching C++ WeaponSetFlags)
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct WeaponSetFlags: u32 {
+    pub(crate) struct WeaponSetFlags: u32 {
         const PRIMARY_WEAPON = 1 << 0;
         const SECONDARY_WEAPON = 1 << 1;
         const TERTIARY_WEAPON = 1 << 2;
@@ -81,17 +70,8 @@ bitflags! {
 }
 
 impl WeaponSetFlags {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::empty()
-    }
-
-    pub fn test(&self, weapon_set_type: WeaponSetType) -> bool {
-        match weapon_set_type {
-            WeaponSetType::Primary => self.contains(Self::PRIMARY_WEAPON),
-            WeaponSetType::Secondary => self.contains(Self::SECONDARY_WEAPON),
-            WeaponSetType::Tertiary => self.contains(Self::TERTIARY_WEAPON),
-            WeaponSetType::Passenger => self.contains(Self::PASSENGER_WEAPON),
-        }
     }
 }
 
@@ -104,13 +84,13 @@ impl Default for WeaponSetFlags {
 bitflags! {
     /// Upgrade mask (matching C++ UpgradeMaskType)
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct UpgradeMaskType: u128 {
+    pub(crate) struct UpgradeMaskType: u128 {
         // Define upgrade bits as needed
     }
 }
 
 impl UpgradeMaskType {
-    pub fn none() -> Self {
+    pub(crate) fn none() -> Self {
         Self::empty()
     }
 }
@@ -118,7 +98,7 @@ impl UpgradeMaskType {
 bitflags! {
     /// Player mask (matching C++ PlayerMaskType)
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct PlayerMaskType: u32 {
+    pub(crate) struct PlayerMaskType: u32 {
         const PLAYER_1 = 1 << 0;
         const PLAYER_2 = 1 << 1;
         const PLAYER_3 = 1 << 2;
@@ -131,11 +111,11 @@ bitflags! {
 }
 
 impl PlayerMaskType {
-    pub fn none() -> Self {
+    pub(crate) fn none() -> Self {
         Self::empty()
     }
 }
 
 /// All players mask (matching C++ PLAYERMASK_ALL = 0xffff)
-pub const PLAYERMASK_ALL: PlayerMaskType = PlayerMaskType::all();
+pub(crate) const PLAYERMASK_ALL: PlayerMaskType = PlayerMaskType::all();
 

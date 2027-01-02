@@ -1,12 +1,5 @@
-use crate::ai::group::AIGroup;
-use crate::ai::object_registry::{
-    get_legacy_object, register_legacy_object, unregister_legacy_object,
-};
 use crate::common::*;
-use crate::object::*;
-use crate::team::Team;
 
-use std::sync::{Arc, RwLock};
 
 /// Squad represents a collection of objects for AI targeting and management
 ///
@@ -16,7 +9,7 @@ use std::sync::{Arc, RwLock};
 /// - Squads are for targeting and tactical operations
 ///
 /// Membership is ID-first. Object handles are resolved for the duration of an op.
-pub struct Squad {
+pub(crate) struct Squad {
     /// Object IDs in this squad
     object_ids: Vec<ObjectID>,
 }
@@ -31,105 +24,10 @@ impl std::fmt::Debug for Squad {
 
 impl Squad {
     /// Create a new empty squad
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             object_ids: Vec::new(),
         }
-    }
-
-    /// Add an object by ID to the squad
-    pub fn add_object_id(&mut self, object_id: ObjectID) {
-        if self.object_ids.contains(&object_id) {
-            return;
-        }
-        self.object_ids.push(object_id);
-    }
-
-    /// Remove an object by ID from the squad
-    pub fn remove_object_id(&mut self, object_id: ObjectID) {
-        self.object_ids.retain(|&id| id != object_id);
-        unregister_legacy_object(object_id);
-    }
-
-    /// C++ `Squad::addObjectID` / `addObject`: append membership without
-    /// coalescing repeated message arguments.
-    pub(crate) fn push_object_id_exact(&mut self, object_id: ObjectID) {
-        self.object_ids.push(object_id);
-    }
-
-    /// C++ `Squad::removeObject`: erase only the first matching membership.
-    /// This exact-world operation deliberately has no legacy-registry side effect.
-    pub(crate) fn remove_first_object_id_exact(&mut self, object_id: ObjectID) {
-        if let Some(index) = self.object_ids.iter().position(|id| *id == object_id) {
-            self.object_ids.remove(index);
-        }
-    }
-
-    /// Replace membership after C++ `Squad::getAllObjects` pruned IDs missing
-    /// from the exact owning world. Unselectable-but-present objects remain.
-    pub(crate) fn replace_object_ids_exact(&mut self, object_ids: Vec<ObjectID>) {
-        self.object_ids = object_ids;
-    }
-
-    /// Clear all objects from the squad
-    pub fn clear_squad(&mut self) {
-        self.object_ids.clear();
-    }
-
-    /// C++ `Squad::getLiveObjects` — prune `!Object::isSelectable()` only.
-    /// A leftover-registry miss is not C++ `findObjectByID` NULL (destroyed):
-    /// live-host objects live in Main, so keep the member (garrisoned/transported
-    /// riders stay on the squad). Only the returned list is filtered; authored
-    /// membership stays unchanged, matching the old Rust host adapter.
-    pub fn get_live_object_ids(&self) -> Vec<ObjectID> {
-        let mut live = Vec::new();
-        for &obj_id in &self.object_ids {
-            let Some(obj) = self.find_object_by_id(obj_id) else {
-                live.push(obj_id);
-                continue;
-            };
-            if obj
-                .try_read()
-                .map(|obj_ref| obj_ref.is_selectable())
-                .unwrap_or(false)
-            {
-                live.push(obj_id);
-            }
-        }
-        live
-    }
-
-    /// Fill this squad with members of an AIGroup
-    pub fn squad_from_ai_group(&mut self, ai_group: &AIGroup, clear_squad_first: bool) {
-        if clear_squad_first {
-            self.clear_squad();
-        }
-
-        self.object_ids = ai_group.get_all_ids_snapshot();
-    }
-
-    /// Create an AIGroup from this squad
-    /// When creating the AIGroup from the Squad, the old AIGroup affiliations are broken
-    pub fn ai_group_from_squad(&mut self, ai_group: &mut AIGroup) -> Result<(), String> {
-        for object_id in self.get_live_object_ids() {
-            ai_group.add_by_id(object_id)?;
-        }
-
-        Ok(())
-    }
-
-    /// Get all object IDs in the squad
-    pub fn get_object_ids(&self) -> &Vec<ObjectID> {
-        &self.object_ids
-    }
-
-    /// Check if squad is empty
-    pub fn is_empty(&self) -> bool {
-        self.object_ids.is_empty()
-    }
-
-    fn find_object_by_id(&self, obj_id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-        get_legacy_object(obj_id)
     }
 }
 

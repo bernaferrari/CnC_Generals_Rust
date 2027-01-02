@@ -5,39 +5,21 @@
 
 // Enumeration types matching C++ definitions
 
-pub use generals_sim::object::ObjectStatusTypes;
+pub(crate) use generals_sim::object::ObjectStatusTypes;
 
 /// Disabled types (matching C++ DisabledType order).
 ///
 /// Definition hoisted into `Common` (`common::thing::update_module`) alongside
 /// `DisabledMaskType`, which its helpers take as an argument. Re-exported here
 /// so the `crate::common::DisabledType` path stays stable.
-pub use game_engine::common::thing::update_module::DisabledType;
+pub(crate) use game_engine::common::thing::update_module::DisabledType;
 
-/// Weapon set types (matching C++ WeaponSetType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WeaponSetType {
-    Primary,
-    Secondary,
-    Tertiary,
-    Passenger,
-}
-
-pub use generals_sim::weapon::WeaponSlotType;
-
-/// Weapon lock types (matching C++ WeaponLockType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WeaponLockType {
-    None,
-    Acquiring,
-    Locked,
-    LockedTemporarily,
-}
+pub(crate) use generals_sim::weapon::WeaponSlotType;
 
 bitflags! {
     /// Script-driven status overrides (`ObjectScriptStatusBit` in C++).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct ObjectScriptStatusBits: u8 {
+    pub(crate) struct ObjectScriptStatusBits: u8 {
         const DISABLED    = 0x01;
         const UNPOWERED   = 0x02;
         const UNSELLABLE  = 0x04;
@@ -46,76 +28,21 @@ bitflags! {
     }
 }
 
-pub use generals_sim::object::ObjectShroudStatus;
-
-/// Radar priority levels (`RadarPriorityType` in C++).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub enum RadarPriorityType {
-    Invalid = 0,
-    NotOnRadar = 1,
-    Structure = 2,
-    Unit = 3,
-    LocalUnitOnly = 4,
-}
+pub(crate) use generals_sim::object::ObjectShroudStatus;
 
 // Re-export canonical CommandSourceType from Common (matches C++ with #[repr(u32)])
-pub use game_engine::common::game_common::CommandSourceType;
+pub(crate) use game_engine::common::game_common::CommandSourceType;
 
-pub use game_engine::common::thing::ai_update_data::LocomotorSetType;
 
 // Re-export AbleToAttackType helpers from Common (C++ bitmask semantics)
-pub use game_engine::common::game_common::{AbleToAttackType, is_forced_attack};
 
-/// Turret identifiers (`WhichTurretType` in C++).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(i32)]
-pub enum WhichTurretType {
-    Invalid = -1,
-    Main = 0,
-    Alt = 1,
-    MaxTurrets = 2,
-}
 
-pub use generals_sim::special_power::SpecialPowerType;
-
-/// Weapon choice criteria (matching C++ WeaponChoiceCriteria)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WeaponChoiceCriteria {
-    Prefer,
-    RequireToFire,
-    PreferMostDamage,
-}
-
-pub use generals_sim::weapon::WeaponBonusConditionType;
-
-/// Armor set type (matching C++ ArmorSet.h:19-30 ArmorSetType)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ArmorSetType {
-    Veteran = 0,
-    Elite = 1,
-    Hero = 2,
-    PlayerUpgrade = 3,
-    WeakVersusBaseDefenses = 4,
-    SecondLife = 5,
-    CrateUpgradeOne = 6,
-    CrateUpgradeTwo = 7,
-}
-
-/// Weapon status (matching C++ WeaponStatus)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WeaponStatus {
-    Ready,
-    BetweenShots,
-    Reloading,
-    PreAttack,
-}
+pub(crate) use generals_sim::weapon::WeaponBonusConditionType;
 
 /// Pathfind layer enum (matching C++ PathfindLayerEnum)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
-pub enum PathfindLayerEnum {
+pub(crate) enum PathfindLayerEnum {
     Invalid = 0,
     Ground = 1,
     Top = 2,
@@ -141,7 +68,7 @@ pub enum PathfindLayerEnum {
 }
 
 impl PathfindLayerEnum {
-    pub fn from_u32(value: u32) -> Self {
+    pub(crate) fn from_u32(value: u32) -> Self {
         match value {
             0 => PathfindLayerEnum::Invalid,
             1 => PathfindLayerEnum::Ground,
@@ -171,11 +98,10 @@ impl PathfindLayerEnum {
 // FormationID moved to `generals_game_domain::primitives` under hq-z1ahpj.1
 // (re-exported via `pub use` in `primitives.rs`).
 
-pub use generals_sim::object::VeterancyLevel;
+pub(crate) use generals_sim::object::VeterancyLevel;
 // Re-export canonical Relationship from Common (Enemies=0, Neutral=1, Allies=2 matching C++)
-pub use game_engine::common::game_common::Relationship;
+pub(crate) use game_engine::common::game_common::Relationship;
 
 // Re-export canonical DamageType/DeathType from damage_system (38/21 C++-correct variants)
-pub use crate::weapon::damage_system::{DamageType, DeathType};
 
-pub use generals_sim::kind_of::classic::{KindOf, kindof_from_name};
+pub(crate) use generals_sim::kind_of::classic::KindOf;

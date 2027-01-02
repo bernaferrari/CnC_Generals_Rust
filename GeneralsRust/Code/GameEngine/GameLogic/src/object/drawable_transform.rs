@@ -7,64 +7,25 @@ use super::*;
 
 impl Drawable {
     /// C++ `Drawable::setDrawableOpacity` — sets explicit/override alpha.
-    pub fn set_drawable_opacity(&mut self, opacity: Real) {
+    pub(crate) fn set_drawable_opacity(&mut self, opacity: Real) {
         self.material.alpha = opacity.clamp(0.0, 1.0);
-    }
-
-    /// C++ `Drawable::getEffectiveOpacity` = explicit * stealth pulse.
-    pub fn get_effective_opacity(&self) -> Real {
-        (self.material.alpha * self.stealth.effective_stealth_opacity).clamp(0.0, 1.0)
-    }
-
-    pub fn time_to_fade(&self) -> UnsignedInt {
-        self.fade.duration()
-    }
-
-    pub fn time_elapsed_fade(&self) -> UnsignedInt {
-        self.fade.elapsed()
     }
 
     /// C++ `Drawable::fadeIn` (Drawable.cpp:1059-1065).
     /// OCL GenericObjectCreationNugget calls this when `FadeIn` is set.
-    pub fn fade_in(&mut self, frames: UnsignedInt) {
+    pub(crate) fn fade_in(&mut self, frames: UnsignedInt) {
         self.set_drawable_opacity(0.0);
         self.fade.start_in(frames);
     }
 
     /// C++ `Drawable::fadeOut` (Drawable.cpp:1048-1054).
-    pub fn fade_out(&mut self, frames: UnsignedInt) {
+    pub(crate) fn fade_out(&mut self, frames: UnsignedInt) {
         self.set_drawable_opacity(1.0);
         self.fade.start_out(frames);
     }
 
-    /// One C++ `updateDrawable` fade tick: ramp opacity, then increment elapsed.
-    pub fn update_fade(&mut self) {
-        if let Some(opacity) = self.fade.advance() {
-            self.set_drawable_opacity(opacity);
-        }
-    }
-
-    /// Set effective stealth opacity using C++ pulse semantics.
-    /// `pulse_factor` is clamped [0..1], and `explicit_opacity` updates the stealth floor when set.
-    pub fn set_effective_opacity(&mut self, pulse_factor: Real, explicit_opacity: Option<Real>) {
-        if let Some(opacity) = explicit_opacity {
-            self.stealth.stealth_factor = opacity.clamp(0.0, 1.0);
-        }
-
-        let pf = pulse_factor.clamp(0.0, 1.0);
-        let pulse_margin = 1.0 - self.stealth.stealth_factor;
-        let pulse_amount = pulse_margin * pf;
-        self.stealth.effective_stealth_opacity =
-            (self.stealth.stealth_factor + pulse_amount).clamp(0.0, 1.0);
-    }
-
-    /// C++ Drawable::setSecondMaterialPassOpacity — heat-vision overlay.
-    pub fn set_second_material_pass_opacity(&mut self, opacity: Real) {
-        self.material.second_material_pass_opacity = opacity.clamp(0.0, 1.0);
-    }
-
     /// Set stealth appearance mode and hidden state (C++ Drawable::setStealthLook parity).
-    pub fn set_stealth_look(&mut self, look: StealthLookType) {
+    pub(crate) fn set_stealth_look(&mut self, look: StealthLookType) {
         if look == self.stealth.stealth_look {
             return;
         }
@@ -98,7 +59,7 @@ impl Drawable {
         self.update_hidden_status();
     }
 
-    pub fn get_stealth_look(&self) -> StealthLookType {
+    pub(crate) fn get_stealth_look(&self) -> StealthLookType {
         self.stealth.stealth_look
     }
 
@@ -134,32 +95,13 @@ impl Drawable {
 
     /// Clear model condition flags
     /// Updates the model conditions by clearing the specified flags
-    pub fn clear_model_condition_flags(&mut self, clear: ModelConditionFlags) {
+    pub(crate) fn clear_model_condition_flags(&mut self, clear: ModelConditionFlags) {
         self.material.model_conditions &= !clear;
         self.update_conditional_model();
     }
 
-    /// Set the orientation (rotation) of the drawable
-    /// Updates the world rotation to reflect the new angle
-    pub fn set_orientation(&mut self, angle: Real) {
-        // Update the Y-axis rotation (yaw) and rebuild world transform.
-        self.pose.world_rotation.y = angle;
-        let rotation = Quat::from_euler(
-            EulerRot::XYZ,
-            self.pose.world_rotation.x,
-            self.pose.world_rotation.y,
-            self.pose.world_rotation.z,
-        );
-        let new_transform = Matrix3D::from_scale_rotation_translation(
-            self.pose.world_scale,
-            rotation,
-            self.pose.world_position,
-        );
-        self.set_transform(new_transform);
-    }
-
     /// Get the current world position of the drawable
-    pub fn get_position(&self) -> Coord3D {
+    pub(crate) fn get_position(&self) -> Coord3D {
         self.pose.world_position
     }
 
@@ -168,141 +110,19 @@ impl Drawable {
         self.pose.transform
     }
 
-    /// Get current world-space bounding box.
-    pub fn get_bounding_box(&self) -> BoundingBox {
-        self.geometry.bounding_box.clone()
-    }
-
-    /// Get current world-space bounding sphere radius.
-    pub fn get_bounding_sphere_radius(&self) -> Real {
-        self.geometry.bounding_sphere.radius
-    }
-
     /// Get decomposed world scale used by bone-space conversions.
-    pub fn get_world_scale(&self) -> Coord3D {
+    pub(crate) fn get_world_scale(&self) -> Coord3D {
         self.pose.world_scale
     }
 
     /// Get the object associated with this drawable
-    pub fn get_object(&self) -> Option<Arc<std::sync::RwLock<crate::object::Object>>> {
+    pub(crate) fn get_object(&self) -> Option<Arc<std::sync::RwLock<crate::object::Object>>> {
         self.object_ref.as_ref().and_then(|weak| weak.upgrade())
-    }
-
-    pub(crate) fn bind_object_ref(&mut self, object: &Arc<RwLock<crate::object::Object>>) {
-        self.object_ref = Some(Arc::downgrade(object));
-    }
-
-    /// C++ `Drawable::friend_bindToObject` + `GameLogic::bindObjectAndDrawable`.
-    pub fn friend_bind_to_object(&mut self, object: &Arc<RwLock<crate::object::Object>>) {
-        let Some(new_object_id) = object.read().ok().map(|guard| guard.get_id()) else {
-            return;
-        };
-        self.friend_bind_to_object_with_id(new_object_id, object);
-    }
-
-    /// Bind when the caller already owns the Object's write guard and has its
-    /// identity. Object::initObject calls GameLogic::sendObjectCreated(this)
-    /// synchronously; reacquiring the Object lock there deadlocks.
-    pub(crate) fn friend_bind_to_object_with_id(
-        &mut self,
-        new_object_id: u32,
-        object: &Arc<RwLock<crate::object::Object>>,
-    ) {
-        self.install_object_association(new_object_id, object);
-        self.notify_draw_modules_bound_to_current_object();
-    }
-
-    fn install_object_association(
-        &mut self,
-        new_object_id: u32,
-        object: &Arc<RwLock<crate::object::Object>>,
-    ) {
-        let previous_object_id = self.object_id;
-        if let Some(client) = TheGameClient::get() {
-            // A replacement Drawable for the *same* object must also retire
-            // its predecessor's model output. C++ has no cross-drawable global
-            // output cache to make that stale state visible for another frame.
-            client.clear_object_model_draws(new_object_id);
-            if previous_object_id != new_object_id {
-                client.clear_object_model_draws(previous_object_id);
-            }
-        }
-        self.object_id = new_object_id;
-        self.bind_object_ref(object);
-    }
-
-    /// Install the actual association before callbacks, then release Drawable.
-    /// The caller supplies facts from its exact Object borrow; no ID lookup.
-    pub(crate) fn bind_to_object_with_context(
-        drawable: &Arc<RwLock<Self>>,
-        object: &Arc<RwLock<crate::object::Object>>,
-        binding: &DrawModuleBindingContext,
-    ) {
-        let (modules, facts, visual_owner) = {
-            let mut draw = crate::write_or_recover(drawable);
-            draw.install_object_association(binding.owner_id, object);
-            (
-                draw.draw_modules(),
-                draw.model_draw_context(),
-                draw.visual_owner.clone(),
-            )
-        };
-        let mut bound = binding.clone();
-        bound.visual_owner = visual_owner;
-        Self::dispatch_bound_draw_modules(modules, &bound, &facts);
-    }
-
-    fn dispatch_bound_draw_modules(
-        modules: Vec<DrawableModuleHandle>,
-        binding: &DrawModuleBindingContext,
-        facts: &ModelDrawContext,
-    ) {
-        for module_handle in modules {
-            module_handle.with_module(|module| {
-                let mut handled = false;
-                with_draw_module_mut(module, |draw| {
-                    handled = draw.on_drawable_bound_to_object_with_context(binding, facts);
-                });
-                if !handled {
-                    with_draw_module_mut(module, |draw| {
-                        draw.bind_owner_id(binding.owner_id);
-                    });
-                    module.on_drawable_bound_to_object();
-                }
-            });
-        }
-    }
-
-    /// Notify draw modules only after this Drawable has a resolved gameplay
-    /// object association. Used by both the ordinary bind path and Xfer load.
-    pub(super) fn notify_draw_modules_bound_to_current_object(&mut self) {
-        if self.object_id == INVALID_ID
-            || self
-                .object_ref
-                .as_ref()
-                .and_then(|weak| weak.upgrade())
-                .is_none()
-        {
-            return;
-        }
-
-        // C++ Drawable::friend_bindToObject notifies each DrawModule after the
-        // object association has been installed.  Rebinding owner IDs here is
-        // essential: the normal GameClient allocation path constructs with
-        // INVALID_ID and the factory path may construct before this callback.
-        for module_handle in self.draw_entries() {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.bind_owner_id(self.object_id);
-                });
-                module.on_drawable_bound_to_object();
-            });
-        }
     }
 
     /// Get current worldspace client bone positions
     /// Returns the transform matrix for a specific bone in worldspace
-    pub fn get_current_worldspace_client_bone_positions(
+    pub(crate) fn get_current_worldspace_client_bone_positions(
         &self,
         bone_name: &str,
     ) -> Option<Matrix3D> {
@@ -363,185 +183,5 @@ impl Drawable {
             return None;
         }
         self.get_bone_transform(bone_name)
-    }
-
-    /// C++ `Drawable::getCurrentClientBonePositions` (Drawable.cpp:776-802).
-    /// Walks W3D draw modules' current (animated) client bones.
-    pub fn get_current_client_bone_positions(
-        &self,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-    ) -> i32 {
-        let mut count = 0;
-        let mut remaining = positions.len().min(transforms.len());
-        for module_handle in self.draw_entries() {
-            if remaining == 0 {
-                break;
-            }
-            let sub = module_handle
-                .with_object_draw_interface(|draw| {
-                    draw.get_current_bone_positions(
-                        bone_name_prefix,
-                        start_index,
-                        &mut positions[count..],
-                        &mut transforms[count..],
-                        remaining,
-                    )
-                })
-                .unwrap_or(0);
-            if sub > 0 {
-                count += sub;
-                remaining = remaining.saturating_sub(sub);
-            }
-        }
-        count as i32
-    }
-
-    /// Set animation to loop in N frames
-    ///
-    /// This call says, "I want the current animation (if any) to take n frames to complete a single cycle".
-    /// If it's a looping anim, each loop will take n frames.
-    /// Note that you must call this AFTER setting the condition codes.
-    ///
-    /// Reference: C++ Drawable.h:469 - setAnimationLoopDuration
-    pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
-        for module_handle in &self.modules {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.set_animation_loop_duration(num_frames);
-                });
-            });
-        }
-    }
-
-    /// Set animation completion time
-    ///
-    /// Similar to setAnimationLoopDuration, but assumes that the current state is a "ONCE",
-    /// and is smart about transition states... if there is a transition state "inbetween",
-    /// it is included in the completion time.
-    ///
-    /// Reference: C++ Drawable.h:475 - setAnimationCompletionTime
-    pub fn set_animation_completion_time(&mut self, num_frames: u32) {
-        for module_handle in &self.modules {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.set_animation_completion_time(num_frames);
-                });
-            });
-        }
-    }
-
-    /// Set animation frame manually
-    ///
-    /// Manually set a drawable's current animation to a specific frame.
-    ///
-    /// Reference: C++ Drawable.h:478 - setAnimationFrame
-    pub fn set_animation_frame(&mut self, frame: i32) {
-        for module_handle in &self.modules {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.set_animation_frame(frame);
-                });
-            });
-        }
-    }
-
-    /// Show or hide a named sub-object on the drawable.
-    /// Mirrors C++ Drawable::showSubObject.
-    pub fn show_sub_object(&mut self, name: &str, show: bool) {
-        for module_handle in &self.modules {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.show_sub_object(name, show);
-                });
-            });
-        }
-    }
-
-    /// Update supply crate visual status on draw modules.
-    /// Matches C++ Drawable::updateDrawableSupplyStatus.
-    pub fn update_supply_status(&mut self, max_supply: i32, current_supply: i32) {
-        // C++ Drawable::set/clearModelConditionState(CARRYING) before modules.
-        // Do not propagate here: this function is already the module notify,
-        // and set_model_condition_state would re-enter the draw modules.
-        if current_supply > 0 {
-            self.material
-                .model_conditions
-                .insert(ModelConditionFlags::CARRYING);
-        } else {
-            self.material
-                .model_conditions
-                .remove(ModelConditionFlags::CARRYING);
-        }
-        self.update_conditional_model();
-        self.propagate_model_condition_state_to_draw_modules();
-        for entry in self.draw_entries() {
-            entry.with_object_draw_interface(|draw| {
-                draw.update_supply_status(max_supply, current_supply);
-            });
-        }
-    }
-
-    /// Route weapon-fire FX handling through draw modules.
-    /// Mirrors C++ `Drawable::handleWeaponFireFX`.
-    pub fn handle_weapon_fire_fx(
-        &mut self,
-        weapon_slot: WeaponSlotType,
-        barrel_index: i32,
-        fx: Option<&crate::effects::FXList>,
-        victim_pos: &Coord3D,
-        weapon_speed: f32,
-        damage_radius: f32,
-        source_pose: Option<&crate::object::draw::draw_module::WeaponFireFxSource>,
-    ) -> bool {
-        let slot_index = weapon_slot as usize;
-        let mut bone_name = None;
-        for entry in self.draw_entries() {
-            entry.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    if bone_name.is_some() {
-                        return;
-                    }
-                    bone_name = draw.fx_bone_name_for_shot(slot_index, barrel_index);
-                });
-            });
-        }
-        let live_bone = bone_name
-            .as_deref()
-            .and_then(|name| self.get_bone_transform(name));
-        let mut handled = false;
-        for entry in self.draw_entries() {
-            entry.with_module(|module| {
-                with_object_draw_interface_mut(module, |draw| {
-                    if draw.handle_weapon_fire_fx(
-                        slot_index,
-                        barrel_index,
-                        fx,
-                        victim_pos,
-                        weapon_speed,
-                        damage_radius,
-                        source_pose,
-                        live_bone.as_ref(),
-                    ) {
-                        handled = true;
-                    }
-                });
-            });
-        }
-        handled
-    }
-
-    /// Apply pending sub-object visibility changes.
-    /// Mirrors C++ Drawable::updateSubObjects.
-    pub fn update_sub_objects(&mut self) {
-        for module_handle in &self.modules {
-            module_handle.with_module(|module| {
-                with_draw_module_mut(module, |draw| {
-                    draw.update_sub_objects();
-                });
-            });
-        }
     }
 }

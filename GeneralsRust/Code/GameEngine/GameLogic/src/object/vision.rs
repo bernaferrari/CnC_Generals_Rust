@@ -3,15 +3,12 @@
 //! Split from `object_vision.rs` so new C++-parity logic does not grow that
 //! file and `object.rs` only needs `mod vision`.
 
-#![allow(unused_imports)]
 
-use super::object_impl_imports::*;
 use super::*;
-use crate::common::RadarPriorityType;
 
 impl Object {
     /// C++ `Object::getShroudClearingRange` (Object.cpp:5128-5156).
-    pub fn get_shroud_clearing_range(&self) -> Real {
+    pub(crate) fn get_shroud_clearing_range(&self) -> Real {
         if self.test_status(ObjectStatusTypes::UnderConstruction) {
             return self.get_geometry_info().get_bounding_circle_radius();
         }
@@ -19,7 +16,7 @@ impl Object {
     }
 
     /// C++ `Object::setShroudClearingRange` (Object.cpp:5159-5191).
-    pub fn set_shroud_clearing_range(&mut self, range: Real) {
+    pub(crate) fn set_shroud_clearing_range(&mut self, range: Real) {
         let range = range.max(0.0);
         if range == self.vision.clearing_range {
             return;
@@ -31,15 +28,8 @@ impl Object {
         }
     }
 
-    /// The saved C++ private bit is updated at transform and boundary phases.
-    pub(crate) fn refresh_off_map_status(&mut self, extent: &crate::common::Region3D) {
-        let off_map = !extent.is_in_region_no_z(self.get_position());
-        self.flags
-            .set_private(ObjectPrivateStatusBits::OffMap, off_map);
-    }
-
     /// C++ `Object::getShroudedStatus` (Object.cpp:1778-1788).
-    pub fn get_shrouded_status(&self, player_index: i32) -> ObjectShroudStatus {
+    pub(crate) fn get_shrouded_status(&self, player_index: i32) -> ObjectShroudStatus {
         if self.is_kind_of(KindOf::AlwaysVisible) {
             return ObjectShroudStatus::Clear;
         }

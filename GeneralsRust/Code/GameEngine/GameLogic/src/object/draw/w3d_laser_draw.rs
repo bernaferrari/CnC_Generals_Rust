@@ -8,14 +8,13 @@
 
 use super::draw_module::*;
 use crate::common::*;
-use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
-use game_engine::common::thing::module::{Module, ModuleData};
+use game_engine::common::thing::module::{Module,};
 use generals_game_domain::math::PortableMath as _;
-pub use generals_presentation::draw::LaserDrawInput;
+pub(crate) use generals_presentation::draw::LaserDrawInput;
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData;
 
 pub struct W3DLaserDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
@@ -32,11 +31,6 @@ pub struct W3DLaserDraw {
 }
 
 impl W3DLaserDraw {
-    pub fn new(data: W3DLaserDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(
-            data,
-        ))
-    }
 
     pub fn new_with_module_data(
         data: game_engine::common::thing::module::ModuleDataHandle,
@@ -56,13 +50,13 @@ impl W3DLaserDraw {
         }
     }
 
-    pub fn bind_owner_id(&mut self, _owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, _owner_id: ObjectID) {
         // The driving Drawable supplies its own sibling update at draw time.
         self.self_dirty = true;
     }
 
     /// Get the laser template width (outer beam width)
-    pub fn get_laser_template_width(&self) -> Option<Real> {
+    pub(crate) fn get_laser_template_width(&self) -> Option<Real> {
         Some(draw_data::<W3DLaserDrawModuleData>(&self.data)?.outer_beam_width * 0.5)
     }
 
@@ -317,7 +311,7 @@ impl W3DLaserDraw {
             .collect()
     }
 
-    pub fn texture_name(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, str>> {
+    pub(crate) fn texture_name(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, str>> {
         let data = draw_data::<W3DLaserDrawModuleData>(&self.data)?;
         Some(parking_lot::MappedRwLockReadGuard::map(data, |data| {
             data.texture_name.as_str()
@@ -399,7 +393,7 @@ impl DrawModule for W3DLaserDraw {
     fn do_draw_module(
         &mut self,
         _transform_mtx: &Matrix3D,
-        time: &crate::helpers::DrawTimeObservation,
+        _time: &crate::helpers::DrawTimeObservation,
     ) {
         // Laser draw requires its owner's LaserUpdate, as in C++. Drawable::draw
         // supplies that input explicitly through draw_from_update. An isolated

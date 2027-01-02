@@ -1,55 +1,28 @@
 //! Effects system - FX and OCL helpers wired to game logic stores.
 
 use crate::common::types::FXListManagerInterface;
-use crate::common::{AsciiString, Coord3D, FXListId, NameKeyGenerator, ObjectID, Real};
-use crate::object::Object;
+use crate::common::{AsciiString, Coord3D, FXListId, NameKeyGenerator};
 use std::io;
-use std::sync::{Arc, RwLock};
 
 pub use crate::object_creation_list::store::ObjectCreationList;
-pub use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
-
-/// Particle system identifier (mirrors C++ ParticleSystemId).
-pub type ParticleSystemID = crate::common::ParticleSystemId;
-
-/// Particle system handle (in this port, the runtime ID is the handle).
-pub type ParticleSystem = ParticleSystemID;
 
 /// Immutable named reference to a client FX definition. Module data already
 /// owns this value; its copy-on-write name needs no additional Arc wrapper.
 #[derive(Debug, Clone)]
-pub struct FXList {
+pub(crate) struct FXList {
     name: AsciiString,
 }
 
 impl FXList {
-    pub fn new(name: &str) -> Self {
-        Self {
-            name: AsciiString::from(name),
-        }
-    }
 
-    /// Retain the canonical definition's immutable name buffer. No wrapper
-    /// allocation or ambient name-key work is needed when binding module data.
-    pub(crate) fn from_authored_name(name: &AsciiString) -> Self {
-        Self { name: name.clone() }
-    }
-
-    pub fn name(&self) -> &str {
+    pub(crate) fn name(&self) -> &str {
         self.name.as_str()
     }
 
-    pub fn id(&self) -> FXListId {
+    pub(crate) fn id(&self) -> FXListId {
         // The synchronous manager bridge decodes this ID in the calling
         // namespace. Never retain another world's numeric name key here.
         NameKeyGenerator::name_to_key(self.name()) as FXListId
-    }
-
-    fn resolve_id(&self, optional: Option<&str>) -> FXListId {
-        match optional {
-            Some(name) => NameKeyGenerator::name_to_key(name) as FXListId,
-            None => self.id(),
-        }
     }
 
     fn fx_manager()
@@ -59,50 +32,8 @@ impl FXList {
         })
     }
 
-    /// Execute a visual effect on an object with an optional source object.
-    pub fn do_fx_obj_ids(
-        &self,
-        object_id: ObjectID,
-        source_id: Option<ObjectID>,
-        optional: Option<&str>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let fx_mgr = Self::fx_manager()?;
-        fx_mgr.do_fx_obj_with_source(self.resolve_id(optional), object_id, source_id);
-        Ok(())
-    }
-
-    /// Execute a visual effect on an object with an optional source object.
-    pub fn do_fx_obj_with_source(
-        &self,
-        object: &Arc<RwLock<Object>>,
-        source: Option<&Arc<RwLock<Object>>>,
-        optional: Option<&str>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let object_id = {
-            let guard = object
-                .read()
-                .map_err(|_| io::Error::other("Object lock poisoned"))?;
-            guard.get_id()
-        };
-        let source_id = match source {
-            Some(source) => source.read().map(|guard| guard.get_id()).ok(),
-            None => None,
-        };
-
-        self.do_fx_obj_ids(object_id, source_id, optional)
-    }
-
-    /// Execute a visual effect on an object
-    pub fn do_fx_obj(
-        &self,
-        object: &Arc<RwLock<Object>>,
-        optional: Option<&str>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.do_fx_obj_with_source(object, None, optional)
-    }
-
     /// Execute a visual effect at a world-space position
-    pub fn do_fx_at_position(
+    pub(crate) fn do_fx_at_position(
         &self,
         position: &Coord3D,
     ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -110,48 +41,7 @@ impl FXList {
         fx_mgr.do_fx_pos(self.id(), position, None);
         Ok(())
     }
-
-    /// C++ `FXList::doFXPos(fxl, pos, mtx, weaponSpeed, victimPos, damageRadius)`.
-    pub fn do_fx_pos(
-        &self,
-        position: &Coord3D,
-        matrix: Option<&crate::common::Matrix3D>,
-        primary_speed: f32,
-        secondary: Option<&Coord3D>,
-        override_radius: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let fx_mgr = Self::fx_manager()?;
-        fx_mgr.do_fx_pos_ex(
-            self.id(),
-            position,
-            matrix,
-            primary_speed,
-            secondary,
-            override_radius,
-        );
-        Ok(())
-    }
-
 }
 
 impl ObjectCreationList {
-    /// Create objects from an object creation list.
-    ///
-    /// Matches the common C++ call pattern `ObjectCreationList::create(ocl, owner, NULL)`.
-    pub fn create(
-        ocl: &ObjectCreationList,
-        owner: &Arc<RwLock<Object>>,
-        _optional: Option<&str>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let owner_guard = owner
-            .read()
-            .map_err(|_| io::Error::other("Owner lock poisoned"))?;
-        let _primary_pos = owner_guard.get_position();
-
-        let ctx = crate::object_creation_list::live_creation_context();
-
-        let _ = ocl.create_with_objects(&ctx, &owner_guard, None, 0);
-        Ok(())
-    }
-
 }

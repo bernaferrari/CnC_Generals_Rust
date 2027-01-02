@@ -1,38 +1,6 @@
 // Bind script-frame callbacks to the receiving interpreter and game.
 
 impl ScriptEngine {
-    /// Update script engine
-    pub fn update(&self) -> GameLogicResult<()> {
-        let mut driver = CanonicalScriptExecutionDriver;
-        self.update_with_driver(
-            ScriptContext::at_frame(self.owning_logic_frame()),
-            &mut driver,
-        )
-    }
-
-    /// Advance a script frame on its supplied world. Only standalone callers
-    /// publish a compatibility engine for the duration of the walk.
-    pub fn update_with_driver(
-        &self,
-        context: ScriptContext,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        if driver.uses_receiving_script_bindings() {
-            self.advance_bound_script_frame(context, driver)
-        } else {
-            self.with_active(|| self.advance_bound_script_frame(context, driver))
-        }
-    }
-
-    fn advance_bound_script_frame(
-        &self,
-        context: ScriptContext,
-        driver: &mut dyn ScriptExecutionDriver,
-    ) -> GameLogicResult<()> {
-        self.with_script_program(context, driver, |runtime, frame, program| {
-            runtime.advance_frame(frame, program).map(|_| ())
-        })
-    }
 
     /// Populate the NamedObjectTracker from currently registered objects.
     ///
@@ -56,7 +24,7 @@ impl ScriptEngine {
 
     /// Notify the script engine that objects were created or destroyed.
     /// Mirrors C++ ScriptEngine::notifyOfObjectCreationOrDestruction().
-    pub fn notify_of_object_creation_or_destruction(&self) {
+    pub(crate) fn notify_of_object_creation_or_destruction(&self) {
         // ScriptEngine.cpp:7785-7788 records the frame only. Scanning live
         // objects here both changes cache timing and re-enters initializing
         // objects; createNamedCache belongs to the first script update.

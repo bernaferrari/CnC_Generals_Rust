@@ -2,11 +2,9 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-#![allow(unused_imports)]
 
 use super::object_impl_imports::*;
 use super::*;
-use crate::object::behavior::behavior_module::PPInfo;
 
 /// Adapt the value/ObjectID Common parking seam into the legacy GameLogic
 /// parking query. The only template input consumed by the legacy interface is
@@ -19,202 +17,34 @@ struct CommonParkingPlaceAdapter<'a> {
 impl crate::object::behavior::behavior_module::ParkingPlaceBehaviorInterface
     for CommonParkingPlaceAdapter<'_>
 {
-    fn should_reserve_door_when_queued(&self, thing_template: &ObjectTemplate) -> Bool {
-        self.behavior
-            .should_reserve_door_when_queued(thing_template.is_kind_of(KindOf::ProducedAtHelipad))
-    }
 
-    fn has_available_space_for(&self, thing_template: &ObjectTemplate) -> Bool {
-        self.behavior
-            .has_available_space_for(thing_template.is_kind_of(KindOf::ProducedAtHelipad))
-    }
 
-    fn has_reserved_space(&self, id: ObjectID) -> Bool {
-        self.behavior.has_reserved_space(id)
-    }
 
-    fn get_space_index(&self, id: ObjectID) -> Int {
-        self.behavior.get_space_index(id)
-    }
 
-    fn reserve_space(&mut self, id: ObjectID, parking_offset: Real, info: &mut PPInfo) -> Bool {
-        self.behavior.reserve_space(id, parking_offset, info)
-    }
 
-    fn release_space(&mut self, id: ObjectID) {
-        self.behavior.release_space(id)
-    }
 
-    fn reserve_runway(&mut self, id: ObjectID, for_landing: Bool) -> Bool {
-        self.behavior.reserve_runway(id, for_landing)
-    }
 
-    fn calc_pp_info(&self, id: ObjectID, info: &mut PPInfo) {
-        self.behavior.calc_pp_info(id, info)
-    }
 
-    fn release_runway(&mut self, id: ObjectID) {
-        self.behavior.release_runway(id)
-    }
 
-    fn get_runway_count(&self) -> Int {
-        self.behavior.get_runway_count()
-    }
 
-    fn get_runway_reservation(
-        &mut self,
-        runway: Int,
-        reservation_type: crate::object::behavior::behavior_module::RunwayReservationType,
-    ) -> ObjectID {
-        self.behavior
-            .get_runway_reservation(runway, reservation_type)
-    }
 
-    fn transfer_runway_reservation_to_next_in_line_for_takeoff(&mut self, id: ObjectID) {
-        self.behavior
-            .transfer_runway_reservation_to_next_in_line_for_takeoff(id)
-    }
 
-    fn get_approach_height(&self) -> Real {
-        self.behavior.get_approach_height()
-    }
 
-    fn get_landing_deck_height_offset(&self) -> Real {
-        self.behavior.get_landing_deck_height_offset()
-    }
 
-    fn set_healee(&mut self, healee: Option<ObjectID>, add: Bool) {
-        self.behavior.set_healee(healee, add)
-    }
 
-    fn kill_all_parked_units(&mut self) {
-        self.behavior.kill_all_parked_units()
-    }
 
-    fn calc_best_parking_assignment(
-        &mut self,
-        id: ObjectID,
-        pos: &mut Coord3D,
-        old_index: Option<&mut Int>,
-        new_index: Option<&mut Int>,
-    ) -> Bool {
-        self.behavior
-            .calc_best_parking_assignment(id, pos, old_index, new_index)
-    }
 
-    fn get_taxi_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
-        self.behavior.get_taxi_locations(id)
-    }
 
-    fn get_creation_locations(&self, id: ObjectID) -> Option<&Vec<Coord3D>> {
-        self.behavior.get_creation_locations(id)
-    }
 }
 
 impl ObjectHelpers {
-    fn install(
-        &mut self,
-        id: ObjectID,
-        template: &dyn ThingTemplate,
-        repulsors_enabled: Option<bool>,
-    ) {
-        // Object.cpp:301-305 — always ObjectSMCHelper / ModuleTag_SMCHelper.
-        if self.smc.is_none() {
-            self.smc = Some(crate::object::helper::ObjectSMCHelper::new());
-        }
-
-        // Object.cpp:307-335 — InactiveBody cannot take special damage.
-        let inactive_body = template
-            .get_behavior_module_info()
-            .iter()
-            .any(|entry| entry.name.as_str().eq_ignore_ascii_case("InactiveBody"));
-        if !inactive_body {
-            if self.status_damage.is_none() {
-                self.status_damage =
-                    Some(Box::new(crate::object::helper::StatusDamageHelper::new(id)));
-            }
-            if self.subdual_damage.is_none() {
-                self.subdual_damage = Some(Box::new(
-                    crate::object::helper::SubdualDamageHelper::new(id),
-                ));
-            }
-        }
-
-        // Object.cpp:337-347 — TheAI && enableRepulsors && KINDOF_CAN_BE_REPULSED.
-        if self.repulsor.is_none()
-            && template.is_kind_of(KindOf::CanBeRepulsed)
-            && repulsors_enabled.unwrap_or_else(compatibility_repulsors_enabled)
-        {
-            self.repulsor = Some(crate::object::helper::ObjectRepulsorHelper::new());
-        }
-
-        // Object.cpp:354-362 — shrubbery cannot defect.
-        if self.defection.is_none() && !template.is_kind_of(KindOf::Shrubbery) {
-            self.defection = Some(crate::object::helper::ObjectDefectionHelper::new());
-        }
-
-        // Object.cpp:364-384 — weapon helpers only if the template can have a weapon.
-        if template_can_possibly_have_any_weapon(template) {
-            if self.weapon_status.is_none() {
-                self.weapon_status = Some(Box::new(
-                    crate::object::helper::ObjectWeaponStatusHelper::new(true),
-                ));
-            }
-            if self.firing_tracker.is_none() {
-                self.firing_tracker = Some(Box::new(FiringTracker::new(id)));
-            }
-            if self.temp_weapon_bonus.is_none() {
-                self.temp_weapon_bonus = Some(Box::new(
-                    crate::object::helper::TempWeaponBonusHelper::new(id),
-                ));
-            }
-        }
-    }
-
-    fn append_behaviors(&self, behaviors: &mut Vec<BehaviorInterfaceHandle>) {
-        if self.smc.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectSMCHelper"));
-        }
-        if self.status_damage.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("StatusDamageHelper"));
-        }
-        if self.subdual_damage.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("SubdualDamageHelper"));
-        }
-        if self.repulsor.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectRepulsorHelper"));
-        }
-        if self.defection.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectDefectionHelper"));
-        }
-        if self.weapon_status.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("ObjectWeaponStatusHelper"));
-        }
-        if self.firing_tracker.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("FiringTracker"));
-        }
-        if self.temp_weapon_bonus.is_some() {
-            behaviors.push(BehaviorInterfaceHandle::helper("TempWeaponBonusHelper"));
-        }
-    }
 }
 
 impl InstalledStealth {
-    fn new(controller: StealthUpdateHandle) -> Self {
-        let disguise_identity = crate::lock_or_recover(&controller).disguise_identity_handle();
-        Self {
-            controller,
-            disguise_identity,
-        }
-    }
 }
 
 // Containers own their update through the containment interface and must
 // never receive a second scheduler proxy, even when they also advertise UPDATE.
-fn needs_update_registration(mask: ModuleInterfaceType) -> bool {
-    mask.0 & (ModuleInterfaceType::UPDATE | ModuleInterfaceType::CONTAIN).0
-        == ModuleInterfaceType::UPDATE.0
-}
 
 impl InstalledModules {
     /// Event-time queries use immutable metadata, preserving authored order
@@ -226,102 +56,6 @@ impl InstalledModules {
         self.entries
             .iter()
             .filter(move |entry| entry.supports(interface))
-    }
-
-    /// Preserve the C++ construction phases. The last matching interface wins
-    /// within each phase, including malformed duplicate container definitions.
-    fn install(
-        &mut self,
-        entries: Vec<Arc<ModuleEntry>>,
-        object: &Arc<RwLock<Object>>,
-        id: ObjectID,
-        unpublished: bool,
-    ) -> Result<(), String> {
-        self.entries.extend(entries);
-        for entry in self
-            .entries
-            .iter()
-            .filter(|entry| entry.supports(ModuleInterfaceType::CONTAIN))
-        {
-            if let Some(handle) = entry.with_module(|module| {
-                crate::contain_module_overrides::contain_handle_for_module(module)
-            }) {
-                self.contain = Some(handle);
-            }
-        }
-
-        // Object.cpp:430–436. The update proxy and physics interface borrow
-        // precisely the same module, even when their parent Object is unlocked.
-        for entry in &self.entries {
-            if let InstalledModule::Physics(module) = &entry.module {
-                crate::lock_or_recover(module).behavior_mut().bind_construction_owner(object, id);
-                self.physics = Some(PhysicsInterfaceHandle::from_module(Arc::clone(module)));
-            }
-        }
-
-        for entry in self.entries.iter().filter(|entry| entry.has_stealth) {
-            let handle = entry
-                .with_module(|module| {
-                    let module = module
-                        .as_any_mut()
-                        .downcast_mut::<crate::stealth_update::StealthUpdateModule>()?;
-                    Some(module.bind_construction_owner(object, unpublished))
-                })
-                .ok_or("stealth metadata does not match installed module")??;
-            self.stealth = Some(InstalledStealth::new(handle));
-        }
-        Ok(())
-    }
-
-    fn prepare_updates(&mut self, object_id: ObjectID) {
-        self.updates.clear();
-        for (module_index, entry) in self.entries.iter().enumerate() {
-            if !needs_update_registration(entry.mask()) {
-                continue;
-            }
-            let proxy: UpdateModulePtr = Arc::new(RwLock::new(ModuleUpdateProxy::new(
-                Arc::clone(entry),
-                object_id,
-            )));
-            let wake_frame = entry.with_module(|module| {
-                if let Some(slow_death) = (module as &mut dyn Any).downcast_mut::<
-                    crate::object::behavior::slow_death_behavior::SlowDeathBehavior,
-                >() {
-                    slow_death.bind_update_proxy(proxy.clone());
-                }
-                if let Some(spy) = (module as &mut dyn Any).downcast_mut::<
-                    crate::object::update::spy_vision_update::SpyVisionUpdateModule,
-                >() {
-                    spy.behavior_mut().bind_update_proxy(proxy.clone());
-                }
-                initial_update_wake_frame(module)
-            });
-            // Registration belongs to admission into a world, after all
-            // constructor callbacks have released their module guards.
-            self.updates.push(InstalledUpdateRegistration {
-                initial_wake_frame: wake_frame,
-                module_index: Some(module_index),
-                module: proxy,
-            });
-        }
-    }
-
-    fn install_helpers(
-        &mut self,
-        id: ObjectID,
-        template: &dyn ThingTemplate,
-        enabled: Option<bool>,
-    ) {
-        self.helpers.install(id, template, enabled);
-        // Object.cpp:299–437 orders helpers before authored behavior modules.
-        self.behaviors.clear();
-        self.helpers.append_behaviors(&mut self.behaviors);
-        self.behaviors.extend(
-            self.entries
-                .iter()
-                .cloned()
-                .map(BehaviorInterfaceHandle::template),
-        );
     }
 
     pub(super) fn upgrades(&self) -> impl Iterator<Item = &Arc<ModuleEntry>> {
@@ -340,87 +74,32 @@ impl InstalledModules {
 
 impl Object {
     // Module access
-    pub fn get_body_module(&self) -> Option<Arc<Mutex<dyn BodyModuleInterface>>> {
+    pub(crate) fn get_body_module(&self) -> Option<Arc<Mutex<dyn BodyModuleInterface>>> {
         self.installed.body.clone()
-    }
-
-    /// Compatibility alias that mirrors the original C++ Object API.
-    pub fn get_body(&self) -> Option<Arc<Mutex<dyn BodyModuleInterface>>> {
-        self.get_body_module()
     }
 
     pub(crate) fn set_body_module(&mut self, body: Option<Arc<Mutex<dyn BodyModuleInterface>>>) {
         self.installed.body = body;
     }
 
-    pub fn get_contain(&self) -> Option<Arc<Mutex<dyn ContainModuleInterface>>> {
+    pub(crate) fn get_contain(&self) -> Option<Arc<Mutex<dyn ContainModuleInterface>>> {
         self.installed.contain.clone()
     }
 
-    pub fn get_stealth(&self) -> Option<StealthUpdateHandle> {
-        self.installed
-            .stealth
-            .as_ref()
-            .map(|stealth| Arc::clone(&stealth.controller))
-    }
-
-    pub fn is_stealthed(&self) -> bool {
+    pub(crate) fn is_stealthed(&self) -> bool {
         self.test_status(ObjectStatusTypes::Stealthed)
     }
 
-    pub fn set_stealth_module(&mut self, controller: StealthUpdateHandle) {
-        self.installed.stealth = Some(InstalledStealth::new(controller));
-    }
-
-    pub fn disguise_identity(&self) -> Option<crate::stealth_update::DisguiseIdentity> {
-        self.installed
-            .stealth
-            .as_ref()?
-            .disguise_identity
-            .read()
-            .clone()
-    }
-
-    pub fn disguised_player_index(&self) -> Option<Int> {
-        self.installed
-            .stealth
-            .as_ref()?
-            .disguise_identity
-            .read()
-            .as_ref()
-            .map(|identity| identity.player_index)
-    }
-
-    pub fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
+    pub(crate) fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
         self.installed.ai.clone()
     }
 
-    pub fn get_ai(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
+    pub(crate) fn get_ai(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
         self.get_ai_update_interface()
     }
 
-    pub fn set_ai_update_interface(&mut self, ai: Option<Arc<Mutex<dyn AIUpdateInterface>>>) {
-        self.installed.ai = ai;
-    }
-
-    pub fn attach_ai_update_to_module(&mut self, ai: Arc<Mutex<dyn AIUpdateInterface>>) {
-        for entry in &self.installed.entries {
-            entry.with_module(|module| {
-                if let Some(ai_module) = (module as &mut dyn Any)
-                    .downcast_mut::<crate::object::update::ai_update_interface::AIUpdateInterfaceModule>()
-                {
-                    ai_module.set_runtime_ai(Arc::clone(&ai));
-                } else if let Some(dozer_module) = (module as &mut dyn Any)
-                    .downcast_mut::<crate::object::update::ai_update::dozer_ai_update::DozerAIUpdateModule>()
-                {
-                    dozer_module.set_runtime_ai(Arc::clone(&ai));
-                }
-            });
-        }
-    }
-
     /// Invoke a callback with the first dock update interface found.
-    pub fn with_dock_update_interface<F, R>(&self, func: F) -> Option<R>
+    pub(crate) fn with_dock_update_interface<F, R>(&self, func: F) -> Option<R>
     where
         F: FnMut(&mut dyn DockUpdateInterface) -> R,
     {
@@ -437,7 +116,7 @@ impl Object {
     }
 
     /// Invoke a callback with the first railed transport dock update interface found.
-    pub fn with_railed_transport_dock_update_interface<F, R>(&self, func: F) -> Option<R>
+    pub(crate) fn with_railed_transport_dock_update_interface<F, R>(&self, func: F) -> Option<R>
     where
         F: FnMut(&mut dyn RailedTransportDockUpdateInterface) -> R,
     {
@@ -456,32 +135,6 @@ impl Object {
         None
     }
 
-    /// Extend the first authored RadarUpdate on this exact owner. Drawable
-    /// publication precedes deadline/active state just as in C++ extendRadar.
-    pub fn extend_radar_at(&mut self, frame: UnsignedInt) {
-        let Some(entry) = self
-            .installed
-            .entries
-            .iter()
-            .find(|entry| {
-                entry.name().as_str() == "RadarUpdate"
-                    && entry.supports(ModuleInterfaceType::UPDATE)
-            })
-            .cloned()
-        else {
-            return;
-        };
-        self.set_model_condition_state(ModelConditionFlags::RADAR_EXTENDING);
-        entry.with_module(|module| {
-            if let Some(radar) = module
-                .as_any_mut()
-                .downcast_mut::<crate::object::behavior::radar_update::RadarUpdateModule>(
-            ) {
-                radar.behavior_mut().extended_at(frame);
-            }
-        });
-    }
-
     /// First module entry matching the class name with the UPDATE interface
     /// (C++ Object.cpp:2847 first-match lookup; INTENSE_DEBUG only diagnoses
     /// duplicate classes).
@@ -496,159 +149,22 @@ impl Object {
 
     /// Find an update module by name.
     /// Matches C++ Object::FindUpdateModule but routed through module entries.
-    pub fn find_update_module(&self, module_name: &str) -> Option<BehaviorModuleHandle> {
+    pub(crate) fn find_update_module(&self, module_name: &str) -> Option<BehaviorModuleHandle> {
         self.find_update_module_entry(module_name)
             .map(|(_, entry)| BehaviorModuleHandle::new(Arc::clone(entry)))
     }
 
-    /// The first-match module plus the proxy registered for that exact
-    /// installation, so wake scheduling resolves a single authored instance
-    /// (FireSpreadUpdate.cpp:139-145 wakes `this` only).
-    pub(crate) fn find_update_module_with_registration(
-        &self,
-        module_name: &str,
-    ) -> Option<(BehaviorModuleHandle, Option<UpdateModulePtr>)> {
-        let (index, entry) = self.find_update_module_entry(module_name)?;
-        let registration = self
-            .installed
-            .updates
-            .iter()
-            .find(|registration| registration.module_index == Some(index))
-            .map(|registration| Arc::clone(&registration.module));
-        Some((BehaviorModuleHandle::new(Arc::clone(entry)), registration))
-    }
-
-    /// Exact registration whose installed entry carries this module-data
-    /// handle. No class fallback or data lock: the authored handle is unique
-    /// per module/tag on one object, and an ambiguous match must not wake an
-    /// arbitrary sibling (UpdateModule.cpp:61 wakes `this`).
-    pub(crate) fn find_update_registration_by_data(
-        &self,
-        data: &ModuleDataHandle,
-    ) -> Option<UpdateModulePtr> {
-        let mut registrations = self
-            .installed.updates
-            .iter()
-            .filter(|registration| {
-                registration
-                    .module_index
-                    .and_then(|index| self.installed.entries.get(index))
-                    .is_some_and(|entry| ModuleDataHandle::ptr_eq(entry.data(), data))
-            });
-        let registration = registrations.next()?;
-        if registrations.next().is_some() {
-            return None;
-        }
-        Some(Arc::clone(&registration.module))
-    }
-
-    /// Find a legacy behavior module by name (behavior list only).
-    pub fn find_update_behavior(&self, module_name: &str) -> Option<BehaviorInterfaceHandle> {
-        self.installed
-            .behaviors
-            .iter()
-            .find(|module| module.matches_name(module_name))
-            .cloned()
-    }
-
-    pub fn get_behavior_modules(&self) -> Vec<BehaviorInterfaceHandle> {
+    pub(crate) fn get_behavior_modules(&self) -> Vec<BehaviorInterfaceHandle> {
         self.installed.behaviors.clone()
     }
 
-    /// C++ Object.cpp:299-384 — helpers first on `m_behaviors`, then template modules.
-    pub(super) fn install_ctor_helpers(&mut self, repulsors_enabled: Option<bool>) {
-        self.installed
-            .install_helpers(self.id, self.thing_template.as_ref(), repulsors_enabled);
-    }
-
-    /// C++ Object.cpp:458-462 — call onObjectCreated in m_behaviors list order
-    /// after helpers + template modules are all installed.
-    pub(super) fn invoke_on_object_created_after_install(
-        object: &Arc<RwLock<Self>>,
-        mut cave_system: Option<&mut crate::system::cave_system::CaveSystem>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // C++ callbacks can resolve and mutate their owner. Snapshot only the
-        // installed module handles, releasing the owner before entering them.
-        let (modules, unpublished) = {
-            let owner = object
-                .read()
-                .map_err(|_| "object lock poisoned before creation callbacks")?;
-            (
-                owner.installed.entries.clone(),
-                !owner.ambient_lifecycle_admitted,
-            )
-        };
-        for entry in &modules {
-            entry.with_module(|module| -> Result<(), String> {
-                if entry.name.as_str().eq_ignore_ascii_case("CaveContain")
-                    && matches!(
-                        crate::contain_module_overrides::ContainModuleDataKind::from_module_data(
-                            &*module.get_module_data()
-                        ),
-                        Some(crate::contain_module_overrides::ContainModuleDataKind::Cave(_))
-                    )
-                    && let (Some(system), Some(contain)) = (
-                        cave_system.as_deref_mut(),
-                        crate::contain_module_overrides::contain_handle_for_module(module),
-                    ) {
-                        let result: Result<(), String> = (|| {
-                            let mut contain = contain
-                                .lock()
-                                .map_err(|_| "cave contain poisoned".to_string())?;
-                            contain
-                                .on_owner_created_with_cave(system)
-                                .ok_or_else(|| "cave creation callback absent".to_string())?
-                                .map_err(|error| error.to_string())
-                        })();
-                        if let Err(error) = result {
-                            warn!("CaveContain on_owner_created failed: {}", error);
-                        }
-                        return Ok(());
-                    }
-                if unpublished
-                    && let Some(contain) =
-                        crate::contain_module_overrides::contain_handle_for_module(module)
-                        && contain
-                            .lock()
-                            .map_err(|_| "construction contain poisoned")?
-                            .owned_tunnel_creation_needed()
-                            .is_some()
-                        {
-                            // Tunnel registration requires the receiving Player tracker.
-                            // Preserve its pending creation edge for the native callback.
-                            return Ok(());
-                        }
-                module.on_object_created();
-                Ok(())
-            })?;
-        }
-        Ok(())
-    }
-
-    pub fn with_spawn_behavior_full_interface<R, F>(&self, f: F) -> Option<R>
-    where
-        F: FnMut(&mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface) -> R,
-    {
-        let mut f = f;
-        for entry in &self.installed.entries {
-            let result = entry.with_module(|module| {
-                module_spawn_behavior_full_interface(module).map(&mut f)
-            });
-
-            if result.is_some() {
-                return result;
-            }
-        }
-        None
-    }
-
-    pub fn get_physics(&self) -> Option<PhysicsInterfaceHandle> {
+    pub(crate) fn get_physics(&self) -> Option<PhysicsInterfaceHandle> {
         self.installed.physics.clone()
     }
 
     /// Iterate over modules that advertise a given interface mask.
     #[must_use]
-    pub fn modules_with_interface(
+    pub(crate) fn modules_with_interface(
         &self,
         interface: ModuleInterfaceType,
     ) -> Vec<BehaviorModuleHandle> {
@@ -658,242 +174,9 @@ impl Object {
             .collect()
     }
 
-    /// Retrieve all registered behavior modules.
-    pub fn behavior_modules(&self) -> Vec<BehaviorModuleHandle> {
-        self.installed
-            .entries
-            .iter()
-            .cloned()
-            .map(BehaviorModuleHandle::new)
-            .collect()
-    }
-
-    /// Retrieve draw modules currently attached to the object.
-    pub fn drawable_modules(&self) -> Vec<DrawableModuleHandle> {
-        self.drawable
-            .as_ref()
-            .and_then(|drawable| drawable.read().ok().map(|guard| guard.modules()))
-            .unwrap_or_default()
-    }
-
-    /// Retrieve draw modules that advertise the supplied interface flags.
-    pub fn drawable_modules_with_interface(
-        &self,
-        interface: ModuleInterfaceType,
-    ) -> Vec<DrawableModuleHandle> {
-        self.drawable
-            .as_ref()
-            .and_then(|drawable| {
-                drawable
-                    .read()
-                    .ok()
-                    .map(|guard| guard.modules_with_interface(interface))
-            })
-            .unwrap_or_default()
-    }
-
-    /// Retrieve drawable/client-update modules that advertise the CLIENT_UPDATE interface.
-    pub fn client_update_modules(&self) -> Vec<DrawableModuleHandle> {
-        self.drawable_modules_with_interface(ModuleInterfaceType::CLIENT_UPDATE)
-    }
-
-    pub(super) fn init_modules_preparing_ai_with_lookup(
-        object: &Arc<RwLock<Self>>,
-        thing_template: &dyn ThingTemplate,
-        prepare_unit_ai: bool,
-        lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
-        body_definitions: Option<&Arc<crate::object::body::active_body::BodyDefinitionCatalog>>,
-        module_factory: Option<&ModuleFactory>,
-        cave_system: Option<crate::object::ObjectWorld>,
-        module_birth_frame: Option<u32>,
-        repulsors_enabled: Option<bool>,
-        caves: Option<&mut crate::system::cave_system::CaveSystem>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let unpublished = !object
-            .read()
-            .map_err(|_| "object poisoned before module admission")?
-            .ambient_lifecycle_admitted;
-        // The receiving owner chooses constructors before assembly. No catalog
-        // reconstruction or ambient descriptor publication can replace them here.
-        if unpublished && module_factory.is_none() {
-            return Err("unpublished module assembly requires its receiving catalog".into());
-        }
-        let thing_handle = Arc::new(ObjectThingHandle::with_world_and_birth_frame(
-            object,
-            cave_system.clone(),
-            module_birth_frame,
-        ));
-        let module_handle: Arc<dyn ModuleThing> = thing_handle.clone();
-        let mut modules_to_install: Vec<Arc<ModuleEntry>> = Vec::new();
-
-        let mut install_behavior_modules = |factory: &ModuleFactory| -> Result<(), String> {
-            for entry in thing_template.get_behavior_module_info().iter() {
-                let module_name = entry.name.clone();
-                let module_data = entry.data.clone();
-                let module_data_for_entry = module_data.clone();
-                let interface_mask = entry.interface_flags();
-
-                match factory.new_module(
-                    module_handle.clone(),
-                    &module_name,
-                    module_data,
-                    ModuleType::Behavior,
-                ) {
-                    Ok(module) => {
-                        // Object.cpp:388-403 caches the newly created body
-                        // before the next authored module is constructed. Inactive
-                        // construction effects also reach this exact owner here.
-                        if (interface_mask.0 & ModuleInterfaceType::BODY.0) != 0 {
-                            let mut owner = object
-                                .write()
-                                .map_err(|_| "object lock poisoned during body installation")?;
-                            crate::contain_module_overrides::install_body_for_module_with_definitions(
-                                module.as_ref(),
-                                &mut owner,
-                                body_definitions,
-                            )?;
-                        }
-                        // C++ Object.cpp:458-462 — onObjectCreated runs only after
-                        // every helper + template module is installed.
-                        modules_to_install.push(Arc::new(ModuleEntry::new(
-                            module_name,
-                            entry.module_tag.clone(),
-                            interface_mask,
-                            module_data_for_entry,
-                            module,
-                        )?));
-                    }
-                    Err(err) => {
-                        if unpublished {
-                            return Err(err);
-                        }
-                        let object_id = object
-                            .read()
-                            .ok()
-                            .map(|guard| guard.id)
-                            .unwrap_or(INVALID_ID);
-                        warn!(
-                            "Failed to instantiate behavior module '{}' for object {}: {}",
-                            module_name, object_id, err
-                        );
-                    }
-                }
-            }
-            Ok(())
-        };
-
-        let Some(factory) = module_factory else {
-            return Err("published module assembly requires its receiving catalog".into());
-        };
-        install_behavior_modules(factory)?;
-
-        {
-            let mut guard = object
-                .write()
-                .map_err(|_| "object lock poisoned during module installation")?;
-
-            let id = guard.id;
-            guard
-                .installed
-                .install(modules_to_install, object, id, unpublished)?;
-
-            guard.experience_tracker = Some(Box::new(ExperienceTracker::new(guard.id)));
-            // C++ Object.cpp:454-456 — starting rank from Player::getProductionVeterancyLevel.
-            let production_level = {
-                let template_name = guard.get_template_name().to_string();
-                guard
-                    .get_controlling_player()
-                    .and_then(|player| {
-                        player.read().ok().map(|player_guard| {
-                            player_guard.get_production_veterancy_level(&template_name)
-                        })
-                    })
-                    .unwrap_or(crate::common::types::VeterancyLevel::Regular)
-            };
-            // C++ ExperienceTracker.cpp:82-95 seeds XP from the owner
-            // template's ExperienceRequired. Read the table off the
-            // already-borrowed object (the tracker's ambient owner lookup
-            // would re-lock this object while we hold its write lock).
-            let required: [i32; 4] = std::array::from_fn(|level| {
-                guard.get_template().get_experience_required(level)
-            });
-            if let Some((old_level, new_level)) = guard
-                .with_experience_tracker_mut(|tracker_guard| {
-                    tracker_guard
-                        .set_veterancy_level_with_requirements(production_level, &required)
-                        .map(|old_level| (old_level, tracker_guard.get_veterancy_level()))
-                })
-                .flatten()
-            {
-                guard.on_veterancy_level_changed(old_level, new_level, true);
-            }
-
-            guard.installed.prepare_updates(id);
-
-            // Helpers first on m_behaviors, then template modules (Object.cpp:299-437).
-            guard.install_ctor_helpers(repulsors_enabled);
-        }
-
-        if prepare_unit_ai {
-            let object_id = object
-                .read()
-                .map_err(|_| "object lock poisoned before AI preparation")?
-                .id;
-            let ai = crate::object::object_factory::factory_ai::prepare_unit_ai(
-                object,
-                thing_template,
-                object_id,
-                lookup,
-            )?;
-            let mut owner = object
-                .write()
-                .map_err(|_| "object lock poisoned during AI installation")?;
-            owner.set_ai_update_interface(Some(ai.clone()));
-            owner.attach_ai_update_to_module(ai);
-        }
-        // C++ Object.cpp:424-456: m_ai and its team profile exist before any
-        // behavior's creation callback; no owner guard spans those callbacks.
-        object
-            .read()
-            .map_err(|_| "object lock poisoned before AI profile")?
-            .apply_team_ai_profile();
-
-        // C++ Object.cpp:458-471 — inter-module resolution after the full list
-        // exists and before modulesReady, without recursively locking Object.
-        Self::invoke_on_object_created_after_install(object, caves)?;
-        object
-            .write()
-            .map_err(|_| "object lock poisoned after creation callbacks")?
-            .installed
-            .ready = true;
-
-        // Apply battle plan bonuses after creation callbacks and modulesReady.
-        // The write is taken only when
-        // a battle plan is active, after the read guard is released.
-        if let Ok(obj_guard) = object.read() {
-            let player_arc = obj_guard.get_controlling_player();
-            let battle_plans_active = player_arc
-                .as_ref()
-                .and_then(|player| player.read().ok())
-                .map(|player| player.get_num_battle_plans_active() > 0)
-                .unwrap_or(false);
-            if battle_plans_active {
-                drop(obj_guard);
-                if let Some(player_arc) = player_arc
-                    && let (Ok(player_guard), Ok(mut obj_guard)) =
-                        (player_arc.read(), object.write())
-                    {
-                        player_guard.apply_battle_plan_bonuses_for_object(&mut obj_guard);
-                    }
-            }
-        }
-
-        Ok(())
-    }
-
     /// Invoke a callback with the parking place behavior module if this object has one.
     /// C++ Reference: Object.cpp - Parking place behavior accessor
-    pub fn with_parking_place_behavior<F, R>(&self, func: F) -> Option<R>
+    pub(crate) fn with_parking_place_behavior<F, R>(&self, func: F) -> Option<R>
     where
         F: FnMut(
             &mut dyn crate::object::behavior::behavior_module::ParkingPlaceBehaviorInterface,
@@ -923,50 +206,6 @@ impl Object {
         None
     }
 
-    /// GameLogic-owned parked-unit defection control. This deliberately does
-    /// not cross the Common module seam because it mutates objects through a
-    /// concrete team owner. Template-installed module wrappers are narrowed at
-    /// this single control edge.
-    pub fn with_parking_place_owner_control<F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnMut(
-            &mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface,
-        ) -> R,
-    {
-        let mut func = func;
-        for behavior in &self.installed.behaviors {
-            let mut behavior = behavior.clone();
-            if let Ok(mut guard) = behavior.access()
-                && let Some(control) = guard.get_parking_place_owner_control_interface() {
-                    return Some(func(control));
-                }
-        }
-
-        for entry in &self.installed.entries {
-            let result = entry.with_module(|module| {
-                if let Some(module) = module
-                    .as_any_mut()
-                    .downcast_mut::<crate::object::behavior::parking_place_behavior::ParkingPlaceBehaviorModule>(
-                ) {
-                    let control: &mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface = module.behavior_mut();
-                    return Some(func(control));
-                }
-                if let Some(module) = module
-                    .as_any_mut()
-                    .downcast_mut::<crate::object::behavior::flight_deck_behavior::FlightDeckBehaviorModule>(
-                ) {
-                    let control: &mut dyn crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface = module.behavior_mut();
-                    return Some(func(control));
-                }
-                None
-            });
-            if result.is_some() {
-                return result;
-            }
-        }
-        None
-    }
-
     // ========================================================================
     // MODULE INTERFACE ACCESSORS (5 methods)
     // C++ Reference: Object.cpp getProjectileUpdateInterface, etc.
@@ -982,33 +221,6 @@ impl Object {
             found.then_some(handle)
         })
     }
-
-    pub fn get_projectile_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        self.find_behavior_interface(|behavior| behavior.get_projectile_update_interface().is_some())
-    }
-
-    pub fn get_production_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        self.find_behavior_interface(|behavior| behavior.get_production_update_interface().is_some())
-    }
-
-    pub fn get_dock_update_interface(&self) -> Option<BehaviorInterfaceHandle> {
-        self.find_behavior_interface(|behavior| behavior.get_dock_update_interface().is_some())
-    }
-}
-
-fn compatibility_repulsors_enabled() -> bool {
-    crate::ai::the_ai()
-        .read()
-        .ok()
-        .map(|ai| ai.get_ai_data().enable_repulsors)
-        .unwrap_or(false)
-}
-
-fn template_can_possibly_have_any_weapon(template: &dyn ThingTemplate) -> bool {
-    template
-        .weapon_template_sets()
-        .iter()
-        .any(|set| set.has_any_weapons())
 }
 
 #[cfg(test)]

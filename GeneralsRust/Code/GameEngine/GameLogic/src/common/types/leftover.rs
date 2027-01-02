@@ -15,16 +15,12 @@
 // identifies command buttons by pointer within one ControlBar session and
 // by name across boundaries, never by a numeric id.
 
-/// Game Logic Context - provides access to game systems during updates
-/// This is an alias to UpdateContext for backwards compatibility
-pub type GameLogicContext<'a> = UpdateContext<'a>;
-
-pub use generals_game_domain::weapon::TurretType;
+pub(crate) use generals_game_domain::weapon::TurretType;
 
 // Command Options - bitflags for command execution options
 bitflags! {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct CommandOptions: u32 {
+    pub(crate) struct CommandOptions: u32 {
         const NONE = 0;
         const QUEUED = 1 << 0;
         const FORCE_ATTACK = 1 << 1;
@@ -36,13 +32,5 @@ bitflags! {
         const OPTION_TWO = 0x00004000;
         const OPTION_THREE = 0x00008000;
     }
-}
-
-/// AI Update trait - marker for AI update modules
-pub trait AIUpdate: Send + Sync {
-    fn update(
-        &mut self,
-        context: &mut UpdateContext<'_>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 

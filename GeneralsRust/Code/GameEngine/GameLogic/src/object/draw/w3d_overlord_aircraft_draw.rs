@@ -1,11 +1,10 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DOverlordAircraftDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DOverlordAircraftDrawModuleData;
 
 pub struct W3DOverlordAircraftDraw {
     data: ModuleDataHandle,
@@ -13,9 +12,6 @@ pub struct W3DOverlordAircraftDraw {
     owner_id: Option<ObjectID>,
 }
 impl W3DOverlordAircraftDraw {
-    pub fn new(data: W3DOverlordAircraftDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
@@ -23,12 +19,12 @@ impl W3DOverlordAircraftDraw {
             owner_id: None,
         }
     }
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
         self.base.bind_owner_id(owner_id);
     }
 
-    pub fn owner_id(&self) -> Option<ObjectID> {
+    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
         self.owner_id.or_else(|| self.base.owner_id())
     }
 }

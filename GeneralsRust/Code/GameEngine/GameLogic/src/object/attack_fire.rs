@@ -1,6 +1,6 @@
 //! Object state read while AIAttackFireWeaponState holds the parent AI borrow.
 //! Other commands and movement requests go to the executing AiStateRuntime.
-use super::{CommandSourceType, Coord3D, ObjectID, WeaponSlotType};
+use super::{CommandSourceType, Coord3D, ObjectID};
 
 pub(crate) struct AttackFireState {
     pub(crate) attack_ok: bool,
@@ -34,17 +34,6 @@ impl Default for AttackFireState {
 }
 
 impl AttackFireState {
-    /// AIStates.cpp: AIAttackFireWeaponState::update checks the slot before firing FX.
-    pub(crate) fn allows_slot(&self, slot: WeaponSlotType) -> bool {
-        if self.turrets_linked || (!self.has_primary && !self.has_secondary) {
-            return true;
-        }
-        match slot {
-            WeaponSlotType::Primary => self.has_primary && self.primary_enabled,
-            WeaponSlotType::Secondary => self.has_secondary && self.secondary_enabled,
-            WeaponSlotType::Tertiary => false,
-        }
-    }
 
     /// A shot can switch victims. A later continue-range search can still override this ID.
     #[cfg(test)]

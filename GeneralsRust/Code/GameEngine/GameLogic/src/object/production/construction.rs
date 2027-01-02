@@ -2,7 +2,6 @@
 //!
 //! Faithful port of C++ DozerAIUpdate construction logic from DozerAIUpdate.cpp
 
-use crate::ai::the_ai;
 use crate::common::*;
 use crate::helpers::TheThingFactory;
 use crate::object::collide::collision_geometry::{
@@ -67,28 +66,9 @@ fn exact_world_pathfinder(
     logic.try_lock().ok()?.owned_pathfinder_handle()
 }
 
-/// Construction state for a building
-/// Matches C++ Object construction status from Object.h
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConstructionState {
-    /// Not under construction (complete or not started)
-    None,
-    /// Awaiting dozer to start construction
-    /// Matches C++ MODELCONDITION_AWAITING_CONSTRUCTION
-    AwaitingConstruction,
-    /// Being actively constructed by a dozer
-    /// Matches C++ MODELCONDITION_ACTIVELY_BEING_CONSTRUCTED
-    ActivelyBeingConstructed,
-    /// Partially constructed but dozer left
-    /// Matches C++ MODELCONDITION_PARTIALLY_CONSTRUCTED
-    PartiallyConstructed,
-    /// Construction complete, finalizing
-    Complete,
-}
-
 /// Foundation placement validator
 /// Matches C++ BuildAssistant::isLocationLegalToBuild
-pub struct FoundationValidator {
+pub(crate) struct FoundationValidator {
     /// Whether to check terrain restrictions
     check_terrain: bool,
     /// Whether to check clear path
@@ -108,7 +88,7 @@ pub struct FoundationValidator {
 impl FoundationValidator {
     /// Create a new validator with all checks enabled
     /// Matches C++ BuildAssistant flags from DozerAIUpdate.cpp lines 1652-1656
-    pub fn new_strict() -> Self {
+    pub(crate) fn new_strict() -> Self {
         Self {
             check_terrain: true,
             check_clear_path: true,
@@ -118,31 +98,6 @@ impl FoundationValidator {
             fail_stealthed_without_feedback: false,
             check_shroud_revealed: true,
         }
-    }
-
-    /// Validate a foundation placement through the currently published world.
-    ///
-    /// This is the compatibility entry retained for GameLogic callers that are
-    /// still driven through legacy active-world free functions. Production
-    /// GameClient placement uses [`Self::validate_placement_in_world`] so a
-    /// receiving world is explicit rather than whichever world is active.
-    pub fn validate_placement(
-        &self,
-        position: &Coord3D,
-        template_name: &str,
-        angle: f32,
-        player_id: ObjectID,
-        builder_id: Option<ObjectID>,
-    ) -> Result<(), String> {
-        let world = crate::system::engine_stores::active_services();
-        self.validate_placement_in_world(
-            &world,
-            position,
-            template_name,
-            angle,
-            player_id,
-            builder_id,
-        )
     }
 
     /// Validate a foundation placement against one receiving logic world.
@@ -156,7 +111,7 @@ impl FoundationValidator {
     /// Main `WorldServices` intentionally has no Core AI slot, so a missing
     /// owner pathfinder is the same no-check result as the prior missing
     /// process-active pathfinder, never a foreign-pathfinder substitution.
-    pub fn validate_placement_in_world(
+    pub(crate) fn validate_placement_in_world(
         &self,
         world: &crate::system::engine_stores::WorldServices,
         position: &Coord3D,
@@ -935,115 +890,51 @@ mod foundation_placement_tests {
 /// Construction progress tracker
 /// Tracks construction percent and health restoration
 #[derive(Debug, Clone)]
-pub struct ConstructionProgress {
+pub(crate) struct ConstructionProgress {
     /// Current construction percentage (0.0 to 100.0)
     /// Matches C++ Object::m_constructionPercent
-    pub percent_complete: f32,
+    pub(crate) percent_complete: f32,
     /// Current health during construction
     /// Matches C++ BodyModule health during construction
-    pub current_health: f32,
+    pub(crate) current_health: f32,
     /// Maximum health when complete
-    pub max_health: f32,
+    pub(crate) max_health: f32,
     /// Frames spent under construction
     /// Matches C++ ProductionEntry::m_framesUnderConstruction line 139
-    pub frames_under_construction: u32,
+    pub(crate) frames_under_construction: u32,
 }
 
 impl ConstructionProgress {
-    /// Create new construction progress starting at 0%
-    /// Matches C++ Object::setConstructionPercent(0.0) from DozerAIUpdate.cpp line 1704
-    pub fn new(max_health: f32) -> Self {
-        Self {
-            percent_complete: 0.0,
-            current_health: 1.0, // Start at 1 HP like C++ line 1708
-            max_health,
-            frames_under_construction: 0,
-        }
-    }
-
-    /// Update construction by one frame
-    /// Matches C++ DozerAIUpdate.cpp lines 515-527
-    pub fn update_frame(&mut self, total_build_frames: u32) -> bool {
-        self.frames_under_construction += 1;
-
-        // Calculate percent progress this frame
-        // C++ line 516: percentProgressThisFrame = 100.0f / framesToBuild;
-        let percent_progress_this_frame = 100.0 / (total_build_frames as f32);
-        self.percent_complete += percent_progress_this_frame;
-
-        // Calculate health increase this frame
-        // C++ lines 520-526: increase health proportionally
-        let health_this_frame = self.max_health / (total_build_frames as f32);
-        self.current_health = (self.current_health + health_this_frame).min(self.max_health);
-
-        // Check if complete
-        // C++ line 536: if( goalObject->getConstructionPercent() >= 100.0f )
-        self.percent_complete >= 100.0
-    }
-
-    /// Check if construction is complete
-    pub fn is_complete(&self) -> bool {
-        self.percent_complete >= 100.0
-    }
-
 }
 
 /// Dozer construction task
 /// Manages a dozer building a structure
 #[derive(Debug, Clone)]
-pub struct DozerConstructionTask {
+pub(crate) struct DozerConstructionTask {
     /// Object being constructed
-    pub building_id: ObjectID,
+    pub(crate) building_id: ObjectID,
     /// Dozer doing the construction
-    pub dozer_id: ObjectID,
+    pub(crate) dozer_id: ObjectID,
     /// Construction progress
-    pub progress: ConstructionProgress,
+    pub(crate) progress: ConstructionProgress,
     /// Total frames needed to build
     /// Calculated from ThingTemplate::calcTimeToBuild
-    pub total_build_frames: u32,
+    pub(crate) total_build_frames: u32,
     /// Whether this is a rebuild (free, no cost)
     /// Matches C++ DozerAIUpdate::m_isRebuild line 144
-    pub is_rebuild: bool,
+    pub(crate) is_rebuild: bool,
     /// Dock point where dozer should stand
     /// Matches C++ DozerAIUpdate dock points lines 1433-1439
-    pub dock_point: Option<Coord3D>,
+    pub(crate) dock_point: Option<Coord3D>,
 }
 
 impl DozerConstructionTask {
-    /// Create a new construction task
-    /// Matches C++ DozerAIUpdate::construct lines 1608-1721
-    pub fn new(
-        building_id: ObjectID,
-        dozer_id: ObjectID,
-        max_health: f32,
-        total_build_frames: u32,
-        is_rebuild: bool,
-    ) -> Self {
-        Self {
-            building_id,
-            dozer_id,
-            progress: ConstructionProgress::new(max_health),
-            total_build_frames,
-            is_rebuild,
-            dock_point: None,
-        }
-    }
-
-    pub fn update_construction_frame(&mut self) -> bool {
-        self.progress.update_frame(self.total_build_frames)
-    }
-
-    /// Check if construction is complete
-    pub fn is_complete(&self) -> bool {
-        self.progress.is_complete()
-    }
-
 }
 
 /// Construction manager for tracking all ongoing construction
 /// Manages multiple dozers building multiple structures
 #[derive(Debug)]
-pub struct ConstructionManager {
+pub(crate) struct ConstructionManager {
     /// Active construction tasks
     active_tasks: Vec<DozerConstructionTask>,
     /// Buildings currently under construction (set of IDs)
@@ -1054,89 +945,12 @@ pub struct ConstructionManager {
 
 impl ConstructionManager {
     /// Create a new construction manager
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             active_tasks: Vec::new(),
             buildings_under_construction: HashSet::new(),
             dozers_busy: HashSet::new(),
         }
-    }
-
-    /// Start a new construction task
-    /// Matches C++ DozerAIUpdate::construct lines 1608-1721
-    pub fn start_construction(
-        &mut self,
-        building_id: ObjectID,
-        dozer_id: ObjectID,
-        max_health: f32,
-        total_build_frames: u32,
-        is_rebuild: bool,
-    ) -> Result<(), String> {
-        // Check if building already being constructed
-        if self.buildings_under_construction.contains(&building_id) {
-            return Err("Building already under construction".to_string());
-        }
-
-        // Check if dozer already busy
-        if self.dozers_busy.contains(&dozer_id) {
-            return Err("Dozer already constructing".to_string());
-        }
-
-        // Create task
-        let task = DozerConstructionTask::new(
-            building_id,
-            dozer_id,
-            max_health,
-            total_build_frames,
-            is_rebuild,
-        );
-
-        // Track
-        self.buildings_under_construction.insert(building_id);
-        self.dozers_busy.insert(dozer_id);
-        self.active_tasks.push(task);
-
-        Ok(())
-    }
-
-    /// Update all construction tasks by one frame
-    /// Returns list of completed building IDs
-    pub fn update_frame(&mut self) -> Vec<ObjectID> {
-        let mut completed_buildings = Vec::new();
-        let mut completed_dozers = Vec::new();
-
-        // Update each task
-        for task in &mut self.active_tasks {
-            if task.update_construction_frame() {
-                completed_buildings.push(task.building_id);
-                completed_dozers.push(task.dozer_id);
-            }
-        }
-
-        // Remove completed tasks
-        self.active_tasks
-            .retain(|task| !completed_buildings.contains(&task.building_id));
-
-        // Update tracking sets
-        for building_id in &completed_buildings {
-            self.buildings_under_construction.remove(building_id);
-        }
-
-        for dozer_id in &completed_dozers {
-            self.dozers_busy.remove(dozer_id);
-        }
-
-        completed_buildings
-    }
-
-    /// Check if a building is under construction
-    pub fn is_under_construction(&self, building_id: ObjectID) -> bool {
-        self.buildings_under_construction.contains(&building_id)
-    }
-
-    /// Get all active construction tasks
-    pub fn active_tasks(&self) -> &[DozerConstructionTask] {
-        &self.active_tasks
     }
 }
 

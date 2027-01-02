@@ -7,41 +7,23 @@
 
 use super::core::*;
 use super::events::{AreaTracker, EventManager, NamedObjectTracker};
-use crate::ObjectId;
-use crate::common::{
-    AsciiString, INVALID_ID, KindOf, ObjectID, kind_of_indices,
-};
-use crate::helpers::{TheAudio, TheGameLogic, TheThingFactory};
-use crate::object::object_types::ObjectTypes;
-use crate::object::registry::OBJECT_REGISTRY;
-use crate::team::{TeamID, get_team_factory};
+use crate::common::ObjectID;
+use crate::helpers::{TheAudio, TheThingFactory};
+use crate::team::TeamID;
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::rts::ScienceType;
 use game_engine::common::thing::thing_factory::get_thing_factory;
 use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemplate;
-use generals_sim::scripting::attack_priorities::AttackPriorityTable;
-pub use generals_sim::scripting::attack_priorities::{AttackPriorityInfo, MAX_ATTACK_PRIORITIES};
 use generals_sim::scripting::context::ScriptContext;
-pub use generals_sim::scripting::continuation::ScriptContinuation as ScriptEngineXferTail;
-use generals_sim::scripting::frame::ScriptFade;
-pub use generals_sim::scripting::frame::{BreezeInfo, ScriptStats};
-use generals_sim::scripting::events::{PlayerEventKind, ScriptEvents, TimedMediaKind};
-pub use generals_sim::scripting::frame::TFade;
+pub(crate) use generals_sim::scripting::frame::BreezeInfo;
+pub(crate) use generals_sim::scripting::frame::TFade;
 use generals_sim::scripting::presentation::ScriptActionHandler;
-pub use generals_sim::scripting::map_reveals::{NamedReveal, NamedRevealOperation};
-use generals_sim::scripting::program_execution::{ScriptDifficulty, ScriptProgramDriver};
+use generals_sim::scripting::program_execution::{ScriptDifficulty,};
 use generals_sim::scripting::sequential_scripts::StandaloneSequentialActors;
-pub use generals_sim::scripting::sequential_scripts::{SequentialScript, SequentialScriptSnapshot};
 use generals_sim::scripting::interpreter::ScriptInterpreter;
-use generals_sim::scripting::variables::NamedTrackersSnapshot;
-pub use generals_sim::scripting::variables::{
-    Counter as TCounter, Flag as TFlag, MAX_COUNTERS, MAX_FLAGS,
-};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 mod condition_queries;
-mod template_labels;
 
 include!("types.rs");
 include!("init.rs");
@@ -51,4 +33,3 @@ include!("sequential_driver.rs");
 include!("named_trackers.rs");
 include!("event_queries.rs");
 
-pub use generals_sim::scripting::side_scripts::SideScriptContinuation;

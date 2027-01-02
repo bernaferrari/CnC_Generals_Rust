@@ -9,10 +9,10 @@ use generals_game_domain::math::PortableMath as _;
 use super::draw_module::*;
 use crate::common::*;
 use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
-use game_engine::common::thing::module::{Module, ModuleData};
+use game_engine::common::thing::module::{Module,};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DRopeDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DRopeDrawModuleData;
 
 #[derive(Debug, Clone)]
 struct RopeSegment {
@@ -42,11 +42,6 @@ pub struct W3DRopeDraw {
 }
 
 impl W3DRopeDraw {
-    pub fn new(data: W3DRopeDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(
-            data,
-        ))
-    }
 
     pub fn new_with_module_data(
         data: game_engine::common::thing::module::ModuleDataHandle,
@@ -107,14 +102,6 @@ impl W3DRopeDraw {
             self.segments.push(seg);
             z += each_len;
         }
-    }
-
-    pub fn segment_count(&self) -> usize {
-        self.segments.len()
-    }
-
-    pub fn cur_len(&self) -> Real {
-        self.cur_len
     }
 }
 

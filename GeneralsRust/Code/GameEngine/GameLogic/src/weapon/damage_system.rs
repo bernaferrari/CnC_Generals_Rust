@@ -8,4 +8,3 @@
 
 // Re-export canonical DamageType and DeathType from crate::damage for
 // backward compatibility (common/types.rs imports from here).
-pub use crate::damage::{DamageType, DeathType};

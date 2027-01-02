@@ -8,7 +8,7 @@ use super::*;
 use std::ops::{Deref, DerefMut};
 
 #[derive(Clone)]
-pub struct BehaviorInterfaceHandle {
+pub(crate) struct BehaviorInterfaceHandle {
     kind: BehaviorInterfaceKind,
 }
 
@@ -21,7 +21,7 @@ enum BehaviorInterfaceKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BehaviorAccessError {
+pub(crate) enum BehaviorAccessError {
     Poisoned,
     Busy,
 }
@@ -37,7 +37,7 @@ impl fmt::Display for BehaviorAccessError {
 
 impl std::error::Error for BehaviorAccessError {}
 
-pub struct BehaviorInterfaceLease<'a> {
+pub(crate) struct BehaviorInterfaceLease<'a> {
     kind: BehaviorInterfaceLeaseKind<'a>,
 }
 
@@ -71,27 +71,12 @@ impl DerefMut for BehaviorInterfaceLease<'_> {
 
 impl BehaviorInterfaceLease<'_> {
     /// Forward downcasts to the behavior, never the lease's blanket AsAny impl.
-    pub fn as_any(&self) -> &dyn Any {
+    pub(crate) fn as_any(&self) -> &dyn Any {
         crate::common::types::AsAny::as_any(&**self)
-    }
-
-    pub fn as_any_mut(&mut self) -> &mut dyn Any {
-        crate::common::types::AsAny::as_any_mut(&mut **self)
     }
 }
 
 impl BehaviorInterfaceHandle {
-    pub(super) fn helper(name: &'static str) -> Self {
-        Self {
-            kind: BehaviorInterfaceKind::Helper(CtorHelperBehavior { name }),
-        }
-    }
-
-    pub(super) fn template(entry: Arc<ModuleEntry>) -> Self {
-        Self {
-            kind: BehaviorInterfaceKind::Template(TemplateModuleBehavior { entry }),
-        }
-    }
 
     #[cfg(any(test, feature = "internal"))]
     pub(super) fn injected(behavior: Arc<Mutex<dyn BehaviorModuleInterface>>) -> Self {
@@ -100,146 +85,15 @@ impl BehaviorInterfaceHandle {
         }
     }
 
-    pub(super) fn has_owned_default_disabled_callback(&self) -> bool {
-        match &self.kind {
-            // Both implementations inherit BehaviorModuleInterface's actual
-            // default onDisabledEdge; neither resolves its ModuleEntry here.
-            BehaviorInterfaceKind::Helper(_) => true,
-            BehaviorInterfaceKind::Template(value) => !value.entry.has_spy_vision,
-            #[cfg(any(test, feature = "internal"))]
-            BehaviorInterfaceKind::Injected(_) => false,
-        }
-    }
-
-    /// Match immutable wrapper metadata without constructing a detached view.
-    /// Injected test behaviors preserve their previous poisoned-lock policy.
-    pub(super) fn matches_name(&self, name: &str) -> bool {
-        match &self.kind {
-            BehaviorInterfaceKind::Helper(value) => value.name == name,
-            BehaviorInterfaceKind::Template(value) => value.entry.name().as_str() == name,
-            #[cfg(any(test, feature = "internal"))]
-            BehaviorInterfaceKind::Injected(value) => value
-                .lock()
-                .map(|behavior| behavior.get_module_name() == name)
-                .unwrap_or(false),
-        }
-    }
-
     /// Borrow this owned view. Template callbacks still enter the one real
     /// module; the lease itself neither locks nor copies gameplay state.
-    pub fn access(&mut self) -> Result<BehaviorInterfaceLease<'_>, BehaviorAccessError> {
+    pub(crate) fn access(&mut self) -> Result<BehaviorInterfaceLease<'_>, BehaviorAccessError> {
         let kind = match &mut self.kind {
             BehaviorInterfaceKind::Helper(value) => BehaviorInterfaceLeaseKind::Owned(value),
             BehaviorInterfaceKind::Template(value) => BehaviorInterfaceLeaseKind::Owned(value),
             #[cfg(any(test, feature = "internal"))]
             BehaviorInterfaceKind::Injected(value) => BehaviorInterfaceLeaseKind::Injected(
                 value.lock().map_err(|_| BehaviorAccessError::Poisoned)?,
-            ),
-        };
-        Ok(BehaviorInterfaceLease { kind })
-    }
-
-    pub(crate) fn ground_obstacle_contact(
-        &self,
-        owner: &Arc<RwLock<Object>>,
-        other: &Arc<RwLock<Object>>,
-        physics: &mut super::collide::AuthoredContactPhysics<'_>,
-    ) -> bool {
-        let BehaviorInterfaceKind::Template(behavior) = &self.kind else {
-            return false;
-        };
-        if behavior.entry.name() != "PhysicsBehavior" {
-            return false;
-        }
-        let (Ok(owner), Ok(other)) = (owner.read(), other.read()) else {
-            return false;
-        };
-        if owner.is_destroyed()
-            || other.is_destroyed()
-            || owner.is_kind_of(KindOf::Immobile)
-            || owner.is_kind_of(KindOf::Projectile)
-            || !other.is_kind_of(KindOf::Immobile)
-            || owner.get_projectile_update_interface().is_some()
-            || owner
-                .installed
-                .entries
-                .iter()
-                .any(|entry| entry.name() == "DumbProjectileBehavior")
-            || other.get_physics().is_some()
-            || other.get_ai().is_some()
-            || owner.get_contained_by().is_some()
-            || other.get_contained_by().is_some()
-            || owner.get_contain().is_some()
-            || owner.test_status(ObjectStatusTypes::Parachuting)
-            || (owner.is_kind_of(KindOf::Infantry)
-                && other.is_disabled_by_type(DisabledType::DisabledUnmanned))
-            || owner.can_crush_or_squish(&other, CrushSquishTestType::TestCrushOnly)
-            || other.can_crush_or_squish(&owner, CrushSquishTestType::TestCrushOnly)
-        {
-            return false;
-        }
-        let position = owner.get_position();
-        let layer = crate::path::PathfindLayerEnum::from_u32(owner.get_layer() as u32);
-        let Ok(terrain) = physics.world.terrain().read() else {
-            return false;
-        };
-        let ground = terrain.get_layer_height(position.x, position.y, layer, None, false);
-        drop(terrain);
-        if Object::is_above_terrain_height(position.z, ground) {
-            return false;
-        }
-        let Ok(proxy) = owner.installed_update_proxy_named("PhysicsBehavior") else {
-            return false;
-        };
-        use crate::contain_module_overrides::ActiveBehaviorModule;
-        use crate::object::behavior::physics_update::PhysicsBehaviorUpdate;
-        let stiffness = physics
-            .world
-            .common()
-            .system
-            .runtime_global_data
-            .read()
-            .physics.structure_stiffness;
-        let Some(wake) = behavior
-            .entry
-            .try_with_module(|module| {
-                module
-                    .as_any_mut()
-                    .downcast_mut::<ActiveBehaviorModule<PhysicsBehaviorUpdate>>()
-                    .map(|module| {
-                        module.behavior_mut().ground_obstacle_contact(
-                            &owner,
-                            &other,
-                            physics.frame,
-                            stiffness,
-                        )
-                    })
-            })
-            .flatten()
-        else {
-            return false;
-        };
-        let id = owner.get_id();
-        drop(other);
-        drop(owner);
-        if wake {
-            (physics.awaken)(id, &proxy);
-        }
-        true
-    }
-
-    /// Test/internal shared behavior retains its nonblocking access policy.
-    /// Production views have only owned metadata and are always available.
-    pub fn try_access(&mut self) -> Result<BehaviorInterfaceLease<'_>, BehaviorAccessError> {
-        let kind = match &mut self.kind {
-            BehaviorInterfaceKind::Helper(value) => BehaviorInterfaceLeaseKind::Owned(value),
-            BehaviorInterfaceKind::Template(value) => BehaviorInterfaceLeaseKind::Owned(value),
-            #[cfg(any(test, feature = "internal"))]
-            BehaviorInterfaceKind::Injected(value) => BehaviorInterfaceLeaseKind::Injected(
-                value.try_lock().map_err(|error| match error {
-                    std::sync::TryLockError::Poisoned(_) => BehaviorAccessError::Poisoned,
-                    std::sync::TryLockError::WouldBlock => BehaviorAccessError::Busy,
-                })?,
             ),
         };
         Ok(BehaviorInterfaceLease { kind })
@@ -253,9 +107,6 @@ struct CtorHelperBehavior {
 }
 
 impl BehaviorModuleInterface for CtorHelperBehavior {
-    fn get_module_name(&self) -> &str {
-        self.name
-    }
 }
 
 /// Template `ModuleEntry` listed after helpers on `get_behavior_modules()`.
@@ -265,9 +116,6 @@ struct TemplateModuleBehavior {
 }
 
 impl BehaviorModuleInterface for TemplateModuleBehavior {
-    fn get_module_name(&self) -> &str {
-        self.entry.name().as_str()
-    }
 
     fn get_destroy(&mut self) -> Option<&mut dyn crate::modules::DestroyModuleInterface> {
         if (self.entry.mask().0 & ModuleInterfaceType::DESTROY.0) != 0 {
@@ -277,13 +125,6 @@ impl BehaviorModuleInterface for TemplateModuleBehavior {
         }
     }
 
-    fn get_damage(&mut self) -> Option<&mut dyn crate::modules::DamageModuleInterface> {
-        if (self.entry.mask().0 & ModuleInterfaceType::DAMAGE.0) != 0 {
-            Some(self)
-        } else {
-            None
-        }
-    }
 }
 
 impl crate::modules::DestroyModuleInterface for TemplateModuleBehavior {
@@ -293,81 +134,3 @@ impl crate::modules::DestroyModuleInterface for TemplateModuleBehavior {
     }
 }
 
-impl crate::modules::DamageModuleInterface for TemplateModuleBehavior {
-    fn receive_damage(&mut self, object_id: ObjectID, damage: &DamageInfo) -> Real {
-        let _ = (object_id, damage);
-        0.0
-    }
-
-    fn on_damage(
-        &mut self,
-        damage_info: &mut DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.entry.with_module(|module| {
-            if let Some(auto_heal) = (module as &mut dyn Any).downcast_mut::<
-                crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule,
-            >() {
-                return auto_heal.behavior_mut().on_damage(damage_info);
-            }
-            if let Some(bridge) = (module as &mut dyn Any)
-                .downcast_mut::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>(
-            ) {
-                return bridge.behavior_mut().on_damage(damage_info);
-            }
-            if let Some(tower) = (module as &mut dyn Any).downcast_mut::<
-                crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule,
-            >() {
-                return tower.behavior_mut().on_damage(damage_info);
-            }
-            Ok(())
-        })
-    }
-
-    fn on_healing(
-        &mut self,
-        damage_info: &mut DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.entry.with_module(|module| {
-            if let Some(bridge) = (module as &mut dyn Any)
-                .downcast_mut::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>(
-            ) {
-                return bridge.behavior_mut().on_healing(damage_info);
-            }
-            if let Some(tower) = (module as &mut dyn Any).downcast_mut::<
-                crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule,
-            >() {
-                return tower.behavior_mut().on_healing(damage_info);
-            }
-            Ok(())
-        })
-    }
-
-    fn on_body_damage_state_change(
-        &mut self,
-        damage_info: &DamageInfo,
-        old_state: crate::damage::BodyDamageType,
-        new_state: crate::damage::BodyDamageType,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.entry.with_module(|module| {
-            if let Some(bridge) = (module as &mut dyn Any)
-                .downcast_mut::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>(
-            ) {
-                return bridge.behavior_mut().on_body_damage_state_change(
-                    damage_info,
-                    old_state,
-                    new_state,
-                );
-            }
-            if let Some(tower) = (module as &mut dyn Any).downcast_mut::<
-                crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule,
-            >() {
-                return tower.behavior_mut().on_body_damage_state_change(
-                    damage_info,
-                    old_state,
-                    new_state,
-                );
-            }
-            Ok(())
-        })
-    }
-}

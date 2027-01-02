@@ -87,7 +87,7 @@ fn warehouse_boxes(object: &Object) -> u32 {
 }
 
 /// GameLogic-backed provider for Common ActionManager object queries.
-pub struct GameLogicObjectDataProvider;
+pub(crate) struct GameLogicObjectDataProvider;
 
 impl ObjectDataProvider for GameLogicObjectDataProvider {
     fn is_valid_object(&self, id: ObjectHandle) -> bool {
@@ -314,12 +314,12 @@ impl ObjectDataProvider for GameLogicObjectDataProvider {
 /// Install the GameLogic-backed Common ActionManager object provider.
 ///
 /// Safe to call more than once (init + reset); later calls replace the Arc.
-pub fn install_object_data_provider() {
+pub(crate) fn install_object_data_provider() {
     set_object_data_provider(Arc::new(GameLogicObjectDataProvider));
 }
 
 /// Install on first use if GameLogic init has not run yet.
-pub fn ensure_object_data_provider() {
+pub(crate) fn ensure_object_data_provider() {
     if !game_engine::common::rts::action_manager::object_data_provider_is_set() {
         install_object_data_provider();
     }

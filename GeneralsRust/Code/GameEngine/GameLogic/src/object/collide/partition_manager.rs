@@ -5,31 +5,19 @@
 //!
 //! Matches C++ PartitionManager.cpp spatial partitioning system
 
-use generals_game_domain::math::PortableMath as _;
 use super::collision_geometry::{
     CollideInfo, CollideLocAndNormal, GeometryInfo, collide_test_dispatch,
 };
 use super::{CollisionError, Coord3D, GameObject, ObjectId};
-use crate::common::{PlayerMaskType, Relationship};
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::terrain::get_terrain_logic;
 use game_engine::common::discrete_circle::DiscreteCircle;
 use game_engine::common::fast_hash::FxHashSet;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::f32::consts::PI;
+use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 
 // ---------------------------------------------------------------------------
 // Constants matching C++ PartitionManager.cpp
 // ---------------------------------------------------------------------------
-
-/// Spacing between concentric rings in the find-position search.
-/// Matches C++ `static Real ringSpacing = 5.0f;`
-const RING_SPACING: f32 = 5.0;
-
-/// Sentinel value indicating the start angle should be randomised.
-/// Matches C++ `RANDOM_START_ANGLE = -99999.9f`
-pub const RANDOM_START_ANGLE: f32 = -99999.9;
 
 // ---------------------------------------------------------------------------
 // FindPositionFlags  (C++ FindPositionFlags / FPF_*)
@@ -39,7 +27,7 @@ bitflags::bitflags! {
     /// Flags that control behaviour of `find_position_around` / `try_position`.
     /// Matches C++ `FindPositionFlags` enum.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct FindPositionFlags: u32 {
+    pub(crate) struct FindPositionFlags: u32 {
         const NONE                                        = 0x00000000;
         const IGNORE_WATER                                = 0x00000001;
         const WATER_ONLY                                  = 0x00000002;
@@ -63,35 +51,6 @@ impl Default for FindPositionFlags {
 // FindPositionOptions  (C++ FindPositionOptions struct)
 // ---------------------------------------------------------------------------
 
-/// Options that control position-finding queries.
-/// Matches C++ `FindPositionOptions` struct.
-#[derive(Debug, Clone)]
-pub struct FindPositionOptions {
-    pub flags: FindPositionFlags,
-    pub min_radius: f32,
-    pub max_radius: f32,
-    pub start_angle: f32,
-    pub max_z_delta: f32,
-    pub ignore_object: Option<ObjectId>,
-    pub source_to_path_to_dest: Option<ObjectId>,
-    pub relationship_object: Option<ObjectId>,
-}
-
-impl Default for FindPositionOptions {
-    fn default() -> Self {
-        Self {
-            flags: FindPositionFlags::NONE,
-            min_radius: 0.0,
-            max_radius: 0.0,
-            start_angle: RANDOM_START_ANGLE,
-            max_z_delta: 1e10,
-            ignore_object: None,
-            source_to_path_to_dest: None,
-            relationship_object: None,
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
 // ValueOrThreat  (C++ ValueOrThreat enum)
 // ---------------------------------------------------------------------------
@@ -111,47 +70,30 @@ pub use generals_sim::shroud::ValueOrThreat;
 
 /// Size of each partition cell in world units.
 /// Matches C++ `TheGlobalData->m_partitionCellSize` from GameData.ini (`PartitionCellSize = 40.0`).
-pub const PARTITION_CELL_SIZE: f32 = 40.0;
+pub(crate) const PARTITION_CELL_SIZE: f32 = 40.0;
 
 /// Maximum number of players in the game.
 /// Matches C++ `MAX_PLAYER_COUNT` from GameCommon.h.
 const MAX_PLAYER_COUNT: usize = 16;
 
-/// Maximum objects per cell before subdivision warning
-const MAX_OBJECTS_PER_CELL: usize = 64;
-
 /// Partition cell coordinates
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct CellCoord {
-    pub x: i32,
-    pub y: i32,
+pub(crate) struct CellCoord {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
 }
 
 impl CellCoord {
     /// C++ `worldToCell` (PartitionManager.h:1506-1510).
-    pub fn from_world_pos(pos: &Coord3D) -> Self {
+    pub(crate) fn from_world_pos(pos: &Coord3D) -> Self {
         super::partition_coi::world_to_cell(pos.x, pos.y)
-    }
-
-    /// Get neighboring cells (including this one)
-    pub fn neighbors(&self) -> Vec<CellCoord> {
-        let mut neighbors = Vec::with_capacity(9);
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                neighbors.push(CellCoord {
-                    x: self.x + dx,
-                    y: self.y + dy,
-                });
-            }
-        }
-        neighbors
     }
 
     /// Cells whose footprints can be within the query distance.
     /// C++ `calcMinRadius` / `calcRadiusVec` includes touching neighbors even
     /// in radius zero. DiscreteCircle is for threat/value rasterization;
     /// using it here misses candidates across a cell boundary.
-    pub fn cells_in_radius(&self, radius: f32) -> Vec<CellCoord> {
+    pub(crate) fn cells_in_radius(&self, radius: f32) -> Vec<CellCoord> {
         self.iter_cells_in_radius(radius).collect()
     }
 
@@ -194,11 +136,6 @@ impl PartitionCell {
         }
     }
 
-    fn add(&mut self, id: ObjectId) {
-        if !self.objects.contains(&id) { self.objects.insert(0, id); }
-        self.dirty = true;
-    }
-
     fn remove(&mut self, id: ObjectId) -> bool {
         let Some(index) = self.objects.iter().position(|candidate| *candidate == id) else { return false; };
         self.objects.remove(index);
@@ -208,10 +145,6 @@ impl PartitionCell {
 
     fn is_empty(&self) -> bool {
         self.objects.is_empty()
-    }
-
-    fn len(&self) -> usize {
-        self.objects.len()
     }
 
     fn add_threat_value(&mut self, player_index: usize, amount: u32) {
@@ -259,19 +192,14 @@ struct PartitionObject {
 
 /// Partition filter trait for object queries
 /// Matches C++ PartitionFilter interface
-pub trait PartitionFilter: Send + Sync {
+pub(crate) trait PartitionFilter: Send + Sync {
     /// Return true if object should be included in results
     fn allow(&self, object: &dyn GameObject) -> bool;
-
-    /// Debug name for profiling
-    fn debug_name(&self) -> &'static str {
-        "PartitionFilter"
-    }
 }
 
 /// Spatial partition manager
 /// Matches C++ PartitionManager in PartitionManager.cpp
-pub struct PartitionManager {
+pub(crate) struct PartitionManager {
     /// Spatial grid of cells
     cells: HashMap<CellCoord, PartitionCell>,
     /// Object registry mapping ID to partition data
@@ -299,7 +227,7 @@ pub struct PartitionManager {
 }
 
 impl PartitionManager {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             cells: HashMap::new(),
             objects: HashMap::new(),
@@ -313,78 +241,20 @@ impl PartitionManager {
         }
     }
 
-    pub fn updated_since_last_reset(&self) -> bool {
+    pub(crate) fn updated_since_last_reset(&self) -> bool {
         self.updated_since_last_reset
     }
 
-    pub fn mark_updated_since_last_reset(&mut self) {
+    pub(crate) fn mark_updated_since_last_reset(&mut self) {
         self.updated_since_last_reset = true;
     }
 
-    pub fn add_looker(&mut self, player_index: i32, x: i32, y: i32) {
-        self.shroud.add_looker(player_index, x, y);
-    }
-
-    pub fn remove_looker(&mut self, player_index: i32, x: i32, y: i32) {
-        self.shroud.remove_looker(player_index, x, y);
-    }
-
-    pub fn object_coi_cells(&self, id: ObjectId) -> Option<&[CellCoord]> {
+    pub(crate) fn object_coi_cells(&self, id: ObjectId) -> Option<&[CellCoord]> {
         self.objects.get(&id).map(|obj| obj.cells.as_slice()).or_else(|| {
             // New PartitionData has zero COIs until the dirty list drains.
             // A shroud observer must not rasterize the new shape early.
             self.dirty_geometry.iter().any(|obj| obj.id == id).then_some(&[])
         })
-    }
-
-    pub fn shutdown(&mut self) {
-        self.clear();
-    }
-
-    pub fn register_object(
-        &mut self,
-        id: ObjectId,
-        position: Coord3D,
-        geometry: GeometryInfo,
-    ) -> Result<(), CollisionError> {
-        self.register_object_oriented(id, position, geometry, 0.0)?;
-        self.cell_changed_events.push(id);
-        Ok(())
-    }
-
-    pub fn register_object_oriented(
-        &mut self,
-        id: ObjectId,
-        position: Coord3D,
-        geometry: GeometryInfo,
-        angle: f32,
-    ) -> Result<(), CollisionError> {
-        drop(self.take_dirty_geometry(id));
-        let cells = super::partition_coi::cells_touched_for_geometry(
-            position.x, position.y, &geometry, angle,
-        );
-        // C++ m_lastCell is worldToCell(position), not the first COI cell.
-        let cell = CellCoord::from_world_pos(&position);
-        self.insert_partition_object(PartitionObject {
-            id,
-            position,
-            geometry,
-            cell,
-            cells,
-            angle,
-            shroud_last_cell: Some(cell),
-        });
-        Ok(())
-    }
-
-    fn insert_partition_object(&mut self, object: PartitionObject) {
-        for &cell in &object.cells {
-            self.cells
-                .entry(cell)
-                .or_insert_with(PartitionCell::new)
-                .add(object.id);
-        }
-        self.objects.insert(object.id, object);
     }
 
     fn remove_partition_object(&mut self, id: ObjectId) -> Option<PartitionObject> {
@@ -405,93 +275,13 @@ impl PartitionManager {
         Some(self.dirty_geometry.remove(index))
     }
 
-    /// Object.cpp:746–760 replaces the registration, then
-    /// PartitionManager.cpp:2204–2237 puts the new footprint on the dirty list.
-    pub(crate) fn replace_object_geometry(
-        &mut self,
-        id: ObjectId,
-        position: Coord3D,
-        geometry: GeometryInfo,
-        angle: f32,
-    ) -> bool {
-        let Some(mut object) = self
-            .remove_partition_object(id)
-            .or_else(|| self.take_dirty_geometry(id))
-        else {
-            return false;
-        };
-        object.position = position;
-        object.angle = angle;
-        object.geometry = geometry;
-        object.cells = Vec::new();
-        object.shroud_last_cell = None;
-        self.dirty_geometry.push(object);
-        true
-    }
-
-    pub fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
+    pub(crate) fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
         let _ = self.remove_partition_object(id);
         drop(self.take_dirty_geometry(id));
         Ok(())
     }
 
-    pub fn update_object_position(
-        &mut self,
-        id: ObjectId,
-        new_position: Coord3D,
-    ) -> Result<(), CollisionError> {
-        let angle = match self.objects.get(&id) {
-            Some(obj) => obj.angle,
-            None => {
-                if let Some(object) = self.dirty_geometry.iter_mut().find(|obj| obj.id == id) {
-                    object.position = new_position;
-                }
-                return Ok(());
-            }
-        };
-        self.update_object_pose(id, new_position, angle)
-    }
-
-    pub fn update_object_pose(
-        &mut self,
-        id: ObjectId,
-        new_position: Coord3D,
-        angle: f32,
-    ) -> Result<(), CollisionError> {
-        let Some(mut object) = self.remove_partition_object(id) else {
-            if let Some(object) = self.dirty_geometry.iter_mut().find(|obj| obj.id == id) {
-                object.position = new_position;
-                object.angle = angle;
-            }
-            return Ok(());
-        };
-        // The footprint raster depends only on XY, geometry and angle. Keep
-        // the existing bucket reinsertion order even when reusing its cells.
-        if object.position.x.to_bits() != new_position.x.to_bits()
-            || object.position.y.to_bits() != new_position.y.to_bits()
-            || object.angle.to_bits() != angle.to_bits()
-        {
-            drop(std::mem::take(&mut object.cells));
-            object.cells = super::partition_coi::cells_touched_for_geometry(
-                new_position.x,
-                new_position.y,
-                &object.geometry,
-                angle,
-            );
-        }
-        let previous_cell = object.shroud_last_cell;
-        object.position = new_position;
-        object.angle = angle;
-        object.cell = CellCoord::from_world_pos(&new_position);
-        object.shroud_last_cell = Some(object.cell);
-        let cell_changed = previous_cell != object.shroud_last_cell;
-        self.insert_partition_object(object);
-        if cell_changed {
-            self.cell_changed_events.push(id);
-        }
-        Ok(())
-    }
-    pub fn find_objects_in_radius(
+    pub(crate) fn find_objects_in_radius(
         &self,
         center: &Coord3D,
         radius: f32,
@@ -505,7 +295,7 @@ impl PartitionManager {
         )
     }
 
-    pub fn find_objects_in_radius_dc(
+    pub(crate) fn find_objects_in_radius_dc(
         &self,
         center: &Coord3D,
         radius: f32,
@@ -549,54 +339,6 @@ impl PartitionManager {
         results
     }
 
-    pub fn get_object_info(&self, id: ObjectId) -> Option<(Coord3D, GeometryInfo)> {
-        self.objects
-            .get(&id)
-            .map(|obj| (obj.position, obj.geometry))
-    }
-
-    /// Get object count
-    pub fn object_count(&self) -> usize {
-        self.objects.len()
-    }
-
-    /// Get cell count
-    pub fn cell_count(&self) -> usize {
-        self.cells.len()
-    }
-
-    /// Get statistics for debugging
-    pub fn get_statistics(&self) -> PartitionStatistics {
-        let mut max_objects_per_cell = 0;
-        let mut total_objects_in_cells = 0;
-        let mut overcrowded_cells = 0;
-
-        for cell in self.cells.values() {
-            let count = cell.len();
-            max_objects_per_cell = max_objects_per_cell.max(count);
-            total_objects_in_cells += count;
-
-            if count > MAX_OBJECTS_PER_CELL {
-                overcrowded_cells += 1;
-            }
-        }
-
-        let avg_objects_per_cell = if !self.cells.is_empty() {
-            total_objects_in_cells as f32 / self.cells.len() as f32
-        } else {
-            0.0
-        };
-
-        PartitionStatistics {
-            total_objects: self.objects.len(),
-            total_cells: self.cells.len(),
-            max_objects_per_cell,
-            avg_objects_per_cell,
-            overcrowded_cells,
-            contact_pairs: self.contact_list.len(),
-        }
-    }
-
     // ===================================================================
     //  Advanced query methods ported from C++ PartitionManager.cpp
     // ===================================================================
@@ -605,383 +347,14 @@ impl PartitionManager {
     // 1. find_position_around  (C++ PartitionManager::findPositionAround)
     // ------------------------------------------------------------------
 
-    /// Search for a valid placement position around `center` within the
-    /// radii specified in `options`.  Tries concentric rings expanding
-    /// outward, sampling points on each ring at increasing angular
-    /// density.  Returns `Some(pos)` on the first accepted point or
-    /// `None` if no legal position exists.
-    ///
-    /// Matches C++ `PartitionManager::findPositionAround`.
-    pub fn find_position_around(
-        &self,
-        center: &Coord3D,
-        options: &FindPositionOptions,
-    ) -> Option<Coord3D> {
-        // If the center is off the map (scripted setup), just return it.
-        if let Ok(terrain) = get_terrain_logic().read() {
-            let extent = terrain.get_maximum_pathfind_extent();
-            if center.x < extent.lo.x
-                || center.x > extent.hi.x
-                || center.y < extent.lo.y
-                || center.y > extent.hi.y
-            {
-                return Some(*center);
-            }
-        }
-
-        // Sanity -- FPF_IGNORE_WATER and FPF_WATER_ONLY are mutually exclusive.
-        debug_assert!(
-            !(options.flags.contains(FindPositionFlags::IGNORE_WATER)
-                && options.flags.contains(FindPositionFlags::WATER_ONLY)),
-            "FPF_IGNORE_WATER and FPF_WATER_ONLY are mutually exclusive"
-        );
-
-        // Pick a start angle (random or user-supplied).
-        let start_angle = if (options.start_angle - RANDOM_START_ANGLE).abs() < 0.1 {
-            // Pseudo-random angle using a simple hash of the position.
-            let bits = center.x.to_bits() ^ center.y.to_bits();
-            (bits as f32 / u32::MAX as f32) * 2.0 * PI
-        } else {
-            options.start_angle
-        };
-
-        let two_pi = 2.0 * PI;
-
-        // Search from min_radius to max_radius in RING_SPACING increments.
-        let mut dist = options.min_radius;
-        while dist <= options.max_radius {
-            // Angular spacing depends on ring size so larger rings are denser.
-            let angle_spacing = if (dist - options.min_radius).abs() < 1e-4 {
-                two_pi
-            } else {
-                (RING_SPACING / (dist + 1.0)) * (two_pi / 6.0)
-            };
-
-            let samples = (two_pi / angle_spacing / 2.0).ceil() as i32;
-
-            for i in 0..samples {
-                // Try one side
-                if let Some(pos) = self.try_position(
-                    center,
-                    dist,
-                    start_angle + angle_spacing * i as f32,
-                    options,
-                ) {
-                    return Some(pos);
-                }
-                // Try the other side (skip duplicate at i==0)
-                if i != 0
-                    && let Some(pos) = self.try_position(
-                        center,
-                        dist,
-                        start_angle - angle_spacing * i as f32,
-                        options,
-                    ) {
-                        return Some(pos);
-                    }
-            }
-
-            dist += RING_SPACING;
-        }
-
-        None
-    }
-
     // ------------------------------------------------------------------
     // 2. try_position  (C++ PartitionManager::tryPosition)
     // ------------------------------------------------------------------
-
-    /// Test whether a specific (distance, angle) offset from `center`
-    /// yields a valid placement.  Checks terrain height delta, cliffs,
-    /// water, impassable cells, and overlapping objects depending on
-    /// `options.flags`.  Returns `Some(pos)` if valid, `None` otherwise.
-    ///
-    /// Matches C++ `PartitionManager::tryPosition`.
-    fn try_position(
-        &self,
-        center: &Coord3D,
-        dist: f32,
-        angle: f32,
-        options: &FindPositionOptions,
-    ) -> Option<Coord3D> {
-        let cos_a = angle.p_cos();
-        let sin_a = angle.p_sin();
-        let mut pos = Coord3D::new(dist * cos_a + center.x, dist * sin_a + center.y, 0.0);
-
-        // Query terrain for height.
-        let terrain_owner_handle = get_terrain_logic();
-        let terrain = terrain_owner_handle.read().ok()?;
-        let use_highest = options.flags.contains(FindPositionFlags::USE_HIGHEST_LAYER);
-        pos.z = terrain.get_ground_height(pos.x, pos.y, None);
-
-        // Z-delta check
-        if (pos.z - center.z).abs() > options.max_z_delta {
-            return None;
-        }
-
-        // Cliff check (ground layer only)
-        if terrain.is_cliff_cell(pos.x, pos.y) && !use_highest {
-            return None;
-        }
-
-        // Impassable cell check
-        {
-            // The C++ uses pathfinding cells (PATHFIND_CELL_SIZE) which are
-            // separate from partition cells.  We approximate the check by
-            // querying the terrain's ground height -- if the height is
-            // wildly out of range or the position is underwater, treat it
-            // as impassable.  A full implementation would consult the
-            // AI pathfinder's cell grid.
-            let _ = &terrain; // used above
-        }
-        // Impassable / CLEAR_CELLS_ONLY: C++ floors to PATHFIND_CELL_SIZE.
-        {
-            use generals_sim::pathfinding::PathfindCellType;
-            use crate::ai::the_ai;
-            let cell_size = crate::path::PATHFIND_CELL_SIZE_F;
-            let snapped = Coord3D::new(
-                (pos.x / cell_size).floor() * cell_size,
-                (pos.y / cell_size).floor() * cell_size,
-                pos.z,
-            );
-            let snapped_pf = crate::common::Coord3D::new(snapped.x, snapped.y, snapped.z);
-            let ai_store = the_ai();
-            let cell_type = ai_store.read().ok().and_then(|ai| {
-                ai.pathfinder().and_then(|pf| {
-                    pf.read()
-                        .ok()
-                        .and_then(|pf| pf.get_cell_type(&snapped_pf))
-                })
-            });
-            if (cell_type == Some(PathfindCellType::Impassable)
-                || cell_type.is_none()
-                    && options.flags.contains(FindPositionFlags::CLEAR_CELLS_ONLY))
-                && cell_type == Some(PathfindCellType::Impassable) {
-                    return None;
-                }
-            if options.flags.contains(FindPositionFlags::CLEAR_CELLS_ONLY)
-                && cell_type != Some(PathfindCellType::Clear)
-            {
-                return None;
-            }
-        }
-
-        // Object overlap checks
-        if !options
-            .flags
-            .contains(FindPositionFlags::IGNORE_ALL_OBJECTS)
-        {
-            // C++ PartitionManager.cpp:3759-3762 — probe the position with a
-            // small sphere geometry (radius 5) and iterate potential
-            // collisions. iteratePotentialCollisions (:3605-3625) queries
-            // FROM_BOUNDINGSPHERE_2D at 1.1x the probe's bounding sphere
-            // radius (~5.5) measured from each object's boundary, so large
-            // objects are candidates whenever their edge is close.
-            let probe_geometry = GeometryInfo::new_sphere(5.0, true);
-            let query_dist = probe_geometry.get_bounding_sphere_radius() * 1.1;
-            let nearby = self.find_objects_in_radius_dc(
-                &pos,
-                query_dist,
-                &[],
-                super::partition_distance::DistanceCalculationType::FromBoundingSphere2D,
-            );
-
-            for &obj_id in &nearby {
-                // Skip ignored object
-                if options.ignore_object == Some(obj_id) {
-                    continue;
-                }
-                // Skip source object (it will path to this position)
-                if options.source_to_path_to_dest == Some(obj_id) {
-                    continue;
-                }
-
-                // Relationship-based filtering
-                if let Some(rel_id) = options.relationship_object {
-                    if let Some((is_enemy, is_ally_or_neutral, is_unit, is_structure)) =
-                        OBJECT_REGISTRY
-                            .with_object(rel_id, |rel_guard| {
-                                OBJECT_REGISTRY.with_object(obj_id, |other_guard| {
-                                    let relationship = rel_guard.relationship_to(other_guard);
-                                    let is_enemy = relationship == Relationship::Enemies;
-                                    let is_ally_or_neutral = !is_enemy;
-                                    let is_unit = other_guard
-                                        .is_kind_of(crate::common::KindOf::Infantry)
-                                        || other_guard.is_kind_of(crate::common::KindOf::Vehicle);
-                                    let is_structure =
-                                        other_guard.is_kind_of(crate::common::KindOf::Structure);
-                                    (is_enemy, is_ally_or_neutral, is_unit, is_structure)
-                                })
-                            })
-                            .flatten()
-                    {
-                        if options
-                            .flags
-                            .contains(FindPositionFlags::IGNORE_ALLY_OR_NEUTRAL_UNITS)
-                            && is_ally_or_neutral
-                            && is_unit
-                        {
-                            continue;
-                        }
-                        if options
-                            .flags
-                            .contains(FindPositionFlags::IGNORE_ALLY_OR_NEUTRAL_STRUCTURES)
-                            && is_ally_or_neutral
-                            && is_structure
-                        {
-                            continue;
-                        }
-                        if options
-                            .flags
-                            .contains(FindPositionFlags::IGNORE_ENEMY_UNITS)
-                            && is_enemy
-                            && is_unit
-                        {
-                            continue;
-                        }
-                        if options
-                            .flags
-                            .contains(FindPositionFlags::IGNORE_ENEMY_STRUCTURES)
-                            && is_enemy
-                            && is_structure
-                        {
-                            continue;
-                        }
-                    }
-                } else {
-                    // No relationship object -- we cannot determine
-                    // alliances, so only skip the explicitly ignored
-                    // objects.  If any non-ignored object is nearby we
-                    // conservatively reject the position.
-                }
-
-                // If we reach here, reject only on a real collision:
-                // C++ PartitionFilterWouldCollide::allow (:5149-5177) — a
-                // one-sided z-overlap precheck, then the exact oriented
-                // geometry-vs-geometry test from the C++ dispatch table.
-                if let Some(pobj) = self.objects.get(&obj_id) {
-                    let this_info = CollideInfo::new(pos, probe_geometry, 0.0);
-                    let that_info = CollideInfo::new(pobj.position, pobj.geometry, pobj.angle);
-                    let z_overlaps = this_info.position.z
-                        + probe_geometry.get_max_height_above_position()
-                        >= that_info.position.z
-                        && this_info.position.z
-                            <= that_info.position.z
-                                + pobj.geometry.get_max_height_above_position();
-                    if z_overlaps
-                        && collide_test_dispatch(
-                            probe_geometry.get_geom_type(),
-                            pobj.geometry.get_geom_type(),
-                            &this_info,
-                            &that_info,
-                            None,
-                        )
-                    {
-                        return None;
-                    }
-                }
-            }
-        }
-
-        if let Some(source_id) = options.source_to_path_to_dest
-            && let Some(src) = self.objects.get(&source_id) {
-                use crate::ai::the_ai;
-                let src_pos = src.position;
-                let ai_store = the_ai();
-                let exists = ai_store.read().ok().and_then(|ai| {
-                    ai.pathfinder().and_then(|pf| {
-                        pf.read().ok().and_then(|pf| {
-                            OBJECT_REGISTRY.with_object(source_id, |obj| {
-                                let Some(ai_iface) = obj.get_ai_update_interface() else {
-                                    return true;
-                                };
-                                let Ok(ai_guard) = ai_iface.lock() else {
-                                    return true;
-                                };
-                                let Some(loco) = ai_guard.get_locomotor_set_clone() else {
-                                    return true;
-                                };
-                                pf.client_safe_quick_does_path_exist(
-                                    &loco,
-                                    &crate::common::Coord3D::new(src_pos.x, src_pos.y, src_pos.z),
-                                    &crate::common::Coord3D::new(pos.x, pos.y, pos.z),
-                                )
-                            })
-                        })
-                    })
-                });
-                if exists == Some(false) {
-                    return None;
-                }
-            }
-
-        Some(pos)
-    }
 
     // ------------------------------------------------------------------
     // 3. is_clear_line_of_sight_terrain
     //     (C++ PartitionManager::isClearLineOfSightTerrain)
     // ------------------------------------------------------------------
-
-    /// Check whether terrain blocks the line of sight between `pos` and
-    /// `other_pos`.  Both positions are adjusted to represent eye-level
-    /// (object top) when an `obj_id` is provided.
-    ///
-    /// Matches C++ `PartitionManager::isClearLineOfSightTerrain`.
-    pub fn is_clear_line_of_sight_terrain(
-        obj_id: Option<ObjectId>,
-        obj_pos: &Coord3D,
-        other_id: Option<ObjectId>,
-        other_pos: &Coord3D,
-    ) -> bool {
-        let pos = if let Some(id) = obj_id {
-            if let Some(p) = OBJECT_REGISTRY.with_object(id, |obj| *obj.get_position()) {
-                // Adjust z to top of collision shape (eye level).
-                if let Some((_, geom)) = world_partition_manager()
-                    .read()
-                    .ok()
-                    .and_then(|pm| pm.get_object_info(id))
-                {
-                    Coord3D::new(p.x, p.y, p.z + geom.get_max_height_above_position())
-                } else {
-                    *obj_pos
-                }
-            } else {
-                *obj_pos
-            }
-        } else {
-            *obj_pos
-        };
-
-        let pos_other = if let Some(id) = other_id {
-            if let Some(p) = OBJECT_REGISTRY.with_object(id, |obj| *obj.get_position()) {
-                if let Some((_, geom)) = world_partition_manager()
-                    .read()
-                    .ok()
-                    .and_then(|pm| pm.get_object_info(id))
-                {
-                    Coord3D::new(p.x, p.y, p.z + geom.get_max_height_above_position())
-                } else {
-                    *other_pos
-                }
-            } else {
-                *other_pos
-            }
-        } else {
-            *other_pos
-        };
-
-        // Delegate to the terrain logic LOS check, matching C++
-        // `TheTerrainLogic->isClearLineOfSight(pos, posOther)`.
-        if let Ok(terrain) = get_terrain_logic().read() {
-            let pos_v3 = glam::Vec3::new(pos.x, pos.y, pos.z);
-            let other_v3 = glam::Vec3::new(pos_other.x, pos_other.y, pos_other.z);
-            terrain.is_clear_line_of_sight(&pos_v3, &other_v3)
-        } else {
-            // C++ W3DTerrainLogic: no render object → false.
-            false
-        }
-    }
 
     // ------------------------------------------------------------------
     // 4. iterate_cells_along_line
@@ -1017,7 +390,7 @@ impl PartitionManager {
     /// partition cells. Falloff is **cell-index** distance over `(cellRadius+1)`.
     ///
     /// Matches C++ `PartitionManager::doThreatAffect`.
-    pub fn do_threat_affect(
+    pub(crate) fn do_threat_affect(
         &mut self,
         cx: f32,
         cy: f32,
@@ -1032,7 +405,7 @@ impl PartitionManager {
     /// partition cells. Falloff is **cell-index** distance over `(cellRadius+1)`.
     ///
     /// Matches C++ `PartitionManager::doValueAffect`.
-    pub fn do_value_affect(
+    pub(crate) fn do_value_affect(
         &mut self,
         cx: f32,
         cy: f32,
@@ -1043,7 +416,7 @@ impl PartitionManager {
         self.distribute_cell_value(cx, cy, radius, player_index, cash_value, false, true);
     }
 
-    pub fn remove_threat_affect(
+    pub(crate) fn remove_threat_affect(
         &mut self,
         cx: f32,
         cy: f32,
@@ -1054,7 +427,7 @@ impl PartitionManager {
         self.distribute_cell_value(cx, cy, radius, player_index, threat_value, true, false);
     }
 
-    pub fn remove_value_affect(
+    pub(crate) fn remove_value_affect(
         &mut self,
         cx: f32,
         cy: f32,
@@ -1128,7 +501,7 @@ impl PartitionManager {
     /// Check if a geometry collides with another geometry.
     /// Uses one-sided Z check (assumes ground-level objects).
     /// Matches C++ PartitionManager::geomCollidesWithGeom (PartitionManager.cpp:1964)
-    pub fn geom_collides_with_geom(
+    pub(crate) fn geom_collides_with_geom(
         &self,
         pos1: &Coord3D,
         geom1: &GeometryInfo,
@@ -1165,45 +538,6 @@ impl PartitionManager {
     // get_ground_or_structure_height
     //     (C++ PartitionManager::getGroundOrStructureHeight)
     // ------------------------------------------------------------------
-
-    pub fn refresh_shroud_for_local_player(&self) {
-        use crate::system::shroud_manager::ShroudManagerHostExt;
-        if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
-            shroud.refresh_shroud_for_local_player();
-        }
-    }
-
-    pub fn get_distance_squared(&self, from: &Coord3D, to: &Coord3D) -> f32 {
-        let dx = from.x - to.x;
-        let dy = from.y - to.y;
-        let dz = from.z - to.z;
-        dx * dx + dy * dy + dz * dz
-    }
-
-    pub fn do_shroud_cover(&self, center: &Coord3D, radius: f32, player_mask: PlayerMaskType) {
-        if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
-            let c = glam::Vec3::new(center.x, center.y, center.z);
-            shroud.do_shroud_cover(&c, radius, player_mask.bits());
-        }
-    }
-
-    pub fn undo_shroud_cover(&self, center: &Coord3D, radius: f32, player_mask: PlayerMaskType) {
-        if let Ok(mut shroud) = crate::system::shroud_manager::get_shroud_manager().lock() {
-            let c = glam::Vec3::new(center.x, center.y, center.z);
-            shroud.undo_shroud_cover(&c, radius, player_mask.bits());
-        }
-    }
-
-    /// Clear all data
-    pub fn clear(&mut self) {
-        self.cells.clear();
-        self.objects.clear();
-        self.dirty_geometry.clear();
-        self.contact_list.clear();
-        self.contact_pairs_seen.clear();
-        self.shroud.clear();
-        self.updated_since_last_reset = false;
-    }
 }
 
 impl Default for PartitionManager {
@@ -1212,19 +546,8 @@ impl Default for PartitionManager {
     }
 }
 
-/// Partition statistics for debugging and profiling
-#[derive(Debug, Clone)]
-pub struct PartitionStatistics {
-    pub total_objects: usize,
-    pub total_cells: usize,
-    pub max_objects_per_cell: usize,
-    pub avg_objects_per_cell: f32,
-    pub overcrowded_cells: usize,
-    pub contact_pairs: usize,
-}
-
 /// The published world's partition manager (C++ `ThePartitionManager`).
-pub fn world_partition_manager() -> Arc<RwLock<PartitionManager>> {
+pub(crate) fn world_partition_manager() -> Arc<RwLock<PartitionManager>> {
     Arc::clone(&crate::system::engine_stores::active_services().logic_managers().partition)
 }
 

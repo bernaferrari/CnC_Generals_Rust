@@ -9,7 +9,7 @@ pub struct PlayerEnergy {
 }
 
 impl PlayerEnergy {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             production: 0,
             consumption: 0,
@@ -18,45 +18,12 @@ impl PlayerEnergy {
     }
 
     /// Reset energy bookkeeping to defaults (matches C++ Energy::init).
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         self.production = 0;
         self.consumption = 0;
     }
 
-    pub fn get_power(&self) -> Int {
-        self.production() - self.consumption
-    }
-
-    pub fn production(&self) -> Int {
-        if TheGameLogic::get_frame() < self.power_sabotaged_till_frame {
-            0
-        } else {
-            self.production
-        }
-    }
-
-    pub fn consumption(&self) -> Int {
-        self.consumption
-    }
-
-    pub fn supply_ratio(&self) -> Real {
-        self.supply_ratio_at(TheGameLogic::get_frame())
-    }
-
-    /// Energy.cpp:51-67, with the driving session clock supplied explicitly.
-    pub fn supply_ratio_at(&self, frame: u32) -> Real {
-        if frame < self.power_sabotaged_till_frame {
-            return 0.0;
-        }
-
-        if self.consumption <= 0 {
-            return self.production as Real;
-        }
-
-        (self.production as Real) / (self.consumption as Real)
-    }
-
-    pub fn add_power_production(&mut self, amount: Int) {
+    pub(crate) fn add_power_production(&mut self, amount: Int) {
         self.production += amount;
         debug_assert!(
             self.production >= 0 && self.consumption >= 0,
@@ -66,7 +33,7 @@ impl PlayerEnergy {
         );
     }
 
-    pub fn add_power_consumption(&mut self, amount: Int) {
+    pub(crate) fn add_power_consumption(&mut self, amount: Int) {
         self.consumption += amount;
         debug_assert!(
             self.production >= 0 && self.consumption >= 0,
@@ -77,7 +44,7 @@ impl PlayerEnergy {
     }
 
     /// Adjust power based on a delta and whether we're adding/removing (matches C++ Energy::adjustPower).
-    pub fn adjust_power(&mut self, power_delta: Int, adding: Bool) {
+    pub(crate) fn adjust_power(&mut self, power_delta: Int, adding: Bool) {
         if power_delta == 0 {
             return;
         }
@@ -93,22 +60,6 @@ impl PlayerEnergy {
         } else {
             self.add_power_consumption(power_delta);
         }
-    }
-
-    pub fn touch(&mut self) {}
-
-    /// Set sabotage timer for the player's power supply
-    /// Matches C++ Energy::setPowerSabotagedTillFrame
-    pub fn set_power_sabotaged_till_frame(&mut self, frame: UnsignedInt) {
-        self.power_sabotaged_till_frame = frame;
-    }
-
-    pub fn get_power_sabotaged_till_frame(&self) -> UnsignedInt {
-        self.power_sabotaged_till_frame
-    }
-
-    pub fn is_power_sabotaged(&self) -> bool {
-        TheGameLogic::get_frame() < self.power_sabotaged_till_frame
     }
 
     pub fn has_sufficient_power(&self) -> bool {
@@ -127,17 +78,9 @@ impl Default for PlayerEnergy {
     }
 }
 
-/// Resource snapshot exposed to high-level managers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PlayerResources {
-    pub supplies: Int,
-    pub power_available: Int,
-    pub power_used: Int,
-}
-
 /// Player handicap system (matching C++ Handicap class)
 #[derive(Debug, Clone)]
-pub struct PlayerHandicap {
+pub(crate) struct PlayerHandicap {
     pub(super) cost_multiplier: Real,
     pub(super) build_time_multiplier: Real,
     pub(super) build_cost_generic: Real,
@@ -147,7 +90,7 @@ pub struct PlayerHandicap {
 }
 
 impl PlayerHandicap {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             cost_multiplier: 1.0,
             build_time_multiplier: 1.0,
@@ -158,11 +101,7 @@ impl PlayerHandicap {
         }
     }
 
-    pub fn get_build_time_multiplier(&self) -> Real {
-        self.build_time_multiplier
-    }
-
-    pub fn read_from_dict(&mut self, dict: &crate::common::Dict) {
+    pub(crate) fn read_from_dict(&mut self, dict: &crate::common::Dict) {
         let keys = [
             ("HANDICAP_BUILDCOST_GENERIC", true, true),
             ("HANDICAP_BUILDCOST_BUILDINGS", true, false),
@@ -192,7 +131,7 @@ impl PlayerHandicap {
         self.build_time_multiplier = self.build_time_generic;
     }
 
-    pub fn get_cost_multiplier_for_template<T: ThingTemplate + ?Sized>(
+    pub(crate) fn get_cost_multiplier_for_template<T: ThingTemplate + ?Sized>(
         &self,
         template: &T,
     ) -> Real {
@@ -200,17 +139,6 @@ impl PlayerHandicap {
             self.build_cost_buildings
         } else {
             self.build_cost_generic
-        }
-    }
-
-    pub fn get_build_time_multiplier_for_template<T: ThingTemplate + ?Sized>(
-        &self,
-        template: &T,
-    ) -> Real {
-        if template.is_kind_of(KindOf::Structure) {
-            self.build_time_buildings
-        } else {
-            self.build_time_generic
         }
     }
 }

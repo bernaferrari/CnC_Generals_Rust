@@ -14,12 +14,13 @@ use std::sync::Arc;
 // NativeTerrainTrackBinding moved to `generals_presentation::draw` under
 // hq-z1ahpj.1 (re-exported below). `parking_lot::RwLock` was only used by the
 // moved items and is dropped with them.
-pub use generals_presentation::draw::{
-    NativeTerrainTrackBinding, TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient,
-};
+pub(crate) use generals_presentation::draw::NativeTerrainTrackBinding;
+pub(crate) use generals_presentation::draw::TerrainDecalClient;
+pub(crate) use generals_presentation::draw::TerrainDecalDesc;
+pub(crate) use generals_presentation::draw::TerrainTrackClient;
 
 /// C++ `TerrainDecalTextureName` table in W3DModelDraw.cpp.
-pub fn terrain_decal_texture_name(decal_type: TerrainDecalType) -> &'static str {
+pub(crate) fn terrain_decal_texture_name(decal_type: TerrainDecalType) -> &'static str {
     match decal_type {
         // `ALLOW_DEMORALIZE` is not defined in this build, so slot 0 is the
         // obsolete placeholder, not `DM_RING`.
@@ -36,7 +37,7 @@ pub fn terrain_decal_texture_name(decal_type: TerrainDecalType) -> &'static str 
 }
 
 /// C++ `ThingTemplate::validate` default when `ShadowTexture` is empty.
-pub fn leftover_default_shadow_texture(
+pub(crate) fn leftover_default_shadow_texture(
     geom: Option<game_engine::system::geometry::GeometryType>,
     authored: &str,
 ) -> String {
@@ -96,29 +97,7 @@ pub fn register_preload_asset_hook_in(
         .preload_asset_hook = Some(hook);
 }
 
-/// C++ `Drawable::setReceivesDynamicLights`.
-///
-/// Ownerless compatibility path for harnesses that never received a bound
-/// visual owner. Production draw modules reach the same port through their
-/// weak owner, so this active-service lookup never serves a bound module.
-pub fn set_receives_dynamic_lights(object_id: ObjectID, receives: bool) {
-    let services = crate::system::engine_stores::active_services();
-    crate::helpers::ClientVisualHandle::new(services)
-        .visual_hook_port()
-        .set_receives_dynamic_lights(object_id, receives);
-}
-
-pub fn terrain_decal_client() -> Option<Arc<dyn TerrainDecalClient>> {
-    let services = crate::system::engine_stores::try_active_services()?;
-    services.terrain_decal_client().lock().clone()
-}
-
-pub fn terrain_track_client() -> Option<Arc<dyn TerrainTrackClient>> {
-    let services = crate::system::engine_stores::try_active_services()?;
-    services.terrain_track_client().lock().clone()
-}
-
-pub fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
+pub(crate) fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
     let services = crate::system::engine_stores::active_services();
     let hook = services
         .client_visuals()
@@ -126,21 +105,6 @@ pub fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
         .lock()
         .texture_aspect_hook;
     hook.and_then(|hook| hook(texture_name))
-}
-
-pub fn preload_draw_asset(name: &str) {
-    if name.is_empty() {
-        return;
-    }
-    let services = crate::system::engine_stores::active_services();
-    let hook = services
-        .client_visuals()
-        .hooks
-        .lock()
-        .preload_asset_hook;
-    if let Some(hook) = hook {
-        hook(name);
-    }
 }
 
 /// C++ Drawable::getShouldAnimate for a legacy Object.

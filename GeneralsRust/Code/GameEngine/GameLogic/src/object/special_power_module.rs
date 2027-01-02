@@ -4,24 +4,15 @@
 // Desc: Special power module interface and base implementation
 
 use crate::common::AsciiString;
-pub use crate::common::ObjectID as ObjectId;
-use crate::common::science::{SCIENCE_INVALID, ScienceType};
-use crate::common::{Coord3D, KindOf, ObjectStatusMaskType, Relationship};
-use crate::helpers::{TheAudio, TheEva, TheGameLogic, TheGlobalData, TheInGameUI, TheThingFactory};
-use crate::modules::{
-    BehaviorModule, BehaviorModuleInterface,
+pub(crate) use crate::common::ObjectID as ObjectId;
+use crate::common::{KindOf, ObjectStatusMaskType};
+use crate::helpers::{TheGameLogic, TheGlobalData, TheInGameUI};
+use crate::modules::{ BehaviorModuleInterface,
     SpecialPowerModuleInterface as EngineSpecialPowerModuleInterface,
 };
-use game_engine::common::audio::AudioEventRts;
-use crate::object::special_power_interface_cast::module_special_power_update_interface;
 use crate::object::special_power_template::SpecialPowerTemplate;
 use crate::object::special_power_template::find_or_create_special_power_template;
-use crate::object::special_power_types::SpecialPowerType;
-use crate::object::update::special_power_update::SpecialPowerCommandOption;
-use crate::player::player_list;
-pub use crate::waypoint::Waypoint;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::rts::academy_stats::AcademyClassificationType;
 use game_engine::common::thing::module::{ModuleData, ModuleDataRead};
 use std::fmt;
 use std::sync::Arc;
@@ -33,25 +24,20 @@ fn dual_world_registry_unavailable() -> bool {
 }
 
 /// Frame counter type
-pub type FrameCount = u32;
-
-/// Command options flags
-pub type SpecialPowerCommandOptions = SpecialPowerCommandOption;
+pub(crate) type FrameCount = u32;
 
 /// Module data for special power modules (owned by `generals_sim`).
-pub use generals_sim::object::special_power_data::SpecialPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::SpecialPowerModuleData;
 
 /// Parses `SpecialPowerModuleData` and its subclasses using `GameLogic`'s
 /// canonical `SpecialPowerStore` so `Arc<SpecialPowerTemplate>` pointer
 /// identity (`Arc::ptr_eq`) is preserved across modules and upgrades.
-pub trait SpecialPowerDataParseFromIni {
+pub(crate) trait SpecialPowerDataParseFromIni {
     fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError>;
 }
 
 /// Special power module interface trait
-pub trait SpecialPowerModuleInterface: EngineSpecialPowerModuleInterface {
-    /// Is this module for the specified special power
-    fn is_module_for_power(&self, special_power_template: &SpecialPowerTemplate) -> bool;
+pub(crate) trait SpecialPowerModuleInterface: EngineSpecialPowerModuleInterface {
 
     /// Get the percent ready (1.0 = ready now, 0.5 = half charged, etc.)
     fn get_percent_ready(&self) -> f32;
@@ -59,65 +45,22 @@ pub trait SpecialPowerModuleInterface: EngineSpecialPowerModuleInterface {
     /// Get the power name
     fn get_power_name(&self) -> String;
 
-    /// Get the special power template
-    fn get_special_power_template_full(&self) -> Option<Arc<SpecialPowerTemplate>>;
-
-    /// Get required science
-    fn get_required_science(&self) -> ScienceType;
-
-    /// Called by create module to start countdown
-    fn on_special_power_creation(&mut self);
-
     /// Set ready frame (for scripting)
     fn set_ready_frame(&mut self, frame: FrameCount);
 
     /// Pause or unpause countdown
     fn pause_countdown(&mut self, pause: bool);
 
-    /// Execute special power with no target
-    fn do_special_power(&mut self, command_options: SpecialPowerCommandOptions);
-
-    /// Execute special power at object
-    fn do_special_power_at_object(
-        &mut self,
-        object_id: ObjectId,
-        command_options: SpecialPowerCommandOptions,
-    );
-
-    /// Execute special power at location
-    fn do_special_power_at_location(
-        &mut self,
-        location: &Coord3D,
-        angle: f32,
-        command_options: SpecialPowerCommandOptions,
-    );
-
-    /// Execute special power using waypoints
-    fn do_special_power_using_waypoints(
-        &mut self,
-        waypoint: &Waypoint,
-        command_options: SpecialPowerCommandOptions,
-    );
-
-    /// Mark special power as triggered
-    fn mark_special_power_triggered(&mut self, location: Option<&Coord3D>);
-
     /// Start power recharge
     fn start_power_recharge_at(&mut self, current_frame: FrameCount);
 
-    /// Get initiate sound
-    fn get_initiate_sound(&self) -> AudioEventRts;
-
     /// Is this script only?
     fn is_script_only(&self) -> bool;
-
-    /// Get reference thing template (for construction sites)
-    fn get_reference_thing_template(&self) -> Option<String>;
 }
 
 /// Base special power module implementation
 #[derive(Clone)]
-pub struct SpecialPowerModule {
+pub(crate) struct SpecialPowerModule {
     /// Module data
     module_data: Arc<SpecialPowerModuleData>,
 
@@ -138,17 +81,6 @@ pub struct SpecialPowerModule {
 }
 
 impl SpecialPowerModule {
-    /// Create a new special power module
-    pub fn new(owner_object_id: ObjectId, module_data: SpecialPowerModuleData) -> Self {
-        Self {
-            module_data: Arc::new(module_data),
-            owner_object_id,
-            available_on_frame: 0,
-            paused_count: 0,
-            paused_on_frame: 0,
-            paused_percent: 0.0,
-        }
-    }
 
     fn resolve_special_power(&mut self) {
         let Some(template) = &self.module_data.special_power_template else {
@@ -160,7 +92,7 @@ impl SpecialPowerModule {
     }
 
     /// Initialize the module (called after construction)
-    pub fn initialize(
+    pub(crate) fn initialize(
         &mut self,
         current_frame: FrameCount,
         is_under_construction: bool,
@@ -208,7 +140,7 @@ impl SpecialPowerModule {
     }
 
     /// Initialize using the owner object's current state (C++ constructor flow).
-    pub fn initialize_from_owner(&mut self) {
+    pub(crate) fn initialize_from_owner(&mut self) {
         // Wave 353: empty dual-world → no-op.
         if dual_world_registry_unavailable() {
             return;
@@ -231,68 +163,13 @@ impl SpecialPowerModule {
         self.initialize(current_frame, is_under_construction, is_structure);
     }
 
-    /// Get the module data
-    pub fn get_module_data(&self) -> &SpecialPowerModuleData {
-        &self.module_data
-    }
-
     fn special_power_template(&self) -> Option<Arc<SpecialPowerTemplate>> {
         self.module_data.special_power_template.clone()
     }
 
     /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn is_module_for_power(&self, special_power_template: &SpecialPowerTemplate) -> bool {
-        SpecialPowerModuleInterface::is_module_for_power(self, special_power_template)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn on_special_power_creation(&mut self) {
-        SpecialPowerModuleInterface::on_special_power_creation(self);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn set_ready_frame(&mut self, frame: FrameCount) {
-        SpecialPowerModuleInterface::set_ready_frame(self, frame);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn do_special_power_at_location(
-        &mut self,
-        location: &Coord3D,
-        angle: f32,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        SpecialPowerModuleInterface::do_special_power_at_location(
-            self,
-            location,
-            angle,
-            command_options,
-        );
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn mark_special_power_triggered(&mut self, location: Option<&Coord3D>) {
-        SpecialPowerModuleInterface::mark_special_power_triggered(self, location);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_percent_ready(&self) -> f32 {
-        SpecialPowerModuleInterface::get_percent_ready(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_power_name(&self) -> String {
+    pub(crate) fn get_power_name(&self) -> String {
         SpecialPowerModuleInterface::get_power_name(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_special_power_template_full(&self) -> Option<Arc<SpecialPowerTemplate>> {
-        SpecialPowerModuleInterface::get_special_power_template_full(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_required_science(&self) -> ScienceType {
-        SpecialPowerModuleInterface::get_required_science(self)
     }
 
     /// CPP pauseCountdown728-752. The observation is taken before incrementing
@@ -314,433 +191,18 @@ impl SpecialPowerModule {
         }
     }
 
-    fn percent_ready_observed(&self, frame: u32, uses_delay: bool, shared: Option<u32>) -> f32 {
-        if self.paused_count > 0 && self.paused_percent == 1.0 {
-            return 0.99999;
-        }
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        if !uses_delay {
-            return 1.0;
-        }
-        #[cfg(not(any(debug_assertions, feature = "internal")))]
-        let _ = uses_delay;
-        let ready = shared.map_or(
-            self.paused_count == 0 && frame >= self.available_on_frame,
-            |ready| frame >= ready,
-        );
-        if ready {
-            return 1.0;
-        }
-        if self.paused_count > 0 {
-            return self.paused_percent;
-        }
-        let Some(template) = &self.special_power_template() else {
-            return 0.0;
-        };
-        1.0 - shared
-            .unwrap_or(self.available_on_frame)
-            .wrapping_sub(frame) as f32
-            / template.get_reload_time() as f32
-    }
-
     /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn pause_countdown(&mut self, pause: bool) {
-        SpecialPowerModuleInterface::pause_countdown(self, pause);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn do_special_power(&mut self, command_options: SpecialPowerCommandOptions) {
-        SpecialPowerModuleInterface::do_special_power(self, command_options);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn do_special_power_at_object(
-        &mut self,
-        object_id: ObjectId,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        SpecialPowerModuleInterface::do_special_power_at_object(self, object_id, command_options);
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn do_special_power_using_waypoints(
-        &mut self,
-        waypoint: &Waypoint,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        SpecialPowerModuleInterface::do_special_power_using_waypoints(
-            self,
-            waypoint,
-            command_options,
-        );
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn start_power_recharge_at(&mut self, current_frame: FrameCount) {
+    pub(crate) fn start_power_recharge_at(&mut self, current_frame: FrameCount) {
         SpecialPowerModuleInterface::start_power_recharge_at(self, current_frame);
     }
 
     /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_initiate_sound(&self) -> AudioEventRts {
-        SpecialPowerModuleInterface::get_initiate_sound(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn is_script_only(&self) -> bool {
-        SpecialPowerModuleInterface::is_script_only(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_reference_thing_template(&self) -> Option<String> {
-        SpecialPowerModuleInterface::get_reference_thing_template(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn start_power_recharge(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        EngineSpecialPowerModuleInterface::start_power_recharge(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn get_ready_frame(&self) -> u32 {
-        EngineSpecialPowerModuleInterface::get_ready_frame(self)
-    }
-
-    /// Compatibility wrapper for call sites that invoke trait methods directly on the struct.
-    pub fn is_ready(&self) -> bool {
+    pub(crate) fn is_ready(&self) -> bool {
         EngineSpecialPowerModuleInterface::is_ready(self)
-    }
-
-    /// Initiate intent to do special power
-    fn initiate_intent_to_do_special_power(
-        &mut self,
-        target_object: Option<ObjectId>,
-        target_pos: Option<&Coord3D>,
-        waypoint: Option<&Waypoint>,
-        command_options: SpecialPowerCommandOptions,
-    ) -> bool {
-        // Wave 353: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
-
-        let Some(template) = &self.special_power_template() else {
-            return false;
-        };
-
-        let mut valid = false;
-        let _ = crate::object::registry::OBJECT_REGISTRY.with_object(self.owner_object_id, |owner_guard| {
-            for module in owner_guard.behavior_modules() {
-                if valid {
-                    break;
-                }
-                module.with_module(|module| {
-                    if valid {
-                        return;
-                    }
-                    if let Some(update) = module_special_power_update_interface(module)
-                        && self.is_module_for_power(template)
-                            && update.does_special_power_update_pass_science_test()
-                            && update.initiate_intent_to_do_special_power(
-                                template,
-                                target_object,
-                                target_pos,
-                                waypoint,
-                                command_options,
-                            )
-                        {
-                            valid = true;
-                        }
-                });
-            }
-
-            owner_guard.with_controlling_player_mut(|player_guard| {
-                // C++ AcademyStats::recordSpecialPowerUsed increments only
-                // when getAcademyClassificationType() == ACT_SUPERPOWER.
-                let classification = match template.get_academy_classification_type() {
-                    crate::object::special_power_template::AcademyClassificationType::Superweapon => {
-                        AcademyClassificationType::Superpower
-                    }
-                    _ => AcademyClassificationType::None,
-                };
-                if classification == AcademyClassificationType::Superpower {
-                    player_guard
-                        .get_academy_stats_mut()
-                        .record_special_power_used(classification);
-                }
-            });
-            });
-
-        if !valid && self.module_data.update_module_starts_attack {
-            log::error!(
-                "SpecialPowerModule '{}' missing update module to execute special power.",
-                template.get_name()
-            );
-        }
-
-        valid
-    }
-
-    /// Trigger the special power
-    fn trigger_special_power(&mut self, location: Option<&Coord3D>, current_frame: FrameCount) {
-        self.about_to_do_special_power(location);
-        self.create_view_object(location);
-        self.start_power_recharge_at(current_frame);
-    }
-
-    /// Create view object at location
-    fn create_view_object(&self, location: Option<&Coord3D>) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if let Some(template) = &self.special_power_template() {
-            let vision_range = template.get_view_object_range();
-            let vision_duration = template.get_view_object_duration();
-
-            if vision_range == 0.0 || vision_duration == 0 {
-                return; // No view object needed
-            }
-
-            let Some(pos) = location else {
-                return;
-            };
-
-            let Some(global_data) = TheGlobalData::get() else {
-                return;
-            };
-            let view_object_name = global_data.get_special_power_view_object_name();
-            if view_object_name.is_empty() {
-                return;
-            }
-
-            let Some(view_object_template) = TheThingFactory::find_template(&view_object_name)
-            else {
-                return;
-            };
-
-            let Some(owner) = TheGameLogic::find_object_by_id(self.owner_object_id) else {
-                return;
-            };
-            let Ok(owner_guard) = owner.read() else {
-                return;
-            };
-            let Some(team) = owner_guard
-                .with_controlling_player(|player_guard| player_guard.get_default_team())
-                .and_then(|team| team)
-            else {
-                return;
-            };
-            let Ok(team_guard) = team.read() else {
-                return;
-            };
-
-            let Ok(factory) = TheThingFactory::get() else {
-                return;
-            };
-            let Ok(view_object) = factory.new_object(view_object_template, &team_guard) else {
-                return;
-            };
-
-            let reschedule = {
-                let Ok(mut view_guard) = view_object.write() else {
-                    return;
-                };
-                let _ = view_guard.set_position(pos);
-                view_guard.set_shroud_clearing_range(vision_range);
-
-                if let Some((module, registration)) =
-                    view_guard.find_update_module_with_registration("DeletionUpdate")
-                {
-                    let deadline = module.with_module(|module| {
-                        module.get_deletion_lifetime_interface().map(|deletion| {
-                            deletion.set_lifetime_range(vision_duration, vision_duration)
-                        })
-                    });
-                    registration.zip(deadline)
-                } else {
-                    if let Some(mut behavior) = view_guard.find_update_behavior("DeletionUpdate")
-                        && let Ok(mut behavior) = behavior.access()
-                        && let Some(deletion) = behavior.get_deletion_lifetime_interface()
-                    {
-                        deletion.set_lifetime_range(vision_duration, vision_duration);
-                    }
-                    None
-                }
-            };
-            if let Some((update, frame)) = reschedule
-                && let Some(world) = view_object
-                    .read()
-                    .ok()
-                    .and_then(|view| view.owning_world_services())
-            {
-                crate::system::game_logic::Schedule::awaken(
-                    &world.schedule,
-                    &update,
-                    frame,
-                    world.logic_frame(),
-                );
-            }
-        }
-    }
-
-    /// About to do special power (notifications and sounds)
-    fn about_to_do_special_power(&self, location: Option<&Coord3D>) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Notify script engine (matches C++ SpecialPowerModule.cpp lines 315-318)
-        if let Some(template) = &self.special_power_template()
-            && let Some(owner) =
-                crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                && let Ok(owner_guard) = owner.read() {
-                    owner_guard.with_controlling_player(|player_guard| {
-                        let player_index = player_guard.get_player_index().max(0) as usize;
-                        if let Ok(mut engine_guard) =
-                            crate::scripting::engine::get_script_engine().write()
-                            && let Some(engine) = engine_guard.as_mut() {
-                                engine.notify_of_triggered_special_power(
-                                    player_index,
-                                    template.get_name(),
-                                    self.owner_object_id,
-                                );
-                            }
-                    });
-                }
-
-        // Play EVA launch events with C++ relationship semantics.
-        if let Some(template) = &self.special_power_template() {
-            let power_type = template.get_special_power_type();
-            let __player_list_arc = player_list();
-                let local_player = __player_list_arc.read()
-                .ok()
-                .and_then(|list| list.get_local_player().cloned());
-            let owner = crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id);
-            if let (Some(local_player), Some(owner)) = (local_player, owner) {
-                let (is_own, relation) = if let Ok(owner_guard) = owner.read() {
-                    let own = owner_guard
-                        .with_controlling_player(|p| {
-                            local_player
-                                .read()
-                                .ok()
-                                .map(|lp| lp.get_player_index() == p.get_player_index())
-                        })
-                        .flatten()
-                        .unwrap_or(false);
-                    let relation = owner_guard
-                        .get_team()
-                        .and_then(|team| {
-                            team.read().ok().and_then(|team_guard| {
-                                local_player
-                                    .read()
-                                    .ok()
-                                    .map(|lp| lp.get_relationship_with_team(&team_guard))
-                            })
-                        })
-                        .unwrap_or(Relationship::Neutral);
-                    (own, relation)
-                } else {
-                    (false, Relationship::Neutral)
-                };
-
-                // C++ TheEva of the GameEngine that owns the launching Object.
-                let owner_world = owner.read().ok().and_then(|guard| guard.owning_world_services());
-                let launched = |own_evt, ally_evt, enemy_evt| {
-                    let event = if is_own {
-                        own_evt
-                    } else if relation != Relationship::Enemies {
-                        ally_evt
-                    } else {
-                        enemy_evt
-                    };
-                    let _ = TheEva::set_should_play_from(owner_world.as_ref(), event);
-                };
-
-                match power_type {
-                    SpecialPowerType::ParticleUplinkCannon
-                    | SpecialPowerType::SupwParticleUplinkCannon
-                    | SpecialPowerType::LazrParticleUplinkCannon => launched(
-                        crate::helpers::EvaEvent::SuperweaponLaunchedOwnParticleCannon,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedAllyParticleCannon,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedEnemyParticleCannon,
-                    ),
-                    SpecialPowerType::NeutronMissile
-                    | SpecialPowerType::NukeNeutronMissile
-                    | SpecialPowerType::SupwNeutronMissile => launched(
-                        crate::helpers::EvaEvent::SuperweaponLaunchedOwnNuke,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedAllyNuke,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedEnemyNuke,
-                    ),
-                    SpecialPowerType::ScudStorm => launched(
-                        crate::helpers::EvaEvent::SuperweaponLaunchedOwnScudStorm,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedAllyScudStorm,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedEnemyScudStorm,
-                    ),
-                    SpecialPowerType::GpsScrambler | SpecialPowerType::SlthGpsScrambler => {
-                        launched(
-                            crate::helpers::EvaEvent::SuperweaponLaunchedOwnGpsScrambler,
-                            crate::helpers::EvaEvent::SuperweaponLaunchedAllyGpsScrambler,
-                            crate::helpers::EvaEvent::SuperweaponLaunchedEnemyGpsScrambler,
-                        )
-                    }
-                    SpecialPowerType::SneakAttack => launched(
-                        crate::helpers::EvaEvent::SuperweaponLaunchedOwnSneakAttack,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedAllySneakAttack,
-                        crate::helpers::EvaEvent::SuperweaponLaunchedEnemySneakAttack,
-                    ),
-                    _ => {
-                        log::debug!(
-                            "SpecialPowerModule: unhandled EVA event for power type {:?}",
-                            power_type
-                        );
-                    }
-                }
-            }
-        }
-
-        // Play initiate sound through the launching Object's engine.
-        if let Some(template) = &self.special_power_template() {
-            let audio = crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                .and_then(|owner| owner.read().ok().and_then(|guard| TheAudio::of_object(&guard)));
-            if let Some(audio) = audio {
-                let mut audio_event = AudioEventRts::with_event_name(template.get_initiate_sound());
-                audio_event.set_object_id(self.owner_object_id);
-                audio.add_audio_event(&audio_event);
-
-                if let Some(pos) = location {
-                    let mut sound_at_location =
-                        AudioEventRts::with_event_name(template.get_initiate_at_target_sound());
-                    let audio_pos = game_engine::common::system::geometry::Coord3D::new(
-                        pos.x, pos.y, pos.z,
-                    );
-                    sound_at_location.set_position(&audio_pos);
-                    if let Some(owner) =
-                        crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                        && let Ok(owner_guard) = owner.read() {
-                            owner_guard.with_controlling_player(|player_guard| {
-                                sound_at_location.set_player_index(
-                                    player_guard.get_player_index().max(0),
-                                );
-                            });
-                        }
-                    audio.add_audio_event(&sound_at_location);
-                }
-            }
-        }
     }
 }
 
 impl SpecialPowerModuleInterface for SpecialPowerModule {
-    fn is_module_for_power(&self, special_power_template: &SpecialPowerTemplate) -> bool {
-        if let Some(template) = &self.special_power_template() {
-            // Compare template IDs or names
-            template.get_id() == special_power_template.get_id()
-        } else {
-            false
-        }
-    }
 
     fn get_percent_ready(&self) -> f32 {
         // Wave 353: empty dual-world → 0.0.
@@ -807,66 +269,8 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         }
     }
 
-    fn get_special_power_template_full(&self) -> Option<Arc<SpecialPowerTemplate>> {
-        self.special_power_template()
-    }
 
-    fn get_required_science(&self) -> ScienceType {
-        if let Some(template) = &self.special_power_template() {
-            template.get_required_science()
-        } else {
-            SCIENCE_INVALID
-        }
-    }
 
-    fn on_special_power_creation(&mut self) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Matches C++ SpecialPowerModule::onSpecialPowerCreation() lines 189-214
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-
-        // Start recharge timer
-        self.start_power_recharge_at(current_frame);
-
-        if let Some(template) = &self.special_power_template()
-            && template.is_shared_n_sync()
-                && let Some(owner) =
-                    crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                    && let Ok(owner_guard) = owner.read() {
-                        let started = owner_guard.with_controlling_player_mut(|player_guard| {
-                            player_guard.express_special_power_ready_frame(template, current_frame);
-                            player_guard.get_or_start_special_power_ready_frame(template)
-                        });
-                        if let Some(ready_frame) = started {
-                            self.available_on_frame = ready_frame;
-                        }
-                    }
-
-        // Some powers start paused (e.g., require upgrade to activate)
-        if self.module_data.starts_paused {
-            SpecialPowerModuleInterface::pause_countdown(self, true);
-        }
-
-        if let Some(template) = &self.special_power_template()
-            && template.has_public_timer()
-                && let Some(owner) =
-                    crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                    && let Ok(owner_guard) = owner.read()
-                        && owner_guard.is_kind_of(KindOf::Structure) {
-                            owner_guard.with_controlling_player(|player_guard| {
-                                TheInGameUI::add_superweapon(
-                                    owner_guard.owning_world_services().as_deref(),
-                                    player_guard.get_player_index(),
-                                    self.get_power_name(),
-                                    self.owner_object_id,
-                                    template,
-                                );
-                            });
-                        }
-    }
 
     fn set_ready_frame(&mut self, frame: FrameCount) {
         // Set the ready frame (used by scripts to control power availability)
@@ -888,143 +292,10 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         self.apply_countdown_pause(pause, frame, percent);
     }
 
-    fn do_special_power(&mut self, command_options: SpecialPowerCommandOptions) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
 
-        // Execute a self-targeted special power (no location/object target needed)
-        // Matches C++ SpecialPowerModule::doSpecialPower() lines 246-261
 
-        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
-        // function, not a registry closure.
-        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_object_id, |owner_guard| {
-                owner_guard.is_disabled()
-            })
-            .unwrap_or(false);
-        if self.paused_count > 0 || owner_disabled {
-            return;
-        }
 
-        // Initiate intent (notifies update modules)
-        self.initiate_intent_to_do_special_power(None, None, None, command_options);
 
-        // Trigger immediately if update module doesn't start attack
-        // Some powers are executed by update modules (like aircraft strikes)
-        // Others execute immediately (like emergency repair)
-        if !self.module_data.update_module_starts_attack {
-            let current_frame = crate::helpers::TheGameLogic::get_frame();
-            self.trigger_special_power(None, current_frame);
-        }
-    }
-
-    fn do_special_power_at_object(
-        &mut self,
-        object_id: ObjectId,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Execute special power targeted at a specific object
-        // Matches C++ SpecialPowerModule::doSpecialPowerAtObject() lines 264-279
-
-        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
-        // function, not a registry closure.
-        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_object_id, |owner_guard| {
-                owner_guard.is_disabled()
-            })
-            .unwrap_or(false);
-        if self.paused_count > 0 || owner_disabled {
-            return;
-        }
-
-        self.initiate_intent_to_do_special_power(Some(object_id), None, None, command_options);
-
-        if !self.module_data.update_module_starts_attack {
-            let current_frame = crate::helpers::TheGameLogic::get_frame();
-            let target_pos = crate::helpers::TheGameLogic::find_object_by_id(object_id)
-                .and_then(|obj| obj.read().ok().map(|guard| *guard.get_position()));
-            self.trigger_special_power(target_pos.as_ref(), current_frame);
-        }
-    }
-
-    fn do_special_power_at_location(
-        &mut self,
-        location: &Coord3D,
-        _angle: f32,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Execute special power targeted at a map location
-        // Matches C++ SpecialPowerModule::doSpecialPowerAtLocation() lines 282-297
-
-        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
-        // function, not a registry closure.
-        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_object_id, |owner_guard| {
-                owner_guard.is_disabled()
-            })
-            .unwrap_or(false);
-        if self.paused_count > 0 || owner_disabled {
-            return;
-        }
-
-        self.initiate_intent_to_do_special_power(None, Some(location), None, command_options);
-
-        if !self.module_data.update_module_starts_attack {
-            let current_frame = crate::helpers::TheGameLogic::get_frame();
-            self.trigger_special_power(Some(location), current_frame);
-        }
-    }
-
-    fn do_special_power_using_waypoints(
-        &mut self,
-        waypoint: &Waypoint,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Execute special power using a waypoint path (e.g., for aircraft routes)
-        // Matches C++ SpecialPowerModule::doSpecialPowerUsingWaypoints() lines 300-315
-
-        // C++ SpecialPowerModule.cpp:640-657: the disabled check must exit the
-        // function, not a registry closure.
-        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_object_id, |owner_guard| {
-                owner_guard.is_disabled()
-            })
-            .unwrap_or(false);
-        if self.paused_count > 0 || owner_disabled {
-            return;
-        }
-
-        self.initiate_intent_to_do_special_power(None, None, Some(waypoint), command_options);
-
-        if !self.module_data.update_module_starts_attack {
-            let current_frame = crate::helpers::TheGameLogic::get_frame();
-            self.trigger_special_power(None, current_frame);
-        }
-    }
-
-    fn mark_special_power_triggered(&mut self, location: Option<&Coord3D>) {
-        // Mark that the special power was triggered (called by update modules)
-        // Matches C++ SpecialPowerModule::markSpecialPowerTriggered() lines 318-321
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        self.trigger_special_power(location, current_frame);
-    }
 
     fn start_power_recharge_at(&mut self, current_frame: FrameCount) {
         // Wave 353: empty dual-world → no-op.
@@ -1071,58 +342,17 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         }
     }
 
-    fn get_initiate_sound(&self) -> AudioEventRts {
-        AudioEventRts::with_event_name(self.module_data.initiate_sound.as_str())
-    }
 
     fn is_script_only(&self) -> bool {
         self.module_data.scripted_special_power_only
     }
 
-    fn get_reference_thing_template(&self) -> Option<String> {
-        None // Override in derived classes if needed
-    }
 }
 
 impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
-    fn activate(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.do_special_power(SpecialPowerCommandOptions::NONE);
-        Ok(())
-    }
 
-    fn can_activate(&self) -> bool {
-        // Wave 353: empty dual-world → false.
-        if dual_world_registry_unavailable() {
-            return false;
-        }
 
-        if self.paused_count > 0 {
-            return false;
-        }
-        let owner_disabled = crate::object::registry::OBJECT_REGISTRY
-            .with_object(self.owner_object_id, |owner_guard| {
-                owner_guard.is_disabled()
-            })
-            .unwrap_or(false);
-        if owner_disabled {
-            return false;
-        }
-        self.is_ready()
-    }
 
-    fn get_power_type(&self) -> u32 {
-        if let Some(template) = &self.special_power_template() {
-            template.get_id()
-        } else {
-            0
-        }
-    }
-
-    fn start_power_recharge(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_frame = crate::helpers::TheGameLogic::get_frame();
-        self.start_power_recharge_at(current_frame);
-        Ok(())
-    }
 
     fn get_ready_frame(&self) -> u32 {
         // Wave 353: empty dual-world → 0.
@@ -1159,27 +389,6 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
         ready_frame
     }
 
-    fn get_ready_frame_with_owner_state(
-        &self,
-        owner_is_disabled: bool,
-        current_frame: u32,
-        shared_ready_frame: Option<u32>,
-    ) -> u32 {
-        let mut ready_frame = if self
-            .special_power_template()
-            .map(|template| template.is_shared_n_sync())
-            .unwrap_or(false)
-        {
-            shared_ready_frame.unwrap_or(self.available_on_frame)
-        } else {
-            self.available_on_frame
-        };
-        if self.paused_count > 0 || owner_is_disabled {
-            let paused_frames = current_frame.saturating_sub(self.paused_on_frame);
-            ready_frame = ready_frame.saturating_add(paused_frames);
-        }
-        ready_frame
-    }
 
     fn is_ready(&self) -> bool {
         // Wave 353: empty dual-world → false.
@@ -1226,9 +435,6 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
         self.special_power_template()
     }
 
-    fn is_module_for_power(&self, special_power_template: &SpecialPowerTemplate) -> bool {
-        SpecialPowerModuleInterface::is_module_for_power(self, special_power_template)
-    }
 
     fn set_ready_frame(&mut self, frame: u32) {
         SpecialPowerModuleInterface::set_ready_frame(self, frame)
@@ -1238,74 +444,20 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
         SpecialPowerModuleInterface::get_power_name(self)
     }
 
-    fn get_percent_ready(&self) -> f32 {
-        SpecialPowerModuleInterface::get_percent_ready(self)
-    }
 
     fn pause_countdown(&mut self, pause: bool) {
         SpecialPowerModuleInterface::pause_countdown(self, pause)
     }
 
-    fn supports_owned_pause(&self) -> bool {
-        true
-    }
 
-    fn pause_countdown_owned(
-        &mut self,
-        pause: bool,
-        frame: u32,
-        uses_delay: bool,
-        shared_ready_frame: Option<u32>,
-    ) -> Result<(), String> {
-        let percent = self.percent_ready_observed(frame, uses_delay, shared_ready_frame);
-        self.apply_countdown_pause(pause, frame, percent);
-        Ok(())
-    }
 
-    fn mark_special_power_triggered(&mut self, location: Option<&crate::common::Coord3D>) {
-        SpecialPowerModuleInterface::mark_special_power_triggered(self, location)
-    }
 
-    fn do_special_power(&mut self, command_options: SpecialPowerCommandOptions) {
-        SpecialPowerModuleInterface::do_special_power(self, command_options);
-    }
 
-    fn do_special_power_at_object(
-        &mut self,
-        object_id: ObjectId,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        SpecialPowerModuleInterface::do_special_power_at_object(self, object_id, command_options);
-    }
 
-    fn do_special_power_at_location(
-        &mut self,
-        location: &Coord3D,
-        angle: f32,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        SpecialPowerModuleInterface::do_special_power_at_location(
-            self,
-            location,
-            angle,
-            command_options,
-        );
-    }
 
-    fn do_special_power_using_waypoints(
-        &mut self,
-        waypoint: &Waypoint,
-        command_options: SpecialPowerCommandOptions,
-    ) {
-        SpecialPowerModuleInterface::do_special_power_using_waypoints(
-            self,
-            waypoint,
-            command_options,
-        );
-    }
 }
 
-pub fn parse_special_power_module_from_ini(
+pub(crate) fn parse_special_power_module_from_ini(
     data: &mut SpecialPowerModuleData,
     ini: &mut INI,
 ) -> Result<(), INIError> {
@@ -1354,9 +506,6 @@ pub(crate) const SPECIAL_POWER_MODULE_FIELDS: &[FieldParse<SpecialPowerModuleDat
 ];
 
 impl BehaviorModuleInterface for SpecialPowerModule {
-    fn get_special_power(&mut self) -> Option<&mut dyn EngineSpecialPowerModuleInterface> {
-        Some(self)
-    }
 
     fn get_special_power_module_interface(
         &mut self,
@@ -1370,10 +519,6 @@ impl BehaviorModuleInterface for SpecialPowerModule {
         Some(self)
     }
 
-    /// Update module interface
-    fn get_update(&mut self) -> Option<&mut dyn crate::modules::UpdateModuleInterface> {
-        None
-    }
 }
 
 impl game_engine::common::thing::module::Module for SpecialPowerModule {
@@ -1396,37 +541,6 @@ impl game_engine::common::thing::module::Module for SpecialPowerModule {
 
     fn on_object_created(&mut self) {
         self.initialize_from_owner();
-    }
-}
-
-impl BehaviorModule for SpecialPowerModule {
-    fn init(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
-
-    fn on_destroy(&mut self) {
-        // Wave 353: empty dual-world → no-op.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        if let Some(template) = &self.special_power_template()
-            && template.has_public_timer() {
-                let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-                    self.owner_object_id,
-                    |owner_guard| {
-                        owner_guard.with_controlling_player(|player_guard| {
-                            TheInGameUI::remove_superweapon(
-                                owner_guard.owning_world_services().as_deref(),
-                                player_guard.get_player_index(),
-                                self.get_power_name(),
-                                self.owner_object_id,
-                                template,
-                            );
-                        });
-                    },
-                );
-            }
     }
 }
 

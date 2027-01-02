@@ -19,144 +19,63 @@
 //!
 //! Author: Converted from C++ ThingFactory and Object management systems
 
-use game_engine::common::thing::module as engine_module;
 use std::any::Any;
 use std::collections::HashMap;
 use std::fmt;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::SystemTime;
 
-use crate::ai::AiCommandInterface;
-use crate::ai::TeamName;
-use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
-use crate::common::DisabledType;
-use crate::common::INVALID_ID;
-use crate::common::ObjectStatusTypes;
 use crate::common::{
-    AsciiString, Bool, Coord3D, Int, Matrix3D, ObjectID, ObjectScriptStatusBits,
-    ObjectStatusMaskType, PlayerMaskType, Real, ThingTemplate, UnsignedInt,
+    AsciiString, Bool, Coord3D, Matrix3D, ObjectID, ObjectScriptStatusBits,
+    ObjectStatusMaskType, Real, ThingTemplate, UnsignedInt,
 };
-use crate::helpers::{TheGameLogic, get_game_logic_random_value};
-use crate::modules::{
-    AIUpdateInterface, BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateSleepTime,
-};
-use crate::object::{
-    CrushSquishTestType, MAX_TRIGGER_AREA_INFOS, Object, crate_registry_bind::bind_crate_object,
-    registry::OBJECT_REGISTRY,
-};
-use crate::physics::{PhysicsState, PhysicsType};
-use crate::player::{Player, PlayerIndex};
+use crate::object::Object;
+use crate::physics::PhysicsState;
 use crate::team::Team;
-use crate::{GameLogicError, GameLogicResult};
-use glam::Vec3;
-
-/// Object creation flags - matches C++ object creation parameters
-#[derive(Debug, Clone, Copy)]
-pub struct ObjectCreationFlags {
-    /// Object status mask for initial state
-    pub status_mask: ObjectStatusMaskType,
-
-    /// Whether object starts selected
-    pub selected: Bool,
-
-    /// Whether object should be added to spatial partitioning
-    pub partitioned: Bool,
-
-    /// Whether object should receive updates
-    pub updatable: Bool,
-
-    /// Whether object is created from save game
-    pub from_save: Bool,
-
-    /// Custom creation flags
-    pub custom_flags: u32,
-}
-
-impl ObjectCreationFlags {
-    pub fn new() -> Self {
-        Self {
-            status_mask: ObjectStatusMaskType::NONE,
-            selected: false,
-            partitioned: true,
-            updatable: true,
-            from_save: false,
-            custom_flags: 0,
-        }
-    }
-
-    pub fn from_template() -> Self {
-        Self {
-            status_mask: ObjectStatusMaskType::NONE,
-            selected: false,
-            partitioned: true,
-            updatable: true,
-            from_save: false,
-            custom_flags: 0,
-        }
-    }
-
-    pub fn from_save() -> Self {
-        Self {
-            status_mask: ObjectStatusMaskType::NONE,
-            selected: false,
-            partitioned: true,
-            updatable: true,
-            from_save: true,
-            custom_flags: 0,
-        }
-    }
-}
-
-impl Default for ObjectCreationFlags {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// Complete object implementation with all systems - matches C++ Object class exactly
-pub struct GameObjectInstance {
+pub(crate) struct GameObjectInstance {
     /// Canonical admitted object, retained until this manager removes it.
     base_object: Arc<RwLock<Object>>,
     object_id: ObjectID,
 
     /// Object template used for creation
-    pub template: Option<Arc<dyn ThingTemplate>>,
+    pub(crate) template: Option<Arc<dyn ThingTemplate>>,
 
     /// Object status bits
-    pub status_bits: ObjectStatusMaskType,
+    pub(crate) status_bits: ObjectStatusMaskType,
 
     /// Script status bits
-    pub script_status: HashMap<ObjectScriptStatusBits, Bool>,
+    pub(crate) script_status: HashMap<ObjectScriptStatusBits, Bool>,
 
     /// Object transform matrix
-    pub transform: Matrix3D,
+    pub(crate) transform: Matrix3D,
 
     /// Cached position for fast access
-    pub cached_position: Coord3D,
+    pub(crate) cached_position: Coord3D,
 
     /// Current health and maximum health
-    pub current_health: Real,
-    pub max_health: Real,
+    pub(crate) current_health: Real,
+    pub(crate) max_health: Real,
 
     /// Experience and veterancy
-    pub experience: Real,
-    pub veterancy_level: u32,
+    pub(crate) experience: Real,
+    pub(crate) veterancy_level: u32,
 
     /// Physics state for movement and collision
-    pub physics: Option<PhysicsState>,
+    pub(crate) physics: Option<PhysicsState>,
 
     /// Object creation timestamp
-    pub creation_time: SystemTime,
+    pub(crate) creation_time: SystemTime,
 
     /// Last update frame
-    pub last_update_frame: UnsignedInt,
+    pub(crate) last_update_frame: UnsignedInt,
 
     /// Whether object is scheduled for destruction
-    pub pending_destruction: Bool,
+    pub(crate) pending_destruction: Bool,
 
     /// Custom object data
-    pub custom_data: HashMap<AsciiString, Box<dyn Any + Send + Sync>>,
+    pub(crate) custom_data: HashMap<AsciiString, Box<dyn Any + Send + Sync>>,
 }
 
 impl fmt::Debug for GameObjectInstance {
@@ -171,488 +90,47 @@ impl fmt::Debug for GameObjectInstance {
             .finish()
     }
 }
-impl engine_module::Thing for GameObjectInstance {
-    fn as_object(&self) -> Option<&dyn engine_module::Object> {
-        None
-    }
-
-    fn as_drawable(&self) -> Option<&dyn engine_module::Drawable> {
-        None
-    }
-}
 
 impl GameObjectInstance {
     /// Borrow the canonical object retained by this instance.
-    pub fn base_object(&self) -> Option<Arc<RwLock<Object>>> {
+    pub(crate) fn base_object(&self) -> Option<Arc<RwLock<Object>>> {
         Some(Arc::clone(&self.base_object))
     }
 
     /// Borrow the canonical object retained by this instance.
-    pub fn base(&self) -> Arc<RwLock<Object>> {
+    pub(crate) fn base(&self) -> Arc<RwLock<Object>> {
         Arc::clone(&self.base_object)
     }
 
-    pub fn object_id(&self) -> ObjectID {
-        self.object_id
-    }
-
-    /// Wrap an existing base object created elsewhere (ObjectFactory) into a manager instance.
-    pub fn from_existing(
-        base: Arc<RwLock<Object>>,
-        template: Option<Arc<dyn ThingTemplate>>,
-    ) -> Self {
-        let (object_id, status_bits, transform, position, current_health, max_health) = base
-            .read()
-            .map(|guard| {
-                (
-                    guard.get_id(),
-                    guard.get_status_bits(),
-                    guard.get_transform_matrix(),
-                    *guard.get_position(),
-                    guard.get_health(),
-                    guard.get_max_health(),
-                )
-            })
-            .unwrap_or((
-                INVALID_ID,
-                ObjectStatusMaskType::NONE,
-                Matrix3D::IDENTITY,
-                Coord3D::new(0.0, 0.0, 0.0),
-                0.0,
-                0.0,
-            ));
-
-        Self {
-            base_object: base,
-            object_id,
-            template,
-            status_bits,
-            script_status: HashMap::new(),
-            transform,
-            cached_position: position,
-            current_health,
-            max_health,
-            experience: 0.0,
-            veterancy_level: 0,
-            physics: None,
-            creation_time: game_engine::common::clock::wall_time(),
-            last_update_frame: 0,
-            pending_destruction: false,
-            custom_data: HashMap::new(),
-        }
-    }
-
-    /// Create new object instance from template - matches C++ Object constructor
-    pub fn new(
-        id: ObjectID,
-        template: Option<Arc<dyn ThingTemplate>>,
-        team: Option<Arc<RwLock<Team>>>,
-        flags: ObjectCreationFlags,
-    ) -> GameLogicResult<Self> {
-        let template: Arc<dyn ThingTemplate> = match template {
-            Some(template) => template,
-            None => Arc::new(crate::common::DefaultThingTemplate::new(format!(
-                "StubObject{}",
-                id
-            ))),
-        };
-
-        let base = Object::new_with_id(template.clone(), id, flags.status_mask, team.clone())
-            .map_err(|err| GameLogicError::SystemNotInitialized(err.to_string()))?;
-
-        if id != INVALID_ID {
-            bind_crate_object(id, &base);
-            register_legacy_object(&base);
-        }
-
-        let mut instance = Self {
-            base_object: base,
-            object_id: id,
-            template: Some(template.clone()),
-            status_bits: flags.status_mask,
-            script_status: HashMap::new(),
-            transform: Matrix3D::IDENTITY,
-            cached_position: Coord3D::new(0.0, 0.0, 0.0),
-            current_health: 100.0,
-            max_health: 100.0,
-            experience: 0.0,
-            veterancy_level: 0,
-            physics: None,
-            creation_time: game_engine::common::clock::wall_time(),
-            last_update_frame: 0,
-            pending_destruction: false,
-            custom_data: HashMap::new(),
-        };
-
-        // Initialize from template if provided
-        instance.init_from_template(template.as_ref());
-
-        {
-            let __base_arc = instance.base();
-            let mut base_guard = __base_arc.write().map_err(|_| {
-                GameLogicError::SystemNotInitialized("Object lock poisoned".to_string())
-            })?;
-            base_guard
-                .init_object()
-                .map_err(|err| GameLogicError::SystemNotInitialized(err.to_string()))?;
-        }
-
-        Ok(instance)
-    }
-
-    /// Initialize object properties from template - matches C++ template loading
-    fn init_from_template(&mut self, template: &dyn ThingTemplate) {
-        // Set basic properties from template
-        self.max_health = template.get_max_health();
-        self.current_health = self.max_health;
-
-        // Initialize physics if template specifies it
-        if template.has_physics() {
-            let mut physics = PhysicsState::new();
-            physics.physics_type = template.get_physics_type();
-            physics.mass = template.get_mass();
-            physics.enabled = true;
-            self.physics = Some(physics);
-        }
-
-        // Set initial position and orientation
-        self.transform = template.get_initial_transform();
-        self.update_cached_position();
-    }
-
     /// Retrieve behavior modules for this object (delegates to base Object).
-    pub fn get_behavior_modules(&self) -> Vec<crate::object::BehaviorInterfaceHandle> {
+    pub(crate) fn get_behavior_modules(&self) -> Vec<crate::object::BehaviorInterfaceHandle> {
         self.base()
             .read()
             .map(|base| base.get_behavior_modules())
             .unwrap_or_default()
     }
 
-    /// Update cached position from transform matrix
-    fn update_cached_position(&mut self) {
-        // Extract position from transform matrix
-        let cols = self.transform.to_cols_array();
-        self.cached_position = Coord3D::new(cols[12], cols[13], cols[14]);
-        if let Ok(mut base) = self.base().write() {
-            let _ = base.set_position(&self.cached_position);
-        }
-    }
-
-    /// Set object position and update transform
-    pub fn set_position(&mut self, position: Coord3D) {
-        self.cached_position = position;
-        self.transform =
-            Matrix3D::from_translation(glam::Vec3::new(position.x, position.y, position.z));
-        if let Ok(mut base) = self.base().write() {
-            let _ = base.set_position(&position);
-        }
-    }
-
-    /// Get current position
-    pub fn get_position(&self) -> &Coord3D {
-        &self.cached_position
-    }
-
-    /// Get geometry info for this object (delegates to base Object).
-    pub fn get_geometry_info(&self) -> crate::common::GeometryInfo {
-        self.base()
-            .read()
-            .map(|base| *base.get_geometry_info())
-            .unwrap_or_default()
-    }
-
-    /// Get object ID
-    pub fn get_id(&self) -> ObjectID {
-        self.object_id
-    }
-
     /// Get owning team
-    pub fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
+    pub(crate) fn get_team(&self) -> Option<Arc<RwLock<Team>>> {
         let object = self.base_object()?;
 
         object.read().ok()?.get_team()
-    }
-
-    /// Check if object has specific status bit
-    pub fn has_status(&self, status: ObjectStatusTypes) -> Bool {
-        if let Ok(base) = self.base().read() {
-            return base.test_status(status);
-        }
-        let bit = ObjectStatusMaskType::from_bits_truncate(1u64 << (status as u32));
-        self.status_bits.contains(bit)
-    }
-
-    /// Set status bit
-    pub fn set_status(&mut self, status: ObjectStatusTypes, value: Bool) {
-        let bit = ObjectStatusMaskType::from_bits_truncate(1u64 << (status as u32));
-        if value {
-            self.status_bits.insert(bit);
-        } else {
-            self.status_bits.remove(bit);
-        }
-        if let Ok(mut base) = self.base().write() {
-            base.set_status(bit, value);
-        }
-    }
-
-    /// Take damage and update health
-    pub fn take_damage(&mut self, damage: Real) -> Bool {
-        self.current_health -= damage;
-        if self.current_health <= 0.0 {
-            self.current_health = 0.0;
-            self.set_status(ObjectStatusTypes::Destroyed, true);
-            true // Object destroyed
-        } else {
-            false
-        }
-    }
-
-    /// Heal object
-    pub fn heal(&mut self, amount: Real) {
-        self.current_health = (self.current_health + amount).min(self.max_health);
-    }
-
-    /// Get health percentage
-    pub fn get_health_percentage(&self) -> Real {
-        if self.max_health > 0.0 {
-            self.current_health / self.max_health
-        } else {
-            0.0
-        }
-    }
-
-    /// Update object for one frame - matches C++ Object::Update()
-    pub fn update(&mut self, current_frame: UnsignedInt) -> GameLogicResult<()> {
-        self.last_update_frame = current_frame;
-
-        if let Ok(mut base) = self.base().write() {
-            base.update(current_frame as f32)
-                .map_err(GameLogicError::ModuleError)?;
-        }
-
-        Ok(())
-    }
-
-    /// Wake all registered update modules relative to `current_frame`.
-    ///
-    /// This mirrors the common C++ pattern of "setWakeFrame" being used as a coarse scheduler
-    /// control for modules on an object.
-    pub fn wake_all_update_modules_after(
-        &mut self,
-        current_frame: UnsignedInt,
-        sleep: UpdateSleepTime,
-    ) {
-        if let Ok(mut base) = self.base().write() {
-            base.wake_update_modules_after(current_frame, sleep);
-        }
-    }
-
-    /// Destroy object and clean up resources
-    pub fn destroy(&mut self) {
-        self.pending_destruction = true;
-        self.set_status(ObjectStatusTypes::Destroyed, true);
-
-        if let Ok(mut base) = self.base().write() {
-            base.on_destroy();
-            base.set_status(
-                ObjectStatusMaskType::from_status(ObjectStatusTypes::Destroyed),
-                true,
-            );
-        }
-
-        // Clean up physics
-        if let Some(ref mut physics) = self.physics {
-            physics.enabled = false;
-        }
-
-        // Clean up modules would happen here
-    }
-
-    /// Check if object is destroyed
-    pub fn is_destroyed(&self) -> Bool {
-        self.has_status(ObjectStatusTypes::Destroyed) || self.pending_destruction
-    }
-
-    /// Check if object is effectively dead (dead, dying, or under construction)
-    /// Delegates to underlying Object implementation
-    pub fn is_effectively_dead(&self) -> bool {
-        if let Ok(base) = self.base().read() {
-            base.is_effectively_dead()
-        } else {
-            true // If lock fails, consider it dead
-        }
-    }
-
-    /// Get status bits for this object
-    pub fn get_status_bits(&self) -> ObjectStatusMaskType {
-        if let Ok(base) = self.base().read() {
-            return base.get_status_bits();
-        }
-        self.status_bits
-    }
-
-    /// Get the template name for this object
-    pub fn get_template_name(&self) -> String {
-        // Return a string if template is available
-        self.template
-            .as_ref()
-            .map(|t| t.get_name().to_string())
-            .unwrap_or_else(|| "Unknown".to_string())
     }
 
     // ============================================================================
     // AI INTERFACE METHODS
     // ============================================================================
 
-    /// Get the AI update interface for this object
-    /// C++ Reference: Object::getAIUpdateInterface()
-    pub fn get_ai_update_interface(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
-        self.base()
-            .read()
-            .ok()
-            .and_then(|base| base.get_ai_update_interface())
-    }
-
-    /// Set the AI update interface for this object
-    pub fn set_ai_update_interface(&mut self, ai: Option<Arc<Mutex<dyn AIUpdateInterface>>>) {
-        if let Ok(mut base) = self.base().write() {
-            base.set_ai_update_interface(ai);
-        }
-    }
-
     // ============================================================================
     // PLAYER OWNERSHIP METHODS
     // ============================================================================
-
-    /// Get the controlling player ID for this object
-    /// C++ Reference: Object::getControllingPlayer()
-    pub fn get_controlling_player_id(&self) -> Option<UnsignedInt> {
-        self.get_team()
-            .as_ref()
-            .and_then(|team| team.read().ok()?.get_controlling_player_id())
-    }
-
-    /// Set the controlling player ID for this object by updating its team
-    /// C++ Reference: Object::setControllingPlayer()
-    pub fn set_controlling_player_id(
-        &mut self,
-        player_id: Option<UnsignedInt>,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(team_arc) = self.get_team() {
-            if let Ok(mut team) = team_arc.write() {
-                team.set_controlling_player_id(player_id);
-                return Ok(());
-            }
-            return Err("Failed to acquire write lock on team".into());
-        }
-        Err("Object has no assigned team".into())
-    }
-
-    /// Get the controlling player for this object
-    pub fn get_controlling_player(&self) -> Option<Arc<RwLock<crate::player::Player>>> {
-        let object = self.base_object()?;
-
-        object.read().ok()?.get_controlling_player()
-    }
-
-    /// Run `f` with the base object's controlling player (scoped access; no
-    /// player handle escapes). Mirrors [`Object::with_controlling_player`].
-    pub fn with_controlling_player<R>(
-        &self,
-        f: impl FnOnce(&crate::player::Player) -> R,
-    ) -> Option<R> {
-        self.base().read().ok()?.with_controlling_player(f)
-    }
 }
 
 // Implement AI command interface for objects
-impl AiCommandInterface for GameObjectInstance {
-    fn ai_do_command(
-        &mut self,
-        params: &crate::ai::AiCommandParams,
-    ) -> Result<(), crate::ai::AiError> {
-        let Some(ai_module) = self.get_ai_update_interface() else {
-            return Err(crate::ai::AiError::InvalidCommand);
-        };
-        if let Ok(mut ai) = ai_module.lock() {
-            let _ = ai.execute_command(params);
-            return Ok(());
-        }
-        Err(crate::ai::AiError::InvalidCommand)
-    }
-}
-
-/// Object factory for creating objects from templates - matches C++ ThingFactory
-#[derive(Debug)]
-pub struct ObjectFactory {
-    /// Object creation statistics
-    objects_created: HashMap<AsciiString, u64>,
-
-    /// Total objects created
-    total_created: u64,
-
-    /// Factory enabled/disabled
-    enabled: Bool,
-}
-
-impl ObjectFactory {
-    pub fn new() -> Self {
-        Self {
-            objects_created: HashMap::new(),
-            total_created: 0,
-            enabled: true,
-        }
-    }
-
-    /// Create object from template - matches C++ ThingFactory::Create()
-    pub fn create_object(
-        &mut self,
-        template_name: &str,
-        id: ObjectID,
-        team: Option<Arc<RwLock<Team>>>,
-        flags: ObjectCreationFlags,
-    ) -> GameLogicResult<GameObjectInstance> {
-        if !self.enabled {
-            return Err(GameLogicError::SystemNotInitialized(
-                "Object factory disabled".to_string(),
-            ));
-        }
-
-        let lookup_name = AsciiString::from(template_name);
-        let template =
-            crate::helpers::TheThingFactory::find_master_template(&lookup_name).ok_or_else(|| {
-                GameLogicError::Configuration(format!("Template not found: {}", template_name))
-            })?;
-
-        // Build variations are resolved in TheThingFactory adapter path; keep the selected
-        // template as-is here until object-manager level variation metadata is restored.
-
-        let object = GameObjectInstance::new(id, Some(template.clone()), team, flags)?;
-
-        // Update statistics
-        *self.objects_created.entry(lookup_name.clone()).or_insert(0) += 1;
-        self.total_created += 1;
-
-        Ok(object)
-    }
-
-    /// Get template by name
-    pub fn get_template(&self, name: &str) -> Option<Arc<dyn ThingTemplate>> {
-        let key = AsciiString::from(name);
-        crate::common::ThingFactory::find_template(&key)
-    }
-
-}
-
-impl Default for ObjectFactory {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// Spatial partitioning for efficient object queries - matches C++ PartitionManager
 #[derive(Debug)]
-pub struct SpatialPartition {
+pub(crate) struct SpatialPartition {
     /// Grid cells containing object lists
     grid: HashMap<(i32, i32), Vec<ObjectID>>,
 
@@ -667,7 +145,7 @@ pub struct SpatialPartition {
 }
 
 impl SpatialPartition {
-    pub fn new(cell_size: Real, _world_min: Coord3D, _world_max: Coord3D) -> Self {
+    pub(crate) fn new(cell_size: Real, _world_min: Coord3D, _world_max: Coord3D) -> Self {
         Self {
             grid: HashMap::new(),
             object_cells: HashMap::new(),
@@ -677,7 +155,7 @@ impl SpatialPartition {
     }
 
     /// Add object to spatial partition
-    pub fn add_object(&mut self, object_id: ObjectID, position: Coord3D) {
+    pub(crate) fn add_object(&mut self, object_id: ObjectID, position: Coord3D) {
         let cell = self.position_to_cell(position);
 
         // Remove from old cell if it exists
@@ -695,19 +173,8 @@ impl SpatialPartition {
         self.object_positions.insert(object_id, position);
     }
 
-    /// Remove object from spatial partition
-    pub fn remove_object(&mut self, object_id: ObjectID) -> bool {
-        self.object_positions.remove(&object_id);
-        if let Some(cell) = self.object_cells.remove(&object_id)
-            && let Some(objects) = self.grid.get_mut(&cell) {
-                objects.retain(|&id| id != object_id);
-                return true;
-            }
-        false
-    }
-
     /// Find objects within radius of position
-    pub fn find_objects_in_radius(&self, center: Coord3D, radius: Real) -> Vec<ObjectID> {
+    pub(crate) fn find_objects_in_radius(&self, center: Coord3D, radius: Real) -> Vec<ObjectID> {
         let mut result = Vec::new();
         let radius_squared = radius * radius;
 
@@ -746,25 +213,11 @@ impl SpatialPartition {
         let y = (position[1] / self.cell_size).floor() as i32;
         (x, y)
     }
-
-    /// Rebuild the entire partition from the supplied object map.
-    pub fn rebuild(&mut self, objects: &HashMap<ObjectID, ObjectEntry>) {
-        self.grid.clear();
-        self.object_cells.clear();
-        self.object_positions.clear();
-
-        for (object_id, object_ref) in objects {
-            if let Ok(object) = object_ref.read() {
-                let position = *object.get_position();
-                self.add_object(*object_id, position);
-            }
-        }
-    }
 }
 
 /// Per-object entry: owned instance with interior mutability (no Arc sharing).
 #[derive(Debug)]
-pub struct ObjectEntry {
+pub(crate) struct ObjectEntry {
     /// THREAD: slots are reachable as `&self` through the global
     /// `THE_OBJECT_MANAGER` Arc, whose clones escape to GameClient and script
     /// callers; the Mutex is what keeps the shared manager `Sync`.
@@ -772,28 +225,19 @@ pub struct ObjectEntry {
 }
 
 impl ObjectEntry {
-    pub fn new(object: GameObjectInstance) -> Self {
-        Self {
-            inner: Mutex::new(object),
-        }
-    }
 
-    pub fn read(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, GameObjectInstance>> {
+    pub(crate) fn read(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, GameObjectInstance>> {
         self.inner.lock()
     }
 
-    pub fn write(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, GameObjectInstance>> {
+    pub(crate) fn write(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, GameObjectInstance>> {
         self.inner.lock()
-    }
-
-    pub fn into_inner(self) -> GameObjectInstance {
-        crate::unwrap_lock_result(self.inner.into_inner())
     }
 }
 
 /// Complete object manager - integrates all systems
 #[derive(Debug)]
-pub struct ObjectManager {
+pub(crate) struct ObjectManager {
     /// Object factory for creating instances. World-owned managers share this
     /// handle with their WorldLogicManagers bundle; standalone managers own a
     /// detached factory handle.
@@ -819,16 +263,7 @@ pub struct ObjectManager {
 
 impl ObjectManager {
 
-    fn map_creation_flags(
-        flags: ObjectCreationFlags,
-    ) -> crate::object::object_factory::ObjectCreationFlags {
-        let mut out = crate::object::object_factory::ObjectCreationFlags::FROM_TEMPLATE;
-        if flags.from_save {
-            out |= crate::object::object_factory::ObjectCreationFlags::FROM_SAVE_DATA;
-        }
-        out
-    }
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::with_object_factory(Arc::new(RwLock::new(
             crate::object::object_factory::ObjectFactory::new(),
         )))
@@ -854,167 +289,14 @@ impl ObjectManager {
         }
     }
 
-    /// Reset the manager to its initial state, clearing all tracked objects.
-    pub fn reset(&mut self) {
-        let _reset_guard = ObjectManagerResetGuard::acquire();
-        // Unregister all live objects before dropping the manager state.
-        for object_id in self.objects.keys().copied().collect::<Vec<_>>() {
-            OBJECT_REGISTRY.unregister_object(object_id);
-            unregister_legacy_object(object_id);
-        }
-
-        self.objects.clear();
-        self.destroy_queue.clear();
-        self.spatial_partition = SpatialPartition::new(
-            100.0,
-            [-5000.0, -5000.0, -1000.0].into(),
-            [5000.0, 5000.0, 1000.0].into(),
-        );
-        self.update_order.clear();
-        crate::write_or_recover(&self.factory).reset_runtime();
-        self.enabled = true;
-    }
-
-    /// Create new object from template
-    pub fn create_object(
-        &mut self,
-        template_name: &str,
-        position: Coord3D,
-        team: Option<Arc<RwLock<Team>>>,
-        flags: ObjectCreationFlags,
-    ) -> GameLogicResult<ObjectID> {
-        self.create_object_with_factory_flags(
-            template_name,
-            position,
-            team,
-            flags,
-            crate::object::object_factory::ObjectCreationFlags::NONE,
-            None,
-        )
-    }
-
-    pub(crate) fn create_object_with_factory_flags(
-        &mut self,
-        template_name: &str,
-        position: Coord3D,
-        team: Option<Arc<RwLock<Team>>>,
-        flags: ObjectCreationFlags,
-        additional_flags: crate::object::object_factory::ObjectCreationFlags,
-        borrowed_head: Option<&mut Object>,
-    ) -> GameLogicResult<ObjectID> {
-        let factory_flags = Self::map_creation_flags(flags) | additional_flags;
-        // One exclusive factory guard covers creation and the base-object
-        // fetch; neither re-enters the factory lock.
-        let (object_id, base_object) = {
-            let factory_arc = Arc::clone(&self.factory);
-            let mut factory = factory_arc.write().map_err(|_| {
-                GameLogicError::SystemNotInitialized("ObjectFactory lock poisoned".to_string())
-            })?;
-            let object_id = factory
-                .create_object_with_status_and_borrowed_head(
-                    template_name,
-                    position,
-                    team.clone(),
-                    factory_flags,
-                    flags.status_mask,
-                    borrowed_head,
-                )
-                .map_err(|err| GameLogicError::SystemNotInitialized(err.to_string()))?;
-            let base_object = factory
-                .get_object(object_id)
-                .and_then(|instance| instance.get_base_object())
-                .ok_or_else(|| {
-                    GameLogicError::SystemNotInitialized(
-                        "Created object missing from factory".to_string(),
-                    )
-                })?;
-            (object_id, base_object)
-        };
-
-        let template = base_object
-            .read()
-            .ok()
-            .and_then(|guard| {
-                crate::helpers::TheThingFactory::find_template(guard.get_name().as_str())
-            })
-            .or_else(|| crate::helpers::TheThingFactory::find_template(template_name));
-        let object = GameObjectInstance::from_existing(base_object, template);
-
-        // Add to spatial partition
-        self.spatial_partition.add_object(object_id, position);
-
-        // Add to object list
-        if self
-            .objects
-            .insert(object_id, ObjectEntry::new(object))
-            .is_some()
-        {
-            OBJECT_REGISTRY.unregister_object(object_id);
-            unregister_legacy_object(object_id);
-        }
-        if let Some(slot) = self.objects.get(&object_id)
-            && let Ok(obj) = slot.read() {
-                let base = obj.base();
-                bind_crate_object(object_id, &base);
-                register_legacy_object(&base);
-                self.register_player_ownership(&obj);
-            }
-        self.update_order.push(object_id);
-
-        if let Ok(mut engine_guard) = crate::scripting::engine::get_script_engine().write()
-            && let Some(ref mut engine) = *engine_guard {
-                engine.set_frame_object_count_changed(TheGameLogic::get_frame());
-            }
-
-        Ok(object_id)
-    }
-
-    fn register_player_ownership(&self, object: &GameObjectInstance) {
-        let Some(base) = object.base_object() else { return };
-        let Ok(base) = base.read() else { return };
-        let Some(player) = base.get_controlling_player() else { return };
-        let Ok(mut player) = player.write() else { return };
-        player.add_owned_object_for_object(&base);
-    }
-
-    fn unregister_player_ownership(&self, object: &GameObjectInstance) {
-        let Some(base) = object.base_object() else { return };
-        let Ok(base) = base.read() else { return };
-        let Some(player) = base.get_controlling_player() else { return };
-        let Ok(mut player) = player.write() else { return };
-        player.remove_owned_object_for_object(&base);
-    }
-
     /// Get object by ID
     /// Lock slot by ID (prefer `with_object` / `with_object_mut`).
-    pub fn get_object(&self, object_id: ObjectID) -> Option<&ObjectEntry> {
+    pub(crate) fn get_object(&self, object_id: ObjectID) -> Option<&ObjectEntry> {
         self.objects.get(&object_id)
     }
 
-    /// Borrow-first object access (locks object slot only).
-    pub fn with_object<R>(
-        &self,
-        object_id: ObjectID,
-        f: impl FnOnce(&GameObjectInstance) -> R,
-    ) -> Option<R> {
-        let slot = self.objects.get(&object_id)?;
-        let guard = slot.read().ok()?;
-        Some(f(&guard))
-    }
-
-    /// Mutable borrow-first object access (locks object slot only; manager may stay shared).
-    pub fn with_object_mut<R>(
-        &self,
-        object_id: ObjectID,
-        f: impl FnOnce(&mut GameObjectInstance) -> R,
-    ) -> Option<R> {
-        let slot = self.objects.get(&object_id)?;
-        let mut guard = slot.write().ok()?;
-        Some(f(&mut guard))
-    }
-
     /// Iterate alive objects by direct instance borrow.
-    pub fn for_each_object_instance<F>(&self, mut f: F)
+    pub(crate) fn for_each_object_instance<F>(&self, mut f: F)
     where
         F: FnMut(ObjectID, &GameObjectInstance),
     {
@@ -1026,109 +308,15 @@ impl ObjectManager {
         }
     }
 
-    /// Destroy object
-    pub fn destroy_object(&mut self, object_id: ObjectID) {
-        if self.objects.contains_key(&object_id) {
-            self.destroy_queue.push(object_id);
-        }
-    }
-
-    /// Update all objects for one frame
-    pub fn update(&mut self, current_frame: UnsignedInt) -> GameLogicResult<()> {
-        if !self.enabled {
-            return Ok(());
-        }
-
-        // Update objects in deterministic order (borrow-first; no Arc clone).
-        let order = self.update_order.clone();
-        for object_id in order {
-            let pos = self.with_object_mut(object_id, |obj| -> GameLogicResult<Option<_>> {
-                if obj.is_destroyed() {
-                    return Ok(None);
-                }
-                obj.update(current_frame)?;
-                Ok(Some(*obj.get_position()))
-            });
-            match pos {
-                Some(Ok(Some(position))) => {
-                    self.spatial_partition.add_object(object_id, position);
-                }
-                Some(Err(e)) => return Err(e),
-                _ => {}
-            }
-        }
-
-        // Process destruction queue
-        self.process_destroy_queue();
-
-        Ok(())
-    }
-
-    /// Process objects scheduled for destruction
-    fn process_destroy_queue(&mut self) {
-        let pending: Vec<_> = std::mem::take(&mut self.destroy_queue);
-        for object_id in pending {
-            if let Some(slot) = self.objects.remove(&object_id) {
-                let mut object = slot.into_inner();
-                object.destroy();
-                // Owner cleanup needs the still-admitted object and precedes
-                // removal from the object registries.
-                self.unregister_player_ownership(&object);
-                OBJECT_REGISTRY.unregister_object(object_id);
-                unregister_legacy_object(object_id);
-
-                // Remove from spatial partition
-                self.spatial_partition.remove_object(object_id);
-
-                // Remove from update order
-                self.update_order.retain(|&id| id != object_id);
-
-                if let Ok(mut engine_guard) = crate::scripting::engine::get_script_engine().write()
-                    && let Some(ref mut engine) = *engine_guard {
-                        engine.set_frame_object_count_changed(TheGameLogic::get_frame());
-                    }
-            }
-        }
-    }
-
     /// Find objects within radius
-    pub fn find_objects_in_radius(&self, center: Coord3D, radius: Real) -> Vec<ObjectID> {
+    pub(crate) fn find_objects_in_radius(&self, center: Coord3D, radius: Real) -> Vec<ObjectID> {
         self.spatial_partition
             .find_objects_in_radius(center, radius)
     }
 
     /// Update spatial partition entry for a single object.
-    pub fn update_object_position(&mut self, object_id: ObjectID, position: Coord3D) {
+    pub(crate) fn update_object_position(&mut self, object_id: ObjectID, position: Coord3D) {
         self.spatial_partition.add_object(object_id, position);
-    }
-
-    /// Get object count
-    pub fn get_object_count(&self) -> usize {
-        self.objects.len()
-    }
-
-    /// Get all object IDs currently in the world
-    ///
-    /// This provides a snapshot of object IDs at the time of the call.
-    /// Safe to call while holding a read lock (doesn't require write access).
-    ///
-    /// # Returns
-    ///
-    /// Vector of all active ObjectIDs
-    ///
-    /// # Example
-    ///
-    /// ```rust
-    /// use gamelogic::system::engine_stores::new_world_services;
-    ///
-    /// let world = new_world_services();
-    /// let objects = world.objects().read().expect("object manager lock");
-    /// for id in objects.all_object_ids() {
-    ///     assert!(objects.get_object(id).is_some());
-    /// }
-    /// ```
-    pub fn all_object_ids(&self) -> Vec<ObjectID> {
-        self.objects.keys().copied().collect()
     }
 
     /// Find objects owned by a specific player
@@ -1150,7 +338,7 @@ impl ObjectManager {
     /// belong to a player so the ShroudManager can aggregate their vision.
     ///
     /// Faithful to C++: Checks `object->team->controlling_player` relationship
-    pub fn get_objects_owned_by_player(&self, player_id: UnsignedInt) -> Vec<ObjectID> {
+    pub(crate) fn get_objects_owned_by_player(&self, player_id: UnsignedInt) -> Vec<ObjectID> {
         let mut owned_objects = Vec::new();
 
         self.for_each_object_instance(|obj_id, obj_guard| {
@@ -1164,12 +352,6 @@ impl ObjectManager {
 
         owned_objects
     }
-
-    /// Enable/disable manager
-    pub fn set_enabled(&mut self, enabled: Bool) {
-        self.enabled = enabled;
-    }
-
 }
 
 impl Default for ObjectManager {
@@ -1178,28 +360,8 @@ impl Default for ObjectManager {
     }
 }
 
-/// Per-world object manager lives on [`crate::system::engine_stores::WorldServices`].
-struct ObjectManagerResetGuard;
-
-impl ObjectManagerResetGuard {
-    fn acquire() -> Self {
-        crate::system::engine_stores::active_services()
-        .session_flags()
-        .object_manager_reset_count.fetch_add(1, Ordering::SeqCst);
-        Self
-    }
-}
-
-impl Drop for ObjectManagerResetGuard {
-    fn drop(&mut self) {
-        crate::system::engine_stores::active_services()
-        .session_flags()
-        .object_manager_reset_count.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
 /// Get reference to global object manager
-pub fn get_object_manager() -> Arc<RwLock<ObjectManager>> {
+pub(crate) fn get_object_manager() -> Arc<RwLock<ObjectManager>> {
     Arc::clone(crate::system::engine_stores::active_services().objects())
 }
 

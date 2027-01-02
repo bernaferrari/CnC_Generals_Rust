@@ -12,8 +12,7 @@
 use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
-use crate::helpers::{MeshUvOverrideState, TheGameClient, TheGameLogic, TheParticleSystemManager};
-use game_engine::common::ini::{INI, INIError};
+use crate::helpers::{MeshUvOverrideState, TheGameClient, TheParticleSystemManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
@@ -23,7 +22,7 @@ const DEBRIS_THRESHOLD: Real = 0.00001;
 
 /// Tread type classification
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TreadType {
+pub(crate) enum TreadType {
     Left,   // Left tread
     Right,  // Right tread
     Middle, // Middle tread (for some vehicles)
@@ -59,7 +58,7 @@ fn classify_tread_leaf(leaf: &str) -> TreadType {
     }
 }
 
-pub use game_engine::common::thing::draw_module_data::W3DTankDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DTankDrawModuleData;
 
 fn tank_data(data: &dyn ModuleData) -> Option<&W3DTankDrawModuleData> {
     let any = data as &dyn Any;
@@ -131,27 +130,27 @@ impl W3DTankDraw {
         self.base.bind_owner_id(owner_id);
     }
 
-    pub fn owner_id(&self) -> Option<ObjectID> {
+    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
         self.base.owner_id()
     }
 
-    pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
     }
 
-    pub fn set_animation_completion_time(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
         self.base.set_animation_completion_time(num_frames);
     }
 
-    pub fn set_animation_frame(&mut self, frame: i32) {
+    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
         self.base.set_animation_frame(frame);
     }
 
-    pub fn show_sub_object(&mut self, name: &str, show: bool) {
+    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
         self.base.show_sub_object(name, show);
     }
 
-    pub fn update_sub_objects(&mut self) {
+    pub(crate) fn update_sub_objects(&mut self) {
         self.base.update_sub_objects();
     }
 

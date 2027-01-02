@@ -9,12 +9,11 @@
 
 use crate::common::Matrix3D;
 use game_engine::common::ini::get_global_data;
-use glam::{Mat4, Vec3};
 
 /// Apply C++ `applyPhysicsXform` gates. Without a GameClient calc result the
 /// matrix is unchanged (fail-closed, not an approximation from saved loco).
 #[must_use]
-pub fn apply_if_gated(base: Matrix3D) -> Matrix3D {
+pub(crate) fn apply_if_gated(base: Matrix3D) -> Matrix3D {
     if !show_client_physics() {
         return base;
     }

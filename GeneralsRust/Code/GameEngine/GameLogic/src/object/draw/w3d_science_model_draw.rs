@@ -2,13 +2,12 @@ use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
 use crate::player::ThePlayerList;
-use game_engine::common::ini::{INI, INIError};
-use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::rts::{SCIENCE_INVALID, ScienceType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use generals_presentation::draw::{ReceivingSciencePlayer, science_model_is_hidden};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DScienceModelDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DScienceModelDrawModuleData;
 
 fn required_science(data: &ModuleDataHandle) -> Option<ScienceType> {
     Some(draw_data::<W3DScienceModelDrawModuleData>(data)?.required_science)
@@ -21,9 +20,6 @@ pub struct W3DScienceModelDraw {
     receiving_hidden: Option<bool>,
 }
 impl W3DScienceModelDraw {
-    pub fn new(data: W3DScienceModelDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             base: W3DModelDraw::new_with_module_data(data.clone()),
@@ -47,7 +43,7 @@ impl W3DScienceModelDraw {
         self.receiving_hidden = Some(hidden);
         Ok(())
     }
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
     }
 }
@@ -174,7 +170,7 @@ super::drawable_archive::delegate_model_continuation!(W3DScienceModelDraw);
 /// Invalid science or an active local player lacking it hides the mesh.
 /// Observers (inactive local player) still draw. Missing leftover player list
 /// fails open so observers/headless keep drawing.
-pub fn leftover_science_model_should_hide(science: ScienceType) -> bool {
+pub(crate) fn leftover_science_model_should_hide(science: ScienceType) -> bool {
     if science == SCIENCE_INVALID {
         return true;
     }

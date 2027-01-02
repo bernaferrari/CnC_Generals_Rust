@@ -8,9 +8,9 @@
 
 use crate::common::{Coord3D, Matrix3D};
 
-pub use generals_presentation::draw::{
-    ClientParticleBoneRuntime, InstalledStateParticleRow, NativeStateParticlePreparation,
-};
+pub(crate) use generals_presentation::draw::ClientParticleBoneRuntime;
+pub(crate) use generals_presentation::draw::InstalledStateParticleRow;
+pub(crate) use generals_presentation::draw::NativeStateParticlePreparation;
 
 /// Inputs admitted at the actual receiving Draw phase, distinct from logic time.
 #[derive(Debug, Clone, Copy)]

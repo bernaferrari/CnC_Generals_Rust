@@ -18,13 +18,14 @@ use game_engine::common::rts::special_power::{
     get_special_power_store as get_rts_special_power_store,
 };
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::Arc;
 
-pub use generals_sim::special_power_template::{AcademyClassificationType, SpecialPowerTemplate};
+pub(crate) use generals_sim::special_power_template::AcademyClassificationType;
+pub(crate) use generals_sim::special_power_template::SpecialPowerTemplate;
 
 /// Special power store - manages all special power templates
 #[derive(Debug, Default)]
-pub struct SpecialPowerStore {
+pub(crate) struct SpecialPowerStore {
     /// Template IDs in C++ m_specialPowerTemplates insertion order
     template_order: Vec<u32>,
 
@@ -40,7 +41,7 @@ pub struct SpecialPowerStore {
 
 impl SpecialPowerStore {
     /// Create a new special power store
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             template_order: Vec::new(),
             templates_by_name: HashMap::new(),
@@ -49,26 +50,8 @@ impl SpecialPowerStore {
         }
     }
 
-    /// Initialize the store
-    pub fn init(&mut self) {
-        // Initialization logic if needed
-    }
-
-    /// Update the store each frame
-    pub fn update(&mut self) {
-        // Update logic if needed
-    }
-
-    /// Reset the store
-    pub fn reset(&mut self) {
-        self.template_order.clear();
-        self.templates_by_name.clear();
-        self.templates_by_id.clear();
-        self.next_id = 1;
-    }
-
     /// Add a special power template and return its shared canonical `Arc`.
-    pub fn add_template_shared(&mut self, template: SpecialPowerTemplate) -> Arc<SpecialPowerTemplate> {
+    pub(crate) fn add_template_shared(&mut self, template: SpecialPowerTemplate) -> Arc<SpecialPowerTemplate> {
         let name = template.get_name().to_string();
         let id = template.get_id();
 
@@ -84,82 +67,29 @@ impl SpecialPowerStore {
         shared
     }
 
-    /// Add a special power template
-    pub fn add_template(&mut self, template: SpecialPowerTemplate) {
-        let _ = self.add_template_shared(template);
-    }
-
-    /// Find a special power template by name
-    pub fn find_special_power_template(&self, name: &str) -> Option<&SpecialPowerTemplate> {
-        self.templates_by_name.get(name).map(|arc| arc.as_ref())
-    }
-
     /// Find a canonical shared `Arc<SpecialPowerTemplate>` by name.
-    pub fn find_special_power_template_arc(&self, name: &str) -> Option<Arc<SpecialPowerTemplate>> {
+    pub(crate) fn find_special_power_template_arc(&self, name: &str) -> Option<Arc<SpecialPowerTemplate>> {
         self.templates_by_name.get(name).map(Arc::clone)
     }
 
     /// Find a special power template by ID
-    pub fn find_special_power_template_by_id(&self, id: u32) -> Option<&SpecialPowerTemplate> {
+    pub(crate) fn find_special_power_template_by_id(&self, id: u32) -> Option<&SpecialPowerTemplate> {
         self.templates_by_id.get(&id).map(|arc| arc.as_ref())
     }
 
     /// Get the next available ID
-    pub fn get_next_id(&mut self) -> u32 {
+    pub(crate) fn get_next_id(&mut self) -> u32 {
         let id = self.next_id;
         self.next_id += 1;
         id
     }
-
-    /// Object-reference variant used when the caller already owns the object.
-    pub fn can_use_special_power_for_object(
-        &self,
-        obj: &crate::object::Object,
-        template: &SpecialPowerTemplate,
-    ) -> bool {
-        if !obj.has_special_power_module_for_power(template) {
-            return false;
-        }
-
-        let required = template.get_required_science();
-        if required == SCIENCE_INVALID {
-            return true;
-        }
-
-        let Some(player) = obj.get_controlling_player() else {
-            return false;
-        };
-        let Ok(player_guard) = player.read() else {
-            return false;
-        };
-
-        player_guard.has_science(required)
-    }
 }
 
-pub fn get_special_power_store_arc() -> game_engine::common::owned_lock::ProjectedRwLock<
+pub(crate) fn get_special_power_store_arc() -> game_engine::common::owned_lock::ProjectedRwLock<
     crate::system::engine_stores::WorldDefStores,
     SpecialPowerStore,
 > {
     crate::system::engine_stores::active_services().special_power_store()
-}
-
-pub fn get_special_power_store() -> Option<
-    game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::WorldDefStores,
-        SpecialPowerStore,
-    >,
-> {
-    Some(get_special_power_store_arc())
-}
-
-pub fn get_special_power_store_mut() -> Option<
-    game_engine::common::owned_lock::ProjectedRwLock<
-        crate::system::engine_stores::WorldDefStores,
-        SpecialPowerStore,
-    >,
-> {
-    Some(get_special_power_store_arc())
 }
 
 /// INI.cpp1330-1349 stores NULL for None or an unresolved definition in release.
@@ -190,7 +120,7 @@ pub(crate) fn special_power_template_from_ini(
     Some(find_or_create_special_power_template(name))
 }
 
-pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialPowerTemplate> {
+pub(crate) fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialPowerTemplate> {
     let store_arc = get_special_power_store_arc();
     {
         let store = store_arc.read();

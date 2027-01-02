@@ -1,10 +1,10 @@
 //! RTS Command System (minimal stub; `RtsCommand::get_command_type` used by `command_queue.rs`).
 
-use super::command::{Command, CommandType, CommandValidation};
+use super::command::Command;
 use crate::common::{AsciiString, Coord3D, Int, ObjectID, Real, UnsignedInt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum RtsCommandCategory {
+pub(crate) enum RtsCommandCategory {
     Movement,
     Combat,
     Construction,
@@ -18,19 +18,19 @@ pub enum RtsCommandCategory {
 }
 
 #[derive(Debug, Clone)]
-pub struct RtsCommandContext {
-    pub current_frame: UnsignedInt,
-    pub player_id: Int,
-    pub selected_objects: Vec<ObjectID>,
-    pub cursor_mode: CursorMode,
-    pub modifier_keys: ModifierKeys,
-    pub waypoint_mode: bool,
-    pub rally_point: Option<Coord3D>,
-    pub formation_settings: FormationSettings,
+pub(crate) struct RtsCommandContext {
+    pub(crate) current_frame: UnsignedInt,
+    pub(crate) player_id: Int,
+    pub(crate) selected_objects: Vec<ObjectID>,
+    pub(crate) cursor_mode: CursorMode,
+    pub(crate) modifier_keys: ModifierKeys,
+    pub(crate) waypoint_mode: bool,
+    pub(crate) rally_point: Option<Coord3D>,
+    pub(crate) formation_settings: FormationSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CursorMode {
+pub(crate) enum CursorMode {
     Normal,
     ForceAttack,
     ForceMove,
@@ -43,23 +43,21 @@ pub enum CursorMode {
 }
 
 #[derive(Debug, Clone, Copy, Default)]
-pub struct ModifierKeys {
-    pub ctrl: bool,
-    pub shift: bool,
-    pub alt: bool,
+pub(crate) struct ModifierKeys {
+    pub(crate) ctrl: bool,
+    pub(crate) shift: bool,
+    pub(crate) alt: bool,
 }
 
 impl ModifierKeys {
-    pub fn new() -> Self { Self::default() }
-    pub fn has_any(&self) -> bool { self.ctrl || self.shift || self.alt }
 }
 
 #[derive(Debug, Clone)]
-pub struct FormationSettings {
-    pub formation_id: Option<UnsignedInt>,
-    pub spacing: Real,
-    pub orientation: Real,
-    pub maintain_formation: bool,
+pub(crate) struct FormationSettings {
+    pub(crate) formation_id: Option<UnsignedInt>,
+    pub(crate) spacing: Real,
+    pub(crate) orientation: Real,
+    pub(crate) maintain_formation: bool,
 }
 
 impl Default for FormationSettings {
@@ -69,46 +67,24 @@ impl Default for FormationSettings {
 }
 
 #[derive(Debug, Clone)]
-pub struct ResourceCost {
-    pub supplies: Int,
-    pub power: Int,
-    pub command_points: Int,
+pub(crate) struct ResourceCost {
+    pub(crate) supplies: Int,
+    pub(crate) power: Int,
+    pub(crate) command_points: Int,
 }
 
 #[derive(Debug, Clone)]
-pub struct RtsCommand {
-    pub base_command: Command,
-    pub category: RtsCommandCategory,
-    pub context: RtsCommandContext,
-    pub is_queued: bool,
-    pub replaces_existing: bool,
-    pub resource_cost: Option<ResourceCost>,
-    pub prerequisites: Vec<AsciiString>,
-    pub estimated_duration: Option<UnsignedInt>,
+pub(crate) struct RtsCommand {
+    pub(crate) base_command: Command,
+    pub(crate) category: RtsCommandCategory,
+    pub(crate) context: RtsCommandContext,
+    pub(crate) is_queued: bool,
+    pub(crate) replaces_existing: bool,
+    pub(crate) resource_cost: Option<ResourceCost>,
+    pub(crate) prerequisites: Vec<AsciiString>,
+    pub(crate) estimated_duration: Option<UnsignedInt>,
 }
 
 impl RtsCommand {
-    pub fn new(base_command: Command, category: RtsCommandCategory, context: RtsCommandContext) -> Self {
-        Self {
-            base_command,
-            category,
-            context,
-            is_queued: false,
-            replaces_existing: false,
-            resource_cost: None,
-            prerequisites: Vec::new(),
-            estimated_duration: None,
-        }
-    }
-    pub fn get_command_type(&self) -> CommandType { self.base_command.get_type() }
-}
-
-#[derive(Debug, Clone)]
-pub struct PlayerResources {
-    pub supplies: Int,
-    pub power_available: Int,
-    pub power_used: Int,
-    pub command_points_available: Int,
-    pub command_points_used: Int,
 }
 

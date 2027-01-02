@@ -19,11 +19,6 @@ pub struct W3DProjectileStreamDraw {
 }
 
 impl W3DProjectileStreamDraw {
-    pub fn new(data: W3DProjectileStreamDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(
-            data,
-        ))
-    }
 
     pub fn new_with_module_data(
         data: game_engine::common::thing::module::ModuleDataHandle,
@@ -35,16 +30,8 @@ impl W3DProjectileStreamDraw {
         }
     }
 
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
-    }
-
-    pub fn owner_id(&self) -> Option<ObjectID> {
-        self.owner_id
-    }
-
-    pub fn cached_lines(&self) -> &[Vec<Coord3D>] {
-        &self.cached_lines
     }
 
     fn sync_client_projectile_stream(&self, lines: Vec<Vec<Coord3D>>) {

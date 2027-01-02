@@ -7,41 +7,29 @@ use std::any::Any;
 use std::sync::Arc;
 
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::thing::module::{Module, ModuleDataHandle, NameKeyType};
+use game_engine::common::thing::module::{Module, NameKeyType};
 
-use crate::common::{Coord3D, ObjectID};
 use crate::modules::{BehaviorModuleInterface, SpecialPowerModuleInterface};
 use crate::object::special_power_module::{
     SPECIAL_POWER_MODULE_FIELDS, SpecialPowerDataParseFromIni,
 };
 
-pub use generals_sim::object::special_power_data::{
-    BaikonurLaunchPowerModuleData, CashBountyPowerModuleData, CashHackSpecialPowerModuleData,
-    CashHackUpgrade, CleanupAreaPowerModuleData, DefectorSpecialPowerModuleData,
-    DemoralizeSpecialPowerModuleData, FireWeaponPowerModuleData, OCLCreateLocType, OCLUpgrade,
-    OclSpecialPowerModuleData, SpecialAbilityModuleData, SpyVisionSpecialPowerModuleData,
-};
+pub(crate) use generals_sim::object::special_power_data::BaikonurLaunchPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::CashBountyPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::CashHackSpecialPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::CleanupAreaPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::DefectorSpecialPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::DemoralizeSpecialPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::FireWeaponPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::OclSpecialPowerModuleData;
+pub(crate) use generals_sim::object::special_power_data::SpecialAbilityModuleData;
+pub(crate) use generals_sim::object::special_power_data::SpyVisionSpecialPowerModuleData;
 
 /// Zero-sized no-op stub for deleted `object::special_powers::*` runtime modules.
 #[derive(Debug, Default, Clone, Copy)]
-pub struct NoopSpecialPowerModule;
+pub(crate) struct NoopSpecialPowerModule;
 
 impl NoopSpecialPowerModule {
-    pub fn new(
-        _module_name_key: NameKeyType,
-        _owner_object_id: ObjectID,
-        _data: ModuleDataHandle,
-    ) -> Self {
-        Self
-    }
-
-    pub fn do_special_power(&self) -> Result<(), String> {
-        Ok(())
-    }
-
-    pub fn do_special_power_at_location(&self, _loc: &Coord3D, _angle: f32) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 impl Module for NoopSpecialPowerModule {
@@ -59,9 +47,6 @@ impl Module for NoopSpecialPowerModule {
 }
 
 impl BehaviorModuleInterface for NoopSpecialPowerModule {
-    fn get_module_name(&self) -> &str {
-        "NoopSpecialPowerModule"
-    }
 
     fn get_special_power_module_interface(
         &mut self,
@@ -77,17 +62,8 @@ impl BehaviorModuleInterface for NoopSpecialPowerModule {
 }
 
 impl SpecialPowerModuleInterface for NoopSpecialPowerModule {
-    fn activate(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 
-    fn can_activate(&self) -> bool {
-        false
-    }
 
-    fn get_power_type(&self) -> u32 {
-        0
-    }
 
     fn get_ready_frame(&self) -> u32 {
         0
@@ -105,29 +81,25 @@ impl SpecialPowerModuleInterface for NoopSpecialPowerModule {
         String::new()
     }
 
-    fn get_percent_ready(&self) -> f32 {
-        0.0
-    }
 
     fn pause_countdown(&mut self, _pause: bool) {}
 
-    fn mark_special_power_triggered(&mut self, _location: Option<&Coord3D>) {}
 }
 
-pub use NoopSpecialPowerModule as BaikonurLaunchPower;
-pub use NoopSpecialPowerModule as CashBountyPower;
-pub use NoopSpecialPowerModule as CashHackSpecialPower;
-pub use NoopSpecialPowerModule as CleanupAreaPower;
-pub use NoopSpecialPowerModule as DefectorSpecialPower;
-pub use NoopSpecialPowerModule as DemoralizeSpecialPower;
-pub use NoopSpecialPowerModule as FireWeaponPower;
-pub use NoopSpecialPowerModule as OclSpecialPower;
-pub use NoopSpecialPowerModule as SpecialAbility;
-pub use NoopSpecialPowerModule as SpyVisionSpecialPower;
+pub(crate) use NoopSpecialPowerModule as BaikonurLaunchPower;
+pub(crate) use NoopSpecialPowerModule as CashBountyPower;
+pub(crate) use NoopSpecialPowerModule as CashHackSpecialPower;
+pub(crate) use NoopSpecialPowerModule as CleanupAreaPower;
+pub(crate) use NoopSpecialPowerModule as DefectorSpecialPower;
+pub(crate) use NoopSpecialPowerModule as DemoralizeSpecialPower;
+pub(crate) use NoopSpecialPowerModule as FireWeaponPower;
+pub(crate) use NoopSpecialPowerModule as OclSpecialPower;
+pub(crate) use NoopSpecialPowerModule as SpecialAbility;
+pub(crate) use NoopSpecialPowerModule as SpyVisionSpecialPower;
 
 macro_rules! impl_special_power_data_parse {
     ($fn_name:ident, $data_ty:ty, $fields:expr) => {
-        pub fn $fn_name(data: &mut $data_ty, ini: &mut INI) -> Result<(), INIError> {
+        pub(crate) fn $fn_name(data: &mut $data_ty, ini: &mut INI) -> Result<(), INIError> {
             ini.init_from_ini_with_inherited_fields(
                 data,
                 |data| &mut data.base,
@@ -197,5 +169,5 @@ impl_special_power_data_parse!(
 
 /// Compatibility re-export for `object_creation_list::advanced_nuggets` tests (untouched).
 pub mod ocl_special_power {
-    pub use super::{OCLCreateLocType, OCLUpgrade, OclSpecialPower, OclSpecialPowerModuleData};
+    
 }

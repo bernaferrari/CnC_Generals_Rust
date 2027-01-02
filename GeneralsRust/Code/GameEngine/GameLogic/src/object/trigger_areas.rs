@@ -1,6 +1,6 @@
 //! Polygon membership and the one-frame notification window (Object.cpp:2467-2657).
 
-use super::{ICoord3D, MAX_TRIGGER_AREA_INFOS, PolygonTrigger, UnsignedInt};
+use super::{ICoord3D, PolygonTrigger, UnsignedInt};
 
 #[derive(Default)]
 pub(super) struct TriggerAreas {
@@ -16,76 +16,6 @@ struct Membership {
 }
 
 impl TriggerAreas {
-    pub(super) fn at(&self, position: ICoord3D) -> bool {
-        self.position.x == position.x && self.position.y == position.y
-    }
-
-    /// Exits use the previous integer position. The capacity limit only
-    /// applies to entries, so a full set of overlapping zones can still exit.
-    pub(super) fn move_to(&mut self, position: ICoord3D, now: UnsignedInt) -> usize {
-        if self.last_change.is_some_and(|frame| frame != now) {
-            self.tracked.retain_mut(|area| {
-                area.entered = false;
-                !area.exited
-            });
-            self.last_change = None;
-        }
-
-        let mut exits = 0;
-        for area in &mut self.tracked {
-            if !area.exited && !area.trigger.point_in_trigger_int(&self.position) {
-                area.exited = true;
-                exits += 1;
-            }
-        }
-        if exits != 0 {
-            self.last_change = Some(now);
-        }
-        self.position = position;
-        exits
-    }
-
-    pub(super) fn enter_all(&mut self, triggers: &[PolygonTrigger], now: UnsignedInt) -> usize {
-        let before = self.tracked.len();
-        for trigger in triggers {
-            if self.tracked.len() == MAX_TRIGGER_AREA_INFOS {
-                break;
-            }
-            if self
-                .tracked
-                .iter()
-                .any(|area| area.trigger.same_list_node(trigger))
-                || !trigger.point_in_trigger_int(&self.position)
-            {
-                continue;
-            }
-            self.tracked.push(Membership {
-                trigger: trigger.clone(),
-                entered: true,
-                exited: false,
-            });
-            self.last_change = Some(now);
-        }
-        self.tracked.len() - before
-    }
-
-    /// Scripts run before object updates and can observe the previous frame.
-    pub(super) fn changed_recently(&self, now: UnsignedInt) -> bool {
-        self.last_change
-            .is_some_and(|frame| now.wrapping_sub(frame) <= 1)
-    }
-
-    pub(super) fn entered(&self, trigger: &PolygonTrigger) -> bool {
-        self.tracked
-            .iter()
-            .any(|area| area.entered && area.trigger.same_list_node(trigger))
-    }
-
-    pub(super) fn exited(&self, trigger: &PolygonTrigger) -> bool {
-        self.tracked
-            .iter()
-            .any(|area| area.exited && area.trigger.same_list_node(trigger))
-    }
 }
 
 #[cfg(test)]

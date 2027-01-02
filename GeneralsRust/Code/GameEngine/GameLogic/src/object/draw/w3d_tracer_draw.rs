@@ -6,10 +6,10 @@
 use super::draw_module::*;
 use crate::common::*;
 use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
-use game_engine::common::thing::module::{Module, ModuleData};
+use game_engine::common::thing::module::{Module,};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DTracerDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DTracerDrawModuleData;
 
 pub struct W3DTracerDraw {
     _data: game_engine::common::thing::module::ModuleDataHandle,
@@ -33,9 +33,6 @@ pub struct W3DTracerDraw {
 }
 
 impl W3DTracerDraw {
-    pub fn new(data: W3DTracerDrawModuleData) -> Self {
-        Self::new_with_module_data(game_engine::common::thing::module::ModuleDataHandle::new(data))
-    }
 
     pub fn new_with_module_data(data: game_engine::common::thing::module::ModuleDataHandle) -> Self {
         Self {
@@ -58,46 +55,9 @@ impl W3DTracerDraw {
         }
     }
 
-    pub fn length(&self) -> Real {
-        self.length
-    }
-
-    pub fn width(&self) -> Real {
-        self.width
-    }
-
-    pub fn color(&self) -> RGBColor {
-        self.color
-    }
-
-    pub fn speed_in_dist_per_frame(&self) -> Real {
-        self.speed_in_dist_per_frame
-    }
-
-    pub fn opacity(&self) -> Real {
-        self.opacity
-    }
-
-    pub fn expiration_date(&self) -> UnsignedInt {
-        self.expiration_date
-    }
-
-    /// C++ `Drawable::setExpirationDate` consumed by `doDrawModule`.
-    pub fn set_expiration_date(&mut self, expiration_date: UnsignedInt) {
-        self.expiration_date = expiration_date;
-    }
-
-    pub fn line_start(&self) -> Coord3D {
-        self.line_start
-    }
-
-    pub fn line_end(&self) -> Coord3D {
-        self.line_end
-    }
-
     /// Actual installed Line3D state at the receiving Draw phase. This
     /// operation neither publishes a scene line nor selects a GameLogic.
-    pub fn draw_geometry_at_frame(
+    pub(crate) fn draw_geometry_at_frame(
         &mut self,
         transform_mtx: &Matrix3D,
         current_frame: u32,

@@ -6,11 +6,8 @@
 use super::*;
 
 impl Drawable {
-    pub fn is_selected(&self) -> bool {
-        self.selection.is_selected
-    }
 
-    pub fn set_terrain_decal(&mut self, decal_type: TerrainDecalType) {
+    pub(crate) fn set_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         if self.decal.kind == decal_type {
             return;
         }
@@ -21,26 +18,26 @@ impl Drawable {
         }
     }
 
-    pub fn set_terrain_decal_size(&mut self, x: Real, y: Real) {
+    pub(crate) fn set_terrain_decal_size(&mut self, x: Real, y: Real) {
         self.for_each_draw_module_mut(|draw| draw.set_terrain_decal_size(x, y));
     }
 
-    pub fn set_terrain_decal_fade_target(&mut self, target: Real, rate: Real) {
+    pub(crate) fn set_terrain_decal_fade_target(&mut self, target: Real, rate: Real) {
         if (self.decal.opacity_fade_target - target).abs() > f32::EPSILON {
             self.decal.opacity_fade_target = target;
             self.decal.opacity_fade_rate = rate;
         }
     }
 
-    pub fn test_drawable_status(&self, flag: u32) -> bool {
+    pub(crate) fn test_drawable_status(&self, flag: u32) -> bool {
         (self.drawable_status_bits & flag) != 0
     }
 
-    pub fn set_drawable_status(&mut self, flag: u32) {
+    pub(crate) fn set_drawable_status(&mut self, flag: u32) {
         self.drawable_status_bits |= flag;
     }
 
-    pub fn clear_drawable_status(&mut self, flag: u32) {
+    pub(crate) fn clear_drawable_status(&mut self, flag: u32) {
         self.drawable_status_bits &= !flag;
     }
 
@@ -48,7 +45,7 @@ impl Drawable {
     ///
     /// Sets DRAWABLE_STATUS_SHADOWS and dispatches to draw modules. Fail-closed:
     /// modules record enable state only — not full shadow mesh GPU allocation.
-    pub fn set_shadows_enabled(&mut self, enabled: bool) {
+    pub(crate) fn set_shadows_enabled(&mut self, enabled: bool) {
         if enabled {
             self.set_drawable_status(0x00000002); // DRAWABLE_STATUS_SHADOWS
         } else {
@@ -57,38 +54,13 @@ impl Drawable {
         self.for_each_draw_module_mut(|draw| draw.set_shadows_enabled(enabled));
     }
 
-    /// C++ parity: `Drawable::releaseShadows()` — Options screen resource free.
-    ///
-    /// Fail-closed residual: notifies draw modules only; does not clear status bits
-    /// and does not free GPU meshes that were never allocated.
-    pub fn release_shadows(&mut self) {
-        self.for_each_draw_module_mut(|draw| draw.release_shadows());
-    }
-
-    /// C++ parity: `Drawable::allocateShadows()` — Options screen resource create.
-    ///
-    /// Fail-closed residual: notifies draw modules only; does not set status bits
-    /// and does not allocate full shadow mesh GPU resources.
-    pub fn allocate_shadows(&mut self) {
-        self.for_each_draw_module_mut(|draw| draw.allocate_shadows());
-    }
-
-    pub fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
-        if self.visibility.fully_obscured_by_shroud != fully_obscured {
-            self.for_each_draw_module_mut(|draw| {
-                draw.set_fully_obscured_by_shroud(fully_obscured)
-            });
-            self.visibility.fully_obscured_by_shroud = fully_obscured;
-        }
-    }
-
     /// C++ `Drawable::getFullyObscuredByShroud`.
     pub fn fully_obscured_by_shroud(&self) -> bool {
         self.visibility.fully_obscured_by_shroud
     }
 
     /// Mirror C++ Drawable::changedTeam.
-    pub fn changed_team(&mut self, object: &crate::object::Object) {
+    pub(crate) fn changed_team(&mut self, object: &crate::object::Object) {
         let time_of_day = TheGlobalData::get()
             .map(|data| data.get_time_of_day())
             .unwrap_or(TimeOfDay::Day);
@@ -119,173 +91,11 @@ impl Drawable {
         }
     }
 
-    pub fn enable_ambient_sound_from_script(&mut self, enabled: Bool) {
-        self.audio.ambient_sound_enabled_from_script = enabled;
-        if !enabled {
-            self.stop_ambient_sound();
-        } else if self.audio.ambient_sound_enabled
-            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
-                && let Ok(obj_guard) = object.read() {
-                    let time_of_day = TheGlobalData::get()
-                        .map(|data| data.get_time_of_day())
-                        .unwrap_or(TimeOfDay::Day);
-                    self.start_ambient_sound(&obj_guard, time_of_day);
-                }
-    }
-
-    pub fn is_ambient_sound_enabled_effective(&self) -> Bool {
-        self.audio.ambient_sound_enabled && self.audio.ambient_sound_enabled_from_script
-    }
-
-    fn is_permanent_ambient_sound(info: &AudioEventInfo) -> bool {
-        // C++ AudioEventInfo::isPermanentSound: AC_LOOP && loopCount==0
-        (info.control & AC_LOOP) != 0 && info.loop_count == 0
-    }
-
-    fn find_or_create_audio_event_info(
-        object: &crate::object::Object,
-        event_name: &str,
-    ) -> Option<Arc<AudioEventInfo>> {
-        // C++ addAudioEvent / getInfoForAudioEvent never invents a blank definition.
-        TheAudio::for_object_or_thread(object).find_audio_event_info(event_name)
-    }
-
-    fn get_ambient_sound_for_damage(
-        object: &crate::object::Object,
-        damage_state: BodyDamageType,
-    ) -> Option<AudioEventRts> {
-        let template = object.get_template();
-        match damage_state {
-            BodyDamageType::Rubble => template.get_sound_ambient_rubble(),
-            BodyDamageType::ReallyDamaged => template
-                .get_sound_ambient_really_damaged()
-                .or_else(|| template.get_sound_ambient()),
-            BodyDamageType::Damaged => template
-                .get_sound_ambient_damaged()
-                .or_else(|| template.get_sound_ambient()),
-            _ => template.get_sound_ambient(),
-        }
-    }
-
-    pub(super) fn start_ambient_sound_internal(
-        &mut self,
-        object: &crate::object::Object,
-        time_of_day: TimeOfDay,
-        only_if_permanent: bool,
-    ) {
-        if !self.is_ambient_sound_enabled_effective() {
-            self.stop_ambient_sound();
-            return;
-        }
-
-        let damage_state = object
-            .get_body_module()
-            .and_then(|body| body.lock().ok().map(|guard| guard.get_damage_state()))
-            .unwrap_or(BodyDamageType::Pristine);
-        self.start_ambient_sound_for_damage(object, damage_state, time_of_day, only_if_permanent);
-    }
-
     // C++ has separate query and explicit-state overloads. Body callbacks
     // supply their current state while the body is already borrowed.
-    fn start_ambient_sound_for_damage(
-        &mut self,
-        object: &crate::object::Object,
-        damage_state: BodyDamageType,
-        time_of_day: TimeOfDay,
-        only_if_permanent: bool,
-    ) {
-        if !self.is_ambient_sound_enabled_effective() {
-            self.stop_ambient_sound();
-            return;
-        }
-
-        if self.audio.custom_sound_ambient_off && damage_state != BodyDamageType::Rubble {
-            self.stop_ambient_sound();
-            return;
-        }
-
-        let (event_name, event_info) = if damage_state != BodyDamageType::Rubble {
-            if let Some(custom_info) = &self.audio.custom_sound_ambient_info {
-                (
-                    custom_info.audio_name.clone(),
-                    Some(Arc::clone(custom_info)),
-                )
-            } else {
-                let Some(event) = Self::get_ambient_sound_for_damage(object, damage_state) else {
-                    self.stop_ambient_sound();
-                    return;
-                };
-                let name = event.get_event_name().to_string();
-                let info = if name.is_empty() {
-                    None
-                } else {
-                    Self::find_or_create_audio_event_info(object, &name)
-                };
-                (name, info)
-            }
-        } else {
-            let Some(event) = Self::get_ambient_sound_for_damage(object, damage_state) else {
-                self.stop_ambient_sound();
-                return;
-            };
-            let name = event.get_event_name().to_string();
-            let info = if name.is_empty() {
-                None
-            } else {
-                Self::find_or_create_audio_event_info(object, &name)
-            };
-            (name, info)
-        };
-
-        if event_name.is_empty() {
-            self.stop_ambient_sound();
-            return;
-        }
-
-        let Some(info) = event_info else {
-            self.stop_ambient_sound();
-            return;
-        };
-
-        if only_if_permanent && !Self::is_permanent_ambient_sound(&info) {
-            self.stop_ambient_sound();
-            return;
-        }
-
-        self.stop_ambient_sound();
-
-        let mut audio_event = AudioEventRts::with_event_name(&event_name);
-        audio_event.set_drawable_id_override(self.drawable_id);
-        audio_event.set_object_id(object.get_id());
-        audio_event.set_time_of_day(match time_of_day {
-            TimeOfDay::Morning => game_engine::common::audio::TimeOfDay::Morning,
-            TimeOfDay::Evening => game_engine::common::audio::TimeOfDay::Evening,
-            TimeOfDay::Night => game_engine::common::audio::TimeOfDay::Night,
-            TimeOfDay::Day => game_engine::common::audio::TimeOfDay::Day,
-        });
-
-        if let Some(audio) = TheAudio::of_object(object) {
-            self.audio.ambient_sound_handle = audio.add_audio_event_for_owner(&audio_event, object);
-            self.audio.ambient_sound_audio = Some(audio);
-        }
-    }
-
-    pub fn stop_ambient_sound(&mut self) {
-        if self.audio.ambient_sound_handle == 0 {
-            return;
-        }
-        if let Some(audio) = self.audio.ambient_sound_audio.take() {
-            audio.remove_audio_event(self.audio.ambient_sound_handle);
-        }
-        self.audio.ambient_sound_handle = 0;
-    }
-
-    pub fn start_ambient_sound(&mut self, object: &crate::object::Object, time_of_day: TimeOfDay) {
-        self.start_ambient_sound_internal(object, time_of_day, false);
-    }
 
     /// Set whether the drawable is hidden
-    pub fn set_drawable_hidden(&mut self, hidden: bool) -> Result<(), GameError> {
+    pub(crate) fn set_drawable_hidden(&mut self, hidden: bool) -> Result<(), GameError> {
         self.visibility.hidden = hidden;
         self.visibility.is_visible = !hidden;
         self.update_hidden_status();
@@ -294,7 +104,7 @@ impl Drawable {
 
     /// Clear pending drawable dependency state before an explicit draw.
     /// Matches C++ Drawable::notifyDrawableDependencyCleared used by W3DOverlordTankDraw.
-    pub fn notify_drawable_dependency_cleared(&mut self) {
+    pub(crate) fn notify_drawable_dependency_cleared(&mut self) {
         for entry in self.draw_entries() {
             entry.with_object_draw_interface(|draw| draw.notify_draw_module_dependency_cleared());
         }
@@ -303,7 +113,7 @@ impl Drawable {
     /// Check if the drawable is effectively hidden (by explicit hide or stealth)
     /// Matches C++ Drawable.h line 305: isDrawableEffectivelyHidden()
     /// Returns true if hidden via setDrawableHidden OR fully stealthed
-    pub fn is_drawable_effectively_hidden(&self) -> bool {
+    pub(crate) fn is_drawable_effectively_hidden(&self) -> bool {
         self.visibility.hidden || self.visibility.hidden_by_stealth
     }
 
@@ -318,7 +128,7 @@ impl Drawable {
 
     /// Set a specific model condition state flag
     /// Updates the model conditions by setting the specified flag
-    pub fn set_model_condition_state(&mut self, state: ModelConditionFlags) {
+    pub(crate) fn set_model_condition_state(&mut self, state: ModelConditionFlags) {
         self.material.model_conditions |= state;
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
@@ -326,7 +136,7 @@ impl Drawable {
 
     /// Clear a specific model condition state flag
     /// Updates the model conditions by clearing the specified flag
-    pub fn clear_model_condition_state(&mut self, state: ModelConditionFlags) {
+    pub(crate) fn clear_model_condition_state(&mut self, state: ModelConditionFlags) {
         self.material.model_conditions &= !state;
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
@@ -334,7 +144,7 @@ impl Drawable {
 
     /// Clear one set of flags and set another atomically
     /// This is used to transition between states cleanly
-    pub fn clear_and_set_model_condition_state(
+    pub(crate) fn clear_and_set_model_condition_state(
         &mut self,
         clear: ModelConditionFlags,
         set: ModelConditionFlags,
@@ -343,52 +153,5 @@ impl Drawable {
         self.material.model_conditions |= set;
         self.update_conditional_model();
         self.propagate_model_condition_state_to_draw_modules();
-    }
-
-    /// C++ parity: `Drawable::reactToBodyDamageStateChange` (Drawable.cpp:1077-1101).
-    ///
-    /// Maps body damage state onto model condition bits used by W3D draw modules
-    /// (DAMAGED / REALLYDAMAGED / RUBBLE). Pristine clears all three.
-    ///
-    /// Fail-closed residual: this does **not** claim full animation/mesh swap parity —
-    /// only the condition bit update (+ ambient restart when not loading a map).
-    pub fn react_to_body_damage_state_change(&mut self, new_state: BodyDamageType) {
-        self.set_body_damage_model_conditions(new_state);
-        if !TheGameLogic::is_loading_map()
-            && let Some(object) = self.object_ref.as_ref().and_then(|weak| weak.upgrade())
-                && let Ok(owner) = object.read() {
-                    self.restart_ambient_sound_for_damage(&owner, new_state);
-                }
-    }
-
-    fn restart_ambient_sound_for_damage(
-        &mut self,
-        owner: &crate::object::Object,
-        damage_state: BodyDamageType,
-    ) {
-        let time_of_day = TheGlobalData::get()
-            .map(|data| data.get_time_of_day())
-            .unwrap_or(TimeOfDay::Day);
-        self.start_ambient_sound_for_damage(owner, damage_state, time_of_day, false);
-    }
-
-    fn set_body_damage_model_conditions(&mut self, new_state: BodyDamageType) {
-        self.update_body_damage_model_conditions(new_state);
-        self.propagate_model_condition_state_to_draw_modules();
-    }
-
-    fn update_body_damage_model_conditions(&mut self, new_state: BodyDamageType) {
-        // C++ TheDamageMap[BODYDAMAGETYPE_COUNT]: INVALID, DAMAGED, REALLY_DAMAGED, RUBBLE
-        let clear = ModelConditionFlags::DAMAGED
-            | ModelConditionFlags::REALLYDAMAGED
-            | ModelConditionFlags::RUBBLE;
-        let set = match new_state {
-            BodyDamageType::Pristine => ModelConditionFlags::empty(),
-            BodyDamageType::Damaged => ModelConditionFlags::DAMAGED,
-            BodyDamageType::ReallyDamaged => ModelConditionFlags::REALLYDAMAGED,
-            BodyDamageType::Rubble => ModelConditionFlags::RUBBLE,
-        };
-        self.material.model_conditions = (self.material.model_conditions & !clear) | set;
-        self.update_conditional_model();
     }
 }

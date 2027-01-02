@@ -21,25 +21,4 @@ use crate::weapon::{DamageType, WeaponSlotType};
 #[cfg(test)]
 use std::sync::{Arc, RwLock};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CanEnterType {
-    CheckCapacity,
-    DontCheckCapacity,
-    CombatDropInto,
-}
 
-/// GameLogic-facing ActionManager entrypoint (matches C++ TheActionManager usage).
-pub struct TheActionManager;
-
-/// Legacy-compatible alias (matches C++ ActionManager usage sites).
-pub type ActionManager = TheActionManager;
-
-pub use self::executor::GameLogicActionExecutor;
-
-mod combat;
-mod entry_garrison;
-mod executor;
-mod helpers;
-mod infiltration;
-mod special_powers;
-mod support;

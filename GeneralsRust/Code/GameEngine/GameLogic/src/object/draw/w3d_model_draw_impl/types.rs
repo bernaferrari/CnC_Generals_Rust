@@ -1,7 +1,8 @@
-pub use game_engine::common::thing::draw_module_data::{
-    AnimMode, HideShowSubObjInfo, ModelConditionInfo, ParticleSysBoneInfo, PristineBoneInfo,
-    TurretInfo, W3DAnimationInfo, WeaponBarrelInfo,
-};
+pub(crate) use game_engine::common::thing::draw_module_data::AnimMode;
+pub(crate) use game_engine::common::thing::draw_module_data::HideShowSubObjInfo;
+pub(crate) use game_engine::common::thing::draw_module_data::ModelConditionInfo;
+pub(crate) use game_engine::common::thing::draw_module_data::ParticleSysBoneInfo;
+pub(crate) use game_engine::common::thing::draw_module_data::PristineBoneInfo;
 
 #[derive(Debug, Clone, PartialEq)]
 struct ParticleSysTracker {
@@ -11,7 +12,7 @@ struct ParticleSysTracker {
     installed_row: Option<usize>,
 }
 
-pub type PristineBoneLookupHook =
+pub(crate) type PristineBoneLookupHook =
     std::sync::Arc<dyn Fn(&str, Real, i32, &str) -> Option<(i32, Matrix3D)> + Send + Sync>;
 
 /// Register a W3D backend that can pose a state model and return a bone.
@@ -23,7 +24,7 @@ pub fn register_pristine_bone_lookup_hook_in(
     services.set_pristine_bone_lookup_hook(hook);
 }
 
-pub type SubObjectNameHook = std::sync::Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
+pub(crate) type SubObjectNameHook = std::sync::Arc<dyn Fn(&str) -> Vec<String> + Send + Sync>;
 
 /// Register a W3D backend that lists HLOD child mesh names for a model.
 /// `None` unregisters. Headlight hiding uses this; it is not a save field.
@@ -40,7 +41,7 @@ pub fn has_sub_object_name_hook_in(
     services.has_sub_object_name_hook()
 }
 
-pub type ModelBoundsHook =
+pub(crate) type ModelBoundsHook =
     std::sync::Arc<dyn Fn(&str) -> Option<([f32; 3], [f32; 3])> + Send + Sync>;
 
 pub fn register_model_bounds_hook_in(

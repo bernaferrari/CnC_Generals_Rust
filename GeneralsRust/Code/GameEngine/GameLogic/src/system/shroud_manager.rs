@@ -14,14 +14,5 @@
 mod shroud_host_queries;
 
 pub use generals_sim::shroud::*;
-pub use shroud_host_queries::{ShroudHostQueries, ShroudManagerHostExt};
 
-use std::sync::{Arc, Mutex};
 
-/// The active ShroudManager (C++ `ThePartitionManager` shroud state): the
-/// installed world bundle's manager, or the engine-lifetime manager when no
-/// GameLogic world is active. World bundles start with a fresh manager;
-/// mutable map counters and reveal queues are never inherited from the engine.
-pub fn get_shroud_manager() -> Arc<Mutex<ShroudManager>> {
-    crate::system::engine_stores::shroud_manager()
-}

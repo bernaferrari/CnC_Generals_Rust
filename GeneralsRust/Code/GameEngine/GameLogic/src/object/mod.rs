@@ -6,16 +6,12 @@
 
 mod ai_locomotor_queries;
 mod attack_fire;
-mod object_native_ai_update;
 
-mod exit_interfaces;
-pub use exit_interfaces::ExitInterfaceHandle;
 
 pub mod armor;
 pub mod behavior;
 pub mod body;
 pub mod collide;
-pub use armor::{Armor, ArmorTemplate, TheArmorStore};
 pub mod contain;
 pub mod crate_system;
 pub mod damage;
@@ -24,22 +20,18 @@ pub mod die;
 pub mod draw;
 pub mod helper;
 pub mod production;
-pub mod special_power_cooldown;
-pub mod special_power_effects;
 pub mod special_power_interface_cast;
 pub mod special_power_module;
 pub mod special_power_template;
 pub mod special_power_types;
 pub mod special_powers;
 pub mod update;
-pub mod update_module_interfaces;
 pub mod upgrade;
 pub mod weapon;
 // pub mod update_modules;
 // pub mod concrete_update_modules;
 pub mod drawable;
 pub use drawable::DrawableArcExt;
-pub mod crate_registry_bind;
 pub mod firing_tracker;
 pub mod ghost_object;
 pub mod locomotor;
@@ -49,7 +41,7 @@ pub mod object_factory;
 pub mod object_types;
 mod partition_data;
 pub mod partition_manager;
-pub use partition_data::PartitionData;
+pub(crate) use partition_data::PartitionData;
 
 pub mod registry;
 pub mod simple_object;
@@ -59,61 +51,32 @@ pub mod types;
 pub mod unit;
 pub mod w3d_ghost_object;
 pub mod weapon_set;
-pub use crate::common::types::ObjectStatusTypes;
-pub use crate::template::ObjectTemplate;
-pub use ghost_object::{GhostObject, GhostObjectManager};
-pub use w3d_ghost_object::{
-    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DGhostObject, W3DGhostObjectManager,
-    W3DGhostSnapshotKey, W3DRenderObjectSnapshot, the_w3d_ghost_object_manager,
-};
+pub(crate) use crate::common::types::ObjectStatusTypes;
 
-use parking_lot::Mutex as ParkingMutex;
 use std::any::Any;
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use game_engine::common::thing::module_factory::{
-    ModuleFactory, get_module_factory, init_module_factory,
-};
-use game_engine::common::{audio::AudioPriority, audio::dynamic_audio_event_info::DynamicAudioEventInfo, name_key_generator::NameKeyGenerator, thing::module::{self as engine_module, Drawable as ModuleDrawableTrait, Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Object as ModuleObjectTrait, Thing as ModuleThing, TimeOfDay}};
+use game_engine::common::thing::module::{self as engine_module, Module, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, TimeOfDay};
 use log::warn;
 
 // Forward declarations - assume these exist in other modules
-use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
-use crate::common::types::ControlBarInterface;
-use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
+use crate::common::{AsciiString, Color, CommandSourceType, Coord3D, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, LOGICFRAMES_PER_SECOND, Matrix3D, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerMaskType, Real, Relationship, ThingTemplate, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
 use game_engine::common::game_common::FOREVER;
-use glam::{EulerRot, Mat4};
 
 // Type alias for CommandSource
-pub type CommandSource = CommandSourceType;
-use crate::contain_module_overrides::ContainModuleDataKind;
 
-use crate::ai::AIGroup;
-use crate::attack::{AbleToAttackType, CanAttackResult};
-use crate::common::ArmorSetType;
 use crate::common::types::WeaponBonusConditionType;
-use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType, HUGE_DAMAGE_AMOUNT};
+use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::experience::ExperienceTracker;
-use crate::helpers::{FiringTracker, ObjectHeldHelper, TheGameLogic, ThePartitionManager};
+use crate::helpers::FiringTracker;
 use crate::modules::{
     AIAttitudeType, AIUpdateInterface, AIUpdateInterfaceExt, BehaviorModuleInterface,
-    BodyModuleInterface, BodyModuleInterfaceExt, CollideModuleInterface, ContainModuleInterface,
-    CountermeasuresBehaviorInterface, CreateModuleInterface, DamageModule, DestroyModuleInterface,
-    DieModuleInterface, DockUpdateInterface, ExitInterface, PhysicsBehavior,
-    PowerPlantUpdateInterface, ProductionUpdateInterface, ProjectileUpdateInterface,
-    RailedTransportDockUpdateInterface, SlavedUpdateInterface, SleepyUpdatePhase,
-    SpawnBehaviorInterface, SpawnBehaviorInterfaceExt, SpecialAbilityUpdate,
-    SpecialPowerModuleInterface, SpecialPowerModuleInterfaceExt, SpecialPowerUpdateInterface,
-    UpdateModule, UpdateModuleInterface, UpdateModulePtr, UpdateSleepTime, UpgradeModuleInterface,
+    BodyModuleInterface, BodyModuleInterfaceExt, ContainModuleInterface, DockUpdateInterface,
+    RailedTransportDockUpdateInterface,
+    SpecialPowerModuleInterface, UpdateModulePtr,
 };
-use crate::object::behavior::flight_deck_behavior::FlightDeckBehaviorModule;
-use crate::object::behavior::queue_production_exit_behavior::QueueProductionExitBehaviorModule;
-use crate::object::behavior::special_ability_update::SpecialAbilityUpdate as SpecialAbilityUpdateBehavior;
-use crate::object::body::body_module::MaxHealthChangeType;
-use crate::object::die::DieModuleWrapper;
-use crate::object::drawable::{Drawable, DrawableExt, DrawableModuleHandle, DrawableThingHandle};
+use crate::object::drawable::Drawable;
 use crate::object::helper::{ObjectDefectionHelper, ObjectRepulsorHelper, ObjectSMCHelper, ObjectWeaponStatusHelper, StatusDamageHelper, SubdualDamageHelper, TempWeaponBonusHelper};
 use crate::object::registry::OBJECT_REGISTRY;
 
@@ -123,64 +86,13 @@ fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-use crate::GameLogicResult;
 use crate::object::special_power_types::{SpecialPowerMask, SpecialPowerType};
-use crate::object_creation_list::nuggets::INVALID_ANGLE;
-use crate::player::{Player, PlayerIndex, PlayerType, player_list};
-use crate::scripting::engine::get_event_manager;
-use crate::scripting::events::{GameEvent, GameEventType};
-use crate::scripting::{ScriptPriority, ScriptValue};
+use crate::player::{Player, PlayerIndex, player_list};
 use crate::stealth_update::StealthUpdateHandle;
 use crate::team::{Team, TeamID};
-use crate::upgrade::UpgradeTemplate;
-use crate::upgrade::center::get_upgrade_center;
 use crate::weapon::{
-    Weapon, WeaponAntiMask, WeaponBonusConditionType as WeaponModuleBonusConditionType,
-    WeaponChoiceCriteria, WeaponLockType, WeaponSet, WeaponSetFlags, WeaponSetType, WeaponSlotType,
-    WeaponStatus,
+    Weapon, WeaponSet, WeaponSlotType,
 };
-
-pub trait ObjectLockExt {
-    fn lock(&self) -> std::sync::LockResult<std::sync::RwLockWriteGuard<'_, Object>>;
-    fn try_lock(&self) -> std::sync::TryLockResult<std::sync::RwLockWriteGuard<'_, Object>>;
-}
-
-fn module_spawn_behavior_full_interface(
-    module: &mut dyn Module,
-) -> Option<&mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface> {
-    (module as &mut dyn Any)
-        .downcast_mut::<crate::object::behavior::spawn_behavior::SpawnBehaviorModule>()
-        .map(|module| {
-            module.behavior_mut()
-                as &mut dyn crate::object::behavior::spawn_behavior::SpawnBehaviorInterface
-        })
-}
-
-fn notify_behavior_utility_capture(
-    module: &mut dyn Module,
-    old_owner: Option<&Arc<RwLock<Player>>>,
-    new_owner: Option<&Arc<RwLock<Player>>>,
-) {
-    if let Some(module) = (module as &mut dyn Any)
-        .downcast_mut::<crate::object::behavior::overcharge_behavior::OverchargeBehaviorModule>()
-    {
-        module.behavior_mut().on_capture(old_owner, new_owner);
-        return;
-    }
-    if let Some(module) = (module as &mut dyn Any)
-        .downcast_mut::<crate::object::behavior::tech_building_behavior::TechBuildingBehaviorModule>(
-        )
-    {
-        let _ = module.behavior_mut().on_capture(None, None);
-        return;
-    }
-    if let Some(module) = (module as &mut dyn Any)
-        .downcast_mut::<crate::object::behavior::propaganda_tower_behavior::PropagandaTowerBehaviorModule>(
-        )
-    {
-        module.behavior_mut().on_capture(old_owner, new_owner);
-    }
-}
 
 macro_rules! typed_upgrade_mut {
     ($name:ident, $ty:ty) => {
@@ -191,18 +103,6 @@ macro_rules! typed_upgrade_mut {
 }
 
 typed_upgrade_mut!(
-    status_bits_upgrade_mut,
-    crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade
-);
-typed_upgrade_mut!(
-    passengers_fire_upgrade_mut,
-    crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade
-);
-typed_upgrade_mut!(
-    subobjects_upgrade_mut,
-    crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade
-);
-typed_upgrade_mut!(
     radar_upgrade_mut,
     crate::object::upgrade::radar_upgrade::RadarUpgrade
 );
@@ -211,222 +111,9 @@ typed_upgrade_mut!(
     crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade
 );
 typed_upgrade_mut!(
-    weapon_bonus_upgrade_mut,
-    crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade
-);
-typed_upgrade_mut!(
-    armor_upgrade_mut,
-    crate::object::upgrade::armor_upgrade::ArmorUpgrade
-);
-typed_upgrade_mut!(
     cost_modifier_upgrade_mut,
     crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade
 );
-typed_upgrade_mut!(
-    experience_scalar_upgrade_mut,
-    crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade
-);
-typed_upgrade_mut!(
-    max_health_upgrade_mut,
-    crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade
-);
-
-fn compat_upgrade_interface_mut(
-    module: &mut dyn Module,
-) -> Option<&mut dyn UpgradeModuleInterface> {
-    macro_rules! compat {
-        ($ty:ty) => {
-            if module.as_any().is::<$ty>() {
-                return module
-                    .as_any_mut()
-                    .downcast_mut::<$ty>()
-                    .map(|module| module as &mut dyn UpgradeModuleInterface);
-            }
-        };
-    }
-    compat!(crate::object::upgrade::grant_science_upgrade::GrantScienceUpgrade);
-    compat!(crate::object::upgrade::command_set_upgrade::CommandSetUpgrade);
-    compat!(crate::object::upgrade::weapon_set_upgrade::WeaponSetUpgrade);
-    compat!(crate::object::upgrade::power_plant_upgrade::PowerPlantUpgrade);
-    compat!(crate::object::upgrade::stealth_upgrade::StealthUpgrade);
-    compat!(crate::object::upgrade::model_condition_upgrade::ModelConditionUpgrade);
-    compat!(crate::object::upgrade::cost_modifier_upgrade::CostModifierUpgrade);
-    compat!(crate::object::upgrade::locomotor_set_upgrade::LocomotorSetUpgrade);
-    compat!(crate::object::upgrade::active_shroud_upgrade::ActiveShroudUpgrade);
-    compat!(crate::object::upgrade::replace_object_upgrade::ReplaceObjectUpgrade);
-    compat!(crate::object::upgrade::unpause_special_power_upgrade::UnpauseSpecialPowerUpgrade);
-    compat!(crate::object::upgrade::object_creation_upgrade::ObjectCreationUpgrade);
-    if module
-        .as_any()
-        .is::<crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule>()
-    {
-        return module
-            .as_any_mut()
-            .downcast_mut::<crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule>()
-            .map(|module| module.behavior_mut() as &mut dyn UpgradeModuleInterface);
-    }
-    None
-}
-
-fn upgrade_module_can_upgrade(module: &mut dyn Module, mask: UpgradeMaskType) -> bool {
-    macro_rules! direct {
-        ($ty:ty, $access:ident) => {
-            if module.as_any().is::<$ty>() {
-                return $access(module).is_some_and(|upgrade| upgrade.can_upgrade(mask));
-            }
-        };
-    }
-    direct!(
-        crate::object::upgrade::radar_upgrade::RadarUpgrade,
-        radar_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade,
-        subobjects_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade,
-        passengers_fire_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade,
-        status_bits_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::armor_upgrade::ArmorUpgrade,
-        armor_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade,
-        max_health_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade,
-        experience_scalar_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade,
-        weapon_bonus_upgrade_mut
-    );
-    compat_upgrade_interface_mut(module).is_some_and(|upgrade| upgrade.can_upgrade(mask))
-}
-
-fn remove_upgrade_module(module: &mut dyn Module, mask: UpgradeMaskType) {
-    macro_rules! direct {
-        ($ty:ty, $access:ident) => {
-            if module.as_any().is::<$ty>() {
-                if let Some(upgrade) = $access(module) {
-                    upgrade.remove_upgrade(mask);
-                }
-                return;
-            }
-        };
-    }
-    direct!(
-        crate::object::upgrade::radar_upgrade::RadarUpgrade,
-        radar_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::subobjects_upgrade::SubObjectsUpgrade,
-        subobjects_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::passengers_fire_upgrade::PassengersFireUpgrade,
-        passengers_fire_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::status_bits_upgrade::StatusBitsUpgrade,
-        status_bits_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::armor_upgrade::ArmorUpgrade,
-        armor_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::max_health_upgrade::MaxHealthUpgrade,
-        max_health_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::experience_scalar_upgrade::ExperienceScalarUpgrade,
-        experience_scalar_upgrade_mut
-    );
-    direct!(
-        crate::object::upgrade::weapon_bonus_upgrade::WeaponBonusUpgrade,
-        weapon_bonus_upgrade_mut
-    );
-    if let Some(upgrade) = compat_upgrade_interface_mut(module) {
-        upgrade.remove_upgrade(mask);
-    }
-}
-
-fn die_module_wrapper_mut(module: &mut dyn Module) -> Option<&mut DieModuleWrapper> {
-    (module as &mut dyn Any).downcast_mut::<DieModuleWrapper>()
-}
-
-fn minefield_behavior_module_mut(
-    module: &mut dyn Module,
-) -> Option<&mut crate::object::behavior::minefield_behavior::MinefieldBehaviorModule> {
-    (module as &mut dyn Any)
-        .downcast_mut::<crate::object::behavior::minefield_behavior::MinefieldBehaviorModule>()
-}
-
-fn ownerless_die_interface_mut(module: &mut dyn Module) -> Option<&mut dyn DieModuleInterface> {
-    if module.as_any().is::<
-        crate::object::production::production_update_complete::ProductionUpdateCompleteModule,
-    >() {
-        return module
-            .as_any_mut()
-            .downcast_mut::<crate::object::production::production_update_complete::ProductionUpdateCompleteModule>()
-            .map(|module| module.behavior_mut() as &mut dyn DieModuleInterface);
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::slow_death_behavior::SlowDeathBehavior>()
-    {
-        return module
-            .as_any_mut()
-            .downcast_mut::<crate::object::behavior::slow_death_behavior::SlowDeathBehavior>()
-            .map(|module| module as &mut dyn DieModuleInterface);
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>()
-    {
-        return module
-            .as_any_mut()
-            .downcast_mut::<crate::object::behavior::bridge_behavior::BridgeBehaviorModule>()
-            .map(|module| module.behavior_mut() as &mut dyn DieModuleInterface);
-    }
-    if module
-        .as_any()
-        .is::<crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule>()
-    {
-        return module
-            .as_any_mut()
-            .downcast_mut::<crate::object::behavior::bridge_tower_behavior::BridgeTowerBehaviorModule>()
-            .map(|module| module.behavior_mut() as &mut dyn DieModuleInterface);
-    }
-    None
-}
-
-impl ObjectLockExt for Arc<RwLock<Object>> {
-    fn lock(&self) -> std::sync::LockResult<std::sync::RwLockWriteGuard<'_, Object>> {
-        self.write()
-    }
-
-    fn try_lock(&self) -> std::sync::TryLockResult<std::sync::RwLockWriteGuard<'_, Object>> {
-        self.try_write()
-    }
-}
-
-/// Structure and SimpleObject both report zero when their base is unavailable.
-fn base_health_percentage(base: Option<Arc<RwLock<Object>>>) -> Real {
-    let Some(base) = base else { return 0.0 };
-    let Ok(object) = base.read() else { return 0.0 };
-    let current = object.get_health();
-    let max = object.get_max_health();
-    if max > 0.0 { current / max } else { 0.0 }
-}
 
 /// Physics has a second, typed interface. Keep one canonical lock for the
 /// module and that interface, and validate the concrete type at admission.
@@ -435,7 +122,7 @@ enum InstalledModule {
     Physics(Arc<Mutex<physics_interfaces::PhysicsModule>>),
 }
 
-pub struct ModuleEntry {
+pub(crate) struct ModuleEntry {
     name: AsciiString,
     tag: AsciiString,
     interface_mask: ModuleInterfaceType,
@@ -457,51 +144,9 @@ impl fmt::Debug for ModuleEntry {
 }
 
 impl ModuleEntry {
-    fn new(
-        name: AsciiString,
-        tag: AsciiString,
-        interface_mask: ModuleInterfaceType,
-        module_data: ModuleDataHandle,
-        mut module: Box<dyn Module>,
-    ) -> Result<Self, String> {
-        // The concrete module type never changes after installation. This is
-        // immutable interface metadata, not another mutable dock runtime.
-        let has_flight_deck = module.get_flight_deck_command_behavior().is_some();
-        let has_stealth = module
-            .as_any()
-            .is::<crate::stealth_update::StealthUpdateModule>();
-        let has_spy_vision = module
-            .as_any()
-            .is::<crate::object::update::spy_vision_update::SpyVisionUpdate>()
-            || module
-                .as_any()
-                .is::<crate::object::update::spy_vision_update::SpyVisionUpdateModule>();
-        let module = if name == "PhysicsBehavior" {
-            let physics = (module as Box<dyn Any + Send + Sync>)
-                .downcast::<physics_interfaces::PhysicsModule>()
-                .map_err(|_| "PhysicsBehavior requires the installed physics update module")?;
-            InstalledModule::Physics(Arc::new(Mutex::new(*physics)))
-        } else {
-            InstalledModule::General(Mutex::new(module))
-        };
-        Ok(Self {
-            name,
-            tag,
-            interface_mask,
-            module_data,
-            module,
-            has_flight_deck,
-            has_stealth,
-            has_spy_vision,
-        })
-    }
 
     fn name(&self) -> &AsciiString {
         &self.name
-    }
-
-    fn tag(&self) -> &AsciiString {
-        &self.tag
     }
 
     fn mask(&self) -> ModuleInterfaceType {
@@ -546,204 +191,8 @@ struct InstalledUpdateRegistration {
     module: UpdateModulePtr,
 }
 
-struct ModuleUpdateProxy {
-    completed_upgrade: Option<String>,
-    entry: Arc<ModuleEntry>,
-    object_id: ObjectID,
-    module_name: AsciiString,
-    // C++ phases are fixed by the module class, not mutable update state
-    // (UpdateModule.h:134, AIUpdate.h:580, PhysicsUpdate.h:199).
-    phase: SleepyUpdatePhase,
-    ai_update: bool,
-}
-
-fn module_with_downcast<T: 'static, F, R>(module: &mut dyn Module, func: F) -> Option<R>
-where
-    F: FnOnce(&mut T) -> R,
-{
-    (module as &mut dyn Any).downcast_mut::<T>().map(func)
-}
-
-impl ModuleUpdateProxy {
-    fn new(entry: Arc<ModuleEntry>, object_id: ObjectID) -> Self {
-        let module_name = entry.name().clone();
-        let ai_update = entry.data().read().is_ai_module_data();
-        let phase = if ai_update {
-            SleepyUpdatePhase::Initial
-        } else {
-            entry.with_module(|module| {
-                Self::dispatch_phase(module).unwrap_or(SleepyUpdatePhase::Normal)
-            })
-        };
-        Self {
-            completed_upgrade: None,
-            entry,
-            object_id,
-            module_name,
-            phase,
-            ai_update,
-        }
-    }
-
-    /// Sleepy-update dispatch. Every branch of the former per-type downcast
-    /// tables is now a `Module::get_update_module_interface()` override (see
-    /// `super::update_module_interfaces`); the `None` cases are unchanged, so
-    /// the "No update dispatcher" warning below still fires for exactly the
-    /// same modules.
-    fn dispatch_update(module: &mut dyn Module) -> Option<UpdateSleepTime> {
-        if let Some(sleep) = module
-            .get_update_module_interface()
-            .map(|update| update.update_simple())
-        {
-            return Some(sleep);
-        }
-        module.update_module_behind_shared_lock()
-    }
-
-    fn missing_update_sleep(&self) -> UpdateSleepTime {
-        warn!(
-            "No update dispatcher for module '{}' on object {}",
-            self.module_name, self.object_id
-        );
-        UpdateSleepTime::Forever
-    }
-
-    fn dispatch_disabled_mask(module: &mut dyn Module) -> Option<DisabledMaskType> {
-        module
-            .get_sleepy_update_interface()
-            .map(|update| update.get_disabled_types_to_process())
-    }
-
-    fn dispatch_phase(module: &mut dyn Module) -> Option<SleepyUpdatePhase> {
-        module
-            .get_sleepy_update_interface()
-            .map(|update| update.get_update_phase())
-    }
-
-
-}
-
-fn initial_update_wake_frame(module: &mut dyn Module) -> UnsignedInt {
-    // Every branch of the former `as_any().downcast_ref` chain is now a
-    // `Module::get_initial_wake_frame()` override (see the wrapper modules);
-    // modules without a wake frame still report 0 here.
-    module.get_initial_wake_frame().unwrap_or(0)
-}
-
-impl UpdateModuleInterface for ModuleUpdateProxy {
-    fn record_scheduled_wake(&mut self, frame: u32, phase: SleepyUpdatePhase) {
-        // Stealth can wake itself from inside its own entry loan. Its
-        // deadline is already in the heap and it has no separate wake field.
-        self.entry
-            .try_with_module(|module| module.record_scheduled_wake(frame, phase));
-    }
-
-    fn update_scheduled(
-        &mut self,
-        context: &mut dyn game_engine::common::thing::update_module::UpdateScheduleContext,
-    ) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(observation) = context.upgrade_production_observation() {
-            let upgraded = self.entry.with_module(|module| {
-                module.as_any_mut()
-                    .downcast_mut::<crate::object::production::production_update_complete::ProductionUpdateCompleteModule>()
-                    .and_then(|production| production.behavior_mut().update_upgrade_owned(context, observation))
-            });
-            if let Some(completed) = upgraded {
-                self.completed_upgrade = completed;
-                return Ok(UpdateSleepTime::None);
-            }
-        }
-        // GenerateMinefieldBehavior.cpp:437-475: with match-lent services the
-        // upgrade swap destroys/places mines mid-update through GameLogic;
-        // scheduling-only contexts keep the legacy update_simple path.
-        if let Some(services) = context.owned_minefield_services() {
-            let minefield = self.entry.with_module(|module| {
-                module
-                    .as_any_mut()
-                    .downcast_mut::<crate::object::behavior::generate_minefield_behavior::GenerateMinefieldBehaviorModule>()
-                    .map(|minefield| minefield.behavior_mut().update_scheduled_owned(services))
-            });
-            if let Some(result) = minefield {
-                return result.map_err(|error| format!("{error:?}").into());
-            }
-        }
-        if self.module_name.as_str().eq_ignore_ascii_case("AutoHealBehavior")
-            && let Some(sleep) = crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule::run_scheduled_self_heal(
-                &self.entry,
-                context.frame(),
-                context.loading_map(),
-            )
-        {
-            return Ok(sleep);
-        }
-        // Radar completion commits under the installed entry borrow, then
-        // publishes the model transition through the driving scheduler owner.
-        let radar_complete = self.entry.with_module(|module| {
-            module
-                .as_any_mut()
-                .downcast_mut::<crate::object::behavior::radar_update::RadarUpdateModule>()
-                .map(|radar| radar.behavior_mut().complete_at(context.frame()))
-        });
-        if let Some(complete) = radar_complete {
-            if complete {
-                context.complete_radar_extension();
-            }
-            return Ok(UpdateSleepTime::None);
-        }
-        let sleep = self.entry.with_module(|module| {
-            if let Some(update) = module.get_update_module_interface() {
-                update.update_scheduled(context).map(Some)
-            } else {
-                Ok(module.update_module_behind_shared_lock())
-            }
-        })?;
-        Ok(sleep.unwrap_or_else(|| self.missing_update_sleep()))
-    }
-
-    fn update(&mut self) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
-        let sleep = self.entry.with_module(Self::dispatch_update);
-        Ok(sleep.unwrap_or_else(|| self.missing_update_sleep()))
-    }
-
-    fn take_completed_upgrade(&mut self) -> Option<String> {
-        self.completed_upgrade.take()
-    }
-
-    fn resume_completed_upgrade(
-        &mut self,
-        context: &mut dyn game_engine::common::thing::update_module::UpdateScheduleContext,
-    ) {
-        self.entry.with_module(|module| {
-            if let Some(production) = module.as_any_mut().downcast_mut::<crate::object::production::production_update_complete::ProductionUpdateCompleteModule>() {
-                production.behavior_mut().resume_upgrade_owned(context);
-            }
-        });
-    }
-
-    fn get_disabled_types_to_process(&self) -> DisabledMaskType {
-        // C++ AIUpdate.h:282 allows a held unit's AI to stay scheduled.
-        if self.ai_update {
-            return DisabledMaskType::HELD;
-        }
-        self.entry
-            .with_module(Self::dispatch_disabled_mask)
-            .unwrap_or_else(DisabledMaskType::none)
-    }
-
-    fn get_update_phase(&self) -> SleepyUpdatePhase {
-        // Registration and wake changes can occur inside a module callback.
-        // Its entry is already borrowed there; immutable metadata needs no
-        // second acquisition of that module's mutex.
-        self.phase
-    }
-
-    fn module_name(&self) -> &str {
-        self.module_name.as_str()
-    }
-}
-
 #[derive(Debug, Clone)]
-pub struct BehaviorModuleHandle {
+pub(crate) struct BehaviorModuleHandle {
     entry: Arc<ModuleEntry>,
 }
 
@@ -752,58 +201,18 @@ impl BehaviorModuleHandle {
         Self { entry }
     }
 
-    pub fn name(&self) -> &AsciiString {
-        self.entry.name()
-    }
-
-    pub fn tag(&self) -> &AsciiString {
-        self.entry.tag()
-    }
-
-    pub fn interface_mask(&self) -> ModuleInterfaceType {
-        self.entry.mask()
-    }
-
-    pub fn with_module<F, R>(&self, func: F) -> R
+    pub(crate) fn with_module<F, R>(&self, func: F) -> R
     where
         F: FnOnce(&mut dyn Module) -> R,
     {
         self.entry.with_module(func)
     }
 
-    pub fn try_with_module<F, R>(&self, func: F) -> Option<R>
+    pub(crate) fn try_with_module<F, R>(&self, func: F) -> Option<R>
     where
         F: FnOnce(&mut dyn Module) -> R,
     {
         self.entry.try_with_module(func)
-    }
-
-    pub fn with_module_data<F, R>(&self, func: F) -> R
-    where
-        F: FnOnce(&dyn ModuleData) -> R,
-    {
-        func(&*self.entry.data().read())
-    }
-
-    pub fn module_name_key(&self) -> NameKeyType {
-        self.entry
-            .with_module(|module| module.get_module_name_key())
-    }
-    pub fn module_name(&self) -> &str {
-        self.name().as_str()
-    }
-
-    pub fn module_tag_key(&self) -> NameKeyType {
-        self.entry
-            .with_module(|module| module.get_module_tag_name_key())
-    }
-
-    pub fn with_module_downcast<T: 'static, F, R>(&self, func: F) -> Option<R>
-    where
-        F: FnOnce(&mut T) -> R,
-    {
-        self.entry
-            .with_module(|module| module_with_downcast::<T, _, _>(module, func))
     }
 }
 
@@ -853,17 +262,15 @@ impl engine_module::Module for BehaviorModuleProxy {
 }
 
 // Constants
-pub const MAX_TRIGGER_AREA_INFOS: usize = 5;
-pub const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
-pub const WEAPONSLOT_COUNT: usize = 3;
-pub const DISABLED_COUNT: usize = DisabledType::CONCRETE.len();
-pub use crate::common::CONSTRUCTION_COMPLETE;
-pub const NEVER: UnsignedInt = 0xFFFFFFFF;
-pub const INVALID_ID: ObjectID = 0;
+pub(crate) const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
+pub(crate) const DISABLED_COUNT: usize = DisabledType::CONCRETE.len();
+pub(crate) use crate::common::CONSTRUCTION_COMPLETE;
+pub(crate) const NEVER: UnsignedInt = 0xFFFFFFFF;
+pub(crate) const INVALID_ID: ObjectID = 0;
 
 // Enumerations (moved to generals_game_domain::primitives under hq-z1ahpj.1;
 // re-exported so `gamelogic::object::X` keeps resolving for logic-side users)
-pub use generals_game_domain::primitives::{CrushSquishTestType, ObjectScriptStatusBit};
+pub(crate) use generals_game_domain::primitives::ObjectScriptStatusBit;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 // Private status bits for Object
@@ -877,7 +284,7 @@ enum ObjectPrivateStatusBits {
 
 /// Sighting information for partition management
 #[derive(Debug, Clone)]
-pub struct SightingInfo {
+pub(crate) struct SightingInfo {
     where_pos: Coord3D,
     how_far: Real,
     for_whom: PlayerMaskType,
@@ -891,7 +298,7 @@ impl Default for SightingInfo {
 }
 
 impl SightingInfo {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             where_pos: Coord3D::new(0.0, 0.0, 0.0),
             how_far: 0.0,
@@ -900,44 +307,33 @@ impl SightingInfo {
         }
     }
 
-    pub fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::new();
     }
 
-    pub fn is_invalid(&self) -> bool {
+    pub(crate) fn is_invalid(&self) -> bool {
         self.how_far == 0.0
     }
 }
 
 /// Radar object data (shared with the Common radar system).
-pub type RadarObject = game_engine::common::system::radar::RadarObject;
+pub(crate) type RadarObject = game_engine::common::system::radar::RadarObject;
 
 // PartitionData lives in `partition_data.rs` (C++ PartitionData::getShroudedStatus).
 
 /// Polygon trigger for area detection.
-pub use crate::polygon_trigger::PolygonTrigger;
+pub(crate) use crate::polygon_trigger::PolygonTrigger;
 
 /// Waypoint for movement and targeting.
-pub use crate::waypoint::Waypoint;
 
 /// Command button for UI interaction.
 pub use crate::command_button::CommandButton;
 
-pub use special_power_template::SpecialPowerTemplate;
-
-/// Subset of model condition flags required by the current port. The original
-/// C++ enum is far larger; we expand this as behaviors require.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ModelConditionFlagType {
-    StunnedFlailing,
-    ArmorsetCrateUpgradeOne,
-    ArmorsetCrateUpgradeTwo,
-    Captured,
-}
+pub(crate) use special_power_template::SpecialPowerTemplate;
 
 /// Errors that can occur during Object operations
 #[derive(Debug, Clone, thiserror::Error)]
-pub enum ObjectError {
+pub(crate) enum ObjectError {
     #[error("Object is already dead")]
     AlreadyDead,
 
@@ -1115,9 +511,9 @@ struct ObjectFlags {
 pub struct Object {
     id: ObjectID,
     /// Copied from the AI before set_position while that mutex is already held.
-    pub cached_main_turret_yaw: f32,
-    pub cached_main_turret_pitch: f32,
-    pub cached_main_turret_valid: bool,
+    pub(crate) cached_main_turret_yaw: f32,
+    pub(crate) cached_main_turret_pitch: f32,
+    pub(crate) cached_main_turret_valid: bool,
     pub(crate) attack_fire: attack_fire::AttackFireState,
     name: AsciiString,
     thing_template: Arc<dyn ThingTemplate>,
@@ -1141,7 +537,7 @@ pub struct Object {
     experience_tracker: Option<Box<ExperienceTracker>>,
 
     // Weapons and combat
-    pub weapon_set: WeaponSet,
+    pub(crate) weapon_set: WeaponSet,
     weapon_bonus_condition: WeaponBonusConditionFlags,
     special_power_bits: SpecialPowerMask,
 
@@ -1192,23 +588,12 @@ impl fmt::Debug for Object {
     }
 }
 
-/// Flags used by salvage armor upgrades.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ArmorSetFlag {
-    CrateUpgradeOne = 0,
-    CrateUpgradeTwo = 1,
-}
-
 // Inherent Object methods and later trait impls live in sibling files.
 mod physics_interfaces;
-pub use physics_interfaces::{PhysicsInterfaceHandle, PhysicsInterfaceLease};
+pub(crate) use physics_interfaces::PhysicsInterfaceHandle;
 mod behavior_interfaces;
-pub use behavior_interfaces::{
-    BehaviorAccessError, BehaviorInterfaceHandle, BehaviorInterfaceLease,
-};
+pub(crate) use behavior_interfaces::BehaviorInterfaceHandle;
 mod capture;
-mod command_buttons;
-mod command_weapon;
 mod die_hooks;
 mod disabled;
 mod init;
@@ -1219,7 +604,6 @@ pub(crate) use object_lifecycle::DeleteOwner;
 mod object_modules;
 mod object_owned_death;
 mod object_partition_services;
-mod object_power;
 mod object_queries;
 mod object_special_power;
 mod object_status;
@@ -1230,18 +614,8 @@ mod object_triggers;
 mod trigger_areas;
 mod object_update;
 mod object_upgrade;
-pub use object_partition_services::ObjectPartitionServices;
 mod object_vision;
 pub(crate) mod object_crc;
 mod status_cmds;
 mod vision;
 
-pub use object_thing::ObjectArcExt;
-pub use object_thing::ObjectWorld;
-pub(crate) use object_thing::{
-    ObjectThingHandle, make_drawable_module_thing_handle, supplied_module_birth_frame,
-    supplied_module_owner, supplied_module_world,
-};
-pub type ObjectId = ObjectID;
-
-mod object_destroy_owned;

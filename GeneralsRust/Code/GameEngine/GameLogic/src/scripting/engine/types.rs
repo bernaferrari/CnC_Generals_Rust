@@ -3,41 +3,10 @@
 // Included into `engine/mod.rs` so private fields and the current
 // RefCell / TLS re-entrancy pattern stay in the parent module.
 
-pub use generals_sim::scripting::world::{
-    ScriptAiPlayerRequest,
-    ScriptAudioRequest,
-    ScriptBridgeStatus,
-    ScriptCameraRequest,
-    ScriptContainmentStatus,
-    ScriptDisplayRequest,
-    ScriptMapVisibilityOperation,
-    ScriptNamedCommand,
-    ScriptNamedLifecycle,
-    ScriptNamedRuntimeRequest,
-    ScriptNearestObjectRequest,
-    ScriptNearestRecipient,
-    ScriptObjectCreation,
-    ScriptObjectStatus,
-    ScriptOwnerQuery,
-    ScriptPlayerAreaCensus,
-    ScriptPlayerAreaQuery,
-    ScriptPlayerCensusScope,
-    ScriptPlayerTeamRelationship,
-    ScriptSelectionStatus,
-    ScriptSkirmishCensus,
-    ScriptSpecialPowerReadiness,
-    ScriptSupplyQuery,
-    ScriptTeamAreaMembership,
-    ScriptTeamAreaTransition,
-    ScriptTeamPresence,
-    ScriptTeamRelationship,
-    ScriptTeamStatus,
-    ScriptWaterRequest,
-    ScriptWorldRequest,
-    script_team_is_contained,
-};
+pub(crate) use generals_sim::scripting::world::ScriptObjectStatus;
+pub(crate) use generals_sim::scripting::world::ScriptTeamStatus;
 
-pub use generals_sim::scripting::driver::ScriptExecutionDriver;
+pub(crate) use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 pub(crate) struct CanonicalScriptExecutionDriver;
 impl ScriptExecutionDriver for CanonicalScriptExecutionDriver {
@@ -75,11 +44,6 @@ impl ScriptEngine {
     pub fn interpreter(&self) -> &ScriptInterpreter {
         &self.runtime
     }
-
-    pub fn interpreter_mut(&mut self) -> &mut ScriptInterpreter {
-        &mut self.runtime
-    }
-
 }
 
 /// Exclusive handle to the process-global script engine.
@@ -92,13 +56,8 @@ pub struct ScriptEngineHandle {
 }
 
 impl ScriptEngineHandle {
-    pub fn from_engine(engine: ScriptEngine) -> Self {
-        Self {
-            inner: Arc::new(Mutex::new(Some(engine))),
-        }
-    }
 
-    pub fn write(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
+    pub(crate) fn write(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
         self.inner.lock()
     }
 
@@ -106,13 +65,7 @@ impl ScriptEngineHandle {
         self.inner.lock()
     }
 
-    pub fn try_write(
-        &self,
-    ) -> std::sync::TryLockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
-        self.inner.try_lock()
-    }
-
-    pub fn try_read(
+    pub(crate) fn try_write(
         &self,
     ) -> std::sync::TryLockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
         self.inner.try_lock()
@@ -121,23 +74,23 @@ impl ScriptEngineHandle {
 
 /// Non-owning reference to a world's script engine slot.
 #[derive(Clone)]
-pub struct WeakScriptEngineHandle {
+pub(crate) struct WeakScriptEngineHandle {
     inner: std::sync::Weak<Mutex<Option<ScriptEngine>>>,
 }
 
 impl WeakScriptEngineHandle {
-    pub fn upgrade(&self) -> Option<ScriptEngineHandle> {
+    pub(crate) fn upgrade(&self) -> Option<ScriptEngineHandle> {
         self.inner.upgrade().map(|inner| ScriptEngineHandle { inner })
     }
 }
 
 impl ScriptEngineHandle {
-    pub fn downgrade(&self) -> WeakScriptEngineHandle {
+    pub(crate) fn downgrade(&self) -> WeakScriptEngineHandle {
         WeakScriptEngineHandle { inner: Arc::downgrade(&self.inner) }
     }
 
     /// An empty slot: C++ `TheScriptEngine` before `init()`.
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self {
             inner: Arc::new(Mutex::new(None)),
         }
@@ -171,29 +124,8 @@ impl WorldScriptState {
     pub fn engine(&self) -> &ScriptEngineHandle {
         &self.engine
     }
-    pub fn events(&self) -> &Arc<EventManager> {
-        &self.events
-    }
-    pub fn named_objects(&self) -> &Arc<NamedObjectTracker> {
+    pub(crate) fn named_objects(&self) -> &Arc<NamedObjectTracker> {
         &self.named_objects
-    }
-    pub fn areas(&self) -> &Arc<AreaTracker> {
-        &self.areas
-    }
-
-    /// C++ `TheScriptEngine->init()` for this world. Idempotent: a live
-    /// engine is never replaced (repeat init must not drop script state).
-    pub(crate) fn initialize_engine(
-        &self,
-        services: &Arc<crate::system::engine_stores::WorldServices>,
-    ) -> GameLogicResult<()> {
-        let mut slot = self.engine.write().map_err(|e| {
-            GameLogicError::Threading(format!("Failed to acquire script engine lock: {}", e))
-        })?;
-        if slot.is_none() {
-            *slot = Some(ScriptEngine::new_with_services(services)?);
-        }
-        Ok(())
     }
 }
 
@@ -232,14 +164,13 @@ impl ScriptEngine {
     pub(crate) fn with_active_for_test<R>(&self, f: impl FnOnce() -> R) -> R {
         self.with_active(f)
     }
-
 }
 
 /// Run `f` against the currently executing ScriptEngine (nested path), if any.
 ///
 /// Hands out `&ScriptEngine` only. Nested mutations borrow the interpreter state they need
 /// (no aliased `&mut ScriptEngine`). C++ `CALL_SUBROUTINE` runs immediately.
-pub fn with_active_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
+pub(crate) fn with_active_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
     ACTIVE_SCRIPT_ENGINE
         .is_set()
         .then(|| ACTIVE_SCRIPT_ENGINE.with(f))
@@ -248,7 +179,7 @@ pub fn with_active_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> O
 /// Run `f` against the currently executing ScriptEngine (shared view), if any.
 ///
 /// Skip if an exclusive adapter or runtime state borrow is active.
-pub fn with_active_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
+pub(crate) fn with_active_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
     if !ACTIVE_SCRIPT_ENGINE.is_set() {
         return None;
     }
@@ -261,7 +192,7 @@ pub fn with_active_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> R) -> O
 /// absent active scope from an active scope whose interior state cannot be
 /// borrowed at that instant.  The former may safely use their own handle; the
 /// latter must fail closed rather than re-locking the active global engine.
-pub fn is_script_engine_active() -> bool {
+pub(crate) fn is_script_engine_active() -> bool {
     ACTIVE_SCRIPT_ENGINE.is_set()
 }
 
@@ -273,7 +204,7 @@ pub fn is_script_engine_active() -> bool {
 ///
 /// Nested `with_script_engine_mut` from inside `f` runs **immediately**
 /// (C++ `ScriptEngine::callSubroutine` → `executeScript` order).
-pub fn with_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
+pub(crate) fn with_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
     // Manual branch so we do not consume `f` when the active path is empty.
     if ACTIVE_SCRIPT_ENGINE.is_set() {
         return with_active_script_engine_mut(f);
@@ -285,7 +216,7 @@ pub fn with_script_engine_mut<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R
 }
 
 /// Read the global ScriptEngine with re-entrant nesting support.
-pub fn with_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
+pub(crate) fn with_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R> {
     if ACTIVE_SCRIPT_ENGINE.is_set() {
         return with_active_script_engine_ref(f);
     }
@@ -293,14 +224,6 @@ pub fn with_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> R) -> Option<R
     let guard = arc.read().ok()?;
     let engine = guard.as_ref()?;
     Some(f(engine))
-}
-
-/// Initialize the published world's script engine (C++ `TheScriptEngine->init`).
-pub fn initialize_script_engine() -> GameLogicResult<()> {
-    let services = published_world_scripts().ok_or_else(|| {
-        GameLogicError::Threading("initialize_script_engine: no world published".to_string())
-    })?;
-    services.scripts().initialize_engine(&services)
 }
 
 /// The published world's script engine slot.
@@ -314,11 +237,6 @@ pub fn get_script_engine() -> ScriptEngineHandle {
         .unwrap_or_else(ScriptEngineHandle::empty)
 }
 
-/// The published world's script event manager.
-pub fn get_event_manager() -> Arc<EventManager> {
-    Arc::clone(required_world_scripts("EventManager").scripts().events())
-}
-
 /// The published world's named object tracker.
 pub fn get_named_object_tracker() -> Arc<NamedObjectTracker> {
     Arc::clone(
@@ -328,7 +246,3 @@ pub fn get_named_object_tracker() -> Arc<NamedObjectTracker> {
     )
 }
 
-/// The published world's trigger-area tracker.
-pub fn get_area_tracker() -> Arc<AreaTracker> {
-    Arc::clone(required_world_scripts("AreaTracker").scripts().areas())
-}

@@ -4,85 +4,9 @@
 // small explicit seam: sim code receives it instead of resolving script and
 // player services itself.
 
-use generals_sim::player_init::Difficulty;
-
-/// Compatibility adapter over the receiving legacy script/player services.
-pub(crate) struct LegacyTeamProductionConditionHost;
-
-impl TeamProductionConditionHost for LegacyTeamProductionConditionHost {
-    fn find_script_clone_by_name(&mut self, name: &str) -> Option<Script> {
-        let script_engine = get_script_engine();
-        let Ok(mut engine_guard) = script_engine.write() else {
-            return None;
-        };
-        engine_guard
-            .as_mut()
-            .and_then(|engine| engine.find_script_clone_by_name(name))
-    }
-
-    fn evaluate_conditions(
-        &mut self,
-        script: &mut Script,
-        player_name: Option<&str>,
-        current_frame: u32,
-    ) -> bool {
-        let script_engine = get_script_engine();
-        let Ok(mut engine_guard) = script_engine.write() else {
-            return false;
-        };
-        let Some(engine) = engine_guard.as_mut() else {
-            return false;
-        };
-        engine.evaluate_conditions(script, None, player_name, current_frame)
-    }
-
-    fn controlling_player_difficulty(&mut self, player_name: Option<&str>) -> Difficulty {
-        let Some(owner) = player_name else {
-            return Difficulty::Normal;
-        };
-        let difficulty = player_list()
-            .read()
-            .ok()
-            .and_then(|list| list.find_player_by_name(owner))
-            .and_then(|player| {
-                player
-                    .read()
-                    .ok()
-                    .map(|guard| guard.get_player_difficulty())
-            });
-        match difficulty.unwrap_or(crate::player::GameDifficulty::Normal) {
-            crate::player::GameDifficulty::Easy => Difficulty::Easy,
-            crate::player::GameDifficulty::Normal => Difficulty::Normal,
-            crate::player::GameDifficulty::Hard => Difficulty::Hard,
-        }
-    }
-}
-
-/// Legacy method surface retained for gamelogic callers while the canonical
-/// implementation lives in `generals_sim::team::TeamPrototype`.
-pub trait TeamPrototypeProductionEvalExt {
-    fn evaluate_production_condition(&self) -> Bool;
-    fn evaluate_production_condition_at_frame(&self, current_frame: u32) -> Bool;
-}
-
-impl TeamPrototypeProductionEvalExt for TeamPrototype {
-    fn evaluate_production_condition(&self) -> Bool {
-        self.evaluate_production_condition_at_frame(crate::helpers::TheGameLogic::get_frame())
-    }
-
-    fn evaluate_production_condition_at_frame(&self, current_frame: u32) -> Bool {
-        let mut host = LegacyTeamProductionConditionHost;
-        self.evaluate_production_condition_at_frame_with_host(current_frame, &mut host)
-    }
-}
 
 /// Legacy script-engine loader surface for simulation-owned generic script leases.
-pub trait TeamPrototypeGenericRuntimeExt {
-    fn take_or_load_generic_script_runtime(
-        &self,
-        index: usize,
-        script_engine: &crate::scripting::engine::ScriptEngineHandle,
-    ) -> Option<GenericScriptRuntimeLease>;
+pub(crate) trait TeamPrototypeGenericRuntimeExt {
 
     fn take_or_load_generic_script_runtime_checked(
         &self,
@@ -92,15 +16,6 @@ pub trait TeamPrototypeGenericRuntimeExt {
 }
 
 impl TeamPrototypeGenericRuntimeExt for TeamPrototype {
-    fn take_or_load_generic_script_runtime(
-        &self,
-        index: usize,
-        script_engine: &crate::scripting::engine::ScriptEngineHandle,
-    ) -> Option<GenericScriptRuntimeLease> {
-        self.take_or_load_generic_script_runtime_checked(index, script_engine)
-            .ok()
-            .flatten()
-    }
 
     fn take_or_load_generic_script_runtime_checked(
         &self,

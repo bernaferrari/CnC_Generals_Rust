@@ -3,10 +3,6 @@
 use super::*;
 
 impl TerrainLogic {
-    /// Get first bridge
-    pub fn get_first_bridge(&self) -> Option<&Bridge> {
-        self.map.geometry.bridges.first()
-    }
 
     /// Visit every live bridge (C++ TerrainLogic bridge list walk).
     pub fn for_each_bridge<F: FnMut(&Bridge)>(&self, f: F) {
@@ -86,7 +82,7 @@ impl TerrainLogic {
     }
 
     /// Find bridge at layer
-    pub fn find_bridge_layer_at(
+    pub(crate) fn find_bridge_layer_at(
         &self,
         location: &Coord3D,
         layer: PathfindLayerEnum,
@@ -99,112 +95,6 @@ impl TerrainLogic {
         self.map.geometry.bridges.iter().find(|&bridge| bridge.get_layer() == layer && (!clip || bridge.is_point_on_bridge(location))).map(|v| v as _)
     }
 
-    /// Determines whether the object interacts with the bridge on specified layer.
-    pub fn object_interacts_with_bridge_layer(
-        &self,
-        obj: &Object,
-        layer: PathfindLayerEnum,
-        consider_bridge_health: bool,
-    ) -> bool {
-        if layer == PathfindLayerEnum::Ground {
-            return false;
-        }
-        if layer == PathfindLayerEnum::Wall {
-            if matches!(obj.get_layer(), crate::common::PathfindLayerEnum::Wall) {
-                return true;
-            }
-            return self.is_point_on_wall(obj.get_position());
-        }
-
-        for bridge in self.map.geometry.bridges.iter() {
-            if bridge.get_layer() == layer {
-                let mut matches = false;
-                if bridge.is_point_on_bridge(obj.get_position()) {
-                    matches = true;
-                }
-
-                let mut radius = obj.get_geometry_info().get_minor_radius();
-                radius += PATHFIND_CELL_SIZE_F * 0.5;
-                let mut bounds = Region2D::default();
-                bounds.lo.x = obj.get_position().x - radius;
-                bounds.lo.y = obj.get_position().y - radius;
-                bounds.hi.x = obj.get_position().x + radius;
-                bounds.hi.y = obj.get_position().y + radius;
-
-                if bridge.is_cell_on_end(&bounds) {
-                    matches = true;
-                }
-
-                if matches {
-                    let bridge_height = bridge.get_bridge_height(obj.get_position(), None);
-                    let delta = (obj.get_position().z - bridge_height).abs();
-                    if delta > LAYER_Z_CLOSE_ENOUGH_F {
-                        return false;
-                    }
-                    if consider_bridge_health
-                        && bridge.get_bridge_info().cur_damage_state == BodyDamageType::Rubble
-                    {
-                        return false;
-                    }
-                    return true;
-                }
-                return false;
-            }
-        }
-        false
-    }
-
-    /// Determines whether the object interacts with the bridge end on specified layer.
-    pub fn object_interacts_with_bridge_end(&self, obj: &Object, layer: PathfindLayerEnum) -> bool {
-        if layer == PathfindLayerEnum::Ground {
-            return false;
-        }
-
-        for bridge in self.map.geometry.bridges.iter() {
-            if bridge.get_layer() == layer {
-                let mut radius = obj.get_geometry_info().get_minor_radius();
-                radius += PATHFIND_CELL_SIZE_F * 0.5;
-                let mut bounds = Region2D::default();
-                bounds.lo.x = obj.get_position().x - radius;
-                bounds.lo.y = obj.get_position().y - radius;
-                bounds.hi.x = obj.get_position().x + radius;
-                bounds.hi.y = obj.get_position().y + radius;
-
-                if bridge.is_cell_on_end(&bounds) {
-                    let bridge_height = bridge.get_bridge_height(obj.get_position(), None);
-                    let delta = (obj.get_position().z - bridge_height).abs();
-                    if delta > LAYER_Z_CLOSE_ENOUGH_F {
-                        return false;
-                    }
-                    return true;
-                }
-                return false;
-            }
-        }
-        false
-    }
-
-    /// Add bridge to logic
-    pub fn add_bridge_to_logic(&mut self, bridge_info: BridgeInfo, template_name: AsciiString) {
-        let pathfinder = the_ai().read().ok().and_then(|ai| ai.pathfinder());
-        let mut pathfinder = pathfinder.as_ref().and_then(|handle| handle.write().ok());
-        self.add_bridge_in(pathfinder.as_deref_mut(), bridge_info, template_name);
-    }
-
-    /// The receiving terrain and pathfinder are already borrowed on map load.
-    pub(crate) fn add_bridge_in(
-        &mut self,
-        pathfinder: Option<&mut crate::ai::Pathfinder>,
-        info: BridgeInfo,
-        template: AsciiString,
-    ) {
-        let bridge = Box::new(Bridge::new(info, template, PathfindLayerEnum::Ground));
-        let layer = pathfinder
-            .map(|pathfinder| pathfinder.add_terrain_bridge(&bridge))
-            .unwrap_or(PathfindLayerEnum::Ground);
-        self.map.geometry.bridges.prepend(bridge, layer);
-    }
-
     /// The admission owner assigns the one canonical layer; no Core pathfinder.
     pub fn prepend_bridge_on_layer(
         &mut self,
@@ -214,28 +104,6 @@ impl TerrainLogic {
     ) {
         self.map.geometry.bridges
             .prepend(Box::new(Bridge::new(info, template, layer)), layer);
-    }
-
-    /// Update bridge damage states
-    pub fn update_bridge_damage_states(&mut self) {
-        self.map.geometry.bridges.begin_damage_frame();
-        if dual_world_registry_unavailable() {
-            return;
-        }
-        let mut visited = 0;
-        while let Some((damage, bridge)) =
-            self.next_bridge_damage(&mut visited, crate::terrain_bridge::observe_legacy_damage)
-        {
-            crate::terrain_bridge::apply_legacy_damage(damage, &bridge);
-        }
-    }
-
-    fn next_bridge_damage(
-        &mut self,
-        visited: &mut usize,
-        observe: impl FnMut(&mut Bridge) -> Option<crate::terrain_bridge::BridgeDamage>,
-    ) -> Option<(crate::terrain_bridge::BridgeDamage, Bridge)> {
-        self.map.geometry.bridges.next_damage(visited, observe)
     }
 
     /// Checks if the specified bridge object has just been repaired.

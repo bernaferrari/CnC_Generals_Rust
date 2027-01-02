@@ -16,40 +16,9 @@
 //!
 //! Author: Converted from C++ original
 
-pub mod supply_truck_ai;
-pub mod worker_ai;
 
 // Re-export commonly used types
-pub use supply_truck_ai::{SupplyTruckAIUpdate, SupplyTruckAIUpdateData};
-pub use worker_ai::WorkerAIUpdate;
 
 use crate::ai::AiError;
 use crate::common::{Coord3D, ObjectID, Real, SECONDS_PER_LOGICFRAME_REAL};
 
-/// Common AI update context shared by all modules
-#[derive(Debug, Clone)]
-pub struct AIUpdateContext {
-    pub object_id: ObjectID,
-    pub current_frame: u32,
-    pub delta_time: Real,
-    pub position: Coord3D,
-    pub health_percentage: f32,
-    pub is_moving: bool,
-    pub is_attacking: bool,
-    pub current_target: Option<ObjectID>,
-}
-
-impl AIUpdateContext {
-    pub fn new(object_id: ObjectID, current_frame: u32) -> Self {
-        Self {
-            object_id,
-            current_frame,
-            delta_time: SECONDS_PER_LOGICFRAME_REAL,
-            position: Coord3D::new(0.0, 0.0, 0.0),
-            health_percentage: 1.0,
-            is_moving: false,
-            is_attacking: false,
-            current_target: None,
-        }
-    }
-}

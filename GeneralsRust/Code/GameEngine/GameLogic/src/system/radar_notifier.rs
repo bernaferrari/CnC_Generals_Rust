@@ -5,17 +5,8 @@
 //! "game logic produces, client consumes" model without a process-wide queue.
 
 use super::game_logic::RadarUpdate;
-use crate::system::engine_stores::{active_services, try_active_services, WorldServices};
+use crate::system::engine_stores::WorldServices;
 use std::sync::Arc;
-
-/// Push a radar update onto `services` for later client/HUD consumption.
-pub fn push_on(services: &Arc<WorldServices>, update: &RadarUpdate) {
-    services
-        .radar_updates()
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .push_back(update.clone());
-}
 
 /// Drain all pending radar updates from `services`.
 pub fn drain_on(services: &Arc<WorldServices>) -> Vec<RadarUpdate> {
@@ -25,23 +16,6 @@ pub fn drain_on(services: &Arc<WorldServices>) -> Vec<RadarUpdate> {
         .unwrap_or_else(|p| p.into_inner())
         .drain(..)
         .collect()
-}
-
-/// Legacy free-fn bridge — prefer [`push_on`] with the driving world.
-#[deprecated(note = "pass &Arc<WorldServices> to push_on (hq-spb88j)")]
-pub fn push(update: &RadarUpdate) {
-    if let Some(services) = try_active_services() {
-        push_on(&services, update);
-    }
-}
-
-/// Legacy free-fn bridge — prefer [`drain_on`] with the driving world.
-#[deprecated(note = "pass &Arc<WorldServices> to drain_on (hq-spb88j)")]
-pub fn drain() -> Vec<RadarUpdate> {
-    match try_active_services() {
-        Some(services) => drain_on(&services),
-        None => Vec::new(),
-    }
 }
 
 #[cfg(test)]

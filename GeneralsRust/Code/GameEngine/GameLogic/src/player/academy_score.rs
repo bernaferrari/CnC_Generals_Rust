@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(Debug, Clone)]
-pub struct AcademyStats {
+pub(crate) struct AcademyStats {
     pub(super) units_built: HashMap<String, Int>,
     pub(super) buildings_built: HashMap<String, Int>,
     /// Track total units that have entered tunnel network
@@ -28,7 +28,7 @@ pub struct AcademyStats {
 }
 
 impl AcademyStats {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             units_built: HashMap::new(),
             buildings_built: HashMap::new(),
@@ -48,119 +48,6 @@ impl AcademyStats {
             structures_garrisoned: 0,
         }
     }
-
-    /// Record generals points spent (matches C++ AcademyStats::recordGeneralsPointsSpent).
-    pub fn record_generals_points_spent(&mut self, cost: Int) {
-        if cost > 0 {
-            self.generals_points_spent = self.generals_points_spent.saturating_add(cost);
-        }
-    }
-
-    /// C++ AcademyStats.cpp:469-479 recordIncome. `now` is the driving
-    /// match's logic frame. C++ computes `m_lastIncomeFrame - now` in
-    /// unsigned arithmetic (wrapping), then keeps the maximum.
-    pub fn record_income(&mut self, now: UnsignedInt) {
-        let delta = self.last_income_frame.wrapping_sub(now);
-        if delta > self.max_frames_between_income {
-            self.max_frames_between_income = delta;
-        }
-        self.last_income_frame = now;
-    }
-
-    /// Record upgrade acquisition (matches C++ AcademyStats::recordUpgrade)
-    pub fn record_upgrade(&mut self, upgrade: &UpgradeTemplate, granted: Bool) {
-        if upgrade.get_academy_classification() == 1 {
-            self.researched_radar = true;
-        }
-
-        if !granted {
-            self.upgrades_purchased += 1;
-        }
-    }
-
-    /// C++ AcademyStats::m_researchedRadar.
-    pub fn has_researched_radar(&self) -> bool {
-        self.researched_radar
-    }
-
-    /// C++ AcademyStats::m_upgradesPurchased.
-    pub fn get_upgrades_purchased(&self) -> Int {
-        self.upgrades_purchased
-    }
-
-    /// Record clearing a garrisoned building (matches C++ AcademyStats::recordClearedGarrisonedBuilding).
-    pub fn record_cleared_garrisoned_building(&mut self) {
-        self.cleared_garrisoned_buildings += 1;
-    }
-
-    /// C++ AcademyStats::recordBuildingGarrisoned — m_structuresGarrisoned++.
-    pub fn record_building_garrisoned(&mut self) {
-        self.structures_garrisoned = self.structures_garrisoned.saturating_add(1);
-    }
-
-    /// Record a vehicle snipe (C++ AcademyStats::recordVehicleSniped).
-    pub fn record_vehicle_sniped(&mut self) {
-        self.vehicles_sniped = self.vehicles_sniped.saturating_add(1);
-    }
-
-    pub fn get_vehicles_sniped(&self) -> Int {
-        self.vehicles_sniped
-    }
-
-    /// Record collecting a salvage crate (matches C++ AcademyStats::recordSalvageCollected).
-    pub fn record_salvage_collected(&mut self) {
-        self.salvage_collected += 1;
-    }
-
-    /// Record special power use (matches C++ AcademyStats::recordSpecialPowerUsed).
-    pub fn record_special_power_used(
-        &mut self,
-        _classification: game_engine::common::rts::academy_stats::AcademyClassificationType,
-    ) {
-        self.special_powers_used = self.special_powers_used.saturating_add(1);
-    }
-
-    /// C++ AcademyStats::m_specialPowersUsed.
-    pub fn get_special_powers_used(&self) -> Int {
-        self.special_powers_used
-    }
-
-    /// C++ `AcademyStats::recordMine`.
-    pub fn record_mine(&mut self) {
-        self.mines = self.mines.saturating_add(1);
-    }
-
-    /// C++ AcademyStats::recordDoubleClickAttackMoveOrderGiven.
-    pub fn record_double_click_attack_move_order_given(&mut self) {
-        self.double_click_attack_move_orders_given =
-            self.double_click_attack_move_orders_given.saturating_add(1);
-    }
-
-    /// C++ AcademyStats::calculateAcademyAdvice — fill ScoreScreen war-school tips.
-    pub fn calculate_academy_advice(
-        &self,
-        info: &mut game_engine::common::rts::AcademyAdviceInfo,
-    ) -> bool {
-        info.clear();
-        if !self.researched_radar {
-            info.add_tip("ACADEMY:TryBuildingRadar".to_string());
-        } else if self.generals_points_spent == 0 {
-            info.add_tip("ACADEMY:SpendGeneralsPoints".to_string());
-        } else if self.special_powers_used == 0 {
-            info.add_tip("ACADEMY:TryUsingSuperweapons".to_string());
-        } else if self.upgrades_purchased == 0 {
-            info.add_tip("ACADEMY:ResearchUpgrades".to_string());
-        } else if self.cleared_garrisoned_buildings == 0 {
-            info.add_tip("ACADEMY:ClearBuildings".to_string());
-        } else if self.tunnel_entries == 0 {
-            info.add_tip("ACADEMY:UseTunnelNetwork".to_string());
-        } else if !self.chose_a_strategy_for_center {
-            info.add_tip("ACADEMY:PickStrategyCenterPlan".to_string());
-        } else if self.salvage_collected == 0 {
-            info.add_tip("ACADEMY:PickUpSalvage".to_string());
-        }
-        info.num_tips > 0
-    }
 }
 
 impl Default for AcademyStats {
@@ -171,7 +58,7 @@ impl Default for AcademyStats {
 
 /// Score keeping system (matching C++ ScoreKeeper)
 #[derive(Debug, Clone)]
-pub struct ScoreKeeper {
+pub(crate) struct ScoreKeeper {
     pub(super) units_built: Int,
     pub(super) units_lost: Int,
     pub(super) buildings_built: Int,
@@ -188,11 +75,11 @@ pub struct ScoreKeeper {
 }
 
 impl ScoreKeeper {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::new_for_player(0)
     }
 
-    pub fn new_for_player(player_index: PlayerIndex) -> Self {
+    pub(crate) fn new_for_player(player_index: PlayerIndex) -> Self {
         Self {
             units_built: 0,
             units_lost: 0,
@@ -210,14 +97,6 @@ impl ScoreKeeper {
         }
     }
 
-    pub(super) fn total_units_destroyed_by_array(&self) -> Int {
-        self.units_destroyed_by_player.iter().sum()
-    }
-
-    pub(super) fn total_buildings_destroyed_by_array(&self) -> Int {
-        self.buildings_destroyed_by_player.iter().sum()
-    }
-
     pub(super) fn increment_object_count(map: &mut HashMap<String, Int>, template_name: &str) {
         let entry = map.entry(template_name.to_string()).or_insert(0);
         *entry += 1;
@@ -228,160 +107,12 @@ impl ScoreKeeper {
         TheGameLogic::is_scoring_enabled()
     }
 
-    /// Retail ZH KindOf.h bits used by ThingTemplate::get_kindof_mask().
-    /// ScoreKindOf local discriminants are not the same positions.
-    pub(super) fn score_kindof_retail_bit(kind: ScoreKindOf) -> u32 {
-        match kind {
-            ScoreKindOf::Structure => 7,
-            ScoreKindOf::Score => 35,
-            ScoreKindOf::ScoreCreate => 36,
-            ScoreKindOf::ScoreDestroy => 37,
-            ScoreKindOf::Infantry => 8,
-            ScoreKindOf::Vehicle => 9,
-            ScoreKindOf::Aircraft => 10,
-        }
-    }
-
-    pub fn add_money_earned(&mut self, amount: u32) {
-        self.supplies_collected = self.supplies_collected.saturating_add(amount as Int);
-    }
-
-    pub fn add_money_spent(&mut self, amount: u32) {
-        self.supplies_spent = self.supplies_spent.saturating_add(amount as Int);
-    }
-
-    pub fn get_total_units_built(&self) -> Int {
-        self.units_built
-    }
-
-    pub fn get_total_units_destroyed(&self) -> Int {
-        self.total_units_destroyed_by_array()
-    }
-
-    pub fn get_total_units_lost(&self) -> Int {
-        self.units_lost
-    }
-
-    pub fn get_total_buildings_built(&self) -> Int {
-        self.buildings_built
-    }
-
-    pub fn get_total_buildings_destroyed(&self) -> Int {
-        self.total_buildings_destroyed_by_array()
-    }
-
-    pub fn get_total_buildings_lost(&self) -> Int {
-        self.buildings_lost
-    }
-
-    /// C++ ScoreKeeper::getTotalObjectsBuilt — count by template name.
-    pub fn get_total_objects_built(&self, template_name: &str) -> Int {
-        self.objects_built.get(template_name).copied().unwrap_or(0)
-    }
-
-    /// C++ ScoreKeeper::getTotalUnitsBuilt(valid, invalid) — honor filters.
-    pub fn get_total_units_built_filtered(
-        &self,
-        valid_mask: &ScoreKindOfMaskType,
-        invalid_mask: &ScoreKindOfMaskType,
-    ) -> Int {
-        if let Ok(factory_guard) = game_engine::common::thing::thing_factory::get_thing_factory()
-            && let Some(factory) = factory_guard.as_ref() {
-                let mut total: Int = 0;
-                for (template_name, count) in &self.objects_built {
-                    if let Some(template) = factory.find_effective_template(template_name)
-                        && Self::kindof_matches_multi(
-                            template.get_kindof_mask(),
-                            valid_mask,
-                            invalid_mask,
-                        ) {
-                            total += *count;
-                        }
-                }
-                return total;
-            }
-        // C++ has no units_built fallback. Factory-less tests still walk nothing.
-        0
-    }
-
-    pub(super) fn kindof_matches_multi(
-        template_bits: u128,
-        valid_mask: &ScoreKindOfMaskType,
-        invalid_mask: &ScoreKindOfMaskType,
-    ) -> bool {
-        const KINDS: [ScoreKindOf; 7] = [
-            ScoreKindOf::Structure,
-            ScoreKindOf::Score,
-            ScoreKindOf::ScoreCreate,
-            ScoreKindOf::ScoreDestroy,
-            ScoreKindOf::Infantry,
-            ScoreKindOf::Vehicle,
-            ScoreKindOf::Aircraft,
-        ];
-        for kind in KINDS {
-            let bit = 1u128 << Self::score_kindof_retail_bit(kind);
-            if invalid_mask.is_set(kind) && (template_bits & bit) != 0 {
-                return false;
-            }
-            if valid_mask.is_set(kind) && (template_bits & bit) == 0 {
-                return false;
-            }
-        }
-        true
-    }
-
-    pub fn get_total_money_earned(&self) -> Int {
-        self.supplies_collected
-    }
-
-    pub fn get_total_money_spent(&self) -> Int {
-        self.supplies_spent
-    }
-
-    pub(super) fn counts_as_score_building_create(mask: ScoreKindOfMaskType) -> bool {
-        mask.is_set(ScoreKindOf::Structure)
-            && (mask.is_set(ScoreKindOf::Score) || mask.is_set(ScoreKindOf::ScoreCreate))
-    }
-
-    pub(super) fn counts_as_score_unit_create(mask: ScoreKindOfMaskType) -> bool {
-        (mask.is_set(ScoreKindOf::Infantry) || mask.is_set(ScoreKindOf::Vehicle))
-            && (mask.is_set(ScoreKindOf::Score) || mask.is_set(ScoreKindOf::ScoreCreate))
-    }
-
     // Trait-based methods for ScoreableObject integration
     // These allow Object to pass itself directly to ScoreKeeper
 
-    /// Add an object that was built by this player.
-    /// C++ Reference: ScoreKeeper::addObjectBuilt(const Object* o)
-    pub fn add_object_built_obj(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-    ) {
-        self.add_object_built_obj_with_policy(object, Self::scoring_enabled());
-    }
-
-    pub(super) fn add_object_built_obj_with_policy(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled {
-            return;
-        }
-        let mask = object.get_score_kindof_mask();
-        let template_name = object.get_score_template_name();
-        if Self::counts_as_score_building_create(mask) {
-            self.buildings_built += 1;
-            Self::increment_object_count(&mut self.objects_built, template_name);
-        } else if Self::counts_as_score_unit_create(mask) {
-            self.units_built += 1;
-            Self::increment_object_count(&mut self.objects_built, template_name);
-        }
-    }
-
     /// Add an object captured by this player.
     /// C++ Reference: ScoreKeeper::addObjectCaptured(const Object* o)
-    pub fn add_object_captured_obj(
+    pub(crate) fn add_object_captured_obj(
         &mut self,
         object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
     ) {

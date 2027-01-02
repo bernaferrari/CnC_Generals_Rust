@@ -3,45 +3,26 @@
 //! SimpleObjects are basic game entities with minimal behavior, such as
 //! props, decorations, resource nodes, crates, barriers, and other static elements.
 
-use generals_game_domain::math::PortableMath as _;
 use crate::common::ObjectID;
 use crate::common::*;
-use crate::damage::{DamageInfo, DamageType};
 use crate::economy::ResourceType;
 use crate::object::Object;
 use crate::team::Team;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
-
-/// Types of simple objects
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SimpleObjectType {
-    Prop,         // Decorative object
-    ResourceNode, // Resource deposit
-    Crate,        // Supply crate
-    Barrier,      // Impassable obstacle
-    Destructible, // Destructible environment object
-    Collectable,  // Can be picked up
-    TechBuilding, // Neutral technology building
-    Bridge,       // Traversable structure
-    Civilian,     // Civilian structure/object
-    Debris,       // Wreckage/debris
-    Natural,      // Natural environment object (trees, rocks)
-    Industrial,   // Industrial props (pipes, machinery)
-}
+use std::sync::{Arc, RwLock};
 
 /// Resource types that can be contained in simple objects
 #[derive(Debug, Clone)]
-pub struct ResourceContent {
-    pub resource_type: ResourceType,
-    pub amount: u32,
-    pub max_amount: u32,
-    pub regeneration_rate: Real, // For renewable resources
-    pub is_infinite: bool,       // Infinite supply
+pub(crate) struct ResourceContent {
+    pub(crate) resource_type: ResourceType,
+    pub(crate) amount: u32,
+    pub(crate) max_amount: u32,
+    pub(crate) regeneration_rate: Real, // For renewable resources
+    pub(crate) is_infinite: bool,       // Infinite supply
 }
 
 /// Simple object-specific data and behavior
-pub struct SimpleObject {
+pub(crate) struct SimpleObject {
     /// The exact base object admitted by the creating world.
     base_object: Arc<RwLock<Object>>,
     object_id: ObjectID,
@@ -93,15 +74,15 @@ pub struct SimpleObject {
 
 /// Bonus provided by tech buildings
 #[derive(Debug, Clone)]
-pub struct TechBuildingBonus {
-    pub bonus_type: TechBonusType,
-    pub bonus_value: Real,
-    pub affects_global: bool, // Affects all units vs. nearby units only
-    pub bonus_radius: Real,   // Range for local bonuses
+pub(crate) struct TechBuildingBonus {
+    pub(crate) bonus_type: TechBonusType,
+    pub(crate) bonus_value: Real,
+    pub(crate) affects_global: bool, // Affects all units vs. nearby units only
+    pub(crate) bonus_radius: Real,   // Range for local bonuses
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TechBonusType {
+pub(crate) enum TechBonusType {
     HealthBonus,
     ArmorBonus,
     DamageBonus,
@@ -116,34 +97,25 @@ pub enum TechBonusType {
 
 /// Bridge-specific data
 #[derive(Debug, Clone)]
-pub struct BridgeData {
-    pub can_be_destroyed: bool,
-    pub repair_cost: HashMap<ResourceType, u32>,
-    pub repair_time: Real,
-    pub is_functional: bool,
-    pub blocks_water_units: bool,
-    pub supports_weight: Real, // Maximum unit weight
-}
-
-/// Civilian object data
-#[derive(Debug, Clone)]
-pub struct CivilianData {
-    pub population_value: u32, // How many civilians this represents
-    pub morale_bonus: Real,    // Bonus to nearby friendly units
-    pub intel_value: Real,     // Intelligence gathering bonus
-    pub can_be_evacuated: bool,
+pub(crate) struct BridgeData {
+    pub(crate) can_be_destroyed: bool,
+    pub(crate) repair_cost: HashMap<ResourceType, u32>,
+    pub(crate) repair_time: Real,
+    pub(crate) is_functional: bool,
+    pub(crate) blocks_water_units: bool,
+    pub(crate) supports_weight: Real, // Maximum unit weight
 }
 
 /// Light emission data for objects that emit light
 #[derive(Debug, Clone)]
-pub struct LightData {
-    pub intensity: Real,
-    pub base_intensity: Real,
-    pub radius: Real,
-    pub color: Color,
-    pub flicker_rate: Real,
-    pub flicker_phase: Real,
-    pub is_always_on: bool,
+pub(crate) struct LightData {
+    pub(crate) intensity: Real,
+    pub(crate) base_intensity: Real,
+    pub(crate) radius: Real,
+    pub(crate) color: Color,
+    pub(crate) flicker_rate: Real,
+    pub(crate) flicker_phase: Real,
+    pub(crate) is_always_on: bool,
 }
 
 impl std::fmt::Debug for SimpleObject {
@@ -155,375 +127,8 @@ impl std::fmt::Debug for SimpleObject {
 }
 
 impl SimpleObject {
-    pub fn base_object(&self) -> Option<Arc<RwLock<Object>>> {
-        self.get_base_object()
-    }
-
-    pub fn object_id(&self) -> ObjectID {
-        self.object_id
-    }
-
-    fn get_base_object(&self) -> Option<Arc<RwLock<Object>>> {
-        (self.object_id != crate::common::INVALID_ID).then(|| Arc::clone(&self.base_object))
-    }
-
-    /// Create a new SimpleObject
-    pub fn new(
-        base_object: Arc<RwLock<Object>>,
-        thing_template: &dyn ThingTemplate,
-    ) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
-        let can_be_captured = thing_template.is_kind_of(KindOf::Capturable)
-            && !thing_template.is_kind_of(KindOf::ImmuneToCapture);
-        let capture_time = if can_be_captured { 1.0 } else { 0.0 };
-
-        let object_id = base_object
-            .read()
-            .map_err(|error| std::io::Error::other(error.to_string()))?
-            .get_id();
-
-        Ok(SimpleObject {
-            base_object,
-            object_id,
-            is_destructible: thing_template.is_kind_of(KindOf::Structure),
-
-            resource_contents: HashMap::new(),
-
-            destruction_effects: Vec::new(),
-            destruction_sound: None,
-            leaves_debris: false,
-            debris_template: None,
-
-            tech_building_bonus: None,
-            can_be_captured,
-            capture_time,
-            capture_progress: 0.0,
-            capturing_team: None,
-
-            bridge_data: None,
-
-            destruction_animation: String::new(),
-
-            spawns_objects: false,
-            spawn_template: None,
-            spawn_interval: 0.0,
-            spawn_timer: 0.0,
-            max_spawned_objects: 0,
-            current_spawned_count: 0,
-
-            light_emission: None,
-
-            is_depleted: false,
-            last_interaction_time: 0.0,
-
-            regenerates: false,
-            regeneration_delay: 0.0,
-        })
-    }
-
-    /// Update simple object for one frame
-    pub fn update(
-        &mut self,
-        delta_time: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.last_interaction_time += delta_time;
-
-        // Update resource regeneration
-        if self.regenerates && !self.is_depleted {
-            self.update_resource_regeneration(delta_time)?;
-        }
-
-        // Update object spawning
-        if self.spawns_objects {
-            self.update_object_spawning(delta_time)?;
-        }
-
-        // Update capture progress
-        if self.can_be_captured && self.capture_progress > 0.0 {
-            self.update_capture_progress(delta_time)?;
-        }
-
-        // Update bridge state
-        let health_pct = self.get_health_percentage();
-        if let Some(bridge_data) = &mut self.bridge_data {
-            Self::update_bridge_state(bridge_data, health_pct, delta_time)?;
-        }
-
-        // Update light effects
-        if let Some(light_data) = &mut self.light_emission {
-            Self::update_light_effects(light_data, delta_time)?;
-        }
-
-        Ok(())
-    }
-
-    /// Complete capture of this object
-    fn complete_capture(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(new_team) = self.capturing_team.take() {
-            // Transfer ownership to capturing team
-            if let Some(base_arc) = self.get_base_object()
-                && let Ok(mut obj_guard) = base_arc.write() {
-                    obj_guard.set_team(Some(new_team))?;
-                }
-
-            // Apply tech building bonus to new team
-            if let Some(bonus) = &self.tech_building_bonus {
-                self.apply_tech_building_bonus(bonus)?;
-            }
-
-            self.capture_progress = 0.0;
-        }
-
-        Ok(())
-    }
-
-    /// Damage the simple object
-    pub fn take_damage(
-        &mut self,
-        damage_info: &DamageInfo,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if !self.is_destructible {
-            return Ok(());
-        }
-
-        // Apply damage to base object
-        let destroyed = if let Some(base_arc) = self.get_base_object() {
-            if let Ok(mut obj_guard) = base_arc.write() {
-                obj_guard.attempt_damage(&mut damage_info.clone())?;
-                obj_guard.get_health() <= 0.0
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
-        if destroyed {
-            self.on_destroyed()?;
-        }
-
-        Ok(())
-    }
-
-    /// Get the current position of the object
-    pub fn get_position(&self) -> Coord3D {
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(obj_guard) = base_arc.read() {
-                *obj_guard.get_position()
-            } else {
-                Coord3D::new(0.0, 0.0, 0.0)
-            }
-        } else {
-            Coord3D::new(0.0, 0.0, 0.0)
-        }
-    }
-
-    /// Check if object is destroyed
-    pub fn is_destroyed(&self) -> bool {
-        if let Some(base_arc) = self.get_base_object() {
-            if let Ok(obj_guard) = base_arc.read() {
-                obj_guard.is_destroyed()
-            } else {
-                true
-            }
-        } else {
-            true
-        }
-    }
 
     // Private helper methods
-
-    fn update_resource_regeneration(
-        &mut self,
-        delta_time: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if self.last_interaction_time < self.regeneration_delay {
-            return Ok(()); // Still in delay period
-        }
-
-        for content in self.resource_contents.values_mut() {
-            if content.regeneration_rate > 0.0 && content.amount < content.max_amount {
-                let regen_amount = content.regeneration_rate * delta_time;
-                content.amount =
-                    (content.amount as Real + regen_amount).min(content.max_amount as Real) as u32;
-
-                if content.amount > 0 {
-                    self.is_depleted = false;
-                }
-            }
-        }
-
-        Ok(())
-    }
-
-    fn update_object_spawning(
-        &mut self,
-        delta_time: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if self.current_spawned_count >= self.max_spawned_objects {
-            return Ok(());
-        }
-
-        self.spawn_timer += delta_time;
-        if self.spawn_timer >= self.spawn_interval {
-            self.spawn_timer = 0.0;
-            self.spawn_object()?;
-        }
-
-        Ok(())
-    }
-
-    fn update_capture_progress(
-        &mut self,
-        delta_time: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if self.capturing_team.is_some() {
-            self.capture_progress += delta_time / self.capture_time;
-
-            if self.capture_progress >= 1.0 {
-                self.complete_capture()?;
-            }
-        } else {
-            // Decay capture progress if no one is capturing
-            self.capture_progress -= delta_time * 0.5; // Decay rate
-            if self.capture_progress < 0.0 {
-                self.capture_progress = 0.0;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn update_bridge_state(
-        bridge_data: &mut BridgeData,
-        health_percentage: Real,
-        _delta_time: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Update bridge functionality based on damage
-        bridge_data.is_functional = health_percentage > 0.25; // Bridge fails at 25% health
-
-        Ok(())
-    }
-
-    fn update_light_effects(
-        light_data: &mut LightData,
-        delta_time: Real,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if light_data.flicker_rate > 0.0 {
-            // Update phase
-            light_data.flicker_phase += delta_time * light_data.flicker_rate;
-
-            // Calculate flicker factor (sine wave +/- 20%)
-            let flicker = (light_data.flicker_phase).p_sin() * 0.2;
-
-            // Apply to base intensity
-            light_data.intensity = light_data.base_intensity * (1.0 + flicker);
-
-            // Ensure intensity doesn't go negative
-            if light_data.intensity < 0.0 {
-                light_data.intensity = 0.0;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn on_destroyed(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Play destruction effects
-        if !self.destruction_animation.is_empty() {
-            self.play_animation(&self.destruction_animation);
-        }
-
-        for effect in &self.destruction_effects {
-            self.play_effect(effect);
-        }
-
-        if let Some(sound) = &self.destruction_sound {
-            self.play_sound(sound);
-        }
-
-        // Spawn debris if configured
-        if self.leaves_debris
-            && let Some(debris_template) = &self.debris_template {
-                self.spawn_debris(debris_template)?;
-            }
-
-        Ok(())
-    }
-
-    fn apply_tech_building_bonus(
-        &self,
-        _bonus: &TechBuildingBonus,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Apply the tech building bonus to the capturing team
-        // This would involve updating the team's global bonuses or local area effects
-        Ok(())
-    }
-
-    fn spawn_object(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        if let Some(_template) = &self.spawn_template {
-            // Create new object from template
-            // This would use the object factory
-            self.current_spawned_count += 1;
-        }
-
-        Ok(())
-    }
-
-    fn spawn_debris(
-        &self,
-        _debris_template: &str,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Spawn debris object at current location
-        Ok(())
-    }
-
-    fn get_health_percentage(&self) -> Real {
-        super::base_health_percentage(self.get_base_object())
-    }
-
-    fn play_animation(&self, animation: &str) {
-        if animation.is_empty() {
-            return;
-        }
-        if let Some(base_arc) = self.get_base_object()
-            && let Ok(base_guard) = base_arc.read()
-                && let Some(drawable) = base_guard.get_drawable()
-                    && let Ok(mut drawable_guard) = drawable.write() {
-                        let _ = drawable_guard.play_animation(animation, false, 0.0);
-                    }
-    }
-
-    fn play_effect(&self, effect: &str) {
-        if effect.is_empty() {
-            return;
-        }
-        let pos = self
-            .get_base_object()
-            .and_then(|arc| arc.read().ok().map(|guard| *guard.get_position()))
-            .unwrap_or_else(Coord3D::origin);
-        if let Some(fx) = crate::helpers::TheFXList::get() {
-            fx.do_fx_at_position(effect, &pos);
-        }
-    }
-
-    fn play_sound(&self, sound: &str) {
-        if sound.is_empty() {
-            return;
-        }
-        if let Some(base_arc) = self.get_base_object()
-            && let Ok(base_guard) = base_arc.read() {
-                let pos = *base_guard.get_position();
-                if let Some(audio) = crate::helpers::TheAudio::of_object(&base_guard) {
-                    let mut event =
-                        game_engine::common::audio::AudioEventRts::with_event_name(sound);
-                    event.set_object_id(base_guard.get_id());
-                    event.set_position(&game_engine::common::system::geometry::Coord3D::new(
-                        pos.x, pos.y, pos.z,
-                    ));
-                    let _ = audio.add_audio_event(&event);
-                }
-            }
-    }
 }
 
 // This would need to be implemented for the actual Object type

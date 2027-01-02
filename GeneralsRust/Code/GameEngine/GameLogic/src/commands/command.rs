@@ -11,23 +11,17 @@
 //! the C++ GameMessage and Command system from the original game.
 //! All RTS player commands, AI commands, and script commands flow through this system.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::SystemTime;
 
 // Import common types - these should match C++ exactly
 use crate::common::{
-    AsciiString, Bool, Coord3D, DrawableID, ICoord2D, IRegion2D, Int, ObjectID, PlayerMaskType,
-    Real, UnsignedByte, UnsignedInt, UnsignedShort, WideChar,
+    AsciiString, Bool, Coord3D, DrawableID, ICoord2D, IRegion2D, Int, ObjectID,
+    Real, UnsignedInt, WideChar,
 };
-pub use game_engine::common::message_stream::CommandType;
-
-/// Maximum arguments per command - matches C++ GameMessage limit
-pub const MAX_COMMAND_ARGUMENTS: usize = 255;
+pub(crate) use game_engine::common::message_stream::CommandType;
 
 /// Command argument type union - matches C++ GameMessageArgumentType exactly
 #[derive(Debug, Clone)]
-pub enum CommandArgumentType {
+pub(crate) enum CommandArgumentType {
     Integer(Int),
     Real(Real),
     Boolean(Bool),
@@ -45,7 +39,7 @@ pub enum CommandArgumentType {
 
 /// Base Command class - matches C++ GameMessage exactly
 #[derive(Debug, Clone)]
-pub struct Command {
+pub(crate) struct Command {
     /// Message type - what kind of command this is
     command_type: CommandType,
 
@@ -66,243 +60,11 @@ pub struct Command {
 }
 
 impl Command {
-    /// Create new command - matches C++ GameMessage constructor
-    pub fn new(command_type: CommandType) -> Self {
-        Self {
-            command_type,
-            arguments: Vec::new(),
-            player_index: -1,
-            id: Self::generate_id(),
-            execution_frame: 0,
-            priority: 0,
-        }
-    }
-
-    /// Generate unique command ID
-    fn generate_id() -> UnsignedInt {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        crate::system::engine_stores::active_services()
-            .session_flags()
-            .next_command_id
-            .fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// Get command type
-    pub fn get_type(&self) -> CommandType {
-        self.command_type
-    }
-
-    /// Get argument count - matches C++ getArgumentCount
-    pub fn get_argument_count(&self) -> UnsignedByte {
-        self.arguments.len() as UnsignedByte
-    }
-
-    /// Get player index - matches C++ getPlayerIndex
-    pub fn get_player_index(&self) -> Int {
-        self.player_index
-    }
-
-    /// Set player index - matches C++ friend_setPlayerIndex
-    pub fn set_player_index(&mut self, player_index: Int) {
-        self.player_index = player_index;
-    }
-
-    /// Get command identifier
-    pub fn get_id(&self) -> UnsignedInt {
-        self.id
-    }
-
-    /// Get execution frame
-    pub fn get_execution_frame(&self) -> UnsignedInt {
-        self.execution_frame
-    }
-
-    /// Set execution frame
-    pub fn set_execution_frame(&mut self, frame: UnsignedInt) {
-        self.execution_frame = frame;
-    }
 
     // Argument methods - match C++ GameMessage methods exactly
-
-    /// Append integer argument - matches C++ appendIntegerArgument
-    pub fn append_integer_argument(&mut self, arg: Int) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::Integer(arg));
-        }
-    }
-
-    /// Append real argument - matches C++ appendRealArgument
-    pub fn append_real_argument(&mut self, arg: Real) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::Real(arg));
-        }
-    }
-
-    /// Append boolean argument - matches C++ appendBooleanArgument
-    pub fn append_boolean_argument(&mut self, arg: Bool) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::Boolean(arg));
-        }
-    }
-
-    /// Append object ID argument - matches C++ appendObjectIDArgument
-    pub fn append_object_id_argument(&mut self, arg: ObjectID) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::ObjectID(arg));
-        }
-    }
-
-    /// Append drawable ID argument - matches C++ appendDrawableIDArgument
-    pub fn append_drawable_id_argument(&mut self, arg: DrawableID) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::DrawableId(arg));
-        }
-    }
-
-    /// Append team ID argument - matches C++ appendTeamIDArgument
-    pub fn append_team_id_argument(&mut self, arg: UnsignedInt) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::TeamId(arg));
-        }
-    }
-
-    /// Append location argument - matches C++ appendLocationArgument
-    pub fn append_location_argument(&mut self, arg: Coord3D) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::Location(arg));
-        }
-    }
-
-    /// Append pixel argument - matches C++ appendPixelArgument
-    pub fn append_pixel_argument(&mut self, arg: ICoord2D) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::Pixel(arg));
-        }
-    }
-
-    /// Append pixel region argument - matches C++ appendPixelRegionArgument
-    pub fn append_pixel_region_argument(&mut self, arg: IRegion2D) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::PixelRegion(arg));
-        }
-    }
-
-    /// Append timestamp argument - matches C++ appendTimestampArgument
-    pub fn append_timestamp_argument(&mut self, arg: UnsignedInt) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::Timestamp(arg));
-        }
-    }
-
-    /// Append wide char argument - matches C++ appendWideCharArgument
-    pub fn append_wide_char_argument(&mut self, arg: WideChar) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::WideChar(arg));
-        }
-    }
-
-    /// Append ASCII string argument
-    pub fn append_ascii_string_argument(&mut self, arg: AsciiString) {
-        if self.arguments.len() < MAX_COMMAND_ARGUMENTS {
-            self.arguments.push(CommandArgumentType::AsciiString(arg));
-        }
-    }
-
-    /// Get argument at index - matches C++ getArgument
-    pub fn get_argument(&self, arg_index: Int) -> Option<&CommandArgumentType> {
-        if arg_index >= 0 && (arg_index as usize) < self.arguments.len() {
-            Some(&self.arguments[arg_index as usize])
-        } else {
-            None
-        }
-    }
-
-    /// Get sort number for command ordering - matches C++ getSortNumber
-    pub fn get_sort_number(&self) -> Int {
-        self.priority
-    }
-
-    /// Set priority for command ordering
-    pub fn set_priority(&mut self, priority: Int) {
-        self.priority = priority;
-    }
-}
-
-/// Command validation results
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CommandValidation {
-    Valid,
-    InvalidType,
-    InvalidArguments,
-    InvalidPlayer,
-    InvalidGameState,
-    InsufficientResources,
-    InvalidTarget,
-    NotAllowed,
-}
-
-/// Command validator trait - allows custom validation logic
-pub trait CommandValidator {
-    /// Validate a command before execution
-    fn validate_command(&self, command: &Command) -> CommandValidation;
-
-    /// Check if player can execute this command type
-    fn can_player_execute(&self, player_id: Int, command_type: CommandType) -> bool;
 }
 
 /// Common command creation utilities
 pub mod command_builder {
-    use super::*;
-
-    /// Create move to position command - matches common C++ pattern
-    pub fn create_move_to_position(
-        objects: Vec<ObjectID>,
-        position: Coord3D,
-        player_id: Int,
-    ) -> Command {
-        let mut command = Command::new(CommandType::DoMoveTo);
-        command.set_player_index(player_id);
-
-        // First argument is position
-        command.append_location_argument(position);
-
-        // Then add all object IDs
-        for object_id in objects {
-            command.append_object_id_argument(object_id);
-        }
-
-        command
-    }
-
-    /// Create attack object command - matches common C++ pattern
-    pub fn create_attack_object(
-        attackers: Vec<ObjectID>,
-        target: ObjectID,
-        player_id: Int,
-    ) -> Command {
-        let mut command = Command::new(CommandType::DoAttackObject);
-        command.set_player_index(player_id);
-
-        // First argument is target
-        command.append_object_id_argument(target);
-
-        // Then add all attacker IDs
-        for attacker_id in attackers {
-            command.append_object_id_argument(attacker_id);
-        }
-
-        command
-    }
-
-    /// Create stop command for units
-    pub fn create_stop_command(objects: Vec<ObjectID>, player_id: Int) -> Command {
-        let mut command = Command::new(CommandType::DoStop);
-        command.set_player_index(player_id);
-
-        for object_id in objects {
-            command.append_object_id_argument(object_id);
-        }
-
-        command
-    }
+    
 }

@@ -1,33 +1,17 @@
 //! Canonical leftover WeaponTemplate extracted from weapon/mod.rs.
 
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
-use crate::common::Coord3D;
-use crate::common::KindOf;
-use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real};
-use crate::common::{Matrix3D, TurretType};
-use crate::damage::{DamageType, DeathType};
 use crate::effects::ObjectCreationList;
-use crate::helpers::{
-    TheGameLogic, TheObjectCreationListStore, TheThingFactory, get_game_logic_random_value,
-};
-use crate::object::collide::GameObject;
-use crate::object::drawable::DrawableArcExt;
-use crate::{GameLogicError, GameLogicResult};
-use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::ini::ini_particle_sys::{IniParticleSys, ParticleSystemTemplate};
+use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
 
-use super::helpers::{INVALID_OBJECT_ID, ObjectId};
-use super::masks_enums::*;
-use super::store::with_weapon_store;
 use generals_sim::weapon::WeaponDefinition;
 
 /// Legacy runtime handles and identity attached to authored weapon data.
 #[derive(Debug, Clone)]
 pub struct WeaponTemplate {
     definition: Arc<WeaponDefinition>,
-    pub name_key: u32,
+    pub(crate) name_key: u32,
     pub fire_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_detonation_ocl: [Option<Arc<ObjectCreationList>>; 4],
     pub projectile_exhaust: [Option<Arc<ParticleSystemTemplate>>; 4],
@@ -74,18 +58,8 @@ impl WeaponTemplate {
         Arc::clone(&self.definition)
     }
 
-    /// Set the next template for inheritance
-    pub fn set_next_template(&mut self, next_template: WeaponTemplate) {
-        self.next_template = Some(Box::new(next_template));
-    }
-
-    /// Check if this template is an override
-    pub fn is_override(&self) -> bool {
-        self.next_template.is_some()
-    }
-
     /// C++ `INI::parseWeaponTemplate` for HistoricBonusWeapon.
-    pub fn set_historic_bonus_weapon_name(&mut self, name: &str) {
+    pub(crate) fn set_historic_bonus_weapon_name(&mut self, name: &str) {
         let name = name.split_whitespace().next().unwrap_or(name).trim();
         if name.is_empty() || name.eq_ignore_ascii_case("None") {
             self.historic_bonus_weapon_name.clear();
@@ -93,116 +67,5 @@ impl WeaponTemplate {
             self.historic_bonus_weapon_name = name.to_string();
         }
     }
-
-    /// C++ Weapon.cpp estimateWeaponTemplateDamage: returns estimated damage to
-    /// a victim, taking bonuses and armor into account. Does NOT consider range.
-    pub fn estimate_weapon_template_damage(
-        &self,
-        source_obj: ObjectID,
-        victim_obj: Option<ObjectID>,
-        victim_pos: Option<&Coord3D>,
-        bonus: &WeaponBonus,
-    ) -> f32 {
-        let _ = victim_pos;
-        if victim_obj.is_none() && victim_pos.is_none() {
-            return 0.0;
-        }
-        let primary_damage = self.get_primary_damage(bonus);
-        let Some(victim_id) = victim_obj else {
-            return primary_damage;
-        };
-
-        let source_id = if let Some(source_arc) = TheGameLogic::find_object_by_id(source_obj) {
-            if let Ok(source_guard) = source_arc.read() {
-                source_guard.get_id()
-            } else {
-                source_obj
-            }
-        } else {
-            source_obj
-        };
-
-        let Some(victim_arc) = TheGameLogic::find_object_by_id(victim_id) else {
-            return primary_damage;
-        };
-        let Ok(victim_guard) = victim_arc.read() else {
-            return primary_damage;
-        };
-
-        self.estimate_weapon_template_damage_for_object(source_id, &victim_guard, bonus)
-    }
-
-    pub(super) fn estimate_weapon_template_damage_for_object(
-        &self,
-        source_id: crate::common::ObjectID,
-        victim_guard: &crate::object::Object,
-        bonus: &WeaponBonus,
-    ) -> f32 {
-        let primary_damage = self.get_primary_damage(bonus);
-
-        if let Some(special) = estimate_weapon_targetability_specials(
-            self.damage_type,
-            self.death_type,
-            self.allow_attack_garrisoned_bldgs,
-            victim_guard,
-        ) {
-            return special;
-        }
-
-        let damage_info = crate::damage::DamageInfoInput {
-            damage_type: crate::damage::DamageType::from_u32(self.damage_type as u32),
-            death_type: crate::damage::DeathType::from_u32(self.death_type as u32),
-            source_id,
-            amount: primary_damage,
-            ..Default::default()
-        };
-        victim_guard.estimate_damage(&damage_info)
-    }
 }
 
-/// C++ WeaponTemplate::estimateWeaponTemplateDamage specials (Weapon.cpp:562-614).
-fn estimate_weapon_targetability_specials(
-    damage_type: DamageType,
-    death_type: DeathType,
-    allow_attack_garrisoned_bldgs: bool,
-    victim: &crate::object::Object,
-) -> Option<f32> {
-    if victim.is_kind_of(KindOf::Shrubbery) {
-        return Some(if death_type == DeathType::Burned {
-            1.0
-        } else {
-            0.0
-        });
-    }
-    let sniper = damage_type == DamageType::Sniper && victim.is_kind_of(KindOf::Structure);
-    let clears_building = damage_type == DamageType::Surrender || allow_attack_garrisoned_bldgs;
-    if (sniper || clears_building)
-        && let Some(contain) = victim.get_contain()
-        && let Ok(guard) = contain.try_lock()
-    {
-        let occupied = guard.get_contained_count() > 0;
-        if sniper && !occupied {
-            return Some(0.0);
-        }
-        if clears_building
-            && occupied
-            && guard.is_garrisonable()
-            && !guard.is_immune_to_clear_building_attacks()
-        {
-            return Some(1.0);
-        }
-    }
-    if damage_type == DamageType::Disarm {
-        if victim.is_kind_of(KindOf::Mine)
-            || victim.is_kind_of(KindOf::BoobyTrap)
-            || victim.is_kind_of(KindOf::Demotrap)
-        {
-            return Some(1.0);
-        }
-        return Some(0.0);
-    }
-    if damage_type == DamageType::Deploy && !victim.is_airborne_target() {
-        return Some(1.0);
-    }
-    None
-}

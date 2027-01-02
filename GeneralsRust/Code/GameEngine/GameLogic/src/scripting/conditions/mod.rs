@@ -5,4 +5,9 @@
 
 mod helpers;
 
-pub use helpers::{HostObjectTriggerPersist, HostScriptPlayerCensus, HostScriptQuery, HostScriptQueryObject, HostScriptQuerySnapshot, HostTechBuildingCensus, HostTriggerSlotPersist, HostTriggerWorld, ScriptSurfacesAllowed, host_object_did_enter, host_object_did_exit};
+pub use helpers::HostScriptQuery;
+pub(crate) use helpers::HostScriptQueryObject;
+pub use helpers::HostScriptQuerySnapshot;
+pub use helpers::HostTechBuildingCensus;
+pub use helpers::host_object_did_enter;
+pub use helpers::host_object_did_exit;

@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 /// registry is the owner; callers must not store these handles (host-only runs
 /// have an empty registry, so id-keyed lookups fail closed there — see the
 /// Wave 276 gates in `ai/turret.rs`).
-pub type SharedObjectHandle = Arc<RwLock<Object>>;
+pub(crate) type SharedObjectHandle = Arc<RwLock<Object>>;
 
 /// Internal storage for the registry.
 #[derive(Default)]
@@ -42,10 +42,6 @@ impl RegistryStore {
     fn get(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
         self.objects.get(&id).cloned()
     }
-
-    fn contains(&self, id: ObjectID) -> bool {
-        self.objects.contains_key(&id)
-    }
 }
 
 struct OwningGameLogic {
@@ -55,7 +51,7 @@ struct OwningGameLogic {
 
 /// Public façade matching the legacy `ObjectRegistry` API.
 #[derive(Default)]
-pub struct ObjectRegistry {
+pub(crate) struct ObjectRegistry {
     store: RwLock<RegistryStore>,
     /// Wave 247: lock-free empty short-circuit for host/presentation path.
     /// Kept in sync under the same write lock as map mutations.
@@ -123,7 +119,7 @@ impl ObjectRegistry {
     }
 
     /// Register a live object handle.
-    pub fn register_object(&self, id: ObjectID, object: &SharedObjectHandle) {
+    pub(crate) fn register_object(&self, id: ObjectID, object: &SharedObjectHandle) {
         // Direct factory registrations can precede GameLogic admission.
         if let Ok(mut actor) = object.try_write() {
             actor.record_admission(object);
@@ -150,36 +146,6 @@ impl ObjectRegistry {
         // Object::drop can query the registry through pathfinder cleanup.
         // Never run it while this registry's write lock is held.
         drop(replaced);
-    }
-
-    /// Snapshot only sparse carriers in ID order, releasing the index before
-    /// any scan can fire, retire or create an object.
-    pub(crate) fn point_defense_carriers(&self) -> Vec<(ObjectID, SharedObjectHandle)> {
-        if self.is_empty() {
-            return Vec::new();
-        }
-        let store = crate::read_or_recover(&self.store);
-        store
-            .point_defense
-            .iter()
-            .filter_map(|&id| Some((id, store.get(id)?)))
-            .collect()
-    }
-
-    pub(crate) fn forget_empty_defense(&self, id: ObjectID, actor: &SharedObjectHandle) {
-        let mut store = crate::write_or_recover(&self.store);
-        if store
-            .objects
-            .get(&id)
-            .is_some_and(|current| Arc::ptr_eq(current, actor))
-        {
-            store.point_defense.remove(&id);
-        }
-    }
-
-    /// Remove a handle from the registry.
-    pub fn unregister_object(&self, id: ObjectID) {
-        self.unregister(id, None);
     }
 
     /// A queued object or projectile may outlive its numeric ID.
@@ -212,69 +178,36 @@ impl ObjectRegistry {
         store.destroy_list.push_back((id, Arc::clone(actor)));
     }
 
-    pub(crate) fn pop_destroy(&self) -> Option<(ObjectID, SharedObjectHandle)> {
-        crate::write_or_recover(&self.store)
-            .destroy_list
-            .pop_front()
-    }
-
-    pub(crate) fn retry_destroy(&self, id: ObjectID, actor: &SharedObjectHandle) {
-        crate::write_or_recover(&self.store)
-            .destroy_list
-            .push_front((id, Arc::clone(actor)));
-    }
-
     /// The world and its GameLogic share one index, including during update.
-    pub fn get_object(&self, id: ObjectID) -> Option<SharedObjectHandle> {
+    pub(crate) fn get_object(&self, id: ObjectID) -> Option<SharedObjectHandle> {
         if self.is_empty() {
             return None;
         }
         self.store.read().ok()?.get(id)
     }
 
-    pub fn contains(&self, id: ObjectID) -> bool {
-        !self.is_empty() && self.store.read().is_ok_and(|store| store.contains(id))
-    }
-
     /// Borrow-first object access without keeping an Arc at the call site.
     /// Prefer this over `get_object(id).read()` when the registry handle need
     /// not outlive the callback. Intermediate step toward retiring Arc stores.
-    pub fn with_object<R>(&self, id: ObjectID, f: impl FnOnce(&Object) -> R) -> Option<R> {
+    pub(crate) fn with_object<R>(&self, id: ObjectID, f: impl FnOnce(&Object) -> R) -> Option<R> {
         let arc = self.get_object(id)?;
         let guard = arc.read().ok()?;
         Some(f(&guard))
     }
 
     /// Mutable borrow-first object access without keeping an Arc at the call site.
-    pub fn with_object_mut<R>(&self, id: ObjectID, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
+    pub(crate) fn with_object_mut<R>(&self, id: ObjectID, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
         let arc = self.get_object(id)?;
         let mut guard = arc.write().ok()?;
         Some(f(&mut guard))
     }
 
     #[inline]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.live_count.load(Ordering::Acquire) == 0
     }
 
-    pub fn store_is_empty(&self) -> bool {
-        self.is_empty()
-    }
-
-    pub fn get_all_objects(&self) -> Vec<SharedObjectHandle> {
-        if self.is_empty() {
-            return Vec::new();
-        }
-        let mut objects: Vec<_> = crate::read_or_recover(&self.store)
-            .objects
-            .iter()
-            .map(|(&id, actor)| (id, Arc::clone(actor)))
-            .collect();
-        objects.sort_unstable_by_key(|(id, _)| *id);
-        objects.into_iter().map(|(_, actor)| actor).collect()
-    }
-
-    pub fn get_all_object_ids(&self) -> Vec<ObjectID> {
+    pub(crate) fn get_all_object_ids(&self) -> Vec<ObjectID> {
         if self.is_empty() {
             return Vec::new();
         }
@@ -286,7 +219,7 @@ impl ObjectRegistry {
     }
 
     /// Clear all registered handles.
-    pub fn clear(&self) {
+    pub(crate) fn clear(&self) {
         let removed = if let Ok(mut guard) = self.store.write() {
             let removed = std::mem::take(&mut *guard);
             self.set_live_count(0);
@@ -298,46 +231,11 @@ impl ObjectRegistry {
         // world-side registrations, so release the lock before dropping them.
         drop(removed);
     }
-
-}
-
-/// Object lookup for a module: its owning world's registry (C++
-/// `TheGameLogic->findObjectByID` of that engine). There is no
-/// published-world variant; an unbound module resolves nothing.
-pub enum ObjectLookup {
-    /// The owning world's registry; `None` when unbound or retired.
-    World(Option<Arc<ObjectRegistry>>),
-}
-
-impl ObjectLookup {
-    pub fn get_object(&self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
-        match self {
-            Self::World(registry) => registry.as_ref()?.get_object(id),
-        }
-    }
-
-    pub fn contains(&self, id: ObjectID) -> bool {
-        match self {
-            Self::World(registry) => registry.as_ref().is_some_and(|r| r.contains(id)),
-        }
-    }
-
-    pub fn with_object<R>(&self, id: ObjectID, f: impl FnOnce(&Object) -> R) -> Option<R> {
-        let arc = self.get_object(id)?;
-        let guard = arc.read().ok()?;
-        Some(f(&guard))
-    }
-
-    pub fn with_object_mut<R>(&self, id: ObjectID, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
-        let arc = self.get_object(id)?;
-        let mut guard = arc.write().ok()?;
-        Some(f(&mut guard))
-    }
 }
 
 /// Call-site-compatible proxy; resolves the published world's registry.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ObjectRegistryGlobal;
+pub(crate) struct ObjectRegistryGlobal;
 
 pub static OBJECT_REGISTRY: ObjectRegistryGlobal = ObjectRegistryGlobal;
 
@@ -355,60 +253,33 @@ impl ObjectRegistryGlobal {
         })
     }
 
-    pub fn register_object(self, id: ObjectID, object: &Arc<RwLock<Object>>) {
-        self.get().register_object(id, object)
-    }
-
-    pub fn unregister_object(self, id: ObjectID) {
-        self.get().unregister_object(id)
-    }
-
-    pub fn get_object(self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
+    pub(crate) fn get_object(self, id: ObjectID) -> Option<Arc<RwLock<Object>>> {
         self.try_get()?.get_object(id)
     }
 
-    pub fn contains(self, id: ObjectID) -> bool {
-        self.try_get().is_some_and(|registry| registry.contains(id))
-    }
-
-    pub fn with_object<R>(self, id: ObjectID, f: impl FnOnce(&Object) -> R) -> Option<R> {
+    pub(crate) fn with_object<R>(self, id: ObjectID, f: impl FnOnce(&Object) -> R) -> Option<R> {
         self.get().with_object(id, f)
     }
 
-    pub fn with_object_mut<R>(self, id: ObjectID, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
+    pub(crate) fn with_object_mut<R>(self, id: ObjectID, f: impl FnOnce(&mut Object) -> R) -> Option<R> {
         self.get().with_object_mut(id, f)
     }
 
-    pub fn is_empty(self) -> bool {
+    pub(crate) fn is_empty(self) -> bool {
         // Host matches never admit crate Objects; unbound ⇒ empty (fail closed).
         self.try_get().map(|registry| registry.is_empty()).unwrap_or(true)
     }
 
-    pub fn store_is_empty(self) -> bool {
-        self.try_get()
-            .map(|registry| registry.store_is_empty())
-            .unwrap_or(true)
-    }
-
-    pub fn get_all_objects(self) -> Vec<Arc<RwLock<Object>>> {
-        self.get().get_all_objects()
-    }
-
-    pub fn get_all_object_ids(self) -> Vec<ObjectID> {
+    pub(crate) fn get_all_object_ids(self) -> Vec<ObjectID> {
         self.get().get_all_object_ids()
     }
-
-    pub fn clear(self) {
-        self.get().clear()
-    }
-
 }
 
 /// Process-wide mutex for tests that clear/register objects on the shared
 /// [`OBJECT_REGISTRY`] / GameLogic singleton. Parallel weapon collision tests
 /// otherwise clobber each other mid-assertion.
 #[cfg(test)]
-pub fn test_isolation_lock() -> &'static std::sync::Mutex<()> {
+pub(crate) fn test_isolation_lock() -> &'static std::sync::Mutex<()> {
     test_isolation_lock_cell::LOCK.get_or_init(|| std::sync::Mutex::new(()))
 }
 

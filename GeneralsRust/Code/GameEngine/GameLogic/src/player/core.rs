@@ -119,7 +119,7 @@ pub struct Player {
 impl Player {
     /// Create a player that belongs to no world: its rank catalog is empty,
     /// so it never reads another world's `Rank.ini`.
-    pub fn new(player_index: PlayerIndex) -> Self {
+    pub(crate) fn new(player_index: PlayerIndex) -> Self {
         Self::with_rank_catalog(player_index, crate::system::rank_info::RankCatalog::default())
     }
 
@@ -145,7 +145,7 @@ impl Player {
         self.owner_world.as_ref().and_then(std::sync::Weak::upgrade)
     }
 
-    pub fn with_rank_catalog(
+    pub(crate) fn with_rank_catalog(
         player_index: PlayerIndex,
         rank_catalog: crate::system::rank_info::RankCatalog,
     ) -> Self {
@@ -258,71 +258,17 @@ impl Player {
     }
 
     /// Get the player ID (player index)
-    pub fn get_id(&self) -> PlayerIndex {
+    pub(crate) fn get_id(&self) -> PlayerIndex {
         self.player_index
     }
 
-    pub fn get_build_list(&self) -> Option<&BuildListInfo> {
-        self.build_list.as_deref()
-    }
-
-    pub fn set_build_list(&mut self, build_list: Option<BuildListInfo>) {
-        self.build_list = build_list.map(Box::new);
-    }
-
-    /// C++ `Player::addToBuildList` — prepend a live factory/structure to the build list.
-    pub fn add_to_build_list(
-        &mut self,
-        object_id: crate::common::ObjectID,
-        template_name: AsciiString,
-        location: Coord3D,
-        angle: Real,
-    ) {
-        let mut info = BuildListInfo::new();
-        info.set_template_name(template_name);
-        info.set_location(location);
-        info.set_angle(angle);
-        info.set_object_id(object_id);
-        info.set_num_rebuilds(0); // can't rebuild placed factories
-        info.set_next_build_list_boxed(self.build_list.take());
-        self.build_list = Some(Box::new(info));
-    }
-
-    pub fn is_skirmish_ai(&self) -> Bool {
+    pub(crate) fn is_skirmish_ai(&self) -> Bool {
         self.is_skirmish_ai
     }
 
     /// C++ `Player::isSkirmishAIPlayer` (Player.cpp:1156-1159).
-    pub fn is_skirmish_ai_player(&self) -> bool {
+    pub(crate) fn is_skirmish_ai_player(&self) -> bool {
         self.is_skirmish_ai()
-    }
-
-    /// Get all objects owned by this player
-    /// Matches C++ Player::getObjectList
-    pub fn get_all_objects(&self) -> Vec<crate::common::ObjectID> {
-        self.owned_objects.clone()
-    }
-
-    /// Count objects by thing template, matching C++ Player::countObjectsByThingTemplate.
-    pub fn count_objects_by_thing_template(
-        &self,
-        templates: &[Arc<dyn ThingTemplate>],
-        ignore_dead: Bool,
-        ignore_under_construction: Bool,
-        counts: &mut [Int],
-    ) {
-        counts.fill(0);
-        for &id in &self.owned_objects {
-            let _ = crate::object::registry::OBJECT_REGISTRY.with_object(id, |object| {
-                self.count_object_template(
-                    object,
-                    templates,
-                    ignore_dead,
-                    ignore_under_construction,
-                    counts,
-                );
-            });
-        }
     }
 
     /// Add an object whose caller already owns or borrowed its Object value.
@@ -438,44 +384,6 @@ impl Player {
         Some(!self.energy.has_sufficient_power_at(frame()))
     }
 
-    /// Get mutable upgrade manager for this player
-    pub fn get_upgrade_manager_mut(&mut self) -> Option<&mut PlayerUpgradeManager> {
-        Some(&mut self.upgrade_manager)
-    }
-
-    /// Update player state each frame
-    pub fn update(&mut self) {
-        if self.energy.get_power_sabotaged_till_frame() != 0
-            && let Some(brownout) = self.expire_power_sabotage_at(TheGameLogic::get_frame())
-        {
-            self.set_brownout_radar(brownout);
-            Self::apply_power_brownout_to_owned_objects(self.player_index, brownout);
-        }
-    }
-
-    pub(crate) fn power_sabotage_expires_at(&self, frame: u32) -> bool {
-        let sabotage_frame = self.energy.get_power_sabotaged_till_frame();
-        sabotage_frame != 0 && frame > sabotage_frame
-    }
-
-    /// Player.cpp:698–701 clears sabotage strictly after the saved deadline.
-    /// The caller delivers the resulting radar and object effects.
-    pub(crate) fn expire_power_sabotage_at(&mut self, frame: u32) -> Option<bool> {
-        if !self.power_sabotage_expires_at(frame) {
-            return None;
-        }
-        self.energy.set_power_sabotaged_till_frame(0);
-        Some(!self.energy.has_sufficient_power_at(frame))
-    }
-
-    /// Called when a new map is loaded
-    pub fn new_map(&mut self) {
-        // C++ Player.cpp:729-733 newMap preserves radar counters and restriction.
-        self.special_power_ready_timers.clear();
-        self.attacked_by = [false; MAX_PLAYER_COUNT];
-        self.attacked_frame = 0;
-    }
-
     pub(super) fn add_new_shared_special_power_timer(
         &mut self,
         template: &SpecialPowerTemplate,
@@ -487,7 +395,7 @@ impl Player {
         self.special_power_ready_timers.push(timer);
     }
 
-    pub fn reset_or_start_special_power_ready_frame(&mut self, template: &SpecialPowerTemplate) {
+    pub(crate) fn reset_or_start_special_power_ready_frame(&mut self, template: &SpecialPowerTemplate) {
         let now = TheGameLogic::get_frame();
         let lookup_id = template.get_id();
         let mut needs_insert = true;
@@ -505,27 +413,7 @@ impl Player {
         }
     }
 
-    pub fn express_special_power_ready_frame(
-        &mut self,
-        template: &SpecialPowerTemplate,
-        frame: UnsignedInt,
-    ) {
-        let lookup_id = template.get_id();
-        let mut needs_insert = true;
-        for timer in &mut self.special_power_ready_timers {
-            if timer.template_id == lookup_id {
-                timer.ready_frame = frame;
-                needs_insert = false;
-                break;
-            }
-        }
-
-        if needs_insert {
-            self.add_new_shared_special_power_timer(template, frame);
-        }
-    }
-
-    pub fn get_or_start_special_power_ready_frame(
+    pub(crate) fn get_or_start_special_power_ready_frame(
         &mut self,
         template: &SpecialPowerTemplate,
     ) -> UnsignedInt {
@@ -651,22 +539,17 @@ impl Player {
         self.attacked_frame = 0;
     }
 
-    /// Set default team
-    pub fn set_default_team(&mut self, team: Option<Arc<RwLock<Team>>>) {
-        self.default_team = team;
-    }
-
-    pub fn get_default_team(&self) -> Option<Arc<RwLock<Team>>> {
+    pub(crate) fn get_default_team(&self) -> Option<Arc<RwLock<Team>>> {
         self.default_team.as_ref().map(Arc::clone)
     }
 
     /// C++ Player::getPlayerTeams() — team prototypes owned by this player.
-    pub fn get_player_team_prototypes(&self) -> &[Arc<TeamPrototype>] {
+    pub(crate) fn get_player_team_prototypes(&self) -> &[Arc<TeamPrototype>] {
         &self.player_team_prototypes
     }
 
     /// C++ Player::addTeamToList (Player.cpp:1729-1738).
-    pub fn add_team_to_list(&mut self, team: Arc<TeamPrototype>) {
+    pub(crate) fn add_team_to_list(&mut self, team: Arc<TeamPrototype>) {
         if self
             .player_team_prototypes
             .iter()
@@ -678,7 +561,7 @@ impl Player {
     }
 
     /// C++ Player::removeTeamFromList (Player.cpp:1742-1752).
-    pub fn remove_team_from_list(&mut self, team: &Arc<TeamPrototype>) {
+    pub(crate) fn remove_team_from_list(&mut self, team: &Arc<TeamPrototype>) {
         if let Some(index) = self
             .player_team_prototypes
             .iter()
@@ -689,11 +572,8 @@ impl Player {
     }
 
     // Getters for core properties
-    pub fn get_player_display_name(&self) -> &String {
-        &self.player_display_name
-    }
 
-    pub fn get_player_name_key(&self) -> NameKeyType {
+    pub(crate) fn get_player_name_key(&self) -> NameKeyType {
         self.player_name_key
     }
 
@@ -701,27 +581,11 @@ impl Player {
         self.mp_start_index = index;
     }
 
-    pub fn set_is_preorder(&mut self, value: Bool) {
-        self.is_preorder = value;
-    }
-
     pub fn get_side(&self) -> &String {
         &self.side
     }
 
-    pub fn get_base_side(&self) -> &String {
-        &self.base_side
-    }
-
-    pub fn get_player_template(&self) -> Option<&Arc<PlayerTemplate>> {
+    pub(crate) fn get_player_template(&self) -> Option<&Arc<PlayerTemplate>> {
         self.player_template.as_ref()
-    }
-
-    pub fn get_object_ids(&self) -> Vec<ObjectID> {
-        let obj_manager = get_object_manager();
-        let Ok(manager) = obj_manager.read() else {
-            return Vec::new();
-        };
-        manager.get_objects_owned_by_player(self.player_index as UnsignedInt)
     }
 }

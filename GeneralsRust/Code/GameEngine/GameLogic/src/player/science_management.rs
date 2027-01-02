@@ -10,10 +10,8 @@
 //! Matches C++ Player.cpp lines 2430-2700 (science and rank management)
 
 use crate::common::*;
-use crate::helpers::TheGameLogic;
-use crate::player::{Player, ScienceVec};
+use crate::player::Player;
 use crate::scripting::engine::with_script_engine_mut;
-use game_engine::common::rts::science::get_science_store;
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType};
 
 impl Player {
@@ -28,23 +26,8 @@ impl Player {
         }
     }
 
-    /// The rank catalog of the world that created this Player.
-    pub fn rank_catalog(&self) -> &crate::system::rank_info::RankCatalog {
-        &self.rank_catalog
-    }
-
-    /// C++ `Player::getSkillPointsLevelUp` (Player.h:653).
-    pub fn get_skill_points_level_up(&self) -> Int {
-        self.level_up
-    }
-
-    /// C++ `Player::getSkillPointsLevelDown` (Player.h:654).
-    pub fn get_skill_points_level_down(&self) -> Int {
-        self.level_down
-    }
-
     /// Reset rank state to defaults (matches C++ Player::resetRank)
-    pub fn reset_rank_impl(&mut self) {
+    pub(crate) fn reset_rank_impl(&mut self) {
         self.reset_rank_impl_for_world(None, 0, None);
     }
 
@@ -86,203 +69,6 @@ impl Player {
         self.reset_sciences_impl_for_world(world, frame);
     }
 
-    /// Set rank level and grant associated sciences (matches C++ Player::setRankLevel)
-    ///
-    /// This is called when:
-    /// - Player levels up from experience
-    /// - Rank is explicitly set by script/command
-    /// - Loading from save game
-    ///
-    /// The C++ implementation is in Player.cpp lines 2656-2700.
-    ///
-    /// # Parameters
-    /// - `new_level`: The new rank level (1-based)
-    ///
-    /// # Returns
-    /// Returns true if the rank actually changed
-    pub fn set_rank_level_impl(&mut self, new_level: Int, rank_level_limit: Int) -> Bool {
-        self.set_rank_level_impl_for_world(new_level, rank_level_limit, None, 0, None)
-    }
-
-    /// Rank mutation against the explicitly receiving world's rank catalog.
-    pub fn set_rank_level_impl_for_world(
-        &mut self,
-        new_level: Int,
-        rank_level_limit: Int,
-        world: Option<&crate::system::engine_stores::WorldServices>,
-        frame: u32,
-        general_name: Option<&str>,
-    ) -> Bool {
-        let mut new_level = new_level;
-        let old_spp = self.science_purchase_points;
-        let old_level = self.rank_level;
-
-        // Clamp to valid range (C++ Player.cpp:2657-2662)
-        if new_level < 1 {
-            new_level = 1;
-        }
-
-        // Get rank count from the rank info store
-        let rank_arc = self.rank_store_for(world);
-        {
-            let rank_store = rank_arc.read();
-            let rank_count = rank_store.get_rank_level_count() as Int;
-            // Empty store (unit fixtures) must not clamp every rank to 0.
-            if rank_count > 0 && new_level > rank_count {
-                new_level = rank_count;
-            }
-        }
-
-        // Check against game logic rank limit
-        // In C++: if (newLevel > TheGameLogic->getRankLevelLimit())
-        if new_level > rank_level_limit {
-            new_level = rank_level_limit;
-        }
-
-        if self.rank_level == new_level {
-            return false; // No change
-        }
-
-        if new_level < self.rank_level {
-            self.reset_rank_impl_for_world(world, frame, general_name);
-        }
-
-        // Update level-up threshold for next level (C++ Player.cpp:2665-2681)
-        let rank_arc = self.rank_store_for(world);
-        let sciences_to_grant = {
-            let rank_store = rank_arc.read();
-            let mut sciences_to_grant = Vec::new();
-            // Set m_levelUp to the skill points needed for the next rank
-            // If we're at max rank, set to INT_MAX
-            if let Some(next_rank) = rank_store.get_rank_info((new_level + 1) as usize) {
-                self.level_up = next_rank.skill_points_needed;
-            } else {
-                self.level_up = Int::MAX;
-            }
-
-            // If we gained levels, grant sciences for the new rank
-            if new_level > self.rank_level {
-                for level in (self.rank_level + 1)..=new_level {
-                    if let Some(rank_info) = rank_store.get_rank_info(level as usize) {
-                        // Grant science purchase points (C++ Player.cpp:2683)
-                        self.science_purchase_points += rank_info.science_purchase_points_granted;
-                        if self.science_purchase_points < 0 {
-                            self.science_purchase_points = 0;
-                        }
-
-                        // Ensure skill points are at least this rank's threshold
-                        if self.skill_points < rank_info.skill_points_needed {
-                            self.skill_points = rank_info.skill_points_needed;
-                        }
-                        self.level_down = rank_info.skill_points_needed;
-
-                        // Collect sciences before dropping the grouped def_stores lock.
-                        sciences_to_grant.extend_from_slice(&rank_info.sciences_granted);
-                    }
-                }
-            }
-            sciences_to_grant
-        };
-        // Grant all sciences for this rank (C++ Player.cpp:2685-2691)
-        for science in sciences_to_grant {
-            self.add_science_impl_for_world(science, world, frame);
-        }
-
-        self.rank_level = new_level;
-        if let Some(world) = world {
-            // This entry point is called with the exact local player lent by
-            // the receiving roster, not an identity inferred from an active world.
-            if self.level_up != 0
-                && let Ok(mut eva) = world.eva().lock() {
-                    eva.queued.push(crate::helpers::EvaEvent::GeneralLevelUp);
-                }
-            let hooks = world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone());
-            if let Some(hooks) = hooks {
-                hooks.on_player_rank_changed(self.player_index, self.rank_level, self.science_purchase_points);
-                if old_spp != self.science_purchase_points {
-                    hooks.on_player_science_purchase_points_changed(self.player_index, self.science_purchase_points);
-                }
-            }
-        } else if let Some(world) = self.owning_world_services().filter(|_| self.is_local_player()) {
-            // No lent world: the Player's own world (C++ TheEva/TheControlBar
-            // of its GameEngine). A Player of no world plays and marks nothing.
-            if self.level_up != 0 {
-                let _ = crate::helpers::TheEva::set_should_play_in(&world, crate::helpers::EvaEvent::GeneralLevelUp);
-            }
-            let hooks = world.control_bar_ui_hooks().lock().ok().and_then(|hooks| hooks.clone());
-            if let Some(hooks) = hooks {
-                hooks.on_player_rank_changed(self.player_index, self.rank_level, self.science_purchase_points);
-                if old_spp != self.science_purchase_points {
-                    hooks.on_player_science_purchase_points_changed(self.player_index, self.science_purchase_points);
-                }
-            }
-        }
-        true
-    }
-
-    /// Add skill points and auto-level up (matches C++ Player::addSkillPoints)
-    ///
-    /// Skill points are earned from:
-    /// - Killing enemy units (based on unit cost and veterancy)
-    /// - Mission objectives
-    /// - Script awards
-    ///
-    /// C++ implementation is in Player.cpp lines 2437-2458.
-    ///
-    /// # Parameters
-    /// - `delta`: Skill points to add (can be negative)
-    ///
-    /// # Returns
-    /// Returns true if the player gained or lost levels as a result
-    pub fn add_skill_points_impl(&mut self, delta: Int, rank_level_limit: Int) -> Bool {
-        // Apply skill points modifier (from upgrades, difficulty, etc.)
-        // C++ Player.cpp:2439 - REAL_TO_INT_CEIL(m_skillPointsModifier * INT_TO_REAL(delta))
-        let delta = game_engine::base_type::real_to_int_ceil(self.skill_points_modifier * delta as Real);
-
-        if delta == 0 {
-            return false;
-        }
-
-        // Get level cap from rank info store and game logic (C++ Player.cpp:2444-2445)
-        // The read guard ends with this block: set_rank_level below refreshes
-        // the same catalog under a write lock.
-        let rank_arc = self.rank_catalog.store();
-        let rank_store_guard = rank_arc.read();
-        let point_cap = {
-            let rank_store = &*rank_store_guard;
-            // Cap at the lowest point of cap level, not highest
-            let rank_count = rank_store.get_rank_level_count() as Int;
-            let cap_level = rank_count.min(rank_level_limit);
-
-            // Get the skill points needed for the cap level
-            if let Some(cap_rank) = rank_store.get_rank_info(cap_level as usize) {
-                cap_rank.skill_points_needed
-            } else {
-                Int::MAX
-            }
-        };
-
-        drop(rank_store_guard);
-
-        // Add skill points, clamped to cap (C++ Player.cpp:2448)
-        let mut level_gained = false;
-        self.skill_points = (self.skill_points + delta).min(point_cap);
-
-        // C++ Player.cpp:2449 — while skill points reach m_levelUp.
-        // setRankLevel raises m_levelUp, or sets INT_MAX when there is no next rank.
-        loop {
-            if self.skill_points < self.level_up {
-                break;
-            }
-            if !self.set_rank_level(self.rank_level + 1, rank_level_limit) {
-                break;
-            }
-            level_gained = true;
-        }
-
-        level_gained
-    }
-
     /// Copy native purchase points to the fallback roster used by the ControlBar.
     /// Only the receiving roster's local player may send a HUD notification.
     pub fn project_native_science_purchase_points(
@@ -300,26 +86,6 @@ impl Player {
         }) {
             hooks.on_player_science_purchase_points_changed(self.player_index, points);
         }
-    }
-
-    /// Add a science to the player (matches C++ Player::addScience)
-    ///
-    /// This is the main entry point for granting sciences, whether purchased or granted.
-    /// Handles:
-    /// - Adding science to player's list
-    /// - Activating special powers that require this science
-    /// - Notifying script engine
-    /// - Updating UI
-    ///
-    /// C++ implementation is in Player.cpp lines 2503-2552.
-    ///
-    /// # Parameters
-    /// - `science`: The science to add
-    ///
-    /// # Returns
-    /// Returns true if the science was added (false if already had it)
-    pub fn add_science_impl(&mut self, science: ScienceType) -> Bool {
-        self.add_science_impl_for_world(science, None, 0)
     }
 
     pub fn add_science_impl_for_world(
@@ -364,7 +130,7 @@ impl Player {
                 for object_id in owned_ids {
                     if let Some(instance_arc) = manager.get_object(object_id) {
                         let instance_lock = instance_arc;
-                        if let Ok(mut instance) = instance_lock.write() {
+                        if let Ok(instance) = instance_lock.write() {
                             for mut behavior in instance.get_behavior_modules() {
                                 if let Ok(mut module_guard) = behavior.access()
                                     && let Some(module) =
@@ -413,18 +179,6 @@ impl Player {
         true
     }
 
-    /// Reset sciences to intrinsic + rank-granted sciences (matches C++ Player::resetSciences)
-    ///
-    /// This is called when:
-    /// - Loading a saved game
-    /// - Changing player template
-    /// - Resetting player state
-    ///
-    /// C++ implementation is in Player.cpp lines 2478-2499.
-    pub fn reset_sciences_impl(&mut self) {
-        self.reset_sciences_impl_for_world(None, 0);
-    }
-
     fn reset_sciences_impl_for_world(&mut self, world: Option<&crate::system::engine_stores::WorldServices>, frame: u32) {
         // The constructor and template init both reset rank without a borrowed
         // world. Use the player's own receiver unless the caller lent one.
@@ -469,16 +223,6 @@ impl Player {
                         engine.notify_of_acquired_science(self.get_id() as usize, science);
                     }
                 }
-    }
-
-    /// Get all sciences currently available to this player
-    ///
-    /// This is a helper method not in the C++ version, but useful for UI display.
-    ///
-    /// # Returns
-    /// Returns a reference to the player's science vector
-    pub fn get_sciences(&self) -> &ScienceVec {
-        &self.sciences
     }
 }
 

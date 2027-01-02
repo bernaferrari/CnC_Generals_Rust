@@ -4,7 +4,7 @@ use crate::common::*;
 
 /// One selected condition state's values; no module handles or mutable state.
 #[derive(Debug)]
-pub struct ProjectileLaunchPlan {
+pub(crate) struct ProjectileLaunchPlan {
     pub(crate) launch: Option<Matrix3D>,
     pub(crate) apply_attachment: bool,
     pub(crate) turret_positions: [Coord3D; 2],

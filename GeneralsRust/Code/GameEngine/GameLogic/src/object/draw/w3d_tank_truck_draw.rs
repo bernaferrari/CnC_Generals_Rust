@@ -1,13 +1,12 @@
 use super::draw_module::*;
 use super::w3d_truck_draw::*;
 use crate::common::*;
-use crate::helpers::{MeshUvOverrideState, TheGameClient, TheGameLogic, TheParticleSystemManager};
-use game_engine::common::ini::{INI, INIError};
+use crate::helpers::{MeshUvOverrideState, TheGameClient, TheParticleSystemManager};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
-pub use game_engine::common::thing::draw_module_data::W3DTankTruckDrawModuleData;
+pub(crate) use game_engine::common::thing::draw_module_data::W3DTankTruckDrawModuleData;
 
 pub struct W3DTankTruckDraw {
     data: ModuleDataHandle,
@@ -23,9 +22,6 @@ pub struct W3DTankTruckDraw {
 }
 
 impl W3DTankTruckDraw {
-    pub fn new(data: W3DTankTruckDrawModuleData) -> Self {
-        Self::new_with_module_data(ModuleDataHandle::new(data))
-    }
     pub fn new_with_module_data(data: ModuleDataHandle) -> Self {
         Self {
             base: W3DTruckDraw::new_with_module_data(data.clone()),
@@ -47,15 +43,11 @@ impl W3DTankTruckDraw {
     ) -> Option<String> {
         self.base.fx_bone_name_for_shot(weapon_slot, barrel_index)
     }
-    pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
+    pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
     }
 
-    pub fn owner_id(&self) -> Option<ObjectID> {
-        self.base.owner_id()
-    }
-
-    pub fn on_created_with_receiving_sounds(
+    pub(crate) fn on_created_with_receiving_sounds(
         &mut self,
         landing: Option<&str>,
         powerslide: Option<&str>,
@@ -82,23 +74,23 @@ impl W3DTankTruckDraw {
         self.base.tick_live_host(template_name, physics, hidden);
     }
 
-    pub fn set_animation_loop_duration(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
     }
 
-    pub fn set_animation_completion_time(&mut self, num_frames: u32) {
+    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
         self.base.set_animation_completion_time(num_frames);
     }
 
-    pub fn set_animation_frame(&mut self, frame: i32) {
+    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
         self.base.set_animation_frame(frame);
     }
 
-    pub fn show_sub_object(&mut self, name: &str, show: bool) {
+    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
         self.base.show_sub_object(name, show);
     }
 
-    pub fn update_sub_objects(&mut self) {
+    pub(crate) fn update_sub_objects(&mut self) {
         self.base.update_sub_objects();
     }
 

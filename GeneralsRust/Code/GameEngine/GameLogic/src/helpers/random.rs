@@ -16,20 +16,6 @@ pub fn get_game_logic_random_value(lo: Int, hi: Int) -> Int {
     game_engine::common::random_value::get_game_logic_random_value(lo, hi)
 }
 
-/// Gets game logic random u32 value (convenience wrapper for u32 params)
-/// Matches C++ GetGameLogicRandomValue behavior
-pub fn game_logic_random_value(lo: u32, hi: u32) -> u32 {
-    game_engine::common::random_value::get_game_logic_random_value(lo as i32, hi as i32) as u32
-}
-
-/// Gets game logic random real value (matching C++ GetGameLogicRandomValueReal)
-pub fn get_game_logic_random_value_real(lo: Real, hi: Real) -> Real {
-    if hi <= lo {
-        return hi;
-    }
-    game_engine::common::random_value::get_game_logic_random_value_real(lo, hi)
-}
-
 /// Game logic random value macro (matching C++ GameLogicRandomValue macro)
 #[macro_export]
 macro_rules! GameLogicRandomValue {
