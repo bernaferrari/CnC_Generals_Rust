@@ -13,47 +13,6 @@
 //! - Comprehensive keyboard navigation
 //! - Custom fonts and text colors
 //! - Real-time text change notifications
-//!
-//! # Examples
-//!
-//! ## Static Text
-//!
-//! ```rust
-//! use game_client::gui::gadgets::text::*;
-//!
-//! // Create centered title text
-//! let title = StaticText::new(1, 0, 10, 400, 30)
-//!     .with_text("Game Settings")
-//!     .with_alignment(TextAlignment::Center, VerticalAlignment::Center);
-//!
-//! // Create left-aligned description with margin
-//! let desc = StaticText::new(2, 20, 50, 360, 60)
-//!     .with_text("Configure your game preferences below.")
-//!     .with_alignment(TextAlignment::Left, VerticalAlignment::Top)
-//!     .with_margins(10, 5);
-//! ```
-//!
-//! ## Text Entry
-//!
-//! ```rust
-//! // Create a username field
-//! let username = TextEntry::new(3, 20, 100, 200, 25)
-//!     .with_placeholder("Enter username...")
-//!     .with_max_length(32)
-//!     .with_validation(ValidationMode::AlphanumericOnly);
-//!
-//! // Create a password field
-//! let password = TextEntry::new(4, 20, 130, 200, 25)
-//!     .with_placeholder("Password")
-//!     .as_password()
-//!     .with_max_length(64);
-//!
-//! // Create a numeric input
-//! let port = TextEntry::new(5, 20, 160, 100, 25)
-//!     .with_placeholder("Port")
-//!     .with_validation(ValidationMode::NumericOnly)
-//!     .with_max_length(5);
-//! ```
 
 use super::*;
 use std::collections::VecDeque;
@@ -761,17 +720,6 @@ impl TextEntry {
         self.ime_cursor = cursor.min(self.ime_composition.len());
     }
 
-    /// Set text change callback
-    pub fn with_change_callback(mut self, callback: TextEntryCallback) -> Self {
-        self.change_callback = Some(callback);
-        self
-    }
-
-    /// Set change callback (mutable)
-    pub fn set_change_callback(&mut self, callback: TextEntryCallback) {
-        self.change_callback = Some(callback);
-    }
-
     /// Set text color
     pub fn with_text_color(mut self, color: Color) -> Self {
         self.text_color = Some(color);
@@ -785,12 +733,6 @@ impl TextEntry {
     /// Set background color
     pub fn with_background_color(mut self, color: Color) -> Self {
         self.background_color = Some(color);
-        self
-    }
-
-    /// Set border color
-    pub fn with_border_color(mut self, color: Color) -> Self {
-        self.border_color = Some(color);
         self
     }
 

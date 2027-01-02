@@ -107,7 +107,7 @@ fn emp_spark_delay_cannot_follow_a_reused_id_into_a_peer_manager() {
         peer: manager(name),
         next_is_peer: false,
     };
-    let collision = owner.peer.create_preset_system_at(name, Vec3::ZERO).unwrap();
+    let collision = owner.peer.create_particle_system_at(name, Vec3::ZERO).unwrap();
     owner.peer.find_particle_system_mut(collision).unwrap().set_initial_delay(123);
     world.spawn_emp_sparks_on_victim(victim, 150, &mut owner);
     assert!(owner.creation.active_system_count() >= 15);
@@ -131,7 +131,7 @@ fn emp_delay_requires_the_original_receipt_even_after_clone_and_reset() {
     host.clone().set_emp_spark_delay(id, 12, &mut particles);
     assert_eq!(delay(&particles), 63, "a saved numeric ID is not a receipt");
     particles.reset().unwrap();
-    assert_eq!(particles.create_preset_system_at(name, Vec3::ZERO).unwrap(), client);
+    assert_eq!(particles.create_particle_system_at(name, Vec3::ZERO).unwrap(), client);
     particles.find_particle_system_mut(client).unwrap().set_initial_delay(44);
     host.set_emp_spark_delay(id, 99, &mut particles);
     assert_eq!(delay(&particles), 44, "reset issued a new manager namespace");
@@ -149,7 +149,7 @@ fn projectile_position_updates_only_the_receiving_generation() {
         .spawn_projectile_exhaust(Vec3::ZERO, 1, shooter, Some(projectile), name, &mut first)
         .unwrap();
     let client = client_id(&host, id);
-    let peer_id = peer.create_preset_system_at(name, Vec3::ZERO).unwrap();
+    let peer_id = peer.create_particle_system_at(name, Vec3::ZERO).unwrap();
     assert_eq!(client, peer_id);
     let moved = Vec3::new(11., 22., 33.);
     let updates = [(projectile, shooter, moved, name.to_owned())];
@@ -163,7 +163,7 @@ fn projectile_position_updates_only_the_receiving_generation() {
         Vec3::new(11., 33., 22.)
     );
     first.reset().unwrap();
-    let reused = first.create_preset_system_at(name, Vec3::ZERO).unwrap();
+    let reused = first.create_particle_system_at(name, Vec3::ZERO).unwrap();
     assert_eq!(client, reused);
     host.sync_projectile_exhausts(4, &updates, &mut first);
     assert_eq!(first.find_particle_system(reused).unwrap().position(), Vec3::ZERO);
@@ -277,7 +277,7 @@ fn receiving_particle_bindings_reject_peer_reset_clone_and_historical_ownership(
     let host = source(&mut registry, "OwnedNamespace", &mut first);
     let first_id = client_id(&registry, host);
     let peer_id = peer
-        .create_preset_system_at("OwnedNamespace", Vec3::ZERO)
+        .create_particle_system_at("OwnedNamespace", Vec3::ZERO)
         .unwrap();
     assert_eq!(first_id, peer_id);
     let mut query = registry.clone();
@@ -325,7 +325,7 @@ fn receiving_particle_bindings_reject_peer_reset_clone_and_historical_ownership(
         "receipts cannot keep a reset namespace alive"
     );
     let reused = first
-        .create_preset_system_at("OwnedNamespace", Vec3::ZERO)
+        .create_particle_system_at("OwnedNamespace", Vec3::ZERO)
         .unwrap();
     live.deactivate_with_client_manager(live_host, &mut first);
     assert!(!first.find_particle_system(reused).unwrap().is_destroyed());
@@ -372,7 +372,7 @@ fn receiving_particle_manager_reset_stale_receipt_never_claims_reused_id() {
     let old_id = client_id(&registry, host);
     particles.reset().unwrap();
     let occupant = particles
-        .create_preset_system_at("ResetActual", Vec3::ZERO)
+        .create_particle_system_at("ResetActual", Vec3::ZERO)
         .unwrap();
     assert_eq!(occupant, old_id);
     let next = source(&mut registry, "ResetActual", &mut particles);
@@ -443,7 +443,7 @@ fn receiving_particle_retirement_cascades_to_the_actual_slave() {
     // Exercise retirement of a real linked pair. Automatic authored slave
     // construction is an independent factory gap, not assumed by this test.
     let slave_id = particles
-        .create_preset_system_at("ReceivingSlave", Vec3::ZERO)
+        .create_particle_system_at("ReceivingSlave", Vec3::ZERO)
         .unwrap();
     particles
         .find_particle_system_mut(master_id)
@@ -563,9 +563,9 @@ fn receiving_particle_loaded_receipt_rejects_peer_without_mutating_host_bindings
     let mut first = manager("AdoptLoaded");
     let mut peer = manager("AdoptLoaded");
     let id = first
-        .create_preset_system_at("AdoptLoaded", Vec3::ZERO)
+        .create_particle_system_at("AdoptLoaded", Vec3::ZERO)
         .unwrap();
-    peer.create_preset_system_at("AdoptLoaded", Vec3::ZERO)
+    peer.create_particle_system_at("AdoptLoaded", Vec3::ZERO)
         .unwrap();
     let archive = first.capture_archive();
     let receipt = first.restore_archive(&archive).unwrap();
@@ -749,7 +749,7 @@ fn receiving_particle_native_companion_adopts_exact_loaded_namespace_and_omissio
     let archive = source.capture_archive();
     let mut receiving = manager("OwnedNativeCompanion");
     receiving
-        .create_preset_system_at("OwnedNativeCompanion", Vec3::ZERO)
+        .create_particle_system_at("OwnedNativeCompanion", Vec3::ZERO)
         .unwrap();
     let previous_owner = receiving.runtime_owner();
     let owner = receiving.restore_archive(&archive).unwrap();

@@ -76,7 +76,7 @@ pub struct UpgradeCameoState {
 /// Resolve portrait upgrade-cameo art.
 ///
 /// C++ `ControlBar.cpp` `setPortraitByObject`:
-/// ```
+/// ```text
 /// const UpgradeTemplate *ut = TheUpgradeCenter->findUpgrade(upgradeName);
 /// m_rightHUDUpgradeCameos[i]->winSetEnabledImage(0, ut->getButtonImage());
 /// ```

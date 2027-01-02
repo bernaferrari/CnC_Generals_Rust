@@ -327,7 +327,6 @@ pub struct StreamingManager {
     // THREAD: usage samples flow from `record_asset_access` callers to the
     // maintenance task, which owns the pattern map and prediction model
     // outright (single owner, no shared mutable state).
-    usage_tx: Sender<UsageSample>,
     usage_rx: Receiver<UsageSample>,
 }
 
@@ -385,7 +384,6 @@ impl StreamingManager {
             worker_handles: Mutex::new(Vec::new()),
             shutdown_signal: Arc::new(AtomicBool::new(false)),
             worker_wakeup: Arc::new(Event::new()),
-            usage_tx,
             usage_rx,
         })
     }
@@ -786,22 +784,6 @@ impl StreamingManager {
         let depth = Self::channel_depth(tx);
         let mut state = self.state.write();
         state.stats.peak_queue_size = state.stats.peak_queue_size.max(depth);
-    }
-
-    /// Update viewer context for LOD calculations
-    pub fn update_viewer_context(&self, context: ViewerContext) {
-        self.state.write().viewer = context;
-    }
-
-    /// Record asset access for pattern analysis
-    pub fn record_asset_access(&self, handle: AssetHandle, position: Vec3) {
-        // THREAD: the sample is consumed by the maintenance task, which owns
-        // the usage-pattern map — nothing is shared or locked here.
-        let _ = self.usage_tx.send(UsageSample {
-            handle,
-            position,
-            at: Instant::now(),
-        });
     }
 
     /// Fold one usage sample into the maintenance task's pattern map.

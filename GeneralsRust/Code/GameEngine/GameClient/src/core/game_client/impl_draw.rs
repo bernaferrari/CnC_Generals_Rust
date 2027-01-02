@@ -130,14 +130,6 @@ impl GameClient {
         Ok(())
     }
 
-    /// All callbacks and presentation reborrow this operation sequentially.
-    /// Borrow this client's load-screen runtime (hooks + residual peels).
-    pub fn load_screen_runtime_state_mut(
-        &mut self,
-    ) -> &mut crate::gui::load_screen::LoadScreenRuntime {
-        &mut self.loading.load_screen_runtime
-    }
-
     pub fn load_screen_runtime_mut<'a>(
         &'a mut self,
         menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
@@ -183,11 +175,6 @@ client_random: &mut self.client_random,
                 pending_main_menu_actions: Vec::new(),
             },
         }
-    }
-    pub fn window_video_manager_mut(
-        &mut self,
-    ) -> &mut crate::gui::window_video_manager::WindowVideoManager {
-        &mut self.media.window_videos.in_game
     }
     pub fn play_radar_movie(&mut self, name: &str) -> bool {
         crate::gui::window_video_manager::play_radar_movie_for_owner(

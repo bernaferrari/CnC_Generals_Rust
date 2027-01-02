@@ -162,7 +162,6 @@ pub struct WindowVideoManager {
     stop_all_movies: bool,
     pause_all_movies: bool,
     objective_movie_index: u8,
-    last_action: WindowVideoAction,
     video_player_slot: Option<crate::video_player::VideoPlayerHandle>,
 }
 
@@ -180,7 +179,6 @@ impl WindowVideoManager {
             stop_all_movies: false,
             pause_all_movies: false,
             objective_movie_index: 0,
-            last_action: WindowVideoAction::None,
             video_player_slot: None,
         }
     }
@@ -476,19 +474,6 @@ impl WindowVideoManager {
     pub fn bind_video_player_slot(&mut self, slot: crate::video_player::VideoPlayerHandle) {
         self.video_player_slot = Some(slot);
     }
-}
-
-/// Last WindowVideoManager action recorded on this manager.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum WindowVideoAction {
-    None = 0,
-    Init = 1,
-    Reset = 2,
-    PauseAll = 3,
-    ResumeAll = 4,
-    StopAll = 5,
-    Update = 6,
 }
 
 #[cfg(test)]
@@ -907,43 +892,6 @@ pub fn play_radar_movie_for_owner(
         .is_some_and(|window| videos.play_movie(window, name.to_owned(), WindowVideoPlayType::Once))
 }
 
-impl WindowVideoManager {
-    pub(crate) fn advance_objective_movie(
-        &mut self,
-        owner: &crate::gui::window_manager::WindowManagerOwner,
-    ) -> bool {
-        let next = if self.objective_movie_index >= 6 {
-            1
-        } else {
-            self.objective_movie_index + 1
-        };
-        self.play_objective_movie(owner, next)
-    }
-    pub(crate) fn play_objective_movie(
-        &mut self,
-        owner: &crate::gui::window_manager::WindowManagerOwner,
-        index: u8,
-    ) -> bool {
-        self.objective_movie_index = index;
-        play_radar_movie_for_owner(owner, self, &format!("DemoObjective{index:02}"))
-    }
-    pub(crate) fn toggle_cameo_movie(
-        &mut self,
-        owner: &crate::gui::window_manager::WindowManagerOwner,
-    ) -> bool {
-        let target = owner.with_manager(|wm| wm.find_window_by_name("ControlBar.wnd:RightHUD"));
-        let Some(target) = target else {
-            return false;
-        };
-        if self.is_movie_playing("CameoMovie") {
-            self.stop_and_remove_movie(&target);
-            true
-        } else {
-            self.play_movie(target, "CameoMovie".into(), WindowVideoPlayType::Loop)
-        }
-    }
-}
-
 /// Independent C++ owners grouped under their receiving client, never mirrors.
 /// ChallengeMenu.cpp:74, LoadScreen.cpp:1019, ControlBar.cpp:1228;
 /// InGameUI.cpp:1594 advances its own radar/cameo streams independently.
@@ -969,15 +917,6 @@ impl ClientWindowVideos {
         self.challenge.reset();
         self.control_bar.reset();
         self.in_game.reset();
-    }
-}
-pub fn stop_radar_movie_for_owner(
-    owner: &crate::gui::window_manager::WindowManagerOwner,
-    videos: &mut WindowVideoManager,
-) {
-    let target = owner.with_manager(|wm| wm.find_window_by_name("ControlBar.wnd:LeftHUD"));
-    if let Some(target) = target {
-        videos.stop_and_remove_movie(&target);
     }
 }
 #[cfg(test)]

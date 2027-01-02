@@ -174,18 +174,6 @@ impl WindowExMessageBoxData {
     }
 }
 
-/// Message box button types
-#[derive(Debug, Clone, PartialEq)]
-pub enum MessageBoxButton {
-    Ok,
-    Cancel,
-    Yes,
-    No,
-    Retry,
-    Abort,
-    Ignore,
-}
-
 /// Message box result
 #[derive(Debug, Clone, PartialEq)]
 pub enum MessageBoxResult {
@@ -954,7 +942,6 @@ pub struct MessageBoxSystem {
     standard: MessageBoxCallbacks,
     extended: ExtendedMessageBoxCallbacks,
     quit: QuitMessageBoxCallbacks,
-    last_action: ResidualMessageBoxAction,
 }
 impl MessageBoxSystem {
     pub fn new() -> Self {
@@ -973,22 +960,6 @@ pub use owner::{
 mod tests {
     use super::*;
 use crate::gui::game_window::WindowEventEffects;
-}
-
-/// Last MessageBox action recorded on this system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualMessageBoxAction {
-    None = 0,
-    ShowOk = 1,
-    ShowYesNo = 2,
-    ShowOkCancel = 3,
-    ShowYesNoCancel = 4,
-    Ok = 5,
-    Yes = 6,
-    No = 7,
-    Cancel = 8,
-    Hide = 9,
 }
 
 #[cfg(test)]
@@ -1019,8 +990,3 @@ mod os_wnd_tests {
     }
 }
 
-impl Default for ResidualMessageBoxAction {
-    fn default() -> Self {
-        Self::None
-    }
-}

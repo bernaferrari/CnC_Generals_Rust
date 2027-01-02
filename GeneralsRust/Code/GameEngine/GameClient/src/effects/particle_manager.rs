@@ -70,18 +70,6 @@ pub use generals_particles::{
     RandomKeyframe, WindMotion,
 };
 
-/// Temporary engine RNG adapter. The extracted primitives accept an explicit
-/// random stream; this extension preserves current production draw timing.
-pub trait SampleParticleRandomVariable {
-    fn sample(&self, rng: &mut game_engine::common::random_value::RandomState) -> f32;
-}
-
-impl SampleParticleRandomVariable for GameClientRandomVariable {
-    fn sample(&self, rng: &mut game_engine::common::random_value::RandomState) -> f32 {
-        self.sample_with(|lo, hi| rng.next_real(lo, hi))
-    }
-}
-
 /// Particle system manager errors
 #[derive(Error, Debug)]
 pub enum ParticleSystemError {
@@ -519,7 +507,7 @@ impl ParticleSystemManager {
     ///
     /// C++ `ParticleSystemManager::init` installs these templates before FX
     /// systems are created.  Keeping them on this manager lets an exact
-    /// GameClient FX name win over the narrow host/preset fallback path.
+    /// GameClient FX name win over the narrow host fallback path.
     fn load_retail_particle_templates(&mut self) -> Result<usize, ParticleSystemError> {
         let parser = ParticleSystemINIParser::default();
         let mut candidates = vec![
@@ -703,41 +691,10 @@ impl ParticleSystemManager {
 
     /// Register (or replace) a full template instance under its name.
     ///
-    /// Used by combat residual presets and FX paths that must not depend on
-    /// ParticleSystems.ini already being loaded.
+    /// For FX paths that must not depend on ParticleSystems.ini being loaded.
     pub fn register_template(&mut self, template: Arc<ParticleSystemTemplate>) {
         let name = template.name().to_string();
         self.templates.insert(name, template);
-    }
-
-    /// Ensure a combat/FX preset template is registered by name.
-    ///
-    /// Looks up existing templates first, then falls back to
-    /// [`crate::effects::particle_presets::get_preset_by_name`].
-    pub fn ensure_preset_template(&mut self, name: &str) -> Option<Arc<ParticleSystemTemplate>> {
-        if let Some(existing) = self.find_template(name) {
-            return Some(existing);
-        }
-        let preset = crate::effects::particle_presets::get_preset_by_name(name)?;
-        self.templates.insert(name.to_string(), preset.clone());
-        Some(preset)
-    }
-
-    /// Create a particle system from a known combat/FX preset name at a position.
-    ///
-    /// Residual combat path: death/fire feedback without requiring full INI load.
-    pub fn create_preset_system_at(
-        &mut self,
-        template_name: &str,
-        pos: Vec3,
-    ) -> Result<ParticleSystemId, ParticleSystemError> {
-        self.ensure_preset_template(template_name)
-            .ok_or_else(|| ParticleSystemError::TemplateNotFound(template_name.to_string()))?;
-        let id = self.create_particle_system_at(template_name, pos)?;
-        if let Some(system) = self.find_particle_system_mut(id) {
-            system.start();
-        }
-        Ok(id)
     }
 
     /// Number of active particle systems currently registered.
@@ -1567,9 +1524,10 @@ mod tests {
     fn test_random_variable_sampling() {
         crate::test_support::ensure_ambient_host();
         let var = GameClientRandomVariable::new(1.0, 5.0);
+        let mut rng = game_engine::common::random_value::RandomState::default();
 
         for _ in 0..100 {
-            let sample = var.sample(&mut Default::default());
+            let sample = var.sample_with(|lo, hi| rng.next_real(lo, hi));
             assert!(sample >= 1.0 && sample <= 5.0);
         }
     }
@@ -1676,8 +1634,6 @@ mod tests {
         );
     }
 
-    /// Residual combat path: death/fire presets create real registry entries
-    /// without ParticleSystems.ini (fail-closed: not full W3D GPU parity).
     #[test]
     fn manager_update_emits_then_integrates_newborn_same_frame() {
         crate::test_support::ensure_ambient_host();
@@ -1720,39 +1676,6 @@ mod tests {
             newborn.lifetime_left,
             newborn.lifetime.saturating_sub(1),
             "C++ updates newborns the same frame they are created"
-        );
-    }
-
-    #[test]
-    fn create_preset_system_at_registers_combat_death_and_muzzle_entries() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = ParticleSystemManager::new();
-        assert_eq!(manager.active_system_count(), 0);
-
-        let death_id = manager
-            .create_preset_system_at("MediumExplosion", Vec3::new(10.0, 0.0, 20.0))
-            .expect("death explosion preset");
-        let smoke_id = manager
-            .create_preset_system_at("SmokePlume", Vec3::new(10.0, 0.0, 20.0))
-            .expect("death smoke preset");
-        let muzzle_id = manager
-            .create_preset_system_at("MuzzleFlash", Vec3::new(0.0, 0.0, 0.0))
-            .expect("muzzle flash preset");
-
-        assert_eq!(manager.active_system_count(), 3);
-        assert!(manager.find_particle_system(death_id).is_some());
-        assert!(manager.find_particle_system(smoke_id).is_some());
-        assert!(manager.find_particle_system(muzzle_id).is_some());
-
-        let death = manager.find_particle_system(death_id).unwrap();
-        assert_eq!(death.position(), Vec3::new(10.0, 0.0, 20.0));
-        assert!(!death.is_stopped(), "preset system should be started");
-
-        // Unknown preset still fails closed (no silent empty placeholder success).
-        assert!(
-            manager
-                .create_preset_system_at("TotallyUnknownCombatFx", Vec3::ZERO)
-                .is_err()
         );
     }
 

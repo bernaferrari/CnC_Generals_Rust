@@ -31,7 +31,6 @@ pub struct QuitMenuState {
     save_load_layout: Option<Rc<RefCell<WindowLayout>>>,
     is_visible: bool,
     host_owned: bool,
-    residual_visible: bool,
     residual_action: u8,
     quit_confirmation_window: Option<Rc<RefCell<GameWindow>>>,
     button_restart_win: Option<Rc<RefCell<GameWindow>>>,

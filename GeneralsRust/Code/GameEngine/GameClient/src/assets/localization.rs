@@ -3,7 +3,7 @@
 //! Complete internationalization system supporting:
 //! - Multi-language text and audio assets
 //! - Dynamic language switching
-//! - Text formatting and pluralization
+//! - Text formatting
 //! - Right-to-left (RTL) language support
 //! - Cultural adaptation (dates, numbers, currencies)
 //! - Hot-swappable language packs
@@ -56,7 +56,6 @@ pub struct LanguageInfo {
     pub english_name: String,   // English name for UI
     pub region: Option<String>, // Region code (e.g., "US", "GB", "CA")
     pub direction: TextDirection,
-    pub plural_rule: PluralizationRule,
     pub date_format: String,
     pub number_format: NumberFormat,
     pub currency: Option<CurrencyInfo>,
@@ -72,21 +71,6 @@ pub enum TextDirection {
     LeftToRight,
     RightToLeft,
     TopToBottom,
-}
-
-/// Pluralization rules for different languages
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum PluralizationRule {
-    /// English-style: one, other (n != 1)
-    Simple,
-    /// No plural forms
-    None,
-    /// Slavic languages: one, few, many, other
-    Slavic,
-    /// Arabic: zero, one, two, few, many, other
-    Arabic,
-    /// Custom rule with expression
-    Custom(String),
 }
 
 /// Number formatting rules
@@ -121,7 +105,6 @@ pub struct Translation {
     pub text: String,
     pub context: Option<String>,   // Context for translators
     pub comment: Option<String>,   // Translator notes
-    pub plural_forms: Vec<String>, // For pluralization
     pub max_length: Option<u32>,   // UI constraints
     pub tags: Vec<String>,         // Categorization tags
     pub last_modified: Option<SystemTime>,
@@ -459,7 +442,6 @@ impl LocalizationManager {
             english_name: "English".to_string(),
             region: Some("US".to_string()),
             direction: TextDirection::LeftToRight,
-            plural_rule: PluralizationRule::Simple,
             date_format: "%m/%d/%Y".to_string(),
             number_format: NumberFormat {
                 decimal_separator: ".".to_string(),
@@ -585,52 +567,6 @@ impl LocalizationManager {
         matches!(spec, "d" | "f" | "c" | "p" | "date" | "time" | "currency")
     }
 
-    /// Switch to different language
-    pub fn switch_language(&self, language_code: &str) -> Result<(), LocalizationError> {
-        let (old_language, is_loaded) = {
-            let state = self.state.read();
-            if state.current_language == language_code {
-                return Ok(()); // Already using this language
-            }
-            (
-                state.current_language.clone(),
-                state.language_packs.contains_key(language_code),
-            )
-        };
-
-        log::info!(
-            "Switching language from {} to {}",
-            old_language,
-            language_code
-        );
-
-        // Load language pack if not already loaded (no lock held during disk I/O).
-        if !is_loaded {
-            self.load_language_pack(language_code)?;
-        }
-
-        // Atomically verify pack availability, update current_language, clear
-        // the translation cache, and record stats.
-        {
-            let mut state = self.state.write();
-            if !state.language_packs.contains_key(language_code) {
-                return Err(LocalizationError::LanguageSwitchFailed {
-                    from: old_language,
-                    to: language_code.to_string(),
-                    error: "Language pack not available".to_string(),
-                });
-            }
-
-            state.current_language = language_code.to_string();
-            state.translation_cache.clear();
-            state.stats.current_language = language_code.to_string();
-            state.stats.language_switches += 1;
-        }
-
-        log::info!("Language switched successfully to {}", language_code);
-        Ok(())
-    }
-
     /// Get localized text for a key
     pub fn get_text(&self, key: &str) -> String {
         self.get_text_with_params(key, None)
@@ -674,35 +610,6 @@ impl LocalizationManager {
         }
 
         formatted_text
-    }
-
-    /// Get pluralized text based on count
-    pub fn get_plural_text(&self, key: &str, count: i64, params: Option<FormatParams>) -> String {
-        let plural_text = {
-            let state = self.state.read();
-            state
-                .language_packs
-                .get(&state.current_language)
-                .and_then(|pack| {
-                    pack.translations.get(key).and_then(|translation| {
-                        let plural_form = self.get_plural_form(count, &pack.language.plural_rule);
-                        translation.plural_forms.get(plural_form).map(|text| {
-                            if let Some(params_ref) = params.as_ref() {
-                                self.format_text_with_language(text, params_ref, &pack.language)
-                            } else {
-                                text.clone()
-                            }
-                        })
-                    })
-                })
-        };
-
-        if let Some(text) = plural_text {
-            return text;
-        }
-
-        // Fallback to regular translation (lock already dropped)
-        self.get_text_with_params(key, params)
     }
 
     /// Get translation with fallback logic using an already-locked state.
@@ -797,55 +704,6 @@ impl LocalizationManager {
         result
     }
 
-    /// Get appropriate plural form index based on count and language rules
-    fn get_plural_form(&self, count: i64, rule: &PluralizationRule) -> usize {
-        match rule {
-            PluralizationRule::None => 0,
-            PluralizationRule::Simple => {
-                if count == 1 {
-                    0
-                } else {
-                    1
-                }
-            }
-            PluralizationRule::Slavic => {
-                if count % 10 == 1 && count % 100 != 11 {
-                    0 // one
-                } else if (2..=4).contains(&(count % 10)) && !(12..=14).contains(&(count % 100)) {
-                    1 // few
-                } else {
-                    2 // many
-                }
-            }
-            PluralizationRule::Arabic => {
-                match count {
-                    0 => 0,                                   // zero
-                    1 => 1,                                   // one
-                    2 => 2,                                   // two
-                    n if (3..=10).contains(&(n % 100)) => 3,  // few
-                    n if (11..=99).contains(&(n % 100)) => 4, // many
-                    _ => 5,                                   // other
-                }
-            }
-            PluralizationRule::Custom(_expr) => Self::evaluate_plural_expression(_expr, count)
-                .unwrap_or(if count == 1 { 0 } else { 1 }),
-        }
-    }
-
-    fn evaluate_plural_expression(expr: &str, count: i64) -> Option<usize> {
-        let mut parser = PluralExpressionParser::new(expr, count);
-        let value = parser.parse_expression().ok()?;
-        if parser.has_remaining_tokens() {
-            return None;
-        }
-        let value = if value < 0 { 0 } else { value as usize };
-        Some(value)
-    }
-    /// Get list of available languages
-    pub fn get_available_languages(&self) -> Vec<LanguageInfo> {
-        self.state.read().available_languages.clone()
-    }
-
     /// Get current language info
     pub fn get_current_language(&self) -> Option<LanguageInfo> {
         let state = self.state.read();
@@ -885,358 +743,6 @@ impl From<LocalizationError> for AssetError {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PluralToken {
-    Number(i64),
-    Ident,
-    Op(PluralOp),
-    LParen,
-    RParen,
-    Question,
-    Colon,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PluralOp {
-    Or,
-    And,
-    Eq,
-    Ne,
-    Lt,
-    Lte,
-    Gt,
-    Gte,
-    Add,
-    Sub,
-    Mul,
-    Div,
-    Mod,
-    Not,
-}
-
-struct PluralExpressionParser {
-    tokens: Vec<PluralToken>,
-    pos: usize,
-    count: i64,
-}
-
-impl PluralExpressionParser {
-    fn new(expr: &str, count: i64) -> Self {
-        Self {
-            tokens: Self::tokenize(expr),
-            pos: 0,
-            count,
-        }
-    }
-
-    fn has_remaining_tokens(&self) -> bool {
-        self.pos < self.tokens.len()
-    }
-
-    fn tokenize(expr: &str) -> Vec<PluralToken> {
-        let mut tokens = Vec::new();
-        let mut iter = expr.chars().peekable();
-        while let Some(ch) = iter.peek().copied() {
-            if ch.is_whitespace() {
-                iter.next();
-                continue;
-            }
-
-            if ch.is_ascii_digit() {
-                let mut number = String::new();
-                while let Some(digit) = iter.peek().copied() {
-                    if digit.is_ascii_digit() {
-                        number.push(digit);
-                        iter.next();
-                    } else {
-                        break;
-                    }
-                }
-                if let Ok(value) = number.parse::<i64>() {
-                    tokens.push(PluralToken::Number(value));
-                }
-                continue;
-            }
-
-            match ch {
-                'n' | 'N' => {
-                    tokens.push(PluralToken::Ident);
-                    iter.next();
-                }
-                '(' => {
-                    tokens.push(PluralToken::LParen);
-                    iter.next();
-                }
-                ')' => {
-                    tokens.push(PluralToken::RParen);
-                    iter.next();
-                }
-                '?' => {
-                    tokens.push(PluralToken::Question);
-                    iter.next();
-                }
-                ':' => {
-                    tokens.push(PluralToken::Colon);
-                    iter.next();
-                }
-                '&' => {
-                    iter.next();
-                    if iter.peek() == Some(&'&') {
-                        iter.next();
-                        tokens.push(PluralToken::Op(PluralOp::And));
-                    }
-                }
-                '|' => {
-                    iter.next();
-                    if iter.peek() == Some(&'|') {
-                        iter.next();
-                        tokens.push(PluralToken::Op(PluralOp::Or));
-                    }
-                }
-                '=' => {
-                    iter.next();
-                    if iter.peek() == Some(&'=') {
-                        iter.next();
-                        tokens.push(PluralToken::Op(PluralOp::Eq));
-                    }
-                }
-                '!' => {
-                    iter.next();
-                    if iter.peek() == Some(&'=') {
-                        iter.next();
-                        tokens.push(PluralToken::Op(PluralOp::Ne));
-                    } else {
-                        tokens.push(PluralToken::Op(PluralOp::Not));
-                    }
-                }
-                '<' => {
-                    iter.next();
-                    if iter.peek() == Some(&'=') {
-                        iter.next();
-                        tokens.push(PluralToken::Op(PluralOp::Lte));
-                    } else {
-                        tokens.push(PluralToken::Op(PluralOp::Lt));
-                    }
-                }
-                '>' => {
-                    iter.next();
-                    if iter.peek() == Some(&'=') {
-                        iter.next();
-                        tokens.push(PluralToken::Op(PluralOp::Gte));
-                    } else {
-                        tokens.push(PluralToken::Op(PluralOp::Gt));
-                    }
-                }
-                '+' => {
-                    tokens.push(PluralToken::Op(PluralOp::Add));
-                    iter.next();
-                }
-                '-' => {
-                    tokens.push(PluralToken::Op(PluralOp::Sub));
-                    iter.next();
-                }
-                '*' => {
-                    tokens.push(PluralToken::Op(PluralOp::Mul));
-                    iter.next();
-                }
-                '/' => {
-                    tokens.push(PluralToken::Op(PluralOp::Div));
-                    iter.next();
-                }
-                '%' => {
-                    tokens.push(PluralToken::Op(PluralOp::Mod));
-                    iter.next();
-                }
-                _ => {
-                    iter.next();
-                }
-            }
-        }
-        tokens
-    }
-
-    fn parse_expression(&mut self) -> Result<i64, String> {
-        self.parse_ternary()
-    }
-
-    fn parse_ternary(&mut self) -> Result<i64, String> {
-        let condition = self.parse_or()?;
-        if self.consume(PluralToken::Question) {
-            let true_expr = self.parse_expression()?;
-            if !self.consume(PluralToken::Colon) {
-                return Err("Missing ':' in ternary expression".to_string());
-            }
-            let false_expr = self.parse_expression()?;
-            Ok(if condition != 0 {
-                true_expr
-            } else {
-                false_expr
-            })
-        } else {
-            Ok(condition)
-        }
-    }
-
-    fn parse_or(&mut self) -> Result<i64, String> {
-        let mut value = self.parse_and()?;
-        while self.consume_op(PluralOp::Or) {
-            let rhs = self.parse_and()?;
-            value = if value != 0 || rhs != 0 { 1 } else { 0 };
-        }
-        Ok(value)
-    }
-
-    fn parse_and(&mut self) -> Result<i64, String> {
-        let mut value = self.parse_equality()?;
-        while self.consume_op(PluralOp::And) {
-            let rhs = self.parse_equality()?;
-            value = if value != 0 && rhs != 0 { 1 } else { 0 };
-        }
-        Ok(value)
-    }
-
-    fn parse_equality(&mut self) -> Result<i64, String> {
-        let mut value = self.parse_relational()?;
-        loop {
-            if self.consume_op(PluralOp::Eq) {
-                let rhs = self.parse_relational()?;
-                value = if value == rhs { 1 } else { 0 };
-            } else if self.consume_op(PluralOp::Ne) {
-                let rhs = self.parse_relational()?;
-                value = if value != rhs { 1 } else { 0 };
-            } else {
-                break;
-            }
-        }
-        Ok(value)
-    }
-
-    fn parse_relational(&mut self) -> Result<i64, String> {
-        let mut value = self.parse_add()?;
-        loop {
-            if self.consume_op(PluralOp::Lt) {
-                let rhs = self.parse_add()?;
-                value = if value < rhs { 1 } else { 0 };
-            } else if self.consume_op(PluralOp::Lte) {
-                let rhs = self.parse_add()?;
-                value = if value <= rhs { 1 } else { 0 };
-            } else if self.consume_op(PluralOp::Gt) {
-                let rhs = self.parse_add()?;
-                value = if value > rhs { 1 } else { 0 };
-            } else if self.consume_op(PluralOp::Gte) {
-                let rhs = self.parse_add()?;
-                value = if value >= rhs { 1 } else { 0 };
-            } else {
-                break;
-            }
-        }
-        Ok(value)
-    }
-
-    fn parse_add(&mut self) -> Result<i64, String> {
-        let mut value = self.parse_mul()?;
-        loop {
-            if self.consume_op(PluralOp::Add) {
-                let rhs = self.parse_mul()?;
-                value = value.saturating_add(rhs);
-            } else if self.consume_op(PluralOp::Sub) {
-                let rhs = self.parse_mul()?;
-                value = value.saturating_sub(rhs);
-            } else {
-                break;
-            }
-        }
-        Ok(value)
-    }
-
-    fn parse_mul(&mut self) -> Result<i64, String> {
-        let mut value = self.parse_unary()?;
-        loop {
-            if self.consume_op(PluralOp::Mul) {
-                let rhs = self.parse_unary()?;
-                value = value.saturating_mul(rhs);
-            } else if self.consume_op(PluralOp::Div) {
-                let rhs = self.parse_unary()?;
-                if rhs == 0 {
-                    return Err("Division by zero".to_string());
-                }
-                value /= rhs;
-            } else if self.consume_op(PluralOp::Mod) {
-                let rhs = self.parse_unary()?;
-                if rhs == 0 {
-                    return Err("Modulo by zero".to_string());
-                }
-                value %= rhs;
-            } else {
-                break;
-            }
-        }
-        Ok(value)
-    }
-
-    fn parse_unary(&mut self) -> Result<i64, String> {
-        if self.consume_op(PluralOp::Not) {
-            let value = self.parse_unary()?;
-            return Ok(if value == 0 { 1 } else { 0 });
-        }
-        if self.consume_op(PluralOp::Sub) {
-            let value = self.parse_unary()?;
-            return Ok(value.saturating_mul(-1));
-        }
-        if self.consume_op(PluralOp::Add) {
-            return self.parse_unary();
-        }
-        self.parse_primary()
-    }
-
-    fn parse_primary(&mut self) -> Result<i64, String> {
-        if let Some(token) = self.peek() {
-            match token {
-                PluralToken::Number(value) => {
-                    self.pos += 1;
-                    return Ok(value);
-                }
-                PluralToken::Ident => {
-                    self.pos += 1;
-                    return Ok(self.count);
-                }
-                PluralToken::LParen => {
-                    self.pos += 1;
-                    let value = self.parse_expression()?;
-                    if !self.consume(PluralToken::RParen) {
-                        return Err("Missing ')'".to_string());
-                    }
-                    return Ok(value);
-                }
-                _ => {}
-            }
-        }
-        Err("Unexpected token in expression".to_string())
-    }
-
-    fn consume(&mut self, token: PluralToken) -> bool {
-        if self.peek() == Some(token) {
-            self.pos += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn consume_op(&mut self, op: PluralOp) -> bool {
-        if self.peek() == Some(PluralToken::Op(op)) {
-            self.pos += 1;
-            true
-        } else {
-            false
-        }
-    }
-
-    fn peek(&self) -> Option<PluralToken> {
-        self.tokens.get(self.pos).copied()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1258,27 +764,6 @@ mod tests {
             FormatValue::Text(s) => assert_eq!(s, "test"),
             _ => panic!("Wrong format value type"),
         }
-    }
-
-    #[test]
-    fn test_plural_form_calculation() {
-        crate::test_support::ensure_ambient_host();
-        let manager = LocalizationManager::new("english".to_string()).unwrap();
-
-        // English simple pluralization
-        assert_eq!(manager.get_plural_form(1, &PluralizationRule::Simple), 0);
-        assert_eq!(manager.get_plural_form(2, &PluralizationRule::Simple), 1);
-        assert_eq!(manager.get_plural_form(0, &PluralizationRule::Simple), 1);
-    }
-
-    #[test]
-    fn test_custom_plural_expression() {
-        crate::test_support::ensure_ambient_host();
-        let manager = LocalizationManager::new("english".to_string()).unwrap();
-        let rule = PluralizationRule::Custom("n==1?0:1".to_string());
-
-        assert_eq!(manager.get_plural_form(1, &rule), 0);
-        assert_eq!(manager.get_plural_form(2, &rule), 1);
     }
 
     #[test]

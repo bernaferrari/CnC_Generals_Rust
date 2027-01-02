@@ -474,35 +474,6 @@ impl InGameUI {
         self.selection.selection_state.selected = selected_objects.into_iter().map(DrawableID).collect();
     }
 
-    fn find_selected_builder(&self) -> Option<ObjectID> {
-        if let Some(port) = self.bound_selection_port() {
-            return port
-                .selected_builder_or_first(self.player_id as i32)
-                .flatten();
-        }
-        let selection_manager = get_selection_manager();
-        let selected_ids = if let Ok(manager) = selection_manager.read() {
-            manager
-                .get_player_selection_ref(self.player_id as i32)
-                .map(|selection| selection.get_selected_objects())
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-
-        for object_id in &selected_ids {
-            if let Some(object_arc) = TheGameLogic::find_object_by_id(*object_id) {
-                if let Ok(object_guard) = object_arc.read() {
-                    if object_guard.is_kind_of(KindOf::Dozer) {
-                        return Some(*object_id);
-                    }
-                }
-            }
-        }
-
-        selected_ids.first().copied()
-    }
-
     /// Start building placement preview
     pub fn select_object(&mut self, id: u32, add_to_selection: bool) {
         let selection_type = if add_to_selection {
@@ -582,14 +553,6 @@ impl InGameUI {
             .collect()
     }
 
-    /// Wave 964: stamp presentation selection residual for host empty dual-world path.
-    pub fn set_presentation_selection_residual(
-        &mut self,
-        units: Vec<PresentationSelectedUnitResidual>,
-    ) {
-        self.selection.presentation_selected = units;
-    }
-
     /// Wave 964: read-only presentation selection residual.
     pub fn presentation_selection_residual(&self) -> &[PresentationSelectedUnitResidual] {
         &self.selection.presentation_selected
@@ -612,40 +575,6 @@ impl InGameUI {
     /// Wave 966: read-only presentation unit catalog residual.
     pub fn presentation_unit_catalog(&self) -> &[PresentationUnitCatalogEntry] {
         &self.selection.presentation_unit_catalog
-    }
-
-    /// Set selection group
-    pub fn set_selection_group(&mut self, group: usize) {
-        if group < 10 {
-            if let Some(port) = self.bound_selection_port() {
-                let _ = port.create_control_group(self.player_id as i32, group);
-            } else {
-                // Ownerless compatibility harness: preserve the legacy active-world lookup.
-                let selection_manager = get_selection_manager();
-                if let Ok(mut manager) = selection_manager.write() {
-                    if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                        selection.create_control_group(group);
-                    }
-                }
-            }
-            self.sync_selection_state();
-        }
-    }
-
-    /// Recall selection group
-    pub fn recall_selection_group(&mut self, group: usize) {
-        if let Some(port) = self.bound_selection_port() {
-            let _ = port.select_control_group(self.player_id as i32, group, false);
-        } else {
-            // Ownerless compatibility harness: preserve the legacy active-world lookup.
-            let selection_manager = get_selection_manager();
-            if let Ok(mut manager) = selection_manager.write() {
-                if let Some(selection) = manager.get_player_selection(self.player_id as i32) {
-                    selection.select_control_group(group, false);
-                }
-            }
-        }
-        self.sync_selection_state();
     }
 
     /// Set local player id for selection routing.

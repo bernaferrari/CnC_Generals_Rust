@@ -104,8 +104,6 @@ fn queue_host_popup_save_load_request(
 
 pub struct SaveLoadMenuState {
     binding_generation: u64,
-    residual_action: u8,
-    residual_slot: Option<i32>,
     button_back: i32,
     button_save: i32,
     button_load: i32,
@@ -149,8 +147,6 @@ impl Default for SaveLoadMenuState {
     fn default() -> Self {
         Self {
             binding_generation: 0,
-            residual_action: 0,
-            residual_slot: None,
             button_back: 0,
             button_save: 0,
             button_load: 0,
@@ -183,12 +179,6 @@ impl Default for SaveLoadMenuState {
             is_shutting_down: false,
         }
     }
-}
-
-fn init_gadget_ids(state: &mut SaveLoadMenuState, prefix: &str) {
-    bind_gadget_ids(state, |suffix| {
-        NameKeyGenerator::name_to_key(&format!("{prefix}:{suffix}")) as i32
-    });
 }
 
 fn bind_gadget_ids(state: &mut SaveLoadMenuState, id: impl Fn(&str) -> i32) {
@@ -386,7 +376,9 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         let mut layout = WindowLayout::new("Menus/SaveLoad.wnd".into());
         let mut state = SaveLoadMenuState::default();
-        init_gadget_ids(&mut state, "SaveLoad.wnd");
+        bind_gadget_ids(&mut state, |suffix| {
+            NameKeyGenerator::name_to_key(&format!("SaveLoad.wnd:{suffix}")) as i32
+        });
         let former_load = state.button_load;
         let former_back = state.button_back;
         for (suffix, id) in [("ButtonBack", former_load), ("ButtonLoad", former_back)] {
@@ -1193,22 +1185,6 @@ pub fn save_load_menu_system(
         }
         _ => WindowMsgHandled::Ignored,
     }
-}
-
-/// Residual layout filename prefixes used by SaveLoad menus.
-pub const SAVE_LOAD_LAYOUT_PREFIX_POPUP: &str = "PopupSaveLoad.wnd";
-pub const SAVE_LOAD_LAYOUT_PREFIX_FULL: &str = "SaveLoad.wnd";
-
-/// Residual: last SaveLoad action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualSaveLoadAction {
-    None = 0,
-    SelectSlot = 1,
-    Load = 2,
-    Save = 3,
-    Delete = 4,
-    Back = 5,
 }
 
 const POPUP_SAVE_LOAD_PARENT: &str = "PopupSaveLoad.wnd:SaveLoadMenu";

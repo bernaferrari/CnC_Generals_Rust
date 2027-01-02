@@ -19,28 +19,6 @@
 //! - [`WeatherSystem`] - Environmental weather effects
 //! - [`DecalManager`] - Ground and surface decals
 //! - [`EffectsManager`] - Central coordinator for all visual effects
-//!
-//! ## Example Usage
-//!
-//! ```rust,no_run
-//! use game_client_rust::effects::{EffectsManager, ParticleSystemDesc, WeatherType};
-//!
-//! let mut effects_manager = EffectsManager::new();
-//! effects_manager.init().unwrap();
-//!
-//! // Create explosion effect
-//! let explosion = ParticleSystemDesc::explosion()
-//!     .at_position(100.0, 200.0, 0.0)
-//!     .with_scale(2.0);
-//! effects_manager.spawn_particle_system(explosion);
-//!
-//! // Enable weather
-//! effects_manager.set_weather(WeatherType::Snow, 0.7);
-//!
-//! // Update effects in game loop
-//! effects_manager.update(delta_time);
-//! effects_manager.render();
-//! ```
 
 use glam::Vec3;
 pub mod debug_draw;
@@ -49,7 +27,6 @@ pub mod fxlist_integration;
 pub mod heat_haze;
 pub mod particle_ini_loader;
 pub mod particle_manager;
-pub mod particle_presets;
 pub mod particle_renderer;
 pub mod particle_system;
 pub mod particle_system_manager;
@@ -128,7 +105,7 @@ pub use particle_manager::{
     GameClientRandomVariable, INVALID_PARTICLE_SYSTEM_ID, Keyframe, MAX_KEYFRAMES,
     ObjectId as ParticleObjectId, ParticlePriorityType, ParticleShaderType, ParticleSystemId,
     ParticleSystemManager, ParticleSystemTemplate, ParticleType as CppParticleTypeEnum,
-    RGBColorKeyframe, RandomKeyframe, SampleParticleRandomVariable, WindMotion,
+    RGBColorKeyframe, RandomKeyframe, WindMotion,
     initialize_particle_system_manager,
 };
 #[cfg(test)]
@@ -137,26 +114,20 @@ pub(crate) use particle_manager::{get_particle_system_manager, get_particle_syst
 pub use heat_haze::{
     HeatHazeSmudge, HeatHazeVertex, build_heat_haze_quad, heat_haze_triangle_indices,
 };
-pub use particle_presets::{destruction, environment, explosions, get_preset_by_name, weapons};
 pub use particle_renderer::{ParticleRenderStats, ParticleRenderer, ParticleUniforms, ParticleVertex, bake_particle_system_gpu_mesh, particle_type_name_is_smud, system_is_heat_smudge};
 pub use particle_system::{Particle, ParticleInfo, ParticleSystem};
 
 pub use ray_effect_system::{
-    LiveRayEffect, MAX_RAY_EFFECTS, RayEffectGpuMesh, add_ray_effect,
-    bake_ray_effect_gpu_endpoints, bake_ray_effect_gpu_mesh, RayFxState, create_ray_effect_by_template,
-    create_ray_effect_by_template_in_state, delete_ray_effect, get_ray_effect_data,
-    live_ray_effects, live_ray_effects_in_state, ray_effect_midpoint,
-    reset_ray_effects, reset_ray_effects_in_state, update_ray_effects, update_ray_effects_in_state,
+    LiveRayEffect, MAX_RAY_EFFECTS, RayEffectGpuMesh, bake_ray_effect_gpu_endpoints, bake_ray_effect_gpu_mesh, RayFxState, create_ray_effect_by_template_in_state, live_ray_effects_in_state, ray_effect_midpoint,
+    reset_ray_effects, update_ray_effects_in_state,
 };
 pub use ray_effects::{RayEffect, RayEffectConfig, RayEffectId, RayEffectManager, RayType};
 pub use tracer_fx::{
     LiveTracerDrawable, TracerDrawableSpawn, TracerFxInstance, TracerFxState, TracerGpuMesh,
-    TracerGpuVertex, bake_all_tracer_gpu_meshes, bake_tracer_gpu_mesh, build_tracer_transform,
-    clear_tracer_fx, create_tracer_fx, live_tracer_drawables, live_tracer_fx,
-    spawn_tracer_drawable_like_cpp, spawn_tracer_drawable_like_cpp_in_state, tracer_distance, tracer_expiration_frames,
+    TracerGpuVertex, bake_tracer_gpu_mesh, build_tracer_transform,
+    spawn_tracer_drawable_like_cpp_in_state, tracer_distance, tracer_expiration_frames,
     tracer_line3d_local_endpoints, tracer_opacity_after_frames, tracer_world_endpoints,
-    update_tracer_fx,
-};
+    };
 #[cfg(test)]
 pub use tracer_fx::lock_tracer_fx_tests;
 

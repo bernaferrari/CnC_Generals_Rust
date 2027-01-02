@@ -17,23 +17,6 @@
 //! - [`Display`] - Main display management and rendering system
 //! - [`Image`] - High-level image representation and texture management
 //! - [`ImageCollection`] - Asset management for collections of images
-//!
-//! ## Example Usage
-//!
-//! ```rust,no_run
-//! use game_client_rust::display::{Display, DisplaySettings};
-//! use winit::event_loop::EventLoop;
-//!
-//! async fn setup_display() -> Result<(), Box<dyn std::error::Error>> {
-//!     let event_loop = EventLoop::new();
-//!     let display = Display::new(&event_loop, 1920, 1080, false).await?;
-//!     
-//!     // Set up display mode
-//!     display.set_display_mode(1920, 1080, 32, false)?;
-//!     
-//!     Ok(())
-//! }
-//! ```
 
 use crate::system::SubsystemInterface;
 use std::error::Error;
@@ -90,7 +73,3 @@ pub trait FontLibrary: SubsystemInterface {
     // Font operations
 }
 
-/// Window manager interface
-pub trait GameWindowManager: SubsystemInterface {
-    // Window management operations
-}

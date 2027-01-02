@@ -812,21 +812,6 @@ impl Minimap {
         rect.contains(screen_pos.x, screen_pos.y)
     }
 
-    pub fn update_icon(&mut self, id: DrawableID, world_pos: Vec2, color: [f32; 4]) {
-        let minimap_pos = self.world_to_minimap(world_pos);
-        self.unit_icons.insert(
-            id,
-            MinimapIcon {
-                position: minimap_pos,
-                color,
-                size: 2.0,
-            },
-        );
-    }
-
-    pub fn remove_icon(&mut self, id: DrawableID) {
-        self.unit_icons.remove(&id);
-    }
 }
 
 /// Resource display HUD
@@ -878,39 +863,6 @@ impl ResourceDisplay {
     pub fn is_power_deficit(&self) -> bool {
         self.power_used > self.power_available
     }
-}
-
-/// C++: WorldAnimationOptions (InGameUI.h:269-272)
-/// Bit-flag options for world animations. Ordering and values match C++ for parity.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WorldAnimationOptions(u32);
-
-impl WorldAnimationOptions {
-    pub const NONE: Self = Self(0x00000000);
-    /// C++: WORLD_ANIM_FADE_ON_EXPIRE = 0x00000001
-    pub const FADE_ON_EXPIRE: Self = Self(0x00000001);
-    /// C++: WORLD_ANIM_PLAY_ONCE_AND_DESTROY = 0x00000002
-    pub const PLAY_ONCE_AND_DESTROY: Self = Self(0x00000002);
-
-    pub fn contains(&self, other: Self) -> bool {
-        (self.0 & other.0) != 0
-    }
-}
-
-/// C++: WorldAnimationData (InGameUI.h:275-289)
-/// Tracks state for a world-space 2D animation.
-#[derive(Clone)]
-pub struct WorldAnimationData {
-    /// C++: m_anim — the live Anim2D instance
-    anim: Arc<parking_lot::Mutex<crate::system::Anim2D>>,
-    /// C++: m_worldPos
-    world_pos: Coord3D,
-    /// C++: m_expireFrame
-    expire_frame: u32,
-    /// C++: m_options
-    options: WorldAnimationOptions,
-    /// C++: m_zRisePerSecond
-    z_rise_per_second: f32,
 }
 
 /// Main in-game UI manager
@@ -1044,7 +996,6 @@ pub struct InGameUI {
     modes: OrderModes,
     camera: UiCameraControls,
     // ── World animations (C++: m_worldAnimationList, InGameUI.h:830) ──
-    world_animations: Vec<WorldAnimationData>,
     // ── Minimap ping animations ──
     /// Active minimap pings, each with a world position and expiration frame.
     minimap_pings: Vec<MinimapPing>,

@@ -15,41 +15,6 @@
 //! - Page-click navigation (click on track to jump)
 //! - Real-time value change notifications
 //! - Accessibility support with proper focus handling
-//!
-//! # Examples
-//!
-//! ## Basic Sliders
-//!
-//! ```rust
-//! use game_client::gui::gadgets::slider::*;
-//!
-//! // Create a volume slider (0-100)
-//! let volume_slider = HorizontalSlider::new(1, 20, 100, 200, 20)
-//!     .with_range(0, 100)
-//!     .with_value(75)
-//!     .with_step_size(5) // Snap to multiples of 5
-//!     .with_change_callback(Box::new(|id, value| {
-//!         println!("Volume changed to: {}", value);
-//!     }));
-//!
-//! // Create a vertical brightness slider
-//! let brightness = VerticalSlider::new(2, 250, 50, 20, 150)
-//!     .with_range(0, 255)
-//!     .with_value(128)
-//!     .with_smooth_scrolling(true);
-//! ```
-//!
-//! ## Range Sliders
-//!
-//! ```rust
-//! // Create a price range slider
-//! let price_range = RangeSlider::new(3, 20, 200, 200, 20)
-//!     .with_range(0, 1000)
-//!     .with_values(100, 500) // Min: $100, Max: $500
-//!     .with_change_callback(Box::new(|id, min, max| {
-//!         println!("Price range: ${} - ${}", min, max);
-//!     }));
-//! ```
 
 use super::*;
 use std::cmp::{max, min};
@@ -724,25 +689,6 @@ impl<const VERTICAL: bool> Slider<VERTICAL> {
     /// Set step size for discrete values
     pub fn with_step_size(mut self, step_size: i32) -> Self {
         self.base.set_step_size(Some(step_size));
-        self
-    }
-
-    /// Set change callback
-    pub fn with_change_callback(mut self, callback: SliderCallback) -> Self {
-        self.base.change_callback = Some(callback);
-        self
-    }
-
-    pub fn set_change_callback<F>(&mut self, callback: F)
-    where
-        F: Fn(GadgetId, i32) + 'static,
-    {
-        self.base.change_callback = Some(Box::new(callback));
-    }
-
-    /// Set custom styling
-    pub fn with_style(mut self, style: SliderStyle) -> Self {
-        self.base.style = style;
         self
     }
 

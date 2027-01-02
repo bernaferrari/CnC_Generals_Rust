@@ -7,28 +7,6 @@
 //! - Text labels and overlay images
 //! - Clock/progress indicators
 //! - Custom borders and theming
-//!
-//! # Examples
-//!
-//! ```rust
-//! use game_client::gui::gadgets::button::*;
-//!
-//! // Create a simple button
-//! let mut button = PushButton::new(1, 10, 10, 100, 30)
-//!     .with_text("Click Me")
-//!     .with_callback(Box::new(|id| println!("Button {} clicked", id)));
-//!
-//! // Create a toggle button (checkbox-like)
-//! let mut toggle = PushButton::new(2, 10, 50, 100, 30)
-//!     .with_text("Toggle")
-//!     .as_checkbox(false); // Initially unchecked
-//!
-//! // Create a button with custom styling
-//! let mut styled_button = PushButton::new(3, 10, 90, 100, 30)
-//!     .with_text("Styled")
-//!     .with_border_color(Color::BLUE)
-//!     .with_clock_progress(75, Color::GREEN); // 75% progress indicator
-//! ```
 
 use super::*;
 use std::cell::Cell;
@@ -295,13 +273,6 @@ impl PushButton {
         self.accepts_right_click
     }
 
-    /// Configure border display
-    pub fn with_border_color(mut self, color: Color) -> Self {
-        self.style.draw_border = true;
-        self.style.border_color = color;
-        self
-    }
-
     /// Set border configuration
     pub fn set_border(&mut self, draw_border: bool, color: Color) {
         self.style.draw_border = draw_border;
@@ -340,12 +311,6 @@ impl PushButton {
         self.style.clock_mode = ClockMode::None;
         self.style.clock_progress = 0;
         self.clock_lifetime.set(ClockLifetime::Off);
-    }
-
-    /// Set overlay image
-    pub fn with_overlay_image<S: Into<String>>(mut self, image_path: S) -> Self {
-        self.style.overlay_image = Some(image_path.into());
-        self
     }
 
     /// Set overlay image (mutable)
@@ -861,125 +826,6 @@ impl Gadget for PushButton {
     }
 }
 
-/// Builder for creating buttons with various configurations
-pub struct PushButtonBuilder {
-    id: GadgetId,
-    bounds: Rect,
-    text: String,
-    is_checkbox: bool,
-    initially_checked: bool,
-    callback: Option<ButtonCallback>,
-    right_click_callback: Option<ButtonCallback>,
-    accepts_right_click: bool,
-    style: ButtonStyle,
-    user_data: Option<String>,
-    triggers_on_mouse_down: bool,
-}
-
-impl PushButtonBuilder {
-    pub fn new(id: GadgetId, x: i32, y: i32, width: u32, height: u32) -> Self {
-        Self {
-            id,
-            bounds: Rect::new(x, y, width, height),
-            text: String::new(),
-            is_checkbox: false,
-            initially_checked: false,
-            callback: None,
-            right_click_callback: None,
-            accepts_right_click: false,
-            style: ButtonStyle::default(),
-            user_data: None,
-            triggers_on_mouse_down: false,
-        }
-    }
-
-    pub fn text<S: Into<String>>(mut self, text: S) -> Self {
-        self.text = text.into();
-        self
-    }
-
-    pub fn checkbox(mut self, initially_checked: bool) -> Self {
-        self.is_checkbox = true;
-        self.initially_checked = initially_checked;
-        self.triggers_on_mouse_down = true;
-        self
-    }
-
-    pub fn callback(mut self, callback: ButtonCallback) -> Self {
-        self.callback = Some(callback);
-        self
-    }
-
-    pub fn right_click_callback(mut self, callback: ButtonCallback) -> Self {
-        self.right_click_callback = Some(callback);
-        self.accepts_right_click = true;
-        self
-    }
-
-    pub fn accepts_right_click(mut self, accepts: bool) -> Self {
-        self.accepts_right_click = accepts;
-        self
-    }
-
-    pub fn border(mut self, color: Color) -> Self {
-        self.style.draw_border = true;
-        self.style.border_color = color;
-        self
-    }
-
-    pub fn clock(mut self, progress: u8, color: Color) -> Self {
-        self.style.clock_mode = ClockMode::Normal;
-        self.style.clock_progress = progress.min(100);
-        self.style.clock_color = color;
-        self
-    }
-
-    pub fn overlay_image<S: Into<String>>(mut self, image_path: S) -> Self {
-        self.style.overlay_image = Some(image_path.into());
-        self
-    }
-
-    pub fn alt_sound<S: Into<String>>(mut self, sound: S) -> Self {
-        self.style.alt_sound = Some(sound.into());
-        self
-    }
-
-    pub fn user_data<S: Into<String>>(mut self, data: S) -> Self {
-        self.user_data = Some(data.into());
-        self
-    }
-
-    pub fn triggers_on_mouse_down(mut self, on_down: bool) -> Self {
-        self.triggers_on_mouse_down = on_down;
-        self
-    }
-
-    pub fn build(self) -> PushButton {
-        let mut button = PushButton::new(
-            self.id,
-            self.bounds.x,
-            self.bounds.y,
-            self.bounds.width,
-            self.bounds.height,
-        );
-
-        button.text = self.text;
-        button.is_checkbox = self.is_checkbox;
-        button.is_checked = self.initially_checked;
-        button.callback = self.callback;
-        button.right_click_callback = self.right_click_callback;
-        button.accepts_right_click = self.accepts_right_click;
-        button.style = self.style;
-        if button.style.clock_mode != ClockMode::None {
-            button.clock_lifetime.set(ClockLifetime::Once);
-        }
-        button.user_data = self.user_data;
-        button.triggers_on_mouse_down = self.triggers_on_mouse_down;
-
-        button
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1051,62 +897,6 @@ mod tests {
 
         button.set_text("Updated Text");
         assert_eq!(button.text(), "Updated Text");
-    }
-
-    #[test]
-    fn test_button_builder() {
-        crate::test_support::ensure_ambient_host();
-        let button = PushButtonBuilder::new(1, 10, 20, 100, 30)
-            .text("Builder Button")
-            .checkbox(true)
-            .border(Color::BLUE)
-            .clock(50, Color::GREEN)
-            .build();
-
-        assert_eq!(button.text(), "Builder Button");
-        assert!(button.is_checkbox());
-        assert!(button.is_checked());
-    }
-
-    #[test]
-    fn render_commands_cover_button_draw_data_without_console_output() {
-        crate::test_support::ensure_ambient_host();
-        let theme = GadgetTheme::default();
-        let button = PushButtonBuilder::new(1, 10, 20, 100, 30)
-            .text("Build")
-            .border(Color::BLUE)
-            .clock(75, Color::GREEN)
-            .build()
-            .with_overlay_image("Command_Construct");
-
-        assert_eq!(
-            button.render_commands(&theme),
-            vec![
-                PushButtonRenderCommand::FillRect {
-                    rect: Rect::new(10, 20, 100, 30),
-                    color: theme.normal_color,
-                },
-                PushButtonRenderCommand::Border {
-                    rect: Rect::new(10, 20, 100, 30),
-                    color: Color::BLUE,
-                },
-                PushButtonRenderCommand::Text {
-                    rect: Rect::new(10, 20, 100, 30),
-                    text: "Build".to_string(),
-                    color: theme.text_color,
-                },
-                PushButtonRenderCommand::Clock {
-                    rect: Rect::new(10, 20, 100, 30),
-                    mode: ClockMode::Normal,
-                    progress: 75,
-                    color: Color::GREEN,
-                },
-                PushButtonRenderCommand::OverlayImage {
-                    rect: Rect::new(10, 20, 100, 30),
-                    image_path: "Command_Construct".to_string(),
-                },
-            ]
-        );
     }
 
     #[test]
@@ -1210,11 +1000,49 @@ mod tests {
     }
 
     #[test]
+    fn render_commands_cover_button_draw_data_without_console_output() {
+        crate::test_support::ensure_ambient_host();
+        let theme = GadgetTheme::default();
+        let mut button = PushButton::new(1, 10, 20, 100, 30).with_text("Build");
+        button.set_border(true, Color::BLUE);
+        button.set_clock_progress(75, Color::GREEN);
+        button.set_overlay_image(Some("Command_Construct"));
+
+        assert_eq!(
+            button.render_commands(&theme),
+            vec![
+                PushButtonRenderCommand::FillRect {
+                    rect: Rect::new(10, 20, 100, 30),
+                    color: theme.normal_color,
+                },
+                PushButtonRenderCommand::Border {
+                    rect: Rect::new(10, 20, 100, 30),
+                    color: Color::BLUE,
+                },
+                PushButtonRenderCommand::Text {
+                    rect: Rect::new(10, 20, 100, 30),
+                    text: "Build".to_string(),
+                    color: theme.text_color,
+                },
+                PushButtonRenderCommand::Clock {
+                    rect: Rect::new(10, 20, 100, 30),
+                    mode: ClockMode::Normal,
+                    progress: 75,
+                    color: Color::GREEN,
+                },
+                PushButtonRenderCommand::OverlayImage {
+                    rect: Rect::new(10, 20, 100, 30),
+                    image_path: "Command_Construct".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn test_right_click_enabled_matches_cpp_status_opt_in() {
         crate::test_support::ensure_ambient_host();
-        let mut button = PushButtonBuilder::new(1, 0, 0, 100, 30)
-            .accepts_right_click(true)
-            .build();
+        let mut button = PushButton::new(1, 0, 0, 100, 30);
+        button.set_accepts_right_click(true);
         button.handle_input(&InputEvent::MouseEnter { x: 50, y: 15 });
 
         let down = button.handle_input(&InputEvent::MouseDown {

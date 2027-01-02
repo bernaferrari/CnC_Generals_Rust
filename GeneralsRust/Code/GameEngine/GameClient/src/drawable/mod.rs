@@ -19,27 +19,6 @@
 //!   - Drawing order (Z-depth, transparency)
 //!   - Animation and update systems
 //!   - Memory management and lifecycle
-//!
-//! # Examples
-//!
-//! ```rust
-//! use crate::drawable::{Drawable, DrawableManager, DrawableType};
-//! use crate::core::math::{Vector3, Matrix4};
-//!
-//! // Create a drawable manager
-//! let mut manager = DrawableManager::new();
-//!
-//! // Add a drawable object
-//! let drawable_id = manager.create_drawable(DrawableType::Model {
-//!     model_name: "tank.w3d".to_string(),
-//!     position: Vector3::new(0.0, 0.0, 0.0),
-//!     scale: 1.0,
-//! });
-//!
-//! // Update and render
-//! manager.update(delta_time, logic_frame);
-//! manager.render(&view_matrix, &projection_matrix);
-//! ```
 
 pub mod drawable;
 pub mod drawable_draw_pipeline;

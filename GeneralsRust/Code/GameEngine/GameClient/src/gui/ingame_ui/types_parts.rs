@@ -75,9 +75,6 @@ struct UiPointer {
     is_scrolling: bool,
     /// C++: m_isSelecting (InGameUI.h:769)
     is_selecting: bool,
-    /// C++: m_scrollAmt (InGameUI.h:773)
-    scroll_amount_x: f32,
-    scroll_amount_y: f32,
     /// C++: m_mousedOverDrawableID (InGameUI.h:772)
     moused_over_drawable_id: u32,
     /// C++: m_moveHint[MAX_MOVE_HINTS] + m_nextMoveHint (InGameUI.h:694-695)
@@ -123,7 +120,6 @@ struct UiMessages {
     point_size: i32,
     bold: bool,
     delay_ms: i32,
-    messages_enabled: bool,
     messages: Vec<MessageText>,
 }
 

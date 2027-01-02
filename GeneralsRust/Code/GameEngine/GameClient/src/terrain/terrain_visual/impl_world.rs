@@ -628,12 +628,6 @@ impl TerrainVisualImpl {
         self.overlays.overlay.overlays_dirty = true;
     }
 
-    /// C++ `removeAllBibs`.
-    pub fn remove_all_bibs(&mut self) {
-        self.placement.terrain_bibs.clear();
-        self.overlays.overlay.overlays_dirty = true;
-    }
-
     /// C++ `W3DBibBuffer::addBib` dedupe plus a bounded placement-preview
     /// session: the Object-kind bib set is exactly `owner_ids` (the current
     /// blockers). Bibs added by earlier preview frames whose owners no longer

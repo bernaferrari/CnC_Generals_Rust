@@ -350,10 +350,6 @@ impl MapCache {
         &self.policy.user_map_dir
     }
 
-    pub fn get_map_extension(&self) -> &str {
-        MAP_EXTENSION
-    }
-
     pub fn add_shipping_map(&mut self, map_name: &str) {
         self.allowed_maps.insert(map_name.to_lowercase());
     }
@@ -365,12 +361,6 @@ impl MapCache {
         // lookups accept both separators case-insensitively.
         let map_name = normalize_path(map_name);
         self.with_cache(|cache| cache.get(&map_name).cloned())
-    }
-
-    /// The lobby needs only the limit, not a clone of every waypoint and label.
-    pub(crate) fn player_limit(&self, map_name: &str) -> Option<i32> {
-        let key = normalize_path(map_name);
-        self.with_cache(|cache| cache.get(&key).map(|meta| meta.num_players))
     }
 
     pub(crate) fn default_map(&self, is_multiplayer: bool) -> String {
@@ -722,32 +712,6 @@ pub fn get_map_cache_manager() -> Arc<Mutex<MapCache>> {
     cache
 }
 
-struct MapCacheLadderProvider;
-
-impl LadderMapProvider for MapCacheLadderProvider {
-    fn map_dir(&self) -> String {
-        let cache = get_map_cache_manager();
-        let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache_guard.get_map_dir().to_owned()
-    }
-
-    fn find_map(&self, map_path: &str) -> Option<LadderMapMeta> {
-        let cache = get_map_cache_manager();
-        let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache_guard.update_cache();
-        cache_guard.find_map(map_path).map(|meta| LadderMapMeta {
-            display_name: meta.display_name.as_str().to_string(),
-            num_players: meta.num_players,
-        })
-    }
-}
-
-/// The map catalogue a ladder list filters its maps through; the caller that
-/// builds the list owns it (no process-wide registration).
-pub fn ladder_map_provider() -> impl LadderMapProvider {
-    MapCacheLadderProvider
-}
-
 fn map_list_display_name(path: &str, meta: &MapMetaData) -> String {
     let cached = meta.display_name.as_str();
     if !cached.is_empty() && !cached.starts_with("MISSING:") {
@@ -976,13 +940,6 @@ pub fn is_valid_map(map_name: &str, is_multiplayer: bool) -> bool {
         .unwrap_or(false)
 }
 
-pub fn get_default_map(is_multiplayer: bool) -> String {
-    let cache = get_map_cache_manager();
-    let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    cache_guard.update_cache();
-    cache_guard.default_map(is_multiplayer)
-}
-
 pub fn get_default_official_map() -> String {
     let cache = get_map_cache_manager();
     let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -1051,14 +1008,6 @@ pub fn get_map_preview_image(map_name: &str) -> Option<String> {
     Some(portable_name)
 }
 
-pub fn parse_map_preview_chunk(
-    _data: &[u8],
-    _extent: Region3D,
-    _target: &mut TechAndSupplyImages,
-) -> bool {
-    false
-}
-
 pub fn find_draw_positions(
     start_x: i32,
     start_y: i32,
@@ -1096,13 +1045,6 @@ pub fn find_draw_positions(
     lr.y += start_y;
 
     (ul, lr)
-}
-
-pub fn would_map_transfer(map_name: &str) -> bool {
-    let map_name = normalize_path(map_name);
-    let cache = get_map_cache_manager();
-    let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    map_name.starts_with(&normalize_path(cache_guard.get_user_map_dir()))
 }
 
 fn build_user_map_dir() -> String {
@@ -1247,19 +1189,6 @@ pub(crate) fn read_map_preview(bytes: &[u8]) -> std::io::Result<MapPreview> {
             None
         }
     })
-}
-
-pub fn is_map_cached(map_name: &str) -> bool {
-    let cache = get_map_cache_manager();
-    let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    cache_guard.update_cache();
-    cache_guard.has_map(map_name)
-}
-
-pub fn refresh_map_cache() {
-    let cache = get_map_cache_manager();
-    let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    cache_guard.update_cache();
 }
 
 pub fn is_map_cached_without_refresh(map_name: &str) -> bool {

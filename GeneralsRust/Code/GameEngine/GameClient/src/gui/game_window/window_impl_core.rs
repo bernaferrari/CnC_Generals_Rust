@@ -1642,9 +1642,4 @@ mod send_input_gate_tests {
 
 }
 
-#[cfg(test)]
-mod mutable_callback_borrow_tests {
-    use super::*;
-
-}
 

@@ -35,16 +35,6 @@ pub(crate) struct MetaMapRec {
     display_name: String,
 }
 
-#[derive(Debug, Clone)]
-pub struct CommandMapEntry {
-    pub name: String,
-    pub key: u32,
-    pub mod_state: u32,
-    pub category: String,
-    pub description: String,
-    pub display_name: String,
-}
-
 #[derive(Default)]
 pub struct MetaMap {
     pub(crate) records: Vec<MetaMapRec>,

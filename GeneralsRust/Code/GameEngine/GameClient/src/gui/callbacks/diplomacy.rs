@@ -85,8 +85,6 @@ pub struct DiplomacyCallbacks {
     ui: DiplomacyUiState,
     generation: u64,
     retiring: bool,
-    last_action: ResidualDiplomacyAction,
-    mute_slot: Option<i32>,
 }
 
 impl DiplomacyCallbacks {
@@ -99,8 +97,6 @@ impl DiplomacyCallbacks {
             ui: Default::default(),
             generation: 0,
             retiring: false,
-            last_action: ResidualDiplomacyAction::None,
-            mute_slot: None,
         }
     }
 
@@ -439,21 +435,6 @@ mod tests {
         assert!(diplomacy.set_player_muted(99, true, &mut manager).is_err());
         assert!(!diplomacy.is_player_muted(99)); // Default false
     }
-}
-
-/// Residual: last Diplomacy action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualDiplomacyAction {
-    None = 0,
-    ToggleShow = 1,
-    ToggleHide = 2,
-    Hide = 3,
-    Reset = 4,
-    RadioInGame = 5,
-    RadioBuddies = 6,
-    Mute = 7,
-    Unmute = 8,
 }
 
 #[cfg(test)]

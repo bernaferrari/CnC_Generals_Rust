@@ -59,23 +59,6 @@ pub fn generals_exp_points_system(
     }
 }
 
-/// Residual: last GeneralsExpPoints action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualGeneralsExpAction {
-    None = 0,
-    Bind = 1,
-    Exit = 2,
-    ScienceClick = 3,
-    Esc = 4,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct GeneralsExpResidualState {
-    action: u8,
-    visible: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use crate::test_support::with_receiving_ui;
@@ -137,8 +120,3 @@ use crate::gui::game_window::WindowEventEffects;
     }
 }
 
-#[cfg(test)]
-mod residual_owner_tests {
-    use super::*;
-
-}

@@ -374,8 +374,3 @@ impl BoneData {
 /// by the real FXList reference.
 pub type FXListRef = str;
 
-#[cfg(test)]
-mod current_bone_lookup_tests {
-    use super::*;
-
-}

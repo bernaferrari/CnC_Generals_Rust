@@ -173,12 +173,6 @@ impl GameClient {
     pub fn challenge_generals(&self) -> &crate::gui::challenge_generals::ChallengeGenerals {
         self.shell.menu_manager.challenge_generals()
     }
-    pub fn admit_challenge_generals(
-        &mut self,
-        catalog: crate::gui::challenge_generals::ChallengeGenerals,
-    ) {
-        self.shell.menu_manager.admit_challenge_generals(catalog);
-    }
 
     /// Mutably borrow this client's live campaign progress.
     pub fn campaign_manager_mut(&mut self) -> &mut crate::gui::campaign_manager::CampaignManager {

@@ -846,10 +846,6 @@ impl DisplayStringManager {
         }
     }
 
-    pub fn set_default_font(&mut self, font: Arc<GameFont>) {
-        self.default_font = Some(font);
-    }
-
     pub fn new_display_string(&mut self) -> DisplayStringHandle {
         let mut display_string = DisplayString::new();
         if let Some(font) = self.default_font.clone() {
@@ -982,9 +978,6 @@ fn with_display_string_manager_mut<R>(f: impl FnOnce(&mut DisplayStringManager) 
 pub struct DisplayStringManagerAccess;
 
 impl DisplayStringManagerAccess {
-    pub fn set_default_font(&mut self, font: Arc<GameFont>) {
-        with_display_string_manager_mut(|manager| manager.set_default_font(font));
-    }
 
     pub fn new_display_string(&mut self) -> DisplayStringHandle {
         with_display_string_manager_mut(|manager| manager.new_display_string())

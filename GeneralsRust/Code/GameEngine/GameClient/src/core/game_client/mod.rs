@@ -11,27 +11,6 @@
 //! - Message dispatch and filtering
 //! - Game state synchronization
 //! - Resource preloading and cleanup
-//!
-//! ## Usage
-//!
-//! ```rust,no_run
-//! use game_client_rust::core::GameClient;
-//!
-//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! // Initialize the global GameClient instance
-//! let mut client = GameClient::new()?;
-//! client.init()?;
-//!
-//! // Main game loop (simplified example)
-//! for _frame in 0..10 {
-//!     client.update()?;
-//!     // Game logic would check for exit conditions here
-//! }
-//!
-//! // Cleanup is automatic via Drop trait
-//! # Ok(())
-//! # }
-//! ```
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -50,8 +29,7 @@ use crate::audio::GameAudio;
 use crate::audio::{AudioEngine, AudioEventQueue, MusicSystem, SpeechSystem};
 use crate::core::Region3D;
 use crate::core::script_action_handler::{
-    GameClientScriptActionHandler, apply_pending_script_display_state, get_script_fps_limit,
-    get_script_visual_speed_multiplier, reset_script_action_runtime_state,
+    GameClientScriptActionHandler, apply_pending_script_display_state, reset_script_action_runtime_state,
 };
 use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,

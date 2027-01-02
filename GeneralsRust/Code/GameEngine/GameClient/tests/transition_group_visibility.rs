@@ -70,6 +70,7 @@ END
                 let window = manager
                     .create_window_with_id(None, 0, 0, 20, 20, id, effects)
                     .unwrap();
+                window.borrow_mut().set_name("Test:Sound");
                 let _ = window.borrow_mut().hide(hidden, manager);
                 window
             })

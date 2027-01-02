@@ -5,6 +5,7 @@ use game_client_rust::{get_network, gamespy};
 
 #[test]
 fn network_compat_state_is_instance_owned() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     let a = WindowManagerOwner::new();
     let b = WindowManagerOwner::new();
     let na = get_network(a.network_compat()).expect("a");

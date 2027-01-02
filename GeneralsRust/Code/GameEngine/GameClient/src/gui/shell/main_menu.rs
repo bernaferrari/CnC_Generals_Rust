@@ -53,7 +53,7 @@ use crate::map_util::get_map_cache_manager;
 use crate::message_stream::{GameMessage, GameMessageType};
 use crate::shell_hooks::{
     SHELL_SCRIPT_HOOK_MAIN_MENU_EXIT_SELECTED, SHELL_SCRIPT_HOOK_MAIN_MENU_NETWORK_SELECTED,
-    SHELL_SCRIPT_HOOK_MAIN_MENU_ONLINE_SELECTED, SHELL_SCRIPT_HOOK_MAIN_MENU_OPTIONS_SELECTED,
+    SHELL_SCRIPT_HOOK_MAIN_MENU_OPTIONS_SELECTED,
     SHELL_SCRIPT_HOOK_MAIN_MENU_SKIRMISH_SELECTED, THE_SHELL_HOOK_NAMES,
 };
 use crate::system::SubsystemInterface;
@@ -326,7 +326,6 @@ impl Default for DisplaySettings {
 pub struct MainMenuState {
     // Window IDs
     pub window_ids: WindowIds,
-    residual_campaign_difficulty: Option<GameDifficulty>,
 
     // State flags - match C++ lines 78-190
     pub raise_message_boxes: bool,
@@ -392,7 +391,6 @@ impl Default for MainMenuState {
 
         Self {
             window_ids: WindowIds::default(),
-            residual_campaign_difficulty: None,
             raise_message_boxes: true,
             campaign_selected: false,
             button_pushed: false,
@@ -692,13 +690,6 @@ impl MainMenu {
 
     pub fn complete_source_campaign_shutdown(&mut self) {
         self.state.is_shutting_down = false;
-    }
-    pub fn campaign_start_latched(&self, side: ShowSide) -> bool {
-        let state = &self.state;
-        state.campaign_selected
-            && state.show_side == side
-            && state.start_game
-            && !state.launch_challenge_menu
     }
 
     pub fn complete_source_campaign_start(&mut self) {

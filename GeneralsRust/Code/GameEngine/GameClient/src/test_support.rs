@@ -14,21 +14,6 @@ pub fn with_receiving_ui<R>(f: impl FnOnce(&mut ReceivingUi<'_>) -> R) -> R {
     f(&mut ui)
 }
 
-/// Same as [`with_receiving_ui`], with explicit logic/client frames.
-pub fn with_receiving_ui_at<R>(
-    logic_frame: u32,
-    client_frame: u32,
-    f: impl FnOnce(&mut ReceivingUi<'_>) -> R,
-) -> R {
-    #[cfg(test)]
-    ensure_ambient_host();
-    let mut state = InGameUISubsystem::default();
-    #[cfg(test)]
-    state.bind_logic_world(&gamelogic::system::engine_stores::active_services());
-    let mut ui = ReceivingUi::new(&mut state, logic_frame, client_frame);
-    f(&mut ui)
-}
-
 /// No-op outside tests.
 #[cfg(not(test))]
 pub fn ensure_ambient_host() {}

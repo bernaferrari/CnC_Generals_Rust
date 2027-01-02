@@ -119,7 +119,6 @@ type WindowLayoutSource = dyn Fn(&str) -> Result<Option<String>, String>;
 
 /// Main WindowManager struct
 pub struct WindowManager {
-    pub(crate) hot_keys: crate::message_stream::hot_key::HotKeyManager,
     pub(crate) replay_menu:
         Option<Rc<RefCell<crate::gui::callbacks::replay_menu::ReplayMenuState>>>,
     /// Non-owning C++ `ScriptActions::m_messageWindow` equivalent. The actual
@@ -253,16 +252,6 @@ impl WindowManager {
             .clone()
     }
 
-    /// Create a new WindowManager
-    pub(crate) fn owns_window_identity(&self, target: &Rc<RefCell<GameWindow>>) -> bool {
-        fn contains(windows: &[Rc<RefCell<GameWindow>>], target: &Rc<RefCell<GameWindow>>) -> bool {
-            windows.iter().any(|window| {
-                Rc::ptr_eq(window, target) || contains(window.borrow().children(), target)
-            })
-        }
-        contains(&self.root_windows, target)
-    }
-
     /// Bind the owning client's text catalog (C++ `TheGameText`).
     pub fn admit_game_text(&mut self, store: std::sync::Arc<std::sync::RwLock<GameText>>) {
         self.game_text = Some(store);
@@ -298,7 +287,6 @@ impl WindowManager {
 
     pub fn new() -> Self {
         Self {
-            hot_keys: Default::default(),
             replay_menu: None,
             script_message_window: None,
             native_layouts_only: false,
@@ -431,7 +419,6 @@ impl WindowManager {
     /// Reset the window manager (destroy all windows)
     pub fn reset(&mut self, effects: &mut crate::gui::game_window::WindowEventEffects<'_>) {
         self.destroy_all_windows(effects);
-        self.hot_keys.reset();
         self.layouts.clear();
         self.tab_list.clear();
         self.modal_stack = None;

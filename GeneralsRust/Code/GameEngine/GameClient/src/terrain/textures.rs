@@ -45,11 +45,6 @@ pub const DATA_LEN_BYTES: usize =
     (TILE_PIXEL_EXTENT * TILE_PIXEL_EXTENT * TILE_BYTES_PER_PIXEL) as usize;
 pub const NUM_SOURCE_TILES: usize = 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum TextureKind {
-    Diffuse,
-}
-
 /// Holds 1 tile's BGRA pixel data. Mirrors C++ TileData.
 #[derive(Debug, Clone)]
 pub struct TileData {

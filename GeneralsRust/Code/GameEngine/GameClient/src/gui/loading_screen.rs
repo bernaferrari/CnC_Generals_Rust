@@ -3,7 +3,7 @@
 //! Provides loading screen management with progress tracking, tips display,
 //! and background rendering during game loading operations.
 
-use super::gadgets::{ProgressBar, ProgressBarBuilder, ProgressBarStyle};
+use super::gadgets::{ProgressBar, ProgressBarStyle};
 use std::collections::VecDeque;
 use std::time::Duration;
 use game_engine::common::clock::Instant;
@@ -579,9 +579,6 @@ impl Default for LoadingScreenResidual {
 }
 
 impl LoadingScreenResidual {
-    fn store(&mut self, action: ResidualLoadingScreenAction) {
-        self.last_action = action;
-    }
 
     pub fn last_action(&self) -> ResidualLoadingScreenAction {
         self.last_action
@@ -603,13 +600,6 @@ impl LoadingScreenResidual {
         }
     }
 }
-
-/// C++ LoadScreen.cpp progress gadgets (SP / shell / challenge).
-const LOADING_PROGRESS_GADGETS: &[&str] = &[
-    "SinglePlayerLoadScreen.wnd:ProgressLoad",
-    "ShellGameLoadScreen.wnd:ProgressLoad",
-    "ChallengeLoadScreen.wnd:ProgressLoad",
-];
 
 #[cfg(test)]
 mod os_wnd_tests {

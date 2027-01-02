@@ -21,30 +21,6 @@
 //! - [`TerrainTextures`] - Multi-layer texture management
 //! - [`RoadSystem`] - Road and path rendering
 //! - [`WaterSystem`] - Water body management
-//!
-//! ## Example Usage
-//!
-//! ```rust,no_run
-//! use game_client_rust::terrain::{TerrainManager, TerrainConfig};
-//!
-//! let mut terrain = TerrainManager::new();
-//! terrain.init().unwrap();
-//!
-//! // Load heightmap and texture layers
-//! terrain.load_heightmap("Data/Maps/Example/ExampleHeight.raw").unwrap();
-//! terrain
-//!     .load_texture_layers(&[
-//!         "Data/Terrain/Grass.dds",
-//!         "Data/Terrain/Cliff.dds",
-//!         "Data/Terrain/Snow.dds",
-//!         "Data/Terrain/Sand.dds",
-//!     ])
-//!     .unwrap();
-//!
-//! // Feed the camera each frame before drawing
-//! terrain.update(delta_time);
-//! terrain.render(view_matrix, projection_matrix);
-//! ```
 
 pub mod chunk;
 pub mod collision;
@@ -107,7 +83,7 @@ pub use tree_buffer::{
 };
 pub use vertex::TerrainVertex;
 pub use w3d_overlay_mesh::{BRIDGE_FLOAT_AMT, BridgeMeshQuad, BridgeOverlayBuffers, BridgeOverlayVertex, MAX_BRIDGE_INDEX, MAX_BRIDGE_VERTEX, MAX_SEG_INDEX, MAX_SEG_VERTEX, MIN_ROAD_SEGMENT, NUM_BUMP_FRAMES, OverlayGpuVertex, PATCH_SIZE, PATCH_UV_SCALE, PATCH_WIDTH, ROAD_FLOAT_AMOUNT, RoadSegVertex, SeaPatchVertex, WaterGpuVertex, bake_bridge_span, bake_water_patch_world, bake_water_tiles_world, default_sectional_bridge_model, fill_bridge_gpu_upload_vertices, fill_road_gpu_upload_vertices, fill_water_gpu_upload_vertices, generate_water_index_buffer, generate_water_vertex_buffer, triangle_list_from_strip, unpack_bgra_rgb, unpack_bgra_rgba, water_strip_index_count};
-pub use water::{WaterBody, WaterSettings, WaterSystem};
+pub use water::{WaterBody, WaterSystem};
 pub use water_tracks::{
     DEFAULT_WATER_TRACK_MODULES, WATER_TRACK_WAVE_INFO, WaterTrackHeightProvider,
     WaterTrackSaveRecord, WaterTrackType, WaterTrackVertex, WaterTracksFlush, WaterTracksObj,

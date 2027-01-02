@@ -210,8 +210,6 @@ pub struct EvaSideSounds {
     sound_names: Vec<String>,
 }
 
-impl EvaSideSounds {}
-
 fn parse_side(_ini: &mut INI, target: &mut EvaSideSounds, tokens: &[&str]) -> INIResult<()> {
     let Some(token) = tokens.first() else {
         return Err(INIError::InvalidData);
@@ -483,8 +481,6 @@ pub struct Eva {
     host_frame: u32,
     host_sufficient_power: Option<bool>,
     host_local_player: Option<(String, u32)>,
-    residual_action: ResidualEvaAction,
-    residual_last_message: Option<usize>,
 }
 
 impl Default for Eva {
@@ -506,8 +502,6 @@ impl Eva {
             host_frame: 0,
             host_sufficient_power: None,
             host_local_player: None,
-            residual_action: ResidualEvaAction::None,
-            residual_last_message: None,
         }
     }
 
@@ -701,9 +695,6 @@ impl Eva {
     }
     pub fn host_local_player(&self) -> Option<(String, u32)> {
         self.host_local_player.clone()
-    }
-    pub fn residual_last_action(&self) -> ResidualEvaAction {
-        self.residual_action
     }
     pub fn load_default_ini(&mut self) -> INIResult<()> {
         if !self.all_check_infos.is_empty() {

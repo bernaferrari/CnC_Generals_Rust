@@ -243,20 +243,12 @@ impl RenderBridge {
         &self.scene
     }
 
-    pub fn scene_mut(&mut self) -> &mut Scene {
-        &mut self.scene
-    }
-
     pub fn render_info(&self) -> &RenderInfo {
         &self.render_info
     }
 
     pub fn stats(&self) -> &RenderBridgeStats {
         &self.stats
-    }
-
-    pub fn add_asset_search_path<P: Into<PathBuf>>(&mut self, path: P) {
-        self.asset_search_paths.push(path.into());
     }
 
     pub fn asset_manager(&self) -> &AssetManager {

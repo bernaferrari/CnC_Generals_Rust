@@ -701,27 +701,6 @@ impl WindowManager {
         None
     }
 
-    pub(crate) fn process_key_event_with_message_sink(
-        &mut self,
-        key: u8,
-        state: u8,
-        emitted_messages: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) -> WindowInputReturnCode {
-        self.process_key_event_phase(
-            key,
-            state,
-            &mut |manager, window, message, data1, data2, routed| {
-                manager.send_input_selected_with_message_sink(
-                    window,
-                    message,
-                    data1,
-                    data2,
-                    routed,
-                    emitted_messages,
-                )
-            },
-        )
-    }
     pub fn process_key_event_with_control_bar(
         &mut self,
         key: u8,

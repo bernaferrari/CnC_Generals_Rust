@@ -3,7 +3,7 @@
 
 use crate::gui::game_window::*;
 use crate::gui::load_screen::{LoadScreenPreludeOutcome, LoadScreenPreludeStep};
-use crate::gui::shell::{ResidualShellMapAction, Shell};
+use crate::gui::shell::{Shell};
 use crate::gui::w3d_gadget_draw::{
     w3d_main_menu_button_drop_shadow_draw, w3d_main_menu_random_text_draw,
 };
@@ -45,24 +45,9 @@ struct WindowManagerOwnerState {
     shell_operations: RefCell<VecDeque<ShellOperation>>,
     pending_shell_scheme: RefCell<Option<String>>,
     shell_anim_finished: Cell<bool>,
-    residual_shell_map_action: Cell<ResidualShellMapAction>,
-    residual_shell_map_on: Cell<bool>,
     deferred_shell_pushes: RefCell<Vec<String>>,
     last_widget_tree_click_used: Cell<bool>,
     widget_tree_navigation_observed: Cell<bool>,
-    /// LAN / Skirmish shell transition flags (C++ file-statics on those menus).
-    /// GeneralsExpPoints residual peels (was process atomics).
-    generals_exp_residual: std::cell::Cell<
-        crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState,
-    >,
-    /// ReplayMenu residual peels (was process atomics).
-    replay_menu_residual: std::cell::Cell<
-        crate::gui::callbacks::replay_menu::ReplayMenuResidualState,
-    >,
-    /// ControlBar print-positions residual peels (was process atomics).
-    control_bar_print_residual: std::cell::Cell<
-        crate::gui::control_bar::control_bar_print_positions::ControlBarPrintPositionsResidualState,
-    >,
     /// C++ `TheSkirmishGameInfo` (SkirmishGameOptionsMenu.cpp / GameInfo.cpp):
     /// the lobby the options menu edits and `startSkirmishGame` launches.
     /// One per client UI tree; shared with the save hook via `Arc`.
@@ -153,20 +138,9 @@ impl WindowManagerOwner {
                 shell_operations: RefCell::new(VecDeque::new()),
                 pending_shell_scheme: RefCell::new(None),
                 shell_anim_finished: Cell::new(true),
-                residual_shell_map_action: Cell::new(ResidualShellMapAction::None),
-                residual_shell_map_on: Cell::new(false),
                 deferred_shell_pushes: RefCell::new(Vec::new()),
                 last_widget_tree_click_used: Cell::new(false),
                 widget_tree_navigation_observed: Cell::new(false),
-                generals_exp_residual: std::cell::Cell::new(
-                    crate::gui::callbacks::generals_exp_points::GeneralsExpResidualState::default(),
-                ),
-                replay_menu_residual: std::cell::Cell::new(
-                    crate::gui::callbacks::replay_menu::ReplayMenuResidualState::default(),
-                ),
-                control_bar_print_residual: std::cell::Cell::new(
-                    crate::gui::control_bar::control_bar_print_positions::ControlBarPrintPositionsResidualState::default(),
-                ),
                 skirmish_setup,
                 lan_setup,
                 network_compat: crate::NetworkState::new(),

@@ -197,17 +197,6 @@ fn build_decal_batches(
 }
 
 impl ParticleRenderer {
-    /// Draw `decals` in their own pass on `view` + `depth_view`.
-    pub fn render_decals(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        depth_view: &wgpu::TextureView,
-        decals: &[DecalRenderItem],
-        uniforms: &ParticleUniforms,
-    ) {
-        self.render_decals_with_ground_height(encoder, view, depth_view, decals, uniforms, None);
-    }
 
     /// Draw `decals` using the receiving world's terrain observation.
     pub fn render_decals_with_ground_height(

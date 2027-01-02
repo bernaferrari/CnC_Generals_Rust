@@ -8,13 +8,6 @@ const TALL_STRETCH_LIMIT: f32 = 2.0;
 const DIAMOND_STRETCH_LIMIT: f32 = 2.4;
 
 impl HeightMap {
-    pub fn assign_cliff_info(&mut self, info: Vec<TCliffInfo>, ndxes: Vec<i16>) {
-        self.cliff_info = info;
-        if self.cliff_info.is_empty() {
-            self.cliff_info.push(TCliffInfo::default());
-        }
-        self.cliff_info_ndxes = ndxes;
-    }
 
     /// C++ `WorldHeightMap::getUVForTileIndex` including `DO_OLD_UV` stretch.
     pub fn get_uv_for_tile_index(

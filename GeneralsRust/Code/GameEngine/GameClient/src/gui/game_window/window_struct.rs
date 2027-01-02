@@ -549,10 +549,6 @@ impl<'effects> WindowEventEffects<'effects> {
         let frame = self.logic_frame();
         self.ui_mut().message(text, frame);
     }
-    pub fn set_hint_text(&mut self, text: &str) {
-        let frame = self.logic_frame();
-        self.ui_mut().set_hint_text(text, frame);
-    }
 
     pub fn has_ui(&self) -> bool {
         self.ui.is_some()
@@ -834,13 +830,6 @@ impl<'effects> WindowEventEffects<'effects> {
         }
     }
 
-    pub(crate) fn window_videos(
-        &mut self,
-    ) -> &mut crate::gui::window_video_manager::WindowVideoManager {
-        self.window_videos
-            .as_deref_mut()
-            .expect("window movie callback requires receiving client video owner")
-    }
     pub(crate) fn script_display(
         &mut self,
     ) -> &mut crate::core::script_action_handler::ScriptDisplayReceiver {

@@ -321,10 +321,6 @@ impl InGameUISubsystem {
         self.pending_special_power = None;
     }
 
-    pub fn map_cant_build_message(message: &str) -> String {
-        crate::helpers::map_cant_build_message(message)
-    }
-
     pub fn beacon_distance_sq(a: &Coord3D, b: &Coord3D) -> f32 {
         let dx = a.x - b.x;
         let dy = a.y - b.y;
@@ -525,14 +521,6 @@ impl InGameUISubsystem {
         &self.presentation_superweapon_timers
     }
 
-    /// Wave 964: stamp presentation selection residual.
-    pub fn set_presentation_selection_residual(
-        &mut self,
-        units: Vec<crate::gui::ingame_ui::PresentationSelectedUnitResidual>,
-    ) {
-        self.presentation_selected = units;
-    }
-
     pub fn presentation_selection_residual(
         &self,
     ) -> &[crate::gui::ingame_ui::PresentationSelectedUnitResidual] {
@@ -568,15 +556,6 @@ impl InGameUISubsystem {
         &self,
     ) -> &[crate::gui::ingame_ui::PresentationUnitCatalogEntry] {
         &self.presentation_unit_catalog
-    }
-
-    /// Mutable catalog access for the host shell's in-place per-tick sync.
-    /// Steady-state movement mutates entries field-wise instead of
-    /// reallocating the whole roster.
-    pub fn presentation_unit_catalog_mut(
-        &mut self,
-    ) -> &mut Vec<crate::gui::ingame_ui::PresentationUnitCatalogEntry> {
-        &mut self.presentation_unit_catalog
     }
 
     /// C++ HintSpy.cpp:26-35 — live host hover tooltip from presentation catalog.
@@ -719,11 +698,6 @@ impl InGameUISubsystem {
         self.radius_cursor_type.clear();
     }
 
-    pub fn display_cant_build_message(&mut self, message: &str, frame: u32) {
-        let key = Self::map_cant_build_message(message);
-        self.message(&key, frame);
-    }
-
     /// Bind the owning client's catalog.
     /// Bind the logic world this client presents.
     pub fn bind_logic_world(
@@ -806,18 +780,6 @@ impl InGameUISubsystem {
         self.attack_move_to_mode = enabled;
     }
 
-    pub fn is_in_force_attack_mode(&self) -> bool {
-        self.force_attack_mode
-    }
-
-    pub fn is_in_force_move_to_mode(&self) -> bool {
-        self.force_move_to_mode
-    }
-
-    pub fn is_in_prefer_selection_mode(&self) -> bool {
-        self.prefer_selection_mode
-    }
-
     pub fn set_force_attack_mode(&mut self, enabled: bool) {
         self.force_attack_mode = enabled;
     }
@@ -828,10 +790,6 @@ impl InGameUISubsystem {
 
     pub fn set_prefer_selection_mode(&mut self, enabled: bool) {
         self.prefer_selection_mode = enabled;
-    }
-
-    pub fn is_in_waypoint_mode(&self) -> bool {
-        self.waypoint_mode
     }
 
     pub fn set_waypoint_mode(&mut self, enabled: bool) {

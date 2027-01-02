@@ -224,7 +224,6 @@ impl GameClient {
                 owner: std::sync::Arc::clone(&self.shell.shell_owner),
                 generation: self.shell.shell_generation,
                 frames: particle_frames,
-                game_mode,
                 frozen: freeze_time,
                 skip_draw: true,
             });
@@ -241,7 +240,6 @@ impl GameClient {
             owner: std::sync::Arc::clone(&self.shell.shell_owner),
             generation: self.shell.shell_generation,
             frames: particle_frames,
-            game_mode,
             frozen: freeze_time,
             skip_draw: false,
         })

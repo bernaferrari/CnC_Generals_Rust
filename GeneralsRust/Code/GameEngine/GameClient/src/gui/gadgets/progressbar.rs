@@ -158,12 +158,6 @@ impl ProgressBar {
         &self.text
     }
 
-    /// Set style
-    pub fn with_style(mut self, style: ProgressBarStyle) -> Self {
-        self.config.style = style;
-        self
-    }
-
     pub fn set_fill_color(&mut self, color: Color) {
         self.config.fill_color = color;
     }
@@ -339,72 +333,6 @@ impl Gadget for ProgressBar {
 
     fn tooltip(&self) -> Option<&str> {
         self.tooltip.as_deref()
-    }
-}
-
-/// Builder for creating progress bars
-pub struct ProgressBarBuilder {
-    id: GadgetId,
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
-    config: ProgressBarConfig,
-    value: f32,
-    text: Option<String>,
-}
-
-impl ProgressBarBuilder {
-    pub fn new(id: GadgetId, x: i32, y: i32, width: u32, height: u32) -> Self {
-        Self {
-            id,
-            x,
-            y,
-            width,
-            height,
-            config: ProgressBarConfig::default(),
-            value: 0.0,
-            text: None,
-        }
-    }
-
-    pub fn value(mut self, value: f32) -> Self {
-        self.value = value;
-        self
-    }
-
-    pub fn text(mut self, text: impl Into<String>) -> Self {
-        self.text = Some(text.into());
-        self.config.show_text = true;
-        self
-    }
-
-    pub fn style(mut self, style: ProgressBarStyle) -> Self {
-        self.config.style = style;
-        self
-    }
-
-    pub fn orientation(mut self, orientation: ProgressBarOrientation) -> Self {
-        self.config.orientation = orientation;
-        self
-    }
-
-    pub fn animate(mut self, animate: bool) -> Self {
-        self.config.animate = animate;
-        self
-    }
-
-    pub fn build(self) -> ProgressBar {
-        let mut bar = ProgressBar::new(self.id, self.x, self.y, self.width, self.height)
-            .with_config(self.config);
-
-        bar.set_value(self.value);
-
-        if let Some(text) = self.text {
-            bar.text = text;
-        }
-
-        bar
     }
 }
 

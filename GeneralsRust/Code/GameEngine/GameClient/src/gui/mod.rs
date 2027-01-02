@@ -23,36 +23,6 @@
 //! - [`FontLibrary`] - Font loading and caching system
 //! - [`Shell`] - Stack-based menu system for screen management
 //! - [`ShellMenuScheme`] - Menu theming and decoration system
-//!
-//! # Example
-//!
-//! ```rust
-//! use crate::gui::{WindowManager, GameWindow, WindowStatus, WindowMessage};
-//! use crate::gui::{FontLibrary, FontDesc, Shell};
-//!
-//! // Create window manager
-//! let mut window_manager = WindowManager::new();
-//!
-//! // Create a window
-//! let window = window_manager.test_create_window(None, 100, 100, 200, 150);
-//! window.set_text("Hello World");
-//! window.set_status(WindowStatus::ENABLED | WindowStatus::VISIBLE);
-//!
-//! // Initialize font system
-//! let mut font_library = FontLibrary::new();
-//! font_library.init()?;
-//! let font_desc = FontDesc::new("Arial", 12, false);
-//! let font = font_library.get_font(&font_desc)?;
-//!
-//! // Initialize shell system
-//! let mut shell = Shell::new();
-//! shell.init()?;
-//! shell.push("Menus/MainMenu.wnd", false)?;
-//!
-//! // Process events
-//! window_manager.update();
-//! shell.update()?;
-//! ```
 
 pub mod animate_window_manager;
 pub mod callbacks;
@@ -81,10 +51,8 @@ pub mod gui_callbacks;
 pub mod header_template;
 pub mod ime_manager;
 pub mod menu_audio;
-pub use ime_manager::{ImeAction, };
 mod challenge_game_info;
 pub mod ingame_ui;
-pub mod integrated_ui_system;
 pub mod lan_preferences;
 pub mod lan_setup;
 pub mod load_screen;
@@ -108,7 +76,7 @@ pub mod window_layout;
 pub mod window_manager;
 pub mod window_script;
 pub mod window_video_manager;
-pub use window_video_manager::{WindowVideoAction, WindowVideoPlayType, WindowVideoState, };
+pub use window_video_manager::{WindowVideoPlayType, WindowVideoState, };
 
 // Re-export main types for convenience
 pub use game_window::{GCM_ADD_ENTRY, GCM_DEL_ALL, GCM_DEL_ENTRY, GCM_GET_ITEM_DATA, GCM_GET_SELECTION, GCM_GET_TEXT, GCM_SELECTED, GCM_SET_ITEM_DATA, GCM_SET_SELECTION, GCM_SET_TEXT, GCM_UPDATE_TEXT, GLM_DOUBLE_CLICKED, GLM_RIGHT_CLICKED, GLM_SELECTED, GWS_PUSH_BUTTON, GWS_STATIC_TEXT, GWS_USER_WINDOW, GameWindow, WIN_COLOR_UNDEFINED, WindowCallbacks, WindowDrawData, WindowError, WindowId, WindowInputReturnCode, WindowInstanceData, WindowMessage, WindowMsgData, WindowMsgHandled, WindowMsgPayload, WindowRegion, WindowResult, WindowState, WindowStatus, WindowTextColors, WindowWidget, gadget_combo_box_add_entry, gadget_combo_box_get_text, payload, pop_payload, push_payload, replace_payload, with_payload, with_payload_mut, write_input_focus_response};
@@ -129,18 +97,17 @@ pub use font::{
 pub use header_template::{HeaderTemplate, HeaderTemplateManager, get_header_template_manager};
 
 // Re-export shell system types for convenience
-pub use custom_match_preferences::CustomMatchPreferencesStore;
 pub use lan_preferences::LanPreferences;
 pub use lan_setup::get_lan_setup;
-pub use shell::{AnimateWindowManager, AnimationType, Color, Coord2D, GameDifficulty, LayoutState, ResidualShellMapAction, Shell, ShellError, ShellHandle, ShellMenuScheme, ShellMenuSchemeManager, ShowSide, WindowLayout as ShellWindowLayout, WindowRect, dispatch_os_click_named_window, drain_deferred_shell_pushes, mark_host_match_start, note_os_wnd_widget_tree_hit_for_owner, os_wnd_widget_under_cursor_name_for_owner, queue_shell_hide, queue_shell_operation, queue_shell_pop, queue_shell_push, queue_shell_reverse_animate_window, queue_shell_shutdown_complete, queue_shell_window_animation, reveal_main_menu_first_input_like_cpp, show_shell_map_if_available, simulate_main_menu_options_button_gadget_selected, soft_reveal_main_menu_for_host_inject, tick_main_menu_transitions};
+pub use shell::{AnimateWindowManager, AnimationType, Color, Coord2D, GameDifficulty, LayoutState, Shell, ShellError, ShellHandle, ShellMenuScheme, ShellMenuSchemeManager, ShowSide, WindowLayout as ShellWindowLayout, dispatch_os_click_named_window, drain_deferred_shell_pushes, mark_host_match_start, note_os_wnd_widget_tree_hit_for_owner, os_wnd_widget_under_cursor_name_for_owner, queue_shell_hide, queue_shell_operation, queue_shell_pop, queue_shell_push, queue_shell_reverse_animate_window, queue_shell_shutdown_complete, queue_shell_window_animation, reveal_main_menu_first_input_like_cpp, show_shell_map_if_available, simulate_main_menu_options_button_gadget_selected, soft_reveal_main_menu_for_host_inject, tick_main_menu_transitions};
 pub use skirmish_preferences::SkirmishPreferences;
 pub use skirmish_setup::get_skirmish_setup;
 
 // Re-export gadget system types for convenience
 pub use gadgets::{
-    Color as GadgetColor, Gadget, GadgetId, GadgetManager, GadgetMessage, GadgetState, GadgetTheme,
+    Color as GadgetColor, Gadget, GadgetId, GadgetMessage, GadgetState, GadgetTheme,
     GadgetValue, InputEvent, KeyCode, KeyModifiers, MouseButton, Rect,
-    button::{ButtonCallback, ButtonStyle, ClockMode, PushButton, PushButtonBuilder},
+    button::{ButtonCallback, ButtonStyle, ClockMode, PushButton},
     slider::{
         HorizontalSlider, SliderCallback, SliderConfig, SliderOrientation, SliderStyle,
         VerticalSlider,
@@ -157,7 +124,7 @@ pub use menus::{
 };
 
 // Re-export callback system types for convenience
-pub use callbacks::{ControlBarCallbacks, ControlBarState, CreditsMenu, DiplomacyCallbacks, DiplomaticRelationship, ExtendedMessageBoxCallbacks, IdleWorkerCallbacks, InGameChatCallbacks, InGameChatType, InGameUISystem, MainMenu, MapSelectMenu, MenuCallbacks, MenuManager, MessageBoxButton, MessageBoxCallbacks, MessageBoxResult, MessageBoxSystem, MessageBoxType, OptionsMenu, PlayerInfo, PlayerStatus, QuitMessageBoxCallbacks, ReplayControlCallbacks, SinglePlayerMenu, destroy_quit_menu, ex_message_box_ok_cancel, hide_control_bar, hide_diplomacy, hide_in_game_chat, hide_quit_menu, is_diplomacy_active, message_box_ok, message_box_ok_cancel, message_box_yes_no, quit_message_box_yes_no, reset_diplomacy, reset_in_game_chat, show_control_bar, toggle_control_bar, toggle_diplomacy, };
+pub use callbacks::{ControlBarCallbacks, ControlBarState, CreditsMenu, DiplomacyCallbacks, DiplomaticRelationship, ExtendedMessageBoxCallbacks, IdleWorkerCallbacks, InGameChatCallbacks, InGameChatType, InGameUISystem, MainMenu, MapSelectMenu, MenuCallbacks, MenuManager, MessageBoxCallbacks, MessageBoxResult, MessageBoxSystem, MessageBoxType, OptionsMenu, PlayerInfo, PlayerStatus, QuitMessageBoxCallbacks, ReplayControlCallbacks, SinglePlayerMenu, destroy_quit_menu, ex_message_box_ok_cancel, hide_control_bar, hide_diplomacy, hide_in_game_chat, hide_quit_menu, is_diplomacy_active, message_box_ok, message_box_ok_cancel, message_box_yes_no, quit_message_box_yes_no, reset_diplomacy, reset_in_game_chat, show_control_bar, toggle_diplomacy, };
 
 // Re-export in-game UI types
 pub use ingame_ui::{
@@ -178,9 +145,6 @@ pub use ui_renderer::{
 };
 
 // Re-export integrated UI system types
-pub use integrated_ui_system::{
-    IntegratedUIError, IntegratedUISystem, IntegratedUISystemBuilder, UICommand,
-};
 
 /// Maximum tooltip text length
 pub const TOOLTIP_MAX_LEN: usize = 64;

@@ -17,10 +17,7 @@ pub mod smudge;
 
 pub use anim2_d::{Anim2D, Anim2DCollection, Anim2DStatus};
 pub use beacon_display::{
-    BeaconDisplayState, BeaconMarker, BeaconNotification, ResidualBeaconAction, 
-    
-    
-};
+    BeaconDisplayState, BeaconMarker, BeaconNotification, };
 pub use debug_display::{DebugDisplay, DebugTextSink};
 pub use particle_sys::{
     Particle, ParticleRenderer, ParticleSystem, ParticleSystemId, ParticleSystemManager,
@@ -28,7 +25,7 @@ pub use particle_sys::{
 };
 pub use ray_effect::{RayEffect, RayEffectConfig, RayEffectId, RayEffectManager, RayType};
 pub use smudge::{
-    ResidualSmudgeAction, Smudge, SmudgeManager, SmudgeSet, SmudgeSetMut, get_smudge_manager,
+    Smudge, SmudgeManager, SmudgeSet, SmudgeSetMut, get_smudge_manager,
     residual_smudge_count, 
     
     

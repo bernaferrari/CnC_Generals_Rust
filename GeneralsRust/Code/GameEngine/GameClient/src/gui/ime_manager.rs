@@ -10,25 +10,6 @@ use super::window_manager::WindowManager;
 /// Native window association capability installed on the receiving client.
 pub type ImeOsAssociateHook = fn(associate: bool);
 
-#[derive(Debug, Clone)]
-pub enum ImeMessage {
-    StartComposition,
-    EndComposition,
-    UpdateComposition {
-        text: String,
-        cursor_pos: usize,
-    },
-    ResultString(String),
-    CandidateList {
-        candidates: Vec<String>,
-        selected_index: usize,
-        page_start: usize,
-        page_size: usize,
-        index_base: i32,
-    },
-    ClearCandidateList,
-}
-
 #[derive(Debug)]
 pub struct ImeManager {
     window: Option<Weak<RefCell<GameWindow>>>,
@@ -44,7 +25,6 @@ pub struct ImeManager {
     selected_index: usize,
     candidates: Vec<String>,
     candidate_window: Option<Weak<RefCell<GameWindow>>>,
-    last_action: ImeAction,
     os_associate: Option<ImeOsAssociateHook>,
 }
 
@@ -70,7 +50,6 @@ impl ImeManager {
             selected_index: 0,
             candidates: Vec::new(),
             candidate_window: None,
-            last_action: ImeAction::None,
             os_associate: None,
         }
     }
@@ -215,45 +194,6 @@ impl ImeManager {
 
 }
 
-/// Owned continuation: no IME borrow remains while callbacks deliver committed text.
-pub struct ImeMessageDelivery {
-    target: Option<Weak<RefCell<GameWindow>>>,
-    text: String,
-    handled: bool,
-    open_candidate_window: bool,
-}
-impl ImeMessageDelivery {
-    pub fn deliver(
-        self,
-        manager: &mut WindowManager,
-        effects: &mut WindowEventEffects<'_>,
-    ) -> bool {
-        if self.open_candidate_window {
-            open_candidate_list_receiving(manager, effects);
-        }
-        if let Some(window) = self.target.and_then(|target| target.upgrade()) {
-            for ch in self
-                .text
-                .chars()
-                .filter(|ch| (*ch as u32) > 32 || *ch == '\r' || *ch == '\n')
-            {
-                effects.selected_window = Some(Rc::downgrade(&window));
-                effects.with_receiving_manager(manager, |effects| {
-                    window.borrow_mut().send_input_message_with_message_sink(
-                        WindowMessage::ImeChar,
-                        ch as u32 as crate::gui::WindowMsgData,
-                        0,
-                        false,
-                        effects,
-                        None,
-                    );
-                });
-            }
-        }
-        self.handled
-    }
-}
-
 /// Initialize the receiving IME without holding its state borrow across
 /// authored candidate-window Create/ScriptCreate callbacks.
 pub fn initialize_receiving_ime(manager: &mut WindowManager, effects: &mut WindowEventEffects<'_>) {
@@ -281,23 +221,6 @@ fn ensure_candidate_window_receiving(
     effects.ime_mut().candidate_window = Some(Rc::downgrade(&window));
     Some(window)
 }
-/// Finish at the original synchronous point after releasing the IME state loan.
-fn open_candidate_list_receiving(
-    manager: &mut WindowManager,
-    effects: &mut WindowEventEffects<'_>,
-) {
-    let Some(window) = ensure_candidate_window_receiving(manager, effects) else {
-        return;
-    };
-    let _ = manager.hide_window(&window, false);
-    let _ = window.borrow_mut().set_status(WindowStatus::ABOVE);
-    let _ = manager.set_modal(window.clone());
-    let (width, _) = manager.screen_size();
-    let (candidate_width, _) = window.borrow().get_size();
-    let _ = window
-        .borrow_mut()
-        .set_position((width - candidate_width).max(0), 0);
-}
 
 pub fn attach_or_detach_for_focus(
     ime: &mut ImeManager,
@@ -313,29 +236,6 @@ pub fn attach_or_detach_for_focus(
 pub fn ime_should_swallow_input_for_window(ime: &ImeManager, window_id: i32) -> bool {
     ime.is_composing() && ime.is_attached_to_id(window_id)
 }
-
-/// Last IME action recorded on this manager.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ImeAction {
-    None = 0,
-    Enable = 1,
-    Disable = 2,
-    StartComposition = 3,
-    UpdateComposition = 4,
-    ResultString = 5,
-    CandidateList = 6,
-    ClearCandidates = 7,
-    EndComposition = 8,
-    Reset = 9,
-}
-
-/// C++ `IMEManager::openCandidateList` gadgets from `IMECandidateWindow.wnd`.
-const IME_CANDIDATE_GADGETS: &[&str] = &[
-    "IMECandidateWindow.wnd:TextArea",
-    "IMECandidateWindow.wnd:UpArrow",
-    "IMECandidateWindow.wnd:DownArrow",
-];
 
 #[cfg(test)]
 mod os_wnd_tests {

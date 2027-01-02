@@ -77,7 +77,6 @@ pub struct DisplayFxState {
     copyright_overlay: Option<CopyrightOverlay>,
     clip_region: Option<[f32; 4]>,
     last_presented_frame: Option<(u32, u32, Vec<u8>)>,
-    screenshot_serial: i32,
     movie_frame_serial: i32,
     debug_frames: u32,
     movie_capture_enabled: bool,
@@ -97,7 +96,6 @@ impl Default for DisplayFxState {
             copyright_overlay: None,
             clip_region: None,
             last_presented_frame: None,
-            screenshot_serial: 1,
             movie_frame_serial: 0,
             debug_frames: 0,
             movie_capture_enabled: false,
@@ -171,20 +169,6 @@ impl DisplayFxState {
     }
     pub fn apply_gamma_to_rgba_in_place(&self, rgba: &mut [u8]) {
         apply_gamma_to_rgba_with_settings(&self.gamma, rgba)
-    }
-    /// C++ `W3DDisplay::takeScreenShot` — next unused `sshotNNN.bmp` in user data.
-    pub fn next_screenshot_path(&mut self) -> PathBuf {
-        let dir = user_data_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        loop {
-            let n = self.screenshot_serial;
-            self.screenshot_serial = self.screenshot_serial.wrapping_add(1);
-            let leaf = format!("sshot{n:03}.bmp");
-            let path = dir.join(&leaf);
-            if !path.exists() {
-                return path;
-            }
-        }
     }
     pub fn next_movie_frame_path(&mut self) -> PathBuf {
         let dir = user_data_dir().join("Movie");

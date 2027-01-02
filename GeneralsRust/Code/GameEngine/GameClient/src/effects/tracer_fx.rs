@@ -331,50 +331,12 @@ std::thread_local! {
         std::cell::RefCell::new(TracerFxState::default());
 }
 
-fn with_tracers<R>(f: impl FnOnce(&mut TracerStore) -> R) -> R {
-    let mut f = Some(f);
-    #[cfg(test)]
-    {
-        return TEST_TRACER_FX_STATE.with(|slot| {
-            f.take().expect("tracer callback")(&mut slot.borrow_mut().tracers)
-        });
-    }
-    #[cfg(not(test))]
-    {
-        let mut state = TracerFxState::default();
-        f.take().expect("tracer callback")(&mut state.tracers)
-    }
-}
-
-fn with_tracer_drawables<R>(f: impl FnOnce(&mut TracerDrawableStore) -> R) -> R {
-    let mut f = Some(f);
-    #[cfg(test)]
-    {
-        return TEST_TRACER_FX_STATE.with(|slot| {
-            f.take().expect("tracer drawable callback")(&mut slot.borrow_mut().drawables)
-        });
-    }
-    #[cfg(not(test))]
-    {
-        let mut state = TracerFxState::default();
-        f.take().expect("tracer drawable callback")(&mut state.drawables)
-    }
-}
-
 
 fn with_tracer_drawables_in<R>(
     state: &mut TracerFxState,
     f: impl FnOnce(&mut TracerDrawableStore) -> R,
 ) -> R {
     f(&mut state.drawables)
-}
-
-pub fn live_tracer_drawables() -> Vec<LiveTracerDrawable> {
-    with_tracer_drawables(|store| store.drawables.clone())
-}
-
-fn clear_tracer_drawables() {
-    with_tracer_drawables(|store| store.drawables.clear());
 }
 
 fn rgb_from_fx_color(color: [f32; 3]) -> generals_presentation::draw::RGBColor {
@@ -597,56 +559,6 @@ pub fn spawn_tracer_drawable_like_cpp_in_state(
     })
 }
 
-/// Ownerless compatibility wrapper. Production has no persistent owner for
-/// this entrypoint; callers that need live tracer state must pass an explicit
-/// receiving-client [`TracerFxState`] or use the world-bound variant.
-#[allow(clippy::too_many_arguments)]
-pub fn spawn_tracer_drawable_like_cpp(
-    tracer_name: &str,
-    primary: [f32; 3],
-    secondary: [f32; 3],
-    speed: f32,
-    length: f32,
-    width: f32,
-    color: [f32; 3],
-    decay_at: f32,
-    current_frame: u32,
-) -> Option<TracerDrawableSpawn> {
-    #[cfg(test)]
-    {
-        return TEST_TRACER_FX_STATE.with(|slot| {
-            spawn_tracer_drawable_like_cpp_in_state(
-                &mut slot.borrow_mut(),
-                tracer_name,
-                primary,
-                secondary,
-                speed,
-                length,
-                width,
-                color,
-                decay_at,
-                current_frame,
-            )
-        });
-    }
-    #[cfg(not(test))]
-    {
-        let mut state = TracerFxState::default();
-        spawn_tracer_drawable_like_cpp_in_state(
-            &mut state,
-            tracer_name,
-            primary,
-            secondary,
-            speed,
-            length,
-            width,
-            color,
-            decay_at,
-            current_frame,
-        )
-    }
-}
-
 fn create_tracer_fx_in_store(
     store: &mut TracerStore,
     tracer_name: &str,
@@ -691,46 +603,6 @@ fn create_tracer_fx_in_store(
     Some(inst)
 }
 
-/// C++ TracerFXNugget::doFXPos GPU Line3D stand-in (probability already passed).
-///
-/// Ownerless compatibility form. It has no persistent production owner; the
-/// receiving-world entrypoint is [`spawn_tracer_drawable_like_cpp_in_world`].
-pub fn create_tracer_fx(
-    tracer_name: &str,
-    primary: [f32; 3],
-    secondary: [f32; 3],
-    speed: f32,
-    length: f32,
-    width: f32,
-    color: [f32; 3],
-    decay_at: f32,
-    current_frame: u32,
-) -> Option<TracerFxInstance> {
-    with_tracers(|store| {
-        create_tracer_fx_in_store(
-            store,
-            tracer_name,
-            primary,
-            secondary,
-            speed,
-            length,
-            width,
-            color,
-            decay_at,
-            current_frame,
-        )
-    })
-}
-
-pub fn live_tracer_fx() -> Vec<TracerFxInstance> {
-    with_tracers(|store| store.tracers.clone())
-}
-
-pub fn clear_tracer_fx() {
-    with_tracers(|store| store.tracers.clear());
-    clear_tracer_drawables();
-}
-
 /// C++ `W3DTracerDraw::doDrawModule` opacity decay + local-X translate, then
 /// expire when `current_frame >= expirationDate`.
 fn update_tracer_store(store: &mut TracerStore, current_frame: u32) {
@@ -751,17 +623,6 @@ fn update_tracer_store(store: &mut TracerStore, current_frame: u32) {
             tracer.pos[2] += tracer.dir[2] * tracer.speed;
         }
     }
-}
-
-pub fn update_tracer_fx(current_frame: u32) {
-    with_tracers(|store| update_tracer_store(store, current_frame));
-}
-
-pub fn bake_all_tracer_gpu_meshes() -> Vec<TracerGpuMesh> {
-    live_tracer_fx()
-        .iter()
-        .map(|t| bake_tracer_gpu_mesh(t, 0))
-        .collect()
 }
 
 #[cfg(test)]

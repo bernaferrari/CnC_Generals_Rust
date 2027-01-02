@@ -6,14 +6,12 @@ use game_client_rust::effects::fxlist_integration::{FXContext, FXNugget, Particl
 use game_client_rust::effects::particle_manager::{
     GameClientRandomVariable, ParticlePriorityType, ParticleSystemManager,
 };
-use game_client_rust::effects::particle_presets;
 use glam::{Mat3, Vec3};
 
 #[test]
 fn fxlist_particle_nugget_trait_apply_spawns_and_honors_delay_and_orient() {
     let mut manager = ParticleSystemManager::new();
-    let preset = particle_presets::get_preset_by_name("Fire").expect("Fire preset");
-    manager.register_template(preset);
+    manager.new_template("Fire".to_string());
 
     let mut nugget = ParticleSystemFXNugget::new("Fire".to_string());
     nugget.delay = GameClientRandomVariable::new(1000.0, 1000.0);

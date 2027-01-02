@@ -43,21 +43,6 @@ pub struct PresentationDirectDrawableState {
     pub fully_obscured: bool,
 }
 
-/// Frozen world pose for an already-resolved direct visual binding.
-///
-/// The full key prevents a pose captured before a visual replacement from
-/// moving the replacement Drawable by accident.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct FrozenDirectPresentationPose {
-    pub binding_key: PresentationDirectDrawableBindingKey,
-    pub position: [f32; 3],
-    pub orientation: f32,
-    /// C++ FloatUpdate yaw residual (host Y-up instance matrix).
-    pub float_yaw: f32,
-    /// C++ FloatUpdate pitch residual (host Y-up instance matrix).
-    pub float_pitch: f32,
-}
-
 /// Private runtime metadata for a presentation-owned direct drawable.
 ///
 /// It is intentionally absent from GameClient Xfer/snapshot data.  The

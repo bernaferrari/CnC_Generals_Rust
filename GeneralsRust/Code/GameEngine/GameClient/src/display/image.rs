@@ -508,11 +508,6 @@ impl Image {
         self.status.contains(ImageStatus::HAS_ALPHA)
     }
 
-    /// Check if image is loaded on GPU
-    pub fn is_gpu_loaded(&self) -> bool {
-        self.status.contains(ImageStatus::GPU_LOADED)
-    }
-
     /// Set image coordinates and compute UV coordinates
     pub fn set_coords(&mut self, left: i32, top: i32, right: i32, bottom: i32) {
         // Store pixel-based image size
@@ -528,15 +523,6 @@ impl Image {
                 self.texture_size.x,
                 self.texture_size.y,
             );
-        }
-    }
-
-    /// Convert to grayscale
-    pub fn to_grayscale(&mut self) {
-        if let Some(ref mut image_data) = self.image_data {
-            *image_data = image_data.grayscale();
-            // Clear alpha status since grayscale removes alpha
-            self.status &= !ImageStatus::HAS_ALPHA;
         }
     }
 
@@ -655,67 +641,6 @@ impl ImageCollection {
         }
     }
 
-    /// Create collection with specified texture atlas size
-    pub fn with_texture_size(texture_size: i32) -> Self {
-        Self {
-            images: HashMap::new(),
-            texture_size,
-        }
-    }
-
-    /// Load images from a directory
-    pub fn load_from_directory<P: AsRef<Path>>(
-        &mut self,
-        path: P,
-        recursive: bool,
-    ) -> Result<usize, GameImageError> {
-        let mut loaded_count = 0;
-        let path = path.as_ref();
-
-        if !path.is_dir() {
-            return Ok(0);
-        }
-
-        let entries = if recursive {
-            path.read_dir()
-                .map_err(|e| GameImageError::LoadError {
-                    path: path.to_string_lossy().to_string(),
-                    source: Box::new(e),
-                })?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| GameImageError::LoadError {
-                    path: path.to_string_lossy().to_string(),
-                    source: Box::new(e),
-                })?
-        } else {
-            vec![]
-        };
-
-        for entry in entries {
-            let path = entry.path();
-            if path.is_file() {
-                if let Some(extension) = path.extension() {
-                    let ext_str = extension.to_string_lossy().to_lowercase();
-                    if matches!(ext_str.as_str(), "png" | "tga" | "jpg" | "jpeg" | "bmp") {
-                        match Image::load_from_file(&path, None) {
-                            Ok(image) => {
-                                let name = image.get_name().to_string();
-                                self.add_image(image);
-                                loaded_count += 1;
-                                log::debug!("Loaded image: {}", name);
-                            }
-                            Err(e) => {
-                                log::warn!("Failed to load image {}: {}", path.display(), e);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Ok(loaded_count)
-    }
-
     /// Add an image to the collection
     pub fn add_image(&mut self, image: Image) {
         let name = image.get_name().to_lowercase();
@@ -732,11 +657,6 @@ impl ImageCollection {
     pub fn find_image_by_name_mut(&mut self, name: &str) -> Option<&mut Image> {
         let key = name.to_lowercase();
         self.images.get_mut(&key)
-    }
-
-    /// Get image by index (for enumeration)
-    pub fn get_image_by_index(&self, index: usize) -> Option<&Image> {
-        self.images.values().nth(index)
     }
 
     /// Get number of images in collection
@@ -760,86 +680,11 @@ impl ImageCollection {
         self.images.clear();
     }
 
-    /// Create GPU textures for all images
-    pub fn create_gpu_textures(
-        &mut self,
-        device: &Device,
-        queue: &Queue,
-    ) -> Result<usize, GameImageError> {
-        let mut success_count = 0;
-
-        for image in self.images.values_mut() {
-            if !image.is_gpu_loaded() {
-                match image.create_gpu_texture(device, queue) {
-                    Ok(()) => success_count += 1,
-                    Err(e) => log::warn!(
-                        "Failed to create GPU texture for {}: {}",
-                        image.get_name(),
-                        e
-                    ),
-                }
-            }
-        }
-
-        Ok(success_count)
-    }
-
     /// Get texture size setting
     pub fn get_texture_size(&self) -> i32 {
         self.texture_size
     }
 
-    /// Set texture size setting
-    pub fn set_texture_size(&mut self, size: i32) {
-        self.texture_size = size;
-    }
-
-    /// Preload specific images
-    pub fn preload_images(
-        &mut self,
-        names: &[&str],
-        device: &Device,
-        queue: &Queue,
-    ) -> Result<usize, GameImageError> {
-        let mut loaded_count = 0;
-
-        for name in names {
-            if let Some(image) = self.find_image_by_name_mut(name) {
-                if !image.is_gpu_loaded() {
-                    image.create_gpu_texture(device, queue)?;
-                    loaded_count += 1;
-                }
-            }
-        }
-
-        Ok(loaded_count)
-    }
-
-    /// Get memory usage statistics
-    pub fn get_memory_stats(&self) -> (usize, usize) {
-        let mut cpu_memory = 0;
-        let mut gpu_textures = 0;
-
-        for image in self.images.values() {
-            if let Some(image_data) = image.get_image_data() {
-                let (width, height) = image_data.dimensions();
-                let channels = match image_data.color() {
-                    image::ColorType::Rgb8 => 3,
-                    image::ColorType::Rgba8 => 4,
-                    image::ColorType::L8 => 1,
-                    image::ColorType::La8 => 2,
-                    _ => 4, // Default to 4 for other formats
-                };
-                cpu_memory += (width * height * channels) as usize;
-            }
-
-            if image.is_gpu_loaded() {
-                gpu_textures += 1;
-            }
-        }
-
-        (cpu_memory, gpu_textures)
-    }
 }
 
 impl Default for ImageCollection {

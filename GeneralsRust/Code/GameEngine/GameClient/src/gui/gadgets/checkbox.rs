@@ -119,12 +119,6 @@ impl CheckBox {
         self
     }
 
-    /// Set style
-    pub fn with_style(mut self, style: CheckBoxStyle) -> Self {
-        self.config.style = style;
-        self
-    }
-
     /// Get checked state
     pub fn is_checked(&self) -> bool {
         self.checked

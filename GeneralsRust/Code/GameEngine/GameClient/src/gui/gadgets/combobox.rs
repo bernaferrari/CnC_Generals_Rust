@@ -137,10 +137,6 @@ impl ComboBox {
         self.items.push(item);
     }
 
-    pub fn set_item_data(&mut self, index: usize, data: i32) -> bool {
-        self.set_item_data_raw(index, data as usize)
-    }
-
     pub fn set_item_data_raw(&mut self, index: usize, data: usize) -> bool {
         if let Some(item) = self.items.get_mut(index) {
             item.data = Some(data);

@@ -90,7 +90,6 @@ impl ScoreScreenState {
 pub struct ScoreScreenState {
     /// The receiving client's `TheSkirmishGameInfo`, bound at ScoreScreenInit.
     skirmish_setup: Option<std::sync::Arc<std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>>>,
-    residual_action: u8,
     parent_id: i32,
     button_ok_id: i32,
     text_entry_chat_id: i32,

@@ -40,10 +40,6 @@ impl ScriptActionRuntime {
         }
     }
 
-    pub fn take_look_at_reset_modes(&mut self) -> bool {
-        std::mem::take(&mut self.look_at_reset)
-    }
-
     pub fn request_look_at_reset_modes(&mut self) {
         self.look_at_reset = true;
     }

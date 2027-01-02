@@ -1072,7 +1072,8 @@ impl ParticleSystem {
     }
 
     /// C++ `ParticleSystem::setSizeMultiplier`.
-    pub fn set_size_multiplier(&mut self, multiplier: f32) {
+    #[cfg(test)]
+    pub(crate) fn set_size_multiplier(&mut self, multiplier: f32) {
         self.size_coeff = multiplier;
     }
 

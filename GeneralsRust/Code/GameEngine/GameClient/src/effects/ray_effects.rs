@@ -117,24 +117,6 @@ impl RayEffectConfig {
         }
     }
 
-    /// Create a lightning effect configuration
-    pub fn lightning() -> Self {
-        Self {
-            ray_type: RayType::Lightning,
-            color: [0.8, 0.9, 1.0, 1.0], // Blue-white
-            color_secondary: Some([0.5, 0.6, 1.0, 0.6]),
-            width: 0.3,
-            intensity: 2.0,
-            pulse_frequency: 60.0,
-            scroll_speed: 0.0,
-            noise_amount: 0.8,
-            segments: 32,
-            lifetime: Some(Duration::from_millis(150)),
-            glow: 1.5,
-            ..Default::default()
-        }
-    }
-
     /// Create a microwave beam configuration
     pub fn microwave() -> Self {
         Self {

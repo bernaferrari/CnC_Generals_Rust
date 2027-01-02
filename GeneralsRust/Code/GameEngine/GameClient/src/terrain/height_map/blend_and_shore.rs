@@ -219,10 +219,6 @@ impl HeightMap {
         self.extra_blend_tile_ndxes = ndxes;
     }
 
-    pub fn assign_blended_tiles(&mut self, tiles: Vec<BlendTileInfo>) {
-        self.blended_tiles = tiles;
-    }
-
     /// C++ `HeightMapRenderObjClass` packs extra-blend cells as `i | (j << 16)`.
     /// Scans cells (not vertices): `0..width-1` × `0..height-1`.
     pub fn collect_extra_blend_tile_positions(&self) -> Vec<u32> {

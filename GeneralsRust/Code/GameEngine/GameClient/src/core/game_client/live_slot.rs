@@ -23,15 +23,6 @@ impl GameClient {
             .map(|basic| basic.capture_xfer_visuals())
     }
 
-    /// Restore C++ `BasicDrawable::xfer` visuals onto this client.
-    pub fn restore_drawable_xfer_visuals(
-        &mut self,
-        object_id: ObjectID,
-        visuals: &crate::drawable::DrawableXferVisualSnapshot,
-    ) -> bool {
-        self.restore_drawable_xfer(object_id, visuals, false)
-    }
-
     pub fn restore_drawable_xfer(
         &mut self,
         object_id: ObjectID,
@@ -301,9 +292,6 @@ impl GameClient {
         )
     }
 
-    pub fn command_hint_snapshot(&self) -> Vec<crate::gui::command_hints::CommandHint> {
-        self.effects.command_hints.snapshot(self.frame)
-    }
     pub fn set_client_frame_number(&mut self, frame: u32) {
         self.frame = frame;
     }

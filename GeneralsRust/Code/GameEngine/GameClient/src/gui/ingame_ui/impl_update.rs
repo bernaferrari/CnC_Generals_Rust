@@ -48,7 +48,6 @@ impl InGameUI {
             modes: Default::default(),
             camera: Default::default(),
             // World animations
-            world_animations: Vec::new(),
             // Minimap pings
             minimap_pings: Vec::new(),
             recorder_playback_active: false,

@@ -39,8 +39,7 @@ pub mod speech_system;
 
 pub use audio_engine::{
     AudioAffect, AudioCategory, AudioControl, AudioEngine, AudioEventInfo, AudioHandle,
-    AudioPosition, AudioPriority, SoundType,
-};
+    AudioPosition, AudioPriority, };
 
 pub use audio_event::{AudioEvent, AudioEventQueue, AudioRequest, OwnerType, PlayPortion};
 

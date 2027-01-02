@@ -679,14 +679,6 @@ impl ControlBar {
                 button.set_alt_sound(Some("GUICommandBarClick"));
             }
         }
-        if !cmd.text_label.is_empty() {
-            let hot_key = receiving_manager.hot_keys.search_hot_key(&cmd.text_label);
-            if !hot_key.is_empty() {
-                receiving_manager
-                    .hot_keys
-                    .add_hot_key(win.clone(), &hot_key);
-            }
-        }
     }
 
     /// C++ ControlBar.cpp:1086 / setControlCommand :2403-2480 — bind
@@ -696,8 +688,6 @@ impl ControlBar {
         context: &ControlBarContext,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        // C++ switchToContext resets TheHotKeyManager before rebinding.
-        receiving_manager.hot_keys.reset();
         (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
             for i in 0..14 {
                 let name = format!("ControlBar.wnd:ButtonCommand{:02}", i + 1);

@@ -509,20 +509,6 @@ End
     }
 
     #[test]
-    fn test_window_rect() {
-        crate::test_support::ensure_ambient_host();
-        let rect = WindowRect::new(10, 20, 100, 200);
-        assert_eq!(rect.x, 10);
-        assert_eq!(rect.y, 20);
-        assert_eq!(rect.width, 100);
-        assert_eq!(rect.height, 200);
-
-        let zero = WindowRect::zero();
-        assert_eq!(zero.x, 0);
-        assert_eq!(zero.width, 0);
-    }
-
-    #[test]
     fn test_global_shell() {
         crate::test_support::ensure_ambient_host();
         let mut shell = Shell::new();

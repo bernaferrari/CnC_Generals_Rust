@@ -403,7 +403,6 @@ pub struct AudioLoader {
 
     // Environmental effects
     environment: Arc<Mutex<Option<AudioEnvironment>>>,
-    environments: HashMap<String, AudioEnvironment>,
 
     // Configuration
     config: AudioConfig,
@@ -462,66 +461,14 @@ impl AudioLoader {
     pub fn new() -> Result<Self, AudioError> {
         let config = AudioConfig::default();
 
-        // Create predefined environments
-        let mut environments = HashMap::new();
-
-        environments.insert(
-            "outdoor".to_string(),
-            AudioEnvironment {
-                name: "Outdoor".to_string(),
-                reverb_time: 0.2,
-                reverb_decay: 0.1,
-                reverb_density: 0.1,
-                air_absorption: 0.1,
-                ..Default::default()
-            },
-        );
-
-        environments.insert(
-            "indoor".to_string(),
-            AudioEnvironment {
-                name: "Indoor".to_string(),
-                reverb_time: 1.5,
-                reverb_decay: 0.7,
-                reverb_density: 0.8,
-                air_absorption: 0.05,
-                ..Default::default()
-            },
-        );
-
-        environments.insert(
-            "cave".to_string(),
-            AudioEnvironment {
-                name: "Cave".to_string(),
-                reverb_time: 3.0,
-                reverb_decay: 0.9,
-                reverb_density: 1.0,
-                air_absorption: 0.02,
-                echo_delay: 0.5,
-                echo_feedback: 0.3,
-                ..Default::default()
-            },
-        );
-
         Ok(Self {
             output: Mutex::new(None),
             state: RwLock::new(AudioState::new()),
             instance_counter: AtomicU64::new(1),
             listener: AudioListener::default(),
             environment: Arc::default(),
-            environments,
             config,
         })
-    }
-
-    /// Load audio asset from data
-    pub fn load_audio_asset(
-        &self,
-        data: &[u8],
-        path: &Path,
-        settings: AudioLoadSettings,
-    ) -> Result<AssetHandle, AudioError> {
-        self.decode_and_cache_audio(data, path, settings)
     }
 
     pub(super) fn decode_and_cache_audio(
@@ -938,46 +885,6 @@ impl AudioLoader {
                 spatial.update(&self.listener);
             }
         }
-    }
-
-    /// Update 3D sound position
-    pub fn update_sound_position(
-        &self,
-        instance_id: u64,
-        position: Vec3,
-    ) -> Result<(), AudioError> {
-        if let Some(instance) = self
-            .state
-            .write()
-            .active_instances
-            .get_mut(&instance_id)
-        {
-            instance.position = Some(position);
-
-            if let Some(spatial) = instance.spatial.as_mut() {
-                spatial.position = position;
-                spatial.update(&self.listener);
-            }
-            Ok(())
-        } else {
-            Err(AudioError::EngineError(
-                "Sound instance not found".to_string(),
-            ))
-        }
-    }
-
-    /// Set environmental audio effects
-    pub fn set_environment(&mut self, environment_name: &str) -> Result<(), AudioError> {
-        let Some(environment) = self.environments.get(environment_name).cloned() else {
-            return Err(AudioError::EffectFailed {
-                effect: environment_name.to_string(),
-                error: "Environment not found".to_string(),
-            });
-        };
-
-        *self.environment.lock() = Some(environment);
-        log::info!("Set audio environment: {}", environment_name);
-        Ok(())
     }
 
     /// Update audio system (call every frame)

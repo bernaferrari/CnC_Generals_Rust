@@ -4,8 +4,6 @@ use super::menu_preferences;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-const NUM_REMOTE_IPS_KEY: &str = "NumRemoteIPs";
-
 #[derive(Debug, Default)]
 pub struct LanPreferences {
     data: HashMap<String, String>,

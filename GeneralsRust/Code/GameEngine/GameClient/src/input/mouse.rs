@@ -61,11 +61,6 @@ impl ButtonState {
         matches!(self, ButtonState::Pressed | ButtonState::JustPressed)
     }
 
-    /// Check if the button is currently up
-    pub fn is_up(self) -> bool {
-        matches!(self, ButtonState::Released | ButtonState::JustReleased)
-    }
-
     /// Check if the button was just pressed this frame
     pub fn just_pressed(self) -> bool {
         matches!(self, ButtonState::JustPressed)
@@ -334,12 +329,6 @@ impl MouseState {
         self.sensitivity
     }
 
-    /// Set double-click configuration
-    pub fn set_double_click_config(&mut self, time_ms: u32, distance: f32) {
-        self.double_click_time = Duration::from_millis(time_ms as u64);
-        self.double_click_distance = distance;
-    }
-
     /// Update mouse position
     pub fn update_position(&mut self, x: f32, y: f32) {
         self.previous_position = self.position;
@@ -589,28 +578,6 @@ impl MouseState {
         }
     }
 
-    /// Get all currently pressed buttons
-    pub fn pressed_buttons(&self) -> Vec<MouseButton> {
-        let mut buttons = Vec::new();
-
-        if self.button_states[0].is_down() {
-            buttons.push(MouseButton::Left);
-        }
-        if self.button_states[1].is_down() {
-            buttons.push(MouseButton::Right);
-        }
-        if self.button_states[2].is_down() {
-            buttons.push(MouseButton::Middle);
-        }
-
-        for i in 3..self.button_states.len() {
-            if self.button_states[i].is_down() {
-                buttons.push(MouseButton::Other((i - 3) as u16));
-            }
-        }
-
-        buttons
-    }
 }
 
 impl Default for MouseState {
@@ -803,10 +770,6 @@ impl Mouse {
         self.state.update_position(x, y);
     }
 
-    pub fn mouse_limits(&self) -> (i32, i32, i32, i32) {
-        (self.min_x, self.min_y, self.max_x, self.max_y)
-    }
-
     fn clamp_to_limits(&self, x: f32, y: f32) -> (f32, f32) {
         let x = if x > self.max_x as f32 {
             self.max_x as f32
@@ -901,11 +864,6 @@ impl Mouse {
     /// Set mouse sensitivity
     pub fn set_sensitivity(&mut self, sensitivity: f32) {
         self.state.set_sensitivity(sensitivity);
-    }
-
-    /// Configure double-click settings
-    pub fn set_double_click_config(&mut self, time_ms: u32, distance: f32) {
-        self.state.set_double_click_config(time_ms, distance);
     }
 
     /// Set mouse capture
@@ -1120,12 +1078,6 @@ impl Mouse {
             highlight_pos: ts.highlight_pos,
             animate_background: self.tooltip_animate_background,
         })
-    }
-
-    pub fn draw_tooltip(&self) {
-        // Live submit is `gui::ui_globals::submit_cursor_tooltip` (fill/border/wrap).
-        // This leftover entry stays for C++ Mouse::drawTooltip call-shape tests.
-        let _ = self.compute_tooltip_draw_info(1024.0, 768.0);
     }
 
     pub fn get_mouse_status(&self) -> &MouseState {

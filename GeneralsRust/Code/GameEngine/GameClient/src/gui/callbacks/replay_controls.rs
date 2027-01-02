@@ -85,17 +85,6 @@ pub fn show_replay_controls_with_port(
     show_replay_controls_owned(receiving_manager, replay);
 }
 
-/// Prefer a bound `ClientUiCallbackPort`, falling back to `TheGameLogic` when `None`.
-pub fn toggle_replay_controls_with_port(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    session_port: Option<&dyn generals_presentation::client_ports::ClientUiCallbackPort>,
-) {
-    let replay = session_port
-        .map(|port| port.is_in_replay_game())
-        .unwrap_or_else(TheGameLogic::is_in_replay_game);
-    toggle_replay_controls_owned(receiving_manager, replay);
-}
-
 pub fn hide_replay_controls(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
     (|manager: &mut crate::gui::window_manager::WindowManager| {
         hide_replay_controls_owned(manager, false)

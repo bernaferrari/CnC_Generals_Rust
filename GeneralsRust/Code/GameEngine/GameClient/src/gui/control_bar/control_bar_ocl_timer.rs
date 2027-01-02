@@ -171,29 +171,6 @@ pub fn apply_ocl_timer_windows(
     })(receiving_manager);
 }
 
-/// Residual: last OCL timer action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[repr(u8)]
-pub enum ResidualOclTimerAction {
-    #[default]
-    None = 0,
-    Format = 1,
-    FramesToDisplay = 2,
-    ShouldUpdate = 3,
-    Prepare = 4,
-}
-
-/// Per-ControlBar OCL timer presentation latch (was process atomics).
-///
-/// C++ OCL timer display state lives on the control bar selection path; Rust
-/// owns residual peels per client so multiple instances never share atomics.
-#[derive(Debug, Clone, Default)]
-pub struct OclTimerLatch {
-    pub last_action: ResidualOclTimerAction,
-    pub seconds: u32,
-    pub progress_milli: u32,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -19,7 +19,6 @@
 
 use super::decals::DecalManager;
 use super::particle_manager::*;
-use super::particle_presets;
 use super::ray_effects::{RayEffectConfig, RayEffectManager};
 use glam::{Mat3, Vec3};
 

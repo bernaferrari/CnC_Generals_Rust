@@ -20,6 +20,7 @@ use game_client_rust::terrain::scorch_mesh::resolve_scorch_type;
 
 #[test]
 fn fx_randomness_is_reproducible_from_same_client_seed() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     use game_engine::common::random_value::RandomState;
     let seeded = |seed: u32| {
         let mut rng = RandomState::default();

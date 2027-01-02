@@ -93,14 +93,6 @@ pub fn stop_script_display_movie(receiver: &mut ScriptDisplayReceiver) -> bool {
     receiver.stop_native_movie();
     is_bound
 }
-pub fn toggle_script_display_movie_capture(receiver: &mut ScriptDisplayReceiver) -> bool {
-    let enabled = !receiver.fx.is_movie_capture_enabled();
-    receiver.fx.set_movie_capture_enabled(enabled);
-    true
-}
-pub fn is_script_display_movie_capture_enabled(receiver: &mut ScriptDisplayReceiver) -> bool {
-    receiver.fx.is_movie_capture_enabled()
-}
 /// C++ setDisplayMode. A native owner with no compatibility GPU admits its own
 /// validated request; there is no process-wide pending device-mode slot.
 pub fn apply_script_display_mode(
@@ -132,27 +124,6 @@ pub fn apply_script_display_mode(
         });
     true
 }
-pub fn toggle_script_display_letter_box(receiver: &mut ScriptDisplayReceiver) -> bool {
-    receiver
-        .fx
-        .set_letterbox_enabled(!receiver.fx.letterbox_enabled());
-    true
-}
-pub fn set_script_display_debug_callback(
-    receiver: &mut ScriptDisplayReceiver,
-    callback: Option<DebugDisplayCallback>,
-) -> bool {
-    receiver
-        .with_display(|display, _fx| display.set_debug_display_callback(callback, None))
-        .is_some()
-}
-pub fn get_script_display_debug_callback(
-    receiver: &mut ScriptDisplayReceiver,
-) -> Option<DebugDisplayCallback> {
-    receiver
-        .with_display(|display, _fx| display.get_debug_display_callback())
-        .flatten()
-}
 pub fn set_script_display_gamma(
     receiver: &mut ScriptDisplayReceiver,
     gamma: f32,
@@ -162,69 +133,6 @@ pub fn set_script_display_gamma(
     receiver.fx.set_gamma_state(gamma, bright, contrast);
     true
 }
-pub fn take_script_display_screenshot(
-    receiver: &mut ScriptDisplayReceiver,
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-    logic_frame: u32,
-) -> Option<String> {
-    let leaf = receiver.with_display(|display, fx| display.take_screenshot(fx))?;
-    // The display/FX loan has ended. Deliver the same ScreenCapture text to
-    // the receiving UI at this action, with the driving world's frame.
-    ui.push_hud_message_at(
-        format!("{} {}", GameText::fetch("GUI:ScreenCapture"), leaf),
-        logic_frame,
-    );
-    Some(leaf)
-}
-
-pub fn script_popup_message(
-    message: &str,
-    x_percent: i32,
-    y_percent: i32,
-    width: i32,
-    pause: bool,
-    pause_music: bool,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    crate::helpers::popup_message(
-        message,
-        x_percent,
-        y_percent,
-        width,
-        pause,
-        pause_music,
-        effects,
-    );
-}
-
-/// Main's offline authority bridge opens the C++-equivalent single popup with
-/// an opaque live-instance id. The id is not text/template authority; it only
-/// lets Main reject a delayed acknowledgement after a replacement popup wins.
-pub fn script_popup_message_with_host_generation(
-    message: &str,
-    x_percent: i32,
-    y_percent: i32,
-    width: i32,
-    pause: bool,
-    pause_music: bool,
-    host_popup_generation: Option<usize>,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    crate::helpers::popup_message_with_host_generation(
-        message,
-        x_percent,
-        y_percent,
-        width,
-        pause,
-        pause_music,
-        host_popup_generation,
-        effects,
-    );
-}
-
-pub fn script_resize_view_guardband(gbx: f32, gby: f32) {
-    with_tactical_view(|view| view.set_guard_band_bias(Vector2::new(gbx, gby)));
-}
 
 pub fn script_set_3d_wireframe_mode(enabled: bool) {
     game_engine::common::global_data::write().writable.wireframe = enabled;
@@ -232,84 +140,6 @@ pub fn script_set_3d_wireframe_mode(enabled: bool) {
     with_tactical_view(|view| {
         view.set_3d_wireframe_mode(enabled);
     });
-}
-
-pub fn script_set_camera_bw_mode(enabled: bool, frames: i32) {
-    with_tactical_view(|view| {
-        if enabled {
-            view.set_view_filter_mode(FilterMode::BWBlackAndWhite);
-            view.set_view_filter(FilterType::BlackAndWhite);
-            view.set_fade_parameters(frames, 1);
-        } else if view.get_view_filter_type() == FilterType::BlackAndWhite {
-            view.set_fade_parameters(frames, -1);
-        }
-    });
-}
-
-pub fn script_camera_motion_blur(zoom_in: bool, saturate: bool) {
-    with_tactical_view(|view| {
-        if view.set_view_filter(FilterType::MotionBlur) {
-            let mode = if saturate {
-                if zoom_in {
-                    FilterMode::MBInSaturate
-                } else {
-                    FilterMode::MBOutSaturate
-                }
-            } else if zoom_in {
-                FilterMode::MBInAlpha
-            } else {
-                FilterMode::MBOutAlpha
-            };
-            if !view.set_view_filter_mode(mode) {
-                view.set_view_filter(FilterType::Null);
-            }
-        };
-    });
-}
-
-pub fn script_camera_motion_blur_jump(x: f32, y: f32, z: f32, saturate: bool) -> bool {
-    with_tactical_view(|view| {
-        let target = Point3::new(x, y, z);
-        let mut passed = false;
-        if view.set_view_filter(FilterType::MotionBlur) {
-            passed = true;
-            let mode = if saturate {
-                FilterMode::MBInAndOutSaturate
-            } else {
-                FilterMode::MBInAndOutAlpha
-            };
-            if !view.set_view_filter_mode(mode) {
-                view.set_view_filter(FilterType::Null);
-                passed = false;
-            }
-            if passed {
-                view.set_view_filter_pos(&target);
-            }
-        }
-        if !passed {
-            view.look_at(&target);
-        }
-        passed
-    })
-}
-
-pub fn script_camera_motion_blur_follow(amount: i32) {
-    with_tactical_view(|view| {
-        view.set_motion_blur_follow_mode(amount);
-    });
-}
-
-pub fn script_camera_motion_blur_end_follow() {
-    with_tactical_view(|view| {
-        view.set_view_filter_mode(FilterMode::MBEndPanAlpha);
-        view.set_view_filter(FilterType::MotionBlur);
-    });
-}
-
-pub fn script_cameo_flash(command_button_name: &str, flash_count: i32) {
-    if let Some(port) = script_action_port_with_harness_fallback(None) {
-        port.queue_cameo_flash(command_button_name, flash_count);
-    }
 }
 
 impl crate::core::subsystems::InGameUISubsystem {
@@ -325,26 +155,6 @@ impl crate::core::subsystems::InGameUISubsystem {
     pub fn show_named_timer_display(&mut self, show: bool) {
         crate::gui::ingame_ui::show_named_timer_display(&mut self.live_hud, show);
     }
-}
-
-pub fn script_add_named_timer(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-    name: &str,
-    text: &str,
-    countdown: bool,
-) {
-    ui.add_named_timer(name, text, countdown);
-}
-
-pub fn script_remove_named_timer(ui: &mut crate::core::subsystems::InGameUISubsystem, name: &str) {
-    ui.remove_named_timer(name);
-}
-
-pub fn script_show_named_timer_display(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-    show: bool,
-) {
-    ui.show_named_timer_display(show);
 }
 
 pub fn script_set_superweapon_display_enabled(enabled: bool) {
@@ -433,11 +243,6 @@ fn request_look_at_reset_modes() {
     with_script_runtime(|state| state.request_look_at_reset_modes());
 }
 
-/// Drain a pending LookAtTranslator::resetModes request.
-pub fn take_look_at_reset_modes() -> bool {
-    with_script_runtime(|state| state.take_look_at_reset_modes())
-}
-
 pub use super::script_action_runtime::{ScriptActionRuntime, ScriptUiState};
 
 /// Ownerless free-API runtime: GameLogic script executors and Main world
@@ -511,16 +316,8 @@ const SUBTITLE_DURATION_MS: i32 = 8_000;
 const AHSV_STOP_THE_MUSIC: u32 = 0xFFFFFFF0;
 const AHSV_STOP_THE_MUSIC_FADE: u32 = 0xFFFFFFF1;
 
-pub fn get_script_visual_speed_multiplier() -> i32 {
-    with_script_runtime(|state| state.visual_speed_multiplier)
-}
-
 pub fn set_script_visual_speed_multiplier(multiplier: i32) {
     with_script_runtime(|state| state.visual_speed_multiplier = multiplier);
-}
-
-pub fn get_script_fps_limit() -> i32 {
-    with_script_runtime(|state| state.fps_limit)
 }
 
 pub fn set_script_fps_limit(fps: i32) {

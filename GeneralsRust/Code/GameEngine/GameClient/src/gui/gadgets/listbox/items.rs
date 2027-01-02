@@ -196,14 +196,6 @@ impl ListBox {
         }
     }
 
-    pub fn set_item_data(&mut self, index: usize, data: Option<ListBoxItemData>) -> bool {
-        if let Some(item) = self.items.get_mut(index) {
-            item.data = data;
-            return true;
-        }
-        false
-    }
-
     pub fn set_item_column_data(
         &mut self,
         index: usize,

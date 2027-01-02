@@ -178,34 +178,38 @@ fn command_name(request: &HostControlBarRequest) -> &str {
 }
 #[test]
 fn two_same_id_clients_replay_their_own_copied_origin_and_definition() {
-    let mut a = client();
-    let mut b = client();
-    let wa = scene(&mut a, "Command_Alpha");
-    let wb = scene(&mut b, "Command_Beta");
-    assert_eq!(wa.borrow().get_id(), wb.borrow().get_id());
-    let mut bar_a = ControlBar::new();
-    let mut bar_b = ControlBar::new();
-    dispatch(&mut a, &mut bar_a, Origin::PhysicalWindowMouseInput);
-    dispatch(&mut b, &mut bar_b, Origin::InjectedOrUnknown);
-    let rb = replay(&mut b, &mut bar_b);
-    assert_eq!(rb.len(), 1);
-    assert_eq!(rb[0].input_provenance, Origin::InjectedOrUnknown);
-    assert_eq!(command_name(&rb[0].request), "Command_Beta");
-    b.reset().unwrap();
-    drop(b);
-    let ra = replay(&mut a, &mut bar_a);
-    assert_eq!(ra.len(), 1);
-    assert_eq!(ra[0].input_provenance, Origin::PhysicalWindowMouseInput);
-    assert_eq!(command_name(&ra[0].request), "Command_Alpha");
-    dispatch(&mut a, &mut bar_a, Origin::InjectedOrUnknown);
-    assert_eq!(
-        replay(&mut a, &mut bar_a)[0].input_provenance,
-        Origin::InjectedOrUnknown,
-        "later input cannot inherit previous physical origin"
-    );
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
+    with_world_services(&new_world_services(), || {
+        let mut a = client();
+        let mut b = client();
+        let wa = scene(&mut a, "Command_Alpha");
+        let wb = scene(&mut b, "Command_Beta");
+        assert_eq!(wa.borrow().get_id(), wb.borrow().get_id());
+        let mut bar_a = ControlBar::new();
+        let mut bar_b = ControlBar::new();
+        dispatch(&mut a, &mut bar_a, Origin::PhysicalWindowMouseInput);
+        dispatch(&mut b, &mut bar_b, Origin::InjectedOrUnknown);
+        let rb = replay(&mut b, &mut bar_b);
+        assert_eq!(rb.len(), 1);
+        assert_eq!(rb[0].input_provenance, Origin::InjectedOrUnknown);
+        assert_eq!(command_name(&rb[0].request), "Command_Beta");
+        b.reset().unwrap();
+        drop(b);
+        let ra = replay(&mut a, &mut bar_a);
+        assert_eq!(ra.len(), 1);
+        assert_eq!(ra[0].input_provenance, Origin::PhysicalWindowMouseInput);
+        assert_eq!(command_name(&ra[0].request), "Command_Alpha");
+        dispatch(&mut a, &mut bar_a, Origin::InjectedOrUnknown);
+        assert_eq!(
+            replay(&mut a, &mut bar_a)[0].input_provenance,
+            Origin::InjectedOrUnknown,
+            "later input cannot inherit previous physical origin"
+        );
+    });
 }
 #[test]
 fn deferred_source_receipt_cannot_adopt_peer_window_with_the_same_id() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     let mut a = client();
     let mut b = client();
     let _wa = scene(&mut a, "Command_Alpha");

@@ -94,6 +94,7 @@ fn draw_fade(
 
 #[test]
 fn screen_fade_draws_intermediate_and_skipped_terminal_frames() {
+    let _services = game_engine::common::common_services::CommonServicesScope::new();
     let temp = tempfile::tempdir().unwrap();
     let ini_dir = temp.path().join("Data/INI");
     std::fs::create_dir_all(&ini_dir).unwrap();

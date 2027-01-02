@@ -484,10 +484,6 @@ impl Shell {
         }
     }
 
-    pub(crate) fn top_layout_receipt(&self) -> Option<Rc<RefCell<ManagerWindowLayout>>> {
-        self.screen_stack.last()?.manager_layout_receipt()
-    }
-
     /// Destroy the options layout
     pub fn destroy_options_layout(&mut self, effects: &mut WindowEventEffects<'_>) {
         if let Some(mut layout) = self.options_layout.take() {

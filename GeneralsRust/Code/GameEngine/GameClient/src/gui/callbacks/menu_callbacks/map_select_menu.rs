@@ -2,7 +2,6 @@ use super::*;
 
 /// Map Select Menu implementation
 pub struct MapSelectMenu {
-    pub(super) residual_action: ResidualMapSelectMenuAction,
 
     pub(super) initialized: bool,
     pub(super) parent_id: i32,
@@ -30,7 +29,6 @@ pub struct MapSelectMenu {
 impl MapSelectMenu {
     pub fn new() -> Self {
         Self {
-            residual_action: ResidualMapSelectMenuAction::None,
 
             initialized: false,
             parent_id: 0,
@@ -556,19 +554,3 @@ impl MenuCallbacks for MapSelectMenu {
     }
 }
 
-/// Residual: last MapSelectMenu action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualMapSelectMenuAction {
-    None = 0,
-    SelectMap = 1,
-    Ok = 2,
-    Back = 3,
-    SoloMaps = 4,
-    MultiplayerMaps = 5,
-    SystemMaps = 6,
-    UserMaps = 7,
-    DifficultyEasy = 8,
-    DifficultyMedium = 9,
-    DifficultyHard = 10,
-}

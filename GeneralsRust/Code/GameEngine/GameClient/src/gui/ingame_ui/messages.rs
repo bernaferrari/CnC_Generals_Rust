@@ -87,11 +87,6 @@ impl InGameUI {
         }
     }
 
-    pub fn toggle_messages(&mut self) -> bool {
-        self.messages.messages_enabled = !self.messages.messages_enabled;
-        self.messages.messages_enabled
-    }
-
     /// C++ InGameUI::update message fade (InGameUI.cpp:1636-1661).
     pub fn expire_messages(&mut self) {
         let message_timeout = Self::message_timeout_frames(self.messages.delay_ms);

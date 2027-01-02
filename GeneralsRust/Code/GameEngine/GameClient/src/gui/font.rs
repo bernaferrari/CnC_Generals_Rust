@@ -9,17 +9,6 @@
 //! - Device-independent font representations
 //! - Efficient font library management with reference counting
 //! - Memory pool integration for optimal performance
-//!
-//! ## Usage
-//! ```rust
-//! use crate::gui::font::{FontLibrary, FontDesc};
-//!
-//! let mut font_library = FontLibrary::new();
-//! font_library.init()?;
-//!
-//! let font_desc = FontDesc::new("Arial", 12, false);
-//! let font = font_library.get_font(&font_desc)?;
-//! ```
 
 use crate::system::SubsystemInterface;
 use std::collections::HashMap;

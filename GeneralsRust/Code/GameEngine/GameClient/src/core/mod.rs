@@ -33,7 +33,7 @@ pub mod script_action_handler;
 pub mod subsystems;
 
 pub use game_client::{
-    DrawableId, FrozenDirectPresentationPose, FrozenDirectSceneShroudCandidate,
+    DrawableId, FrozenDirectSceneShroudCandidate,
     FrozenDirectSceneShroudDecision, FrozenDirectShroudStatus, GameClient, GameClientError,
     GameClientResult, PresentationDirectDrawableBindingKey,
     PresentationDirectDrawableState, PresentationDrawableSync, PresentationSpecializedDrawKind,

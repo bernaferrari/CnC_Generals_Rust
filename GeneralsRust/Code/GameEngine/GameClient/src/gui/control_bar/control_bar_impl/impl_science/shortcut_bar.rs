@@ -664,18 +664,6 @@ impl ControlBar {
                         receiving_manager,
                     );
                 }
-                // C++ ControlBar.cpp:2472-2476 also binds shortcut buttons.
-                if !cmd.text_label.is_empty() {
-                    if let Some(win) = leftover_find_window(
-                        &self.leftover_shortcut_button_name(current_button),
-                        receiving_manager,
-                    ) {
-                        let hot_key = receiving_manager.hot_keys.search_hot_key(&cmd.text_label);
-                        if !hot_key.is_empty() {
-                            receiving_manager.hot_keys.add_hot_key(win, &hot_key);
-                        }
-                    }
-                }
                 current_button += 1;
             }
         }

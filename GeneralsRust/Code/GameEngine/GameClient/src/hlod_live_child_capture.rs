@@ -17,9 +17,6 @@ use generals_sim::w3d_ghost::{Matrix3x4, RenderSubObjectSnapshot};
 use ww3d_assets::AssetManager;
 use ww3d_assets::prototypes::{HlodInstance, MeshPrototype};
 
-/// C++ `TextureMapperClass::MAPPER_ID_LINEAR_OFFSET` (`mapper.h:29`).
-pub const MAPPER_ID_LINEAR_OFFSET: u32 = 1;
-
 #[cfg(test)]
 mod tests {
     use super::*;

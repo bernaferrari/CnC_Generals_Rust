@@ -46,8 +46,6 @@ pub struct InGameChatCallbacks {
     disconnect_history: VecDeque<ChatEntry>,
     max_history: usize,
     ui: InGameChatUiState,
-    last_action: ResidualInGameChatAction,
-    last_text: String,
 }
 
 /// Chat message entry stored by the in-game UI system.
@@ -124,8 +122,6 @@ impl InGameChatCallbacks {
             disconnect_history: VecDeque::new(),
             max_history: 200,
             ui: Default::default(),
-            last_action: ResidualInGameChatAction::None,
-            last_text: String::new(),
         }
     }
     pub fn get_chat_type(&self) -> &InGameChatType {
@@ -254,7 +250,6 @@ pub struct ReplayControlCallbacks {
     paused: bool,
     fast_forward: bool,
     position: f64,
-    last_action: ResidualReplayControlAction,
 }
 
 impl ReplayControlCallbacks {
@@ -264,7 +259,6 @@ impl ReplayControlCallbacks {
             paused: false,
             fast_forward: false,
             position: 0.0,
-            last_action: ResidualReplayControlAction::None,
         }
     }
 
@@ -352,7 +346,6 @@ impl Default for ReplayControlCallbacks {
 pub struct IdleWorkerCallbacks {
     worker_count: i32,
     idle_workers: Vec<generals_game_domain::primitives::ObjectID>,
-    next_index: usize,
 }
 
 impl IdleWorkerCallbacks {
@@ -360,7 +353,6 @@ impl IdleWorkerCallbacks {
         Self {
             worker_count: 0,
             idle_workers: Vec::new(),
-            next_index: 0,
         }
     }
 
@@ -503,22 +495,6 @@ mod tests {
     }
 }
 
-/// Last InGameChat action recorded on this UI state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualInGameChatAction {
-    None = 0,
-    Show = 1,
-    Hide = 2,
-    Toggle = 3,
-    Clear = 4,
-    SetTypeEveryone = 5,
-    SetTypeAllies = 6,
-    SetTypePlayers = 7,
-    Submit = 8,
-    Reset = 9,
-}
-
 #[cfg(test)]
 mod os_wnd_tests {
     use super::*;
@@ -544,18 +520,6 @@ mod os_wnd_tests {
 // ---------------------------------------------------------------------------
 // IdleWorker control helpers
 // ---------------------------------------------------------------------------
-
-/// Last ReplayControl action recorded on this UI state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualReplayControlAction {
-    None = 0,
-    Play = 1,
-    Pause = 2,
-    Stop = 3,
-    FastForward = 4,
-    Seek = 5,
-}
 
 #[cfg(test)]
 mod replay_control_os_wnd_tests {

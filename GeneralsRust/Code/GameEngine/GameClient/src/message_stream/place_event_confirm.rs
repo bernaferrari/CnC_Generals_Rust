@@ -32,28 +32,6 @@ pub fn is_line_build_template_name(template_name: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// C++ `ProductionUpdateInterface::getSpecialPowerConstructionCommandButton`
-/// analog: pending special-power construct armed for this builder+template.
-pub fn special_power_construction_for_builder(
-    builder_id: u32,
-    template_name: &str,
-    ui: &mut crate::message_stream::ReceivingUi<'_>,
-) -> Option<PendingSpecialPower> {
-    let pending = ui.get_pending_special_power()?;
-    if pending.source_object_id != builder_id {
-        return None;
-    }
-    let pending_template = ui.get_pending_place_template()?;
-    if pending_template != template_name {
-        return None;
-    }
-    Some(pending)
-}
-
-pub fn failure_message_for_can_make(failure: BuildCanMakeType) -> Option<&'static str> {
-    failure.placement_failure_message()
-}
-
 /// Confirm-time `TheBuildAssistant->canMakeUnit` analog.
 pub fn can_make_unit_for_place(
     builder: &Object,

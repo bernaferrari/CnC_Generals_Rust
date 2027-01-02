@@ -40,14 +40,6 @@ impl FxClientState {
         self.decal_manager.clone()
     }
 
-    pub fn register_camera_shake_system(&mut self, system: Arc<Mutex<CameraShakeSystem>>) {
-        self.camera_shake = Some(system);
-    }
-
-    pub fn register_light_pulse_hook(&mut self, hook: LightPulseHook) {
-        self.light_pulse_hook = Some(hook);
-    }
-
     /// C++ `TheDisplay->createLightPulse`.
     pub fn create_display_light_pulse(&mut self, pulse: DisplayLightPulse) -> bool {
         if !self.scene.create_pulse(pulse.clone()) {

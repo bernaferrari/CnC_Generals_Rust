@@ -129,11 +129,6 @@ impl NetworkBridgeHandle {
         })
     }
 
-    /// Clear the map-transfer liteupdate hook owned by `runtime` (call before drop).
-    pub fn uninstall_hooks(runtime: &mut crate::gui::load_screen::LoadScreenRuntime) {
-        clear_map_transfer_liteupdate_hook(runtime);
-        debug!("Cleared map-transfer liteupdate hook");
-    }
 }
 
 impl Drop for NetworkBridgeHandle {

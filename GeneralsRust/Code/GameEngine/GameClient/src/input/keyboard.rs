@@ -548,11 +548,6 @@ impl KeyboardState {
         self.modifiers
     }
 
-    /// Get the last key that was pressed (for hotkey detection)
-    pub fn get_last_key_pressed(&self) -> Option<KeyCode> {
-        self.last_key_pressed
-    }
-
     /// Check if CTRL key is currently pressed
     pub fn is_ctrl_pressed(&self) -> bool {
         self.modifiers.contains(KeyModifiers::CTRL)

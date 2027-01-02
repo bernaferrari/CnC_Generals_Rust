@@ -162,7 +162,6 @@ pub struct Display {
     fullscreen_movie: FullscreenMovie,
     video_player_slot: Option<VideoPlayerHandle>,
     debug_display_callback: Option<DebugDisplayCallback>,
-    debug_display_user_data: Option<Box<dyn Any + Send + Sync>>,
     border_shroud_level: u8,
     letterbox_fade_level: f32,
     lighting_state: DisplayLightingState,
@@ -242,7 +241,6 @@ impl Display {
             fullscreen_movie: FullscreenMovie::default(),
             video_player_slot: None,
             debug_display_callback: None,
-            debug_display_user_data: None,
             border_shroud_level: 0,
             letterbox_fade_level: 0.0,
             lighting_state: DisplayLightingState::from_lighting_rules(
@@ -482,33 +480,6 @@ impl Display {
         fx.is_movie_capture_enabled()
     }
 
-    /// C++ `W3DDisplay::setGamma` stores the ramp; wgpu remaps our frame only
-    /// (unlike DX8 `Set_Gamma`, it cannot tint the desktop, so windowed is safe).
-    pub fn set_gamma(
-        &mut self,
-        fx: &mut display_fx::DisplayFxState,
-        gamma: f32,
-        bright: f32,
-        contrast: f32,
-        _calibrate: bool,
-    ) {
-        fx.set_gamma_state(gamma, bright, contrast);
-    }
-
-    /// C++ `W3DDisplay::takeScreenShot` — queue a backbuffer dump, not the movie buffer.
-    pub fn take_screenshot(&mut self, fx: &mut display_fx::DisplayFxState) -> String {
-        let path = fx.next_screenshot_path();
-        let leaf = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("sshot.bmp")
-            .to_string();
-        fx.queue_screenshot(path);
-        // The caller emits ScreenCapture feedback through its receiving UI
-        // after this display/FX loan ends; return the exact queued leaf.
-        leaf
-    }
-
     pub fn set_clip_region(
         &mut self,
         fx: &mut display_fx::DisplayFxState,
@@ -593,19 +564,6 @@ impl Display {
         // Viewport filters composite via shader_filter RTT (W3DShaderManager
         // startRenderToTexture / filterPostRender), not a UI color quad.
         // Mouse is drawn by TheMouse / host cursor — never a leftover white quad.
-    }
-
-    pub fn set_debug_display_callback(
-        &mut self,
-        callback: Option<DebugDisplayCallback>,
-        user_data: Option<Box<dyn Any + Send + Sync>>,
-    ) {
-        self.debug_display_callback = callback;
-        self.debug_display_user_data = user_data;
-    }
-
-    pub fn get_debug_display_callback(&self) -> Option<DebugDisplayCallback> {
-        self.debug_display_callback
     }
 
     pub fn bind_video_player_slot(&mut self, slot: VideoPlayerHandle) {

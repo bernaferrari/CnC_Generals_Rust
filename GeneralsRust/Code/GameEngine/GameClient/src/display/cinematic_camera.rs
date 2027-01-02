@@ -83,55 +83,17 @@ pub enum CameraLockType {
 // CAMERA SHAKE SYSTEM
 // ================================================================================================
 
-/// Individual camera shake instance
-/// C++ Reference: camerashakesystem.h lines 45-65
-#[derive(Debug, Clone)]
-struct CameraShaker {
-    /// Duration in seconds
-    duration: f32,
-    /// Elapsed time
-    elapsed_time: f32,
-}
-
-impl CameraShaker {
-    /// Update elapsed time
-    fn timestep(&mut self, dt: f32) {
-        self.elapsed_time += dt;
-    }
-
-    /// Check if shake has expired
-    fn is_expired(&self) -> bool {
-        self.elapsed_time >= self.duration
-    }
-
-}
-
 /// Camera shake system managing multiple active shakes
 /// C++ Reference: camerashakesystem.h lines 17-69
 #[derive(Debug, Clone, Default)]
 pub struct CameraShakeSystem {
-    /// Active camera shakers
-    shakers: Vec<CameraShaker>,
 }
 
 impl CameraShakeSystem {
     /// Create a new camera shake system
     pub fn new() -> Self {
         Self {
-            shakers: Vec::new(),
         }
-    }
-
-    /// Update all active shakers
-    /// C++ Reference: camerashakesystem.cpp lines 201-225
-    pub fn timestep(&mut self, dt: f32) {
-        // Update all shakers
-        for shaker in self.shakers.iter_mut() {
-            shaker.timestep(dt);
-        }
-
-        // Remove expired shakers
-        self.shakers.retain(|shaker| !shaker.is_expired());
     }
 
 }

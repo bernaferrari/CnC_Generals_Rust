@@ -557,27 +557,6 @@ impl InGameUI {
     // C++: InGameUI::setScrolling() (InGameUI.cpp:2787)
     // C++: InGameUI::setSelecting() (InGameUI.cpp:2824)
 
-    pub fn set_scrolling(&mut self, scrolling: bool) {
-        if self.pointer.is_scrolling == scrolling {
-            return;
-        }
-        if scrolling {
-            // C++ InGameUI.cpp:2796-2801 capture + SCROLL + break camera locks.
-            self.set_mouse_cursor(MouseCursor::Scroll);
-            with_tactical_view(|view| {
-                view.set_camera_lock(None);
-                view.set_camera_lock_drawable(None);
-            });
-        } else {
-            self.set_mouse_cursor(MouseCursor::Arrow);
-        }
-        self.pointer.is_scrolling = scrolling;
-        if !scrolling {
-            self.pointer.scroll_amount_x = 0.0;
-            self.pointer.scroll_amount_y = 0.0;
-        }
-    }
-
     pub fn is_scrolling(&self) -> bool {
         self.pointer.is_scrolling
     }
@@ -591,11 +570,6 @@ impl InGameUI {
 
     pub fn is_selecting(&self) -> bool {
         self.pointer.is_selecting
-    }
-
-    pub fn set_scroll_amount(&mut self, x: f32, y: f32) {
-        self.pointer.scroll_amount_x = x;
-        self.pointer.scroll_amount_y = y;
     }
 
     pub fn set_moused_over_drawable_id(&mut self, id: u32) {

@@ -110,8 +110,6 @@ pub struct CreditsManager {
     title_font: FontDesc,
     position_font: FontDesc,
     normal_font: FontDesc,
-    /// Residual peel latch (was process atomics).
-    residual_last_action: u8,
 }
 
 impl Default for CreditsManager {
@@ -135,7 +133,6 @@ impl CreditsManager {
             current_style: CreditStyle::Normal,
             is_finished: false,
             frames_since_started: 0,
-            residual_last_action: 0,
             normal_font_height: 10,
             title_font: FontDesc::new("Arial", 18, false),
             position_font: FontDesc::new("Arial", 14, false),
@@ -587,19 +584,6 @@ fn parse_color(value: &str) -> Option<Color> {
         b.unwrap_or(255),
         a.unwrap_or(255),
     ))
-}
-
-/// Residual: last Credits action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualCreditsAction {
-    None = 0,
-    Init = 1,
-    Reset = 2,
-    AddText = 3,
-    AddBlank = 4,
-    Update = 5,
-    FinishProbe = 6,
 }
 
 #[cfg(test)]

@@ -21,32 +21,6 @@
 //! - [`Mouse`] - Mouse state, movement, and button tracking
 //! - [`GamepadManager`] - Gamepad detection and input processing
 //! - [`InputEvent`] - Unified event system for all input types
-//!
-//! ## Example Usage
-//!
-//! ```rust,no_run
-//! use game_client_rust::input::{InputManager, InputEvent, KeyCode, MouseButton};
-//!
-//! let mut input_manager = InputManager::new();
-//! input_manager.init().unwrap();
-//!
-//! // Process events in game loop
-//! let events = input_manager.poll_events();
-//! for event in events {
-//!     match event {
-//!         InputEvent::KeyPressed { key: KeyCode::Escape, .. } => {
-//!             println!("Escape pressed - exiting game");
-//!         }
-//!         InputEvent::MouseButtonPressed { button: MouseButton::Left, x, y } => {
-//!             println!("Left click at ({}, {})", x, y);
-//!         }
-//!         InputEvent::GamepadButtonPressed { gamepad_id, button } => {
-//!             println!("Gamepad {} button {:?} pressed", gamepad_id, button);
-//!         }
-//!         _ => {}
-//!     }
-//! }
-//! ```
 
 pub mod events;
 pub mod gamepad;
@@ -69,16 +43,6 @@ pub use mouse::{CursorTooltipState, Mouse, MouseButton, MouseCursor, MouseDelta,
 
 /// Input device capabilities
 bitflags! {
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct InputCapabilities: u32 {
-        const KEYBOARD = 0b00000001;
-        const MOUSE = 0b00000010;
-        const GAMEPAD = 0b00000100;
-        const TOUCH = 0b00001000;
-        const FORCE_FEEDBACK = 0b00010000;
-        const ACCELEROMETER = 0b00100000;
-        const GYROSCOPE = 0b01000000;
-    }
 }
 
 /// Key binding system for mapping keys to actions
@@ -183,8 +147,3 @@ impl InputStats {
 
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

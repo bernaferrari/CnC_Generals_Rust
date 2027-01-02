@@ -19,23 +19,6 @@
 //! 2. Screens are popped from the stack when going back
 //! 3. Each screen has proper init/shutdown lifecycle management
 //! 4. Animations can be applied during transitions
-//!
-//! ## Usage
-//! ```rust
-//! use crate::gui::shell::{Shell, WindowLayout};
-//!
-//! let mut shell = Shell::new();
-//! shell.init()?;
-//!
-//! // Push a new screen
-//! shell.push("Menus/MainMenu.wnd", false)?;
-//!
-//! // Update the shell (call this every frame)
-//! shell.update()?;
-//!
-//! // Pop current screen
-//! shell.pop()?;
-//! ```
 
 use super::super::game_window::WIN_COLOR_UNDEFINED;
 use super::super::game_window::{GameWindow, WindowStatus};

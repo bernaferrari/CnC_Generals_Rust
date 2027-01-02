@@ -164,12 +164,7 @@ note = "MissingAssetDiagnostics owned by AssetManager/TextureManager/MeshResolve
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_multi_select.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarMultiSelect.cpp"
-note = "Per-client roster filtering feeds the shared CommandStrip intersection. control_bar_residual_latches tests two receiving bars with independent overrides."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_resizer.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar/ControlBarResizer.cpp"
-note = "Resizer owned on ControlBarResizerLatch (was TLS+atomics); peels take &mut ControlBarResizerLatch."
+note = "Per-client roster filtering feeds the shared CommandStrip intersection. control_bar_multi_select_owner tests two receiving bars with independent overrides."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_under_construction.rs"
@@ -312,11 +307,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/Repla
 note = "ReplayMenu residual state persists on WindowManagerOwner; no test TLS; residual APIs require a receiving owner."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_print_positions.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/ControlBar.cpp"
-note = "ControlBar print-positions residuals persist on WindowManagerOwner; no test TLS; residual APIs require a receiving owner."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/snow.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Snow.cpp"
 note = "WeatherSetting + SnowManager on GameClient; removed process OnceCells; peels use live-client loan / cfg(test) TLS fallback."
@@ -440,11 +430,6 @@ note = "LanSetup persists on WindowManagerOwner; no test TLS; ownerless access p
 path = "Code/GameEngine/GameClient/src/gui/skirmish_setup.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks"
 note = "SkirmishSetup persists on WindowManagerOwner; no test TLS; ownerless access panics."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/w3d_web_browser.rs"
-cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DWebBrowser.cpp"
-note = "Each decorated name owns one record and native window. Replacement and removal release AppKit resources on the main thread."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/message_stream/command_router.rs"

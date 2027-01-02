@@ -170,7 +170,6 @@ pub struct DrawableManager {
     // Configuration
     enable_frustum_culling: bool,
     enable_occlusion_culling: bool,
-    enable_batching: bool,
     max_transparent_objects: usize,
     shadow_distance: f32,
 }
@@ -199,7 +198,6 @@ impl DrawableManager {
 
             enable_frustum_culling: true,
             enable_occlusion_culling: false, // Occlusion culling - hardware-based approach needed
-            enable_batching: true,
             max_transparent_objects: 1000,
             shadow_distance: 500.0,
         }
@@ -648,103 +646,9 @@ impl DrawableManager {
         self.current_render_pass = None;
     }
 
-    /// Render shadows.
-    ///
-    /// Iterates shadow-casting drawables from `shadow_caster_list`, collects their
-    /// bounding geometry, and submits shadow draws through the render pipeline.
-    /// C++ parity: matches TheDrawableManager render loop for SHADOW pass.
-    pub fn render_shadows(
-        &mut self,
-        shadow_view_matrix: &Matrix4,
-        shadow_projection_matrix: &Matrix4,
-        pipeline: &mut super::drawable_draw_pipeline::DrawableDrawPipeline,
-        bridge: &mut crate::render_bridge::RenderBridge,
-    ) {
-        if self.shadow_caster_list.is_empty() {
-            return;
-        }
-
-        self.current_render_pass = Some(RenderPass::Shadow);
-
-        // Collect shadow-casting drawables with their bounding spheres for
-        // potential frustum culling against the light frustum.
-        let shadow_ids = self.shadow_caster_list.clone();
-        let mut shadow_casters_visible = 0usize;
-
-        for &drawable_id in &shadow_ids {
-            if let Some(entry) = self.drawables.get_mut(&drawable_id) {
-                let drawable = &entry.drawable;
-
-                // C++ parity: only cast shadows if the drawable is both visible
-                // and has the SHADOWS status flag set.
-                if !drawable.is_visible() || !drawable.get_status().has(DrawableStatus::SHADOWS) {
-                    continue;
-                }
-
-                // Frustum check against the shadow (light) frustum.
-                if self.enable_frustum_culling {
-                    let (center, radius) = drawable.get_bounding_sphere();
-                    if !self.frustum.contains_sphere(center, radius) {
-                        continue;
-                    }
-                }
-
-                entry.drawable.render_with_bridge(
-                    shadow_view_matrix,
-                    shadow_projection_matrix,
-                    bridge,
-                );
-                shadow_casters_visible += 1;
-            }
-        }
-
-        self.current_render_pass = None;
-
-        // Submit collected shadow geometry through the draw pipeline.
-        if shadow_casters_visible > 0 {
-            let view = glam::Mat4::from_cols_slice(&{
-                let mut v = [0.0f32; 16];
-                for i in 0..4 {
-                    for j in 0..4 {
-                        v[i * 4 + j] = shadow_view_matrix.elements[i][j];
-                    }
-                }
-                v
-            });
-            let proj = glam::Mat4::from_cols_slice(&{
-                let mut v = [0.0f32; 16];
-                for i in 0..4 {
-                    for j in 0..4 {
-                        v[i * 4 + j] = shadow_projection_matrix.elements[i][j];
-                    }
-                }
-                v
-            });
-            pipeline.update_camera(&view, &proj);
-        }
-    }
-
     /// Get rendering statistics
     pub fn get_stats(&self) -> &RenderStats {
         &self.stats
-    }
-
-    /// Set culling options
-    pub fn set_culling_options(&mut self, frustum_culling: bool, occlusion_culling: bool) {
-        self.enable_frustum_culling = frustum_culling;
-        self.enable_occlusion_culling = occlusion_culling;
-    }
-
-    /// Set rendering options
-    pub fn set_rendering_options(
-        &mut self,
-        enable_batching: bool,
-        max_transparent: usize,
-        shadow_distance: f32,
-    ) {
-        self.enable_batching = enable_batching;
-        self.max_transparent_objects = max_transparent;
-        self.shadow_distance = shadow_distance;
     }
 
     /// Find drawables within a sphere

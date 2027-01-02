@@ -342,7 +342,6 @@ pub(crate) struct InGameUIStatusState {
     quit_menu_visible: bool,
     input_enabled: bool,
     client_quiet: bool,
-    messages_on: bool,
     selecting: bool,
     scrolling: bool,
     scroll_amount_x: f32,
@@ -362,7 +361,6 @@ impl Default for InGameUIStatusState {
             quit_menu_visible: false,
             input_enabled: true,
             client_quiet: false,
-            messages_on: true,
             selecting: false,
             scrolling: false,
             scroll_amount_x: 0.0,
@@ -375,38 +373,6 @@ impl Default for InGameUIStatusState {
             double_click_attack_move_guard_timer: 0,
             guard_hint_stashed_position: (0.0, 0.0, 0.0),
         }
-    }
-}
-
-/// C++ `InGameUI::displayCantBuildMessage` label map (`GUI:CantBuild*`).
-pub fn map_cant_build_message(message: &str) -> String {
-    let trimmed = message.trim();
-    if trimmed.is_empty() {
-        return "GUI:CantBuildThere".to_string();
-    }
-    if trimmed.starts_with("GUI:") {
-        return trimmed.to_string();
-    }
-
-    let lower = trimmed.to_ascii_lowercase();
-    if lower.contains("flat") {
-        "GUI:CantBuildNotFlatEnough".to_string()
-    } else if lower.contains("object") {
-        "GUI:CantBuildObjectsInTheWay".to_string()
-    } else if lower.contains("supply") || lower.contains("supplies") {
-        "GUI:CantBuildTooCloseToSupplies".to_string()
-    } else if lower.contains("path") {
-        "GUI:CantBuildNoClearPath".to_string()
-    } else if lower.contains("shroud") || lower.contains("visible") {
-        "GUI:CantBuildShroud".to_string()
-    } else if lower.contains("terrain")
-        || lower.contains("cliff")
-        || lower.contains("underwater")
-        || lower.contains("bridge")
-    {
-        "GUI:CantBuildRestrictedTerrain".to_string()
-    } else {
-        "GUI:CantBuildThere".to_string()
     }
 }
 
@@ -501,12 +467,6 @@ impl crate::core::subsystems::InGameUISubsystem {
             _ => CursorType::Arrow,
         }
     }
-    pub fn issue_stop_command(&mut self) {
-        self.record_command(crate::core::subsystems::CommandLogEntry::Stop);
-    }
-    pub fn set_hint_text(&mut self, hint: &str, frame: u32) {
-        self.push_hud_message_at(hint.to_owned(), frame);
-    }
     pub fn set_quit_menu_visible(&mut self, visible: bool) {
         self.status.quit_menu_visible = visible;
     }
@@ -546,37 +506,9 @@ impl crate::core::subsystems::InGameUISubsystem {
     pub fn set_selecting(&mut self, selecting: bool) {
         self.status.selecting = selecting;
     }
-    pub fn set_scrolling(&mut self, scrolling: bool) -> bool {
-        let changed = {
-            let changed = self.status.scrolling != scrolling;
-            self.status.scrolling = scrolling;
-            if !scrolling {
-                self.status.scroll_amount_x = 0.0;
-                self.status.scroll_amount_y = 0.0;
-            }
-            if changed {
-                // C++ InGameUI.cpp:2797 / 2805 setMouseCursor(SCROLL/ARROW).
-                self.status.mouse_cursor = if scrolling {
-                    MouseCursor::Scroll
-                } else {
-                    MouseCursor::Arrow
-                };
-            }
-            changed
-        };
-        // C++ InGameUI.cpp:2799-2801: the receiving view clears its locks
-        // immediately when this operation reports the rising edge.
-        changed && scrolling
-    }
 
     pub fn is_scrolling(&self) -> bool {
         self.status.scrolling
-    }
-    pub fn set_scroll_amount(&mut self, x: f32, y: f32) {
-        {
-            self.status.scroll_amount_x = x;
-            self.status.scroll_amount_y = y;
-        };
     }
     pub fn set_client_quiet(&mut self, quiet: bool) {
         self.status.client_quiet = quiet;
@@ -584,23 +516,11 @@ impl crate::core::subsystems::InGameUISubsystem {
     pub fn is_client_quiet(&self) -> bool {
         self.status.client_quiet
     }
-    pub fn toggle_messages(&mut self) -> bool {
-        {
-            self.status.messages_on = !self.status.messages_on;
-            self.status.messages_on
-        }
-    }
-    pub fn is_messages_on(&self) -> bool {
-        self.status.messages_on
-    }
     pub fn set_cursor_arrow(&mut self) {
         self.set_cursor(CursorType::Arrow);
     }
     pub fn set_cursor_by_name(&mut self, cursor: &str) {
         self.set_cursor(Self::cursor_from_name(cursor));
-    }
-    pub fn set_radius_cursor_active(&mut self) {
-        self.set_radius_cursor_active_state(None);
     }
     pub fn set_radius_cursor_active_with_type(&mut self, radius_cursor_type: &str) {
         self.set_radius_cursor_active_state(Some(radius_cursor_type.to_owned()));
@@ -776,12 +696,6 @@ impl crate::core::subsystems::InGameUISubsystem {
             self.hints.push(hint);
         };
     }
-    pub fn expire_hints(&mut self, current_frame: u32) {
-        {
-            self.hints
-                .retain(|h| current_frame < h.creation_frame + h.lifetime_frames)
-        };
-    }
     pub fn get_hints(&self) -> &[HintData] {
         &self.hints
     }
@@ -826,28 +740,6 @@ pub fn popup_message(
         effects,
     );
 }
-pub(crate) fn popup_message_with_host_generation(
-    identifier: &str,
-    x: i32,
-    y: i32,
-    width: i32,
-    pause: bool,
-    pause_music: bool,
-    generation: Option<usize>,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    crate::gui::callbacks::in_game_popup_message::show_receiving_popup_message(
-        identifier,
-        x,
-        y,
-        width,
-        0xffffffff,
-        pause,
-        pause_music,
-        generation,
-        effects,
-    );
-}
 
 /// Minimal stand-in for classic `TheControlBar` singleton.
 pub struct TheControlBar;
@@ -870,12 +762,6 @@ impl TheControlBar {
         ui: &mut crate::core::subsystems::InGameUISubsystem,
     ) {
         ui.control_bar_events.animate_special_power_shortcut = Some(enabled);
-    }
-    pub fn init_special_power_shortcut_bar_for_player(
-        player_side: &str,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-    ) {
-        ui.control_bar_events.init_special_power_shortcut_for_player = Some(player_side.to_owned());
     }
     pub fn set_control_bar_scheme_by_player(
         player_side: &str,
@@ -903,11 +789,6 @@ impl TheControlBar {
     }
 }
 
-#[cfg(test)]
-mod in_game_ui_input_and_guard_hint_tests {
-    use super::*;
-
-}
 
 #[cfg(test)]
 mod receiving_control_bar_events_tests {

@@ -138,21 +138,6 @@ pub fn translator_catalog_entry(object_id: u32) -> Option<TranslatorCatalogEntry
         .and_then(|g| g.catalog.iter().find(|e| e.object_id == object_id).cloned())
 }
 
-/// Wave 1005: dual-world residual — stamped presentation catalog size.
-pub fn translator_catalog_len() -> usize {
-    residual_handle().read().ok().map(|g| g.catalog.len()).unwrap_or(0)
-}
-
-pub fn translator_catalog_has_kind(object_id: u32, kind_name: &str) -> bool {
-    translator_catalog_entry(object_id)
-        .map(|e| {
-            e.kind_names
-                .iter()
-                .any(|k| k == kind_name || k.eq_ignore_ascii_case(kind_name))
-        })
-        .unwrap_or(false)
-}
-
 pub fn translator_entry_is_local(entry: &TranslatorCatalogEntry) -> bool {
     let local = translator_local_team_name();
     !local.is_empty() && entry.team_name == local
@@ -169,18 +154,6 @@ pub fn translator_entry_apparent_template(entry: &TranslatorCatalogEntry) -> &st
         }
     }
     entry.template_name.as_str()
-}
-
-/// Wave 1041: apparent team name for non-allied disguise viewers.
-pub fn translator_entry_apparent_team(entry: &TranslatorCatalogEntry) -> String {
-    if entry.disguised && !translator_entry_is_local(entry) {
-        if let Some(ref t) = entry.disguise_as_team {
-            if !t.is_empty() {
-                return t.clone();
-            }
-        }
-    }
-    entry.team_name.clone()
 }
 
 pub fn translator_entry_has_kind(entry: &TranslatorCatalogEntry, kind_name: &str) -> bool {

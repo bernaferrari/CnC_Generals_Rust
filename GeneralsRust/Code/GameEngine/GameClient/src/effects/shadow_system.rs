@@ -50,14 +50,6 @@ impl ShadowQuality {
         }
     }
 
-    /// Get number of cascades
-    pub fn cascade_count(self) -> u32 {
-        match self {
-            ShadowQuality::High => 3,
-            ShadowQuality::Ultra => 4,
-            _ => 1,
-        }
-    }
 }
 
 /// Shadow caster configuration

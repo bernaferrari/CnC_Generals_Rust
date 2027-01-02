@@ -164,15 +164,6 @@ impl SelectionState {
         }
     }
 
-    /// Recall a control group, returning the stored object IDs.
-    pub fn recall_control_group(&self, index: usize) -> Option<&[u32]> {
-        if index < 10 && !self.control_groups[index].is_empty() {
-            Some(&self.control_groups[index])
-        } else {
-            None
-        }
-    }
-
     /// Add the current selection to an existing control group.
     pub fn add_to_control_group(&mut self, index: usize) {
         if index >= 10 {
@@ -359,18 +350,6 @@ impl SelectionManager {
     pub fn begin_drag(&mut self, player: i32, x: i32, y: i32) {
         if let Some(box_) = self.drag_box_mut(player) {
             box_.begin(x, y);
-        }
-    }
-
-    /// Update the drag position.  Returns `true` once the drag threshold is
-    /// exceeded.
-    pub fn update_drag(&mut self, player: i32, x: i32, y: i32, tolerance: i32) -> bool {
-        if let Some(box_) = self.drag_box_mut(player) {
-            let was_active = box_.active;
-            box_.update(x, y, tolerance);
-            box_.active
-        } else {
-            false
         }
     }
 

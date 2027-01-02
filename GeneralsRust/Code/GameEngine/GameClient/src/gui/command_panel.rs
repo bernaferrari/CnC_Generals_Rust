@@ -364,23 +364,6 @@ impl CommandPanel {
         clicked_button
     }
 
-    /// Handle keyboard input for hotkeys
-    pub fn handle_hotkey(&mut self, key: char) -> Option<String> {
-        let key_upper = key.to_ascii_uppercase();
-
-        for slot in &self.slots {
-            if let Some(ref button) = slot.button {
-                if let Some(hotkey) = button.hotkey {
-                    if hotkey == key_upper && button.get_state() != CommandButtonState::Disabled {
-                        return Some(button.id.clone());
-                    }
-                }
-            }
-        }
-
-        None
-    }
-
     /// Update command panel state
     pub fn update(&mut self, delta_time: Duration) {
         // Update cooldowns

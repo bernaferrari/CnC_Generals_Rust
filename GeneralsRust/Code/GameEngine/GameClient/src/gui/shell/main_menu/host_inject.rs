@@ -291,10 +291,3 @@ fn dispatch_os_named_click(
     true
 }
 
-pub(super) fn campaign_start_latched(side: ShowSide, effects: &WindowEventEffects<'_>) -> bool {
-    effects
-        .main_menu
-        .as_deref()
-        .expect("menu observation requires receiving Menu")
-        .campaign_start_latched(side)
-}

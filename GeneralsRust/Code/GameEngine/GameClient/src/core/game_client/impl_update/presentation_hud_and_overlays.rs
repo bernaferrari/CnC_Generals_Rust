@@ -468,23 +468,6 @@ impl GameClient {
         }
     }
 
-    /// Replace the complete catalog and refresh all associated drawables.
-    pub fn apply_presentation_unit_catalog(
-        &mut self,
-        units: Vec<crate::gui::ingame_ui::PresentationUnitCatalogEntry>,
-    ) {
-        #[cfg(test)]
-        Self::publish_translator_catalog(
-            self.in_game_ui_subsystem()
-                .map_or("", |ui| ui.presentation_local_team_name()),
-            &units,
-        );
-        Self::stamp_catalog(&mut self.drawables, &units);
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            ui.set_presentation_unit_catalog(units);
-        }
-    }
-
     /// Reconcile live units in frame order. Each row supplies its health fraction
     /// only when selected. The writer must set every field and report changes.
     /// Both lists keep their allocations across ticks, even when indices shift.

@@ -626,30 +626,6 @@ use crate::gui::game_window::WindowEventEffects;
     }
 }
 
-/// Residual: last ReplayMenu action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualReplayMenuAction {
-    None = 0,
-    SelectSlot = 1,
-    Load = 2,
-    Delete = 3,
-    Copy = 4,
-    Back = 5,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ReplayMenuResidualState {
-    action: u8,
-    slot: i32,
-}
-
-impl Default for ReplayMenuResidualState {
-    fn default() -> Self {
-        Self { action: 0, slot: -1 }
-    }
-}
-
 #[cfg(test)]
 mod os_wnd_tests {
     use super::*;
@@ -679,7 +655,3 @@ mod os_wnd_tests {
     }
 }
 
-#[cfg(test)]
-mod residual_owner_tests {
-    use super::*;
-}

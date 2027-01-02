@@ -309,15 +309,6 @@ impl SnowManager {
         self.update_ini_settings_with_definition(settings);
     }
 
-    /// Standalone adapter for callers not yet migrated to an explicit owner.
-    pub fn update_ini_settings(&mut self) {
-        let Some(settings) = get_weather_setting() else {
-            return;
-        };
-        let settings = settings.read().unwrap_or_else(|e| e.into_inner()).clone();
-        self.update_ini_settings_with_definition(&settings);
-    }
-
     /// Apply effective INI values and reroll exactly 4096 starting heights.
     /// Time and script visibility survive definition updates, as in Snow.cpp.
     pub fn update_ini_settings_with_definition(&mut self, settings: &WeatherSetting) {

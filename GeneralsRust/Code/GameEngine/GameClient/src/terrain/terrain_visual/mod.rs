@@ -26,7 +26,7 @@ use super::roads::{
 };
 use super::scorch_mesh::{ScorchMark, TerrainScorchBuffer};
 use super::terrain_tracks::{TerrainTrackHeightProvider, TerrainTracksConfig};
-use super::textures::{NUM_SOURCE_TILES, TerrainTexture, TerrainTextures, TextureId, TextureKind, TextureRule, TileData};
+use super::textures::{NUM_SOURCE_TILES, TerrainTexture, TerrainTextures, TextureId, TextureRule, TileData};
 use super::tree_buffer::{
     TREE_MAX_GLOBAL_LIGHTS, TreeGpuVertex, TreeGpuVertexDynamic, TreeGpuVertexStatic,
     TreeObjectLight, TreeSwayGpuUniform, TreeVertexRangeUpdate, W3DTreeBuffer,

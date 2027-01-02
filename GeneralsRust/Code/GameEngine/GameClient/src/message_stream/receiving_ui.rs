@@ -74,15 +74,8 @@ impl<'a> ReceivingUi<'a> {
         self.state
             .push_military_subtitle(label, duration_ms, self.logic_frame, manager);
     }
-    pub fn display_cant_build_message(&mut self, text: &str) {
-        self.state
-            .display_cant_build_message(text, self.logic_frame);
-    }
     pub fn message(&mut self, text: &str) {
         self.state.message(text, self.logic_frame);
-    }
-    pub fn set_hint_text(&mut self, text: &str) {
-        self.state.set_hint_text(text, self.logic_frame);
     }
 }
 impl std::ops::Deref for ReceivingUi<'_> {

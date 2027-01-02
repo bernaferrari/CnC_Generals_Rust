@@ -9,16 +9,6 @@ impl InGameUI {
         self.minimap.camera_viewport = viewport;
     }
 
-    /// Update minimap camera position
-    pub fn update_minimap_unit(&mut self, id: u32, world_pos: Vec2, color: [f32; 4]) {
-        self.minimap.update_icon(DrawableID(id), world_pos, color);
-    }
-
-    /// Remove unit from minimap
-    pub fn remove_minimap_unit(&mut self, id: u32) {
-        self.minimap.remove_icon(DrawableID(id));
-    }
-
     /// Select object
     fn draw_minimap_pings(&self, renderer: &mut UIRenderer) -> std::result::Result<(), String> {
         for ping in &self.minimap_pings {

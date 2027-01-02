@@ -22,7 +22,6 @@ pub struct PreparedPresentationShell {
     owner: std::sync::Arc<()>,
     generation: u64,
     frames: NativeParticleFrames,
-    game_mode: i32,
     frozen: bool,
     skip_draw: bool,
 }

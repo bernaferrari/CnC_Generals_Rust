@@ -2,30 +2,6 @@
 // Split from `gui/ingame_ui.rs` dump. Included by `ingame_ui/mod.rs`.
 
 impl InGameUI {
-    pub fn start_building_placement(
-        &mut self,
-        template_name: String,
-        footprint: Vec2,
-        input: &InGameUiInputContext<'_>,
-        ui: &mut crate::message_stream::ReceivingUi<'_>,
-    ) {
-        self.placement.placement_preview = Some(PlacementPreview::new(template_name, footprint));
-        let builder_id = self.find_selected_builder();
-        let name = self
-            .placement.placement_preview
-            .as_ref()
-            .map(|preview| preview.template_name.clone());
-        ui.place_build_available(name.clone(), builder_id);
-        self.place_build_available_icons(name, builder_id, input, ui);
-    }
-
-    /// Cancel building placement
-    pub fn cancel_building_placement(&mut self, ui: &mut crate::message_stream::ReceivingUi<'_>) {
-        self.placement.placement_preview = None;
-        self.destroy_placement_icons_with_ui(ui);
-        ui.place_build_available(None, None);
-        ui.set_placement_start(None);
-    }
 
     /// Update resources display
     pub fn update_resources(
@@ -86,11 +62,6 @@ impl InGameUI {
         });
         // View::draw_view reads ui.get_hints(), not this instance store.
         ui.create_move_hint(start_msg, end_msg, source_id);
-    }
-
-    pub fn expire_hints(&mut self) {
-        let current_frame = self.clock.current_frame;
-        self.pointer.hints.retain(|h| Self::hint_is_alive(h, current_frame));
     }
 
     pub fn get_hints(&self) -> &[HintData] {
@@ -467,16 +438,8 @@ impl InGameUI {
         self.modes.force_attack_mode = enabled;
     }
 
-    pub fn is_in_force_attack_mode(&self) -> bool {
-        self.modes.force_attack_mode
-    }
-
     pub fn set_force_move_to_mode(&mut self, enabled: bool) {
         self.modes.force_move_to_mode = enabled;
-    }
-
-    pub fn is_in_force_move_to_mode(&self) -> bool {
-        self.modes.force_move_to_mode
     }
 
     pub fn is_in_attack_move_to_mode(&self) -> bool {
@@ -491,16 +454,8 @@ impl InGameUI {
         self.modes.waypoint_mode = enabled;
     }
 
-    pub fn is_in_waypoint_mode(&self) -> bool {
-        self.modes.waypoint_mode
-    }
-
     pub fn set_prefer_selection_mode(&mut self, enabled: bool) {
         self.modes.prefer_selection_mode = enabled;
-    }
-
-    pub fn is_in_prefer_selection_mode(&self) -> bool {
-        self.modes.prefer_selection_mode
     }
 
     // ── Camera control methods ─────────────────────────────────────────

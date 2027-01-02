@@ -177,8 +177,3 @@ pub fn has_pending_commands() -> Result<bool, Box<dyn std::error::Error>> {
     Ok(command_list.has_commands())
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-}

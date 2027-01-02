@@ -23,8 +23,6 @@ impl Default for UiPointer {
             mouse_mode_cursor: MouseCursor::Arrow,
             is_scrolling: false,
             is_selecting: false,
-            scroll_amount_x: 0.0,
-            scroll_amount_y: 0.0,
             moused_over_drawable_id: 0,
             hints: Vec::new(),
             // Scroll anchors (C++ constructor: InGameUI.cpp:1022-1023)
@@ -70,7 +68,6 @@ impl Default for UiMessages {
             point_size: 10,
             bold: false,
             delay_ms: 5000,
-            messages_enabled: true,
             // C++: m_messagesOn = TRUE
             messages: Vec::new(),
         }

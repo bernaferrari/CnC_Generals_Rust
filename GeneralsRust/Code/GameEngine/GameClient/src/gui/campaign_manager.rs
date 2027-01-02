@@ -14,8 +14,6 @@ use game_engine::common::ini::{
     get_campaign_store_mut, init_campaign_store,
 };
 
-pub const INVALID_MISSION_NUMBER: i32 = -1;
-
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GameDifficulty {

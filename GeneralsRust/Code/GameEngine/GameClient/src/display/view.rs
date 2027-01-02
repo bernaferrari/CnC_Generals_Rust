@@ -1244,9 +1244,6 @@ impl View {
     pub fn set_mouse_lock(&mut self, locked: bool) {
         self.mouse_locked = locked;
     }
-    pub fn is_mouse_locked(&self) -> bool {
-        self.mouse_locked
-    }
 
     /// Get the actual 3D camera position in world space.
     ///

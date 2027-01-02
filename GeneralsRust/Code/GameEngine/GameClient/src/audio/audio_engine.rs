@@ -105,20 +105,6 @@ pub enum AudioCategory {
     SoundEffect,
 }
 
-/// Category of sound within the game world (matches C++ `SoundType`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SoundType {
-    Ui = 0x0001,
-    World = 0x0002,
-    Shrouded = 0x0004,
-    Global = 0x0008,
-    Voice = 0x0010,
-    Player = 0x0020,
-    Allies = 0x0040,
-    Enemies = 0x0080,
-    Everyone = 0x0100,
-}
-
 /// Control flags for a sound event (matches C++ `AudioControl`).
 #[derive(Debug, Clone, Copy)]
 pub struct AudioControl(pub u16);
@@ -127,8 +113,6 @@ impl AudioControl {
     pub const LOOP: u16 = 0x0001;
     pub const RANDOM: u16 = 0x0002;
     pub const ALL: u16 = 0x0004;
-    pub const POSTDELAY: u16 = 0x0008;
-    pub const INTERRUPT: u16 = 0x0010;
 }
 
 /// 3-D world position.

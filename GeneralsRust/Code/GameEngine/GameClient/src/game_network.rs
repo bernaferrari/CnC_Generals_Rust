@@ -561,13 +561,6 @@ pub mod gamespy {
                 self.messages.push((text, color, window_id));
             }
 
-            pub fn get_group_room(&self) -> &GameSpyGroupRoom {
-                &self.group_room
-            }
-
-            pub fn get_staging_room(&self) -> &GameSpyStagingRoom {
-                &self.staging_room
-            }
         }
 
         pub fn default_gamespy_colors() -> [u32; 16] {
@@ -653,10 +646,6 @@ pub mod gamespy {
                 self.requests.push_back(request);
             }
 
-            pub fn pop_response(&mut self) -> Option<PeerResponse> {
-                self.responses.pop_front()
-            }
-
             pub fn is_connected(&self) -> bool {
                 false
             }
@@ -724,10 +713,6 @@ pub mod gamespy {
                 self.requests.push_back(request);
             }
 
-            pub fn pop_response(&mut self) -> Option<PSResponse> {
-                self.responses.pop_front()
-            }
-
             pub fn find_player_stats_by_id(&self, profile_id: i32) -> PlayerStats {
                 self.stats_by_profile
                     .get(&profile_id)
@@ -786,9 +771,6 @@ pub mod gamespy {
                 self.requests.push_back(request);
             }
 
-            pub fn pop_response(&mut self) -> Option<BuddyResponse> {
-                self.responses.pop_front()
-            }
         }
 
         /// GUI-thread buddy queue — owned on [`NetworkCompatState`].

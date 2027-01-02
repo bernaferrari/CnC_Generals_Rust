@@ -225,42 +225,6 @@ pub struct PerformanceMetrics {
     pub validation_time_ms: f32,
 }
 
-/// Debug visualization data
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DebugVisualization {
-    pub asset_dependency_graph: Vec<DependencyEdge>,
-    pub memory_breakdown: HashMap<AssetType, u64>,
-    pub load_timeline: Vec<LoadTimelineEntry>,
-    pub error_log: Vec<ErrorEntry>,
-}
-
-/// Dependency graph edge for visualization
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DependencyEdge {
-    pub from: String,
-    pub to: String,
-    pub dependency_type: String,
-}
-
-/// Load timeline entry
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LoadTimelineEntry {
-    pub timestamp: SystemTime,
-    pub asset_name: String,
-    pub event_type: String,
-    pub duration: Option<Duration>,
-}
-
-/// Error log entry
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ErrorEntry {
-    pub timestamp: SystemTime,
-    pub asset_path: String,
-    pub error_type: String,
-    pub message: String,
-    pub severity: ErrorSeverity,
-}
-
 /// Error severity levels
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum ErrorSeverity {
@@ -868,42 +832,6 @@ impl HotReloadManager {
         })
     }
 
-    /// Register asset dependency
-    pub fn register_dependency(&self, dependent: AssetHandle, dependencies: Vec<AssetHandle>) {
-        {
-            let mut state = self.shared.state.write();
-            let deps = &mut state.dependencies;
-
-            // Update dependent's dependencies
-            let dependency_info = deps.entry(dependent).or_insert_with(|| AssetDependency {
-                dependent,
-                dependencies: Vec::new(),
-                dependents: Vec::new(),
-                last_check: game_engine::common::clock::wall_time(),
-            });
-
-            dependency_info.dependencies = dependencies.clone();
-            dependency_info.last_check = game_engine::common::clock::wall_time();
-
-            // Update dependencies' dependents lists
-            for dep_handle in dependencies {
-                let dep_info = deps.entry(dep_handle).or_insert_with(|| AssetDependency {
-                    dependent: dep_handle,
-                    dependencies: Vec::new(),
-                    dependents: Vec::new(),
-                    last_check: game_engine::common::clock::wall_time(),
-                });
-
-                if !dep_info.dependents.contains(&dependent) {
-                    dep_info.dependents.push(dependent);
-                }
-            }
-        }
-
-        let mut stats = self.shared.stats.lock();
-        stats.dependency_updates += 1;
-    }
-
     /// Register asset path mapping
     pub fn register_asset_path(&self, handle: AssetHandle, path: PathBuf) {
         let mut state = self.shared.state.write();
@@ -975,98 +903,6 @@ impl HotReloadManager {
             .stats
             .lock()
             .clone()
-    }
-
-    /// Get profiler data
-    pub fn get_profiler_data(&self) -> ProfilerData {
-        self.shared.state.read().profiler_data.clone()
-    }
-
-    /// Generate debug visualization data
-    pub fn generate_debug_visualization(&self) -> DebugVisualization {
-        let state = self.shared.state.read();
-        let dependencies = &state.dependencies;
-        let reload_attempts = &state.reload_attempts;
-        let profiler = &state.profiler_data;
-        let mut dependency_graph = Vec::new();
-        let mut memory_breakdown = HashMap::new();
-        let mut load_timeline = Vec::new();
-        let mut error_log = Vec::new();
-
-        // Build dependency graph
-        for (handle, dep_info) in dependencies.iter() {
-            let from_name = format!("Asset_{}", handle.0);
-
-            for dep_handle in &dep_info.dependencies {
-                let to_name = format!("Asset_{}", dep_handle.0);
-                dependency_graph.push(DependencyEdge {
-                    from: from_name.clone(),
-                    to: to_name,
-                    dependency_type: "depends_on".to_string(),
-                });
-            }
-        }
-
-        if let Some(snapshot) = profiler.memory_usage.last() {
-            memory_breakdown.insert(AssetType::Texture, snapshot.texture_memory);
-            memory_breakdown.insert(AssetType::Audio, snapshot.audio_memory);
-            memory_breakdown.insert(AssetType::Model, snapshot.model_memory);
-        }
-
-        for load in &profiler.asset_loads {
-            load_timeline.push(LoadTimelineEntry {
-                timestamp: load.timestamp,
-                asset_name: load
-                    .asset_path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("asset")
-                    .to_string(),
-                event_type: if load.success {
-                    "load_success".to_string()
-                } else {
-                    "load_failure".to_string()
-                },
-                duration: Some(load.load_time),
-            });
-
-            if !load.success {
-                error_log.push(ErrorEntry {
-                    timestamp: load.timestamp,
-                    asset_path: load.asset_path.to_string_lossy().to_string(),
-                    error_type: "load".to_string(),
-                    message: load
-                        .error
-                        .clone()
-                        .unwrap_or_else(|| "unknown error".to_string()),
-                    severity: ErrorSeverity::Error,
-                });
-            }
-        }
-
-        for attempts in reload_attempts.values() {
-            for attempt in attempts {
-                if !attempt.success {
-                    error_log.push(ErrorEntry {
-                        timestamp: game_engine::common::clock::wall_time(),
-                        asset_path: attempt.path.to_string_lossy().to_string(),
-                        error_type: "reload".to_string(),
-                        message: attempt
-                            .error
-                            .clone()
-                            .unwrap_or_else(|| "unknown error".to_string()),
-                        severity: ErrorSeverity::Error,
-                    });
-                }
-            }
-        }
-
-        DebugVisualization {
-            asset_dependency_graph: dependency_graph,
-            memory_breakdown,
-            load_timeline,
-            error_log,
-        }
     }
 
     /// Count watched files

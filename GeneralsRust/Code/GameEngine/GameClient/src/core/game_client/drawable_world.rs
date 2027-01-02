@@ -329,12 +329,6 @@ impl GameClient {
         &self.scripts.runtime
     }
 
-    pub fn script_runtime_mut(
-        &mut self,
-    ) -> &mut crate::core::script_action_runtime::ScriptActionRuntime {
-        &mut self.scripts.runtime
-    }
-
     pub fn beacons(&self) -> &crate::system::beacon_display::BeaconDisplayState {
         &self.drawables.beacons
     }

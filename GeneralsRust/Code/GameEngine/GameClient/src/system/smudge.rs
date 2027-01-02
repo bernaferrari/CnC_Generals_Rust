@@ -128,8 +128,6 @@ pub struct SmudgeManager {
     free_smudges: Vec<Smudge>,
     smudge_count_last_frame: i32,
     hardware_support: HardwareSmudgeSupport,
-    residual_last_action: u8,
-    residual_set_count: usize,
     residual_smudge_count: usize,
 }
 
@@ -147,8 +145,6 @@ impl SmudgeManager {
             free_smudges: Vec::new(),
             smudge_count_last_frame: 0,
             hardware_support: HardwareSmudgeSupport::Unknown,
-            residual_last_action: 0,
-            residual_set_count: 0,
             residual_smudge_count: 0,
         }
     }
@@ -257,19 +253,6 @@ fn smudge_manager_handle() -> Arc<Mutex<SmudgeManager>> {
 
 pub fn get_smudge_manager() -> Arc<Mutex<SmudgeManager>> {
     smudge_manager_handle()
-}
-
-/// Residual: last Smudge action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualSmudgeAction {
-    None = 0,
-    AddSet = 1,
-    AddSmudge = 2,
-    RemoveSmudge = 3,
-    RemoveSet = 4,
-    Reset = 5,
-    SetCount = 6,
 }
 
 /// Residual: residual smudge count latch inside residual set.

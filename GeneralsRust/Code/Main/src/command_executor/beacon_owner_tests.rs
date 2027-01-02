@@ -394,7 +394,7 @@ fn beacon_smoke_tints_only_the_system_created_for_this_beacon() {
         peer: manager(),
         loans: 0,
     };
-    let id = view.peer.create_preset_system_at(WHITE, Vec3::ZERO).unwrap();
+    let id = view.peer.create_particle_system_at(WHITE, Vec3::ZERO).unwrap();
     tick_live_beacon_client_updates_with_effects(
         &mut logic,
         &mut ScriptPresentationEffects {

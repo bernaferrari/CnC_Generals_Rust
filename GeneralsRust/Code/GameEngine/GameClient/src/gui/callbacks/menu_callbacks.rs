@@ -268,17 +268,6 @@ impl SinglePlayerMenu {
     }
 
     // New and Back leave this menu. Load keeps it available below the popup.
-    fn select_without_layout(&mut self, leave_menu: bool) -> bool {
-        if !self.initialized {
-            self.bind_control_ids();
-            self.initialized = true;
-        }
-        if self.button_pushed {
-            return false;
-        }
-        self.button_pushed = leave_menu;
-        true
-    }
 
     fn initialize_with_effects(
         &mut self,
@@ -498,8 +487,6 @@ impl MenuCallbacks for SinglePlayerMenu {
 }
 
 pub struct CreditsMenu {
-    residual_action: ResidualCreditsMenuAction,
-    residual_active: bool,
     initialized: bool,
     parent_id: i32,
     parent: Option<Rc<RefCell<GameWindow>>>,
@@ -509,8 +496,6 @@ pub struct CreditsMenu {
 impl CreditsMenu {
     pub fn new() -> Self {
         Self {
-            residual_action: ResidualCreditsMenuAction::None,
-            residual_active: false,
             initialized: false,
             parent_id: 0,
             parent: None,
@@ -785,17 +770,6 @@ impl Default for MenuManager {
     }
 }
 
-/// Last CreditsMenu action recorded on this menu.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualCreditsMenuAction {
-    None = 0,
-    Bind = 1,
-    Skip = 2,
-    Finished = 3,
-    Shutdown = 4,
-}
-
 #[cfg(test)]
 mod credits_os_wnd_tests {
     use super::*;
@@ -933,13 +907,5 @@ impl MenuManager {
     }
     pub fn challenge_generals(&self) -> &crate::gui::challenge_generals::ChallengeGenerals {
         &self.challenge_generals
-    }
-    /// Admit effective definitions between callbacks; readers borrow one
-    /// immutable catalog for the bounded operation.
-    pub fn admit_challenge_generals(
-        &mut self,
-        catalog: crate::gui::challenge_generals::ChallengeGenerals,
-    ) {
-        self.challenge_generals = catalog;
     }
 }

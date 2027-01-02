@@ -1,19 +1,6 @@
-//! Observable ownership for ControlBar residual peels (multi-select, resizer,
-//! under-construction, OCL timer).
-//!
-//! Each C++ ControlBar* residual kept UI state on the bar instance; Rust latches
-//! are per-client so two peels never share process atomics or TLS.
+//! Two control bars keep their own multi-select catalog and overrides.
 
-use game_client_rust::gui::control_bar::{
-    ControlBar, ControlBarResizerLatch, OclTimerLatch, ResidualControlBarResizerAction,
-    ResidualOclTimerAction, ResidualUnderConstructionAction, UnderConstructionLatch,
-    
-    
-    
-    
-    
-    
-};
+use game_client_rust::gui::control_bar::ControlBar;
 
 #[test]
 fn multi_selection_uses_each_bars_own_catalog_and_override() {
