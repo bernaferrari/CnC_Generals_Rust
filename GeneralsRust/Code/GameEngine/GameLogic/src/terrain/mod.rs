@@ -14,8 +14,6 @@
 use crate::common::*;
 use crate::path::PathfindLayerEnum;
 use crate::polygon_trigger::{PolygonTrigger, PolygonTriggerList};
-#[cfg(test)]
-use crate::system::map_loader::MapWaypoint;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 

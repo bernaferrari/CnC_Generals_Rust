@@ -244,11 +244,20 @@ End\n\
 Weather\n\
   SnowEnabled = Yes\n\
 End\n";
-        let applied = overlay_map_ini_create_overrides(mixed);
-        assert!(
-            applied >= 1,
-            "map.ini CommandSet/Upgrade CREATE_OVERRIDES must apply"
-        );
+        let mut definitions = MapDefinitionTables::default();
+        definitions.upgrades.init();
+        overlay_map_definitions(mixed, &mut definitions, Default::default(), None, None).unwrap();
+
+        // An upgrade that only the map knows gets a bit of its own.
+        let upgrade = definitions.upgrades.find_upgrade("MapIniRangerCapture").unwrap();
+        assert_eq!(upgrade.get_display_name().as_str(), "MapOverrideCapture");
+        let mask = upgrade.get_mask().bits();
+        assert_eq!(mask.count_ones(), 1);
+        for other in definitions.upgrades.get_all_upgrades() {
+            if other.get_name().as_str() != "MapIniRangerCapture" {
+                assert_eq!(other.get_mask().bits() & mask, 0, "{} shares the bit", other.get_name());
+            }
+        }
         let ui_guard = game_engine::common::common_services::common_services()
             .ini
             .ui_defs

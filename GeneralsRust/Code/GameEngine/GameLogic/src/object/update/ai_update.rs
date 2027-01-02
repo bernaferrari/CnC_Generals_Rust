@@ -26,27 +26,6 @@ pub mod deploy_style_ai_update {
 
 pub mod dozer_ai_update {
     pub(crate) use game_engine::common::thing::builder_ai_data::DozerAIUpdateModuleData;
-
-    pub mod owned_state {
-        #[cfg(test)]
-        #[derive(Debug, Clone, Copy, PartialEq)]
-        pub(crate) struct DozerOwnedObservation {
-            pub(crate) primary: u32,
-            pub(crate) action: u32,
-            pub(crate) goal: ObjectID,
-            pub(crate) position: Coord3D,
-            pub(crate) current_task: DozerTask,
-            pub(crate) idle_marked: bool,
-            pub(crate) enter_frame: Option<u32>,
-        }
-    }
-
-    #[cfg(test)]
-    pub mod construction_callback_tests {
-        use std::sync::{Arc, RwLock};
-
-        use crate::object::Object;
-    }
 }
 
 pub mod hack_internet_ai_update {

@@ -18,7 +18,6 @@
 //!
 
 // Public modules
-pub mod action_manager;
 pub mod error;
 pub mod helpers;
 pub mod system;
@@ -38,7 +37,6 @@ pub mod locomotor;
 pub mod path;
 pub mod player;
 pub mod polygon_trigger;
-pub mod resource;
 pub mod supply_system;
 pub mod waypoint;
 pub mod object_creation_list;
@@ -77,14 +75,3 @@ pub use player::player_list;
 
 pub use generals_sim::GameLogicError;
 pub use generals_sim::GameLogicResult;
-
-#[cfg(test)]
-pub mod test_sync {
-    use std::sync::{Mutex, MutexGuard};
-
-    static GLOBAL_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    pub(crate) fn lock() -> MutexGuard<'static, ()> {
-        crate::lock_or_recover(&GLOBAL_TEST_LOCK)
-    }
-}

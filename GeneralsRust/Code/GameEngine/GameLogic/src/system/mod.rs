@@ -6,12 +6,10 @@ pub mod beacon_manager;
 pub mod engine_stores;
 pub mod world_logic_managers;
 pub mod game_logic;
-pub mod radar_notifier;
 pub mod rank_info;
 pub mod shroud_manager;
 
 // Game initialization system modules
-pub mod game_initialization;
 pub mod map_loader;
 pub mod player_init;
 pub mod victory_conditions;
@@ -23,4 +21,3 @@ pub use game_engine::common::rts::player_template::PlayerTemplate;
 pub use player_init::Player;
 pub use player_init::PlayerList;
 
-pub use game_initialization::load_map_ini_ui_overrides_from_contents;

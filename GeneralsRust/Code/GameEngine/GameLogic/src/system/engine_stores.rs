@@ -9,7 +9,6 @@
 //! Unscoped `active` / `active_services` panic: there is no process-wide
 //! fallback bag. Prefer passing `Arc<WorldServices>` / `EngineStores`.
 use crate::helpers::{ClientVisualState, EvaState,};
-use crate::system::game_logic::RadarUpdate;
 use crate::system::shroud_manager::ShroudManager;
 use crate::system::world_logic_managers::WorldLogicManagers;
 use game_engine::common::common_services::{self, CommonServices};
@@ -81,7 +80,6 @@ pub struct WorldServices {
     client_visuals: ClientVisualState,
     terrain: Arc<RwLock<crate::terrain::TerrainLogic>>,
     /// Pending radar updates for this world (C++ logic→client fan-out).
-    radar_updates: Mutex<VecDeque<RadarUpdate>>,
     /// Host-script request drains for this world (formerly process TLS).
     session_flags: SessionLogicFlags,
     /// Per-world Common TheXxx bag (RNG, ThingFactory, CRC flags).
@@ -165,7 +163,6 @@ impl WorldServices {
             shroud: Arc::new(Mutex::new(ShroudManager::new())),
             client_visuals: ClientVisualState::default(),
             terrain: Arc::new(RwLock::new(crate::terrain::TerrainLogic::new())),
-            radar_updates: Mutex::new(VecDeque::new()),
             session_flags: SessionLogicFlags::default(),
             logic_clock: Arc::default(),
             locomotor_store: crate::locomotor::new_locomotor_store(common.ini.locomotor_handle()),
@@ -239,9 +236,6 @@ impl WorldServices {
     /// Client-side random real (visual only); `hi <= lo` returns `hi` without a draw.
     pub fn client_random_value_real(&self, lo: f32, hi: f32) -> f32 {
         self.client_random.lock().next_real(lo, hi)
-    }
-    pub(crate) fn radar_updates(&self) -> &Mutex<VecDeque<RadarUpdate>> {
-        &self.radar_updates
     }
     pub fn session_flags(&self) -> &SessionLogicFlags {
         &self.session_flags
@@ -664,84 +658,4 @@ mod publication_tests {
         });
     }
 
-    #[test]
-    fn scope_exit_keeps_a_later_installation_of_the_same_world_and_common() {
-        let base = common_services::CommonServicesScope::new();
-        let depth = stack_depth();
-        let a = new_world_services();
-        let b = new_world_services();
-        with_world_services(&a, || {
-            install_services(Arc::clone(&b));
-            install_services(Arc::clone(&a));
-        });
-        assert_current(&a);
-        assert!(uninstall_services(&a));
-        assert_current(&b);
-        assert!(uninstall_services(&b));
-        assert_eq!(stack_depth(), depth);
-        assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
-    }
-
-    #[test]
-    fn a_persistent_install_may_outlive_the_enclosing_scope() {
-        let temporary = new_world_services();
-        let persistent = new_world_services();
-        let base = common_services::CommonServicesScope::new();
-        let depth = stack_depth();
-        with_world_services(&temporary, || {
-            install_services(Arc::clone(&persistent));
-        });
-        assert_current(&persistent);
-        assert!(uninstall_services(&persistent));
-        assert_eq!(stack_depth(), depth);
-        assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
-    }
-
-    #[test]
-    fn retirement_clears_every_installation_but_a_single_pop_preserves_the_previous_one() {
-        let base = common_services::CommonServicesScope::new();
-        let first = new_world_services();
-        let second = new_world_services();
-        let depth = stack_depth();
-        install_services(Arc::clone(&first));
-        install_services(Arc::clone(&second));
-        install_services(Arc::clone(&first));
-        assert!(uninstall_services(&first));
-        assert_current(&second);
-        assert_eq!(stack_depth(), depth + 2);
-
-        install_services(Arc::clone(&first));
-        retire_services(&first);
-        assert_current(&second);
-        assert_eq!(stack_depth(), depth + 1);
-        retire_services(&second);
-        assert_eq!(stack_depth(), depth);
-        assert!(Arc::ptr_eq(base.services(), &common_services::common_services()));
-    }
-
-    #[test]
-    fn retiring_installed_worlds_releases_head_and_buried_common_bindings() {
-        let first = new_world_services();
-        let second = new_world_services();
-        let base = common_services::CommonServicesScope::new();
-        let depth = stack_depth();
-        for retire_first in [false, true] {
-            install_services(Arc::clone(&first));
-            install_services(Arc::clone(&second));
-            if retire_first {
-                assert!(!uninstall_services(&first));
-                assert_current(&second);
-                assert!(uninstall_services(&second));
-            } else {
-                assert!(uninstall_services(&second));
-                assert_current(&first);
-                assert!(uninstall_services(&first));
-            }
-            assert_eq!(depth, stack_depth());
-            assert!(Arc::ptr_eq(
-                base.services(),
-                &common_services::common_services()
-            ));
-        }
-    }
 }

@@ -27,7 +27,6 @@ pub mod locomotor;
 pub mod object_creation_list;
 pub mod partition_manager;
 
-pub mod w3d_ghost_object;
 
 // Constants
 

@@ -72,9 +72,3 @@ pub(crate) use rider_change_contain::RiderChangeContainModuleData;
 pub(crate) use transport_contain::TransportContainModuleData;
 pub(crate) use tunnel_contain::TunnelContainModuleData;
 
-#[cfg(test)]
-pub(crate) fn bound_to_test_world<C: crate::modules::ContainModuleInterface>(mut contain: C) -> C {
-    let services = crate::system::engine_stores::active_services();
-    contain.bind_owning_world(&std::sync::Arc::downgrade(&services));
-    contain
-}

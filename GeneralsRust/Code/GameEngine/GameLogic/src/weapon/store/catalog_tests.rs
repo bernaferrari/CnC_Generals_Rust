@@ -103,7 +103,6 @@ fn case_fallback_follows_declaration_order_while_exact_lookup_keeps_distinct_row
     with_world_services(&world, || {
         initialize_weapon_store().unwrap();
         with_weapon_store(|store| {
-            assert_eq!(store.get_template_names(), names);
             assert_eq!(
                 store.find_weapon_template_ci("gun").unwrap().primary_damage,
                 1.

@@ -207,14 +207,11 @@ use generals_sim::object::upgrade_module_data::ObjectCreationUpgradeModuleData;
 
 use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
 
-mod body;
 pub(crate) mod collide_crates;
 mod contain;
 mod install;
 mod receiving_registration_keys;
 mod strict_module_data;
 
-#[cfg(test)]
-pub(crate) use body::with_active as with_active_body_binding_for_test;
 pub use contain::ContainModuleDataKind;
 pub use install::register_native_module_data_catalog;

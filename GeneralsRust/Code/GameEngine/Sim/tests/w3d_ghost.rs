@@ -1,5 +1,5 @@
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
-use gamelogic::object::w3d_ghost_object::{
+use generals_sim::w3d_ghost::{
     FrozenW3DGhostSceneEvent, GhostSceneEvent, INVALID_DRAWABLE_ID, INVALID_OBJECT_ID, Matrix3x4,
     OBJECTSHROUD_FOGGED, ParentGeometrySnapshot, RenderObjectClass, RenderObjectState,
     RenderSubObjectSnapshot, W3DDrawableInfo, W3DGhostObject, W3DGhostObjectManager,

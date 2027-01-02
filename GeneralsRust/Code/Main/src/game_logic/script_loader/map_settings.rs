@@ -330,17 +330,70 @@ pub fn extract_map_ini_weather_blocks(contents: &str) -> String {
     out
 }
 
-/// C++ `GameLogic::loadMapINI` — dispatch the full INI block table with
-/// `INI_LOAD_CREATE_OVERRIDES` so map-authored CommandSet/CommandButton/Upgrade
-/// (and the rest of the table) actually apply.
-pub fn overlay_map_ini_create_overrides(contents: &str) -> usize {
-    match gamelogic::system::load_map_ini_ui_overrides_from_contents(contents) {
-        Ok(applied) => applied,
-        Err(err) => {
-            warn!("map.ini CREATE_OVERRIDES dispatch failed: {err}");
-            0
-        }
+/// The definition tables one map may override.
+#[derive(Default)]
+pub(crate) struct MapDefinitionTables {
+    pub terrain: game_engine::common::ini::ini_terrain::TerrainTypes,
+    pub roads: game_engine::common::ini::ini_road::TerrainRoadCollection,
+    pub upgrades: game_engine::common::system::upgrade::UpgradeCenter,
+}
+
+/// Definition kinds the match has already read from the same files by other means.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AdmittedDefinitionKinds {
+    pub objects: bool,
+    pub player_templates: bool,
+    pub locomotors: bool,
+}
+
+/// C++ `GameLogic::loadMapINI`: reads the whole block table of a map's INI file with
+/// `INI_LOAD_CREATE_OVERRIDES`. Nothing changes if a block fails. Returns the armor
+/// rows of the file.
+pub(crate) fn overlay_map_definitions(
+    contents: &str,
+    tables: &mut MapDefinitionTables,
+    admitted: AdmittedDefinitionKinds,
+    ai_data: Option<&mut game_engine::common::ini::ini_ai_data::AIDataStore>,
+    sciences: Option<std::sync::Arc<game_engine::common::rts::science::ScienceNameFacts>>,
+) -> Result<game_engine::common::ini::ini::armor_definitions::ArmorDefinitions, String> {
+    let mut ini = INI::new();
+    ini.set_particle_definitions_admitted();
+    if admitted.objects {
+        ini.set_object_definitions_admitted();
+        ini.set_action_definitions_admitted();
+        ini.set_science_definitions_admitted();
     }
+    if admitted.player_templates {
+        ini.set_player_templates_admitted();
+    }
+    if admitted.locomotors {
+        ini.set_locomotor_definitions_admitted();
+    }
+    if let Some(sciences) = sciences {
+        ini.set_receiving_science_names(sciences);
+    }
+    if let Some(ai_data) = ai_data.as_deref() {
+        ini.set_owned_ai_data_store_target(ai_data.clone());
+    }
+    ini.set_owned_upgrade_center_target(tables.upgrades.clone());
+    ini.set_terrain_types_target(tables.terrain.clone());
+    ini.set_terrain_roads_target(tables.roads.clone());
+    ini.set_armor_definitions_target(Default::default());
+    ini.with_inline_source_and_load_type(contents, INILoadType::CreateOverrides, |ini| {
+        ini.parse_current_file()
+    })
+    .map_err(|error| error.to_string())?;
+
+    const LOST: &str = "the map INI reader lost a definition table";
+    if let Some(ai_data) = ai_data {
+        *ai_data = ini.take_owned_ai_data_store_target().ok_or(LOST)?;
+    }
+    *tables = MapDefinitionTables {
+        terrain: ini.take_terrain_types_target().ok_or(LOST)?,
+        roads: ini.take_terrain_roads_target().ok_or(LOST)?,
+        upgrades: ini.take_owned_upgrade_center_target().ok_or(LOST)?,
+    };
+    ini.take_armor_definitions_target().ok_or_else(|| LOST.into())
 }
 
 /// Parse into a detached map definition using the ordinary INI tokenizer and
@@ -439,17 +492,19 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
     locomotor_definitions_admitted: bool,
     mut filesystem: Option<&mut crate::assets::archive::ArchiveFileSystem>,
 ) -> LoaderResult<MapMetadata> {
-    let mut terrain_definitions = meta
-        .terrain_definitions
-        .as_deref()
-        .cloned()
-        .unwrap_or_else(game_engine::common::ini::ini_terrain::TerrainTypes::new);
-    let mut road_definitions = meta.road_definitions.take().unwrap_or_default();
-    let mut upgrade_definitions = meta.upgrade_definitions.take().unwrap_or_else(|| {
-        let mut definitions = game_engine::common::system::upgrade::UpgradeCenter::new();
-        definitions.init();
-        definitions
-    });
+    let mut definitions = MapDefinitionTables {
+        terrain: meta
+            .terrain_definitions
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(game_engine::common::ini::ini_terrain::TerrainTypes::new),
+        roads: meta.road_definitions.take().unwrap_or_default(),
+        upgrades: meta.upgrade_definitions.take().unwrap_or_else(|| {
+            let mut upgrades = game_engine::common::system::upgrade::UpgradeCenter::new();
+            upgrades.init();
+            upgrades
+        }),
+    };
     let mut armor_definitions = meta
         .armor_definitions
         .as_deref()
@@ -470,7 +525,7 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
     }
 
     // One ObjectsList walk for placements + start waypoints + camera (C++ MapReader).
-    match parse_objects_list_for_settings_from_chunky(chunky, &road_definitions) {
+    match parse_objects_list_for_settings_from_chunky(chunky, &definitions.roads) {
         Ok((objects, waypoints, camera)) => {
             meta.authored_scorches = objects
                 .iter()
@@ -606,25 +661,18 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
             if is_map {
                 meta.draw_sky_box = parse_map_draw_sky_box(&contents)?.or(meta.draw_sky_box);
             }
-            // C++ GameLogic.cpp:2404-2408 loadMapINI — full block table
-            // via INI_LOAD_CREATE_OVERRIDES (CommandSet/CommandButton/Upgrade).
-            let (_, updated, roads, armor, upgrades) =
-                    gamelogic::system::game_initialization::load_map_ini_ui_overrides_with_owned_upgrade_definitions(
-                        &contents,
-                        ai_data_target.as_deref_mut(),
-                        science_facts.clone(),
-                        terrain_definitions,
-                        road_definitions,
-                        Default::default(),
-                        admitted_object_sources.is_some(),
-                        player_templates_admitted,
-                        locomotor_definitions_admitted,
-                        upgrade_definitions,
-                    )
-                    .map_err(GameLogicError::Configuration)?;
-            upgrade_definitions = upgrades;
-            terrain_definitions = updated;
-            road_definitions = roads;
+            let armor = overlay_map_definitions(
+                &contents,
+                &mut definitions,
+                AdmittedDefinitionKinds {
+                    objects: admitted_object_sources.is_some(),
+                    player_templates: player_templates_admitted,
+                    locomotors: locomotor_definitions_admitted,
+                },
+                ai_data_target.as_deref_mut(),
+                science_facts.clone(),
+            )
+            .map_err(GameLogicError::Configuration)?;
             armor_definitions
                 .overlay_rows(&armor)
                 .map_err(|error| GameLogicError::Configuration(error.to_string()))?;
@@ -735,18 +783,18 @@ pub(crate) fn parse_map_settings_from_loaded_chunky(
 
     // Map.ini and Solo.ini can add road names after the original object read.
     meta.objects
-        .retain(|object| road_definitions.find_road(&object.template).is_none());
+        .retain(|object| definitions.roads.find_road(&object.template).is_none());
     meta.authored_scorches = meta
         .objects
         .iter()
         .filter_map(PlacedObject::terrain_scorch)
         .collect();
-    meta.terrain_definitions = Some(std::sync::Arc::new(terrain_definitions));
-    meta.road_definitions = Some(road_definitions);
+    meta.terrain_definitions = Some(std::sync::Arc::new(definitions.terrain));
+    meta.road_definitions = Some(definitions.roads);
     // None is the explicit mapless residual profile. A map without Armor
     // blocks does not silently change it into an authored empty catalogue.
     // Native startup always supplies Some, including an intentionally empty set.
-    meta.upgrade_definitions = Some(upgrade_definitions);
+    meta.upgrade_definitions = Some(definitions.upgrades);
     if meta.armor_definitions.is_some() || !armor_definitions.is_empty() {
         meta.armor_definitions = Some(std::sync::Arc::new(armor_definitions));
     }

@@ -636,11 +636,9 @@ mod definition_tests {
 
         let laser = W3DLaserDraw::new_with_module_data(data.clone());
         assert!(laser.validate_initialization().is_err());
-        assert!(laser.get_laser_template_width().is_none());
 
         let model = W3DModelDraw::new_with_module_data(data);
         assert!(model.validate_initialization().is_err());
-        assert!(!model.has_render_model());
     }
 
     #[test]

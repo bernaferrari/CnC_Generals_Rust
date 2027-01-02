@@ -42,8 +42,6 @@ pub(super) use gamelogic::player::{
     PlayerTemplate as LogicPlayerTemplate, PlayerType as LogicPlayerType,
 };
 pub(super) use generals_sim::scripting::program::ScriptList;
-pub(super) use gamelogic::system::game_logic::RadarEventType;
-pub(super) use gamelogic::system::radar_notifier;
 pub(super) use glam::{Vec2, Vec3};
 pub(super) use std::collections::{HashMap, HashSet, VecDeque};
 pub(super) use std::path::{Path, PathBuf};
