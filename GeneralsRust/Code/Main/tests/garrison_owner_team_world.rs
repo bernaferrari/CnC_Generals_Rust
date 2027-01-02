@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::command_executor::CommandExecutor;
 use generals_main::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId, Player, Team};
@@ -417,7 +417,7 @@ fn observe_building_entered(world: &mut GameLogic, player: &str) -> bool {
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
     engine.get_counter("ObservedEntry").unwrap().value == 1
 }

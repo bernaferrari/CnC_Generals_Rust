@@ -86,7 +86,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use std::sync::Arc;
 
     fn make_world() -> (GameLogic, [i32; 3]) {
@@ -136,7 +136,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         script.is_one_shot = true;
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
         let owner = client.ui_owner();
         let mut messages = Vec::new();
@@ -146,7 +146,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         let mut ui = NativeScriptUi::new(snow, &mut bar, owner)
             .with_window_effects(effects, stream)
             .with_game_text(text);
-        world.update_local_script_engine_with_effects(
+        world.advance_script_frame_with_effects(
             &engine,
             ScriptPresentationEffects { ui: Some(&mut ui), ..Default::default() },
         ).unwrap();

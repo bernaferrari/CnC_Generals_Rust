@@ -8,6 +8,7 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
+use generals_main::game_logic::ScriptInterpreter;
 use gamelogic::{
     common::Relationship,
     scripting::{
@@ -15,7 +16,6 @@ use gamelogic::{
             Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
             ScriptActionType, ScriptList,
         },
-        engine::ScriptEngine,
     },
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
@@ -172,12 +172,12 @@ fn run_action(world: &mut GameLogic, action: ScriptAction) {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
 }
 
@@ -650,7 +650,7 @@ fn team_id_for_member(world: &GameLogic, member: ObjectId) -> u32 {
         .team_id
 }
 
-fn contextual_action_engine(action: ScriptAction, condition_team: &str) -> ScriptEngine {
+fn contextual_action_engine(action: ScriptAction, condition_team: &str) -> ScriptInterpreter {
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut script = Script::new();
@@ -661,15 +661,15 @@ fn contextual_action_engine(action: ScriptAction, condition_team: &str) -> Scrip
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     engine
 }
 
-fn run_contextual_action(world: &mut GameLogic, engine: &ScriptEngine) {
-    world.update_local_script_engine_with_owner(engine).unwrap();
+fn run_contextual_action(world: &mut GameLogic, engine: &ScriptInterpreter) {
+    world.advance_script_frame_with(engine).unwrap();
 }
 
 fn contextual_team_override_action(target: &str, relation: i32) -> ScriptAction {

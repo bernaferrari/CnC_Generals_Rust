@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 const PLAYER: &str = "OwnedPrerequisitePlayer";
 const CANDIDATE: &str = "OwnedPrerequisiteTank";
@@ -68,12 +68,12 @@ fn script(condition: Condition, action: ScriptAction, name: &str) -> Script {
     script
 }
 
-fn engine_with_scripts(scripts: Vec<Script>) -> ScriptEngine {
+fn engine_with_scripts(scripts: Vec<Script>) -> ScriptInterpreter {
     let mut list = ScriptList::new();
     for script in scripts {
         list.append_script(Box::new(script));
     }
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("CanBuild", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -81,7 +81,7 @@ fn engine_with_scripts(scripts: Vec<Script>) -> ScriptEngine {
     engine
 }
 
-fn engine(player: &str, types: &str) -> ScriptEngine {
+fn engine(player: &str, types: &str) -> ScriptInterpreter {
     engine_with_scripts(vec![script(
         condition(player, types),
         increment(),
@@ -89,7 +89,7 @@ fn engine(player: &str, types: &str) -> ScriptEngine {
     )])
 }
 
-fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
+fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     engine
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
@@ -100,7 +100,7 @@ fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
     engine.get_counter("CanBuild").unwrap().value
 }
 
-fn set_list(engine: &ScriptEngine, names: &[&str]) {
+fn set_list(engine: &ScriptInterpreter, names: &[&str]) {
     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
     for name in names {
         list.add_object_type(game_engine::common::ascii_string::AsciiString::from(*name));

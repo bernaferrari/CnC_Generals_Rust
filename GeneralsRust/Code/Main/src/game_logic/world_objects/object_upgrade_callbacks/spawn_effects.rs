@@ -9,7 +9,7 @@ impl GameLogic {
         object_birth: &std::sync::Weak<()>,
         target: &str,
         legacy_fallback: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some((source, team, owner, team_name, team_id, transform, position)) =
@@ -161,7 +161,7 @@ impl GameLogic {
         ocl_name: &str,
         kind: Option<crate::game_logic::host_slave_drones::SlaveDroneKind>,
         master_birth: &std::sync::Weak<()>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if !self.object_birth_matches(object_id, master_birth) {

@@ -8,13 +8,13 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
+use generals_main::game_logic::ScriptInterpreter;
 use gamelogic::{
     scripting::{
         core::{
             Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
             ScriptActionType, ScriptList,
         },
-        engine::ScriptEngine,
     },
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
@@ -102,7 +102,7 @@ fn world(
         .get_side_info_mut(0)
         .expect("owner side")
         .set_script_list(Some(Box::new(script_list)));
-    let script_engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let script_engine = generals_main::game_logic::detached_script_interpreter();
 
     let mut map = DataChunkOutput::new();
     map.open_data_chunk("HeightMapData", 3);
@@ -163,11 +163,11 @@ fn find_template<'a>(
 fn run_authored_upgrade(game: &mut GameLogic) {
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(receive_upgrade_script()));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
-    game.update_local_script_engine_with_owner(&engine)
+    game.advance_script_frame_with(&engine)
         .expect("owned upgrade script");
 }
 

@@ -405,6 +405,16 @@ impl GameLogic {
     }
 
     /// Mutable variant of [`Self::with_own_services`].
+    /// Bind this world's services, as C++ does when it replaces the running game.
+    pub(crate) fn publish_services(&self) {
+        use gamelogic::system::engine_stores;
+
+        let services = &self.services.world_services;
+        if !engine_stores::is_services_active(services) {
+            engine_stores::install_services(std::sync::Arc::clone(services));
+        }
+    }
+
     pub(crate) fn with_own_services_mut<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let world = std::sync::Arc::clone(&self.services.world_services);
         let main = std::sync::Arc::clone(&self.services.main_services);

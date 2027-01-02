@@ -5,7 +5,7 @@ use crate::fixture_content::FixtureObject;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn install_roster(world: &mut GameLogic, name: &str, member: ObjectId) -> u32 {
     let team = {
@@ -69,7 +69,7 @@ fn capture_nearest(
         ))
         .unwrap();
     action.next_action = Some(Box::new(after_capture));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("AfterCapture", 0).unwrap();
     engine.set_external_eval_context(None, Some(condition_team));
     let mut observations = Vec::new();

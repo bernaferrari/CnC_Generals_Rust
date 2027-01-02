@@ -504,21 +504,13 @@ if let Ok(mut list) = __arc_bind.write() {
         if let Some(scripts) = self.scenario.scripting.session_scripts.as_deref() {
             for (index, list) in self.scenario.scripting.loaded_script_lists.iter().enumerate() {
                 let list = Some(Box::new(list.clone()));
-                let _ = match scripts {
-                    crate::game_logic::script_execution::SessionScripts::Receiving(interpreter) => {
-                        // C++ ScriptEngine::initScript consumes the driving world's logic RNG.
-                        interpreter.install_script_list(
-                            index,
-                            list,
-                            |lo, hi| self.timing.logic_random.next_int(lo, hi),
-                            |name| self.team_factory.script_team_is_singleton(name),
-                        )
-                    }
-                    #[cfg(test)]
-                    crate::game_logic::script_execution::SessionScripts::Legacy(engine) => {
-                        engine.set_script_list_for_player(index, list)
-                    }
-                };
+                // C++ ScriptEngine::initScript consumes the driving world's logic RNG.
+                let _ = scripts.install_script_list(
+                    index,
+                    list,
+                    |lo, hi| self.timing.logic_random.next_int(lo, hi),
+                    |name| self.team_factory.script_team_is_singleton(name),
+                );
             }
         }
     }

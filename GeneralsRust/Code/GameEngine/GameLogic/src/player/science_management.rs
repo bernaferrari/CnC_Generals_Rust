@@ -11,7 +11,6 @@
 
 use crate::common::*;
 use crate::player::Player;
-use crate::scripting::engine::with_script_engine_mut;
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType};
 
 impl Player {
@@ -117,18 +116,6 @@ impl Player {
             }
         }
 
-        // Notify script engine
-        if let Some(world) = world {
-            if let Ok(engine) = world.scripts().engine().read()
-                && let Some(engine) = engine.as_ref() {
-                    engine.notify_of_acquired_science(self.get_id() as usize, science);
-                }
-        } else {
-            let _ = with_script_engine_mut(|engine| {
-                engine.notify_of_acquired_science(self.get_id() as usize, science);
-            });
-        }
-
         true
     }
 
@@ -167,14 +154,5 @@ impl Player {
             }
         }
 
-        // C++ Player.cpp:2497-2498
-        // Notify script engine of all acquired sciences
-        if let Some(world) = world
-            && let Ok(engine) = world.scripts().engine().read()
-                && let Some(engine) = engine.as_ref() {
-                    for &science in &self.sciences {
-                        engine.notify_of_acquired_science(self.get_id() as usize, science);
-                    }
-                }
     }
 }

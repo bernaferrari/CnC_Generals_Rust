@@ -2,10 +2,10 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, LOCAL_PLAYER, OrCondition, Parameter, ParameterType, Script,
     ScriptAction, ScriptActionType, ScriptList, THIS_PLAYER,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 
-fn script() -> ScriptEngine {
+fn script() -> ScriptInterpreter {
     let mut condition = OrCondition::new();
     condition.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut action = ScriptAction::new(ScriptActionType::PlayerSetMoney);
@@ -25,7 +25,7 @@ fn script() -> ScriptEngine {
     script.is_one_shot = true;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(1, Some(Box::new(list)))
         .unwrap();
@@ -41,7 +41,7 @@ fn world(script_name: &str, cash: u32) -> GameLogic {
     world
 }
 
-fn ai_player_action_script() -> ScriptEngine {
+fn ai_player_action_script() -> ScriptInterpreter {
     fn action(kind: ScriptActionType, parameter_type: ParameterType, value: &str) -> ScriptAction {
         let mut action = ScriptAction::new(kind);
         action
@@ -88,7 +88,7 @@ fn ai_player_action_script() -> ScriptEngine {
     script.is_one_shot = true;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     // Side slot 2 maps to the receiving Player whose numeric ID is also 2.
     engine
         .set_script_list_for_player(2, Some(Box::new(list)))
@@ -96,7 +96,7 @@ fn ai_player_action_script() -> ScriptEngine {
     engine
 }
 
-fn missing_current_player_script() -> ScriptEngine {
+fn missing_current_player_script() -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::PlayerSelectSkillset);
     action
         .add_parameter(Parameter::with_string(
@@ -116,7 +116,7 @@ fn missing_current_player_script() -> ScriptEngine {
     script.is_one_shot = true;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     // Slot 0 is absent even though slot 1 holds a local AI Player; do not
     // compact sparse IDs or substitute the local Player for THIS_PLAYER.
     engine
@@ -164,9 +164,9 @@ fn side_script_current_player_is_resolved_from_each_receiving_world() {
     // The production ScriptEngine side walk resolves THIS_PLAYER through each
     // receiving Main driver; both engines execute slot 1 with colliding IDs.
     alpha
-        .update_local_script_engine_with_owner(&script())
+        .advance_script_frame_with(&script())
         .unwrap();
-    beta.update_local_script_engine_with_owner(&script())
+    beta.advance_script_frame_with(&script())
         .unwrap();
 
     assert_eq!(alpha.get_player(1).unwrap().effective_supplies(), 900);
@@ -187,9 +187,9 @@ fn ai_player_tokens_resolve_locally_when_local_differs_from_current_and_ids_coll
     );
 
     first
-        .update_local_script_engine_with_owner(&ai_player_action_script())
+        .advance_script_frame_with(&ai_player_action_script())
         .unwrap();
-    peer.update_local_script_engine_with_owner(&ai_player_action_script())
+    peer.advance_script_frame_with(&ai_player_action_script())
         .unwrap();
 
     let ai = |world: &GameLogic, id| {
@@ -242,7 +242,7 @@ fn missing_receiving_current_player_does_not_fall_back_to_local_ai() {
     world.add_ai_opponent(1, Team::USA, generals_main::ai::AIDifficulty::Medium);
     assert!(world.select_local_player(Some(1)));
     world
-        .update_local_script_engine_with_owner(&missing_current_player_script())
+        .advance_script_frame_with(&missing_current_player_script())
         .unwrap();
 
     let local = world

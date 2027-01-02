@@ -129,18 +129,8 @@ struct GameLogicAudioResolver {
 }
 
 impl AudioEventOwnerResolver for GameLogicAudioResolver {
-    fn resolve_object_position(&self, object_id: ObjectID) -> Option<EngineCoord3D> {
-        let world = self.world.upgrade()?;
-
-        // Live host objects are not in leftover TheGameLogic. Host snapshot is
-        // Y-up (x, y_height, z_ground); C++ AudioEventRTS is Z-up (x, y_ground, z_height).
-        crate::scripting::HostScriptQuery::of(&world)
-            .host_script_query_object_by_id(object_id)
-            .map(|obj| EngineCoord3D {
-                x: obj.x,
-                y: obj.z,
-                z: obj.y,
-            })
+    fn resolve_object_position(&self, _object_id: ObjectID) -> Option<EngineCoord3D> {
+        None
     }
 
     fn resolve_drawable_position(&self, _drawable_id: u32) -> Option<EngineCoord3D> {

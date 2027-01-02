@@ -199,7 +199,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         completed_at: Instant::now(),
         paused: logic.is_paused(),
         time_frozen,
-        draw_icon_ui: logic.get_draw_icon_ui(),
+        draw_icon_ui: logic.icons_are_drawn(),
         lighting: logic.lighting_rules().clone(),
         weather_is_snowy: logic.weather_state().is_snowy(),
         promotion_template,

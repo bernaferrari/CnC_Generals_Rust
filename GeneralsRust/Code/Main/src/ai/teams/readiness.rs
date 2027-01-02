@@ -200,21 +200,6 @@ impl AIPlayer {
         }
     }
 
-    /// C++ `TeamInQueue::m_team = TheTeamFactory->createInactiveTeam(...)`.
-    pub(in super::super) fn bind_inactive_team_handle(
-        team_factory: &gamelogic::team::TeamFactoryHandle,
-        team: &mut AITeamQueue,
-    ) {
-        if team.team_id.is_some() {
-            return;
-        }
-        team.team_id = team_factory
-            .lock()
-            .ok()
-            .and_then(|mut factory| factory.create_inactive_team(&team.name))
-            .and_then(|arc| arc.read().ok().map(|t| t.get_id()));
-    }
-
     /// C++ `AIUpdateInterface::joinTeam` (`AIUpdate.cpp:2516`) — copy a
     /// teammate's current order. Reinforcements never invent AttackMove.
     pub(in super::super) fn join_team_reinforcement_host(

@@ -2,7 +2,7 @@
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn player_action(kind: ScriptActionType, player: &str, value: i32) -> ScriptAction {
     let mut action = ScriptAction::new(kind);
@@ -156,7 +156,7 @@ fn enemy_player_token_queries_the_receiving_ai_during_the_action() {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     first
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             engine
                 .set_script_list_for_player(1, Some(Box::new(list)))
                 .unwrap();
@@ -210,7 +210,7 @@ fn enemy_player_census_assesses_on_the_receiving_condition() {
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
         let passes = world
-            .with_owned_script_engine(|engine, world| {
+            .with_script_execution(|engine, world| {
                 engine.evaluate_conditions_with_driver(
                     &mut script,
                     None,
@@ -277,7 +277,7 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
                 .unwrap();
             let before = foreign_controller_snapshot(1);
             let second_before = second.behavior.ai_manager.ai_players[&1].capture_queue_persist();
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             let actions = action_chain("ScriptAiOwner");
             engine.friend_execute_action_with_driver(
                 &actions,
@@ -323,7 +323,7 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
             let owned_before =
                 serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap();
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             engine.friend_execute_action_with_driver(
                 &action_chain("OnlyCorePlayer"),
                 None,
@@ -403,7 +403,7 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
     let mut action = ScriptAction::new(ScriptActionType::SkirmishFireSpecialPowerAtMostCost);
     action.add_parameter(Parameter::with_string(ParameterType::Side, "ScriptAiOwner".into())).unwrap();
     action.add_parameter(Parameter::with_string(ParameterType::SpecialPower, "SuperweaponParticleUplinkCannon".into())).unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
 
     let fire = |world: &mut GameLogic| {
         engine.friend_execute_action_with_driver(

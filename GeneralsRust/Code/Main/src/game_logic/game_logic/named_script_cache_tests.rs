@@ -306,8 +306,8 @@ mod prepared_event_tests {
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
         world
-            .with_owned_script_engine(|engine, world| {
-                world.evaluate_owned_script_conditions(world.script_execution_for(engine), &mut script, None)
+            .with_script_execution(|engine, world| {
+                world.evaluate_owned_script_conditions(engine, &mut script, None)
             })
             .unwrap()
     }

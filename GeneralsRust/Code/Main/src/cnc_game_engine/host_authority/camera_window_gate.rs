@@ -333,13 +333,12 @@ impl CnCGameEngine {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let mut interpreter =
-            gamelogic::scripting::engine::ScriptEngine::new_in_published_world().map_err(|error| error.to_string())?;
+        let interpreter = crate::game_logic::detached_script_interpreter();
         interpreter
-            .set_script_list_for_player(0, Some(Box::new(list)))
+            .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .map_err(|error| error.to_string())?;
         self.game_logic
-            .update_local_script_engine_with_owner(&interpreter)
+            .advance_script_frame_with(&interpreter)
             .map_err(|error| error.to_string())?;
         require(
             self.game_logic.view.session_view.scripted.motion.active,

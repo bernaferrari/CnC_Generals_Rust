@@ -26,6 +26,15 @@ impl CnCGameEngine {
             in_shell_game: mode == GameMode::Shell,
         }
     }
+    /// Tell the running scripts that the player used a menu, as C++
+    /// `ScriptEngine::signalUIInteract` does for the shell map.
+    pub(super) fn signal_ui_interaction(&self, hook: &str) {
+        if let Some(interpreter) = self.game_logic.script_interpreter() {
+            interpreter.frame_mut().ui_interactions.push(hook.to_owned());
+            log::debug!("UI interaction: {hook}");
+        }
+    }
+
     pub(super) fn with_receiving_menu_effects<R>(
         &mut self,
         operation: impl FnOnce(&mut game_client::gui::ui_effects::UiEffects<'_>) -> R,
@@ -170,13 +179,7 @@ impl CnCGameEngine {
                         return Ok(reset);
                     }
                     MenuHostRequest::SignalUiInteract(hook) => {
-                        if let Some(interpreter) = self.game_logic.script_interpreter() {
-                            interpreter
-                                .frame_mut()
-                                .ui_interactions
-                                .push(hook.to_owned());
-                            log::debug!("UI interaction: {hook}");
-                        }
+                        self.signal_ui_interaction(hook);
                     }
                     MenuHostRequest::SetDifficulty(code) => {
                         self.game_logic.prepare_native_command_difficulty(code)

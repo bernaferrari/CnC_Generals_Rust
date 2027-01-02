@@ -4,7 +4,7 @@ fn run_rank_script(world: &mut GameLogic, action: generals_sim::scripting::progr
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Script, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     let mut condition = OrCondition::new();
     condition.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
@@ -15,12 +15,12 @@ fn run_rank_script(world: &mut GameLogic, action: generals_sim::scripting::progr
     script.is_one_shot = true;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
 }
 

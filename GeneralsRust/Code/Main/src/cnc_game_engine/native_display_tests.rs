@@ -84,9 +84,9 @@ fn failed_expected_shell_has_no_implicit_fallback_or_second_admission() {
 fn receiving_debug_freeze_precedes_actual_fast_display_admission() {
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
-    let mut debug = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut debug = crate::game_logic::detached_script_interpreter();
     debug.set_time_frozen_debug(true);
-    owner.install_owned_script_engine(debug);
+    owner.install_script_interpreter(debug);
     for world in [&mut owner] {
         world.view.session_view.camera.camera_zoom_start = 1.;
         world.view.session_view.camera.camera_zoom_target = Some(2.);
@@ -130,7 +130,7 @@ fn receiving_debug_freeze_precedes_actual_fast_display_admission() {
 fn unavailable_receiving_debug_owner_does_not_consume_actual_display_clock() {
     let mut world = GameLogic::new();
     world
-        .with_owned_script_engine(|_, world| {
+        .with_script_execution(|_, world| {
             let mut display = NativeDisplayState::new();
             let before = serde_json::to_value(display.capture_continuation(71).unwrap()).unwrap();
             let mut constructed = false;

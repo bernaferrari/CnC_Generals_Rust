@@ -178,14 +178,6 @@ pub(crate) fn lock_factory(
     unwrap_lock_result(factory.lock())
 }
 
-#[inline]
-pub(crate) fn read_factory_without_flushing<R>(
-    factory: &gamelogic::team::TeamFactoryHandle,
-    read: impl FnOnce(&gamelogic::team::TeamFactory) -> R,
-) -> R {
-    unwrap_lock_result(factory.with_read_without_flushing(read))
-}
-
 #[cfg(test)]
 mod tests {
     mod command_integration_tests;

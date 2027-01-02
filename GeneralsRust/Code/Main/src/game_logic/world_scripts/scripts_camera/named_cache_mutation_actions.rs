@@ -19,7 +19,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
                 "named attack priority requires the receiving script interpreter".into(),
             )));
         };
-        let interpreter = execution.interpreter();
+        let interpreter = execution;
         let info = interpreter.attack_priorities().get(set).cloned();
         let resolved = info
             .as_ref()
@@ -146,7 +146,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             Request::TransferOwnership { player, .. } => {
                 let current = self
                     .interpreter
-                    .and_then(|execution| execution.interpreter().current_player());
+                    .and_then(|execution| execution.current_player());
                 if let Some(player) = self.script_player_id(player, current.as_deref()) {
                     let birth = self.world.host_object(id).map(|object| {
                         std::sync::Arc::downgrade(&object.display.visual_draw_identity_token)

@@ -21,7 +21,7 @@ impl GameLogic {
         actor: &PreparedFactoryActor,
         birth: (u64, u64),
         receipt: &ConstructorLookupReceipt,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let id = actor.id;
@@ -48,7 +48,7 @@ impl GameLogic {
         &mut self,
         actor: &PreparedFactoryActor,
         birth: (u64, u64),
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let PreparedFactoryActor {

@@ -13,7 +13,7 @@ fn authored_mode(mode: i32) -> ScriptAction {
 
 fn dispatch(world: &mut GameLogic, action: &ScriptAction) -> generals_sim::GameLogicResult<()> {
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             world.execute_checked_factory_actions_for_test(engine, action)
         })
         .expect("receiving world owns its script engine")

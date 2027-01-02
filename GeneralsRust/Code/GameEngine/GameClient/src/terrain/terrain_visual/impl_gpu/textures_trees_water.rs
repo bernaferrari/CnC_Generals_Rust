@@ -784,17 +784,7 @@ impl TerrainVisualImpl {
     }
 
     /// C++ `W3DTreeBuffer::drawTrees` VB fill + wgpu upload. Called every update/draw.
-    pub fn update_tree_meshes(&mut self, client_random: Option<&mut game_engine::common::random_value::RandomState>) {
-        self.update_tree_meshes_observed(None, client_random);
-    }
-    pub fn update_tree_meshes_for_motion(
-        &mut self,
-        motion: TerrainVisualMotion,
-        client_random: Option<&mut game_engine::common::random_value::RandomState>,
-    ) {
-        self.update_tree_meshes_observed(Some(motion), client_random);
-    }
-    fn update_tree_meshes_observed(
+    pub fn update_tree_meshes(
         &mut self,
         motion: Option<TerrainVisualMotion>,
         client_random: Option<&mut game_engine::common::random_value::RandomState>,
@@ -820,14 +810,8 @@ impl TerrainVisualImpl {
         let moving_vertices_changed = self.vegetation.tree_buffer.take_any_push_changed();
         if !sway_completed {
             // C++ `W3DTreeBuffer::drawTrees`: ScriptEngine breeze + versioned updateSway.
-            let pause = motion.map(|motion| motion.paused).unwrap_or_else(|| {
-                gamelogic::helpers::TheScriptEngine::is_time_frozen()
-                    || gamelogic::helpers::TheGameLogic::is_game_paused()
-            });
-            if !pause {
-                let breeze = motion
-                    .map(|motion| motion.breeze)
-                    .unwrap_or_else(script_tree_breeze);
+            if !motion.is_some_and(|motion| motion.paused) {
+                let breeze = motion.map(|motion| motion.breeze).unwrap_or_default();
                 if let (true, Some(client_random)) = (
                     self.vegetation.tree_buffer.cur_sway_version() != breeze.breeze_version,
                     client_random,

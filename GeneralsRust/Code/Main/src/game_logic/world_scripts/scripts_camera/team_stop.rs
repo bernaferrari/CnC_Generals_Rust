@@ -64,14 +64,12 @@ impl GameLogic {
         };
         let default_name = self.default_host_team_instance_name(Some(player.id), player.team);
         let (source, destination) = {
-            let mut factory = self
-                .team_factory
-                .lock()
-                .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
+            let mut factory = crate::lock_factory(&self.team_factory);
             let Some(source) = factory.instances().find_by_id(source_id) else {
                 return Ok(());
             };
-            let Some(destination) = factory.find_team(&default_name) else {
+            // Default teams have no create scripts.
+            let Some((destination, _)) = factory.find_team_with_owned_effects(&default_name) else {
                 return Ok(());
             };
             (source, destination)

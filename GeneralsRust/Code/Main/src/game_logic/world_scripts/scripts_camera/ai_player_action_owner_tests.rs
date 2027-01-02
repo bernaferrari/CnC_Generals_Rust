@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::object::BodyDamageType;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -63,7 +63,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(1, Some(Box::new(list)))
             .unwrap();
@@ -82,7 +82,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
     let first_engine = script_engine();
     let second_engine = script_engine();
     first
-        .update_local_script_engine_with_owner(&first_engine)
+        .advance_script_frame_with(&first_engine)
         .unwrap();
     assert_eq!(queued_repairs(&first, 2), vec![first_id.0]);
     assert!(queued_repairs(&first, 1).is_empty());
@@ -94,7 +94,7 @@ fn authored_ai_repair_resolves_the_receiving_scripts_enemy() {
     );
 
     second
-        .update_local_script_engine_with_owner(&second_engine)
+        .advance_script_frame_with(&second_engine)
         .unwrap();
     assert_eq!(queued_repairs(&second, 3), vec![second_id.0]);
     assert!(queued_repairs(&second, 1).is_empty());

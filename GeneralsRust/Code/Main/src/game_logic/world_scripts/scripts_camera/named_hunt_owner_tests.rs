@@ -5,7 +5,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 use super::named_command_test_support::{NAMED_RIFLE, execute, world, world_with};
 

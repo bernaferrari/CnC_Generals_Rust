@@ -19,8 +19,8 @@ fn authored_camera_actions_use_receiving_movement_rule_under_foreign_global_publ
             let second_engine = authored(1.25, first.scenario.scripting.mission_scripts.clone());
             let first_engine = walk(&mut first, first_engine);
             let second_engine = walk(&mut second, second_engine);
-            first.install_owned_script_engine(first_engine);
-            second.install_owned_script_engine(second_engine);
+            first.install_script_interpreter(first_engine);
+            second.install_script_interpreter(second_engine);
             assert_eq!(first.view.session_view.camera.camera_zoom_target, Some(0.75));
             assert_eq!(second.view.session_view.camera.camera_zoom_target, Some(1.25));
             let first_angle = first.view.session_view.camera.camera_yaw_radians;

@@ -2,7 +2,7 @@
 mod map_name_key_tests {
     use super::*;
     use game_engine::common::system::DataChunkOutput;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::program::ScriptTemplateLookup;
 
     #[derive(Clone, Copy)]
@@ -15,7 +15,7 @@ mod map_name_key_tests {
         action_version: u16,
     }
     impl Record {
-        fn valid(engine: &ScriptEngine) -> Self {
+        fn valid(engine: &ScriptInterpreter) -> Self {
             Self {
                 condition: ConditionType::ConditionTrue,
                 condition_key: engine
@@ -119,7 +119,7 @@ mod map_name_key_tests {
     }
     struct Templates(ScriptTemplateLookup);
     impl Templates {
-        fn new(engine: &ScriptEngine) -> Self {
+        fn new(engine: &ScriptInterpreter) -> Self {
             Self(engine.script_template_lookup())
         }
         fn read(&self, document: &ChunkyMap) -> MapScriptLoadResult {
@@ -129,7 +129,7 @@ mod map_name_key_tests {
         }
     }
     fn read(
-        engine: &ScriptEngine,
+        engine: &ScriptInterpreter,
         document: &ChunkyMap,
     ) -> (ConditionType, ScriptActionType, ScriptActionType) {
         decoded(Templates::new(engine).read(document))
@@ -163,7 +163,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn dropping_earlier_templates_cannot_erase_later_decode_definitions() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         let earlier = Templates::new(&engine);
         let later = Templates::new(&engine);
@@ -181,7 +181,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn conflicting_catalogs_stay_explicit_across_interleaved_decode_routes() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         let authored = engine.script_template_lookup();
         let empty = ScriptTemplateLookup::default();
@@ -244,8 +244,8 @@ mod map_name_key_tests {
             }
         }
 
-        let first_engine = ScriptEngine::new_with_services(&first).unwrap();
-        let second_engine = ScriptEngine::new_with_services(&second).unwrap();
+        let first_engine = crate::game_logic::new_script_interpreter(first.common());
+        let second_engine = crate::game_logic::new_script_interpreter(second.common());
         let first_record = Record::valid(&first_engine);
         let second_record = Record::valid(&second_engine);
         assert_ne!(first_record.condition_key, second_record.condition_key);
@@ -310,7 +310,7 @@ mod map_name_key_tests {
         // Exercise the real adapter without publishing a fixture. These older
         // records contain no template keys. Named-record owner selection and
         // cross-thread key namespaces remain separate migration obligations.
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut ordinal = Record::valid(&engine);
         ordinal.condition_version = 3;
         ordinal.action_version = 1;
@@ -334,7 +334,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn direct_condition_matches_ordinal_by_decoded_name() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         assert_eq!(
             read(&engine, &document(record, false, 0)).0,
@@ -343,7 +343,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn direct_condition_rematches_stale_ordinal_by_decoded_name() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut record = Record::valid(&engine);
         record.condition = ConditionType::ConditionFalse;
         assert_eq!(
@@ -353,7 +353,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn direct_action_matches_ordinal_by_decoded_name() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         let (_, yes, no) = read(&engine, &document(record, false, 0));
         assert_eq!(yes, ScriptActionType::Victory);
@@ -361,7 +361,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn direct_action_rematches_stale_ordinal_in_both_branches() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut record = Record::valid(&engine);
         record.action = ScriptActionType::NoOp;
         let (_, yes, no) = read(&engine, &document(record, false, 0));
@@ -370,7 +370,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn direct_and_sides_decode_identical_named_records_after_file_id_changes() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         for padding in [0, 9] {
             assert_eq!(
@@ -381,7 +381,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn unknown_names_keep_false_noop_in_both_paths() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut record = Record::valid(&engine);
         record.condition_key = NameKeyGenerator::name_to_key("UNKNOWN_MAP_CONDITION");
         record.action_key = NameKeyGenerator::name_to_key("UNKNOWN_MAP_ACTION");
@@ -398,7 +398,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn older_versions_do_not_consume_a_name_key_word() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut record = Record::valid(&engine);
         record.condition_version = 3;
         record.action_version = 1;
@@ -439,7 +439,7 @@ mod map_name_key_tests {
 
     #[test]
     fn out_of_range_ordinals_rematch_valid_names_or_become_false_and_noop() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut unknown = Record::valid(&engine);
         unknown.condition_key = NameKeyGenerator::name_to_key("UNMATCHED_CONDITION");
         unknown.action_key = NameKeyGenerator::name_to_key("UNMATCHED_ACTION");
@@ -460,7 +460,7 @@ mod map_name_key_tests {
 
     #[test]
     fn both_routes_reject_invalid_or_truncated_parameter_lists() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         let catalog = engine.script_template_lookup();
         for sides in [false, true] {
@@ -498,7 +498,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn absent_file_name_ids_rematch_the_cpp_empty_template_slots() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         for sides in [false, true] {
             let mut document = document(record, sides, 0);
@@ -516,7 +516,7 @@ mod map_name_key_tests {
     }
     #[test]
     fn signed_packed_ids_do_not_alias_positive_toc_ids() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let record = Record::valid(&engine);
         for sides in [false, true] {
             let mut document = document(record, sides, 0);

@@ -1,6 +1,6 @@
 use super::super::named_command_test_support::{named_infantry, world_with};
 use super::super::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::program::{
     Condition, ConditionType, Parameter, ParameterType, Script, ScriptAction, ScriptActionType,
     THIS_TEAM,
@@ -115,7 +115,6 @@ fn command_button_conditions_read_the_receiving_exact_module_and_type() {
     roster(&world, "UnrelatedPowerRoster", &[unrelated]);
     set_shared_timer(&mut world, 12.0);
     set_shared_timer(&mut peer, 4.0);
-    world.inject_host_script_query_snapshot();
 
     assert!(!condition(&mut world, false, ROSTER, BUTTON));
     set_shared_timer(&mut world, 0.0);
@@ -184,7 +183,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
         let (mut world, exact, alias, _) = fixture();
         let team = roster(&world, ROSTER, &[exact]);
         assert_ne!(team, roster(&world, ROSTER, &[alias]));
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine.set_counter("ReadinessResumed", 0).unwrap();
         let mut wait = ScriptAction::new(if all {
             ScriptActionType::SkirmishWaitForCommandbuttonAvailableAll
@@ -218,7 +217,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
         for frame in 100..102 {
             world.timing.frame = frame;
             world
-                .update_local_script_engine_with_owner(&engine)
+                .advance_script_frame_with(&engine)
                 .unwrap();
             assert_eq!(engine.get_counter("ReadinessResumed").unwrap().value, 0);
             let heads = engine.snapshot_sequential_scripts();
@@ -228,7 +227,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
         set_shared_timer(&mut world, 0.0);
         world.timing.frame = 102;
         world
-            .update_local_script_engine_with_owner(&engine)
+            .advance_script_frame_with(&engine)
             .unwrap();
         assert_eq!(engine.get_counter("ReadinessResumed").unwrap().value, 1);
         assert!(engine.snapshot_sequential_scripts().is_empty());

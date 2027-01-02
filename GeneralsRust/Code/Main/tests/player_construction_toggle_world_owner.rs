@@ -2,10 +2,10 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_PLAYER,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
 
-fn script(action_type: ScriptActionType, factory: bool, factory_name: &str) -> ScriptEngine {
+fn script(action_type: ScriptActionType, factory: bool, factory_name: &str) -> ScriptInterpreter {
     let mut action = ScriptAction::new(action_type);
     action
         .add_parameter(Parameter::with_string(
@@ -30,14 +30,14 @@ fn script(action_type: ScriptActionType, factory: bool, factory_name: &str) -> S
     authored.is_one_shot = true;
     let mut list = ScriptList::new();
     list.append_script(Box::new(authored));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(1, Some(Box::new(list)))
         .unwrap();
     engine
 }
 
-fn enable_then_conditionally_disable_base() -> ScriptEngine {
+fn enable_then_conditionally_disable_base() -> ScriptInterpreter {
     let mut enable = ScriptAction::new(ScriptActionType::PlayerEnableUnitConstruction);
     enable
         .add_parameter(Parameter::with_string(
@@ -86,7 +86,7 @@ fn enable_then_conditionally_disable_base() -> ScriptEngine {
     let mut list = ScriptList::new();
     list.append_script(Box::new(first));
     list.append_script(Box::new(second));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(1, Some(Box::new(list)))
         .unwrap();
@@ -112,7 +112,7 @@ fn world(prefix: &str) -> GameLogic {
 
 fn run(world: &mut GameLogic, action: ScriptActionType, factory: bool) {
     world
-        .update_local_script_engine_with_owner(&script(action, factory, "SharedFactory"))
+        .advance_script_frame_with(&script(action, factory, "SharedFactory"))
         .unwrap();
 }
 
@@ -142,7 +142,7 @@ fn construction_toggles_are_synchronous_and_world_owned_for_colliding_player_ids
     let alpha_factory = alpha.host_objects().registered_values().next().unwrap().id;
     let beta_factory = beta.host_objects().registered_values().next().unwrap().id;
     alpha
-        .update_local_script_engine_with_owner(&script(
+        .advance_script_frame_with(&script(
             ScriptActionType::PlayerDisableFactories,
             true,
             "sharedfactory",
@@ -207,12 +207,12 @@ fn missing_receiving_this_player_does_not_mutate_local_or_peer_player() {
     authored.is_one_shot = true;
     let mut list = ScriptList::new();
     list.append_script(Box::new(authored));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(2, Some(Box::new(list)))
         .unwrap();
     alpha
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
     assert!(alpha.get_player(1).unwrap().can_build_units);
     assert!(beta.get_player(1).unwrap().can_build_units);
@@ -227,7 +227,7 @@ fn following_script_condition_observes_enable_in_the_same_world_walk() {
     world.definitions.templates.insert(unit.name.clone(), unit);
 
     world
-        .update_local_script_engine_with_owner(&enable_then_conditionally_disable_base())
+        .advance_script_frame_with(&enable_then_conditionally_disable_base())
         .unwrap();
 
     assert!(world.get_player(1).unwrap().can_build_units);
@@ -380,7 +380,7 @@ fn factory_disable_visits_only_its_ordered_spawn_children_in_each_world() {
     // The child's own script bit remains distinct when the parent's clear
     // removes only the propagated disabled mask.
     alpha
-        .update_local_script_engine_with_owner(&script(
+        .advance_script_frame_with(&script(
             ScriptActionType::PlayerDisableFactories,
             true,
             "SpawnedGuard",

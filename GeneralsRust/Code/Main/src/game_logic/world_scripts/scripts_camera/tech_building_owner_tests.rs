@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn condition(player: &str, area: &str, distance: f32) -> Condition {
     let mut condition = Condition::new(ConditionType::SkirmishTechBuildingWithinDistance);
@@ -25,7 +25,7 @@ fn condition(player: &str, area: &str, distance: f32) -> Condition {
     condition
 }
 
-fn observing_engine(condition: Condition, side: usize) -> ScriptEngine {
+fn observing_engine(condition: Condition, side: usize) -> ScriptInterpreter {
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut action = ScriptAction::new(ScriptActionType::IncrementCounter);
@@ -46,7 +46,7 @@ fn observing_engine(condition: Condition, side: usize) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("ObservedTech", 0).unwrap();
     engine
         .set_script_list_for_player(side, Some(Box::new(list)))
@@ -54,7 +54,7 @@ fn observing_engine(condition: Condition, side: usize) -> ScriptEngine {
     engine
 }
 
-fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
+fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     let context = world.script_context();
     engine
         .update_with_driver(
@@ -637,8 +637,8 @@ fn warehouse_condition_values_receiving_signed_boxes_and_current_price() {
         branch.set_first_and_condition(Some(Box::new(c)));
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
-        world.with_owned_script_engine(|engine, owner| {
-            owner.evaluate_owned_script_conditions(owner.script_execution_for(engine), &mut script, Some("Viewer"))
+        world.with_script_execution(|engine, owner| {
+            owner.evaluate_owned_script_conditions(engine, &mut script, Some("Viewer"))
         }).unwrap()
     };
     let (mut custom, warehouse) = make_world(125);

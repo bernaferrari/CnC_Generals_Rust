@@ -3,7 +3,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 use generals_main::save_load::SnapshotBuilder;
 
@@ -35,7 +35,7 @@ fn world(map: &std::path::Path) -> GameLogic {
     world
 }
 
-fn speed_script(multiplier: i32) -> ScriptEngine {
+fn speed_script(multiplier: i32) -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::SetVisualSpeedMultiplier);
     action
         .add_parameter(Parameter::with_int(ParameterType::Int, multiplier))
@@ -50,7 +50,7 @@ fn speed_script(multiplier: i32) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -73,7 +73,7 @@ fn authored_zero_negative_speed_updates_only_receiving_camera_visual_state() {
     for multiplier in [4, 0, -2, 3] {
         let simulation_frame = owner.get_frame();
         owner
-            .update_local_script_engine_with_owner(&speed_script(multiplier))
+            .advance_script_frame_with(&speed_script(multiplier))
             .unwrap();
         assert_eq!(owner.visual_speed_multiplier(), multiplier as f32);
         assert_eq!(owner.get_frame(), simulation_frame);

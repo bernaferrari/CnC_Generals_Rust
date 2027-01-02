@@ -7,7 +7,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_TEAM,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 
@@ -23,7 +23,7 @@ pub(super) fn admit(world: &GameLogic, name: &str, id: u32, member: Option<Objec
         team.write().unwrap().restore_owned_members(&[member.0]);
     }
 }
-fn engine() -> ScriptEngine {
+fn engine() -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::TeamGuard);
     action
         .add_parameter(Parameter::with_string(
@@ -51,7 +51,7 @@ fn engine() -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("Visited", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))

@@ -48,11 +48,9 @@ impl GameLogic {
             .collect();
         humans.sort_unstable();
         for player in humans {
-            let teams = crate::unwrap_lock_result(
-                self.team_factory.with_read_without_flushing(|factory| {
+            let teams = self.team_factory.read(|factory| {
                     factory.owned_team_instances_for_controller(player)
-                }),
-            );
+                });
             for team in teams {
                 let members = read_or_recover(&team).get_members().to_vec();
                 for id in members.into_iter().map(ObjectId) {
@@ -84,7 +82,7 @@ impl GameLogic {
         this_object: Option<ObjectId>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: crate::game_logic::ScriptExecution<'_>,
+        interpreter: &crate::game_logic::ScriptInterpreter,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::command_executor::CommandExecutor;
@@ -387,7 +385,7 @@ impl GameLogic {
         id: ObjectId,
         amount: f32,
         kill: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let context = if kill {

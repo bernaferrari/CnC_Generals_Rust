@@ -51,7 +51,6 @@ macro_rules! forward_mut_some {
 }
 
 impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
-    fn uses_receiving_script_bindings(&self) -> bool { true }
     fn presentation_world(&mut self) -> Option<&mut dyn ScriptPresentationWorld> { Some(self) }
     fn logic_random(&self) -> Option<&SessionRandom> { Some(&self.world.timing.logic_random) }
     fn speech_play(&mut self, name: &str, allow_overlap: bool) -> Option<GameLogicResult<()>> {

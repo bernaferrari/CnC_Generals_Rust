@@ -487,7 +487,6 @@ pub enum AIBuildPhase {
     MassProduction,   // Building large armies
 }
 
-mod world_commands;
 mod world_view;
 use world_view::{AiDataView, AiReadSource, AiWorldView};
 

@@ -117,14 +117,14 @@ fn typed_lobby_admission_retains_exact_script_names_without_display_rename() {
 #[test]
 fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
     isolated("prepared_skirmish_player_events_use_the_receiving_sparse_slot", || {
-        use gamelogic::scripting::engine::ScriptEngine;
+        use crate::game_logic::ScriptInterpreter;
         use generals_sim::scripting::program::{
             Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
             ScriptActionType, THIS_PLAYER,
         };
 
         const EVENT: &str = "PreparedPlayerPower";
-        fn engine(world: &GameLogic) -> ScriptEngine {
+        fn engine(world: &GameLogic) -> ScriptInterpreter {
             let mut condition = Condition::new(ConditionType::PlayerCompletedSpecialPower);
             for (kind, name) in [(ParameterType::Side, THIS_PLAYER), (ParameterType::SpecialPower, EVENT)] {
                 condition.add_parameter(Parameter::with_string(kind, name.into())).unwrap();
@@ -141,7 +141,7 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
             script.action = Some(Box::new(action));
             let mut list = ScriptList::new();
             list.append_script(Box::new(script));
-            let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+            let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
             engine.set_counter("Observed", 0).unwrap();
             engine.set_script_list_for_player(3, Some(Box::new(list))).unwrap();
             engine
@@ -159,14 +159,14 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
         first_engine.notify_of_completed_special_power(3, EVENT, 42);
         peer_engine.notify_of_completed_special_power(0, EVENT, 42);
 
-        first.update_local_script_engine_with_owner(&first_engine).unwrap();
-        peer.update_local_script_engine_with_owner(&peer_engine).unwrap();
+        first.advance_script_frame_with(&first_engine).unwrap();
+        peer.advance_script_frame_with(&peer_engine).unwrap();
         assert_eq!(first_engine.get_counter("Observed").unwrap().value, 1);
         assert_eq!(peer_engine.get_counter("Observed").unwrap().value, 0);
         assert!(peer_engine.is_special_power_complete(0, EVENT, false, 42));
         peer_engine.notify_of_completed_special_power(3, EVENT, 42);
-        peer.update_local_script_engine_with_owner(&peer_engine).unwrap();
-        first.update_local_script_engine_with_owner(&first_engine).unwrap();
+        peer.advance_script_frame_with(&peer_engine).unwrap();
+        first.advance_script_frame_with(&first_engine).unwrap();
         assert_eq!(peer_engine.get_counter("Observed").unwrap().value, 1);
         assert_eq!(first_engine.get_counter("Observed").unwrap().value, 1);
     });

@@ -134,18 +134,12 @@ pub struct WorldServices {
     /// Headless GameClient ImageCollection when no live client is registered
     /// (type-erased `Arc<RwLock<ImageCollection>>` owned by the GameClient crate).
     client_image_collection: Mutex<Option<std::sync::Arc<dyn std::any::Any + Send + Sync>>>,
-    host_script_query: Mutex<crate::scripting::conditions::HostScriptQuerySnapshot>,
     sides: Arc<RwLock<generals_sim::sides::SidesList>>,
-    pending_team_script_events: Mutex<Vec<crate::team::PendingTeamScriptEvent>>,
     /// C++ `TheTeamFactory` of this world (Main's GameLogic shares this handle).
     team_factory: crate::team::TeamFactoryHandle,
     def_stores: Arc<ParkingRwLock<WorldDefStores>>,
     presentation_bridge: Arc<ParkingRwLock<PresentationBridgeStores>>,
     committed_live_states: Mutex<std::collections::HashMap<crate::common::ObjectID, Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>>>,
-
-    /// C++ `TheScriptEngine` and its named-object/area/event side tables for
-    /// this world (formerly process statics in `scripting::engine::types`).
-    scripts: crate::scripting::engine::WorldScriptState,
 }
 #[cfg(any(test, feature = "test-ambient-services"))]
 thread_local! {
@@ -215,9 +209,7 @@ impl WorldServices {
             terrain_decal_client: parking_lot::Mutex::new(None),
             terrain_track_client: parking_lot::Mutex::new(None),
             client_image_collection: Mutex::new(None),
-            host_script_query: Mutex::new(Default::default()),
             sides: Arc::new(RwLock::new(generals_sim::sides::SidesList::new())),
-            pending_team_script_events: Mutex::new(Vec::new()),
             team_factory,
             def_stores: Arc::new(ParkingRwLock::new(WorldDefStores {
                 weapon_store: None,
@@ -227,7 +219,6 @@ impl WorldServices {
             })),
             presentation_bridge: Arc::new(ParkingRwLock::new(PresentationBridgeStores::default())),
             committed_live_states: Mutex::new(std::collections::HashMap::new()),
-            scripts: crate::scripting::engine::WorldScriptState::default(),
         }
     }
     pub fn terrain(&self) -> &Arc<RwLock<crate::terrain::TerrainLogic>> {
@@ -384,22 +375,8 @@ impl WorldServices {
             |stores| &mut stores.control_bar_bridge,
         )
     }
-    pub(crate) fn host_script_query(
-        &self,
-    ) -> &Mutex<crate::scripting::conditions::HostScriptQuerySnapshot> {
-        &self.host_script_query
-    }
-    /// This world's script engine slot and script side tables.
-    pub fn scripts(&self) -> &crate::scripting::engine::WorldScriptState {
-        &self.scripts
-    }
     pub fn sides(&self) -> &Arc<RwLock<generals_sim::sides::SidesList>> {
         &self.sides
-    }
-    pub(crate) fn pending_team_script_events(
-        &self,
-    ) -> &Mutex<Vec<crate::team::PendingTeamScriptEvent>> {
-        &self.pending_team_script_events
     }
     /// C++ `TheTeamFactory` owned by this world.
     pub fn team_factory(&self) -> &crate::team::TeamFactoryHandle {

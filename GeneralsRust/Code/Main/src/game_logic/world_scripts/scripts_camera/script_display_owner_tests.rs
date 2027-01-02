@@ -7,7 +7,8 @@ use generals_sim::scripting::program::{
 };
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptDisplayRequest;
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::context::ScriptContext;
 
 fn display(kind: ScriptActionType, text: &str) -> Box<ScriptAction> {
@@ -26,7 +27,7 @@ fn display(kind: ScriptActionType, text: &str) -> Box<ScriptAction> {
     Box::new(action)
 }
 
-fn authored_engine(text: &str, retained_hooks: Arc<MissionScriptHooks>) -> ScriptEngine {
+fn authored_engine(text: &str, retained_hooks: Arc<MissionScriptHooks>) -> ScriptInterpreter {
     let mut actions = vec![
         display(ScriptActionType::DisplayText, text),
         display(ScriptActionType::DisplayCinematicText, text),
@@ -46,7 +47,7 @@ fn authored_engine(text: &str, retained_hooks: Arc<MissionScriptHooks>) -> Scrip
     script.action = next;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
         retained_hooks,
     ))));
@@ -56,11 +57,11 @@ fn authored_engine(text: &str, retained_hooks: Arc<MissionScriptHooks>) -> Scrip
     engine
 }
 
-fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
-    world.install_owned_script_engine(engine);
+fn walk(world: &mut GameLogic, engine: ScriptInterpreter) -> ScriptInterpreter {
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
-    world.take_legacy_script_engine_for_test().unwrap()
+    world.take_script_interpreter().unwrap()
 }
 
 #[test]
@@ -152,7 +153,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             let mut list = ScriptList::new();
             list.append_script(Box::new(outer));
             list.append_script(Box::new(inner));
-            let mut engine = ScriptEngine::new_in_published_world().unwrap();
+            let mut engine = crate::game_logic::detached_script_interpreter();
             assert!(engine.action_handler().is_none());
             engine
                 .set_script_list_for_player(0, Some(Box::new(list)))
@@ -215,7 +216,7 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
     let (mut first, id) = session();
     let (second, peer) = session();
     assert_eq!(id, peer);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut flash = ScriptAction::new(ScriptActionType::NamedFlashWhite);
     flash
         .add_parameter(Parameter::with_string(

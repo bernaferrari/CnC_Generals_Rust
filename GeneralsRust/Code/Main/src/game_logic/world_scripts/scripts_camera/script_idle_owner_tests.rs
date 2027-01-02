@@ -5,7 +5,7 @@ use super::*;
 use generals_sim::scripting::program::{
     Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn attacking(owner: &mut GameLogic, unit: ObjectId, target: ObjectId) {
     let frame = owner.timing.frame;
@@ -48,7 +48,7 @@ fn assert_idle(owner: &GameLogic, unit: ObjectId) {
         crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
     );
 }
-fn run(engine: &ScriptEngine, owner: &mut GameLogic, action: &ScriptAction) {
+fn run(engine: &ScriptInterpreter, owner: &mut GameLogic, action: &ScriptAction) {
     let frame = owner.timing.frame;
     engine.friend_execute_action_with_driver(
         action,
@@ -98,7 +98,7 @@ fn timed_guard_uses_idle_without_guard_or_peer_mutation() {
     roster(&owner, unit);
     roster(&peer, peer_unit);
     attacking(&mut peer, peer_unit, peer_target);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     for kind in [
         ScriptActionType::TeamGuardForFramecount,
         ScriptActionType::TeamIdleForFramecount,
@@ -136,7 +136,7 @@ fn missing_sequential_script_preserves_live_ai_then_valid_script_idles_before_ap
     assert_eq!(team, peer_team);
     attacking(&mut owner, unit, target);
     attacking(&mut peer, peer_unit, peer_target);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut action = ScriptAction::new(ScriptActionType::TeamExecuteSequentialScript);
     action
         .add_parameter(Parameter::with_string(

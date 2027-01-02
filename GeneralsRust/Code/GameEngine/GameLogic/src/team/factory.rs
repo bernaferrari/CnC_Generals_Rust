@@ -4,11 +4,6 @@ pub struct TeamFactory {
     catalog: TeamPrototypeCatalog,
     team_ids: TeamIdAllocator,
     teams: TeamInstanceRoster<Team>,
-    pending_create_action_scripts: Vec<String>,
-    pending_generic_script_evals: Vec<PendingTeamGenericScriptEval>,
-    /// Host `Player::preTeamDestroy` notes for this factory instance.
-    /// Swapped with the world; not a process-wide queue.
-    host_pre_team_destroy: Vec<(TeamID, String)>,
     /// Instance-owned fast-path flag set when any admitted team carries a
     /// team or player relationship override.
     has_relationship_overrides: Arc<std::sync::atomic::AtomicBool>,
@@ -51,9 +46,6 @@ impl TeamFactory {
             catalog: TeamPrototypeCatalog::new(),
             team_ids: TeamIdAllocator::new(),
             teams: TeamInstanceRoster::default(),
-            pending_create_action_scripts: Vec::new(),
-            pending_generic_script_evals: Vec::new(),
-            host_pre_team_destroy: Vec::new(),
             has_relationship_overrides: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
@@ -78,106 +70,8 @@ impl TeamFactory {
         self.catalog.clear_with_host(host);
         self.teams.clear();
         self.team_ids.reset();
-        self.pending_create_action_scripts.clear();
-        self.pending_generic_script_evals.clear();
-        self.host_pre_team_destroy.clear();
         self.has_relationship_overrides
             .store(false, std::sync::atomic::Ordering::Release);
-    }
-
-    /// Update team factory (called each frame)
-    pub(crate) fn update(&mut self, q: &crate::scripting::HostScriptQuery) {
-        // Update all teams
-        for team_arc in self.teams.values() {
-            if let Ok(mut team) = team_arc.write() {
-                team.update_state(q);
-            }
-        }
-
-        // Queue generic script evaluations (executed after factory unlock in guard drop).
-        for team_arc in self.teams.values() {
-            let (team_name, controlling_player_id) = match team_arc.read() {
-                Ok(team_guard) => (
-                    team_guard.get_name().to_string(),
-                    team_guard.get_controlling_player_id(),
-                ),
-                Err(_) => continue,
-            };
-
-            let Some(prototype) = self.catalog.find_team_prototype(&team_name) else {
-                continue;
-            };
-
-            let current_player_name = controlling_player_id.and_then(|player_id| {
-                player_list()
-                    .read()
-                    .ok()
-                    .and_then(|list| list.get_player(player_id as Int).cloned())
-                    .and_then(|player_arc| {
-                        player_arc
-                            .read()
-                            .ok()
-                            .map(|player| player.get_player_name_key())
-                    })
-                    .and_then(NameKeyGenerator::key_to_name)
-            });
-
-            let Ok(mut team_guard) = team_arc.write() else {
-                continue;
-            };
-            for idx in 0..MAX_GENERIC_SCRIPTS {
-                if !team_guard.should_attempt_generic_script(idx) {
-                    continue;
-                }
-
-                let script_name = prototype
-                    .get_generic_script(idx)
-                    .map(|s| s.to_string())
-                    .unwrap_or_default();
-                if script_name.is_empty() {
-                    team_guard.disable_generic_script_attempt(idx);
-                    continue;
-                }
-
-                self.pending_generic_script_evals
-                    .push(PendingTeamGenericScriptEval {
-                        team: team_arc.clone(),
-                        prototype: prototype.clone(),
-                        team_name: team_name.clone(),
-                        script_name,
-                        script_index: idx,
-                        current_player_name: current_player_name.clone(),
-                    });
-            }
-        }
-
-        // C++ parity: remove empty active non-singleton teams that are not default teams.
-        let mut teams_to_remove = Vec::new();
-        for (team_id, team_arc) in self.teams.iter() {
-            let Ok(team_guard) = team_arc.read() else {
-                continue;
-            };
-            if !team_guard.get_members().is_empty() {
-                continue;
-            }
-            if !team_guard.is_active() || team_guard.is_default_team_for_controller() {
-                continue;
-            }
-
-            let team_name = team_guard.get_name().to_string();
-            if self
-                .catalog
-                .find_team_prototype(&team_name)
-                .is_some_and(|prototype| prototype.is_singleton())
-            {
-                continue;
-            }
-            teams_to_remove.push(*team_id);
-        }
-
-        for team_id in teams_to_remove {
-            self.team_about_to_be_deleted(team_id);
-        }
     }
 
     /// CPP initTeam singleton creation executes its null-team action before
@@ -218,7 +112,7 @@ impl TeamFactory {
             is_singleton,
             dict,
             Some(controller),
-            Some(&mut effects),
+            &mut effects,
             host,
         )?;
         Some((prototype, effects))
@@ -231,18 +125,14 @@ impl TeamFactory {
         is_singleton: Bool,
         dict: Option<&Dict>,
         controller: Option<Option<u32>>,
-        owned_effects: Option<&mut Vec<String>>,
+        effects: &mut Vec<String>,
         host: &mut dyn TeamCatalogHost,
     ) -> Option<Arc<TeamPrototype>> {
         let prototype = self
             .catalog
             .admit_definition(name.clone(), owner, is_singleton, dict, controller, host);
         if is_singleton {
-            if let Some(effects) = owned_effects {
-                let _ = self.create_inactive_team_collecting_effects(name.as_str(), effects);
-            } else {
-                let _ = self.create_inactive_team(name.as_str());
-            }
+            let _ = self.create_inactive_team_collecting_effects(name.as_str(), effects);
         }
         Some(prototype)
     }
@@ -437,14 +327,6 @@ impl TeamFactory {
         self.teams.first_for_prototype(name)
     }
 
-    /// Create inactive team
-    pub fn create_inactive_team(&mut self, name: &str) -> Option<Arc<RwLock<Team>>> {
-        let mut on_create = Vec::new();
-        let team = self.create_inactive_team_collecting_effects(name, &mut on_create);
-        self.pending_create_action_scripts.extend(on_create);
-        team
-    }
-
     /// The driving interpreter executes these original null-team callbacks
     /// after releasing the factory borrow, at the synchronous creation phase.
     pub fn create_inactive_team_with_owned_effects(
@@ -496,18 +378,6 @@ impl TeamFactory {
             Self::collect_create_effects(prototype, on_create);
         }
         Some(team)
-    }
-
-    /// Find team by name
-    pub fn find_team(&mut self, name: &str) -> Option<Arc<RwLock<Team>>> {
-        let prototype = self.find_team_prototype(name)?;
-        if let Some(team) = self.find_existing_team_by_name(name) {
-            return Some(team);
-        }
-        if !prototype.is_singleton() {
-            return self.create_inactive_team(name);
-        }
-        None
     }
 
     /// C++ findTeam: only an implicit non-singleton creation runs callbacks.
@@ -612,42 +482,6 @@ impl TeamFactory {
             .set_team_prototype_attack_priority_name(prototype_name, attack_priority_name)
     }
 
-    /// Notify that team is about to be deleted
-    pub(crate) fn team_about_to_be_deleted(&mut self, team_id: TeamID) {
-        let team_arc = self.teams.get(&team_id).cloned();
-        let team_name = team_arc
-            .as_ref()
-            .and_then(|arc| arc.read().ok().map(|team| team.get_name().to_string()));
-
-        // C++ TeamFactory::teamAboutToBeDeleted — drop override relationships.
-        for other in self.teams.values() {
-            if let Ok(mut other_guard) = other.try_write() {
-                let _ = other_guard.remove_override_team_relationship(team_id);
-            }
-        }
-        if let (Some(team_arc), Ok(list)) = (&team_arc, player_list().read())
-            && let Ok(team_guard) = team_arc.read() {
-                for player_arc in list.iter() {
-                    if let Ok(mut player) = player_arc.write() {
-                        let _ = player.remove_team_relationship(&team_guard);
-                    }
-                }
-            }
-
-        // C++ Team::~Team — notify scripts, then every Player::preTeamDestroy.
-        if let Some(_name) = &team_name
-            && let Ok(mut engine) = get_script_engine().write()
-                && let Some(engine) = engine.as_mut() {
-                    engine.notify_of_team_destruction(team_id);
-                }
-        // Live host AIPlayer queues are not leftover IntegratedAiPlayer.
-        // C++ Player::preTeamDestroy walks every player; drain on the host tick.
-        self.host_pre_team_destroy
-            .push((team_id, team_name.as_deref().unwrap_or("").to_string()));
-
-        self.remove_team_instance(team_id);
-    }
-
     /// C++ TeamFactory::teamAboutToBeDeleted, restricted to this factory's metadata.
     /// Main supplies the player/script/member callbacks before finalization; this
     /// path never discovers a Core Player, AI controller, or Object registry.
@@ -685,140 +519,5 @@ impl TeamFactory {
         let mut host = CompatibilityTeamCatalogHost;
         self.catalog
             .controller_for_prototype_with_host(prototype, &mut host)
-    }
-
-    fn drain_pending_create_action_scripts(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.pending_create_action_scripts)
-    }
-
-    fn drain_pending_generic_script_evals(&mut self) -> Vec<PendingTeamGenericScriptEval> {
-        std::mem::take(&mut self.pending_generic_script_evals)
-    }
-
-    /// Drain host `Player::preTeamDestroy` notifications recorded on this factory.
-    pub fn take_host_pre_team_destroy_requests(&mut self) -> Vec<(TeamID, String)> {
-        std::mem::take(&mut self.host_pre_team_destroy)
-    }
-}
-
-fn execute_pending_team_create_action_scripts(script_names: Vec<String>) {
-    if script_names.is_empty() {
-        return;
-    }
-
-    // C++ createInactiveTeam: friend_executeAction(action) with NULL team.
-    let script_engine = get_script_engine();
-    for script_name in script_names {
-        let action = {
-            let Ok(engine_guard) = script_engine.read() else {
-                continue;
-            };
-            engine_guard
-                .as_ref()
-                .and_then(|engine| engine.find_script_clone_by_name(&script_name))
-                .and_then(|script| script.get_action().cloned())
-        };
-        let Some(action) = action else {
-            continue;
-        };
-        if let Ok(mut eng) = script_engine.write()
-            && let Some(e) = eng.as_mut() {
-                e.friend_execute_action(&action, None);
-            }
-    }
-}
-
-fn execute_pending_team_generic_script_evals(script_evals: Vec<PendingTeamGenericScriptEval>) {
-    if script_evals.is_empty() {
-        return;
-    }
-    execute_pending_team_generic_script_evals_with_engine(script_evals, &get_script_engine());
-}
-
-fn execute_pending_team_generic_script_evals_with_engine(
-    script_evals: Vec<PendingTeamGenericScriptEval>,
-    script_engine: &crate::scripting::engine::ScriptEngineHandle,
-) {
-    use crate::scripting::engine::CanonicalScriptExecutionDriver;
-    use generals_sim::scripting::context::ScriptContext;
-
-    if script_evals.is_empty() {
-        return;
-    }
-
-    for pending in script_evals {
-        let team_id = match pending.team.read() {
-            Ok(team) if team.should_attempt_generic_script(pending.script_index) => team.get_id(),
-            Ok(_) | Err(_) => continue,
-        };
-        let mut script = match pending
-            .prototype
-            .take_or_load_generic_script_runtime_checked(pending.script_index, script_engine)
-        {
-            Ok(Some(script)) => script,
-            Err(GenericScriptRuntimeBusy::InFlight) => {
-                log::warn!(
-                    "Team generic script '{}' was reentered while its runtime was active",
-                    pending.script_name
-                );
-                continue;
-            }
-            Ok(None) => {
-                if let Ok(mut team_guard) = pending.team.write() {
-                    team_guard.disable_generic_script_attempt(pending.script_index);
-                }
-                continue;
-            }
-        };
-
-        // Take the runtime lease before locking the interpreter. A reentrant
-        // attempt on this slot can reject the in-flight lease without waiting
-        // on the same interpreter lock.
-        let Ok(guard) = script_engine.read() else {
-            continue;
-        };
-        let Some(engine) = guard.as_ref() else {
-            continue;
-        };
-        let frame = engine
-            .owning_world_services()
-            .map_or(0, |world| world.logic_frame());
-        // Team.cpp evaluates the generic conditions directly in the calling
-        // team's scope, independent of root active/difficulty/periodic gates.
-        let eval_result = engine.evaluate_standalone_conditions_checked(
-            &mut script,
-            Some(team_id),
-            pending.current_player_name.as_deref(),
-            frame,
-        );
-
-        match eval_result {
-            Ok(true) => {
-                // CPP Team.cpp:2519 consumes this Team's one-shot before
-                // the synchronous action can observe or revisit the slot.
-                if script.is_one_shot()
-                    && let Ok(mut team_guard) = pending.team.write() {
-                        team_guard.disable_generic_script_attempt(pending.script_index);
-                    }
-                if let Some(action) = script.get_action() {
-                    // C++ friend_executeAction(action, this) — team-scoped.
-                    engine.friend_execute_action_with_driver(
-                        action,
-                        Some(team_id),
-                        ScriptContext::at_frame(frame),
-                        &mut CanonicalScriptExecutionDriver,
-                    );
-                }
-            }
-            Ok(false) => {}
-            Err(err) => {
-                log::warn!(
-                    "Team generic script '{}' evaluation failed for team '{}': {}",
-                    pending.script_name,
-                    pending.team_name,
-                    err
-                );
-            }
-        }
     }
 }

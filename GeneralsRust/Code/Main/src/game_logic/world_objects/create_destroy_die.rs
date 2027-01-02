@@ -182,7 +182,7 @@ impl GameLogic {
         template_name: &str,
         team: Team,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -205,7 +205,7 @@ impl GameLogic {
         template_name: &str,
         team: Team,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
@@ -319,7 +319,7 @@ impl GameLogic {
         template_name: &str,
         owner_player_id: u32,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -342,7 +342,7 @@ impl GameLogic {
         template_name: &str,
         owner_player_id: u32,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.create_object_for_player_with_purpose(
@@ -407,7 +407,7 @@ impl GameLogic {
         owner_player_id: u32,
         position: Vec3,
         purpose: FactoryCreationPurpose,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.with_own_services_mut(|this| {
@@ -446,7 +446,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -471,7 +471,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         match owner_player_id {
@@ -500,7 +500,7 @@ impl GameLogic {
         team: Team,
         owner_player_id: Option<u32>,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> FactoryResult {
         let spawn = FactorySpawn::new(
@@ -516,7 +516,7 @@ impl GameLogic {
     fn spawn_for_owner_or_faction(
         &mut self,
         mut spawn: FactorySpawn<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> FactoryResult {
         if let Some(owner) = spawn.owner_player_id {
@@ -538,7 +538,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn spawn_with_bounty_checked(
         &mut self,
         spawn: FactorySpawn<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> FactoryResult {
         let Some((id, birth)) = self.spawn_with_birth(spawn, interpreter, ui)? else {

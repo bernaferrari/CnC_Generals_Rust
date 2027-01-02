@@ -35,7 +35,7 @@ fn completed_scalar_end_survives_v8_save_before_missing_replacement_tracking() {
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
     restored
-        .install_owned_script_engine(engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new()));
+        .install_script_interpreter(engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new()));
     assert_eq!(restored.capture_camera_continuation().unwrap(), saved);
     for owner in [&mut source, &mut restored] {
         track(

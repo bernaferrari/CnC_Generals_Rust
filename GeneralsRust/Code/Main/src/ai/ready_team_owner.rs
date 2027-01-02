@@ -134,7 +134,7 @@ impl GameLogic {
 mod tests {
     use super::*;
     use crate::game_logic::{Player, ThingTemplate};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     fn fixture() -> (GameLogic, ObjectId, u32) {
         let mut world = GameLogic::new();
@@ -167,7 +167,7 @@ mod tests {
             team.get_id()
         };
         world.host_object_mut(unit).unwrap().identity.team_instance_name = "ReadyTeam".into();
-        world.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
+        world.install_script_interpreter(crate::game_logic::detached_script_interpreter());
         let mut node = AITeamQueue::new("ReadyTeam".into(), Vec::new(), false, 100);
         node.team_id = Some(id);
         world
@@ -416,7 +416,7 @@ mod tests {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         world
-            .with_owned_script_engine(|engine, _| {
+            .with_script_execution(|engine, _| {
                 engine.set_script_list_for_player(0, Some(Box::new(list)))
             })
             .unwrap()

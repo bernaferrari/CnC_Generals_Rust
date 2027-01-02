@@ -6,12 +6,12 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::game_logic::{GameLogic, GameMode};
 
@@ -105,7 +105,7 @@ fn add_team_member(world: &mut GameLogic) -> generals_main::game_logic::ObjectId
     id
 }
 
-fn script_engine() -> ScriptEngine {
+fn script_engine() -> ScriptInterpreter {
     let mut condition = OrCondition::new();
     condition.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut action = ScriptAction::new(ScriptActionType::TeamHuntWithCommandButton);
@@ -126,7 +126,7 @@ fn script_engine() -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
@@ -145,7 +145,7 @@ fn authored_hunt_button_action_ignores_global_button_when_receiving_catalog_is_e
     assert_eq!(receiving_id, peer_id);
 
     receiving
-        .update_local_script_engine_with_owner(&script_engine())
+        .advance_script_frame_with(&script_engine())
         .unwrap();
 
     assert!(

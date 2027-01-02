@@ -1,7 +1,7 @@
 use super::*;
 use game_engine::common::rts::player_template::{PlayerTemplate, PlayerTemplateStore};
 use game_engine::polygon_trigger::PolygonTrigger;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, THIS_PLAYER,
 };
@@ -64,7 +64,7 @@ fn script_faction_and_start_use_the_receiving_player_slot() {
     std::thread::spawn(|| {
         let mut first = world("AmericaAirForceGeneral", 2, &[]);
         let mut peer = world("AmericaLaserGeneral", 4, &[]);
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let faction = script(
             ConditionType::SkirmishPlayerFaction,
             THIS_PLAYER,
@@ -78,17 +78,17 @@ fn script_faction_and_start_use_the_receiving_player_slot() {
 
         for condition in [faction, start] {
             assert!(first.evaluate_owned_script_conditions(
-                first.script_execution_for(&engine),
+                &engine,
                 &mut condition.clone(),
                 Some("MapSide")
             ));
             assert!(!peer.evaluate_owned_script_conditions(
-                peer.script_execution_for(&engine),
+                &engine,
                 &mut condition.clone(),
                 Some("MapSide")
             ));
             assert!(!first.evaluate_owned_script_conditions(
-                first.script_execution_for(&engine),
+                &engine,
                 &mut condition.clone(),
                 Some("Display Name")
             ));
@@ -110,7 +110,7 @@ fn script_start_uses_the_authored_map_index_and_its_zero_default() {
         side.set_ascii_string(key_player_name(), "AuthoredSide");
         player.apply_map_side_dict(&side, false, &mut Default::default());
         session.add_player(player);
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let start = |index| {
             script(
                 ConditionType::StartPositionIs,
@@ -118,8 +118,8 @@ fn script_start_uses_the_authored_map_index_and_its_zero_default() {
                 Parameter::with_int(ParameterType::Int, index),
             )
         };
-        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(1), None));
-        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(0), None));
+        assert!(session.evaluate_owned_script_conditions(&engine, &mut start(1), None));
+        assert!(!session.evaluate_owned_script_conditions(&engine, &mut start(0), None));
 
         side.set_int(key_multiplayer_start_index(), 5);
         session.roster.players.get_mut(&1).unwrap().apply_map_side_dict(
@@ -127,8 +127,8 @@ fn script_start_uses_the_authored_map_index_and_its_zero_default() {
             false,
             &mut Default::default(),
         );
-        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(6), None));
-        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&engine), &mut start(1), None));
+        assert!(session.evaluate_owned_script_conditions(&engine, &mut start(6), None));
+        assert!(!session.evaluate_owned_script_conditions(&engine, &mut start(1), None));
     })
     .join()
     .unwrap();
@@ -139,7 +139,7 @@ fn script_named_area_ignores_side_and_qualifies_perimeter_from_current_player() 
     std::thread::spawn(|| {
         let mut first = world("America", 2, &["InnerPerimeter3", "Literal"]);
         let mut peer = world("America", 4, &["InnerPerimeter3"]);
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let named_area = |name: &str| {
             script(
                 ConditionType::SkirmishNamedAreaExist,
@@ -149,18 +149,18 @@ fn script_named_area_ignores_side_and_qualifies_perimeter_from_current_player() 
         };
         let perimeter = named_area("[Skirmish]MyInnerPerimeter");
         assert!(first.evaluate_owned_script_conditions(
-            first.script_execution_for(&engine),
+            &engine,
             &mut perimeter.clone(),
             Some("MapSide")
         ));
         assert!(!peer.evaluate_owned_script_conditions(
-            peer.script_execution_for(&engine),
+            &engine,
             &mut perimeter.clone(),
             Some("MapSide")
         ));
-        assert!(!first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut perimeter.clone(), None));
-        assert!(first.evaluate_owned_script_conditions(first.script_execution_for(&engine), &mut named_area("Literal"), None));
-        assert!(!peer.evaluate_owned_script_conditions(peer.script_execution_for(&engine), &mut named_area("Literal"), None));
+        assert!(!first.evaluate_owned_script_conditions(&engine, &mut perimeter.clone(), None));
+        assert!(first.evaluate_owned_script_conditions(&engine, &mut named_area("Literal"), None));
+        assert!(!peer.evaluate_owned_script_conditions(&engine, &mut named_area("Literal"), None));
     })
     .join()
     .unwrap();

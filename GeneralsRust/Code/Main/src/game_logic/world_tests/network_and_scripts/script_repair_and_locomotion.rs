@@ -145,11 +145,11 @@ fn live_player_repair_named_structure_queues_ai_repair() {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(1, Some(Box::new(list)))
         .unwrap();
-    logic.update_local_script_engine_with_owner(&engine).unwrap();
+    logic.advance_script_frame_with(&engine).unwrap();
 
     crate::ai::AIManager::update_owned(&mut logic, 0.0);
 

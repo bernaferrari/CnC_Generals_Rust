@@ -1,5 +1,5 @@
 use super::script_execution_driver::HostScriptExecutionDriver;
-use crate::game_logic::{GameLogic, GameMode, ScriptExecution};
+use crate::game_logic::{GameLogic, GameMode, ScriptInterpreter};
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::script_templates::ScriptTemplateCatalog;
@@ -40,7 +40,7 @@ fn every_action_uses_the_receiving_dispatcher_with_missing_subjects() {
                 ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut NameKeyNamespace::default());
             let mut driver = HostScriptExecutionDriver::with_execution(
                 &mut world,
-                ScriptExecution(&interpreter),
+                &interpreter,
             );
             driver.with_script_program(|runtime, frame, program| {
                 // Dispatch directly so sequential actions can check their absent actor.

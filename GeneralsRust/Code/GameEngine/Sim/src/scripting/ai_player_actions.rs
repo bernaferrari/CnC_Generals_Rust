@@ -52,9 +52,6 @@ impl ScriptInterpreter {
         action: &ScriptAction,
         world: &mut dyn ScriptExecutionDriver,
     ) -> Result<Option<ScriptActionResult>, ScriptError> {
-        if !world.uses_receiving_script_bindings() {
-            return Ok(None);
-        }
         self.dispatch_ai_player_action(
             action,
             world,

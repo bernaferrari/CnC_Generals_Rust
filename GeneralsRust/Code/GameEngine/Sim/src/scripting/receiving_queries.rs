@@ -13,23 +13,13 @@ use super::world::{
 };
 use game_engine::common::rts::ScienceType;
 
-/// Compatibility observations used only by conditions with no receiving owner.
-pub trait ScriptConditionFallback {
-    fn audio_duration_ms(&self, name: &str) -> f32;
-    fn music_track_completed(&self, name: &str, times: i32) -> bool;
-}
-
 pub struct ScriptDriverQueries<'a> {
     world: &'a mut dyn ScriptExecutionDriver,
-    fallback: Option<&'a dyn ScriptConditionFallback>,
 }
 
 impl<'a> ScriptDriverQueries<'a> {
-    pub fn new(
-        world: &'a mut dyn ScriptExecutionDriver,
-        fallback: Option<&'a dyn ScriptConditionFallback>,
-    ) -> Self {
-        Self { world, fallback }
+    pub fn new(world: &'a mut dyn ScriptExecutionDriver) -> Self {
+        Self { world }
     }
 }
 
@@ -41,21 +31,14 @@ impl ScriptConditionQueries for ScriptDriverQueries<'_> {
 
 impl ScriptMediaQueries for ScriptDriverQueries<'_> {
     fn audio_duration_ms(&self, name: &str) -> f32 {
-        self.world
-            .script_audio_duration_ms(name)
-            .unwrap_or_else(|| {
-                self.fallback
-                    .map_or(0.0, |fallback| fallback.audio_duration_ms(name))
-            })
+        self.world.script_audio_duration_ms(name).unwrap_or(0.0)
     }
 
     fn music_track_completed(&mut self, name: &str, times: i32) -> Result<bool, ScriptError> {
-        match self.world.music_track_completed(name, times) {
-            Some(result) => result.map_err(|error| ScriptError::ExecutionFailed(error.to_string())),
-            None => Ok(self
-                .fallback
-                .is_some_and(|fallback| fallback.music_track_completed(name, times))),
-        }
+        self.world
+            .music_track_completed(name, times)
+            .unwrap_or(Ok(false))
+            .map_err(|error| ScriptError::ExecutionFailed(error.to_string()))
     }
 }
 

@@ -4,7 +4,7 @@ use generals_game_domain::math::PortableMath as _;
 use super::{
     interpreter::ScriptInterpreter,
     object_types::ObjectTypes,
-    sequential_scripts::SequentialProgramDriver,
+    program_execution::ScriptProgramDriver,
     variables::{MissionTimers, ScriptVariables},
 };
 use crate::{GameLogicResult, time::LOGIC_HZ};
@@ -253,7 +253,7 @@ impl ScriptFrame {
 
 /// World observations and effects for one script frame. Callbacks may re-enter
 /// the interpreter after each state borrow has ended.
-pub trait ScriptFrameDriver: SequentialProgramDriver {
+pub trait ScriptFrameDriver: ScriptProgramDriver {
     fn create_named_cache(&mut self) -> GameLogicResult<()>;
     fn destroy_win_lose_window(&mut self) -> GameLogicResult<()>;
     fn queue_clear_game_data(&mut self) -> GameLogicResult<()>;

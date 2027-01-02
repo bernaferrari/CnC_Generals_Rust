@@ -986,7 +986,7 @@ impl GameLogic {
     pub(crate) fn apply_researched_player_upgrades_to_object_with_interpreter(
         &mut self,
         structure_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(birth) = self.objects.get(&structure_id)
@@ -1036,7 +1036,7 @@ impl GameLogic {
     pub(crate) fn notify_structure_construction_complete_with_interpreter(
         &mut self,
         structure_id: ObjectId,
-        interpreter: crate::game_logic::ScriptExecution<'_>,
+        interpreter: &crate::game_logic::ScriptInterpreter,
     ) -> generals_sim::GameLogicResult<()> {
         self.notify_structure_construction_complete_with_effects(
             structure_id,
@@ -1051,7 +1051,7 @@ impl GameLogic {
     pub(crate) fn notify_structure_construction_complete_with_effects(
         &mut self,
         structure_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.finish_structure_construction(structure_id, interpreter, |_, _| {}, ui)?;
@@ -1063,7 +1063,7 @@ impl GameLogic {
     pub(crate) fn notify_structure_construction_complete_with_ui(
         &mut self,
         structure_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut effects = crate::game_logic::ScriptPresentationEffects {
@@ -1089,7 +1089,7 @@ impl GameLogic {
     fn finish_structure_construction(
         &mut self,
         structure_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         observe_prepared: impl FnMut(&GameLogic, ObjectId),
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -1455,7 +1455,7 @@ impl GameLogic {
         &mut self,
         structure_id: ObjectId,
         source_builder: Option<ObjectId>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         mut observe_prepared: impl FnMut(&GameLogic, ObjectId),
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {

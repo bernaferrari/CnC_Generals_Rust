@@ -1,6 +1,7 @@
 //! Actual Main team disband/destruction, with foreign Core runtime positive controls.
 use super::*;
-use gamelogic::scripting::engine::{ScriptEngine, ScriptEngineHandle};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{ScriptEngineHandle};
 use generals_sim::scripting::sequential_scripts::SequentialScript;
 use std::sync::{Arc, RwLock};
 
@@ -8,8 +9,8 @@ fn isolated(name: &str, run: impl FnOnce()) {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), name, run);
 }
 
-fn script_engine(id: u32) -> ScriptEngine {
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+fn script_engine(id: u32) -> ScriptInterpreter {
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut sequential = SequentialScript::new();
     sequential.team_to_exec_on = Some(id);
     engine.append_sequential_script(sequential);
@@ -135,7 +136,7 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
             let (second, other_id, other_unit) = owner_world(false);
             let foreign = install_foreign(id, unit);
             let before = foreign_controller_snapshot();
-            world.install_owned_script_engine(script_engine(id));
+            world.install_script_interpreter(script_engine(id));
             let unrelated = world
                 .team_factory
                 .lock()

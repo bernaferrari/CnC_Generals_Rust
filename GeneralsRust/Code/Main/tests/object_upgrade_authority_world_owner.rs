@@ -1,11 +1,11 @@
 use game_engine::common::system::DataChunkOutput;
 use game_engine::common::{dict::Dict, name_key_generator::NameKeyGenerator};
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::{
     game_logic::{BuildingData, BuildingType, GameLogic, GameMode, ObjectId, Player, Team},
@@ -156,7 +156,7 @@ fn run_object_grant(game: &mut GameLogic, master: &str) {
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
-    game.update_local_script_engine_with_owner(&engine).unwrap();
+    game.advance_script_frame_with(&engine).unwrap();
 }
 
 fn children(game: &GameLogic, master: &str) -> Vec<String> {

@@ -328,7 +328,7 @@ impl GameLogic {
         plan: &CreationPlan<'_>,
         name: &str,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
         created: &mut Vec<Birth>,
     ) -> generals_sim::GameLogicResult<Option<Birth>> {
@@ -356,7 +356,7 @@ impl GameLogic {
         ocl_name: &str,
         plan: &CreationPlan<'_>,
         lifetime_frames: u32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
         created: &mut Vec<Birth>,
     ) -> generals_sim::GameLogicResult<()> {

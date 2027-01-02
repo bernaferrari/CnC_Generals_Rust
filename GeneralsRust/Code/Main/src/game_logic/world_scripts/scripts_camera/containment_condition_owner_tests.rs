@@ -146,7 +146,7 @@ fn destroy_all_contained_uses_the_shared_cave_roster() {
 
 fn destroy_through_other_entrance(template: &str) {
     use super::script_execution_driver::HostScriptExecutionDriver;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::context::ScriptContext;
     use generals_sim::scripting::program::{ScriptAction, ScriptActionType};
 
@@ -191,7 +191,7 @@ fn destroy_through_other_entrance(template: &str) {
             "OtherEntrance".into(),
         ))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .friend_execute_action_with_driver_checked(
             &action,

@@ -305,7 +305,7 @@ fn script_named_receive_upgrade_writes_live_object() {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     logic
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             engine
                 .set_script_list_for_player(0, Some(Box::new(list)))
                 .unwrap();

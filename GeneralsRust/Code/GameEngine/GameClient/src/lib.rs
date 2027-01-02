@@ -164,4 +164,3 @@ pub fn init() -> GameClientResult<()> {
 pub mod client_random_value;
 pub mod font_desc;
 pub mod game_window_id;
-pub mod shell_hooks;

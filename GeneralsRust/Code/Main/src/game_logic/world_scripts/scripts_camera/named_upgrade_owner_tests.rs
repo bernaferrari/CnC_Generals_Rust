@@ -2,7 +2,7 @@
 use super::*;
 use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 use generals_sim::scripting::context::ScriptContext;
@@ -135,7 +135,7 @@ fn actual_action_chain_applies_before_next_callback_on_retained_controller_and_n
                 .unwrap();
             grant.set_next_action(Some(Box::new(hit)));
             owner
-                .with_owned_script_engine(|engine, receiving| {
+                .with_script_execution(|engine, receiving| {
                     let mut probe = NextActionProbe {
                         inner: HostScriptExecutionDriver::with_interpreter(receiving, engine),
                         id,
@@ -186,7 +186,7 @@ fn unknown_own_definition_and_missing_object_are_authoritative_while_this_uses_a
         || {
             let (mut owner, id) = world(false);
             let (peer, peer_id) = world(true);
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(&mut owner, &engine);
                 assert!(driver.named_upgrade(ACTOR, KEY, None).unwrap().is_ok());
@@ -264,7 +264,7 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
                 &mut owner, upgrade, "OBJECT", 0, 1,
             );
             owner
-                .with_owned_script_engine(|engine, receiving| {
+                .with_script_execution(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                     engine
                         .friend_execute_action_with_driver_checked(

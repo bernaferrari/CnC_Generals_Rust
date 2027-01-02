@@ -4,7 +4,7 @@
 **
 ** Loads WW3D/SAGE mission scripts directly from .map files by decoding the
 ** chunky container and converting binary ScriptList data into the canonical
-** rust structures under gamelogic::scripting::core.
+** rust structures under generals_sim::scripting::program::core.
 */
 
 // Split by original C++ script-format ownership. The fragments are textual

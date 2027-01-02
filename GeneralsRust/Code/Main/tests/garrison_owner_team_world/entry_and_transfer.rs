@@ -23,7 +23,7 @@ fn named_garrison(world: &mut GameLogic, unit_name: &str) {
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
 }
 

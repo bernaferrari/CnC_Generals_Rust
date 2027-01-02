@@ -140,7 +140,7 @@ impl GameLogic {
         amount: f32,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some((_, members)) = self.resolve_owned_script_team(team, calling, condition)? else {
@@ -281,7 +281,7 @@ impl GameLogic {
         player: u32,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some((team_id, _)) = self.resolve_owned_script_team(team, calling, condition)? else {
@@ -294,7 +294,7 @@ impl GameLogic {
         &mut self,
         team_id: u32,
         player: u32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(side) = self.roster.players.get(&player).map(|player| player.team) else {
@@ -302,17 +302,13 @@ impl GameLogic {
         };
         let Some(transfer) = self
             .team_factory
-            .transfer_prototype_controller_without_flushing(team_id, player)
-            .map_err(generals_sim::GameLogicError::Threading)?
+            .transfer_prototype_controller(team_id, player)
         else {
             return Ok(());
         };
         let selected_team = self
             .team_factory
-            .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
-            .map_err(|_| {
-                generals_sim::GameLogicError::Threading("receiving TeamFactory lock poisoned".into())
-            })?
+            .read(|factory| factory.instances().find_by_id(team_id))
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
                     "transferred Team disappeared before its callbacks".into(),
@@ -358,16 +354,11 @@ impl GameLogic {
         for (id, birth) in selected {
             let same_team = self
                 .team_factory
-                .with_read_without_flushing(|factory| {
+                .read(|factory| {
                     factory.instances().find_by_id(team_id).is_some_and(|team| {
                         selected_team_birth.ptr_eq(&std::sync::Arc::downgrade(&team))
                     })
-                })
-                .map_err(|_| {
-                    generals_sim::GameLogicError::Threading(
-                        "receiving TeamFactory lock poisoned".into(),
-                    )
-                })?;
+                });
             if !same_team {
                 break;
             }

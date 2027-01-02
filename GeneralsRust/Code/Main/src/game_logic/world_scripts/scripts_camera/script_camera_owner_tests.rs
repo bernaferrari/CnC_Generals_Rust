@@ -4,7 +4,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 
 fn real(kind: ScriptActionType, values: &[f32]) -> Box<ScriptAction> {
     let mut action = ScriptAction::new(kind);
@@ -16,7 +17,7 @@ fn real(kind: ScriptActionType, values: &[f32]) -> Box<ScriptAction> {
     Box::new(action)
 }
 
-fn authored(zoom: f32, hooks: Arc<MissionScriptHooks>) -> ScriptEngine {
+fn authored(zoom: f32, hooks: Arc<MissionScriptHooks>) -> ScriptInterpreter {
     let mut rotate = real(ScriptActionType::RotateCamera, &[2.0, 3.0, 0.25, 0.5]);
     rotate.next_action = Some(real(ScriptActionType::ZoomCamera, &[zoom, 2.0, 0.2, 0.4]));
     let mut condition = OrCondition::new();
@@ -28,7 +29,7 @@ fn authored(zoom: f32, hooks: Arc<MissionScriptHooks>) -> ScriptEngine {
     script.action = Some(rotate);
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(hooks))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -36,11 +37,11 @@ fn authored(zoom: f32, hooks: Arc<MissionScriptHooks>) -> ScriptEngine {
     engine
 }
 
-fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
-    world.install_owned_script_engine(engine);
+fn walk(world: &mut GameLogic, engine: ScriptInterpreter) -> ScriptInterpreter {
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
-    world.take_legacy_script_engine_for_test().unwrap()
+    world.take_script_interpreter().unwrap()
 }
 
 #[test]
@@ -138,7 +139,7 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                 script.action = Some(Box::new(action));
                 let mut list = ScriptList::new();
                 list.append_script(Box::new(script));
-                let mut engine = ScriptEngine::new_in_published_world().unwrap();
+                let mut engine = crate::game_logic::detached_script_interpreter();
                 assert!(engine.action_handler().is_none());
                 engine
                     .set_script_list_for_player(0, Some(Box::new(list)))
@@ -157,7 +158,7 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                     );
                     assert!(world.peek_pending_camera_focus().is_none());
                     world
-                        .headless_camera_view_offer_with_interpreter(33, Some(receiving_engine.interpreter()))
+                        .headless_camera_view_offer_with_interpreter(33, Some(receiving_engine))
                         .unwrap();
                     assert_eq!(world.view.session_view.target, Vec3::new(120., 0., 240.));
                     assert!(!world.view.session_view.scripted.motion.active);

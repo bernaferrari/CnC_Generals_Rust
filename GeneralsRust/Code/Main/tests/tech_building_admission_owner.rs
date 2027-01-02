@@ -7,12 +7,12 @@ use game_engine::common::{
     system::DataChunkOutput,
     well_known_keys::{key_player_faction, key_player_name},
 };
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::{
     game_logic::{GameLogic, ObjectId, Team},
@@ -90,7 +90,7 @@ fn condition() -> Condition {
     condition
 }
 
-fn observing_engine() -> ScriptEngine {
+fn observing_engine() -> ScriptInterpreter {
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(condition())));
     let mut action = ScriptAction::new(ScriptActionType::IncrementCounter);
@@ -109,7 +109,7 @@ fn observing_engine() -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine.set_counter("ObservedTech", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -117,7 +117,7 @@ fn observing_engine() -> ScriptEngine {
     engine
 }
 
-fn admitted_world(root: &std::path::Path, nearby: bool) -> (GameLogic, ScriptEngine, ObjectId) {
+fn admitted_world(root: &std::path::Path, nearby: bool) -> (GameLogic, ScriptInterpreter, ObjectId) {
     let mut templates = PlayerTemplateStore::new_owned();
     templates
         .apply_source(
@@ -174,10 +174,10 @@ fn public_skirmish_preparation_and_driver_keep_tech_query_world_local() {
         peer.get_player(0).unwrap().id
     );
 
-    peer.update_local_script_engine_with_owner(&peer_engine)
+    peer.advance_script_frame_with(&peer_engine)
         .unwrap();
     owner
-        .update_local_script_engine_with_owner(&owner_engine)
+        .advance_script_frame_with(&owner_engine)
         .unwrap();
     assert_eq!(peer_engine.get_counter("ObservedTech").unwrap().value, 0);
     assert_eq!(owner_engine.get_counter("ObservedTech").unwrap().value, 1);

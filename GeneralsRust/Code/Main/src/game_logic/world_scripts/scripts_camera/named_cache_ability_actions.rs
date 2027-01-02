@@ -5,7 +5,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
     fn receiving_script_player_name(&self, token: &str) -> Option<String> {
         let current_player = self
             .interpreter
-            .and_then(|execution| execution.interpreter().current_player());
+            .and_then(|execution| execution.current_player());
         let id = self.script_player_id(token, current_player.as_deref())?;
         self.world
             .roster.players

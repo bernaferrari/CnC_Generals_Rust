@@ -49,7 +49,7 @@ End
 }
 fn emptied(world: &mut GameLogic) -> bool {
     world
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             let mut condition = Condition::new(ConditionType::UnitEmptied);
             condition
                 .add_parameter(Parameter::with_string(

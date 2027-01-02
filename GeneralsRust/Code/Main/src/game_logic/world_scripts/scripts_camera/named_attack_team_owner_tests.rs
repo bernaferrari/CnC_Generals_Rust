@@ -124,7 +124,7 @@ fn team_attack_named_runs_on_the_driving_roster_and_named_target() {
 #[test]
 fn named_attitude_changes_only_owned_ai_without_command_admission() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     let (mut owner, unit, _) = world();
     let (foreign, peer, _) = world();
     let peer_mood = foreign.host_object(peer).unwrap().orders.ai_attitude;
@@ -138,7 +138,7 @@ fn named_attitude_changes_only_owned_ai_without_command_admission() {
     action
         .add_parameter(Parameter::with_int(ParameterType::AiMood, 2))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.friend_execute_action_with_driver(
         &action,
         None,
@@ -152,7 +152,7 @@ fn named_attitude_changes_only_owned_ai_without_command_admission() {
 #[test]
 fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     let (mut owner, unit, target) = world();
     let (foreign, peer, _) = world();
     let source_id = roster(&owner, "StopDisbandSource", &[unit]);
@@ -212,8 +212,7 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
             "StopDisbandSource".into(),
         ))
         .unwrap();
-    ScriptEngine::new_in_published_world()
-        .unwrap()
+    crate::game_logic::detached_script_interpreter()
         .friend_execute_action_with_driver(
             &action,
             None,
@@ -258,7 +257,7 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
 fn create_object_uses_exact_team_controller_before_factory_admission() {
     use super::script_execution_driver::HostScriptExecutionDriver;
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     let (mut owner, _, _) = world();
     let (mut peer, _, _) = world();
     for world in [&mut owner, &mut peer] {
@@ -297,7 +296,7 @@ fn create_object_uses_exact_team_controller_before_factory_admission() {
     action
         .add_parameter(Parameter::with_real(ParameterType::Angle, 1.5))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let peer_count = peer.objects.registered_len();
     let before = owner.objects.registered_len();
     let mut driver = HostScriptExecutionDriver::new(&mut owner);

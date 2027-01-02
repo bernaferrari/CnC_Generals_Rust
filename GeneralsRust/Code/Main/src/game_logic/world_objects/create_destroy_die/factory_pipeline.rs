@@ -8,7 +8,7 @@ impl GameLogic {
     pub(super) fn run_factory(
         &mut self,
         spawn: FactorySpawn<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> FactoryResult {
         let FactorySpawn {
@@ -127,7 +127,7 @@ impl GameLogic {
         actor: &PreparedFactoryActor,
         birth: (u64, u64),
         template_name: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let id = actor.id;
@@ -187,7 +187,6 @@ impl GameLogic {
         {
             self.notify_script_object_count_changed(
                 interpreter
-                    .map(crate::game_logic::ScriptExecution::interpreter)
                     .or_else(|| ui.script_interpreter()),
             )?;
         }
@@ -277,7 +276,7 @@ impl GameLogic {
         actor: &PreparedFactoryActor,
         birth: (u64, u64),
         spawn: FactorySpawn<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let id = actor.id;

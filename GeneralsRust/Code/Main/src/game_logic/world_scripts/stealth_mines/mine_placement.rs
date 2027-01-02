@@ -391,7 +391,7 @@ impl GameLogic {
         team: Team,
         position: Vec3,
         producer: Option<ObjectId>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         self.place_mine_kind_with_interpreter_and_effects(
@@ -412,7 +412,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
         use crate::game_logic::host_mines::is_china_standard_mines_upgrade;
@@ -483,7 +483,7 @@ impl GameLogic {
         template: &str,
         circular: bool,
         upgraded: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> u32 {
         use crate::game_logic::host_mines::structure_minefield_positions_for_geom;
@@ -676,7 +676,7 @@ impl GameLogic {
         producer: Option<ObjectId>,
         attach_to: Option<ObjectId>,
         delay_frames: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         let tree_move_frame = self.timing.frame;
@@ -1091,7 +1091,7 @@ impl GameLogic {
         position: Vec3,
         planter_id: Option<ObjectId>,
         target_id: Option<ObjectId>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         use crate::game_logic::host_mines::{

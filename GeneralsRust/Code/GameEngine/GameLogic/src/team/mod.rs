@@ -8,19 +8,16 @@
 
 use crate::common::*;
 use crate::player::{PLAYER_INDEX_INVALID, player_list};
-use crate::scripting::core::Script;
-use crate::scripting::engine::{ get_script_engine};
+use generals_sim::scripting::program::Script;
 use crate::waypoint::WaypointId;
-use game_engine::common::name_key_generator::NameKeyGenerator;
 use std::any::Any;
 use std::collections::HashMap;
 use std::ops::DerefMut;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{
-    Arc, LockResult, PoisonError, RwLock, TryLockResult,
+    Arc, LockResult, Mutex, MutexGuard, RwLock,
 };
 
-include!("ids.rs");
 include!("team_struct.rs");
 include!("team_identity.rs");
 include!("team_state.rs");
@@ -33,7 +30,6 @@ pub(crate) use generals_sim::scripting::team_scripts::TeamStateObservation;
 pub(crate) use generals_sim::scripting::team_scripts::TeamStateStep;
 include!("team_members.rs");
 include!("team_actions.rs");
-include!("production_eval.rs");
 include!("catalog_host.rs");
 include!("factory.rs");
 include!("factory_access.rs");

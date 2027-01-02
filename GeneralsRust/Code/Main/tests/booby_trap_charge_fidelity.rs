@@ -75,12 +75,12 @@ fn world_with_positions(
 fn scripted_team_boobytrap_engine(
     template: &str,
     team: &str,
-) -> gamelogic::scripting::engine::ScriptEngine {
+) -> generals_main::game_logic::ScriptInterpreter {
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use generals_main::game_logic::ScriptInterpreter;
 
     let mut action = ScriptAction::new(ScriptActionType::TeamSetBoobytrapped);
     action
@@ -101,7 +101,7 @@ fn scripted_team_boobytrap_engine(
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .expect("install test script");
@@ -153,7 +153,7 @@ fn scripted_team_boobytrap_uses_authored_module_and_keeps_object_without_module(
     assert_eq!(owner_team_name, peer_team_name);
 
     owner
-        .update_local_script_engine_with_owner(&scripted_team_boobytrap_engine(
+        .advance_script_frame_with(&scripted_team_boobytrap_engine(
             "AuthoredStickyCharge",
             &owner_team_name,
         ))
@@ -194,7 +194,7 @@ fn scripted_team_boobytrap_uses_authored_module_and_keeps_object_without_module(
     let (_, no_module_team_name) = team_for_member(&no_module, no_module_target);
     let count_before = no_module.host_objects().registered_len();
     no_module
-        .update_local_script_engine_with_owner(&scripted_team_boobytrap_engine(
+        .advance_script_frame_with(&scripted_team_boobytrap_engine(
             "PlainAuthoredCharge",
             &no_module_team_name,
         ))
@@ -230,7 +230,7 @@ fn scripted_team_boobytrap_propagates_nested_factory_error_after_cleanup() {
     let (team_id, team_name) = team_for_member(&game, target);
 
     let error = game
-        .update_local_script_engine_with_owner(&scripted_team_boobytrap_engine(
+        .advance_script_frame_with(&scripted_team_boobytrap_engine(
             "CheckedStickyCharge",
             &team_name,
         ))
@@ -303,7 +303,7 @@ fn scripted_sticky_perimeter_uses_each_targets_full_owned_transform() {
     );
 
     for (game, name) in [(&mut first, &first_name), (&mut second, &second_name)] {
-        game.update_local_script_engine_with_owner(&scripted_team_boobytrap_engine(
+        game.advance_script_frame_with(&scripted_team_boobytrap_engine(
             "AuthoredStickyCharge",
             name,
         ))

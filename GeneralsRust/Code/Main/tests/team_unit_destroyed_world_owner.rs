@@ -9,7 +9,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_TEAM,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_sim::sides::SidesList;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
 use glam::Vec3;
@@ -61,7 +61,7 @@ fn map_file(root: &std::path::Path, destination: [f32; 3]) -> std::path::PathBuf
         .expect("Owner map side")
         .set_script_list(Some(Box::new(script_list)));
 
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     let mut out = DataChunkOutput::new();
     out.open_data_chunk("HeightMapData", 3);
     for value in [41, 41, 1, 1681] {
@@ -272,12 +272,12 @@ fn scripted_death_runs_the_callback_on_the_already_borrowed_interpreter() {
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(callback));
     scripts.append_script(Box::new(trigger));
-    let interpreter = ScriptEngine::new_in_published_world().unwrap();
+    let interpreter = generals_main::game_logic::detached_script_interpreter();
     interpreter
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     owner
-        .update_local_script_engine_with_owner(&interpreter)
+        .advance_script_frame_with(&interpreter)
         .unwrap();
 
     assert!(!owner.host_object(owner_dead).unwrap().is_alive());

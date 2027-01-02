@@ -145,7 +145,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn on_supply_center_build_complete_with_effects_checked(
         &mut self,
         object_id: ObjectId,
-        _interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        _interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         _ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let is_supply_center = self.objects.get(&object_id)

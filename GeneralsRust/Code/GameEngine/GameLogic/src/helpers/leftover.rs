@@ -187,20 +187,3 @@ impl TheEva {
     }
 }
 
-/// TheScriptEngine singleton facade for minimal global script state.
-/// Legacy callbacks follow the engine driving the synchronous operation.
-/// Outside that scope, standalone callers retain the process-slot fallback.
-pub struct TheScriptEngine;
-
-impl TheScriptEngine {
-    pub fn signal_ui_interact(hook_name: &str) {
-        let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
-            engine.signal_ui_interact(hook_name);
-        });
-    }
-
-    pub fn is_time_frozen() -> Bool {
-        crate::scripting::engine::with_script_engine_ref(|engine| engine.is_time_frozen())
-            .unwrap_or(false)
-    }
-}

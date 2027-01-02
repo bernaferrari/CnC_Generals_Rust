@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_TEAM,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn admit(world: &GameLogic, name: &str, member: ObjectId, owner: u32) -> u32 {
     let mut factory = world.team_factory.lock().unwrap();
@@ -38,7 +38,7 @@ fn increment(name: &str) -> ScriptAction {
         .unwrap();
     action
 }
-fn update(engine: &ScriptEngine, world: &mut GameLogic) {
+fn update(engine: &ScriptInterpreter, world: &mut GameLogic) {
     engine
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
@@ -68,7 +68,7 @@ fn condition_loop_guards_both_same_name_instances_even_after_oneshot_success() {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("Visited", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -105,7 +105,7 @@ fn empty_authored_prototype_evaluates_once_with_null_condition_team() {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("Visited", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))

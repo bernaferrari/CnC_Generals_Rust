@@ -663,7 +663,7 @@ fn a_search_review_cannot_split_the_wave_it_just_sent() {
 
 #[test]
 fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList, THIS_TEAM,
@@ -692,11 +692,11 @@ fn a_newly_activated_team_keeps_its_roster_until_its_creation_order_runs() {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+        let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
         engine
             .set_script_list_for_player(AI as usize, Some(Box::new(list)))
             .unwrap();
-        world.install_owned_script_engine(engine);
+        world.install_script_interpreter(engine);
 
         let team = {
             let mut factory = world.team_factory.lock().unwrap();

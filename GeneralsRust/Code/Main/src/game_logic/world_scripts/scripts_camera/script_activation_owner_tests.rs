@@ -4,7 +4,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptGroup, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 
 fn action(kind: ScriptActionType, name: &str) -> Box<ScriptAction> {
     let mut action = ScriptAction::new(kind);
@@ -35,14 +36,14 @@ fn script(name: &str, actions: Vec<Box<ScriptAction>>, one_shot: bool) -> Box<Sc
 }
 
 fn install(world: &mut GameLogic, list: ScriptList) {
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
         world.scenario.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list.clone())))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     world.scenario.scripting.loaded_script_lists = vec![list];
     world.scenario.scripts_loaded = true;
 }
@@ -92,7 +93,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
             group.set_first_and_condition(Some(Box::new(condition)));
             member.condition = Some(Box::new(group));
         }
-        let mut group = gamelogic::scripting::core::new_script_group();
+        let mut group = generals_sim::scripting::program::new_script_group();
         group.set_name("Expansion".into());
         group.append_script(member);
         let mut list = ScriptList::new();
@@ -106,7 +107,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
         install(&mut world, timed_list("BPPL", "FirstTimer", false));
         let second = timed_list(second_name, "SecondTimer", true);
         world
-            .with_owned_script_engine(|engine, _| {
+            .with_script_execution(|engine, _| {
                 engine.set_script_list_for_player(1, Some(Box::new(second.clone())))
             })
             .unwrap()
@@ -219,20 +220,20 @@ fn actual_main_dense_scripts_keep_immediate_activation_case_and_entered_group_or
                 };
                 list.append_script(script(authored_name, vec![message(&name)], true));
             }
-            let mut sub = gamelogic::scripting::core::new_script_group();
+            let mut sub = generals_sim::scripting::program::new_script_group();
             sub.set_name("Sub".into());
             sub.set_active(false);
             sub.set_subroutine(true);
             sub.append_script(script("Nested", vec![message("nested")], false));
             list.append_group(Box::new(sub));
 
-            let mut dormant = gamelogic::scripting::core::new_script_group();
+            let mut dormant = generals_sim::scripting::program::new_script_group();
             dormant.set_name("Dormant".into());
             dormant.set_active(false);
             dormant.append_script(script("DormantMember", vec![message("enabled")], false));
             list.append_group(Box::new(dormant));
 
-            let mut entered = gamelogic::scripting::core::new_script_group();
+            let mut entered = generals_sim::scripting::program::new_script_group();
             entered.set_name("Entered".into());
             entered.append_script(script(
                 "DisableOwnGroup",
@@ -245,7 +246,7 @@ fn actual_main_dense_scripts_keep_immediate_activation_case_and_entered_group_or
             entered.append_script(script("Sibling", vec![message("entered-next")], false));
             list.append_group(Box::new(entered));
 
-            let mut blocked = gamelogic::scripting::core::new_script_group();
+            let mut blocked = generals_sim::scripting::program::new_script_group();
             blocked.set_name("Blocked".into());
             blocked.append_script(script("BlockedMember", vec![message("blocked")], false));
             list.append_group(Box::new(blocked));

@@ -163,7 +163,7 @@ mod tests {
         let mut scripts = ScriptList::new();
         scripts.append_script(Box::new(script));
         world
-            .with_owned_script_engine(|engine, _| {
+            .with_script_execution(|engine, _| {
                 engine.set_script_list_for_player(1, Some(Box::new(scripts)))
             })
             .unwrap()
@@ -173,8 +173,8 @@ mod tests {
     fn execute(world: &mut GameLogic, action: ScriptAction) {
         install(world, action);
         world
-            .with_owned_script_engine(|engine, world| {
-                world.update_local_script_engine_with_owner(engine).unwrap();
+            .with_script_execution(|engine, world| {
+                world.advance_script_frame_with(engine).unwrap();
             })
             .unwrap();
     }

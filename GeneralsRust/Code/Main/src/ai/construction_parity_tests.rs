@@ -509,12 +509,12 @@ fn prepare_scripted_external_energy_with_nested(
     script.action = Some(Box::new(count));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("ExternalEnergyVisits", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     let mut incoming = crate::game_logic::Object::new(
         world
             .host_object(scaffold)
@@ -668,7 +668,7 @@ fn external_energy_missing_interpreter_rejects_before_actual_team_creation() {
             assert_eq!(world.get_player(1).unwrap().power_produced, 0);
             assert_eq!(
                 execution
-                    .interpreter()
+                    
                     .frame()
                     .variables
                     .counter("ExternalEnergyVisits")
@@ -808,12 +808,12 @@ fn actual_singleton_factory_reuses_running_identity_and_executes_its_creation_ac
     on_create.action = Some(Box::new(increment));
     let mut list = ScriptList::new();
     list.append_script(Box::new(on_create));
-    let mut interpreter = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut interpreter = crate::game_logic::detached_script_interpreter();
     interpreter.set_counter("SingletonVisits", 0).unwrap();
     interpreter
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(interpreter);
+    world.install_script_interpreter(interpreter);
     // Establish the canonical outer continuation. This test covers the shared
     // receipt and actual factory/action primitives, not full recursive script
     // dispatch (the current interpreter separately rejects active subroutines).

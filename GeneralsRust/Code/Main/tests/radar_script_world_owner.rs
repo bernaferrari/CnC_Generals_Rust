@@ -1,7 +1,7 @@
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Script, ScriptAction, ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, Player, Team};
 
 fn world(color: [f32; 3]) -> GameLogic {
@@ -29,12 +29,12 @@ fn refresh_radar_script_updates_only_its_receiving_world() {
     script.action = Some(Box::new(ScriptAction::new(ScriptActionType::RefreshRadar)));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     owner
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
 
     assert!(owner.radar().terrain_generation() > owner_generation);

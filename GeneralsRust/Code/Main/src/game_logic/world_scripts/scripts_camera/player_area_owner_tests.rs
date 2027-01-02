@@ -27,7 +27,7 @@ fn run_team_set_state_action(world: &mut GameLogic, team: &str, state: &str) {
     use generals_sim::scripting::program::{
         OrCondition, Script, ScriptAction, ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     let mut action = ScriptAction::new(ScriptActionType::TeamSetState);
     action
@@ -48,7 +48,7 @@ fn run_team_set_state_action(world: &mut GameLogic, team: &str, state: &str) {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
@@ -107,13 +107,13 @@ fn outside_area_distinguishes_an_absent_player_from_an_absent_trigger() {
 
 #[test]
 fn polygon_conditions_use_authored_names_and_exact_type_membership() {
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::program::{OrCondition, Script, THIS_PLAYER};
 
     let (mut world, unit, _) = world();
     area_named(&mut world, THIS_PLAYER);
     world.set_fixture_object_position(unit, Vec3::new(2.0, 0.0, 2.0));
-    let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+    let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
     for (template, count) in [("OwnedNamedInfantry", 1), ("ownednamedinfantry", 0)] {
         let mut branch = OrCondition::new();
         branch.set_first_and_condition(Some(Box::new(condition(
@@ -125,7 +125,7 @@ fn polygon_conditions_use_authored_names_and_exact_type_membership() {
         ))));
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
-        assert!(world.evaluate_owned_script_conditions(world.script_execution_for(&engine), &mut script, Some("NamedOwner")));
+        assert!(world.evaluate_owned_script_conditions(&engine, &mut script, Some("NamedOwner")));
     }
 }
 
@@ -155,8 +155,8 @@ fn player_area_assesses_the_enemy_only_after_finding_the_trigger() {
     script.condition = Some(Box::new(branch));
     let evaluate = |owner: &mut GameLogic, script: &mut Script| {
         owner
-            .with_owned_script_engine(|engine, world| {
-                world.evaluate_owned_script_conditions(world.script_execution_for(engine), script, Some("NamedOwner"))
+            .with_script_execution(|engine, world| {
+                world.evaluate_owned_script_conditions(engine, script, Some("NamedOwner"))
             })
             .unwrap()
     };
@@ -197,8 +197,6 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     // Production `evaluate_and_execute_scripts_with_effects` projects these
     // receiving object positions into each owner's trigger slots before the
     // early ScriptEngine condition walk.
-    owner.inject_host_script_query_snapshot();
-    peer.inject_host_script_query_snapshot();
 
     let condition = |kind, team: &str| {
         let mut condition = Condition::new(kind);
@@ -239,7 +237,7 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     )));
     let mut air_only = condition(ConditionType::TeamInsideAreaPartially, "AreaTeam");
     air_only.parameters[2].as_mut().unwrap().int_value =
-        gamelogic::scripting::ScriptSurfacesAllowed::AIR.bits() as i32;
+        generals_sim::scripting::program::ScriptSurfacesAllowed::AIR.bits() as i32;
     owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_WATER;
     assert!(!owner.owned_script_condition_for_test(air_only.clone()));
     owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
@@ -336,8 +334,8 @@ fn enemy_perimeter_condition_acquires_only_the_receiving_worlds_enemy() {
         branch.set_first_and_condition(Some(Box::new(condition)));
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
-        world.with_owned_script_engine(|engine, world| {
-            world.evaluate_owned_script_conditions(world.script_execution_for(engine), &mut script, Some("NamedOwner"))
+        world.with_script_execution(|engine, world| {
+            world.evaluate_owned_script_conditions(engine, &mut script, Some("NamedOwner"))
         }).unwrap()
     }
 
@@ -400,7 +398,7 @@ fn team_set_state_action_and_conditions_share_the_receiving_team_owner() {
 
 #[test]
 fn team_state_condition_compares_the_literal_authored_value() {
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::program::{OrCondition, Script, THIS_PLAYER};
 
     let (mut world, unit, _) = world();
@@ -410,7 +408,7 @@ fn team_state_condition_compares_the_literal_authored_value() {
     drop(factory);
     team.write().unwrap().set_state(THIS_PLAYER.into());
 
-    let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+    let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(team_state_condition(
         ConditionType::TeamStateIs,
@@ -419,7 +417,7 @@ fn team_state_condition_compares_the_literal_authored_value() {
     ))));
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
-    assert!(world.evaluate_owned_script_conditions(world.script_execution_for(&engine), &mut script, Some("NamedOwner")));
+    assert!(world.evaluate_owned_script_conditions(&engine, &mut script, Some("NamedOwner")));
 }
 
 fn condition(
@@ -603,7 +601,7 @@ fn run_condition_trigger(world: &mut GameLogic, condition: Condition) -> bool {
     use generals_sim::scripting::program::{
         OrCondition, Script, ScriptAction, ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(condition)));
@@ -624,7 +622,7 @@ fn run_condition_trigger(world: &mut GameLogic, condition: Condition) -> bool {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("WaypointObserved", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))

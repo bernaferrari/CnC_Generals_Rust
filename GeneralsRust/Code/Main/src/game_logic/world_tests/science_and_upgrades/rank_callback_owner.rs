@@ -7,7 +7,7 @@ use game_engine::common::message_stream::ReceivingRankScienceUi;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
 use gamelogic::player::Player as CorePlayer;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use gamelogic::system::rank_info::{RankDefinition, RankDefinitionMode, RankInfoStore};
 use generals_sim::scripting::program::{
     Condition, ConditionType, LOCAL_PLAYER, OrCondition, Parameter, ParameterType, Script,
@@ -121,14 +121,14 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
         .write()
         .unwrap()
         .add_player(Arc::clone(&foreign_player));
-    let engine = ScriptEngine::new_with_services(&foreign).unwrap();
+    let engine = crate::game_logic::new_script_interpreter(foreign.common());
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     let mut ui = RankUi::default();
     gamelogic::system::engine_stores::with_world_services(&foreign, || {
         world
-            .update_local_script_engine_with_effects(
+            .advance_script_frame_with_effects(
                 &engine,
                 ScriptPresentationEffects {
                     ui: Some(&mut ui),

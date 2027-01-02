@@ -8,7 +8,7 @@ mod tests {
         ScriptAction, ScriptActionType, ScriptGroup, ScriptList,
     };
     use gamelogic::scripting::engine::{
-        ScriptEngine, ScriptEngineHandle, get_script_engine, initialize_script_engine,
+        ScriptInterpreter, ScriptEngineHandle, get_script_engine, initialize_script_engine,
     };
 
     #[test]
@@ -227,7 +227,7 @@ mod tests {
 
     #[test]
     fn has_finished_speech_uses_audio_length_not_one_frame() {
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         // The C++ lookup returns zero for the missing audio event, so it is due now.
         assert!(engine.is_speech_complete_at_frame("", false, 10));
         let mut tail = engine.snapshot_xfer_tail();
@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn has_finished_audio_uses_the_audio_length_not_one_frame() {
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         assert!(engine.is_audio_complete_at_frame("", false, 10));
         let mut tail = engine.snapshot_xfer_tail();
         assert_eq!(tail.testing_audio, [(String::new(), 10)]);
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn has_finished_video_uses_explicit_completion_list() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         let hooks = MissionScriptHooks::new();
         let handler = MissionScriptActionHandler::new(hooks);
         assert!(!engine.is_video_complete("IntroMovie", false));
@@ -327,14 +327,14 @@ mod tests {
                 let mut peer = crate::game_logic::GameLogic::new();
                 for world in [&mut owner, &mut peer] {
                     world
-                        .with_owned_script_engine(|engine, _| {
+                        .with_script_execution(|engine, _| {
                             assert_eq!(engine.get_fade(), TFade::None);
                         })
                         .unwrap();
                 }
                 owner.initialize_scripts("ReceivingFadeProbe");
                 owner
-                    .with_owned_script_engine(|engine, _| {
+                    .with_script_execution(|engine, _| {
                         // ScriptEngine.cpp newMap: fade from black over33 logic
                         // frames; the loader delegates instead of owning a copy.
                         assert_eq!(engine.get_fade(), TFade::Multiply);
@@ -348,7 +348,7 @@ mod tests {
                         assert_eq!(tail.cur_fade_frame, 0);
                     })
                     .unwrap();
-                peer.with_owned_script_engine(|engine, _| {
+                peer.with_script_execution(|engine, _| {
                     assert_eq!(engine.get_fade(), TFade::None);
                     assert_eq!(engine.snapshot_xfer_tail().fade_frames_decrease, 0);
                 })

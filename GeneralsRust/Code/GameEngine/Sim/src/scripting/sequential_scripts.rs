@@ -122,45 +122,19 @@ trait SequentialDriver {
     ) -> SequentialAfterAction;
 }
 
-/// Compatibility queries for actors resolved through a standalone world's registry
-/// or its host projection. The receipt keeps exact actor identity across actions.
-pub trait StandaloneSequentialActors {
-    fn object_exists(&self) -> bool;
-    fn team_exists(&self) -> bool;
-    fn object_status(&self) -> Option<ScriptObjectStatus>;
-    fn projected_object_status(&self) -> Option<ScriptObjectStatus>;
-    fn team_status(&self) -> Option<ScriptTeamStatus>;
-    fn team_idle_after_action(&self) -> bool;
-    fn current_skirmish_player(&self) -> Option<String>;
-}
-
-/// The interpreter queries the receiving world first and requests old handles
-/// only for actor lookups that explicitly report themselves unavailable.
-pub trait SequentialProgramDriver: ScriptProgramDriver {
-    type StandaloneActors: std::ops::Deref<Target: StandaloneSequentialActors>;
-
-    fn resolve_standalone_sequence_actors(
-        &self,
-        object: Option<u32>,
-        team: Option<u32>,
-    ) -> Option<Self::StandaloneActors>;
-}
-
 struct SequentialProgram<'a, D> {
     interpreter: &'a ScriptInterpreter,
     frame: u32,
     driver: &'a mut D,
 }
 
-struct SequentialActors<A> {
-    standalone: Option<A>,
+struct SequentialActors {
     object_has_ai: bool,
     team_has_group: bool,
-    projected_object_was_dead: bool,
 }
 
-impl<D: SequentialProgramDriver> SequentialDriver for SequentialProgram<'_, D> {
-    type Actors = SequentialActors<D::StandaloneActors>;
+impl<D: ScriptProgramDriver> SequentialDriver for SequentialProgram<'_, D> {
+    type Actors = SequentialActors;
 
     fn observe_actors(
         &mut self,
@@ -168,78 +142,31 @@ impl<D: SequentialProgramDriver> SequentialDriver for SequentialProgram<'_, D> {
     ) -> Option<(Self::Actors, SequentialReadiness)> {
         let world = self.driver.receiving_world();
         let object = if target.object_id == INVALID_ID {
-            ScriptOwnerQuery::Missing
-        } else {
-            world.object_status(target.object_id)
-        };
-        let team = team_status(world, target);
-        let standalone_object =
-            (object == ScriptOwnerQuery::Unavailable).then_some(target.object_id);
-        let standalone_team = target
-            .team_id
-            .filter(|_| team == ScriptOwnerQuery::Unavailable);
-        let standalone = if standalone_object.is_some() || standalone_team.is_some() {
-            self.driver
-                .resolve_standalone_sequence_actors(standalone_object, standalone_team)
-        } else {
             None
+        } else {
+            present(world.object_status(target.object_id))
         };
-
-        let registered_object = matches!(object, ScriptOwnerQuery::Present(_))
-            || standalone
-                .as_deref()
-                .is_some_and(|actors| actors.object_exists());
-        let projected_object = standalone
-            .as_deref()
-            .and_then(|actors| actors.projected_object_status());
-        let live_team = matches!(team, ScriptOwnerQuery::Present(_))
-            || standalone
-                .as_deref()
-                .is_some_and(|actors| actors.team_exists());
-        if !registered_object && projected_object.is_none() && !live_team {
+        let team = present(team_status(world, target));
+        if object.is_none() && team.is_none() {
             return None;
         }
 
         // ScriptEngine.cpp:7888–7909 selects the controller before inspecting AI.
-        let player = match self
-            .driver
-            .receiving_world()
-            .sequential_current_player(target.object_id, target.team_id)
-        {
-            ScriptOwnerQuery::Present(player) => player,
-            ScriptOwnerQuery::Missing => None,
-            ScriptOwnerQuery::Unavailable => standalone
-                .as_deref()
-                .and_then(|actors| actors.current_skirmish_player()),
-        };
-        self.interpreter.set_current_player(player);
+        let player = present(world.sequential_current_player(target.object_id, target.team_id));
+        self.interpreter.set_current_player(player.flatten());
 
-        let object_status = match object {
-            ScriptOwnerQuery::Present(status) => Some(status),
-            _ => standalone
-                .as_deref()
-                .and_then(|actors| actors.object_status())
-                .or(projected_object),
-        };
-        let team_status = match team {
-            ScriptOwnerQuery::Present(status) => Some(status),
-            _ => standalone.as_deref().and_then(|actors| actors.team_status()),
-        };
-        let object_has_ai = object_status.is_some_and(|status| status.has_ai);
-        let team_has_group = team_status.is_some_and(|status| status.has_group);
+        let object_has_ai = object.is_some_and(|status| status.has_ai);
+        let team_has_group = team.is_some_and(|status| status.has_group);
         Some((
             SequentialActors {
-                standalone,
                 object_has_ai,
                 team_has_group,
-                projected_object_was_dead: projected_object
-                    .is_some_and(|status| status.effectively_dead),
             },
             SequentialReadiness {
                 has_ai: object_has_ai || team_has_group,
-                idle: object_status.is_some_and(|status| status.has_ai && status.idle)
-                    || team_status.is_some_and(|status| status.has_group && status.idle),
-                condition_object: registered_object.then_some(target.object_id),
+                idle: object.is_some_and(|status| status.has_ai && status.idle)
+                    || team.is_some_and(|status| status.has_group && status.idle),
+                condition_object: object.map(|_| target.object_id),
             },
         ))
     }
@@ -264,46 +191,41 @@ impl<D: SequentialProgramDriver> SequentialDriver for SequentialProgram<'_, D> {
         let world = self.driver.receiving_world();
         let object = world.object_status(target.object_id);
         let team = team_status(world, target);
-        let standalone = actors.standalone.as_deref();
         let object_idle = match object {
             ScriptOwnerQuery::Present(status) => status.has_ai && status.idle,
             ScriptOwnerQuery::Missing => true,
-            ScriptOwnerQuery::Unavailable => standalone
-                .and_then(|actors| actors.object_status())
-                .is_some_and(|status| status.idle),
+            ScriptOwnerQuery::Unavailable => false,
         };
         let team_idle = match team {
             ScriptOwnerQuery::Present(status) => status.has_group && status.idle,
             ScriptOwnerQuery::Missing => true,
-            ScriptOwnerQuery::Unavailable => {
-                standalone.is_some_and(|actors| actors.team_idle_after_action())
-            }
+            ScriptOwnerQuery::Unavailable => false,
         };
-        if actors.projected_object_was_dead {
-            return SequentialAfterAction::RemoveChain;
-        }
         if !(actors.object_has_ai && object_idle || actors.team_has_group && team_idle) {
             return SequentialAfterAction::Yield;
         }
         let object_dead = match object {
             ScriptOwnerQuery::Present(status) => status.effectively_dead,
             ScriptOwnerQuery::Missing => actors.object_has_ai,
-            ScriptOwnerQuery::Unavailable => standalone
-                .and_then(|actors| actors.object_status())
-                .is_some_and(|status| status.effectively_dead),
+            ScriptOwnerQuery::Unavailable => false,
         };
         let team_dead = match team {
             ScriptOwnerQuery::Present(status) => status.dead,
             ScriptOwnerQuery::Missing => actors.team_has_group,
-            ScriptOwnerQuery::Unavailable => standalone
-                .and_then(|actors| actors.team_status())
-                .is_some_and(|status| status.dead),
+            ScriptOwnerQuery::Unavailable => false,
         };
         if object_dead || team_dead {
             SequentialAfterAction::RemoveChain
         } else {
             SequentialAfterAction::Continue
         }
+    }
+}
+
+fn present<T>(query: ScriptOwnerQuery<T>) -> Option<T> {
+    match query {
+        ScriptOwnerQuery::Present(value) => Some(value),
+        ScriptOwnerQuery::Missing | ScriptOwnerQuery::Unavailable => None,
     }
 }
 
@@ -494,7 +416,7 @@ impl SequentialScripts {
         &self,
         interpreter: &ScriptInterpreter,
         frame: u32,
-        driver: &mut impl SequentialProgramDriver,
+        driver: &mut impl ScriptProgramDriver,
     ) -> GameLogicResult<()> {
         self.tick(&mut SequentialProgram {
             interpreter,

@@ -20,7 +20,7 @@ fn fade_action(kind: ScriptActionType, min: f32, max: f32) -> ScriptAction {
 }
 fn author(world: &mut GameLogic, kind: ScriptActionType, min: f32, max: f32) {
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             engine.friend_execute_action_with_driver(
                 &fade_action(kind, min, max),
                 None,
@@ -32,7 +32,7 @@ fn author(world: &mut GameLogic, kind: ScriptActionType, min: f32, max: f32) {
 }
 fn advance(world: &mut GameLogic) {
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             engine.update_with_driver(
                 generals_sim::scripting::context::ScriptContext::at_frame(0),
                 &mut HostScriptExecutionDriver::with_interpreter(world, engine),
@@ -58,10 +58,10 @@ fn native_fade_freezes_actual_authored_receiver_without_global_selection_or_cloc
             let mut no_fade = GameLogic::new();
             author(&mut first, ScriptActionType::CameraFadeAdd, 0.25, 0.75);
             author(&mut peer, ScriptActionType::CameraFadeMultiply, 0.75, 1.0);
-            let scripts = gamelogic::scripting::get_script_engine();
+            let scripts = generals_sim::scripting::program::get_script_engine();
             {
                 let mut foreign = scripts.write().unwrap();
-                *foreign = Some(gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap());
+                *foreign = Some(crate::game_logic::detached_script_interpreter());
                 foreign.as_ref().unwrap().set_fade_parameters(
                     generals_sim::scripting::frame::TFade::Subtract,
                     0.1,
@@ -236,14 +236,14 @@ fn native_fade_rejects_actual_interpreter_loan_before_frame_publication() {
                 .script_interpreter()
                 .unwrap()
                 .capture_continuation(Vec::new());
-            world.with_owned_script_engine(|engine, world| {
+            world.with_script_execution(|engine, world| {
         assert!(world.scenario.scripting.session_scripts.is_none());
         let query = PresentationFrame::try_build_from_logic(world, 0);
         assert!(matches!(query, Err(ref error) if error.contains("receiving interpreter is unavailable or lent")), "a loaned native query must reject before constructing a frame");
         let publication = PresentationFrame::try_publish(world, 0, None, true);
         assert!(matches!(publication, Err(ref error) if error.contains("receiving interpreter is unavailable or lent")),
             "a loaned native interpreter must be a checked error, never a no-fade frame");
-        assert_eq!(engine.interpreter().capture_continuation(Vec::new()), before);
+        assert_eq!(engine.capture_continuation(Vec::new()), before);
     }).unwrap();
             assert_eq!(
                 world

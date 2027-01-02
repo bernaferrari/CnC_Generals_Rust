@@ -22,7 +22,7 @@ struct AuthoredDieModuleHost<'world, 'script, 'effects> {
     id: ObjectId,
     killer: Option<Team>,
     input: OnDieInput,
-    interpreter: Option<crate::game_logic::ScriptExecution<'script>>,
+    interpreter: Option<&'script crate::game_logic::ScriptInterpreter>,
     presentation_effects: &'world mut crate::game_logic::ScriptPresentationEffects<'effects>,
     declarations: Vec<crate::game_logic::native_die_definition::NativeDieDeclaration>,
 }
@@ -134,7 +134,7 @@ impl GameLogic {
         id: ObjectId,
         damage_dealer: Option<ObjectId>,
         config: &NativeDieCreate,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // The building breaks into its own pieces, so nobody needs a stock of
@@ -199,7 +199,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: OnDieInput,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         // Immutable receiving declarations, operation-local owned loan. There
@@ -251,7 +251,7 @@ impl GameLogic {
         id: ObjectId,
         killer: Option<Team>,
         input: OnDieInput,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         declaration: &crate::game_logic::native_die_definition::NativeDieDeclaration,
         facts: ObjectDeathDieModuleFacts,
         declarations: &[crate::game_logic::native_die_definition::NativeDieDeclaration],

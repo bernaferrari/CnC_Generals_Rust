@@ -2,7 +2,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 
 const OWNER: &str = "SynchronousCashOwner";
@@ -17,7 +17,7 @@ fn world(initial: u32) -> GameLogic {
     world
 }
 
-fn engine() -> ScriptEngine {
+fn engine() -> ScriptInterpreter {
     let mut set = ScriptAction::new(ScriptActionType::PlayerSetMoney);
     set.add_parameter(Parameter::with_string(ParameterType::Side, OWNER.into()))
         .unwrap();
@@ -41,7 +41,7 @@ fn engine() -> ScriptEngine {
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
 
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .expect("admit script");
@@ -58,7 +58,7 @@ fn authored_money_actions_are_synchronous_and_scoped_to_the_receiving_world() {
     );
 
     owner
-        .update_local_script_engine_with_owner(&engine())
+        .advance_script_frame_with(&engine())
         .expect("run the authored money script through Main's receiving driver");
 
     assert_eq!(

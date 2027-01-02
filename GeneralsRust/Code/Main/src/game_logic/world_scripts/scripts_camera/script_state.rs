@@ -363,85 +363,6 @@ impl GameLogic {
         );
     }
 
-    /// Project this instance's roster without selecting or publishing an active world.
-    /// Compatibility publication remains a separate operation below.
-    pub(crate) fn build_host_script_query_snapshot(
-        &self,
-    ) -> gamelogic::scripting::HostScriptQuerySnapshot {
-        use gamelogic::scripting::HostScriptQuerySnapshot;
-        let objects = self.host_objects();
-        let mut snap = HostScriptQuerySnapshot {
-            named: self.host_named_unit_id_map(),
-            objects: Vec::with_capacity(objects.registered_len()),
-            ..Default::default()
-        };
-        // C++ script conditions query the live Object and Team. Preserve the
-        // registration order in each list, and retain dead actors in the Team
-        // instance census even though the faction queries only see living actors.
-        let mut census: std::collections::HashMap<String, Vec<u32>> =
-            std::collections::HashMap::new();
-        {
-            let shroud = self.services.world_services.shroud().lock().ok();
-            for (id, object) in objects.registered() {
-                let observation = self.receiving_script_query_object_with_shroud(
-                    *id, object, shroud.as_deref(),
-                );
-                if observation.alive {
-                    snap.team_ids.entry(observation.team).or_default().push(id.0);
-                }
-                snap.objects.push(observation);
-
-                let instance_name = &object.identity.team_instance_name;
-                let census_name = if instance_name.is_empty() {
-                    self.default_host_team_instance_name(object.owner_player_id, object.team)
-                        .to_ascii_lowercase()
-                } else {
-                    if let Some(members) = snap.team_instance_ids.get_mut(instance_name) {
-                        members.push(id.0);
-                    } else {
-                        snap.team_instance_ids.insert(instance_name.clone(), vec![id.0]);
-                    }
-                    instance_name.to_ascii_lowercase()
-                };
-                if !census_name.is_empty() {
-                    census.entry(census_name).or_default().push(object.id.0);
-                }
-            }
-        }
-        let census_ids = |name: &str| -> Vec<u32> {
-            let needle = name.trim();
-            if needle.is_empty() {
-                return Vec::new();
-            }
-            census
-                .get(&needle.to_ascii_lowercase())
-                .cloned()
-                .unwrap_or_default()
-        };
-        if let Ok(factory) = self.team_factory.lock() {
-            for name in factory.prototype_names() {
-                if snap.team_instance_ids.contains_key(&name) {
-                    continue;
-                }
-                let ids = census_ids(&name);
-                if !ids.is_empty() {
-                    snap.team_instance_ids.insert(name, ids);
-                }
-            }
-        }
-        for player in self.roster.players.values() {
-            let name = format!("team{}", player.name.trim());
-            if name == "team" || snap.team_instance_ids.contains_key(&name) {
-                continue;
-            }
-            let ids = census_ids(&name);
-            if !ids.is_empty() {
-                snap.team_instance_ids.insert(name, ids);
-            }
-        }
-        snap
-    }
-
     /// One immutable observation of the canonical receiving Object and services.
     /// Debug KindOf names shared per KindOf set (built once per distinct set).
     fn script_kind_names(&self, kinds: &crate::game_logic::KindOfSet) -> std::sync::Arc<Vec<String>> {
@@ -566,34 +487,6 @@ impl GameLogic {
 
             ..Default::default()
         }
-    }
-
-    /// Temporary condition adapter; explicit queries use the same owned projection.
-    pub fn inject_host_script_query_snapshot(&self) {
-        self.with_own_services(|| self.inject_host_script_query_snapshot_bound())
-    }
-
-    fn inject_host_script_query_snapshot_bound(&self) {
-        self.reconcile_script_trigger_edges();
-        let mut snap = self.build_host_script_query_snapshot();
-        // Legacy snapshot geometry is projected from the same receiving
-        // polygon owner; first name wins, like PolygonTriggerList lookup.
-        {
-            let terrain = crate::read_or_recover(self.services.world_services.terrain());
-            for trigger in terrain.get_trigger_areas().get_triggers() {
-                let bounds = trigger.get_bounds();
-                snap.areas
-                    .entry(trigger.get_trigger_name().to_string())
-                    .or_insert((
-                        bounds.lo.x as f32,
-                        bounds.lo.y as f32,
-                        bounds.hi.x as f32,
-                        bounds.hi.y as f32,
-                    ));
-            }
-        }
-        self.capture_host_player_and_tech_census(&mut snap);
-        gamelogic::scripting::HostScriptQuery::of(&self.services.world_services).set_host_script_query_snapshot(snap);
     }
 
     /// Sample the receiving player's registered buildings and build facilities.
@@ -772,38 +665,6 @@ impl GameLogic {
         player_census
     }
 
-    fn capture_host_player_and_tech_census(
-        &self,
-        snap: &mut gamelogic::scripting::HostScriptQuerySnapshot,
-    ) {
-        use crate::game_logic::KindOf;
-        use gamelogic::scripting::HostTechBuildingCensus;
-        let player_census = self.owned_host_player_census();
-        let mut tech_buildings = Vec::new();
-        for obj in self.host_objects().registered_values() {
-            if !obj.is_kind_of(KindOf::TechBuilding) {
-                continue;
-            }
-            if !obj.is_alive() || obj.status.destroyed || obj.status.effectively_dead {
-                continue;
-            }
-            tech_buildings.push(HostTechBuildingCensus {
-                x: obj.get_position().x,
-                z: obj.get_position().z,
-                owner_player: obj
-                    .owner_player_id
-                    .and_then(|pid| self.player_name(pid))
-                    .unwrap_or_default(),
-                team: obj.team as u32,
-                off_map: crate::game_logic::host_deliver_payload::is_off_map_default(
-                    obj.get_position(),
-                ),
-            });
-        }
-        snap.player_census = player_census;
-        snap.tech_buildings = tech_buildings;
-    }
-
     /// Observe this owner's body before borrowing its AI queue. The manager
     /// stays installed throughout synchronous script execution.
     pub(super) fn apply_owned_script_ai_repair(&mut self, player: &str, structure: &str) {
@@ -927,10 +788,7 @@ impl GameLogic {
         }
         let destination = self
             .team_factory
-            .with_read_without_flushing(|factory| factory.instances().find_by_id(destination_id))
-            .map_err(|_| {
-                generals_sim::GameLogicError::Threading("receiving TeamFactory lock poisoned".into())
-            })?
+            .read(|factory| factory.instances().find_by_id(destination_id))
             .ok_or_else(|| {
                 generals_sim::GameLogicError::Configuration(
                     "selected player transfer Team is unavailable".into(),
@@ -943,14 +801,9 @@ impl GameLogic {
         let members: Vec<_> = {
             let teams = self
                 .team_factory
-                .with_read_without_flushing(|factory| {
+                .read(|factory| {
                     factory.owned_team_instances_for_controller(source_player)
-                })
-                .map_err(|_| {
-                    generals_sim::GameLogicError::Threading(
-                        "receiving TeamFactory lock poisoned".into(),
-                    )
-                })?;
+                });
             let mut members = Vec::new();
             for team in teams {
                 let roster = team.read().map_err(|_| {
@@ -980,7 +833,7 @@ impl GameLogic {
             }
             let same_destination = self
                 .team_factory
-                .with_read_without_flushing(|factory| {
+                .read(|factory| {
                     factory
                         .instances()
                         .find_by_id(destination_id)
@@ -990,12 +843,7 @@ impl GameLogic {
                                     team.get_controlling_player_id() == Some(dest_player)
                                 })
                         })
-                })
-                .map_err(|_| {
-                    generals_sim::GameLogicError::Threading(
-                        "receiving TeamFactory lock poisoned".into(),
-                    )
-                })?;
+                });
             if !same_destination
                 || !self.transfer_object_to_selected_team_with_effects(
                     id,
@@ -1155,11 +1003,11 @@ mod pathfind_relationship_refresh_tests {
         script.action = Some(Box::new(relate));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine.set_script_list_for_player(2, Some(Box::new(list))).unwrap();
 
         gamelogic::system::engine_stores::with_world_services(&peer.services.world_services, || {
-            receiving.update_local_script_engine_with_owner(&engine).unwrap();
+            receiving.advance_script_frame_with(&engine).unwrap();
         });
 
         assert!(

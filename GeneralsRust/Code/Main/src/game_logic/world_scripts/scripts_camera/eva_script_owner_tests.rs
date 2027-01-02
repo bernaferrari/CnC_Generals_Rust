@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 #[test]
 fn eva_announcement_owner_tests_actual_script_toggles_only_driving_world() {
@@ -29,7 +29,7 @@ fn eva_announcement_owner_tests_actual_script_toggles_only_driving_world() {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();

@@ -2,7 +2,6 @@
 #[cfg(feature = "game_client")]
 use super::*;
 use super::NativeCameraContinuation;
-use super::runtime_world_stage::{HostRuntimeWorldStage, StagedHostRuntimeWorld};
 use crate::save_load::{SaveFileManager, SaveFileType, SaveGameInfo};
 use std::sync::Arc;
 
@@ -55,7 +54,6 @@ struct StagedRestoreWorld {
     native_map: super::map_native_admission::NativeMapCandidate,
     logic: crate::game_logic::GameLogic,
     info: SaveGameInfo,
-    runtime_world: StagedHostRuntimeWorld,
     #[cfg(test)]
     shroud: generals_sim::shroud::ShroudSnapshot,
     /// Renderer-owned Drawable state decoded with the logical world.  It is
@@ -387,9 +385,6 @@ mod staged_restore_tests;
 #[path = "fixed_step_boundary_tests.rs"]
 mod fixed_step_boundary_tests;
 
-#[cfg(test)]
-#[path = "native_team_preflight_tests.rs"]
-mod native_team_preflight_tests;
 
 #[cfg(test)]
 #[path = "camera_rule_stage_tests.rs"]

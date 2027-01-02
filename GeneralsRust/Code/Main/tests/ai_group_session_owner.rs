@@ -8,12 +8,12 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
@@ -263,12 +263,12 @@ fn run_action_with_parameters_at(
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(side_index, Some(Box::new(scripts)))
         .unwrap();
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
 }
 

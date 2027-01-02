@@ -6,7 +6,7 @@ pub(super) use super::super::mission_scripts::{
     CameraLookTowardWaypointRequest, CameraModFinalSpeedMultiplierRequest,
     CameraModRollingAverageRequest, CameraMotionBlurRequest, CameraMoveToRequest,
     CameraPathRequest, CameraPitchRequest, CameraRotateRequest, CameraSetDefaultRequest,
-    CameraSlaveModeRequest, CameraZoomRequest, MissionScriptActionHandler, MissionScriptHooks,
+    CameraSlaveModeRequest, CameraZoomRequest, MissionScriptHooks,
     NamedTimerMutation, ScreenShakeRequest, ScriptPopupMessageRequest,
     SetFpsLimitRequest, SuperweaponObjectDisplayMutation, ViewGuardbandRequest,
     VisualSpeedMultiplierRequest,

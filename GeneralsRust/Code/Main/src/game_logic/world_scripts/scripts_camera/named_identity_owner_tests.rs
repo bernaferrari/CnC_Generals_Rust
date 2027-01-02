@@ -49,7 +49,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
             );
             for (world, priority) in [(&mut owner, 37), (&mut peer, 83)] {
                 world
-                    .with_owned_script_engine(|engine, _| {
+                    .with_script_execution(|engine, _| {
                         assert!(engine.set_priority_default("ReceivingPriority", priority));
                         engine.set_object_attack_priority_set(target.0, "ReceivingPriority");
                     })
@@ -79,7 +79,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
                 83
             );
             owner
-                .with_owned_script_engine(|engine, world| {
+                .with_script_execution(|engine, world| {
                     let published = &world.rules.combat_priorities["receivingpriority"];
                     let source = engine.shared_attack_info("ReceivingPriority").unwrap();
                     assert!(std::sync::Arc::ptr_eq(published, &source));

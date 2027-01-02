@@ -473,10 +473,6 @@ impl AIPlayer {
         ai_data: &AiDataView,
     ) {
         let max_dist = Self::aidata_max_recruit_distance(ai_data);
-        let team_factory = self.team_factory.clone();
-        for team in self.team_queue.iter_mut() {
-            Self::bind_inactive_team_handle(&team_factory, team);
-        }
         let mut assigned = self.queued_unit_ids();
         let jobs: Vec<(usize, usize, String, Option<u32>, String, Vec3, bool, u32)> = self
             .team_queue

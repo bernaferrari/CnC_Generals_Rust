@@ -768,11 +768,11 @@ fn versioned_archive_roundtrip_restores_exact_original_garrison_team() {
     builder.restore_from_snapshot(&archive.snapshot, &mut receiver).unwrap();
     let restored = receiver.host_object(object_id).unwrap().work.building_data.as_ref().unwrap();
     assert_eq!(restored.original_team_instance_id, Some(team_id));
-    let restored_name = receiver.team_factory.with_read_without_flushing(|factory| {
+    let restored_name = receiver.team_factory.read(|factory| {
         let team = factory.instances().find_by_id(team_id).unwrap();
         let name = team.read().unwrap().get_name().to_owned();
         name
-    }).unwrap();
+    });
     assert_eq!(restored_name, team_name);
 
     let mut corrupt = archive.snapshot;

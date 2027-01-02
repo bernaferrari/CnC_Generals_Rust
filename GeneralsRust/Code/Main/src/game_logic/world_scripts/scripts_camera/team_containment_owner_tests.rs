@@ -4,7 +4,7 @@ use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 
@@ -142,7 +142,7 @@ fn actual_transport_team_wait_observes_only_driving_roster_and_physical_containm
         owner.host_object(unit).unwrap().transit.contained_by,
         Some(transport)
     );
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     for all in [true, false] {
         assert_eq!(
             HostScriptExecutionDriver::with_interpreter(&mut owner, &engine).team_contained(
@@ -200,7 +200,7 @@ fn authored_cave_index_driver_updates_exact_owner_network_and_rejects_occupied_s
     peer.host_object_mut(peer_cave).unwrap().identity.name = "CaveB".into();
     owner.initialize_receiving_named_cache_for_fixture();
     peer.initialize_receiving_named_cache_for_fixture();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     assert_eq!(
         HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
             .set_named_cave_index("CaveB", 3, None),
@@ -232,7 +232,7 @@ fn authored_cave_index_uses_cached_name_or_calling_object() {
     let (mut owner, cave) = prepare();
     let (mut peer, peer_cave) = prepare();
     assert_eq!(cave, peer_cave);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let run = |world: &mut GameLogic, name: &str, index| {
         let mut action = ScriptAction::new(ScriptActionType::SetCaveIndex);
         action
@@ -257,7 +257,7 @@ fn authored_cave_index_uses_cached_name_or_calling_object() {
     run(&mut owner, "CachedCave", 2);
     assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(2));
 
-    let _invocation = engine.interpreter().enter_object_call(cave.0);
+    let _invocation = engine.enter_object_call(cave.0);
     run(&mut owner, THIS_OBJECT, 3);
     assert_eq!(owner.economy.infrastructure.cave_system.index_of(cave), Some(3));
     assert_eq!(peer.economy.infrastructure.cave_system.index_of(peer_cave), Some(0));
@@ -296,7 +296,7 @@ fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_pee
     peer.host_object_mut(train).unwrap().identity.name = "OwnedTrain".into();
     assert!(owner.add_receiving_named_script_object(train));
     assert!(peer.add_receiving_named_script_object(peer_train));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let context = ScriptContext::at_frame(0);
     let mut action = ScriptAction::new(ScriptActionType::SetTrainHeld);
     action
@@ -375,7 +375,7 @@ fn train_hold_resolves_this_object_from_the_running_subroutine() {
     sub.action = Some(Box::new(action));
     let mut programs = ScriptList::new();
     programs.append_script(Box::new(sub));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.set_script_list_for_player(0, Some(Box::new(programs))).unwrap();
 
     peer.with_own_services(|| {
@@ -397,7 +397,7 @@ impl GameLogic {
     /// Exercise the actual borrowed action ingress from native train fixtures.
     pub(crate) fn execute_train_held_script_for_test(&mut self, name: &str, held: bool) {
         self.with_own_services_mut(|this| {
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             let context = generals_sim::scripting::context::ScriptContext::at_frame(this.timing.frame);
             let mut action = ScriptAction::new(ScriptActionType::SetTrainHeld);
             action

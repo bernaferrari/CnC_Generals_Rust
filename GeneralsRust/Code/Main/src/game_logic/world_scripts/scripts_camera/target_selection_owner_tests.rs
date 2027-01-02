@@ -1,7 +1,7 @@
 //! CPP AIStates5949 + ScriptActions6353: same-action interpreter policy.
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
@@ -61,7 +61,7 @@ fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
     // Admit the definition through the production action and receiving content
     // lookup, so original ScriptEngine Xfer carries the real priority table.
     world
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             assert!(engine.set_priority_default("PolicyPriority", 1));
             let mut action = ScriptAction::new(ScriptActionType::SetAttackPriorityThing);
             action
@@ -209,7 +209,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
         ..Weapon::default()
     });
     world
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             assert!(receiving.scenario.scripting.session_scripts.is_none());
             let mut actions = flag(true);
             let mut first_attack = attack_team();

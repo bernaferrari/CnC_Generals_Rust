@@ -1,5 +1,5 @@
 use gamelogic::player::GameDifficulty;
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, Player, Team};
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -36,12 +36,12 @@ fn difficulty_scripts() -> Box<ScriptList> {
     Box::new(list)
 }
 
-fn run(world: &mut GameLogic, engine: &ScriptEngine, frame: u32) -> [bool; 3] {
+fn run(world: &mut GameLogic, engine: &ScriptInterpreter, frame: u32) -> [bool; 3] {
     world.set_current_frame(u64::from(frame));
     for flag in ["EasyBranch", "NormalBranch", "HardBranch"] {
         engine.set_flag(flag, false).unwrap();
     }
-    world.update_local_script_engine_with_owner(engine).unwrap();
+    world.advance_script_frame_with(engine).unwrap();
     ["EasyBranch", "NormalBranch", "HardBranch"].map(|flag| engine.get_flag(flag).unwrap().value)
 }
 

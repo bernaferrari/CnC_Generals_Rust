@@ -11,7 +11,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -152,13 +152,13 @@ fn install_scripts(world: &mut GameLogic, scripts: ScriptList) {
                 .get_science_from_internal_name(SCIENCE),
             SCIENCE_INVALID,
         );
-        let mut engine = ScriptEngine::new_in_published_world().expect("script engine");
+        let mut engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(0, Some(Box::new(scripts)))
             .expect("script list");
         engine
     });
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
 }
 
@@ -376,7 +376,7 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
                 flag_action(OBSERVER_A),
             ));
             owner
-                .with_owned_script_engine(|engine, _| {
+                .with_script_execution(|engine, _| {
                     engine.set_script_list_for_player(0, Some(Box::new(fresh)))
                 })
                 .unwrap()

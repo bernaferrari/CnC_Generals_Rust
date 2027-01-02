@@ -12,7 +12,6 @@ use std::sync::{Arc, Mutex};
 use crate::localization;
 use game_engine::common::common_services::ApplicationChannels;
 use generals_sim::GameLogicResult;
-use generals_sim::scripting::presentation::ScriptActionHandler;
 use generals_sim::scripting::world::ScriptCameraRequest;
 use glam::Vec3;
 
@@ -70,7 +69,6 @@ fn camera_coord3d_to_world(x: f32, y: f32, z: f32) -> Vec3 {
 include!("script_requests.rs");
 include!("script_hooks.rs");
 include!("script_camera_actions.rs");
-include!("script_actions.rs");
 
 #[cfg(test)]
 include!("tests.rs");

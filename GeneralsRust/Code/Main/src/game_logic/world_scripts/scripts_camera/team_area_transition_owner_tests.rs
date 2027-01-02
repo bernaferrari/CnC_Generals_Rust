@@ -57,9 +57,7 @@ fn team_event_marker_survives_roster_removal_until_script_state_phase() {
         triggers.set_trigger_areas(&[area]);
         triggers.set_current_frame(20);
     }
-    world.inject_host_script_query_snapshot();
     world.set_fixture_object_position(unit, Vec3::new(2.0, 0.0, 2.0));
-    world.inject_host_script_query_snapshot();
     assert!(world
         .team_factory
         .lock()

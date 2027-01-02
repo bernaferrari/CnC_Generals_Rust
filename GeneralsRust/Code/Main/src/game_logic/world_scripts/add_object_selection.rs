@@ -89,7 +89,7 @@ impl GameLogic {
     pub(crate) fn try_add_object_with_team_interpreter(
         &mut self,
         mut object: Object,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<ObjectId> {
         self.validate_external_object_template(&object)?;
@@ -1147,13 +1147,6 @@ impl GameLogic {
         {
             return;
         }
-        let handler = Arc::new(
-            MissionScriptActionHandler::new(self.scenario.scripting.mission_scripts.clone())
-                .in_world(&self.services.world_services),
-        );
-        if let Some(interpreter) = self.script_interpreter_mut() {
-            interpreter.set_action_handler(Some(handler));
-        }
         self.finish_map_script_foundation();
     }
 
@@ -1200,21 +1193,15 @@ impl GameLogic {
         let lists = result
             .map(|result| result.script_lists)
             .unwrap_or_default();
-        let handler = Arc::new(
-            MissionScriptActionHandler::new(self.scenario.scripting.mission_scripts.clone())
-                .in_world(&self.services.world_services),
-        );
-        let Some(scripts) = self.scenario.scripting.session_scripts.as_mut() else {
+        let Some(interpreter) = self.scenario.scripting.session_scripts.as_mut() else {
             log::error!(
                 "Cannot admit map scripts for '{map_name}' without a receiving interpreter"
             );
             return false;
         };
-        let interpreter = scripts.interpreter_mut();
         if let Err(error) = interpreter.admit_map_scripts(
             &lists,
             difficulty,
-            handler,
             |lo, hi| self.timing.logic_random.next_int(lo, hi),
             |name| self.team_factory.script_team_is_singleton(name),
         ) {

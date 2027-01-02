@@ -231,14 +231,14 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                 team, second_team,
                 "both receiving worlds must mint the same numeric Team identity"
             );
-            let enqueue = |scripts: &ScriptEngine| {
+            let enqueue = |scripts: &ScriptInterpreter| {
                 let mut sequence = SequentialScript::new();
                 sequence.team_to_exec_on = Some(team);
                 scripts.append_sequential_script(sequence);
             };
             let installed = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             enqueue(&installed);
-            owner.install_owned_script_engine(installed);
+            owner.install_script_interpreter(installed);
             let running = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             enqueue(&running);
 
@@ -488,7 +488,7 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
                 ));
                 runtime.append_sequential_script(sequence);
                 world.scenario.scripts_loaded = true;
-                world.install_owned_script_engine(runtime);
+                world.install_script_interpreter(runtime);
                 (world, id, team_id)
             };
             let phase = |world: &GameLogic| {

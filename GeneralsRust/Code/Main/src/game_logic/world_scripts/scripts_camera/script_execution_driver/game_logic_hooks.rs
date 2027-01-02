@@ -3,27 +3,24 @@ use super::*;
 
 #[cfg(any(test, feature = "game_client"))]
 impl GameLogic {
-    /// Execute an acceptance interpreter through the actual borrowed Main driver.
-    /// No driver or engine is installed into process state.
-    pub fn update_local_script_engine_with_owner(
+    /// Run one script frame of an interpreter that is not the session's own.
+    pub fn advance_script_frame_with(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        interpreter: &ScriptInterpreter,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|world| {
-            let execution = crate::game_logic::script_execution::ScriptExecution(engine.interpreter());
-            HostScriptExecutionDriver::with_execution(world, execution).advance_frame()
+            HostScriptExecutionDriver::with_execution(world, interpreter).advance_frame()
         })
     }
 
     #[cfg(test)]
-    pub(crate) fn update_local_script_engine_with_effects(
+    pub(crate) fn advance_script_frame_with_effects(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        interpreter: &ScriptInterpreter,
         mut effects: crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|world| {
-            let execution = crate::game_logic::script_execution::ScriptExecution(engine.interpreter());
-            HostScriptExecutionDriver::with_effects(world, execution, effects.reborrow())
+            HostScriptExecutionDriver::with_effects(world, interpreter, effects.reborrow())
                 .advance_frame()
         })
     }
@@ -55,18 +52,18 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn run_object_script_with_interpreter(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: &crate::game_logic::ScriptInterpreter,
         name: &str,
         object: ObjectId,
     ) {
         self.run_object_script_with_effects(
-            self.script_execution_for(engine), name, object, &mut Default::default(),
+            engine, name, object, &mut Default::default(),
         );
     }
 
     pub(crate) fn run_object_script_with_effects(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         name: &str,
         object: ObjectId,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -83,7 +80,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn run_object_script_with_ui(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: &crate::game_logic::ScriptInterpreter,
         name: &str,
         object: ObjectId,
         ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
@@ -102,7 +99,7 @@ impl GameLogic {
             view: None,
         };
         self.run_object_script_with_effects(
-            self.script_execution_for(engine), name, object, &mut effects,
+            engine, name, object, &mut effects,
         )
     }
 
@@ -133,7 +130,7 @@ impl GameLogic {
 
     pub(crate) fn evaluate_owned_script_conditions(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         script: &mut generals_sim::scripting::program::Script,
         player_name: Option<&str>,
     ) -> bool {

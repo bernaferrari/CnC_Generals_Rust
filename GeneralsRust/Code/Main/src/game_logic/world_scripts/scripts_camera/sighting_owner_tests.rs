@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 const OBSERVER: &str = "OwnedSightingObserver";
 const TARGET: &str = "OwnedSightingTarget";
@@ -80,7 +80,7 @@ fn types(unit: &str, list: &str, player: &str) -> Condition {
     condition
 }
 
-fn engine(condition: Condition) -> ScriptEngine {
+fn engine(condition: Condition) -> ScriptInterpreter {
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut action = ScriptAction::new(ScriptActionType::IncrementCounter);
@@ -100,7 +100,7 @@ fn engine(condition: Condition) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("Seen", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -108,7 +108,7 @@ fn engine(condition: Condition) -> ScriptEngine {
     engine
 }
 
-fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
+fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     engine
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
@@ -158,7 +158,6 @@ fn sighting_uses_driving_world_despite_foreign_registry_and_same_ids() {
         assert_eq!((observer, target), (other_observer, other_target));
         second.set_fixture_object_position(other_target, Vec3::new(500.0, 0.0, 500.0));
         // Existing publication is deliberately hostile input, not the query owner.
-        second.inject_host_script_query_snapshot();
         let foreign = std::sync::Arc::new(std::sync::RwLock::new(
             gamelogic::object::Object::new_for_xfer_load(0xfe42_1001, 100.0),
         ));
@@ -489,7 +488,6 @@ fn sighting_supplied_this_object_and_current_player_are_owned_identities() {
         let (mut foreign, foreign_observer, foreign_target) = world();
         assert_eq!(observer, foreign_observer);
         foreign.set_fixture_object_position(foreign_target, Vec3::splat(900.0));
-        foreign.inject_host_script_query_snapshot();
         let names = [TYPE.into()];
         let mut driver = HostScriptExecutionDriver::new(&mut first);
         assert_eq!(
@@ -529,7 +527,7 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         let mut absent_player = before_observer.clone();
 
         session.scenario.scripting.named_script_cache.clear();
-        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
+        assert!(!session.evaluate_owned_script_conditions(&judge, &mut before_observer, None));
         let side_mask = |script: &Script| {
             script.condition.as_ref().unwrap().first_and.as_ref().unwrap()
                 .get_parameter(2).unwrap().get_int() as u32
@@ -537,17 +535,17 @@ fn sighting_caches_side_only_after_resolving_the_observer() {
         assert_eq!(side_mask(&before_observer), 0, "no observer leaves SIDE untouched");
 
         assert!(session.add_receiving_named_script_object(observer));
-        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut absent_player, None));
+        assert!(!session.evaluate_owned_script_conditions(&judge, &mut absent_player, None));
 
         session.roster.players.get_mut(&2).unwrap().map_side.map_player_name = "Later".into();
-        assert!(!session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut absent_player, None),
+        assert!(!session.evaluate_owned_script_conditions(&judge, &mut absent_player, None),
             "an already-failed SIDE is inert even after its player is admitted");
         assert_eq!(side_mask(&absent_player), 0xffff_0000);
 
-        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None));
+        assert!(session.evaluate_owned_script_conditions(&judge, &mut before_observer, None));
         assert_eq!(side_mask(&before_observer), 1 << 2);
         session.roster.players.get_mut(&2).unwrap().map_side.map_player_name = "Renamed".into();
-        assert!(session.evaluate_owned_script_conditions(session.script_execution_for(&judge), &mut before_observer, None),
+        assert!(session.evaluate_owned_script_conditions(&judge, &mut before_observer, None),
             "the cached SIDE still selects the exact player slot");
     });
 }

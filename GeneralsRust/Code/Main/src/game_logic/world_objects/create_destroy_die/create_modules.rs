@@ -25,7 +25,7 @@ impl GameLogic {
     pub(super) fn apply_grant_upgrade_create_on_create_with_interpreter_and_effects_checked(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(obj) = self.objects.get(&object_id) else {
@@ -65,7 +65,7 @@ impl GameLogic {
     pub(crate) fn apply_create_modules_on_build_complete_with_effects(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // Independent callers retain the existing nonfallible surface until their
@@ -82,7 +82,7 @@ impl GameLogic {
     pub(crate) fn apply_create_modules_on_build_complete_with_effects_checked(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(object) = self.objects.get(&object_id) else {

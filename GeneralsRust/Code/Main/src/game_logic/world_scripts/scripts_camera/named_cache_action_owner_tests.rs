@@ -86,7 +86,7 @@ fn authored_countdown_selects_the_exact_special_power_module() {
     let (mut owner, id) = prepare();
     let (peer, peer_id) = prepare();
     assert_eq!(id, peer_id);
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let run = |world: &mut GameLogic, kind, seconds| {
         engine
             .friend_execute_action_with_driver_checked(
@@ -163,7 +163,7 @@ fn team_panel_flag_updates_energy_before_the_next_named_action() {
         &["SourceName", "Powered"],
         Some(1),
     )));
-    let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(team));
     let mut observations = Vec::new();
     {
@@ -208,7 +208,7 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
         &["NamedUnit", "AI Recruitable"],
         Some(1),
     )));
-    let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(team));
     let mut observed = Vec::new();
     {
@@ -239,7 +239,7 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     assert_eq!(id, peer_id);
     assert!(receiving.select_local_player(Some(1)));
     let team = receiving.host_default_team_id(1).unwrap();
-    let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(team));
     let execute = |world: &mut GameLogic, kind, unit, value, frame| {
         world.timing.frame = frame;
@@ -321,7 +321,7 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
             ));
             gamelogic::object::registry::OBJECT_REGISTRY.register_object(701, &foreign);
             owner
-                .with_owned_script_engine(|engine, receiving| {
+                .with_script_execution(|engine, receiving| {
                     assert!(engine.set_priority_default("ExactSet", 37));
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                     let actions = [
@@ -421,7 +421,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
                 .add_parameter(Parameter::with_real(ParameterType::Real, 0.5))
                 .unwrap();
             owner
-                .with_owned_script_engine(|engine, receiving| {
+                .with_script_execution(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                     engine.friend_execute_action_with_driver(
                         &spawn,
@@ -440,7 +440,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
             owner.process_destroy_list();
             assert!(owner.scenario.scripting.named_script_cache.did_exist("SourceName"));
             owner
-                .with_owned_script_engine(|engine, receiving| {
+                .with_script_execution(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                     engine.friend_execute_action_with_driver(
                         &spawn,
@@ -506,7 +506,7 @@ fn actual_named_spawn_preserves_calling_same_name_team_and_missing_this_is_not_c
         )));
         spawn
     };
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut driver = HostScriptExecutionDriver::new(&mut world);
     engine
         .friend_execute_action_with_driver_checked(
@@ -575,7 +575,7 @@ fn reinforcement_uses_the_authored_prototype_name_in_the_receiving_world() {
     };
     admit_spawn_waypoint(&owner);
 
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let run = |owner: &mut GameLogic, name| {
         engine
             .friend_execute_action_with_driver_checked(
@@ -660,7 +660,7 @@ fn waypoint_creation_dispatches_named_and_unnamed_units_in_order() {
         None,
     );
     named.next_action = Some(Box::new(unnamed));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .friend_execute_action_with_driver_checked(
             &named,

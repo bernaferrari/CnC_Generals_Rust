@@ -2,7 +2,7 @@
 //! each later Object::init, including creation while the interpreter is borrowed.
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn world() -> GameLogic {
     let mut world = GameLogic::new();
@@ -89,9 +89,9 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
     let mut action = toggle(false);
     action.next_action = Some(Box::new(spawn()));
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             assert!(world.scenario.scripting.session_scripts.is_none());
-            world.execute_script_team_actions(world.script_execution_for(engine), &action, None);
+            world.execute_script_team_actions(engine, &action, None);
         })
         .unwrap();
     assert!(
@@ -121,8 +121,8 @@ fn detached_interpreter_toggle_changes_same_action_chain_birth_and_only_its_owne
             .armament.bonuses.is_receiving_difficulty_bonus
     );
     owner
-        .with_owned_script_engine(|engine, world| {
-            world.execute_script_team_actions(world.script_execution_for(engine), &toggle(true), None);
+        .with_script_execution(|engine, world| {
+            world.execute_script_team_actions(engine, &toggle(true), None);
         })
         .unwrap();
     assert!(
@@ -181,9 +181,9 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
 #[test]
 fn each_factory_admission_reads_the_current_interpreter_policy() {
     let mut world = world();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.set_objects_should_receive_difficulty_bonus(false);
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     let id = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)
         .unwrap();

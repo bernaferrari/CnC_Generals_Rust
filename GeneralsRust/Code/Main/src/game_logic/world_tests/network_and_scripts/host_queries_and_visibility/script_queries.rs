@@ -200,7 +200,6 @@ fn live_executor_named_team_conditions_use_host_snapshot() {
         team.add_member(id.0);
     }
     logic.initialize_receiving_named_cache_for_fixture();
-    logic.inject_host_script_query_snapshot();
 
     let condition = |kind, parameter_type, name: &str| {
         let mut condition = Condition::new(kind);
@@ -306,7 +305,6 @@ fn host_player_census_injected_for_script_player_conditions() {
         .expect("command center");
     assert!(logic.host_object(id).is_some());
 
-    logic.inject_host_script_query_snapshot();
     let census = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrAmerica").expect("host census");
     assert_eq!(census.money, 4_000);
     assert!(census.has_sufficient_power());
@@ -336,7 +334,6 @@ fn host_player_census_injected_for_script_player_conditions() {
     player.power_produced = 0;
     player.power_consumed = 8;
     logic.add_player(player);
-    logic.inject_host_script_query_snapshot();
     let china = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChina").expect("china census");
     assert_eq!(china.money, 0);
     assert!(!china.has_sufficient_power());
@@ -384,7 +381,6 @@ fn host_player_census_keeps_same_faction_players_distinct() {
         }
     }
 
-    logic.inject_host_script_query_snapshot();
     let a = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChinaA").expect("census A");
     let b = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_query_player_census("PlyrChinaB").expect("census B");
     assert!(a.has_any_objects);
@@ -660,7 +656,6 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
     }
 
     logic.activate_team_for_host_object(id);
-    logic.inject_host_script_query_snapshot();
     {
         let mut factory = logic.team_factory.lock().expect("world team factory");
         let team = factory.find_team("HostHookSquad").expect("leftover team");
@@ -678,11 +673,11 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
     }
 
     let team_id = logic.host_object(id).unwrap().identity.team_instance_id;
-    let interpreter = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let interpreter = crate::game_logic::detached_script_interpreter();
     logic
         .notify_owned_team_of_object_death_with_effects(
             id,
-            Some(logic.script_execution_for(&interpreter)),
+            Some(&interpreter),
             &mut Default::default(),
             None,
         )
@@ -770,7 +765,6 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     assert_eq!(id_a, id_b, "world-local IDs should collide intentionally");
 
     let builder = crate::save_load::snapshot::SnapshotBuilder::new();
-    world_a.inject_host_script_query_snapshot();
     let snapshot_a = builder
         .create_world_snapshot(&world_a)
         .expect("capture world A");
@@ -782,7 +776,6 @@ fn host_trigger_snapshot_capture_is_isolated_between_live_worlds() {
     assert_eq!(a_before.slots[0].trigger_id, 19021);
     assert_eq!(a_before.slots[0].trigger_name, "OwnerProbeAreaA");
 
-    world_b.inject_host_script_query_snapshot();
     let snapshot_b = builder
         .create_world_snapshot(&world_b)
         .expect("capture world B");

@@ -508,7 +508,6 @@ fn player_who_entered_pulses_one_frame() {
         r.set_contained_by_with_partition_owner(Some(bunker), true, fixture_partition_r);
     }
     logic.stamp_player_who_entered(bunker, ranger_id);
-    logic.inject_host_script_query_snapshot();
     assert_eq!(
         gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
         Some(true),
@@ -519,7 +518,6 @@ fn player_who_entered_pulses_one_frame() {
     // module no earlier), so the clearing update is the one after frame 0.
     logic.set_current_frame(1);
     let _ = logic.update_support_states(&[bunker, ranger_id], 1.0 / 30.0);
-    logic.inject_host_script_query_snapshot();
     assert_eq!(
         gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_building_entered_by_player("NamedBunker", "PlyrAmerica"),
         Some(false),

@@ -786,6 +786,7 @@ impl CnCGameEngine {
     pub(super) fn open_native_skirmish(&mut self) -> Result<(), String> {
         let cache = self.ensure_receiving_map_cache();
         native_skirmish::open(&self.control.game_client.ui_owner(), &cache);
+        self.signal_ui_interaction("ShellSkirmishOpened");
         let catalogs = {
             let cache = lock_or_recover(&cache);
             [false, true].map(|system| {
@@ -971,9 +972,7 @@ impl CnCGameEngine {
                 "SkirmishGameOptionsMenu.wnd:ButtonBack" => {
                     native_skirmish::save_preferences(&game);
                     drop(game);
-                    game_client::shell_hooks::signal_ui_interaction(
-                        game_client::shell_hooks::SHELL_SCRIPT_HOOK_SKIRMISH_CLOSED,
-                    );
+                    self.signal_ui_interaction("ShellSkirmishClosed");
                     return Ok(true);
                 }
                 "SkirmishGameOptionsMenu.wnd:ButtonSelectMap" => setup.browse(
@@ -1038,9 +1037,7 @@ impl CnCGameEngine {
                         if let Err(error) = setup.library.save(root) {
                             log::warn!("Could not save recent maps: {error}");
                         }
-                        game_client::shell_hooks::signal_ui_interaction(
-                            game_client::shell_hooks::SHELL_SCRIPT_HOOK_SKIRMISH_CLOSED,
-                        );
+                        self.signal_ui_interaction("ShellSkirmishClosed");
                         return Ok(true);
                     }
                 }

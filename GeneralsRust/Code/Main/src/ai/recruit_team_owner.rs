@@ -1,6 +1,6 @@
 //! AIPlayer.cpp:2516-2614: inactive creation precedes the live recruit scan.
 use super::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 use crate::{lock_factory, read_or_recover, unwrap_lock_result as recover_lock, write_or_recover};
 
@@ -10,14 +10,14 @@ impl GameLogic {
         player: u32,
         name: &str,
         radius: f32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return false;
         };
         let factory = ai.team_factory.clone();
-        let admitted = recover_lock(factory.with_read_without_flushing(|definitions| {
+        let admitted = factory.read(|definitions| {
             let Some(prototype) = definitions.find_team_prototype(name) else {
                 return false;
             };
@@ -31,7 +31,7 @@ impl GameLogic {
                 return false;
             }
             definitions.admitted_prototype_controller(name) == Some(Some(player))
-        }));
+        });
         if !admitted {
             return false;
         }
@@ -52,25 +52,25 @@ impl GameLogic {
             log::error!("AI recruit Team creation failed: {error}");
             return false;
         }
-        let prototype = recover_lock(factory.with_read_without_flushing(|definitions| {
+        let prototype = factory.read(|definitions| {
             definitions
                 .instances()
                 .find_by_id(identity)
                 .filter(|current| std::sync::Arc::ptr_eq(current, &created))?;
             definitions.find_team_prototype(name)
-        }));
+        });
         let Some(prototype) = prototype else {
             return false;
         };
         let Some(ai) = self.behavior.ai_manager.ai_players.get(&player) else {
             return false;
         };
-        if !recover_lock(ai.team_factory.with_read_without_flushing(|definitions| {
+        if !ai.team_factory.read(|definitions| {
             definitions
                 .instances()
                 .find_by_id(identity)
                 .is_some_and(|current| std::sync::Arc::ptr_eq(&current, &created))
-        })) {
+        }) {
             return false;
         }
         // CPP warns for an unauthored home but still uses the raw prototype
@@ -115,7 +115,7 @@ impl GameLogic {
         if recruited == 0 {
             if !prototype.is_singleton() {
                 if let Some(engine) = interpreter {
-                    self.delete_canonical_ai_team_with_interpreter(identity, engine.interpreter());
+                    self.delete_canonical_ai_team_with_interpreter(identity, engine);
                 } else {
                     self.delete_canonical_ai_team(identity);
                 }
@@ -145,7 +145,7 @@ impl GameLogic {
         player: u32,
         name: &str,
         radius: f32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut Option<&mut dyn crate::game_logic::ScriptUiEffects>,
     ) -> bool {
         let mut effects = crate::game_logic::ScriptPresentationEffects {
@@ -257,7 +257,7 @@ mod tests {
         prototype(&mut world, "NestedRecruit", "NestedCallback");
         (world, object)
     }
-    fn engine() -> ScriptEngine {
+    fn engine() -> ScriptInterpreter {
         let mut list = ScriptList::new();
         for (name, first) in [
             ("Recruit", recruit("MainRecruit")),
@@ -283,7 +283,7 @@ mod tests {
             script.action = Some(first);
             list.append_script(Box::new(script));
         }
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
@@ -293,10 +293,10 @@ mod tests {
     fn zero_candidates_still_run_nested_creation_with_borrowed_interpreter_and_ui() {
         let (mut world, object) = fixture();
         world.host_object_mut(object).unwrap().orders.is_recruitable = false;
-        world.install_owned_script_engine(engine());
+        world.install_script_interpreter(engine());
         let mut ui = Ui::default();
         world
-            .with_owned_script_engine(|engine, world| {
+            .with_script_execution(|engine, world| {
                 assert!(world.script_interpreter().is_none());
                 world.run_object_script_with_ui(engine, "Recruit", object, &mut Some(&mut ui));
                 assert!(world.behavior.ai_manager.ai_players.contains_key(&1));

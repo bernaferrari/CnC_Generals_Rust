@@ -22,7 +22,7 @@ fn record_priority_name(names: &mut std::collections::BTreeSet<String>, name: &s
 impl GameLogic {
     pub fn sync_attack_priority_from_script_engine(&mut self) {
         self.with_script_execution(|execution, world| {
-            world.sync_attack_priority_from_receiving_interpreter(execution.interpreter());
+            world.sync_attack_priority_from_receiving_interpreter(execution);
         })
         .expect("post-command priority import owns its receiving interpreter");
     }

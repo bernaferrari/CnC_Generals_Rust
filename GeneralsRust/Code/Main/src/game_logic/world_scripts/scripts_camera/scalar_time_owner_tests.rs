@@ -24,7 +24,7 @@ fn authored_scalar_rotation_final_speed_belongs_to_receiving_view() {
     assert_eq!(peer.mission.script_view.visual_speed_multiplier, 1.0);
     for expected in [2.0, 3.0, 4.0, 5.0] {
         first
-            .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
             .unwrap();
         assert_eq!(
             first.mission.script_view.visual_speed_multiplier, expected,
@@ -58,7 +58,7 @@ fn authored_zoom_only_final_speed_is_immediate_and_does_not_ramp() {
     );
     for _ in 0..4 {
         world
-            .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
             .unwrap();
         assert_eq!(
             world.mission.script_view.visual_speed_multiplier, 5.0,
@@ -84,7 +84,7 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
     let interpreter = run(&mut source, engine(peer.scenario.scripting.mission_scripts.clone(), list));
     for _ in 0..2 {
         source
-            .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
             .unwrap();
     }
     assert_eq!(source.mission.script_view.visual_speed_multiplier, 3.0);
@@ -108,13 +108,13 @@ fn authored_scalar_speed_save_continuation_and_peer_interleaving_are_independent
     ));
     let peer_interpreter = run(&mut peer, engine(source.scenario.scripting.mission_scripts.clone(), peer_list));
     for expected in [4.0, 5.0] {
-        peer.headless_camera_view_offer_with_interpreter(33, Some(peer_interpreter.interpreter()))
+        peer.headless_camera_view_offer_with_interpreter(33, Some(peer_interpreter))
             .unwrap();
         source
-            .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
             .unwrap();
         restored
-            .headless_camera_view_offer_with_interpreter(33, Some(restored_interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(restored_interpreter))
             .unwrap();
         assert_eq!(source.mission.script_view.visual_speed_multiplier, expected);
         assert_eq!(restored.mission.script_view.visual_speed_multiplier, expected);
@@ -173,7 +173,7 @@ fn authored_waypoint_look_and_freeze_angle_keep_the_same_rotation_time_owner() {
     let angle = world.view.session_view.camera.camera_yaw_radians.to_bits();
     for expected in [2.0, 3.0, 4.0, 5.0] {
         world
-            .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
             .unwrap();
         assert_eq!(world.mission.script_view.visual_speed_multiplier, expected);
         assert_eq!(
@@ -227,7 +227,7 @@ fn authored_scalar_rotation_replaces_tracking_identity_before_continuation_captu
     let saved = world.capture_camera_continuation().unwrap();
     GameLogic::decode_camera_continuation(&saved).unwrap();
     world
-        .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+        .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
         .unwrap();
     assert_eq!(world.mission.script_view.visual_speed_multiplier, 2.0);
 }
@@ -260,7 +260,7 @@ fn authored_tracking_freeze_then_near_zero_look_retains_common_curve_and_union_p
     let interpreter = run(&mut owner, engine(peer.scenario.scripting.mission_scripts.clone(), tracking));
     // Exercise an actual tracking offer before interpreting its target union.
     owner
-        .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+        .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
         .unwrap();
     let cached = owner
         .view.session_view
@@ -344,10 +344,10 @@ fn authored_tracking_freeze_then_near_zero_look_retains_common_curve_and_union_p
     let receiving_interpreter = engine(receiving.scenario.scripting.mission_scripts.clone(), ScriptList::new());
     for _ in 0..3 {
         owner
-            .headless_camera_view_offer_with_interpreter(33, Some(owner_interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(owner_interpreter))
             .unwrap();
         receiving
-            .headless_camera_view_offer_with_interpreter(33, Some(receiving_interpreter.interpreter()))
+            .headless_camera_view_offer_with_interpreter(33, Some(receiving_interpreter))
             .unwrap();
         assert_eq!(
             owner.capture_camera_continuation().unwrap(),
@@ -400,7 +400,7 @@ fn authored_tracking_negative_multiplier_uses_original_nearest_rounding_on_live_
     owner.set_fixture_object_position(owner_id, first_target);
     peer.set_fixture_object_position(peer_id, Vec3::new(0., 25., 100.));
     owner
-        .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+        .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
         .unwrap();
     assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 1);
     assert_eq!(
@@ -426,7 +426,7 @@ fn authored_tracking_negative_multiplier_uses_original_nearest_rounding_on_live_
     let second_target = Vec3::new(0., 15., 100.);
     owner.set_fixture_object_position(owner_id, second_target);
     owner
-        .headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter()))
+        .headless_camera_view_offer_with_interpreter(33, Some(interpreter))
         .unwrap();
     assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 2);
     assert_eq!(
@@ -470,8 +470,8 @@ fn authored_look_retarget_restarts_receiving_curve_and_survives_continuation() {
         true,
     ));
     let interpreter = run(&mut owner, engine(peer.scenario.scripting.mission_scripts.clone(), first));
-    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
-    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
+    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter)).unwrap();
+    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter)).unwrap();
     assert_eq!(owner.view.session_view.camera.camera_yaw_frame, 2);
     let start = owner.view.session_view.camera.camera_yaw_radians;
     let mut second = ScriptList::new();
@@ -494,8 +494,8 @@ fn authored_look_retarget_restarts_receiving_curve_and_survives_continuation() {
     let restored_interpreter = engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new());
     for frame in 1..=4 {
         peer.headless_camera_view_offer(33).unwrap();
-        owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
-        restored.headless_camera_view_offer_with_interpreter(33, Some(restored_interpreter.interpreter())).unwrap();
+        owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter)).unwrap();
+        restored.headless_camera_view_offer_with_interpreter(33, Some(restored_interpreter)).unwrap();
         let expected = start + (end - start) * (frame as f32 / 4.);
         assert!((owner.view.session_view.camera.camera_yaw_radians - expected).abs() < 0.00001);
         assert_eq!(owner.view.session_view.camera.camera_yaw_radians.to_bits(), restored.view.session_view.camera.camera_yaw_radians.to_bits());
@@ -519,7 +519,7 @@ fn authored_zero_duration_look_waits_for_first_view_offer() {
     assert_eq!(camera.camera_yaw_frame, 0);
     assert!(camera.rotation_registers.active());
     assert_eq!(camera.camera_yaw_radians.to_bits(), before.to_bits());
-    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
+    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter)).unwrap();
     assert_eq!(owner.view.session_view.camera.camera_yaw_radians.to_bits(), end.to_bits());
     assert!(!owner.view.session_view.camera.rotation_registers.active());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
@@ -534,7 +534,7 @@ fn authored_path_look_changes_angles_without_restarting_path_clock() {
     first.append_script(script("PathBeforeLook", vec![action_move_for_modifier()], true));
     let interpreter = run(&mut owner, engine(peer.scenario.scripting.mission_scripts.clone(), first));
     for _ in 0..3 {
-        owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
+        owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter)).unwrap();
     }
     let motion = &owner.view.session_view.scripted.motion;
     assert!(motion.active);
@@ -555,6 +555,6 @@ fn authored_path_look_changes_angles_without_restarting_path_clock() {
     assert_ne!(motion.angles, angles);
     assert!(!owner.view.session_view.camera.rotation_registers.active());
     assert_eq!(peer.capture_camera_continuation().unwrap(), peer_before);
-    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter.interpreter())).unwrap();
+    owner.headless_camera_view_offer_with_interpreter(33, Some(interpreter)).unwrap();
     assert!(owner.view.session_view.scripted.motion.elapsed_ms > elapsed);
 }

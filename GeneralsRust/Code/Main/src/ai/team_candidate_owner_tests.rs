@@ -99,7 +99,7 @@ fn fixture_with_new_team_condition(
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
     world
-        .with_owned_script_engine(|engine, _| {
+        .with_script_execution(|engine, _| {
             engine.set_script_list_for_player(1, Some(Box::new(scripts)))
         })
         .unwrap()

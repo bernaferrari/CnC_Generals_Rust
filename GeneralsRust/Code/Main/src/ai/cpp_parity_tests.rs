@@ -11,10 +11,7 @@ fn install_player_team_prototype(
     // Player::initFromDict copies the side script list into the receiving
     // world's ScriptEngine. Seeding the process compatibility engine cannot
     // satisfy this world's production-condition evaluation.
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_with_services(
-        &logic.services.world_services,
-    )
-    .expect("receiving script engine");
+    let engine = crate::game_logic::new_script_interpreter(logic.services.world_services.common());
     let mut or_c = generals_sim::scripting::program::OrCondition::new();
     or_c.set_first_and_condition(Some(Box::new(generals_sim::scripting::program::Condition::new(
         generals_sim::scripting::program::ConditionType::ConditionTrue,
@@ -27,7 +24,7 @@ fn install_player_team_prototype(
     engine
         .set_script_list_for_player(leftover_index as usize, Some(Box::new(list)))
         .expect("install AlwaysBuild on receiving side");
-    logic.install_owned_script_engine(engine);
+    logic.install_script_interpreter(engine);
     {
         let mut tf = logic.team_factory.lock().expect("world team factory");
         let mut proto = generals_sim::team::TeamPrototype::new(team_name.into());

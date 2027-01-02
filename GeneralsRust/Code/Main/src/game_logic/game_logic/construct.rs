@@ -14,6 +14,17 @@ impl GameLogic {
         self.view.display_options.draw_icon_ui
     }
 
+    /// C++ `Drawable::drawIconUI` (`Drawable.cpp:2740`) draws nothing while a
+    /// script fades the screen.
+    pub(crate) fn icons_are_drawn(&self) -> bool {
+        use generals_sim::scripting::frame::TFade;
+
+        self.get_draw_icon_ui()
+            && self
+                .script_interpreter()
+                .is_none_or(|interpreter| interpreter.frame().fade.mode == TFade::None)
+    }
+
     pub(crate) fn set_draw_icon_ui(&mut self, enabled: bool) {
         self.view.display_options.draw_icon_ui = enabled;
     }
@@ -205,7 +216,7 @@ impl GameLogic {
                     mission_script_failures: 0,
                     session_difficulty: None,
                     session_scripts: Some(Box::new(
-                        crate::game_logic::script_execution::SessionScripts::new(&world_services),
+                        crate::game_logic::script_execution::new_script_interpreter(world_services.common()),
                     )),
                     script_input_enabled: true,
                     intro_movie_playing: false,

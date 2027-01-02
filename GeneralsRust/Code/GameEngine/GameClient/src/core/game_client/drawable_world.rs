@@ -56,6 +56,8 @@ pub struct DrawableState {
     pub(super) ray_effects: crate::effects::ray_effect_registry::RayEffectSystem,
     /// C++ GameClient.cpp480 prepends each newly constructed Drawable.
     pub(super) native_drawable_order: Vec<DrawableId>,
+    /// The wind of the driving world, which bends drawables that sway.
+    pub(super) breeze: Option<crate::terrain::BreezeInfo>,
     pub(super) owned_laser_order: Vec<DrawableId>,
     pub(super) drawable_map: game_engine::common::fast_hash::FxHashMap<DrawableId, Box<dyn Drawable>>,
     pub(super) drawable_object_map: game_engine::common::fast_hash::FxHashMap<ObjectID, DrawableId>,
@@ -80,6 +82,7 @@ impl DrawableState {
             reserved_archive_ids: None,
             ray_effects: Default::default(),
             native_drawable_order: Vec::new(),
+            breeze: None,
             owned_laser_order: Vec::new(),
             drawable_map: game_engine::common::fast_hash::FxHashMap::with_capacity_and_hasher(super::super::DRAWABLE_HASH_SIZE, Default::default()),
             drawable_object_map: game_engine::common::fast_hash::FxHashMap::default(),

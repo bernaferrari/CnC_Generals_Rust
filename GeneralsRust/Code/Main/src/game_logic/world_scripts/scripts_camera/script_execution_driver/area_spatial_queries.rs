@@ -227,12 +227,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(trigger) = world.trigger_area_by_canonical_name(&area) else {
             return ScriptOwnerQuery::Missing;
         };
-        ScriptOwnerQuery::Present(gamelogic::scripting::host_object_did_enter(
-            &world,
-            id.0,
-            &trigger,
-            self.world.timing.frame,
-        ))
+        ScriptOwnerQuery::Present(world.did_enter(id.0, &trigger, self.world.timing.frame))
     }
 
     pub(super) fn drive_named_exited_area(
@@ -256,12 +251,7 @@ impl HostScriptExecutionDriver<'_> {
         let Some(trigger) = world.trigger_area_by_canonical_name(&area) else {
             return ScriptOwnerQuery::Missing;
         };
-        ScriptOwnerQuery::Present(gamelogic::scripting::host_object_did_exit(
-            &world,
-            id.0,
-            &trigger,
-            self.world.timing.frame,
-        ))
+        ScriptOwnerQuery::Present(world.did_exit(id.0, &trigger, self.world.timing.frame))
     }
 
     pub(super) fn drive_building_entered_by_player(

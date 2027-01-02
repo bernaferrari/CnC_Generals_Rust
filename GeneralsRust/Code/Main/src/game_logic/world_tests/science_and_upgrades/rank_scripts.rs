@@ -1,6 +1,6 @@
 //! Authored rank changes through the borrowed world and UI.
 use crate::game_logic::{GameLogic, Player, Team};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_PLAYER,
@@ -61,13 +61,13 @@ fn run(world: &mut GameLogic, side: usize, actions: Vec<ScriptAction>) {
     }
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(side, Some(Box::new(list)))
         .unwrap();
     let mut ui = RankUi::default();
     world
-        .update_local_script_engine_with_effects(
+        .advance_script_frame_with_effects(
             &engine,
             ScriptPresentationEffects {
                 ui: Some(&mut ui),

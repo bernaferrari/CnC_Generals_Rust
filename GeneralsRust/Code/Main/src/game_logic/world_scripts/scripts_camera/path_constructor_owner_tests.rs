@@ -44,7 +44,7 @@ fn authored(
     list.append_script(script("OwnedCameraPath", actions, true));
     owner.timing.frame += 1;
     let receiving_engine = run(owner, engine(Arc::clone(foreign), list));
-    owner.install_owned_script_engine(receiving_engine);
+    owner.install_script_interpreter(receiving_engine);
 }
 fn assert_path(owner: &GameLogic, x: f32, yaw: f32, start: Vec3) {
     let path = &owner.view.session_view.scripted.motion;

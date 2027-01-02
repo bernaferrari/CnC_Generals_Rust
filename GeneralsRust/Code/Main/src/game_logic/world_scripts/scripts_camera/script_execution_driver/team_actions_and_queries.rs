@@ -7,17 +7,9 @@ impl HostScriptExecutionDriver<'_> {
         &mut self,
         runtime: &generals_sim::scripting::interpreter::ScriptInterpreter,
     ) -> Option<generals_sim::GameLogicResult<()>> {
-        let Some(engine) = self
-            .interpreter
-            .filter(|engine| std::ptr::eq(engine.interpreter(), runtime))
-        else {
-            return Some(Err(generals_sim::GameLogicError::Configuration(
-                "Team-state phase requires the running interpreter's script executor".into(),
-            )));
-        };
         Some(
             self.world
-                .update_owned_script_team_states_with_effects(engine, &mut self.ui),
+                .update_owned_script_team_states_with_effects(runtime, &mut self.ui),
         )
     }
 

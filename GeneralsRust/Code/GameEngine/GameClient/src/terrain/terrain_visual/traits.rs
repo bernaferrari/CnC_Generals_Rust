@@ -265,10 +265,7 @@ impl TerrainVisualImpl {
         if tree_cpu_completed {
             self.update_tree_meshes_after_cpu(motion, None);
         } else {
-            match motion {
-                Some(motion) => self.update_tree_meshes_for_motion(motion, client_random),
-                None => self.update_tree_meshes(client_random),
-            }
+            self.update_tree_meshes(motion, client_random);
         }
         self.advance_terrain_clock(motion);
         self.refresh_terrain_view(view_matrix, projection_matrix, snow_camera, snow, motion)
@@ -752,10 +749,7 @@ impl TerrainVisualImpl {
         if tree_cpu_completed {
             self.update_tree_meshes_after_cpu(motion, None);
         } else {
-            match motion {
-                Some(motion) => self.update_tree_meshes_for_motion(motion, client_random),
-                None => self.update_tree_meshes(client_random),
-            }
+            self.update_tree_meshes(motion, client_random);
         }
         let road_meshes_elapsed = road_meshes_started.elapsed();
 

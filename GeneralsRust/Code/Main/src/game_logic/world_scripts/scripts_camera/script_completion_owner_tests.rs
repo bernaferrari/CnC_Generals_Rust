@@ -1,6 +1,7 @@
 //! C++ ScriptConditions.cpp1427–1438 queries and flushes the driving engine.
 use super::*;
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
@@ -19,8 +20,8 @@ fn message(text: &str) -> Box<ScriptAction> {
     Box::new(action)
 }
 
-fn authored(retained: Option<Arc<MissionScriptHooks>>) -> ScriptEngine {
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+fn authored(retained: Option<Arc<MissionScriptHooks>>) -> ScriptInterpreter {
+    let mut engine = crate::game_logic::detached_script_interpreter();
     if let Some(hooks) = retained {
         engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(hooks))));
     }
@@ -28,7 +29,7 @@ fn authored(retained: Option<Arc<MissionScriptHooks>>) -> ScriptEngine {
     engine
 }
 
-fn install_completion_scripts(engine: &mut ScriptEngine, name: &str) {
+fn install_completion_scripts(engine: &mut ScriptInterpreter, name: &str) {
     let mut list = ScriptList::new();
     for (kind, label) in [
         (ConditionType::HasFinishedSpeech, "speech"),
@@ -60,19 +61,19 @@ fn install_completion_scripts(engine: &mut ScriptEngine, name: &str) {
         .unwrap();
 }
 
-fn walk(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
-    world.install_owned_script_engine(engine);
+fn walk(world: &mut GameLogic, engine: ScriptInterpreter) -> ScriptInterpreter {
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
-    world.take_legacy_script_engine_for_test().unwrap()
+    world.take_script_interpreter().unwrap()
 }
 
-fn seed(world: &mut GameLogic, engine: &ScriptEngine, speech: u32, audio: u32, frame: u32) {
+fn seed(world: &mut GameLogic, engine: &ScriptInterpreter, speech: u32, audio: u32, frame: u32) {
     world.timing.frame = frame;
     saved_timers(engine, speech, audio);
 }
 
-fn completion_frame(engine: &ScriptEngine, speech: bool, name: &str) -> Option<u32> {
+fn completion_frame(engine: &ScriptInterpreter, speech: bool, name: &str) -> Option<u32> {
     let tail = engine.snapshot_xfer_tail();
     let timers = if speech {
         tail.testing_speech
@@ -158,9 +159,9 @@ fn first_completion_query_measures_the_receiving_worlds_audio() {
             }
 
             // Swapping unstarted interpreters crosses their legacy service handles.
-            let mut first_engine = ScriptEngine::new_with_services(&second.services.world_services).unwrap();
-            let mut second_engine = ScriptEngine::new_with_services(&first.services.world_services).unwrap();
-            let mut stereo_engine = ScriptEngine::new_with_services(&first.services.world_services).unwrap();
+            let mut first_engine = crate::game_logic::new_script_interpreter(second.services.world_services.common());
+            let mut second_engine = crate::game_logic::new_script_interpreter(first.services.world_services.common());
+            let mut stereo_engine = crate::game_logic::new_script_interpreter(first.services.world_services.common());
             install_completion_scripts(&mut first_engine, NAME);
             install_completion_scripts(&mut second_engine, NAME);
             install_completion_scripts(&mut stereo_engine, NAME);
@@ -222,7 +223,7 @@ fn completion_queries_use_authored_names_including_empty_strings() {
             for name in [THIS_TEAM, "", " "] {
                 let mut world = GameLogic::new();
                 world.timing.frame = 10;
-                let mut engine = ScriptEngine::new_in_published_world().unwrap();
+                let mut engine = crate::game_logic::detached_script_interpreter();
                 install_completion_scripts(&mut engine, name);
                 let mut tail = engine.snapshot_xfer_tail();
                 tail.testing_speech = vec![(name.into(), 11)];
@@ -339,7 +340,7 @@ fn actual_main_timed_audio_queries_use_the_driver_without_a_retained_handler() {
 }
 
 // Canonical timer rows are the actual ScriptEngine Xfer state, not hook seeds.
-fn saved_timers(engine: &ScriptEngine, speech: u32, audio: u32) {
+fn saved_timers(engine: &ScriptInterpreter, speech: u32, audio: u32) {
     let mut tail = engine.snapshot_xfer_tail();
     tail.testing_speech = vec![(NAME.into(), speech)];
     tail.testing_audio = vec![(NAME.into(), audio)];
@@ -438,9 +439,9 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             );
             let foreign = authored(None);
             saved_timers(&foreign, 80, 90);
-            source.install_owned_script_engine(engine);
+            source.install_script_interpreter(engine);
             let persist = world_runtime_persist::capture_world_runtime(&source);
-            let source_engine = source.take_legacy_script_engine_for_test().unwrap();
+            let source_engine = source.take_script_interpreter().unwrap();
             let encoded = generals_save::codec::encode(&persist).unwrap();
             let restored_persist: world_runtime_persist::WorldRuntimeSnapshot =
                 generals_save::codec::decode_exact(&encoded).unwrap();
@@ -449,9 +450,9 @@ fn actual_main_completion_continues_through_typed_script_restore() {
             assert_eq!(tail.testing_audio, [(NAME.into(), 30)]);
             let mut restored = GameLogic::new();
             restored.timing.frame = 19;
-            restored.install_owned_script_engine(authored(None));
+            restored.install_script_interpreter(authored(None));
             world_runtime_persist::restore_world_runtime(&restored_persist, &mut restored).unwrap();
-            let engine = restored.take_legacy_script_engine_for_test().unwrap();
+            let engine = restored.take_script_interpreter().unwrap();
             let engine = walk(&mut restored, engine);
             assert_eq!(
                 restored.scenario.scripting.new_script_messages,
@@ -519,7 +520,7 @@ fn headless_completion_loads_retail_audio_without_opening_a_device() {
             common.system.runtime_global_data.write().writable.audio_on = true;
             let random = world.timing.logic_random.seed_words();
             let mut engine =
-                ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+                crate::game_logic::new_script_interpreter(world.services.world_services.common());
             install_completion_scripts(&mut engine, "GUIClick");
             world.timing.frame = 10;
             world.with_own_services_mut(|world| {

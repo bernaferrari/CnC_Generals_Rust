@@ -26,7 +26,7 @@ fn side(kind: ConditionType, name: &str) -> Condition {
 
 #[test]
 fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_changes() {
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::program::{OrCondition, Script};
 
     let (mut owner, unit, _) = world();
@@ -44,9 +44,9 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
-    let engine = ScriptEngine::new_with_services(&owner.services.world_services).unwrap();
-    engine.interpreter().set_object_count_changed_frame(17);
-    assert!(owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
+    let engine = crate::game_logic::new_script_interpreter(owner.services.world_services.common());
+    engine.set_object_count_changed_frame(17);
+    assert!(owner.evaluate_owned_script_conditions(&engine, &mut script, None));
     owner
         .host_object_mut(unit)
         .unwrap()
@@ -55,9 +55,9 @@ fn unit_count_comparison_keeps_its_result_until_the_receiving_count_frame_change
     peer.script_interpreter()
         .unwrap()
         .set_object_count_changed_frame(18);
-    assert!(owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
-    engine.interpreter().set_object_count_changed_frame(19);
-    assert!(!owner.evaluate_owned_script_conditions(owner.script_execution_for(&engine), &mut script, None));
+    assert!(owner.evaluate_owned_script_conditions(&engine, &mut script, None));
+    engine.set_object_count_changed_frame(19);
+    assert!(!owner.evaluate_owned_script_conditions(&engine, &mut script, None));
 }
 
 #[test]
@@ -93,8 +93,8 @@ fn factory_birth_and_physical_retirement_refresh_only_the_receiving_script_censu
     let mut peer_script = owner_script.clone();
     let evaluate = |world: &mut GameLogic, script: &mut Script| {
         world
-            .with_owned_script_engine(|interpreter, world| {
-                world.evaluate_owned_script_conditions(world.script_execution_for(interpreter), script, None)
+            .with_script_execution(|interpreter, world| {
+                world.evaluate_owned_script_conditions(interpreter, script, None)
             })
             .unwrap()
     };
@@ -199,7 +199,7 @@ fn owned_player_census_conditions_ignore_same_id_peer_and_observe_live_mutation(
 #[test]
 fn built_by_player_requires_owned_literal_definition_before_type_list_expansion() {
     use generals_sim::scripting::program::{OrCondition, Script};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     let (mut owner, unit, _) = world();
     // Only the second owner's startup content authors the literal template.
     let (mut peer, _, _) = world_with(
@@ -208,11 +208,11 @@ fn built_by_player_requires_owned_literal_definition_before_type_list_expansion(
         "",
     );
     owner.host_object_mut(unit).unwrap().status.effectively_dead = true;
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
     list.add_object_type(game_engine::common::ascii_string::AsciiString::from("OwnedNamedInfantry"));
     engine.set_object_types("OwnerInfantryList".into(), list);
-    owner.install_owned_script_engine(engine);
+    owner.install_script_interpreter(engine);
     for (name, expected) in [("OwnerInfantryList", false), ("OwnedNamedInfantry", true)] {
         let mut condition = Condition::new(ConditionType::BuiltByPlayer);
         condition
@@ -233,8 +233,8 @@ fn built_by_player_requires_owned_literal_definition_before_type_list_expansion(
         script.condition = Some(Box::new(branch));
         assert_eq!(
             owner
-                .with_owned_script_engine(|engine, world| world.evaluate_owned_script_conditions(
-                    world.script_execution_for(engine),
+                .with_script_execution(|engine, world| world.evaluate_owned_script_conditions(
+                    engine,
                     &mut script,
                     None
                 ))
@@ -415,7 +415,7 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
     use generals_sim::scripting::program::{
         Parameter, ParameterType, ScriptAction, ScriptActionType,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     let mut world = GameLogic::new();
     let mut first = Player::new(1, Team::USA, "Initial first display", true)
@@ -474,7 +474,7 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
     action
         .add_parameter(Parameter::with_int(ParameterType::Int, 4))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.friend_execute_action_with_driver(
         &action,
         None,

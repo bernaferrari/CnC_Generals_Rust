@@ -9,7 +9,7 @@ use game_client::gui::control_bar::ControlBar;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Script, ScriptAction, ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::presentation::ScriptActionHandler;
 use std::sync::Arc;
 
@@ -137,7 +137,7 @@ fn world() -> GameLogic {
     world.select_objects_no_sound(0, vec![ObjectId(42)]);
     world
 }
-fn interpreter(kinds: &[ScriptActionType]) -> ScriptEngine {
+fn interpreter(kinds: &[ScriptActionType]) -> ScriptInterpreter {
     let mut next = None;
     for kind in kinds.iter().rev().copied() {
         let mut action = ScriptAction::new(kind);
@@ -154,7 +154,7 @@ fn interpreter(kinds: &[ScriptActionType]) -> ScriptEngine {
     script.action = next;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();

@@ -89,7 +89,7 @@ fn probes(drawable: &mut BasicDrawable, count: u64) -> Arc<Events> {
 fn step(drawable: &mut BasicDrawable, particles: &mut ParticleSystemManager, frame: u32) {
     drawable.set_current_frame(frame);
     drawable
-        .update_native_client_modules(Some(particles), false, None)
+        .update_native_client_modules(Some(particles), false, None, None)
         .unwrap();
     drawable.update_after_client_modules(frame);
 }

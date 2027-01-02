@@ -27,7 +27,7 @@ fn action(kind: ScriptActionType, name: &str) -> ScriptAction {
 }
 fn execute(
     world: &mut GameLogic,
-    engine: &gamelogic::scripting::engine::ScriptEngine,
+    engine: &crate::game_logic::ScriptInterpreter,
     kind: ScriptActionType,
     name: &str,
 ) {
@@ -55,16 +55,16 @@ fn roster(world: &mut GameLogic, name: &str, members: &[ObjectId]) {
 
 #[test]
 fn topple_action_updates_the_interpreter_that_runs_it() {
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::context::ScriptContext;
 
     let (mut receiving, _, _) = world();
     receiving
-        .with_owned_script_engine(|engine, _| {
+        .with_script_execution(|engine, _| {
             engine.set_topple_direction("FutureStructure", Some(Vec3::X));
         })
         .unwrap();
-    let supplied = ScriptEngine::new_in_published_world().unwrap();
+    let supplied = crate::game_logic::detached_script_interpreter();
     let mut topple = action(ScriptActionType::NamedSetToppleDirection, "FutureStructure");
     topple
         .add_parameter(Parameter::with_coord(ParameterType::Coord3D, Vec3::Y))
@@ -84,7 +84,7 @@ fn topple_action_updates_the_interpreter_that_runs_it() {
     );
     assert_eq!(
         receiving
-            .with_owned_script_engine(
+            .with_script_execution(
                 |engine, _| engine.topple_direction_for_name("FutureStructure")
             )
             .flatten(),
@@ -236,7 +236,7 @@ fn named_delete_and_missing_kill_leave_same_id_peer_unchanged() {
     let (mut owner, id, target) = world();
     let (peer, peer_id, _) = world();
     assert_eq!(id, peer_id);
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     execute(&mut owner, &engine, ScriptActionType::NamedKill, "Missing");
     assert!(owner.host_object(id).unwrap().is_alive());
     execute(
@@ -264,7 +264,7 @@ fn team_delete_living_uses_effectively_dead_state_instead_of_health() {
         .unwrap()
         .status
         .effectively_dead = true;
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     execute(
         &mut owner,
         &engine,
@@ -285,7 +285,7 @@ fn team_kill_uses_the_receiving_roster_and_isolates_same_id_peer() {
     assert_eq!((id, target), (peer_id, peer_target));
     roster(&mut owner, "OwnedKillLifecycle", &[id, target]);
     roster(&mut peer, "OwnedKillLifecycle", &[peer_id, peer_target]);
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     execute(
         &mut owner,
         &engine,
@@ -329,7 +329,7 @@ fn team_kill_requires_the_exact_team_instance_not_only_the_prototype_name() {
         // is exact instance identity. Matching prototype names must not alias it.
         object.identity.team_instance_id = Some(first_id);
     }
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     execute(
         &mut owner,
         &engine,
@@ -430,7 +430,7 @@ End
     );
     roster(&mut owner, "OwnedBeaconLifecycle", &[beacon]);
 
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     execute(
         &mut owner,
         &engine,
@@ -457,7 +457,7 @@ fn refresh_radar_script_action_targets_only_the_receiving_world() {
     let owner_generation = owner.radar().terrain_generation();
     let peer_generation = peer.radar().terrain_generation();
     let peer_texture = peer.radar().get_terrain_texture().to_vec();
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let context = generals_sim::scripting::context::ScriptContext::at_frame(11);
     let mut driver = HostScriptExecutionDriver::with_interpreter(&mut owner, &engine);
     engine.friend_execute_action_with_driver(
@@ -475,7 +475,7 @@ fn refresh_radar_script_action_targets_only_the_receiving_world() {
 #[test]
 fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
     use crate::golden_campaign::scripted_campaign_win;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::context::ScriptContext;
 
     for (action, expected) in [
@@ -484,9 +484,9 @@ fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
         (ScriptActionType::Defeat, false),
     ] {
         let mut owner = GameLogic::new();
-        let engine = ScriptEngine::new_with_services(&owner.services.world_services).unwrap();
+        let engine = crate::game_logic::new_script_interpreter(owner.services.world_services.common());
         engine.set_campaign_victorious(true);
-        assert!(!scripted_campaign_win(engine.interpreter()));
+        assert!(!scripted_campaign_win(engine));
         engine.set_campaign_victorious(!expected);
         engine
             .friend_execute_action_with_driver_checked(
@@ -497,7 +497,7 @@ fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
             )
             .unwrap();
         assert!(engine.is_game_ending());
-        assert_eq!(scripted_campaign_win(engine.interpreter()), expected);
+        assert_eq!(scripted_campaign_win(engine), expected);
     }
 }
 
@@ -505,13 +505,13 @@ fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
 fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
     use game_engine::common::common_services::ApplicationChannels;
     use game_engine::common::message_stream::GameMessageType;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::context::ScriptContext;
 
     let application = std::sync::Arc::new(ApplicationChannels::new());
     let mut owner = GameLogic::in_application(&application);
     let mut peer = GameLogic::in_application(&application);
-    let engine = ScriptEngine::new_with_services(&peer.services.world_services).unwrap();
+    let engine = crate::game_logic::new_script_interpreter(peer.services.world_services.common());
     engine
         .friend_execute_action_with_driver_checked(
             &ScriptAction::new(ScriptActionType::Quickvictory),
@@ -520,13 +520,13 @@ fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
             &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, Default::default()),
         )
         .unwrap();
-    let saved = engine.interpreter().capture_continuation(Vec::new());
+    let saved = engine.capture_continuation(Vec::new());
     assert_eq!(saved.end_game_timer, 1);
     assert!(owner.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
     assert!(peer.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
 
-    let restored = ScriptEngine::new_with_services(&peer.services.world_services).unwrap();
-    restored.interpreter().restore_archive_continuation(&saved);
+    let restored = crate::game_logic::new_script_interpreter(peer.services.world_services.common());
+    restored.restore_archive_continuation(&saved);
     owner.timing.frame = 1;
     HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
@@ -537,7 +537,7 @@ fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
         [message] if matches!(message.get_type(), GameMessageType::ClearGameData)
     ));
     assert!(peer.timing.replay_pending.take_lifecycle_messages_owned().is_empty());
-    assert_eq!(restored.interpreter().frame().mission_timers.end_game, 0);
+    assert_eq!(restored.frame().mission_timers.end_game, 0);
     owner.timing.frame = 2;
     HostScriptExecutionDriver::with_test_effects(&mut owner, &restored, Default::default())
         .advance_frame()
@@ -551,7 +551,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
     use crate::game_logic::{
         ScriptPopupMessageRequest, ScriptPresentationEffects, ScriptUiEffects,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::{GameLogicResult, scripting::context::ScriptContext};
 
     #[derive(Default)]
@@ -622,7 +622,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
 
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
-    let mut interpreter = ScriptEngine::new_with_services(&peer.services.world_services).unwrap();
+    let mut interpreter = crate::game_logic::new_script_interpreter(peer.services.world_services.common());
     interpreter.set_action_handler(Some(std::sync::Arc::new(MissionScriptActionHandler::new(
         peer.scenario.scripting.mission_scripts.clone(),
     ))));
@@ -679,7 +679,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
         Some("Menus/Victorious.wnd")
     );
     assert_eq!(
-        interpreter.interpreter().frame().mission_timers.end_game,
+        interpreter.frame().mission_timers.end_game,
         120
     );
     assert!(!owner.script_input_enabled());
@@ -714,13 +714,13 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
         .unwrap();
     owner.host_object_mut(id).unwrap().identity.name = "ToppleTarget".into();
     owner.initialize_receiving_named_cache_for_fixture();
-    let supplied = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
-    let foreign = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let supplied = crate::game_logic::detached_script_interpreter();
+    let foreign = crate::game_logic::detached_script_interpreter();
     supplied.set_topple_direction("ToppleTarget", Some(glam::Vec3::new(0.0, 1.0, 0.0)));
     foreign.set_topple_direction("ToppleTarget", Some(glam::Vec3::new(1.0, 0.0, 0.0)));
     struct NestedKill<'a> {
         owner: &'a mut GameLogic,
-        supplied: &'a gamelogic::scripting::engine::ScriptEngine,
+        supplied: &'a crate::game_logic::ScriptInterpreter,
     }
     impl generals_sim::scripting::driver::ScriptExecutionDriver for NestedKill<'_> {
         fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
@@ -778,7 +778,7 @@ fn player_kill_targets_exact_same_faction_owner_and_missing_is_inert() {
     let other = owner
         .create_object_for_player("OwnedNamedInfantry", 3, Vec3::ZERO)
         .unwrap();
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     execute(&mut owner, &engine, ScriptActionType::PlayerKill, "Missing");
     assert!(owner.player_elimination(1).is_none());
     assert!(owner.host_object(id).unwrap().is_alive());

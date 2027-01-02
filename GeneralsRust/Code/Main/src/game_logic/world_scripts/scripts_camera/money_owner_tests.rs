@@ -4,7 +4,7 @@ use super::*;
 use generals_sim::scripting::program::{
     LOCAL_PLAYER, Parameter, ParameterType, ScriptAction, ScriptActionType,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn world(cash: u32) -> GameLogic {
     let mut world = GameLogic::new();
@@ -15,7 +15,7 @@ fn world(cash: u32) -> GameLogic {
     world
 }
 fn execute(world: &mut GameLogic, kind: ScriptActionType, player: &str, amount: i32) {
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut action = ScriptAction::new(kind);
     action
         .add_parameter(Parameter::with_string(ParameterType::Side, player.into()))

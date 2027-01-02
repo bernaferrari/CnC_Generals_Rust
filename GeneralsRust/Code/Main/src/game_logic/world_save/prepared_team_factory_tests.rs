@@ -1,7 +1,7 @@
 //! Actual receiving map foundation; CPP Team.cpp198 / PlayerList.cpp159.
 use super::*;
 use game_engine::common::well_known_keys::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::program::{
     Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,
 };
@@ -111,8 +111,8 @@ fn actual_retail_map_factory_uses_prepared_sparse_slots_and_receiving_controller
     );
 }
 
-fn callback_engine() -> ScriptEngine {
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+fn callback_engine() -> ScriptInterpreter {
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut list = ScriptList::new();
     for (name, kind, amount) in [
         ("First", ScriptActionType::SetCounter, 1),
@@ -172,7 +172,7 @@ fn prepared_authored_default_retains_configuration_and_callback_order() {
             world.add_player(neutral);
             world.with_own_services_mut(|world| {
                 let engine = callback_engine();
-                world.install_owned_script_engine(engine);
+                world.install_script_interpreter(engine);
             });
             let (side, definitions) = world.with_own_services(|| {
                 let mut side = Dict::new();

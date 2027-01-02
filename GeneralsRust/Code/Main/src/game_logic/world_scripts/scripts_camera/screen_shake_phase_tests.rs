@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use std::sync::Arc;
 
 fn world() -> (GameLogic, [ObjectId; 2]) {
@@ -127,7 +127,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             let (mut peer, peer_ids) = world_fx(Some(&catalog));
             assert_eq!(ids, peer_ids);
             let peer_before = peer.capture_camera_continuation().unwrap();
-            let mut engine = ScriptEngine::new_in_published_world().unwrap();
+            let mut engine = crate::game_logic::detached_script_interpreter();
             // A mistaken retained-handler fallback would mutate the actual peer.
             engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
                 peer.scenario.scripting.mission_scripts.clone(),
@@ -193,7 +193,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             engine
                 .set_script_list_for_player(0, Some(Box::new(list)))
                 .unwrap();
-            ordinary.install_owned_script_engine(engine);
+            ordinary.install_script_interpreter(engine);
             ordinary.scenario.scripts_loaded = true;
             ordinary.evaluate_and_execute_scripts(0.);
             assert_eq!(ordinary.view.session_view.impulse.intensity, 7.);
@@ -286,7 +286,7 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
             .capture_continuation(),
     )
     .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let context = || generals_sim::scripting::context::ScriptContext::at_frame(713);
     engine.friend_execute_action_with_driver(
         &actions().remove(0),

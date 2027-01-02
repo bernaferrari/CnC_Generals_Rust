@@ -121,14 +121,6 @@ impl AIManager {
             game_logic.get_players().keys(),
             game_logic.behavior.ai_manager.ai_players.keys(),
         );
-        let destroyed = game_logic.take_ai_team_destroy_notifications();
-        if !destroyed.is_empty() {
-            for ai in game_logic.behavior.ai_manager.ai_players.values_mut() {
-                for (id, name) in &destroyed {
-                    ai.ai_pre_team_destroy(Some(*id), name);
-                }
-            }
-        }
         for id in ids {
             if game_logic.behavior.ai_manager.ai_players.contains_key(&id) {
                 game_logic.initialize_owned_skirmish_ai_with_effects(id, &ai_data, ui);

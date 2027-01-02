@@ -2,7 +2,7 @@
 //! Child of `world_combat` (itself a child of `game_logic.rs`).
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
-use crate::game_logic::{ActorHandle, ScriptExecution, ScriptPresentationEffects};
+use crate::game_logic::{ActorHandle, ScriptInterpreter, ScriptPresentationEffects};
 use generals_game_domain::math::PortableMath as _;
 use generals_sim::object_creation_list::{
     DeliverPayloadFormationPose, DeliverPayloadNugget, GenericObjectCreationNugget,
@@ -35,7 +35,7 @@ struct DeliveryFactory<'a> {
     owner: Option<u32>,
     team: Team,
     container: Option<&'a str>,
-    interpreter: Option<ScriptExecution<'a>>,
+    interpreter: Option<&'a ScriptInterpreter>,
     created: &'a mut Vec<OclBirth>,
 }
 
@@ -270,7 +270,7 @@ impl GameLogic {
         id: ObjectId,
         origin: Vec3,
         secondary: Option<&ActorHandle>,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let Some(mut source) =
@@ -321,7 +321,7 @@ impl GameLogic {
         &mut self,
         ocl_name: &str,
         id: ObjectId,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         self.execute_object_ocl_with_pose(ocl_name, id, None, None, interpreter, effects)
@@ -333,7 +333,7 @@ impl GameLogic {
         ocl_name: &str,
         id: ObjectId,
         secondary: Option<ObjectId>,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let secondary = secondary.and_then(|id| self.objects.handle(id));
@@ -353,7 +353,7 @@ impl GameLogic {
         id: ObjectId,
         pre_physics_pose: Option<glam::Mat4>,
         secondary: Option<&ActorHandle>,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let Some(source) = self.ocl_source(
@@ -432,7 +432,7 @@ impl GameLogic {
         source: OclObjectSource,
         target: Option<OclTarget<'_>>,
         lifetime_frames: u32,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         presentation_effects: &mut ScriptPresentationEffects<'_>,
     ) -> OclExecutionOutcome {
         let OclObjectSource {
@@ -852,7 +852,7 @@ impl GameLogic {
         source: &OclObjectSource,
         target: Vec3,
         delivery: &DeliverPayloadNugget,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
         created: &mut Vec<OclBirth>,
     ) -> generals_sim::GameLogicResult<()> {

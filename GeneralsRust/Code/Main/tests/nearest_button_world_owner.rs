@@ -11,7 +11,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_sim::sides::SidesList;
 use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId, Player, Team};
 
@@ -77,7 +77,7 @@ fn world_with_roster(
         .get_side_info_mut(0)
         .unwrap()
         .set_script_list(Some(Box::new(scripts)));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     let mut map = DataChunkOutput::new();
     map.open_data_chunk("HeightMapData", 4);
     for value in [41, 41, 1, 1, boundary, boundary, 1681] {
@@ -193,11 +193,11 @@ fn execute(game: &mut GameLogic) {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    game.update_local_script_engine_with_owner(&engine).unwrap();
+    game.advance_script_frame_with(&engine).unwrap();
 }
 
 #[test]
@@ -327,11 +327,11 @@ fn execute_garrison_for(game: &mut GameLogic, by_team: bool, unit: &str) {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
-    game.update_local_script_engine_with_owner(&engine).unwrap();
+    game.advance_script_frame_with(&engine).unwrap();
 }
 
 #[test]

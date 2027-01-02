@@ -5,13 +5,13 @@ use generals_sim::object_death::{
     ObjectDeathNotificationFacts, ObjectDeathNotificationHost, TeamObjectDeathScript,
 };
 
-use crate::{lock_factory, read_factory_without_flushing, read_or_recover, write_or_recover};
+use crate::{lock_factory, read_or_recover, write_or_recover};
 
 /// Owning-world host effects for the sim-owned Object::onDie team notification
 /// decision chain. Factory locking, interpreter loans, and script mutation stay here.
 struct OwnedObjectDeathNotificationHost<'w, 'e, 'fx, 'x> {
     world: &'w mut GameLogic,
-    interpreter: Option<crate::game_logic::ScriptExecution<'e>>,
+    interpreter: Option<&'e crate::game_logic::ScriptInterpreter>,
     effects: &'fx mut crate::game_logic::ScriptPresentationEffects<'x>,
     admission: Option<(u64, u64)>,
 }
@@ -99,7 +99,7 @@ impl GameLogic {
     pub(crate) fn admit_team_for_host_object(
         &mut self,
         id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         activate: bool,
     ) {
         self.admit_team_for_host_object_with_effects(
@@ -113,7 +113,7 @@ impl GameLogic {
     pub(crate) fn admit_team_for_host_object_with_effects(
         &mut self,
         id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         activate: bool,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
@@ -129,7 +129,7 @@ impl GameLogic {
     pub(crate) fn run_team_creation_effects_with_effects(
         &mut self,
         effects: Vec<String>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if effects.is_empty() {
@@ -162,7 +162,7 @@ impl GameLogic {
     pub(crate) fn notify_owned_team_of_object_death_with_effects(
         &mut self,
         id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         admission: Option<(u64, u64)>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -201,7 +201,7 @@ impl GameLogic {
         destination: &str,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<()> {
         self.merge_owned_script_team_with_effects(
             source,
@@ -219,7 +219,7 @@ impl GameLogic {
         destination: &str,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if interpreter.is_none() && self.scenario.scripting.session_scripts.is_some() {
@@ -312,7 +312,7 @@ impl GameLogic {
         let visits = members.first().cloned().into_iter().chain(members);
         let mut first_was_visited = false;
         for (index, (raw_id, birth)) in visits.enumerate() {
-            let identities_match = read_factory_without_flushing(&self.team_factory, |factory| {
+            let identities_match = self.team_factory.read(|factory| {
                 factory
                     .instances()
                     .find_by_id(source_id)
@@ -360,7 +360,7 @@ impl GameLogic {
                 )?;
             }
         }
-        let source_is_same = read_factory_without_flushing(&self.team_factory, |factory| {
+        let source_is_same = self.team_factory.read(|factory| {
             factory
                 .instances()
                 .find_by_id(source_id)
@@ -372,7 +372,7 @@ impl GameLogic {
         // C++ retires source before activating destination. The existing owned
         // destruction path notifies the receiving interpreter/controllers.
         if let Some(engine) = interpreter {
-            self.delete_canonical_ai_team_with_interpreter(source_id, engine.interpreter());
+            self.delete_canonical_ai_team_with_interpreter(source_id, engine);
         } else {
             self.delete_canonical_ai_team(source_id);
         }

@@ -240,14 +240,14 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         .add_parameter(Parameter::with_int(ParameterType::Int, 0))
         .unwrap();
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             let mut effects = crate::game_logic::ScriptPresentationEffects {
                 view: Some(&mut view),
                 ..Default::default()
             };
             world
                 .execute_script_team_actions_with_effects_checked(
-                    world.script_execution_for(engine),
+                    engine,
                     &disable,
                     None,
                     &mut effects,
@@ -281,10 +281,10 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         ..Default::default()
     };
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             world
                 .execute_script_team_actions_with_effects_checked(
-                    world.script_execution_for(engine),
+                    engine,
                     &action,
                     None,
                     &mut effects,
@@ -304,10 +304,10 @@ fn actual_script_difficulty_reclassifies_kept_cache_once_on_receiving_nonlocal_h
         "setMaxHealth never emits attemptHealing/onHealing events"
     );
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             world
                 .execute_script_team_actions_with_effects_checked(
-                    world.script_execution_for(engine),
+                    engine,
                     &action,
                     None,
                     &mut effects,

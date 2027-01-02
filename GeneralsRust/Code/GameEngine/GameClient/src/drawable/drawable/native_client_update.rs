@@ -101,6 +101,7 @@ impl BasicDrawable {
         mut particles: Option<&mut ParticleSystemManager>,
         host_projection: bool,
         assets: Option<&ww3d_assets::AssetManager>,
+        breeze: Option<&crate::terrain::BreezeInfo>,
     ) -> Result<(), String> {
         if let Some(manager) = particles.as_deref_mut() {
             self.synchronize_native_particle_visibility(manager);
@@ -129,7 +130,9 @@ impl BasicDrawable {
                     .as_any_mut()
                     .downcast_mut::<crate::drawable::update::SwayClientUpdateModule>()
             }) {
-                let updated = sway.client_update_for_drawable(is_visible, false, &mut sway_xfrm);
+                let updated = breeze.is_some_and(|breeze| {
+                    sway.client_update_for_drawable(is_visible, false, breeze, &mut sway_xfrm)
+                });
                 if updated {
                     self.set_instance_transform(crate::drawable::Matrix4::from_glam(sway_xfrm));
                 }

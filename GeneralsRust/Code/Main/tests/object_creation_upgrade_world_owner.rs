@@ -8,13 +8,13 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
+use generals_main::game_logic::ScriptInterpreter;
 use gamelogic::{
     scripting::{
         core::{
             Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
             ScriptActionType, ScriptList,
         },
-        engine::ScriptEngine,
     },
     system::engine_stores::new_world_services,
 };
@@ -67,7 +67,7 @@ fn write_upgrade_map(path: &Path, master: &str, team_name: &str, script: Script)
     // The writer resolves numeric dict and script keys through the same
     // namespace that assigned them. Save/load can change another world's keys.
     let author = new_world_services();
-    let script_engine = ScriptEngine::new_with_services(&author).expect("script templates");
+    let script_engine = generals_main::game_logic::new_script_interpreter(author.common());
     with_common_services(author.common(), || {
         let mut script_list = ScriptList::new();
         script_list.append_script(Box::new(script));

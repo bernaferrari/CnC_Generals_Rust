@@ -49,7 +49,7 @@ impl GameLogic {
             match candidates.as_slice() {
                 [team] => team.clone(),
                 [] => {
-                    let Some(team) = factory.find_team(&name) else {
+                    let Some((team, _)) = factory.find_team_with_owned_effects(&name) else {
                         return;
                     };
                     team

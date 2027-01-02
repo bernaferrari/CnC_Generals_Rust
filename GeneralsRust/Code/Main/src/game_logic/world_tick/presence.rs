@@ -245,7 +245,7 @@ impl GameLogic {
         &mut self,
         player_id: u32,
         cause: crate::game_logic::EliminationSource,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let player_team = self.roster.players.get(&player_id).map(|p| p.team);

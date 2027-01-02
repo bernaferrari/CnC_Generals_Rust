@@ -49,17 +49,17 @@ fn checked_headless_offer_requires_actual_owner_or_explicit_interpreter_loan() {
         .frame_mut()
         .freeze_by_debug = true;
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             let before = world.capture_camera_continuation().unwrap();
             assert!(world.headless_camera_view_offer(33).is_err());
             assert_eq!(world.capture_camera_continuation().unwrap(), before);
             world
-                .headless_camera_view_offer_with_interpreter(33, Some(engine.interpreter()))
+                .headless_camera_view_offer_with_interpreter(33, Some(engine))
                 .unwrap();
             assert_eq!(world.view.session_view.camera.camera_zoom_frame, 0);
-            world.force_script_debug_continue(Some(engine.interpreter())).unwrap();
+            world.force_script_debug_continue(Some(engine)).unwrap();
             world
-                .headless_camera_view_offer_with_interpreter(33, Some(engine.interpreter()))
+                .headless_camera_view_offer_with_interpreter(33, Some(engine))
                 .unwrap();
             assert_eq!(world.view.session_view.camera.camera_zoom_frame, 1);
         })

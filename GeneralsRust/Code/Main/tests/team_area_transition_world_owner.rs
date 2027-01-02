@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 use std::path::Path;
 
@@ -124,7 +124,7 @@ fn counter_action(counter: &str) -> ScriptAction {
     action
 }
 
-fn engine(name: &str, cases: Vec<(Condition, String)>) -> ScriptEngine {
+fn engine(name: &str, cases: Vec<(Condition, String)>) -> ScriptInterpreter {
     let mut scripts = ScriptList::new();
     let mut counters = Vec::new();
     for (index, (condition, counter)) in cases.into_iter().enumerate() {
@@ -139,7 +139,7 @@ fn engine(name: &str, cases: Vec<(Condition, String)>) -> ScriptEngine {
         scripts.append_script(Box::new(script));
         counters.push(counter);
     }
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     for counter in counters {
         engine.set_counter(&counter, 0).unwrap();
     }
@@ -153,7 +153,7 @@ fn observe(world: &mut GameLogic, name: &str, cases: Vec<(Condition, String)>) -
     let counters: Vec<String> = cases.iter().map(|(_, counter)| counter.clone()).collect();
     let engine = engine(name, cases);
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
     counters
         .iter()

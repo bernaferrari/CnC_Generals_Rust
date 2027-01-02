@@ -259,7 +259,7 @@ impl GameLogic {
         &mut self,
         template_name: &str,
         target_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         use crate::game_logic::KindOf;

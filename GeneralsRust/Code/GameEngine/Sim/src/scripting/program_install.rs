@@ -77,11 +77,9 @@ fn assign_condition_team(
 mod tests {
     use super::*;
     use crate::scripting::interpreter::ScriptInterpreter;
-    use crate::scripting::presentation::ScriptActionHandler;
     use crate::scripting::program::{Condition, ConditionType, OrCondition, Parameter, ScriptGroup};
     use game_engine::common::name_key_generator::NameKeyNamespace;
     use generals_game_domain::AIDifficulty;
-    use std::sync::Arc;
 
     fn program(delay: i32, names: &[&str]) -> Box<Script> {
         let mut script = Script::new();
@@ -146,9 +144,6 @@ mod tests {
 
     #[test]
     fn oversized_map_keeps_installed_scripts_and_difficulty_without_drawing() {
-        struct Handler;
-        impl ScriptActionHandler for Handler {}
-
         let mut interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
         let mut original = ScriptList::new();
         let mut script = program(0, &[]);
@@ -158,7 +153,6 @@ mod tests {
             .admit_map_scripts(
                 &[original],
                 Some(AIDifficulty::Hard),
-                Arc::new(Handler),
                 |_, _| panic!("the existing script has no delay"),
                 |_| None,
             )
@@ -172,7 +166,6 @@ mod tests {
             .admit_map_scripts(
                 &[replacement, ScriptList::new()],
                 Some(AIDifficulty::Easy),
-                Arc::new(Handler),
                 |_, _| 0,
                 |_| None,
             )

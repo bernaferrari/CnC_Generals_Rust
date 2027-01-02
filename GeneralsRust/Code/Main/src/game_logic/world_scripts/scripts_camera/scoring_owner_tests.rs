@@ -2,12 +2,12 @@
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 #[cfg(test)]
 impl GameLogic {
     pub(crate) fn execute_scoring_script_for_test(&mut self, enabled: bool) {
-        let engine = ScriptEngine::new_in_published_world().expect("local script engine");
+        let engine = crate::game_logic::detached_script_interpreter();
         let action = ScriptAction::new(if enabled {
             ScriptActionType::EnableScoring
         } else {

@@ -15,7 +15,7 @@ struct OwnedTeamLifecycleHost<'w, 's, 'e> {
     team_id: u32,
     beacon: Option<String>,
     neutral: Option<LifecycleNeutralTransfer>,
-    interpreter: Option<crate::game_logic::ScriptExecution<'s>>,
+    interpreter: Option<&'s crate::game_logic::ScriptInterpreter>,
     effects: &'w mut crate::game_logic::ScriptPresentationEffects<'e>,
 }
 
@@ -106,7 +106,7 @@ impl GameLogic {
         this_object: Option<ObjectId>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         match request {
@@ -212,7 +212,7 @@ impl GameLogic {
         calling: Option<u32>,
         condition: Option<u32>,
         delete: Option<bool>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some((team_id, _initial)) = self.resolve_owned_script_team(raw, calling, condition)?
@@ -245,8 +245,9 @@ impl GameLogic {
             let default_name = self.default_host_team_instance_name(Some(player), Team::Neutral);
             let destination = {
                 let mut factory = lock_factory(&self.team_factory);
-                factory.find_team(&default_name)
-            }?;
+                // Default teams have no create scripts.
+                factory.find_team_with_owned_effects(&default_name)?.0
+            };
             let destination_id = read_or_recover(&destination).get_id();
             Some(LifecycleNeutralTransfer {
                 player: Some(player),

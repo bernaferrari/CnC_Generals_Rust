@@ -334,7 +334,7 @@ fn ini_cave_index_registers_on_create() {
 
 #[test]
 fn set_cave_index_runs_on_the_receiving_host() {
-    let dispatch_engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().expect("script engine");
+    let dispatch_engine = crate::game_logic::detached_script_interpreter();
 
     // C++ ScriptActions.cpp:5063 SET_CAVE_INDEX targets the named cave immediately.
     let mut logic = GameLogic::new();
@@ -367,7 +367,7 @@ fn set_cave_index_runs_on_the_receiving_host() {
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
     dispatch_engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
-    logic.update_local_script_engine_with_owner(&dispatch_engine).unwrap();
+    logic.advance_script_frame_with(&dispatch_engine).unwrap();
     assert_eq!(logic.host_object(b).unwrap().transit.passengers.cave_index, 2);
     assert_eq!(logic.economy.infrastructure.cave_system.index_of(b), Some(2));
     assert_eq!(logic.economy.infrastructure.cave_system.index_of(a), Some(0));

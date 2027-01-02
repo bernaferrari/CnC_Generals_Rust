@@ -6,7 +6,8 @@ use super::*;
 use generals_sim::scripting::program::{
     Parameter, ParameterType, Script, ScriptAction, ScriptActionType,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::sequential_scripts::SequentialScript;
 use game_engine::map_data::{MapData, MapWaypoint};
 fn set_flag(name: &str) -> Box<ScriptAction> {
@@ -152,12 +153,12 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
             sequence.script_to_execute_sequentially = Some(Box::new(script));
 
             // Same actual engine + handler pair installed by initialize_scripts_with_map_data.
-            let mut engine = ScriptEngine::new_in_published_world().unwrap();
+            let mut engine = crate::game_logic::detached_script_interpreter();
             engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
                 world.scenario.scripting.mission_scripts.clone(),
             ))));
             engine.append_sequential_script(sequence);
-            world.install_owned_script_engine(engine);
+            world.install_script_interpreter(engine);
             world.scenario.scripts_loaded = true;
 
             world.evaluate_and_execute_scripts(0.0);
@@ -233,7 +234,7 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
                 let successor = world
                     .create_object_for_player("SequentialInfantry", 0, glam::Vec3::X * 20.0)
                     .unwrap();
-                let engine = ScriptEngine::new_with_services(&world.services.world_services).unwrap();
+                let engine = crate::game_logic::new_script_interpreter(world.services.world_services.common());
 
                 let mut deletion = ScriptAction::new(ScriptActionType::NamedDelete);
                 deletion
@@ -259,7 +260,7 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
                 head.script_to_execute_sequentially = Some(Box::new(head_script));
                 head.next_script_in_sequence = Some(Box::new(next));
                 engine.append_sequential_script(head);
-                world.install_owned_script_engine(engine);
+                world.install_script_interpreter(engine);
                 world.scenario.scripts_loaded = true;
                 (world, actor, successor)
             };

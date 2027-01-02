@@ -256,7 +256,6 @@ impl SaveFileManager {
         let StagedRestoreWorld {
             mut logic,
             info,
-            runtime_world,
             terrain_visual,
             owns_session_camera,
             ..
@@ -264,12 +263,6 @@ impl SaveFileManager {
         if let Err(reason) = logic.finish_saved_snapshot_admission() {
             return Err(self.reject_logical_restore_candidate(logic, reason));
         }
-        let checked = match runtime_world.preflight_native(&logic.services.world_services) {
-            Ok(checked) => checked,
-            Err(reason) => {
-                return Err(self.reject_logical_restore_candidate(logic, reason));
-            }
-        };
         // Nothing can fail beyond this boundary. No native effects are applied
         // by this logical-only API; caller owns the returned optional payload.
         if let Err(error) =
@@ -280,7 +273,7 @@ impl SaveFileManager {
                 format!("outgoing logical Object retirement: {error}"),
             ));
         }
-        checked.publish_services();
+        logic.publish_services();
         admit_staged_session_view(
             &mut live.view.session_view,
             &mut logic.view.session_view,
@@ -342,9 +335,6 @@ impl SaveFileManager {
             .team_factory
             .detached_definition_catalog(definition_names.as_deref())?;
         let mut candidate = Self::new_restore_world(&live.services.world_services);
-        let stage = HostRuntimeWorldStage::begin(
-            &candidate.services.world_services,
-        );
         let preparation = (|| -> Result<_, String> {
             candidate.definitions.object_content.receiving_module_content = live.definitions.object_content.receiving_module_content.clone();
             candidate.definitions.object_content.receiving_object_definitions = live.definitions.object_content.receiving_object_definitions.clone();
@@ -416,13 +406,6 @@ impl SaveFileManager {
                 return Err(self.reject_logical_restore_candidate(candidate, reason));
             }
         };
-        let staged = stage.finish();
-        let checked = match staged.preflight_native(&candidate.services.world_services) {
-            Ok(checked) => checked,
-            Err(reason) => {
-                return Err(self.reject_logical_restore_candidate(candidate, reason));
-            }
-        };
         if let Err(error) =
             live.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
         {
@@ -431,7 +414,7 @@ impl SaveFileManager {
                 format!("outgoing logical Object retirement: {error}"),
             ));
         }
-        checked.publish_services();
+        candidate.publish_services();
         admit_staged_session_view(
             &mut live.view.session_view,
             &mut candidate.view.session_view,
@@ -572,14 +555,11 @@ impl SaveFileManager {
             .to_string();
 
         profile.mark("saved_map_resolution");
-        // The candidate owns map and snapshot state. Hold legacy Core team
-        // callbacks on that candidate for the native commit preflight.
+        // The candidate owns map and snapshot state.
         let mut staged = Self::new_restore_world(live_services);
         if let Some(assets) = application_assets {
             staged.lend_application_assets_for_restore(assets);
         }
-        let runtime_stage =
-            HostRuntimeWorldStage::begin(&staged.services.world_services);
         // TerrainLogic::enableWaterGrid reads the receiving application's
         // authored GameData. Keep the candidate's copy detached until commit.
         let receiving_game_data = lock_or_recover(&live_services.common().system.global_data)
@@ -775,15 +755,12 @@ impl SaveFileManager {
             }
         };
 
-        // Collect the candidate's callback receipts for preflight.
-        let runtime_world = runtime_stage.finish();
         Ok(StagedRestoreWorld {
             campaign_state: None,
             #[cfg(feature = "game_client")]
             native_map: Default::default(),
             logic: staged,
             info: save_info,
-            runtime_world,
             #[cfg(test)]
             shroud: snapshot.shroud.clone(),
             client_drawables: snapshot.client_drawables.clone(),

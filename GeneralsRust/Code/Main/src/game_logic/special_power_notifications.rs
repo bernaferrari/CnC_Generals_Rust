@@ -1,5 +1,5 @@
 //! Synchronous ScriptEngine special-power event visits on the receiving owner.
-use super::{GameLogic, ObjectId, ScriptExecution, ScriptPresentationEffects};
+use super::{GameLogic, ObjectId, ScriptInterpreter, ScriptPresentationEffects};
 use generals_sim::scripting::events::PlayerEventKind;
 
 impl GameLogic {
@@ -24,7 +24,7 @@ impl GameLogic {
         power: &crate::command_system::SpecialPowerType,
         triggered: bool,
         completed: bool,
-        recipient: Option<ScriptExecution<'_>>,
+        recipient: Option<&ScriptInterpreter>,
     ) {
         if !triggered && !completed {
             return;
@@ -53,12 +53,11 @@ impl GameLogic {
         source: u32,
         triggered: bool,
         completed: bool,
-        recipient: Option<ScriptExecution<'_>>,
+        recipient: Option<&ScriptInterpreter>,
     ) {
         // The already-supplied operation loan wins while the World field is out.
         // Ordinary/scriptless calls may use only this World's existing owner.
         let Some(interpreter) = recipient
-            .map(ScriptExecution::interpreter)
             .or_else(|| self.script_interpreter())
         else {
             return;

@@ -39,7 +39,7 @@ fn script_player_tokens_resolve_the_exact_same_faction_player() {
     assert_eq!(AIManager::resolve_player_id(&logic, "China"), None);
 }
 
-fn build_pad_script(side: usize) -> gamelogic::scripting::engine::ScriptEngine {
+fn build_pad_script(side: usize) -> crate::game_logic::ScriptInterpreter {
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
@@ -58,7 +58,7 @@ fn build_pad_script(side: usize) -> gamelogic::scripting::engine::ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.set_script_list_for_player(side, Some(Box::new(list))).unwrap();
     engine
 }
@@ -75,14 +75,14 @@ fn skirmish_build_building_marks_only_the_executing_players_pad() {
             };
             // ScriptActions.cpp:1072 requires the interpreter's current Player.
             // Slot 3 is empty, even though slots 1 and 2 can build this type.
-            receiving.update_local_script_engine_with_owner(&build_pad_script(3)).unwrap();
+            receiving.advance_script_frame_with(&build_pad_script(3)).unwrap();
             assert!(
                 !priority(&receiving, 1) && !priority(&receiving, 2),
                 "a script without a current player must leave both build pads unmarked"
             );
 
             peer.with_own_services(|| {
-                receiving.update_local_script_engine_with_owner(&build_pad_script(2)).unwrap();
+                receiving.advance_script_frame_with(&build_pad_script(2)).unwrap();
             });
             assert!(!priority(&receiving, 1));
             assert!(priority(&receiving, 2));
@@ -98,13 +98,13 @@ fn skirmish_build_building_wakes_the_scheduler_only_for_a_new_priority() {
         || {
             let mut world = same_faction_ai_match();
             world.behavior.ai_manager.ai_players.get_mut(&2).unwrap().next_building_time = 80.0;
-            world.update_local_script_engine_with_owner(&build_pad_script(2)).unwrap();
+            world.advance_script_frame_with(&build_pad_script(2)).unwrap();
             let ai = world.behavior.ai_manager.ai_players.get_mut(&2).unwrap();
             assert!(ai.building_queue[0].is_priority);
             assert_eq!(ai.next_building_time, 0.0, "new priority must wake the AI scheduler");
 
             ai.next_building_time = 25.0;
-            world.update_local_script_engine_with_owner(&build_pad_script(2)).unwrap();
+            world.advance_script_frame_with(&build_pad_script(2)).unwrap();
             assert_eq!(world.behavior.ai_manager.ai_players[&2].next_building_time, 25.0);
         },
     );
@@ -139,8 +139,8 @@ fn evaluate_supply(
     condition: &mut generals_sim::scripting::program::Script,
 ) -> bool {
     world
-        .with_owned_script_engine(|engine, world| {
-            world.evaluate_owned_script_conditions(world.script_execution_for(engine), condition, None)
+        .with_script_execution(|engine, world| {
+            world.evaluate_owned_script_conditions(engine, condition, None)
         })
         .expect("receiving ScriptEngine")
 }

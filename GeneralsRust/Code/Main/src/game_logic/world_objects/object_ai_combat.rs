@@ -342,7 +342,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn apply_upgrade_modules(
         &mut self,
         grant: &UpgradeGrant<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
         let UpgradeGrant {
@@ -457,7 +457,7 @@ impl GameLogic {
         id: ObjectId,
         upgrade_name: &str,
         object_scoped: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let Some(object) = self.objects.get(&id).filter(|object| {

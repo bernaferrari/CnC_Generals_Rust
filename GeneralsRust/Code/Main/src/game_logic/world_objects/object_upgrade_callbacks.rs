@@ -199,7 +199,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.apply_upgrade_to_object_with_interpreter_and_origin_checked(
@@ -215,7 +215,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.apply_upgrade_to_object_with_interpreter_and_origin_checked(
@@ -233,7 +233,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.apply_upgrade_to_object_with_interpreter_and_origin_checked(
@@ -249,7 +249,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         upgrade: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         origin: UpgradeGrantOrigin,
     ) -> generals_sim::GameLogicResult<()> {
@@ -421,7 +421,7 @@ impl GameLogic {
                         owner,
                         science,
                         true,
-                        interpreter.map(crate::game_logic::ScriptExecution::interpreter),
+                        interpreter,
                         &mut |_| {},
                     );
                 if gained {

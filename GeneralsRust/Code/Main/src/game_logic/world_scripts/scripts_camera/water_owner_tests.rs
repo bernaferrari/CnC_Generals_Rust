@@ -5,7 +5,7 @@ use generals_sim::pathfinding::PathfindCellType;
 use game_engine::common::ascii_string::AsciiString;
 use glam::IVec3 as ICoord3D;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::world::ScriptWaterRequest;
 use gamelogic::terrain::TerrainDynamicWaterSnapshotEntry;
 
@@ -92,7 +92,7 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
             gamelogic::object::registry::OBJECT_REGISTRY.register_object(id.0, &foreign_object);
             let foreign_body = foreign_object.read().unwrap().get_body_module().unwrap();
             let foreign_health = foreign_body.lock().unwrap().get_health();
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             let foreign = gamelogic::ai::the_ai();
             let _foreign_held = foreign.write().unwrap();
             let mut actions = action(5.0);
@@ -432,7 +432,7 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
                     glam::Vec3::new(30.0, 0.0, 30.0),
                 )
                 .unwrap();
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             engine.friend_execute_action_with_driver(
                 &action(5.0),
                 None,

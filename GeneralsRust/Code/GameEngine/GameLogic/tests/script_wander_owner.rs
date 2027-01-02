@@ -1,4 +1,4 @@
-use gamelogic::scripting::core::{
+use generals_sim::scripting::program::core::{
     Parameter, ParameterType, ScriptAction, ScriptActionType, THIS_TEAM,
 };
 use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};

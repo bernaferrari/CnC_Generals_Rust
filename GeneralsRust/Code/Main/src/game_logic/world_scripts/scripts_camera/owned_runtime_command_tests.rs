@@ -14,7 +14,7 @@ use super::*;
 use generals_sim::scripting::program::{
     Parameter, ParameterType, ScriptAction, ScriptActionType, THIS_TEAM,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn roster(owner: &GameLogic, name: &str, unit: ObjectId, player: u32) -> u32 {
     // GameLogic::new leaves ambient WorldServices clear; TeamFactory player
@@ -90,7 +90,7 @@ fn team_stop_forms_a_group_on_the_calling_team() {
             THIS_TEAM.into(),
         ))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let frame = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
     engine
         .friend_execute_action_with_driver_checked(
@@ -126,7 +126,7 @@ fn team_guard_supply_center_hands_the_calling_roster_to_its_controller() {
         .behavior.ai_manager
         .add_ai_player(1, Team::USA, crate::ai::AIDifficulty::Medium);
     let team = roster(&owner, "OwnedSupplyGuard", unit, 1);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let execute = |owner: &mut GameLogic, min_supplies| {
         let mut action = ScriptAction::new(ScriptActionType::TeamGuardSupplyCenter);
         action
@@ -175,7 +175,7 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
     assert_eq!(unit, peer_unit);
     owner.roster.players.get_mut(&1).unwrap().start_position = 2;
     let team = roster(&owner, "AreaAttackers", unit, 1);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let execute = |world: &mut GameLogic, area: &str| {
         let mut action = ScriptAction::new(ScriptActionType::TeamAttackArea);
         action
@@ -424,7 +424,7 @@ fn team_move_this_team_uses_calling_team_identity() {
             "ContextMoveWaypoint".into(),
         ))
         .unwrap();
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(condition_id));
     let services = owner.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
@@ -508,7 +508,7 @@ fn team_move_this_team_prefers_calling_team_identity_over_condition_team() {
             "ContextMoveWaypoint".into(),
         ))
         .unwrap();
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(condition_id));
     let services = owner.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
@@ -565,14 +565,13 @@ fn team_transfer_updates_sibling_owner_views_and_preserves_selected_team_scope()
     }
     let selected_team_id = owner
         .team_factory
-        .with_read_without_flushing(|factory| {
+        .read(|factory| {
             factory
                 .instances()
                 .snapshot_for_prototype("TransferTeam")
                 .first()
                 .and_then(|team| team.read().ok().map(|team| team.get_id()))
         })
-        .unwrap()
         .expect("factory has a selected TransferTeam instance");
     assert_eq!(selected_team_id, sibling_team_id);
     assert_eq!(
@@ -752,7 +751,7 @@ fn team_damage_runs_immediate_owned_unresistable_health_and_negative_kill() {
     let (peer, peer_unit, _) = world();
     roster(&owner, "DamageTeam", unit, 1);
     roster(&peer, "DamageTeam", peer_unit, 1);
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     for amount in [25.0, -1.0] {
         let mut action = ScriptAction::new(ScriptActionType::DamageMembersOfTeam);
         action
@@ -787,7 +786,7 @@ fn world_effects_deliver_to_the_driving_interpreter_hooks_before_next_action() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction};
     let (mut owner, _, _) = world();
     let (peer, _, _) = world();
-    let mut engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(
         crate::game_logic::mission_scripts::MissionScriptActionHandler::new(Arc::clone(
             &owner.scenario.scripting.mission_scripts,
@@ -839,7 +838,7 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
         .unwrap();
     owner.host_object_mut(building).unwrap().identity.name = "OwnedFallingHall".into();
     assert!(owner.add_receiving_named_script_object(building));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut script = Script::new();
     script.script_name = "OwnedUnitSequence".into();
     let mut list = ScriptList::new();
@@ -979,10 +978,10 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
         roster(&owner, "BorrowedKillTeam", building, 1);
         roster(&peer, "BorrowedKillTeam", foreign, 1);
         // Exercise the actual detached-interpreter phase, as a script walk does.
-        let engine = owner.take_legacy_script_engine_for_test().unwrap();
+        let engine = owner.take_script_interpreter().unwrap();
         let foreign_engine = peer.scenario.scripting.session_scripts.take().unwrap();
         foreign_engine
-            .interpreter()
+            
             .set_topple_direction("BorrowedFallingHall", Some(glam::Vec3::new(-1.0, 0.0, 0.0)));
         peer.scenario.scripting.session_scripts = Some(foreign_engine);
         assert!(owner.scenario.scripting.session_scripts.is_none());
@@ -1283,7 +1282,7 @@ fn check_button_on_calling_roster(kind: ScriptActionType) {
             .add_parameter(Parameter::with_real(ParameterType::Real, 150.0))
             .unwrap();
     }
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_external_eval_context(None, Some(condition));
     let services = owner.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
@@ -1401,7 +1400,7 @@ fn scripted_paradrop_uses_the_authored_button_during_recharge() {
             .add_parameter(Parameter::with_string(kind, name.into()))
             .unwrap();
     }
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let issue = |world: &mut GameLogic| {
         let frame = generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
         engine

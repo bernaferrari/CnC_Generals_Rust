@@ -1,30 +1,12 @@
-pub type TeamFactoryGuard<'a> =
-    generals_sim::team_factory_access::TeamFactoryGuard<'a, TeamFactory>;
-pub(crate) type TeamFactoryMutex = generals_sim::team_factory_access::TeamFactoryMutex<TeamFactory>;
-
-impl generals_sim::team_factory_access::TeamFactoryCallbacks for TeamFactory {
-    type Batch = TeamFactoryDeferredEffects;
-
-    fn take_callbacks(&mut self) -> Option<Self::Batch> {
-        let create = self.drain_pending_create_action_scripts();
-        let generic = self.drain_pending_generic_script_evals();
-        if create.is_empty() && generic.is_empty() {
-            return None;
-        }
-        Some(TeamFactoryDeferredEffects::new(create, generic))
-    }
-
-    fn dispatch_callbacks(batch: Self::Batch) {
-        batch.execute_after_unlock();
-    }
-}
+/// Exclusive access to one match's teams.
+pub type TeamFactoryGuard<'a> = MutexGuard<'a, TeamFactory>;
 
 /// Cloneable access to one match's team factory. The handle is owned by the
 /// driving game instance; cloning it gives a subsystem an explicit dependency
 /// without selecting a process-global active factory.
 #[derive(Clone, Debug)]
 pub struct TeamFactoryHandle {
-    inner: Arc<TeamFactoryMutex>,
+    inner: Arc<Mutex<TeamFactory>>,
     has_relationship_overrides: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -34,7 +16,7 @@ impl TeamFactoryHandle {
         let factory = TeamFactory::new();
         let has_relationship_overrides = Arc::clone(&factory.has_relationship_overrides);
         Self {
-            inner: Arc::new(TeamFactoryMutex::new(factory)),
+            inner: Arc::new(Mutex::new(factory)),
             has_relationship_overrides,
         }
     }
@@ -57,50 +39,24 @@ impl TeamFactoryHandle {
         Some(prototype.is_singleton() || prototype.get_max_instances() < 2)
     }
 
-    pub fn try_lock(&self) -> TryLockResult<TeamFactoryGuard<'_>> {
-        self.inner.try_lock()
+    /// Look at the teams without holding the factory afterwards.
+    pub fn read<R>(&self, read: impl FnOnce(&TeamFactory) -> R) -> R {
+        read(&crate::lock_or_recover(&self.inner))
     }
 
-    pub fn begin_save_stage(
-        &self,
-    ) -> Option<generals_sim::team_factory_access::TeamCallbackStage<TeamFactory>> {
-        self.inner.begin_stage()
-    }
-
-    pub(crate) fn save_stage_active(&self) -> bool {
-        self.inner.stage_active()
-    }
-
-    /// Inspect this factory without draining its deferred callbacks. Ordinary
-    /// `lock` owns a callback boundary; an observation must not create one.
-    pub fn with_read_without_flushing<R>(
-        &self,
-        read: impl FnOnce(&TeamFactory) -> R,
-    ) -> LockResult<R> {
-        self.inner.with_unflushed(|factory| match factory {
-            Ok(factory) => Ok(read(factory)),
-            Err(error) => Err(PoisonError::new(read(error.into_inner()))),
-        })
-    }
-
-    /// Change a receiving prototype's controller without flushing unrelated
-    /// factory callbacks between that change and the caller's member updates.
-    /// Team::setControllingPlayer itself does not deliver those callbacks.
-    pub fn transfer_prototype_controller_without_flushing(
+    /// C++ `Team::setControllingPlayer`: give a team's prototype a new controller.
+    pub fn transfer_prototype_controller(
         &self,
         team_id: TeamID,
         controller: u32,
-    ) -> Result<Option<TeamPrototypeControllerTransfer>, String> {
-        self.inner.with_unflushed(|factory| {
-            let factory = factory.map_err(|_| "receiving TeamFactory lock poisoned".to_string())?;
-            Ok(factory.transfer_team_prototype_controller(team_id, controller))
-        })
+    ) -> Option<TeamPrototypeControllerTransfer> {
+        crate::lock_or_recover(&self.inner).transfer_team_prototype_controller(team_id, controller)
     }
 
     /// Zero-allocation check: true iff any live team instance owned by
     /// `controller` still has a non-zero generic script attempt mask.
     pub fn has_pending_generic_scripts_for_controller(&self, controller: u32) -> bool {
-        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
+        self.read(|factory| {
             let mut pending = false;
             factory.visit_owned_prototype_names(Some(controller), |name| {
                 let mut cursor = factory.instances().condition_after(name, None);
@@ -119,13 +75,13 @@ impl TeamFactoryHandle {
                 true
             });
             pending
-        }))
+        })
     }
 
     /// Whether an admitted eligible slot has a non-empty definition and thus
     /// requires the receiving session's interpreter for its scheduled phase.
     pub fn generic_scripts_require_interpreter_for_controller(&self, controller: u32) -> bool {
-        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
+        self.read(|factory| {
             factory
                 .owned_team_generic_script_entries(controller)
                 .into_iter()
@@ -138,21 +94,17 @@ impl TeamFactoryHandle {
                                 .is_some_and(|name| !name.is_empty())
                     })
                 })
-        }))
+        })
     }
 
-    /// Resolve a team without constructing `TeamFactoryGuard`: its Drop
-    /// intentionally drains queued factory callbacks after unlocking.
-    fn resolve_team_without_flushing(&self, team_id: TeamID) -> Option<Arc<RwLock<Team>>> {
-        crate::unwrap_lock_result(
-            self.with_read_without_flushing(|factory| factory.instances().find_by_id(team_id)),
-        )
+    fn team_by_id(&self, team_id: TeamID) -> Option<Arc<RwLock<Team>>> {
+        self.read(|factory| factory.instances().find_by_id(team_id))
     }
 
-    /// Mark a team's trigger-area edge flag without flushing factory callbacks.
+    /// Mark a team's trigger-area edge flag.
     /// Returns false when the team ID is not present.
     pub(crate) fn mark_team_entered_exited(&self, team_id: TeamID) -> bool {
-        let Some(team) = self.resolve_team_without_flushing(team_id) else {
+        let Some(team) = self.team_by_id(team_id) else {
             return false;
         };
         let mut team = crate::write_or_recover(&team);
@@ -161,22 +113,17 @@ impl TeamFactoryHandle {
     }
 
     /// Copy only real available definitions for a detached logical restore.
-    /// This is a read, so it must not drain callbacks like TeamFactoryGuard.
     pub fn detached_definition_catalog(
         &self,
         names: Option<&[String]>,
     ) -> Result<TeamFactory, String> {
-        self.inner.with_unflushed(|factory| {
-            factory
-                .map_err(|_| "team definition catalog poisoned")?
-                .detached_definition_catalog(names)
-        })
+        self.read(|factory| factory.detached_definition_catalog(names))
     }
 
     /// Replace contents only at an explicit whole-world boundary.
     pub fn replace_for_world_boundary(&self, mut next: TeamFactory) -> TeamFactory {
         next.rebind_relationship_override_flag(Arc::clone(&self.has_relationship_overrides));
-        self.inner.replace_for_world_boundary(next)
+        std::mem::replace(&mut *crate::lock_or_recover(&self.inner), next)
     }
 }
 
@@ -185,9 +132,9 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
     type Team = Arc<RwLock<Team>>;
 
     fn prototypes(&self, controller: u32) -> Vec<Self::Prototype> {
-        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
+        self.read(|factory| {
             factory.owned_team_prototypes_for_controller(controller)
-        }))
+        })
     }
 
     fn live_prototypes_after(
@@ -195,8 +142,7 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
         controller: u32,
         after_ordinal: Option<usize>,
     ) -> Option<(u64, Vec<(usize, Self::Prototype)>)> {
-        Some(crate::unwrap_lock_result(
-            self.with_read_without_flushing(|factory| {
+        Some(self.read(|factory| {
                 let mut out = Vec::new();
                 let mut ordinal = 0usize;
                 factory.visit_owned_prototype_names(Some(controller), |name| {
@@ -209,26 +155,21 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
                     true
                 });
                 (factory.instances().admission_epoch(), out)
-            }),
-        ))
+            }))
     }
 
     fn admission_epoch(&self) -> Option<u64> {
-        Some(crate::unwrap_lock_result(
-            self.with_read_without_flushing(|factory| factory.instances().admission_epoch()),
-        ))
+        Some(self.read(|factory| factory.instances().admission_epoch()))
     }
 
     fn teams(&self, controller: u32, prototype: &Self::Prototype) -> Vec<Self::Team> {
-        crate::unwrap_lock_result(self.with_read_without_flushing(|factory| {
+        self.read(|factory| {
             factory.generic_script_teams_for_owned_prototype(controller, prototype)
-        }))
+        })
     }
 
     fn owns_team(&self, prototype: &Self::Prototype, team: &Self::Team) -> bool {
-        crate::unwrap_lock_result(
-            self.with_read_without_flushing(|factory| factory.owns_generic_instance(prototype, team)),
-        )
+        self.read(|factory| factory.owns_generic_instance(prototype, team))
     }
 
     fn team_id(&self, team: &Self::Team) -> u32 {
@@ -283,51 +224,6 @@ impl Default for TeamFactoryHandle {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Legacy Core callbacks produced by a TeamFactoryGuard. A staged native
-/// factory retains these for preflight because native admission runs its
-/// authored actions directly with the receiving interpreter.
-#[derive(Debug)]
-pub struct TeamFactoryDeferredEffects {
-    create_action_scripts: Vec<String>,
-    generic_script_evals: Vec<PendingTeamGenericScriptEval>,
-}
-
-impl TeamFactoryDeferredEffects {
-    fn new(
-        create_action_scripts: Vec<String>,
-        generic_script_evals: Vec<PendingTeamGenericScriptEval>,
-    ) -> Self {
-        Self {
-            create_action_scripts,
-            generic_script_evals,
-        }
-    }
-
-    pub fn pending_callback_counts(&self) -> (usize, usize) {
-        (
-            self.create_action_scripts.len(),
-            self.generic_script_evals.len(),
-        )
-    }
-
-    fn execute_after_unlock(self) {
-        execute_pending_team_create_action_scripts(self.create_action_scripts);
-        execute_pending_team_generic_script_evals(self.generic_script_evals);
-    }
-}
-
-/// C++ `TheTeamFactory`: the published world's own factory
-/// (`WorldServices::team_factory`). There is no process-wide factory; a
-/// caller outside a published world has no TeamFactory, as in C++ before
-/// GameEngine::init creates the subsystem.
-pub(crate) fn get_team_factory() -> Arc<TeamFactoryMutex> {
-    Arc::clone(
-        &crate::system::engine_stores::active_services()
-            .team_factory()
-            .inner,
-    )
 }
 
 impl generals_sim::scripting::context::TeamTriggerEdges for TeamFactoryHandle {

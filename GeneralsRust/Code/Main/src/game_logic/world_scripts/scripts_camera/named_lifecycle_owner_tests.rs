@@ -3,7 +3,7 @@ use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn fixture() -> (GameLogic, ObjectId) {
     let mut world = GameLogic::new();
@@ -15,7 +15,7 @@ fn fixture() -> (GameLogic, ObjectId) {
         .create_object_for_player("LifetimeInfantry", 1, Vec3::ZERO)
         .unwrap();
     assert!(world.set_host_object_name(id, "Hero"));
-    world.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
+    world.install_script_interpreter(crate::game_logic::detached_script_interpreter());
     world.initialize_receiving_named_cache_for_fixture();
     (world, id)
 }
@@ -29,8 +29,8 @@ fn query(world: &mut GameLogic, kind: ConditionType, name: &str) -> bool {
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
     world
-        .with_owned_script_engine(|engine, world| {
-            world.evaluate_owned_script_conditions(world.script_execution_for(engine), &mut script, None)
+        .with_script_execution(|engine, world| {
+            world.evaluate_owned_script_conditions(engine, &mut script, None)
         })
         .unwrap()
 }
@@ -113,6 +113,6 @@ fn renaming_and_actual_snapshot_restore_preserve_history_but_reset_clears_it() {
         "NeverCreated"
     ));
     restored.reset();
-    restored.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
+    restored.install_script_interpreter(crate::game_logic::detached_script_interpreter());
     assert!(!query(&mut restored, ConditionType::NamedDestroyed, "Hero"));
 }

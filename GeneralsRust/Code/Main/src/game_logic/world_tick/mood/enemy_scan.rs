@@ -636,9 +636,7 @@ impl GameLogic {
         }
         if let Some(team_id) = garrison.original_team_instance_id {
             self.team_factory
-                .with_read_without_flushing(|factory| factory.instances().find_by_id(team_id))
-                .ok()
-                .flatten()
+                .read(|factory| factory.instances().find_by_id(team_id))
                 .and_then(|team| team.read().ok()?.get_controlling_player_id())
         } else {
             garrison.original_garrison_player_id

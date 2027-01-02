@@ -47,7 +47,7 @@ impl GameLogic {
         power_name: &str,
         target: crate::command_system::PowerTarget,
         waypoint_id: Option<u32>,
-        interpreter: crate::game_logic::ScriptExecution<'_>,
+        interpreter: &crate::game_logic::ScriptInterpreter,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         let Some(power) = self.host_script_special_power_type_for(id, power_name) else {
@@ -247,7 +247,7 @@ impl GameLogic {
         range: f32,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: crate::game_logic::ScriptExecution<'_>,
+        interpreter: &crate::game_logic::ScriptInterpreter,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::command_executor::CommandExecutor;
@@ -537,7 +537,7 @@ impl GameLogic {
         request: generals_sim::scripting::world::ScriptObjectCreation<'_>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let mut created_identity = None;
@@ -626,7 +626,7 @@ impl GameLogic {
         request: generals_sim::scripting::world::ScriptObjectCreation<'_>,
         calling: Option<u32>,
         condition: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         let name = name.filter(|name| !name.is_empty());

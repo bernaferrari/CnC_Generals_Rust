@@ -37,7 +37,7 @@ impl GameLogic {
     pub(crate) fn admit_team_for_host_object_with_effects_checked(
         &mut self,
         id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         activate: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
@@ -79,7 +79,7 @@ impl GameLogic {
     pub(in crate::game_logic) fn prepare_external_host_object_team(
         &mut self,
         object: &Object,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<PreparedHostTeamAdmission>> {
         match self.prepare_host_team_admission(
@@ -98,7 +98,7 @@ impl GameLogic {
     fn prepare_host_team_admission(
         &mut self,
         target: TeamAdmissionTarget,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<HostTeamPreparation> {
         if let Some(error) = self.team_creation_error() {
@@ -294,17 +294,7 @@ impl GameLogic {
     /// worlds stop for it.
     pub(crate) fn team_creation_error(&self) -> Option<generals_sim::GameLogicError> {
         if !self.work.faults.strict { return None; }
-        let teams = match self
-            .team_factory
-            .with_read_without_flushing(|factory| factory.instances().snapshot())
-        {
-            Ok(teams) => teams,
-            Err(_) => {
-                return Some(generals_sim::GameLogicError::Configuration(
-                    "receiving Team owner is unavailable".into(),
-                ));
-            }
-        };
+        let teams = self.team_factory.read(|factory| factory.instances().snapshot());
         teams.into_iter().find_map(|team| {
             read_or_recover(&team)
                 .creation_failure()
@@ -318,7 +308,7 @@ impl GameLogic {
         &self,
         name: &str,
         creates_new: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
     ) -> generals_sim::GameLogicResult<()> {
         if let Some(error) = self.team_creation_error() {
             return Err(error);
@@ -354,7 +344,7 @@ impl GameLogic {
         &mut self,
         team: &std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>,
         actions: Vec<String>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.with_own_services_mut(|this| {
@@ -366,7 +356,7 @@ impl GameLogic {
         &mut self,
         team: &std::sync::Arc<std::sync::RwLock<gamelogic::team::Team>>,
         actions: Vec<String>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         {

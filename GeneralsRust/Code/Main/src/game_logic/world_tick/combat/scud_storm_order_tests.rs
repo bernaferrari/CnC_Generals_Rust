@@ -484,8 +484,8 @@ fn prepare_storm_terrain_and_players(world: &mut GameLogic) {
         player.alliance_team = alliance;
         world.add_player(player);
     }
-    world.install_owned_script_engine(
-        gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap(),
+    world.install_script_interpreter(
+        crate::game_logic::detached_script_interpreter(),
     );
 }
 

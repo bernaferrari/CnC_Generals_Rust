@@ -6,12 +6,12 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::game_logic::{GameLogic, GameMode, Team};
 use glam::Vec3;
@@ -90,7 +90,7 @@ fn add_husk(world: &mut GameLogic, at: Vec3) -> generals_main::game_logic::Objec
     id
 }
 
-fn script_engine() -> ScriptEngine {
+fn script_engine() -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::TeamCaptureNearestUnownedFactionUnit);
     action
         .add_parameter(Parameter::with_string(
@@ -108,7 +108,7 @@ fn script_engine() -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
@@ -137,7 +137,7 @@ fn authored_capture_action_is_synchronous_nearest_and_world_owned() {
     assert_eq!(receiving_off_map, peer_off_map);
 
     receiving
-        .update_local_script_engine_with_owner(&script_engine())
+        .advance_script_frame_with(&script_engine())
         .unwrap();
     assert_eq!(
         receiving.host_object(receiving_unit).unwrap().targeting.target,
@@ -157,7 +157,7 @@ fn authored_capture_action_is_synchronous_nearest_and_world_owned() {
     for id in [peer_near, peer_far, peer_off_map] {
         peer.host_object_mut(id).unwrap().status.disabled.unmanned = false;
     }
-    peer.update_local_script_engine_with_owner(&script_engine())
+    peer.advance_script_frame_with(&script_engine())
         .unwrap();
     assert_eq!(
         peer.host_object(peer_unit).unwrap().targeting.target,
@@ -224,7 +224,7 @@ fn capture_uses_ai_member_center_and_rejects_allied_unmanned_units() {
     assert_eq!(receiving_near, peer_near);
 
     receiving
-        .update_local_script_engine_with_owner(&script_engine())
+        .advance_script_frame_with(&script_engine())
         .unwrap();
     assert_eq!(
         receiving.host_object(ranger).unwrap().targeting.target,

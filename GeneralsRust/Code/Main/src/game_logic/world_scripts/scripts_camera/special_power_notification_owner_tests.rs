@@ -2,7 +2,7 @@
 //! and nested private temporary Weapon visits. No test publishes an active owner.
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::events::PlayerEventKind;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -50,7 +50,7 @@ fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
     world.add_player(
         Player::new(2, Team::USA, "EventOwner", false).with_script_identity("EventOwner"),
     );
-    world.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
+    world.install_script_interpreter(crate::game_logic::detached_script_interpreter());
     if !spawn {
         return (world, None, None);
     }
@@ -84,7 +84,7 @@ fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
     // receiving update/driver before any test asks NamedKill to resolve names.
     world.scenario.scripts_loaded = true;
     world
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             let context = generals_sim::scripting::context::ScriptContext::at_frame(receiving.timing.frame);
             engine.update_with_driver(
                 context,
@@ -144,7 +144,7 @@ impl<F: FnMut()> ScriptExecutionDriver for Visit<F> {
         Some(Ok(()))
     }
 }
-fn under_foreign(engine: &ScriptEngine, visit: impl FnMut()) {
+fn under_foreign(engine: &ScriptInterpreter, visit: impl FnMut()) {
     engine.friend_execute_action_with_driver(
         &action("ForeignSentinel"),
         None,
@@ -158,7 +158,7 @@ fn ordinary_special_power_producer_uses_receiving_interpreter_not_foreign_core()
     let (peer, peer_carrier, _) = world(true);
     let carrier = carrier.unwrap();
     assert_eq!(Some(carrier), peer_carrier);
-    let foreign = ScriptEngine::new_in_published_world().unwrap();
+    let foreign = crate::game_logic::detached_script_interpreter();
     foreign.notify_of_triggered_special_power(2, "ForeignSentinel", carrier.0);
     under_foreign(&foreign, || {
         assert!(
@@ -198,14 +198,14 @@ fn ordinary_special_power_producer_uses_receiving_interpreter_not_foreign_core()
                 false,
             )
     );
-    assert!(!foreign.interpreter().events().has_player_event(
+    assert!(!foreign.events().has_player_event(
         PlayerEventKind::PowerTriggered,
         2,
         name,
         Some(carrier.0),
         false,
     ));
-    assert!(foreign.interpreter().events().has_player_event(
+    assert!(foreign.events().has_player_event(
         PlayerEventKind::PowerTriggered,
         2,
         "ForeignSentinel",
@@ -218,10 +218,10 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
     let (mut owner, _, victim) = world(true);
     let (peer, _, peer_victim) = world(true);
     assert_eq!(victim, peer_victim);
-    let foreign = ScriptEngine::new_in_published_world().unwrap();
+    let foreign = crate::game_logic::detached_script_interpreter();
     foreign.notify_of_completed_special_power(2, POWER, 777);
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             assert!(world.scenario.scripting.session_scripts.is_none());
             engine.friend_execute_action_with_driver(
                 &action("NotificationVictim"),
@@ -230,10 +230,10 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
                 &mut HostScriptExecutionDriver::with_interpreter(world, engine),
             );
             assert!(
-                completed(engine.interpreter(), CREATOR),
+                completed(engine, CREATOR),
                 "onDie event is immediate, without a frame drain"
             );
-            assert!(!engine.interpreter().events().has_player_event(
+            assert!(!engine.events().has_player_event(
                 PlayerEventKind::PowerCompleted,
                 1,
                 POWER,
@@ -245,8 +245,8 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
     assert_eq!(owner.special_ops.tactical_powers.special_power_completion_log.notifications, 1);
     assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
-    assert!(!completed(foreign.interpreter(), CREATOR));
-    assert!(completed(foreign.interpreter(), 777));
+    assert!(!completed(foreign, CREATOR));
+    assert!(completed(foreign, 777));
 }
 #[test]
 fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_on_die() {
@@ -254,20 +254,20 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
     let (peer, peer_carrier, peer_victim) = world(true);
     assert_eq!(carrier, peer_carrier);
     assert_eq!(victim, peer_victim);
-    let foreign = ScriptEngine::new_in_published_world().unwrap();
+    let foreign = crate::game_logic::detached_script_interpreter();
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             under_foreign(&foreign, || {
                 world.host_script_damage_with_interpreter_with_effects(
                     carrier.unwrap(),
                     0.,
                     true,
-                    Some(world.script_execution_for(engine)),
+                    Some(engine),
                     &mut Default::default(),
                 ).unwrap();
             });
             assert!(
-                completed(engine.interpreter(), CREATOR),
+                completed(engine, CREATOR),
                 "private onDie Weapon -> splash -> Body -> onDie must keep the same short loan"
             );
             assert!(
@@ -285,7 +285,7 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
             );
         })
         .unwrap();
-    assert!(!completed(foreign.interpreter(), CREATOR));
+    assert!(!completed(foreign, CREATOR));
     assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
 }

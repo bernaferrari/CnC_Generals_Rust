@@ -1,6 +1,6 @@
 // CPP ScriptActions.cpp2743-2764 and ScriptEngine.cpp7268-7300.
 use super::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 pub(super) fn isolated(module: &str, test: &str, run: impl FnOnce()) {
     // Legacy script engine, tracker, and terrain are process-owned. Bound a
@@ -75,7 +75,7 @@ fn speech_playback_does_not_start_or_restart_the_completion_query_timer() {
         "speech_playback_does_not_start_or_restart_the_completion_query_timer",
         || {
             let hooks = MissionScriptHooks::new();
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             let name = "CompletionProbe_Unregistered_Speech";
             let handler = unknown_speech(&hooks, name);
             let frame = 10;
@@ -132,7 +132,7 @@ fn speech_playback_preserves_an_existing_not_yet_complete_query_deadline() {
         "speech_playback_preserves_an_existing_not_yet_complete_query_deadline",
         || {
             let hooks = MissionScriptHooks::new();
-            let engine = ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             let name = "CompletionProbe_Existing_Timer";
             let handler = unknown_speech(&hooks, name);
             let mut tail = engine.snapshot_xfer_tail();

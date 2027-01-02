@@ -5,7 +5,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 const PLAYER: &str = "OwnedEventPlayer";
 const SOURCE: &str = "OwnedEventSource";
@@ -53,7 +53,7 @@ fn condition(kind: ConditionType, player: &str, event: &str, source: Option<&str
     condition
 }
 
-fn engine(condition: Condition) -> ScriptEngine {
+fn engine(condition: Condition) -> ScriptInterpreter {
     let mut branch = OrCondition::new();
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut action = ScriptAction::new(ScriptActionType::IncrementCounter);
@@ -73,7 +73,7 @@ fn engine(condition: Condition) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("EventObserved", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -81,7 +81,7 @@ fn engine(condition: Condition) -> ScriptEngine {
     engine
 }
 
-fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
+fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     engine
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
@@ -93,7 +93,7 @@ fn tick(engine: &ScriptEngine, world: &mut GameLogic) -> i32 {
 }
 
 fn notify(
-    engine: &ScriptEngine,
+    engine: &ScriptInterpreter,
     kind: ConditionType,
     player: usize,
     event: &str,
@@ -367,13 +367,13 @@ fn actual_research_completion_notifies_only_its_owned_interpreter_and_named_prod
     let (mut owner, id) = world();
     let (mut peer, peer_id) = world();
     assert_eq!(id, peer_id);
-    owner.install_owned_script_engine(engine(condition(
+    owner.install_script_interpreter(engine(condition(
         ConditionType::PlayerBuiltUpgradeFromNamed,
         PLAYER,
         EVENT,
         Some(SOURCE),
     )));
-    peer.install_owned_script_engine(engine(condition(
+    peer.install_script_interpreter(engine(condition(
         ConditionType::PlayerBuiltUpgradeFromNamed,
         PLAYER,
         EVENT,
@@ -383,15 +383,15 @@ fn actual_research_completion_notifies_only_its_owned_interpreter_and_named_prod
     assert!(owner.get_player(1).unwrap().has_unlocked_upgrade(EVENT));
     assert!(!peer.get_player(1).unwrap().has_unlocked_upgrade(EVENT));
     assert_eq!(
-        peer.with_owned_script_engine(|engine, world| tick(engine, world)),
+        peer.with_script_execution(|engine, world| tick(engine, world)),
         Some(0)
     );
     assert_eq!(
-        owner.with_owned_script_engine(|engine, world| tick(engine, world)),
+        owner.with_script_execution(|engine, world| tick(engine, world)),
         Some(1)
     );
     assert_eq!(
-        owner.with_owned_script_engine(|engine, world| tick(engine, world)),
+        owner.with_script_execution(|engine, world| tick(engine, world)),
         Some(1)
     );
 }
@@ -399,17 +399,17 @@ fn actual_research_completion_notifies_only_its_owned_interpreter_and_named_prod
 #[test]
 fn research_completion_uses_supplied_interpreter_during_bounded_owner_operation() {
     let (mut owner, id) = world();
-    owner.install_owned_script_engine(engine(condition(
+    owner.install_script_interpreter(engine(condition(
         ConditionType::PlayerBuiltUpgradeFromNamed,
         PLAYER,
         EVENT,
         Some(SOURCE),
     )));
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             assert!(world.scenario.scripting.session_scripts.is_none());
             world.host_apply_upgrade_production_completions_with_interpreter(
-                world.script_execution_for(engine),
+                engine,
                 vec![(Team::USA, EVENT.into(), id)],
             );
             assert!(world.get_player(1).unwrap().has_unlocked_upgrade(EVENT));

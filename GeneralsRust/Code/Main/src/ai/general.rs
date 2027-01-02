@@ -277,7 +277,7 @@ impl AIPlayer {
             .chain(&self.team_ready_queue)
             .filter_map(|team| team.team_id)
             .collect();
-        crate::read_factory_without_flushing(&self.team_factory, |factory| {
+        self.team_factory.read(|factory| {
             for team in factory.instances().values() {
                 let team = crate::read_or_recover(team);
                 if team.get_controlling_player_id() == Some(self.player_id)

@@ -580,9 +580,7 @@ impl GameLogic {
             .unwrap_or(0);
         let team_count = self
             .team_factory
-            .try_lock()
-            .map(|factory| factory.instances().len())
-            .unwrap_or(0);
+            .read(|factory| factory.instances().len());
 
         log::info!(
             "Fast legacy runtime sync complete for '{}': waypoints={}, live_teams={}, elapsed={:.2}s",
@@ -1157,9 +1155,7 @@ impl GameLogic {
             return false;
         }
         {
-            let Ok(mut factory) = self.team_factory.try_lock() else {
-                return false;
-            };
+            let mut factory = crate::lock_factory(&self.team_factory);
             let mut catalog_host =
                 gamelogic::team::WorldTeamCatalogHost::new(&self.services.world_services);
             factory.reset_with_host(&mut catalog_host);
@@ -1200,9 +1196,7 @@ impl GameLogic {
                     .then_some(player.id)
             });
             let (on_create_scripts, admitted_default_id) = {
-                let Ok(mut factory) = self.team_factory.try_lock() else {
-                    return false;
-                };
+                let mut factory = crate::lock_factory(&self.team_factory);
                 let previous_ids = if default_player_id.is_some() {
                     factory
                         .instances()
@@ -1290,7 +1284,7 @@ mod map_singleton_owner_tests {
     use generals_sim::scripting::program::{
         Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     fn definition(name: &str, callback: &str) -> Dict {
         let mut dict = Dict::new();
@@ -1301,8 +1295,8 @@ mod map_singleton_owner_tests {
         dict.set_bool(key_team_executes_actions_on_create(), true);
         dict
     }
-    fn interpreter() -> ScriptEngine {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+    fn interpreter() -> ScriptInterpreter {
+        let engine = crate::game_logic::detached_script_interpreter();
         let mut first = ScriptAction::new(ScriptActionType::SetCounter);
         first
             .add_parameter(Parameter::with_string(
@@ -1363,7 +1357,7 @@ mod map_singleton_owner_tests {
     #[test]
     fn team_factory_reload_rebinds_each_players_exact_default_identity() {
         let mut world = GameLogic::new();
-        world.install_owned_script_engine(interpreter());
+        world.install_script_interpreter(interpreter());
         let mut player = Player::new(1, Team::USA, "MapOwner", true);
         player.map_side.map_player_name = "MapOwner".into();
         world.add_player(player);
@@ -1391,7 +1385,7 @@ mod map_singleton_owner_tests {
         let mut template = ThingTemplate::new("MapCallbackInfantry");
         template.add_kind_of(KindOf::Infantry).set_health(100.0);
         world.definitions.templates.insert(template.name.clone(), template);
-        world.install_owned_script_engine(interpreter());
+        world.install_script_interpreter(interpreter());
         world
     }
 

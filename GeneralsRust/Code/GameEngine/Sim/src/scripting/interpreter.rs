@@ -4,11 +4,11 @@ use super::attack_priorities::AttackPriorityTable;
 use super::events::ScriptEvents;
 use super::frame::{ScriptFrame, ScriptFrameDriver};
 use super::map_reveals::{NamedReveal, NamedReveals};
-use super::presentation::{ScriptActionHandler, ScriptPresentation};
+use super::presentation::ScriptPresentation;
 use super::program::{Script, ScriptList, ScriptTemplateLookup};
 use super::program_execution::{self, ScriptProgramDriver};
 use super::program_install::initialize_script_list;
-use super::sequential_scripts::{SequentialProgramDriver, SequentialScripts};
+use super::sequential_scripts::SequentialScripts;
 use super::side_scripts::SideScripts;
 use crate::GameLogicResult;
 use game_engine::common::name_key_generator::NameKeyNamespace;
@@ -258,7 +258,6 @@ impl ScriptInterpreter {
         &mut self,
         lists: &[ScriptList],
         difficulty: Option<AIDifficulty>,
-        handler: Arc<dyn ScriptActionHandler>,
         mut random_int: impl FnMut(i32, i32) -> i32,
         mut team_is_singleton: impl FnMut(&str) -> Option<bool>,
     ) -> GameLogicResult<()> {
@@ -269,7 +268,6 @@ impl ScriptInterpreter {
         if let Some(difficulty) = difficulty {
             self.frame.get_mut().difficulty = difficulty;
         }
-        self.set_action_handler(Some(handler));
         for (side, list) in lists.iter().take(side_limit).enumerate() {
             self.install_script_list(
                 side,
@@ -295,10 +293,6 @@ impl ScriptInterpreter {
 
     pub fn presentation(&self) -> &ScriptPresentation {
         &self.presentation
-    }
-
-    pub fn set_action_handler(&mut self, handler: Option<Arc<dyn ScriptActionHandler>>) {
-        self.presentation.set_action_handler(handler);
     }
 
     pub fn current_track_name(&self) -> String {
@@ -542,7 +536,7 @@ impl ScriptInterpreter {
     pub fn advance_sequences(
         &self,
         frame: u32,
-        driver: &mut impl SequentialProgramDriver,
+        driver: &mut impl ScriptProgramDriver,
     ) -> GameLogicResult<()> {
         let player = self.current_player();
         let team = self.condition_team();
@@ -598,7 +592,7 @@ mod tests {
             .add_parameter(Parameter::with_string(ParameterType::Unit, "Transport".into()))
             .unwrap();
         let mut driver = Transport;
-        let mut queries = ScriptDriverQueries::new(&mut driver, None);
+        let mut queries = ScriptDriverQueries::new(&mut driver);
         let observations = runtime.transport_observations.borrow_mut();
         assert!(matches!(
             runtime.try_evaluate_receiving_condition(&mut condition, 5, &mut queries),

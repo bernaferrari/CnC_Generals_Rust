@@ -1,9 +1,8 @@
 // SwayClientUpdate - client-side sway for trees/props.
 // Ported from C++ SwayClientUpdate.cpp/.h.
 
-use gamelogic::scripting::engine::get_script_engine;
 use generals_game_domain::primitives::ObjectID;
-use generals_sim::scripting::frame::BreezeInfo;
+use crate::terrain::BreezeInfo;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use glam::Mat4;
 use std::f32::consts::PI;
@@ -56,16 +55,15 @@ impl SwayClientUpdateModule {
         &mut self,
         is_visible: bool,
         is_burned: bool,
+        info: &BreezeInfo,
         instance_matrix: &mut Mat4,
     ) -> bool {
         if !self.swaying {
             return false;
         }
-        let Some(info) = current_breeze_info() else {
-            return false;
-        };
-        if info.breeze_version != self.cur_version {
-            self.update_sway(&info);
+        // The module archives the version in the original 16 bits.
+        if info.breeze_version as i16 != self.cur_version {
+            self.update_sway(info);
         } else if !is_visible {
             return false;
         }
@@ -80,9 +78,9 @@ impl SwayClientUpdateModule {
         let delta_angle = target_angle - self.cur_angle;
 
         *instance_matrix =
-            Mat4::from_rotation_x(-delta_angle * info.direction_vec[0]) * *instance_matrix;
+            Mat4::from_rotation_x(-delta_angle * info.direction_vec.x) * *instance_matrix;
         *instance_matrix =
-            Mat4::from_rotation_y(delta_angle * info.direction_vec[1]) * *instance_matrix;
+            Mat4::from_rotation_y(delta_angle * info.direction_vec.y) * *instance_matrix;
 
         self.cur_angle = target_angle;
 
@@ -107,7 +105,7 @@ impl SwayClientUpdateModule {
         self.cur_delta =
             (2.0 * PI / period) * gamelogic::system::engine_stores::active_services().client_random_value_real(1.0 - delta, 1.0 + delta);
         self.lean_angle = info.lean * gamelogic::system::engine_stores::active_services().client_random_value_real(1.0 - delta, 1.0 + delta);
-        self.cur_version = info.breeze_version;
+        self.cur_version = info.breeze_version as i16;
     }
 }
 
@@ -164,8 +162,3 @@ impl DrawableContinuation for SwayClientUpdateModule {
     }
 }
 
-fn current_breeze_info() -> Option<BreezeInfo> {
-    let engine = get_script_engine();
-    let guard = engine.read().ok()?;
-    guard.as_ref().map(|engine| engine.get_breeze_info())
-}

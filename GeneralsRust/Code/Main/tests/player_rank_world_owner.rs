@@ -1,5 +1,5 @@
-use gamelogic::scripting::engine::ScriptEngine;
-use gamelogic::scripting::executor::ScriptActionDispatcher;
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::program::executor::ScriptActionDispatcher;
 use generals_sim::scripting::context::ScriptContext;
 use generals_main::game_logic::{GameLogic, Player, Team};
 use generals_sim::scripting::program::{
@@ -33,12 +33,12 @@ fn run(world: &mut GameLogic, side: usize, actions: Vec<ScriptAction>) {
     }
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(side, Some(Box::new(list)))
         .unwrap();
     world
-        .update_local_script_engine_with_owner(&engine)
+        .advance_script_frame_with(&engine)
         .unwrap();
 }
 
@@ -75,7 +75,7 @@ fn standalone_rank_action_cannot_leak_into_a_later_world() {
     // Standalone Core dispatch used to leave a request in TLS. An unrelated
     // Main action then drained that request into whichever world ran next.
     let services = gamelogic::system::engine_stores::new_world_services();
-    let engine = ScriptEngine::new_with_services(&services).unwrap();
+    let engine = generals_main::game_logic::new_script_interpreter(services.common());
     let context = RefCell::new(ScriptContext::at_frame(0));
     ScriptActionDispatcher::new(&engine, &context)
         .execute_action(&action(

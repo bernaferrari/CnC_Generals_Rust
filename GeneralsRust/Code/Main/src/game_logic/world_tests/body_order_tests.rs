@@ -281,7 +281,7 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
     use crate::command_executor::CommandExecutor;
     use crate::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};
     use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
@@ -351,11 +351,11 @@ fn formation_speed_uses_damage_applied_by_the_same_step() {
     script.action = Some(Box::new(damage));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    logic.install_owned_script_engine(engine);
+    logic.install_script_interpreter(engine);
     assert!(logic.add_receiving_named_script_object(slow));
     logic.queue_command(GameCommand {
         command_type: CommandType::Move {

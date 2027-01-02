@@ -125,7 +125,7 @@ pub(crate) struct MatchScripts {
     /// Session-owned movable interpreter; execution passes a bounded borrowed
     /// interpreter explicitly to callbacks instead of publishing an active slot.
     pub(in crate::game_logic) session_scripts:
-        Option<Box<crate::game_logic::script_execution::SessionScripts>>,
+        Option<Box<crate::game_logic::ScriptInterpreter>>,
     /// Script input admission belongs to this session; presentation teardown
     /// is delivered separately to the driving interpreter's native service.
     pub(crate) script_input_enabled: bool,

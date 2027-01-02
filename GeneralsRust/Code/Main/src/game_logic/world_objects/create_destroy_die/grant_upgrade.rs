@@ -39,7 +39,7 @@ impl GameLogic {
         &mut self,
         object_id: ObjectId,
         grants: &[crate::game_logic::GrantUpgradeCreateMetadata],
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if grants.is_empty() {

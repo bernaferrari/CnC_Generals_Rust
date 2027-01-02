@@ -121,7 +121,7 @@ fn set_default_and_kind_priority() {
     logic.with_own_services_mut(|world| {
         *get_thing_factory().unwrap() = Some(factory);
         world
-            .with_owned_script_engine(|engine, world| {
+            .with_script_execution(|engine, world| {
                 assert!(engine.set_priority_default("KindSet", 2));
                 assert!(engine.set_priority_thing("KindSet", "SpecInf", 10));
                 assert!(engine.set_priority_kind(

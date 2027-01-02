@@ -1,6 +1,6 @@
 use game_engine::common::random_value::{SessionRandom, with_session_random};
 use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
-use gamelogic::scripting::executor::ScriptActionDispatcher;
+use generals_sim::scripting::program::executor::ScriptActionDispatcher;
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};

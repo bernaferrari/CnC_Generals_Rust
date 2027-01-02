@@ -1,5 +1,5 @@
 use super::*;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn moving_world(debug: bool, script: bool) -> GameLogic {
     let mut world = GameLogic::new();
@@ -51,7 +51,7 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
     let mut world = moving_world(true, false);
     let before = world.capture_camera_continuation().unwrap();
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             assert!(world.scenario.scripting.session_scripts.is_none());
             assert!(world.script_debug_frozen(None).is_err());
             assert!(
@@ -60,15 +60,15 @@ fn receiving_debug_operation_uses_explicit_interpreter_loan_without_publishing()
                     .is_err()
             );
             assert_eq!(world.capture_camera_continuation().unwrap(), before);
-            assert!(world.script_debug_frozen(Some(engine.interpreter())).unwrap());
+            assert!(world.script_debug_frozen(Some(engine)).unwrap());
             world
-                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine.interpreter()))
+                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine))
                 .unwrap();
             assert_eq!(world.view.session_view.camera.camera_zoom_frame, 0);
-            world.force_script_debug_continue(Some(engine.interpreter())).unwrap();
-            assert!(!world.script_debug_frozen(Some(engine.interpreter())).unwrap());
+            world.force_script_debug_continue(Some(engine)).unwrap();
+            assert!(!world.script_debug_frozen(Some(engine)).unwrap());
             world
-                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine.interpreter()))
+                .advance_receiving_camera_view(true, false, false, false, 33, Some(engine))
                 .unwrap();
             assert_eq!(world.view.session_view.camera.camera_zoom_frame, 1);
         })
@@ -137,8 +137,8 @@ fn simulation_camera_short_circuit_does_not_invent_a_missing_debug_owner() {
 
 #[test]
 fn explicit_interpreter_reset_keeps_the_existing_owned_port_lifetime() {
-    let mut interpreter = ScriptEngine::new_in_published_world().unwrap();
-    let mut peer = ScriptEngine::new_in_published_world().unwrap();
+    let mut interpreter = crate::game_logic::detached_script_interpreter();
+    let mut peer = crate::game_logic::detached_script_interpreter();
     interpreter.set_time_frozen_debug(true);
     interpreter.do_freeze_time();
     peer.set_time_frozen_debug(true);
@@ -193,7 +193,7 @@ fn receiving_follow_history_reads_debug_before_script_and_pause_only_for_resolve
     }
     let mut world = moving_world(false, false);
     world
-        .with_owned_script_engine(|_, world| {
+        .with_script_execution(|_, world| {
             let id = ObjectId(23);
             assert_eq!(
                 world

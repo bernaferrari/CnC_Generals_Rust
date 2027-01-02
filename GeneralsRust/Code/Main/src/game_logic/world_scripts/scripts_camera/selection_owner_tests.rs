@@ -18,7 +18,7 @@ use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 
@@ -33,7 +33,7 @@ fn selected_script(name: &str) -> Script {
     script.condition = Some(Box::new(branch));
     script
 }
-fn evaluate(world: &mut GameLogic, engine: &ScriptEngine, script: &mut Script) -> bool {
+fn evaluate(world: &mut GameLogic, engine: &ScriptInterpreter, script: &mut Script) -> bool {
     let frame = world.timing.frame;
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
     engine.evaluate_conditions_with_driver(
@@ -105,7 +105,7 @@ fn selected_drawable_names_are_literal_even_with_a_context_object() {
 #[test]
 fn actual_selection_condition_preserves_same_frame_cache_and_multiplayer_cache() {
     let (mut owner, id, _) = world();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut script = selected_script("NamedUnit");
     owner.timing.frame = 7;
     owner.select_objects_no_sound(1, vec![id]);

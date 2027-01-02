@@ -5,7 +5,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 use crate::fixture_content::{FixtureObject, FixtureWeapon};
 
@@ -142,8 +142,7 @@ pub(super) fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str,
     script.action = next;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world()
-        .expect("create script engine in published world");
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_counter("NamedObserved", 0)
         .expect("initialize NamedObserved counter");

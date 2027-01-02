@@ -14,5 +14,4 @@ pub(crate) use camera_continuation::NativeCameraContinuation;
 mod host_authority;
 #[cfg(test)]
 pub(crate) mod native_audio_effects;
-pub(crate) mod runtime_world_stage;
 pub(crate) mod save_preview;

@@ -10,7 +10,7 @@ impl GameLogic {
         this_object: Option<ObjectId>,
         calling_team: Option<u32>,
         condition_team: Option<u32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         use ObjectStatusAction::*;

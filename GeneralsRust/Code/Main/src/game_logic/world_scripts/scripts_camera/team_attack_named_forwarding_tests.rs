@@ -177,7 +177,7 @@ fn team_attack_named_forwards_owned_passengers_then_locked_hive_in_near_to_far_o
 #[test]
 fn team_stop_idles_admitted_spawn_child_with_script_source() {
     use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction};
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     // ScriptActions::doTeamStop calls groupIdle(CMD_FROM_SCRIPT)
     // (ScriptActions.cpp:4537-4550), the same operation player S uses; its
     // SpawnBehavior pass idles the exact spawned roster, not hive state.
@@ -209,7 +209,7 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
             "ForwardTeam".into(),
         ))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .friend_execute_action_with_driver_checked(
             &action,

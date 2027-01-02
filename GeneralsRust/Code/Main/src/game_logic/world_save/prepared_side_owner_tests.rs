@@ -66,8 +66,8 @@ fn prepare(world: &mut GameLogic, name: &str, include_neutral: bool) -> Vec<Dict
 // as the production stage admits saved initial slots then loads map definitions.
 fn prepare_restore_foundation(world: &mut GameLogic) {
     world.with_own_services_mut(|world| {
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
-        world.install_owned_script_engine(engine);
+        let engine = crate::game_logic::detached_script_interpreter();
+        world.install_script_interpreter(engine);
     });
     let definitions = prepare(world, "PlyrCivilian", false);
     assert!(world.with_own_services_mut(|world| {
@@ -102,7 +102,7 @@ fn prepared_row_names(world: &GameLogic) -> Vec<String> {
 #[test]
 fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
     use game_engine::common::random_value::SessionRandom;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     use generals_sim::team::TeamPrototype;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
@@ -121,8 +121,8 @@ fn skirmish_scripts_use_receiving_team_prototypes_and_draw_in_slot_order() {
     }
     // A legacy adapter can carry another factory. Native admission takes its
     // prototype facts from the receiving world while retaining the interpreter.
-    owner.install_owned_script_engine(
-        ScriptEngine::new_with_services(&peer.services.world_services).unwrap(),
+    owner.install_script_interpreter(
+        crate::game_logic::new_script_interpreter(peer.services.world_services.common()),
     );
 
     owner.with_own_services_mut(|owner| {

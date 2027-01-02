@@ -105,7 +105,7 @@ impl GameLogic {
             };
         }
         self.team_factory
-            .with_read_without_flushing(|factory| {
+            .read(|factory| {
                 use generals_sim::GameLogicError;
                 let checked = |team: &gamelogic::team::Team| {
                     if let Some(reason) = team.creation_failure() {
@@ -149,7 +149,6 @@ impl GameLogic {
                 }
                 checked(&team)
             })
-            .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?
     }
 
     pub(super) fn owned_script_team_controller(
@@ -159,7 +158,7 @@ impl GameLogic {
         use generals_sim::GameLogicError;
 
         self.team_factory
-            .with_read_without_flushing(|factory| {
+            .read(|factory| {
                 let Some(team) = factory.instances().find_by_id(team_id) else {
                     return Ok(None);
                 };
@@ -168,7 +167,6 @@ impl GameLogic {
                     .map_err(|error| GameLogicError::Threading(error.to_string()))?;
                 Ok(team.get_controlling_player_id())
             })
-            .map_err(|error| GameLogicError::Threading(error.to_string()))?
     }
 
     /// C++ ScriptActions.cpp:4573-4652 writes the named Team immediately.
@@ -227,8 +225,7 @@ impl GameLogic {
 
         let source_team = self
             .team_factory
-            .with_read_without_flushing(|factory| factory.instances().find_by_id(source_id))
-            .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
+            .read(|factory| factory.instances().find_by_id(source_id));
         let Some(source_team) = source_team else {
             return Ok(());
         };
@@ -339,7 +336,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn execute_script_team_actions(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         action: &generals_sim::scripting::program::ScriptAction,
         team_id: Option<u32>,
     ) {
@@ -354,7 +351,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn execute_script_team_actions_with_effects(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         action: &generals_sim::scripting::program::ScriptAction,
         team_id: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -370,7 +367,7 @@ impl GameLogic {
 
     pub(crate) fn execute_script_team_actions_with_effects_checked(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         action: &generals_sim::scripting::program::ScriptAction,
         team_id: Option<u32>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -398,7 +395,7 @@ impl GameLogic {
         action
             .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
             .unwrap();
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine.friend_execute_action_with_driver(
             &action,
             None,
@@ -412,7 +409,7 @@ impl GameLogic {
 impl GameLogic {
     pub(in crate::game_logic) fn execute_checked_factory_actions_for_test(
         &mut self,
-        engine: &gamelogic::scripting::engine::ScriptEngine,
+        engine: &crate::game_logic::ScriptInterpreter,
         action: &generals_sim::scripting::program::ScriptAction,
     ) -> generals_sim::GameLogicResult<()> {
         engine.friend_execute_action_with_driver_checked(

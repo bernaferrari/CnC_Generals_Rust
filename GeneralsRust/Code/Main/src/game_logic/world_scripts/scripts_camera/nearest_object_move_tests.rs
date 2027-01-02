@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 // A distant tracking target must have a distinct authored type: CPP's
 // Coord3D closest query permits the receiver itself when its type matches.
@@ -97,7 +97,7 @@ impl GameLogic {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let mut engine = ScriptEngine::new_in_published_world().unwrap();
+        let mut engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
@@ -347,7 +347,7 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
         || {
             let (mut owner, source, target) = tracking_world();
             trigger(&owner);
-            let foreign = ScriptEngine::new_in_published_world().unwrap();
+            let foreign = crate::game_logic::detached_script_interpreter();
             let mut foreign_list = generals_sim::scripting::object_types::ObjectTypes::new();
             foreign_list.add_object_type("OwnedNearestTarget".into());
             foreign.set_object_types("EmptyList".into(), foreign_list.clone());
@@ -356,7 +356,7 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
                 .write()
                 .unwrap() = Some(foreign);
             owner
-                .with_owned_script_engine(|engine, receiving| {
+                .with_script_execution(|engine, receiving| {
                     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
                     list.add_object_type("OwnedNearestTarget".into());
                     engine.set_object_types("OwnList".into(), list);

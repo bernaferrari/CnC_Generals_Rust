@@ -8,7 +8,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Player, Team};
 
 fn map_file(root: &std::path::Path, destination: [f32; 3]) -> std::path::PathBuf {
@@ -151,7 +151,7 @@ fn contact_attack_uses_reachable_nearby_position_in_its_own_world() {
     assert_eq!(blocked.host_object(attacker).unwrap().armament.firing.max_shots_to_fire, 3);
 }
 
-fn move_script(team: &str, waypoint: &str) -> ScriptEngine {
+fn move_script(team: &str, waypoint: &str) -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::MoveTeamTo);
     action
         .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
@@ -172,7 +172,7 @@ fn move_script(team: &str, waypoint: &str) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -190,7 +190,7 @@ fn live_team_move_uses_receiving_world_when_object_ids_collide() {
     assert_eq!(owner_unit, peer_unit);
 
     owner
-        .update_local_script_engine_with_owner(&move_script("teamOwner", "OwnedMove"))
+        .advance_script_frame_with(&move_script("teamOwner", "OwnedMove"))
         .unwrap();
 
     assert_eq!(
@@ -218,7 +218,7 @@ fn live_team_move_admits_roster_before_missing_waypoint_returns() {
     let (mut world, unit) = world(&map);
 
     world
-        .update_local_script_engine_with_owner(&move_script("teamOwner", "MissingWaypoint"))
+        .advance_script_frame_with(&move_script("teamOwner", "MissingWaypoint"))
         .unwrap();
 
     assert_eq!(world.ai_group_members_of(unit), Some(vec![unit]));
@@ -246,7 +246,7 @@ fn live_team_move_preserves_a_formed_multi_unit_roster_and_speed() {
     assert!(world.is_pathfinding_static_blocked(20, (height / 2) as i32));
 
     world
-        .update_local_script_engine_with_owner(&move_script("teamOwner", "OwnedMove"))
+        .advance_script_frame_with(&move_script("teamOwner", "OwnedMove"))
         .unwrap();
 
     // Object::setTeam prepends each member; getTeamAsAIGroup appends in that order.
@@ -336,7 +336,7 @@ fn live_team_move_uses_snapped_spine_endpoint_when_formation_trim_is_empty() {
     }
 
     world
-        .update_local_script_engine_with_owner(&move_script("teamOwner", "OwnedMove"))
+        .advance_script_frame_with(&move_script("teamOwner", "OwnedMove"))
         .unwrap();
 
     let click = glam::Vec3::from_array(click);
@@ -382,7 +382,7 @@ fn live_formed_team_move_queues_a_shared_spine_in_receiving_world() {
         world.set_pathfinding_static_block(x, (height / 2) as i32, true);
     }
     world
-        .update_local_script_engine_with_owner(&move_script("teamOwner", "OwnedMove"))
+        .advance_script_frame_with(&move_script("teamOwner", "OwnedMove"))
         .unwrap();
     assert!(peer.snapshot_pending_host_paths().is_empty());
     assert!(

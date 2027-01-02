@@ -81,7 +81,7 @@ impl GameLogic {
         source_index: u32,
         config: &HostSlowDeathIni,
         base: &NativeSlowDeathBase,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         let time_scale = self.slow_death_lod_scale(id);
@@ -192,7 +192,7 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         phase: SlowDeathEffectPhase,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(object) = self.objects.get(&id) else {
@@ -594,7 +594,7 @@ impl GameLogic {
         id: ObjectId,
         fx: Option<&str>,
         ocl: Option<&str>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         self.run_authored_death_fx_and_ocl_births(id, fx, ocl, interpreter, effects, &mut Vec::new())
@@ -607,7 +607,7 @@ impl GameLogic {
         id: ObjectId,
         fx: Option<&str>,
         ocl: Option<&str>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         births: &mut Vec<ObjectId>,
     ) -> generals_sim::GameLogicResult<bool> {

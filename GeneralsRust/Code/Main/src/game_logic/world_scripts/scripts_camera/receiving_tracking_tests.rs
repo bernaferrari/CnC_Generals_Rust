@@ -22,7 +22,7 @@ fn authored_tracking(world: &mut GameLogic, foreign: &Arc<MissionScriptHooks>) {
     ));
     world.timing.frame += 1;
     let receiving_engine = run(world, engine(Arc::clone(foreign), list));
-    world.install_owned_script_engine(receiving_engine);
+    world.install_script_interpreter(receiving_engine);
     let tracking = &world.view.session_view.camera.rotation_registers;
     assert_eq!(
         (
@@ -179,7 +179,7 @@ fn authored_tracking_freeze_angle_invalidates_id_but_keeps_last_target_and_origi
             ));
             owner.timing.frame += 1;
             let receiving_engine = run(&mut owner, engine(Arc::clone(&peer.scenario.scripting.mission_scripts), list));
-            owner.install_owned_script_engine(receiving_engine);
+            owner.install_script_interpreter(receiving_engine);
             assert_eq!(
                 owner.view.session_view.camera.rotation_registers.legacy_id(),
                 None

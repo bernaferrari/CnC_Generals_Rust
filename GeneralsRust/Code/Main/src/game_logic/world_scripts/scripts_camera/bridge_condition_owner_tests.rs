@@ -200,7 +200,7 @@ fn execute_bridge_condition(world: &mut GameLogic, name: &str, repaired: bool) -
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     let mut condition = Condition::new(if repaired {
         ConditionType::BridgeRepaired
@@ -229,7 +229,7 @@ fn execute_bridge_condition(world: &mut GameLogic, name: &str, repaired: bool) -
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("BridgeObserved", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -254,12 +254,10 @@ fn real_engine_bridge_conditions_read_the_driving_world_instead_of_foreign_snaps
             let (mut second, other_id) = world();
             assert_eq!(id, other_id);
             change(&mut second, other_id, BodyDamageType::Rubble);
-            second.inject_host_script_query_snapshot();
             assert!(!execute_bridge_condition(&mut first, "Crossing", false));
             assert!(execute_bridge_condition(&mut second, "Crossing", false));
 
             // Publish the peer's same-name object before reading the live edge.
-            first.inject_host_script_query_snapshot();
             assert!(execute_bridge_condition(&mut second, "Crossing", false));
             change(&mut second, other_id, BodyDamageType::Pristine);
             assert!(execute_bridge_condition(&mut second, "Crossing", true));
@@ -283,12 +281,10 @@ fn real_engine_missing_bridge_is_authoritative_even_when_snapshot_has_same_id() 
             first.initialize_receiving_named_cache_for_fixture();
             change(&mut first, id, BodyDamageType::Rubble);
             change(&mut second, other_id, BodyDamageType::Rubble);
-            second.inject_host_script_query_snapshot();
             assert!(execute_bridge_condition(&mut first, "LocalCrossing", false));
             assert!(!execute_bridge_condition(&mut first, "Crossing", false));
             change(&mut first, id, BodyDamageType::Pristine);
             change(&mut second, other_id, BodyDamageType::Pristine);
-            second.inject_host_script_query_snapshot();
             assert!(execute_bridge_condition(&mut first, "LocalCrossing", true));
             assert!(!execute_bridge_condition(&mut first, "Crossing", true));
         },
@@ -341,7 +337,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
                 Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
                 ScriptAction, ScriptActionType, ScriptList,
             };
-            use gamelogic::scripting::engine::ScriptEngine;
+            use crate::game_logic::ScriptInterpreter;
             let (mut world, id) = world();
             world.economy.infrastructure.bridge_behavior.register_span(
                 id,
@@ -352,7 +348,6 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             );
             // Deliberately admit the pre-action false snapshot. The subroutine
             // must read the body callback's completed live terrain scan instead.
-            world.inject_host_script_query_snapshot();
             let mut condition = Condition::new(ConditionType::BridgeBroken);
             condition
                 .add_parameter(Parameter::with_string(
@@ -406,7 +401,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             let mut list = ScriptList::new();
             list.append_script(Box::new(outer));
             list.append_script(Box::new(subroutine));
-            let mut engine = ScriptEngine::new_in_published_world().unwrap();
+            let mut engine = crate::game_logic::detached_script_interpreter();
             engine.set_counter("ImmediateBridge", 0).unwrap();
             engine
                 .set_script_list_for_player(0, Some(Box::new(list)))

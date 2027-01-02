@@ -84,9 +84,6 @@ pub fn open(owner: &UiOwner, cache: &Arc<Mutex<MapCache>>) {
         }
     }
     select_map(&owner.skirmish_setup(), &path);
-    crate::shell_hooks::signal_ui_interaction(
-        crate::shell_hooks::SHELL_SCRIPT_HOOK_SKIRMISH_OPENED,
-    );
 }
 
 /// The maps of one list as (path, display name). Custom maps include

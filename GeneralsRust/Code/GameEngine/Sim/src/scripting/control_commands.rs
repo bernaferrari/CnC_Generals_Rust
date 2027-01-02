@@ -11,7 +11,6 @@ impl ScriptInterpreter {
     pub fn try_execute_control_action(
         &self,
         action: &ScriptAction,
-        activation_changed: impl FnOnce(&str, bool),
         template_name: impl FnMut(&str) -> Option<String>,
         matching_templates: impl FnOnce(KindOfMask) -> Option<Vec<String>>,
     ) -> Result<bool, ScriptError> {
@@ -73,7 +72,6 @@ impl ScriptInterpreter {
                 let name = name(0)?;
                 let enabled = action.action_type == EnableScript;
                 self.sides().set_active(name, enabled);
-                activation_changed(name, enabled);
             }
             SetTreeSway => {
                 let (direction, intensity, lean, period, randomness) =
@@ -212,7 +210,7 @@ mod tests {
     fn debug_actions_validate_messages_and_continue_inside_the_interpreter() {
         let interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::new());
         let execute = |action: &ScriptAction| {
-            interpreter.try_execute_control_action(action, |_, _| {}, |_| None, |_| None)
+            interpreter.try_execute_control_action(action, |_| None, |_| None)
         };
         for kind in [
             ScriptActionType::DebugMessageBox,

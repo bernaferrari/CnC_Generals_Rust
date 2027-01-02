@@ -1,5 +1,5 @@
 use super::script_execution_driver::HostScriptExecutionDriver;
-use crate::game_logic::{GameMode, ScriptExecution};
+use crate::game_logic::{GameMode, ScriptInterpreter};
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
@@ -16,7 +16,7 @@ fn every_offline_script_condition_can_evaluate_with_missing_subjects() {
     for mode in [GameMode::SinglePlayer, GameMode::Skirmish, GameMode::Shell] {
         world.rules.match_rules.game_mode = mode;
         let mut driver = HostScriptExecutionDriver::with_execution(
-            &mut world, ScriptExecution(&interpreter),
+            &mut world, &interpreter,
         );
         assert!(driver.uses_receiving_script_bindings());
         driver.with_script_program(|runtime, frame, program| {

@@ -2,7 +2,7 @@
 mod authored_definition_tests {
     use super::*;
     use game_engine::common::system::DataChunkOutput;
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     fn document(
         condition: ConditionType,
@@ -64,7 +64,7 @@ mod authored_definition_tests {
         }
     }
 
-    fn read(engine: &ScriptEngine, document: &ChunkyMap) -> Box<Script> {
+    fn read(engine: &ScriptInterpreter, document: &ChunkyMap) -> Box<Script> {
         // The ordinary Main initializer calls this bound production entry point.
         // No test/global slot lock or scoped engine publication is needed.
         let catalog = engine.script_template_lookup();
@@ -77,7 +77,7 @@ mod authored_definition_tests {
     }
 
     fn check_condition(name: &str, expected: ConditionType, opponent: bool) {
-        let mut engine = ScriptEngine::new_in_published_world().unwrap();
+        let mut engine = crate::game_logic::detached_script_interpreter();
         // Ordinary reset keeps the authored definitions; it must not invent names.
         engine.reset();
         let mut parameters = vec![
@@ -125,7 +125,7 @@ mod authored_definition_tests {
     fn both_routes_restore_legacy_parameters() {
         use generals_sim::object::ObjectStatusMaskType;
 
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         for sides in [false, true] {
             let script = read(
                 &engine,
@@ -218,8 +218,8 @@ mod authored_definition_tests {
                 names.name_to_key(&format!("other-session-{i}"));
             }
         }
-        let mut a = ScriptEngine::new_with_services(&first).unwrap();
-        let mut b = ScriptEngine::new_with_services(&second).unwrap();
+        let mut a = crate::game_logic::new_script_interpreter(first.common());
+        let mut b = crate::game_logic::new_script_interpreter(second.common());
         let a_key = a.get_action_template(ScriptActionType::SetFlag as usize).unwrap().base.internal_name_key;
         let b_key = b.get_action_template(ScriptActionType::SetFlag as usize).unwrap().base.internal_name_key;
         assert_ne!(a_key, b_key);
@@ -227,7 +227,7 @@ mod authored_definition_tests {
         assert!(second.common().name_key_namespace.lock().unwrap()
             .key_for_name("UNREGISTERED_SESSION_ACTION").is_none());
 
-        fn run(engine: &mut ScriptEngine, world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>, documents: &[ChunkyMap]) {
+        fn run(engine: &mut ScriptInterpreter, world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>, documents: &[ChunkyMap]) {
             let catalog = engine.script_template_lookup();
             for document in documents {
                 let mut names = world.common().name_key_namespace.lock().unwrap();
@@ -281,7 +281,7 @@ mod authored_definition_tests {
     }
     #[test]
     fn both_routes_reject_a_name_cpp_never_authored() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         for sides in [false, true] {
             let script = read(
                 &engine,
@@ -303,7 +303,7 @@ mod authored_definition_tests {
     }
     #[test]
     fn empty_names_preserve_stored_slots_then_rematch_first_empty_slot() {
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         for sides in [false, true] {
             for (stored, expected) in [
                 (

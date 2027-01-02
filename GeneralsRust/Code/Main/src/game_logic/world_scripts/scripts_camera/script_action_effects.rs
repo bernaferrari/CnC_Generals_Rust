@@ -2,7 +2,7 @@
 //! CPP ScriptEngine.cpp:7609–7654 dispatches every action before the next action.
 use super::*;
 use crate::game_logic::{
-    ScriptExecution, ScriptPresentationEffects,
+    ScriptInterpreter, ScriptPresentationEffects,
     mission_scripts::{CameraMotionRequests, DisplayRequests, MissionScriptHooks},
 };
 use generals_sim::GameLogicResult;
@@ -48,7 +48,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(super) fn apply_script_action_requests_with_interpreter(
         &mut self,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
     ) {
         if let Err(error) =
             self.apply_script_action_requests_with_effects(interpreter, Default::default())
@@ -59,7 +59,7 @@ impl GameLogic {
 
     pub(super) fn apply_script_action_requests_with_effects(
         &mut self,
-        interpreter: Option<ScriptExecution<'_>>,
+        interpreter: Option<&ScriptInterpreter>,
         ui: ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let hooks = &self.scenario.scripting.mission_scripts;
@@ -88,7 +88,7 @@ impl GameLogic {
     fn deliver_script_actions(
         &mut self,
         hooks: &MissionScriptHooks,
-        interpreter: ScriptExecution<'_>,
+        interpreter: &ScriptInterpreter,
         mut ui: ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         let mut ui = ui.reborrow();
@@ -368,7 +368,7 @@ impl GameLogic {
     fn deliver_cinematics(
         &mut self,
         hooks: &MissionScriptHooks,
-        interpreter: ScriptExecution<'_>,
+        interpreter: &ScriptInterpreter,
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         self.deliver_pending_script_ui(ui);
@@ -524,7 +524,7 @@ impl GameLogic {
     fn deliver_script_timers(
         &mut self,
         hooks: &MissionScriptHooks,
-        interpreter: ScriptExecution<'_>,
+        interpreter: &ScriptInterpreter,
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         for flash in hooks.drain_cameo_flash_requests() {
@@ -699,10 +699,10 @@ fn resolve_text(ui: &mut ScriptPresentationEffects<'_>, label: &str) -> GameLogi
 }
 
 fn timer_counters<'a>(
-    interpreter: ScriptExecution<'_>,
+    interpreter: &ScriptInterpreter,
     names: impl Iterator<Item = &'a String>,
 ) -> std::collections::HashMap<String, i32> {
-    let frame = interpreter.interpreter().frame();
+    let frame = interpreter.frame();
     names
         .filter_map(|name| {
             frame

@@ -635,7 +635,7 @@ impl GameLogic {
         &self,
         object_id: ObjectId,
         kind: crate::game_logic::host_hero_abilities::SpecialAbilityKind,
-        recipient: Option<crate::game_logic::ScriptExecution<'_>>,
+        recipient: Option<&crate::game_logic::ScriptInterpreter>,
     ) {
         use crate::command_system::SpecialPowerType;
         use crate::game_logic::host_hero_abilities::SpecialAbilityKind;

@@ -2,7 +2,7 @@
 mod player_slots;
 
 use game_engine::common::system::DataChunkOutput;
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
@@ -40,7 +40,7 @@ fn world(map: &std::path::Path) -> (GameLogic, u32) {
     (world, viewer)
 }
 
-fn visibility_script(action_type: ScriptActionType, player: &str) -> ScriptEngine {
+fn visibility_script(action_type: ScriptActionType, player: &str) -> ScriptInterpreter {
     let mut action = ScriptAction::new(action_type);
     action
         .add_parameter(Parameter::with_string(
@@ -60,7 +60,7 @@ fn visibility_script(action_type: ScriptActionType, player: &str) -> ScriptEngin
 
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -69,7 +69,7 @@ fn visibility_script(action_type: ScriptActionType, player: &str) -> ScriptEngin
 
 fn run_visibility_action(world: &mut GameLogic, action_type: ScriptActionType, player: &str) {
     world
-        .update_local_script_engine_with_owner(&visibility_script(action_type, player))
+        .advance_script_frame_with(&visibility_script(action_type, player))
         .unwrap();
 }
 

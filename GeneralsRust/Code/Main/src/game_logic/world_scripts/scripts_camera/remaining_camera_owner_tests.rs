@@ -4,7 +4,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 use game_engine::map_data::{MapData, MapWaypoint};
 use gamelogic::terrain::TerrainLogic;
 
@@ -129,22 +130,22 @@ fn script(name: &str, actions: Vec<Box<ScriptAction>>, one_shot: bool) -> Box<Sc
     script.is_one_shot = one_shot;
     Box::new(script)
 }
-fn engine(hooks: Arc<MissionScriptHooks>, list: ScriptList) -> ScriptEngine {
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+fn engine(hooks: Arc<MissionScriptHooks>, list: ScriptList) -> ScriptInterpreter {
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(hooks))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
     engine
 }
-fn run(world: &mut GameLogic, engine: ScriptEngine) -> ScriptEngine {
+fn run(world: &mut GameLogic, engine: ScriptInterpreter) -> ScriptInterpreter {
     run_with_dt(world, engine, 0.0)
 }
-fn run_with_dt(world: &mut GameLogic, engine: ScriptEngine, dt: f32) -> ScriptEngine {
-    world.install_owned_script_engine(engine);
+fn run_with_dt(world: &mut GameLogic, engine: ScriptInterpreter, dt: f32) -> ScriptInterpreter {
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(dt);
-    world.take_legacy_script_engine_for_test().unwrap()
+    world.take_script_interpreter().unwrap()
 }
 
 #[test]
@@ -597,7 +598,7 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
             let peer_before = second.capture_camera_continuation().unwrap();
             for _ in 0..90 {
                 first
-                    .headless_camera_view_offer_with_interpreter(33, Some(first_engine.interpreter()))
+                    .headless_camera_view_offer_with_interpreter(33, Some(first_engine))
                     .unwrap();
             }
             assert!(
@@ -605,7 +606,7 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
                 "2970ms is before source3000ms deadline"
             );
             first
-                .headless_camera_view_offer_with_interpreter(33, Some(first_engine.interpreter()))
+                .headless_camera_view_offer_with_interpreter(33, Some(first_engine))
                 .unwrap();
             assert!(!first.view.session_view.scripted.motion.active);
             assert_eq!(second.capture_camera_continuation().unwrap(), peer_before);

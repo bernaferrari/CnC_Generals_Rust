@@ -4,7 +4,7 @@ use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 
 fn execute(world: &mut GameLogic, kind: ScriptActionType, name: &str, value: Option<i32>) {
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut action = ScriptAction::new(kind);
     if kind != ScriptActionType::DeleteAllUnmanned {
         let parameter = if kind == ScriptActionType::TeamSetUnmannedStatus {

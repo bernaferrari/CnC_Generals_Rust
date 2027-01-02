@@ -342,7 +342,7 @@ impl HostScriptExecutionDriver<'_> {
             player,
             science,
             grant,
-            self.interpreter.map(crate::game_logic::ScriptExecution::interpreter),
+            self.interpreter,
             &mut |event| {
                 if is_local {
                     if let Some(ui) = ui.as_deref_mut() {
@@ -461,7 +461,7 @@ impl HostScriptExecutionDriver<'_> {
             id,
             action,
             general_name,
-            self.interpreter.map(crate::game_logic::ScriptExecution::interpreter),
+            self.interpreter,
             &mut |event| {
                 if is_local {
                     if let Some(ui) = ui.as_deref_mut() {

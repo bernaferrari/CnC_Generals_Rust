@@ -3,7 +3,7 @@
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
 
-use crate::{read_factory_without_flushing, read_or_recover};
+use crate::{read_or_recover};
 
 /// Dock availability has already been reconciled. Equal distances keep the
 /// first entry in the world's registration order.
@@ -31,7 +31,7 @@ impl GameLogic {
             if name.is_empty() {
                 return None;
             }
-            read_factory_without_flushing(factory, |factory| {
+            factory.read(|factory| {
                 factory
                     .instances()
                     .first_for_prototype(name)
@@ -98,7 +98,7 @@ fn owned_source_team_override(
     }
     // Live objects carry their exact Team IDs. Only older callers without an
     // identity may resolve by name; a missing ID must not select a peer Team.
-    let (source, target) = read_factory_without_flushing(team_factory, |factory| {
+    let (source, target) = team_factory.read(|factory| {
         let resolve = |id: Option<u32>, name: &str| match id {
             Some(id) => factory.instances().find_by_id(id),
             None if !name.trim().is_empty() => factory.instances().first_for_prototype(name),
@@ -407,15 +407,13 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<bool> {
         let requested_owner = self
             .team_factory
-            .with_read_without_flushing(|factory| {
+            .read(|factory| {
                 factory.instances().find_by_id(destination).and_then(|team| {
                     team.read()
                         .ok()
                         .and_then(|team| team.get_controlling_player_id())
                 })
-            })
-            .ok()
-            .flatten();
+            });
         if requested_owner != Some(player_id) {
             return Ok(false);
         }

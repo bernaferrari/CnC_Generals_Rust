@@ -362,7 +362,12 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
             drawable.set_current_frame(frames.client_frame);
             if let Some(basic) = drawable.as_any_mut().downcast_mut::<BasicDrawable>() {
                 basic
-                    .update_native_client_modules(particles.as_deref_mut(), host_projection, assets)
+                    .update_native_client_modules(
+                        particles.as_deref_mut(),
+                        host_projection,
+                        assets,
+                        self.drawables.breeze.as_ref(),
+                    )
                     .map_err(GameClientError::InvalidOperation)?;
                 if let Some((ambient, instance)) = self.ambient_update.as_mut() {
                     basic

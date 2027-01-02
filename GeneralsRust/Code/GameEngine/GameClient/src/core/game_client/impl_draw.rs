@@ -32,6 +32,11 @@ impl GameClient {
         self.render.receiving_draw_icon_ui = enabled;
     }
 
+    /// The wind that bends this world's swaying drawables.
+    pub fn admit_breeze(&mut self, breeze: Option<crate::terrain::BreezeInfo>) {
+        self.drawables.breeze = breeze;
+    }
+
     /// Use the completed display camera for this world's drawable post-draw.
     pub fn admit_drawable_icon_camera(
         &mut self,

@@ -11,7 +11,7 @@ struct ReinforcementTeam<'a> {
     identity: u32,
     controller: u32,
     transport: &'a str,
-    interpreter: Option<crate::game_logic::ScriptExecution<'a>>,
+    interpreter: Option<&'a crate::game_logic::ScriptInterpreter>,
 }
 
 impl ReinforcementTeam<'_> {
@@ -91,7 +91,7 @@ impl GameLogic {
         &mut self,
         team_name: &str,
         waypoint_name: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut ScriptPresentationEffects<'_>,
     ) {
         let Some(dest) = self.host_script_waypoint_position(waypoint_name) else {

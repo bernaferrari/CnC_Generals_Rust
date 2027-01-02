@@ -8,7 +8,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{
     BuildingData, BuildingType, GameLogic, GameMode, KindOf, Player, Team, ThingTemplate,
 };
@@ -90,11 +90,11 @@ fn world(
     (world, owner, carrier, passenger)
 }
 
-fn exit_all_script() -> ScriptEngine {
+fn exit_all_script() -> ScriptInterpreter {
     exit_all_script_for("teamOwner")
 }
 
-fn exit_all_script_for(team: &str) -> ScriptEngine {
+fn exit_all_script_for(team: &str) -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::TeamExitAll);
     action
         .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
@@ -109,7 +109,7 @@ fn exit_all_script_for(team: &str) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -143,7 +143,7 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
     );
 
     first
-        .update_local_script_engine_with_owner(&exit_all_script_for("MissingTeam"))
+        .advance_script_frame_with(&exit_all_script_for("MissingTeam"))
         .unwrap();
     assert_eq!(first.ai_group_id_of(first_carrier), None);
     assert_ne!(
@@ -152,7 +152,7 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
     );
 
     first
-        .update_local_script_engine_with_owner(&exit_all_script())
+        .advance_script_frame_with(&exit_all_script())
         .unwrap();
     let first_group = first
         .ai_group_id_of(first_carrier)
@@ -202,7 +202,7 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         generals_main::game_logic::AIState::Exiting
     );
     first
-        .update_local_script_engine_with_owner(&exit_all_script_for("MissingTeam"))
+        .advance_script_frame_with(&exit_all_script_for("MissingTeam"))
         .unwrap();
     assert_eq!(first.ai_group_id_of(first_carrier), Some(first_group));
     assert_eq!(
@@ -210,7 +210,7 @@ fn live_team_exit_all_only_changes_the_receiving_world_with_colliding_ids() {
         generals_main::game_logic::AIState::Exiting
     );
     first
-        .update_local_script_engine_with_owner(&exit_all_script())
+        .advance_script_frame_with(&exit_all_script())
         .unwrap();
     assert_ne!(first.ai_group_id_of(first_carrier), Some(first_group));
     assert_eq!(
@@ -247,7 +247,7 @@ fn live_team_exit_all_routes_airborne_transport_through_receiving_world() {
         .airborne_target = false;
 
     first
-        .update_local_script_engine_with_owner(&exit_all_script())
+        .advance_script_frame_with(&exit_all_script())
         .unwrap();
 
     assert!(first.ai_group_id_of(first_aircraft).is_some());
@@ -321,7 +321,7 @@ fn garrison_world() -> (
     (world, infantry, bunker)
 }
 
-fn player_garrison_all_script(player: &str) -> ScriptEngine {
+fn player_garrison_all_script(player: &str) -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::PlayerGarrisonAllBuildings);
     action
         .add_parameter(Parameter::with_string(ParameterType::Side, player.into()))
@@ -335,7 +335,7 @@ fn player_garrison_all_script(player: &str) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -350,7 +350,7 @@ fn live_player_garrison_all_is_synchronous_and_isolated_for_colliding_ids() {
     assert_eq!(first_bunker, second_bunker);
 
     first
-        .update_local_script_engine_with_owner(&player_garrison_all_script("Owner"))
+        .advance_script_frame_with(&player_garrison_all_script("Owner"))
         .unwrap();
     assert_eq!(
         first.host_object(first_infantry).unwrap().targeting.target,
@@ -369,7 +369,7 @@ fn live_player_garrison_all_is_synchronous_and_isolated_for_colliding_ids() {
     );
 
     second
-        .update_local_script_engine_with_owner(&player_garrison_all_script("Owner"))
+        .advance_script_frame_with(&player_garrison_all_script("Owner"))
         .unwrap();
     assert_eq!(
         second.host_object(second_infantry).unwrap().targeting.target,

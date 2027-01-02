@@ -199,7 +199,7 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                 .frame_mut()
                 .freeze_by_debug = true;
             owner
-                .with_owned_script_engine(|engine, world| {
+                .with_script_execution(|engine, world| {
                     assert!(!world.admit_map_script_definitions_with_difficulty(
                         "unused.map",
                         None,

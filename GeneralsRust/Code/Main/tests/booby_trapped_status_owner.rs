@@ -27,7 +27,7 @@ fn script_observes_trap(game: &mut GameLogic, id: ObjectId) -> bool {
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use generals_main::game_logic::ScriptInterpreter;
 
     game.host_object_mut(id).unwrap().identity.name = "TrapTarget".into();
     let mut condition = Condition::new(ConditionType::UnitHasObjectStatus);
@@ -60,12 +60,12 @@ fn script_observes_trap(game: &mut GameLogic, id: ObjectId) -> bool {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
     let before = game.get_player(3).unwrap().resources.supplies;
-    game.update_local_script_engine_with_owner(&engine).unwrap();
+    game.advance_script_frame_with(&engine).unwrap();
     game.get_player(3).unwrap().resources.supplies == before + 1
 }
 

@@ -85,7 +85,7 @@ impl GameLogic {
     pub(crate) fn apply_player_research_residuals(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(obj) = self.objects.get(&object_id) else {
@@ -135,7 +135,7 @@ impl GameLogic {
         &mut self,
         player_id: u32,
         name: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(player) = self.get_player_mut(player_id) else {

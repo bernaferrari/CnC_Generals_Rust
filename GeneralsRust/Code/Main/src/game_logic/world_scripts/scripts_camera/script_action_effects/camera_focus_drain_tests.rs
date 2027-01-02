@@ -4,7 +4,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::presentation::ScriptActionHandler;
 
 fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
@@ -111,14 +112,14 @@ fn install(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nested: b
         list.append_script(Box::new(outer));
     }
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
         world.scenario.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
 }
 

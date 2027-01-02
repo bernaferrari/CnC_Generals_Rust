@@ -852,7 +852,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
             source.set_buildable_status_override("AmericaTankCrusader", 2);
             source.set_control_bar_override("AmericaWarFactoryCommandSet", 0, Some("Command_Construct"));
             source.set_control_bar_override("AmericaWarFactoryCommandSet", 10, None);
-            let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+            let engine = crate::game_logic::detached_script_interpreter();
             {
                 let _ = engine.restore_named_trackers(
                     &[("MissionClock".into(), 90, true)],
@@ -865,7 +865,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
                     "PlyrAmerica".into(),
                 )]);
             }
-            source.install_owned_script_engine(engine);
+            source.install_script_interpreter(engine);
             source.set_rank_level_limit(8);
             source.upsert_script_named_timer("LaunchClock", "Launch in", true);
             source.restore_script_named_timer_display_shown(false);

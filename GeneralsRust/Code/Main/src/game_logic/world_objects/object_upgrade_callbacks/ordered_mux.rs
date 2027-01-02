@@ -332,7 +332,7 @@ impl GameLogic {
     pub(super) fn execute_authored_ordered_upgrade_modules(
         &mut self,
         pass: AuthoredUpgradePass<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let AuthoredUpgradePass {
@@ -405,7 +405,7 @@ impl GameLogic {
         birth: &std::sync::Weak<()>,
         pending_upgrade: Option<&str>,
         module: &AuthoredOrderedUpgrade,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         match module {
@@ -601,7 +601,7 @@ impl GameLogic {
                                 owner,
                                 &science,
                                 true,
-                                interpreter.map(crate::game_logic::ScriptExecution::interpreter),
+                                interpreter,
                                 &mut |_| {},
                             );
                         if gained {
@@ -704,7 +704,7 @@ impl GameLogic {
     pub(crate) fn update_authored_upgrade_modules_with_effects(
         &mut self,
         object_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(pass) = self.prepare_authored_upgrade_pass(object_id, None) else {

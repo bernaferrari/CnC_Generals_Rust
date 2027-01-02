@@ -3,7 +3,7 @@ use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 
 fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
     let mut factory = owner.team_factory.lock().unwrap();
@@ -17,7 +17,7 @@ fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
     team.get_id()
 }
 fn issue(owner: &mut GameLogic, team: u32, action: &ScriptAction) {
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.friend_execute_action_with_driver(
         action,
         Some(team),

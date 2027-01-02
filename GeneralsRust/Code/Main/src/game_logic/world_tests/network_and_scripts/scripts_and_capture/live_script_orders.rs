@@ -29,7 +29,6 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
         shroud.set_host_object_shroud_status(1, id.0, ObjectShroudStatus::Shrouded);
         shroud.set_host_object_shroud_status(2, id.0, ObjectShroudStatus::Clear);
     }
-    logic.inject_host_script_query_snapshot();
     let obj = gamelogic::scripting::HostScriptQuery::of(&logic.services.world_services).host_script_query_object("MapNamedScout").expect("snapshot");
     assert_eq!(obj.waypoint_labels, vec!["HeroPath".to_string()]);
     assert!(
@@ -56,7 +55,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     fn world(completed: bool) -> (GameLogic, ObjectId) {
         let mut logic = GameLogic::new();
@@ -104,7 +103,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
             logic.host_object_mut(id).unwrap().motion.navigation.completed_waypoint_labels =
                 vec!["HeroPath".into(), String::new(), "OtherPath".into()];
         }
-        logic.install_owned_script_engine(ScriptEngine::new_in_published_world().unwrap());
+        logic.install_script_interpreter(crate::game_logic::detached_script_interpreter());
         logic.initialize_receiving_named_cache_for_fixture();
         (logic, id)
     }
@@ -123,8 +122,8 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
         let mut script = Script::new();
         script.condition = Some(Box::new(branch));
         logic
-            .with_owned_script_engine(|engine, world| {
-                world.evaluate_owned_script_conditions(world.script_execution_for(engine), &mut script, None)
+            .with_script_execution(|engine, world| {
+                world.evaluate_owned_script_conditions(engine, &mut script, None)
             })
             .unwrap()
     }
@@ -167,7 +166,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
         "USA_Superweapons"
     );
     logic
-        .with_owned_script_engine(|engine, _| {
+        .with_script_execution(|engine, _| {
             engine.notify_of_triggered_special_power(1, "SuperweaponParticleUplinkCannon", id.0)
         })
         .unwrap();
@@ -331,7 +330,7 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     fn world(offset: f32) -> (GameLogic, ObjectId, ObjectId) {
         let mut logic = GameLogic::new();
         logic.add_player(Player::new(1, Team::USA, "PlyrAmerica", true));
@@ -384,12 +383,12 @@ fn live_named_enter_and_exit_all_drain_ai_enter_evacuate() {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
         logic
-            .update_local_script_engine_with_owner(&engine)
+            .advance_script_frame_with(&engine)
             .unwrap();
     }
     fn contain(logic: &mut GameLogic, infantry: ObjectId, transport: ObjectId) {
@@ -516,7 +515,7 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
 
     OBJECT_REGISTRY.clear();
     fn world() -> (GameLogic, ObjectId, ObjectId) {
@@ -612,12 +611,12 @@ fn live_team_garrison_specific_building_drains_ai_enter() {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
         logic
-            .update_local_script_engine_with_owner(&engine)
+            .advance_script_frame_with(&engine)
             .unwrap();
     }
 
@@ -666,7 +665,7 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     };
-    use gamelogic::scripting::engine::ScriptEngine;
+    use crate::game_logic::ScriptInterpreter;
     let mut logic = GameLogic::new();
     logic.add_player(
         Player::new(1, Team::USA, "RosterOwner", true).with_script_identity("RosterOwner"),
@@ -741,11 +740,11 @@ fn live_team_garrison_nearest_preserves_roster_order_for_membership() {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_with_services(&logic.services.world_services).unwrap();
+    let engine = crate::game_logic::new_script_interpreter(logic.services.world_services.common());
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
-    logic.update_local_script_engine_with_owner(&engine).unwrap();
+    logic.advance_script_frame_with(&engine).unwrap();
 
     assert_eq!(
         logic.host_object(first_by_roster).unwrap().targeting.target,

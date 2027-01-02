@@ -5,7 +5,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 use generals_main::save_load::SnapshotBuilder;
 
@@ -37,11 +37,11 @@ fn world(map: &std::path::Path, radius: u32) -> (GameLogic, generals_main::game_
     (world, id)
 }
 
-fn wander_script() -> ScriptEngine {
+fn wander_script() -> ScriptInterpreter {
     wander_script_with_followup_actions(0)
 }
 
-fn wander_script_with_followup_actions(count: usize) -> ScriptEngine {
+fn wander_script_with_followup_actions(count: usize) -> ScriptInterpreter {
     let mut condition = OrCondition::new();
     condition.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut action = ScriptAction::new(ScriptActionType::TeamWanderInPlace);
@@ -72,7 +72,7 @@ fn wander_script_with_followup_actions(count: usize) -> ScriptEngine {
     }
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -111,10 +111,10 @@ fn unrelated_script_actions_do_not_advance_wander_before_the_simulation_step() {
             .logic_rng_seed_words
     );
     control
-        .update_local_script_engine_with_owner(&wander_script())
+        .advance_script_frame_with(&wander_script())
         .unwrap();
     with_extra_actions
-        .update_local_script_engine_with_owner(&wander_script_with_followup_actions(5))
+        .advance_script_frame_with(&wander_script_with_followup_actions(5))
         .unwrap();
     let after_entry = snapshot
         .create_world_snapshot(&control)
@@ -224,7 +224,7 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
     let peer_script = wander_script();
 
     first
-        .update_local_script_engine_with_owner(&first_script)
+        .advance_script_frame_with(&first_script)
         .unwrap();
     let object = first.host_object(first_id).unwrap();
     assert_eq!(object.motion.locomotor.cur_locomotor_name.as_deref(), Some("OwnedWander"));
@@ -241,7 +241,7 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
         "the first interpreter cannot command the other session"
     );
 
-    peer.update_local_script_engine_with_owner(&peer_script)
+    peer.advance_script_frame_with(&peer_script)
         .unwrap();
     let peer_object = peer.host_object(peer_id).unwrap();
     assert_eq!(
@@ -270,7 +270,7 @@ fn scripts_wander_only_the_receiving_team_using_its_current_locomotor() {
         .restore_from_snapshot(&snapshot, &mut restored)
         .unwrap();
     restored
-        .update_local_script_engine_with_owner(&wander_script())
+        .advance_script_frame_with(&wander_script())
         .unwrap();
     let object = restored.host_object(first_id).unwrap();
     assert_eq!(object.motion.locomotor.cur_locomotor_name.as_deref(), Some("OwnedWander"));

@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_main::game_logic::{GameLogic, GameMode, Player, Team};
 
 fn waypoint_map(
@@ -101,7 +101,7 @@ fn world(path: &std::path::Path) -> (GameLogic, generals_main::game_logic::Objec
     (logic, object)
 }
 
-fn team_path_script(kind: ScriptActionType, path: &str) -> ScriptEngine {
+fn team_path_script(kind: ScriptActionType, path: &str) -> ScriptInterpreter {
     let mut condition = OrCondition::new();
     condition.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
     let mut action = ScriptAction::new(kind);
@@ -125,7 +125,7 @@ fn team_path_script(kind: ScriptActionType, path: &str) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().expect("script engine");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
@@ -187,7 +187,7 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
     let wander = team_path_script(ScriptActionType::TeamWander, "SharedPath");
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
         owner
-            .update_local_script_engine_with_owner(&wander)
+            .advance_script_frame_with(&wander)
             .unwrap();
     });
     let owner_unit = owner.host_object(owner_id).unwrap();
@@ -208,7 +208,7 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
 
     let panic = team_path_script(ScriptActionType::TeamPanic, "SharedPath");
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
-        peer.update_local_script_engine_with_owner(&panic).unwrap();
+        peer.advance_script_frame_with(&panic).unwrap();
     });
     let peer_unit = peer.host_object(peer_id).unwrap();
     assert_eq!(

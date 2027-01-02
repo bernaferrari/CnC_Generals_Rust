@@ -109,7 +109,6 @@ pub mod world_rules;
 pub mod team;
 pub mod team_area;
 pub mod team_catalog;
-pub mod team_factory_access;
 pub mod team_instance;
 pub mod team_lifecycle;
 pub mod team_membership;

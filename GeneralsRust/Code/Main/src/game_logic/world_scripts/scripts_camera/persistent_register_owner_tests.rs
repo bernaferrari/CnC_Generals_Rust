@@ -45,7 +45,7 @@ fn track(
     ));
     owner.timing.frame += 1;
     let interpreter = run(owner, engine(Arc::clone(foreign), list));
-    owner.install_owned_script_engine(interpreter);
+    owner.install_script_interpreter(interpreter);
 }
 fn actions(
     owner: &mut GameLogic,
@@ -56,7 +56,7 @@ fn actions(
     list.append_script(script("PersistentScalar", values, true));
     owner.timing.frame += 1;
     let interpreter = run(owner, engine(Arc::clone(foreign), list));
-    owner.install_owned_script_engine(interpreter);
+    owner.install_script_interpreter(interpreter);
 }
 fn offer(owner: &mut GameLogic) {
     owner.headless_camera_view_offer(33).unwrap();
@@ -105,7 +105,7 @@ fn receiving(saved: &[u8]) -> GameLogic {
         .admit_camera_continuation(GameLogic::decode_camera_continuation(saved).unwrap())
         .unwrap();
     let interpreter = engine(receiving.scenario.scripting.mission_scripts.clone(), ScriptList::new());
-    receiving.install_owned_script_engine(interpreter);
+    receiving.install_script_interpreter(interpreter);
     receiving
 }
 #[test]
@@ -324,7 +324,7 @@ fn unavailable_tracking_cache_stays_unavailable_through_v8_restore_and_missing_e
         .admit_camera_continuation(GameLogic::decode_camera_continuation(&saved).unwrap())
         .unwrap();
     restored
-        .install_owned_script_engine(engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new()));
+        .install_script_interpreter(engine(restored.scenario.scripting.mission_scripts.clone(), ScriptList::new()));
     assert_eq!(
         restored
             .view.session_view

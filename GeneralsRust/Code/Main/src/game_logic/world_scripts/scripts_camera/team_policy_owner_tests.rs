@@ -65,8 +65,8 @@ fn fixture() -> (GameLogic, [u32; 2], [ObjectId; 2], ObjectId) {
         .unwrap();
     assert!(world.set_host_object_team(non_ai, teams[0]).unwrap());
     world
-        .with_owned_script_engine(|engine, _| {
-            assert!(engine.interpreter().set_priority_default(SET, 17));
+        .with_script_execution(|engine, _| {
+            assert!(engine.set_priority_default(SET, 17));
         })
         .unwrap();
     (world, teams, objects, non_ai)
@@ -88,8 +88,8 @@ fn run(
         action.add_parameter(parameter).unwrap();
     }
     world
-        .with_owned_script_engine(|engine, world| {
-            engine.interpreter().set_condition_team(condition);
+        .with_script_execution(|engine, world| {
+            engine.set_condition_team(condition);
             engine
                 .friend_execute_action_with_driver_checked(
                     &action,
@@ -98,7 +98,7 @@ fn run(
                     &mut HostScriptExecutionDriver::with_interpreter(world, engine),
                 )
                 .unwrap();
-            engine.interpreter().set_condition_team(None);
+            engine.set_condition_team(None);
         })
         .unwrap();
 }
@@ -167,12 +167,12 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
         let mut target = Script::new();
         target.append_action(flag("TargetContinued".into()));
         world
-            .with_owned_script_engine(|engine, _| {
+            .with_script_execution(|engine, _| {
                 for (id, script) in [(source, caller), (destination, target)] {
                     let mut sequence = SequentialScript::new();
                     sequence.team_to_exec_on = Some(id);
                     sequence.script_to_execute_sequentially = Some(Box::new(script));
-                    engine.interpreter().sequential().append(sequence);
+                    engine.sequential().append(sequence);
                 }
             })
             .unwrap();
@@ -188,7 +188,7 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
         destination
     );
     owner
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
             driver.with_script_program(|runtime, _, program| {
                 for (frame, wait) in [(1, 2), (2, 1), (3, 0)] {
@@ -212,7 +212,7 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
         owner.host_object(units[1]).unwrap().ai_state(),
         AIState::Moving
     );
-    peer.with_owned_script_engine(|engine, _| {
+    peer.with_script_execution(|engine, _| {
         assert!(engine.get_flag("CallerContinued").is_none());
         assert!(engine.get_flag("TargetContinued").is_none());
         let heads = engine.snapshot_sequential_scripts();
@@ -386,8 +386,8 @@ fn authored_team_priorities_survive_sync_and_save_without_rewriting_siblings() {
     assert_eq!(prototype_priority(&peer, SOURCE), 8);
     assert_eq!(recruitability(&peer, teams[0]), (true, false));
     assert!(!recruitability(&peer, teams[1]).0);
-    peer.with_owned_script_engine(|engine, _| {
-        let priorities = engine.interpreter().attack_priorities();
+    peer.with_script_execution(|engine, _| {
+        let priorities = engine.attack_priorities();
         assert_eq!(priorities.assigned_set(units[0].0), Some(""));
         assert_eq!(priorities.assigned_set(units[1].0), Some(""));
     })

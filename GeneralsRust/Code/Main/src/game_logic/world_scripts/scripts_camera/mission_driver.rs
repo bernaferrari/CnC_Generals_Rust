@@ -126,7 +126,7 @@ impl ScriptMissionWorld for HostScriptExecutionDriver<'_> {
                 // A detached mission has no CampaignManager. Keep the result on
                 // the interpreter that owns the corresponding mission timer.
                 if let Some(execution) = self.interpreter {
-                    execution.interpreter().presentation().set_campaign_victorious(victorious);
+                    execution.presentation().set_campaign_victorious(victorious);
                 }
                 Ok(())
             }

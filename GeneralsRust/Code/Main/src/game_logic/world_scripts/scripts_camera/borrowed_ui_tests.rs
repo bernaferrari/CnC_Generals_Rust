@@ -94,7 +94,7 @@ fn fixed_step_receives_ui_only_for_admitted_script_execution() {
         vec![action(ScriptActionType::CameraLetterboxBegin, vec![])],
         true,
     ));
-    owner.install_owned_script_engine(engine(owner.scenario.scripting.mission_scripts.clone(), list));
+    owner.install_script_interpreter(engine(owner.scenario.scripting.mission_scripts.clone(), list));
     owner.scenario.scripts_loaded = true;
     owner.tick_logic_frame_with_script_ui(0., Some(1), Some(&mut ui), |_| {}, |_| {});
     assert!(ui.delivered.is_empty());

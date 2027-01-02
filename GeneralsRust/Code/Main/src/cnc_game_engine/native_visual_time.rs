@@ -197,7 +197,7 @@ mod tests {
         assert!(observe_receiving(&owner, false, None).unwrap().frozen);
         assert!(!observe_receiving(&peer, false, None).unwrap().frozen);
         owner
-            .with_owned_script_engine(|_, owner| {
+            .with_script_execution(|_, owner| {
                 let interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
                 interpreter.frame_mut().freeze_by_debug = true;
                 assert!(observe_receiving(owner, false, None).is_err());

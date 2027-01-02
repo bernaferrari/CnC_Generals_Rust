@@ -11,7 +11,7 @@ fn authored(
     list.append_script(script("OwnedCameraSetup", actions, true));
     world.timing.frame += 1;
     let receiving_engine = run(world, engine(Arc::clone(foreign), list));
-    world.install_owned_script_engine(receiving_engine);
+    world.install_script_interpreter(receiving_engine);
 }
 
 fn independent_axes(world: &mut GameLogic, foreign: &Arc<MissionScriptHooks>) {
@@ -49,7 +49,7 @@ fn observer(world: &mut GameLogic, foreign: &Arc<MissionScriptHooks>) -> bool {
     let before = world.scenario.scripting.new_script_messages.len();
     world.timing.frame += 1;
     let receiving_engine = run(world, engine(Arc::clone(foreign), list));
-    world.install_owned_script_engine(receiving_engine);
+    world.install_script_interpreter(receiving_engine);
     world.scenario.scripting.new_script_messages[before..]
         .iter()
         .any(|message| message == "owned axes finished")

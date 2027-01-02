@@ -1,7 +1,8 @@
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
 };
-use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
+use generals_main::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{ScriptExecutionDriver};
 use generals_sim::scripting::context::ScriptContext;
 use generals_main::game_logic::GameLogic;
 
@@ -32,7 +33,7 @@ fn supply_source_cached_result(world: &GameLogic, cache_frame: u32) -> bool {
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
-    let engine = ScriptEngine::new_in_published_world().expect("script engine");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     let mut driver = NoopDriver;
     engine.evaluate_conditions_with_driver(
         &mut script,

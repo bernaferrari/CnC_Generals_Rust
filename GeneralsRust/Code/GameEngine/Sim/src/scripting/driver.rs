@@ -22,11 +22,6 @@ use glam::Vec3;
 /// The team-state phase borrows its running interpreter for synchronous
 /// subroutine calls.
 pub trait ScriptExecutionDriver {
-    /// The receiving match supplies its own script effects, observations and
-    /// player bindings. It does not have access to the standalone adapter.
-    fn uses_receiving_script_bindings(&self) -> bool {
-        false
-    }
 
     /// The native match supplies all authored presentation effects by loan.
     fn presentation_world(&mut self) -> Option<&mut dyn ScriptPresentationWorld> {

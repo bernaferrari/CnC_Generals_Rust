@@ -4,7 +4,6 @@ use game_engine::common::bit_flags::{ ModelConditionFlags,
 };
 use game_engine::common::ini::{ get_global_data};
 use gamelogic::helpers::TheGameLogic;
-use gamelogic::scripting::get_script_engine;
 use generals_sim::scripting::frame::TFade;
 
 use generals_game_domain::primitives::NUM_HOTKEY_SQUADS;
@@ -175,16 +174,9 @@ impl BasicDrawable {
     }
 
     fn icon_ui_allowed(&self, draw_icon_ui: bool) -> bool {
-        // C++ Drawable::drawIconUI (`Drawable.cpp:2740`).
-        if !draw_icon_ui || self.icon_ui_hidden_by_shroud() {
-            return false;
-        }
-        let fade = get_script_engine()
-            .read()
-            .ok()
-            .and_then(|guard| guard.as_ref().map(|engine| engine.get_fade()))
-            .unwrap_or(TFade::None);
-        fade == TFade::None
+        // C++ Drawable::drawIconUI (`Drawable.cpp:2740`). The caller's flag also
+        // covers the script fade.
+        draw_icon_ui && !self.icon_ui_hidden_by_shroud()
     }
 
     fn pip_icon_gates_pass(&self) -> bool {

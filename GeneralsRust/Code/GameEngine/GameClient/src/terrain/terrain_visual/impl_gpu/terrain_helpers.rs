@@ -29,29 +29,6 @@ impl crate::terrain::TreeRandom for GameClientSwayRng<'_> {
     }
 }
 
-/// C++ `TheScriptEngine->getBreezeInfo()`, or ScriptEngine reset defaults.
-fn script_tree_breeze() -> crate::terrain::BreezeInfo {
-    if let Ok(guard) = gamelogic::get_script_engine().read() {
-        if let Some(engine) = guard.as_ref() {
-            return tree_breeze_from_script(&engine.get_breeze_info());
-        }
-    }
-    tree_breeze_from_script(&generals_sim::scripting::frame::BreezeInfo::new())
-}
-
-fn tree_breeze_from_script(
-    info: &generals_sim::scripting::frame::BreezeInfo,
-) -> crate::terrain::BreezeInfo {
-    crate::terrain::BreezeInfo {
-        breeze_version: i32::from(info.breeze_version),
-        lean: info.lean,
-        intensity: info.intensity,
-        direction_vec: glam::Vec2::new(info.direction_vec[0], info.direction_vec[1]),
-        randomness: info.randomness,
-        breeze_period: i32::from(info.breeze_period.max(1)),
-    }
-}
-
 fn height_map_cell_at_world(hm: &HeightMap, world_x: f32, world_z: f32) -> (i32, i32) {
     let max_x = hm.width.saturating_sub(1) as i32;
     let max_y = hm.height.saturating_sub(1) as i32;

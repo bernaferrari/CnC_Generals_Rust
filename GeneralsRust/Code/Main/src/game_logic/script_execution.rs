@@ -1,153 +1,69 @@
 //! The interpreter borrowed by one synchronous session walk and its callbacks.
 
 use super::GameLogic;
+use game_engine::common::common_services::{CommonServices, try_common_services};
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
-#[cfg(test)]
-use gamelogic::scripting::engine::ScriptEngine;
-use gamelogic::system::engine_stores::WorldServices;
-use generals_sim::scripting::interpreter::ScriptInterpreter;
+use game_engine::common::name_key_generator::NameKeyNamespace;
+pub use generals_sim::scripting::interpreter::ScriptInterpreter;
 
-pub(super) enum SessionScripts {
-    Receiving(ScriptInterpreter),
-    #[cfg(test)]
-    Legacy(ScriptEngine),
+/// An interpreter whose names come from `common`.
+pub fn new_script_interpreter(common: &CommonServices) -> ScriptInterpreter {
+    let mut names = crate::lock_or_recover(&common.name_key_namespace);
+    ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut names)
 }
 
-impl SessionScripts {
-    pub(super) fn new(world: &WorldServices) -> Self {
-        let mut names = crate::lock_or_recover(&world.common().name_key_namespace);
-        Self::Receiving(ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut names))
+/// A detached interpreter for acceptance checks that bring their own scripts.
+pub fn detached_script_interpreter() -> ScriptInterpreter {
+    match try_common_services() {
+        Some(common) => new_script_interpreter(&common),
+        None => ScriptInterpreter::new(MAX_PLAYER_COUNT, &mut NameKeyNamespace::default()),
     }
-
-    pub(super) fn interpreter(&self) -> &ScriptInterpreter {
-        match self {
-            Self::Receiving(interpreter) => interpreter,
-            #[cfg(test)]
-            Self::Legacy(engine) => engine.interpreter(),
-        }
-    }
-
-    pub(super) fn interpreter_mut(&mut self) -> &mut ScriptInterpreter {
-        match self {
-            Self::Receiving(interpreter) => interpreter,
-            #[cfg(test)]
-            Self::Legacy(engine) => engine.interpreter_mut(),
-        }
-    }
-}
-
-/// The interpreter a script walk borrows, whatever the game mode.
-#[derive(Clone, Copy)]
-pub(crate) struct ScriptExecution<'a>(pub(crate) &'a ScriptInterpreter);
-
-impl<'a> ScriptExecution<'a> {
-    pub(crate) fn interpreter(self) -> &'a ScriptInterpreter {
-        self.0
-    }
-
 }
 
 impl GameLogic {
-    #[cfg(test)]
-    pub(crate) fn script_execution_for<'a>(&self, engine: &'a ScriptEngine) -> ScriptExecution<'a> {
-        ScriptExecution(engine.interpreter())
-    }
-
+    /// Lend the session's interpreter to `operation`, and take it back even
+    /// when the operation unwinds.
     pub(crate) fn with_script_execution<R>(
         &mut self,
-        operation: impl FnOnce(ScriptExecution<'_>, &mut Self) -> R,
+        operation: impl FnOnce(&ScriptInterpreter, &mut Self) -> R,
     ) -> Option<R> {
-        let scripts = self.scenario.scripting.session_scripts.take()?;
-        let owner = ScriptLoan {
+        let loan = ScriptLoan {
+            scripts: Some(self.scenario.scripting.session_scripts.take()?),
             world: self,
-            scripts: Some(scripts),
-            #[cfg(test)]
-            detach_legacy: false,
         };
-        let interpreter = owner
-            .scripts
-            .as_ref()
-            .expect("receiving script loan")
-            .interpreter();
-        Some(operation(
-            ScriptExecution(interpreter),
-            owner.world,
-        ))
+        let interpreter = loan.scripts.as_deref().expect("lent interpreter");
+        Some(operation(interpreter, loan.world))
     }
 
     pub(crate) fn script_interpreter(&self) -> Option<&ScriptInterpreter> {
-        self.scenario.scripting.session_scripts
-            .as_deref()
-            .map(SessionScripts::interpreter)
+        self.scenario.scripting.session_scripts.as_deref()
     }
 
     pub(super) fn script_interpreter_mut(&mut self) -> Option<&mut ScriptInterpreter> {
-        self.scenario.scripting.session_scripts
-            .as_deref_mut()
-            .map(SessionScripts::interpreter_mut)
+        self.scenario.scripting.session_scripts.as_deref_mut()
     }
 
     #[cfg(test)]
-    pub(crate) fn install_owned_script_engine(&mut self, engine: ScriptEngine) {
+    pub(crate) fn install_script_interpreter(&mut self, interpreter: ScriptInterpreter) {
         self.scenario.scripting.named_script_cache.clear();
-        self.scenario.scripting.session_scripts = Some(Box::new(SessionScripts::Legacy(engine)));
+        self.scenario.scripting.session_scripts = Some(Box::new(interpreter));
     }
 
     #[cfg(test)]
-    pub(crate) fn take_legacy_script_engine_for_test(&mut self) -> Option<ScriptEngine> {
-        Some(match *self.scenario.scripting.session_scripts.take()? {
-            SessionScripts::Receiving(interpreter) => {
-                ScriptEngine::from_interpreter(&self.services.world_services, interpreter)
-            }
-            SessionScripts::Legacy(engine) => engine,
-        })
-    }
-
-    /// Lend the interpreter inside a script engine of its own.
-    #[cfg(test)]
-    pub(crate) fn with_owned_script_engine<R>(
-        &mut self,
-        operation: impl FnOnce(&ScriptEngine, &mut Self) -> R,
-    ) -> Option<R> {
-        let (engine, detach_legacy) = match *self.scenario.scripting.session_scripts.take()? {
-            SessionScripts::Receiving(interpreter) => (
-                ScriptEngine::from_interpreter(&self.services.world_services, interpreter),
-                true,
-            ),
-            SessionScripts::Legacy(engine) => (engine, false),
-        };
-        let owner = ScriptLoan {
-            world: self,
-            scripts: Some(Box::new(SessionScripts::Legacy(engine))),
-            detach_legacy,
-        };
-        let Some(SessionScripts::Legacy(engine)) = owner.scripts.as_deref() else {
-            unreachable!("legacy interpreter loan");
-        };
-        Some(operation(engine, owner.world))
+    pub(crate) fn take_script_interpreter(&mut self) -> Option<ScriptInterpreter> {
+        self.scenario.scripting.session_scripts.take().map(|scripts| *scripts)
     }
 }
 
-/// Restore the same script state when a borrowed world operation returns or unwinds.
+/// Returns the interpreter to its session when dropped.
 struct ScriptLoan<'a> {
     world: &'a mut GameLogic,
-    scripts: Option<Box<SessionScripts>>,
-    #[cfg(test)]
-    detach_legacy: bool,
+    scripts: Option<Box<ScriptInterpreter>>,
 }
 
 impl Drop for ScriptLoan<'_> {
     fn drop(&mut self) {
-        self.world.scenario.scripting.session_scripts = match self.scripts.take() {
-            #[cfg(test)]
-            Some(boxed) if self.detach_legacy => match *boxed {
-                SessionScripts::Legacy(engine) => {
-                    Some(Box::new(SessionScripts::Receiving(engine.into_interpreter())))
-                }
-                other => Some(Box::new(other)),
-            },
-            scripts => scripts,
-        };
+        self.world.scenario.scripting.session_scripts = self.scripts.take();
     }
 }
 
@@ -171,9 +87,9 @@ mod tests {
             world.prepare_native_command_mode(mode);
             // The interpreter comes back even when the borrowed walk unwinds.
             let result = catch_unwind(AssertUnwindSafe(|| {
-                world.with_script_execution(|execution, world| {
+                world.with_script_execution(|interpreter, world| {
                     assert!(world.script_interpreter().is_none());
-                    execution.interpreter().frame_mut().variables.set_counter("Loan", 41 + step as i32).unwrap();
+                    interpreter.frame_mut().variables.set_counter("Loan", 41 + step as i32).unwrap();
                     panic!("test interpreter return on unwind");
                 });
             }));

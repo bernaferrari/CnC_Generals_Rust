@@ -7,12 +7,12 @@ use game_engine::common::{
         key_team_production_condition,
     },
 };
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::game_logic::{GameLogic, GameMode};
 
@@ -87,7 +87,7 @@ fn add_authored_team_member(world: &mut GameLogic) -> generals_main::game_logic:
     id
 }
 
-fn script_engine(team: &str) -> ScriptEngine {
+fn script_engine(team: &str) -> ScriptInterpreter {
     fn true_condition() -> Box<OrCondition> {
         let mut condition = OrCondition::new();
         condition
@@ -125,7 +125,7 @@ fn script_engine(team: &str) -> ScriptEngine {
     let mut list = ScriptList::new();
     list.append_script(Box::new(callback));
     list.append_script(Box::new(trigger));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
@@ -144,7 +144,7 @@ fn team_hunt_uses_existing_receiving_team_when_object_ids_collide() {
 
     let receiving_engine = script_engine("SameNamedCallbackTeam");
     receiving
-        .update_local_script_engine_with_owner(&receiving_engine)
+        .advance_script_frame_with(&receiving_engine)
         .unwrap();
 
     assert!(receiving.host_object(receiving_id).unwrap().is_hunting());
@@ -168,7 +168,7 @@ fn team_hunt_missing_authored_instance_does_not_create_team_or_run_callback() {
     let peer_engine = script_engine("SameNamedCallbackTeam");
 
     receiving
-        .update_local_script_engine_with_owner(&receiving_engine)
+        .advance_script_frame_with(&receiving_engine)
         .unwrap();
 
     assert!(

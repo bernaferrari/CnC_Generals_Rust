@@ -586,14 +586,14 @@ fn set_script_sound(
 ) {
     assert!(world.host_object_id_by_script_name(actor).is_some());
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             let mut action = ScriptAction::new(kind);
             action
                 .add_parameter(Parameter::with_string(ParameterType::Unit, actor.into()))
                 .unwrap();
             world
                 .execute_script_team_actions_with_effects_checked(
-                    world.script_execution_for(engine),
+                    engine,
                     &action,
                     None,
                     &mut attempt.effects(),

@@ -712,7 +712,7 @@ impl AiProbe {
             .into_iter()
             .map(|(name, count)| format!("{name}x{count}"))
             .collect();
-        let teams = crate::read_factory_without_flushing(&logic.team_factory, |factory| {
+        let teams = logic.team_factory.read(|factory| {
             factory.instances().snapshot()
         });
         for team in teams {

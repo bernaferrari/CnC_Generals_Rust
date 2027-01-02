@@ -349,8 +349,8 @@ fn combat_kill_rank_up_acquires_science_wakes_power_notifies_script_and_feedback
             .unwrap(),
         )
         .unwrap();
-    logic.install_owned_script_engine(
-        gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap(),
+    logic.install_script_interpreter(
+        crate::game_logic::detached_script_interpreter(),
     );
     {
         let mut gameplay = logic.services.world_services.common().ini.gameplay_defs.write();

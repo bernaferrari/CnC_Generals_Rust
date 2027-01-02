@@ -38,7 +38,7 @@ fn action(kind: ScriptActionType, param: Parameter) -> ScriptAction {
 }
 
 fn install(
-    engine: &gamelogic::scripting::engine::ScriptEngine,
+    engine: &crate::game_logic::ScriptInterpreter,
     actions: impl IntoIterator<Item = ScriptAction>,
 ) {
     let mut follow = action(
@@ -65,10 +65,10 @@ fn install(
 
 fn run(world: &mut GameLogic, actions: impl IntoIterator<Item = ScriptAction>) {
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             engine.set_flag("RenderPolicyReachedNext", false).unwrap();
             install(engine, actions);
-            world.update_local_script_engine_with_owner(engine).unwrap();
+            world.advance_script_frame_with(engine).unwrap();
             assert!(engine.get_flag("RenderPolicyReachedNext").unwrap().value);
         })
         .unwrap();
@@ -129,7 +129,7 @@ fn authored_render_policy_reaches_only_its_draw_owner_and_survives_save() {
         let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
         let mut restored = world(SAVED_PLAYER, 1.75);
         restored
-            .with_owned_script_engine(|engine, _| install(engine, cinematic_policy()))
+            .with_script_execution(|engine, _| install(engine, cinematic_policy()))
             .unwrap();
         builder
             .restore_from_snapshot(&decoded, &mut restored)

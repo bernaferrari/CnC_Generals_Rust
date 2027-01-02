@@ -17,7 +17,7 @@ impl GameLogic {
         &mut self,
         recipient_id: ObjectId,
         amount: f32,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         self.award_experience_with_scaling(recipient_id, amount, true, interpreter, effects)
@@ -37,7 +37,7 @@ impl GameLogic {
         recipient_id: ObjectId,
         amount: f32,
         scale_for_bonus: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if amount <= 0.0 || !amount.is_finite() {
@@ -110,7 +110,7 @@ impl GameLogic {
         &mut self,
         killer_id: ObjectId,
         victim_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let Some(victim) = self.objects.lookup(&victim_id) else {
@@ -143,7 +143,7 @@ impl GameLogic {
         &mut self,
         killer_id: ObjectId,
         victim_id: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::kill_credit::KillScorePhase;

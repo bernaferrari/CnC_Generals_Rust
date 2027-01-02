@@ -12,7 +12,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_PLAYER,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use generals_main::game_logic::ScriptInterpreter;
 use generals_sim::sides::SidesList;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
 use generals_main::save_load::SaveFileManager;
@@ -108,7 +108,7 @@ fn authored_map_file(
         .get_side_info_mut(0)
         .expect("Owner side")
         .set_script_list(Some(Box::new(script_list)));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
 
     let mut out = DataChunkOutput::new();
     out.open_data_chunk("HeightMapData", 3);
@@ -230,7 +230,7 @@ fn map_with_later_prototype_creation(root: &std::path::Path) -> std::path::PathB
         .expect("Owner side")
         .set_script_list(Some(Box::new(script_list)));
 
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     let mut out = DataChunkOutput::new();
     out.open_data_chunk("HeightMapData", 3);
     for value in [41, 41, 1, 1681] {
@@ -326,7 +326,7 @@ fn map_with_transfer_options(root: &std::path::Path, siblings: bool) -> std::pat
         .expect("Owner side")
         .set_script_list(Some(Box::new(script_list)));
 
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     let mut out = DataChunkOutput::new();
     out.open_data_chunk("HeightMapData", 3);
     for value in [41, 41, 1, 1681] {
@@ -383,7 +383,7 @@ fn map_with_transfer_options(root: &std::path::Path, siblings: bool) -> std::pat
     path
 }
 
-fn transfer_engine() -> ScriptEngine {
+fn transfer_engine() -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::TeamTransferToPlayer);
     action
         .add_parameter(Parameter::with_string(
@@ -404,14 +404,14 @@ fn transfer_engine() -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .expect("admit transfer script");
     engine
 }
 
-fn single_action_engine(name: &str, action: ScriptAction) -> ScriptEngine {
+fn single_action_engine(name: &str, action: ScriptAction) -> ScriptInterpreter {
     let mut script = Script::new();
     script.script_name = name.into();
     script.is_one_shot = true;
@@ -419,7 +419,7 @@ fn single_action_engine(name: &str, action: ScriptAction) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .expect("admit script");
@@ -432,7 +432,7 @@ fn always_true() -> Box<OrCondition> {
     Box::new(branch)
 }
 
-fn team_build_money_engine(amount: i32) -> ScriptEngine {
+fn team_build_money_engine(amount: i32) -> ScriptInterpreter {
     let mut money = ScriptAction::new(ScriptActionType::PlayerGiveMoney);
     money
         .add_parameter(Parameter::with_string(ParameterType::Side, "Owner".into()))
@@ -459,7 +459,7 @@ fn team_build_money_engine(amount: i32) -> ScriptEngine {
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(callback));
     scripts.append_script(Box::new(trigger));
-    let engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .expect("admit TeamBuild and callback scripts");
@@ -668,7 +668,7 @@ fn authored_team_build_applies_both_money_callbacks_to_receiving_world() {
     let peer_before = peer.get_player(1).unwrap().resources.supplies;
 
     owner
-        .update_local_script_engine_with_owner(&team_build_money_engine(17))
+        .advance_script_frame_with(&team_build_money_engine(17))
         .expect("invoke the admitted TeamBuild script through Main's receiving driver");
 
     assert_eq!(
@@ -682,7 +682,7 @@ fn authored_team_build_applies_both_money_callbacks_to_receiving_world() {
         "TeamFactory and synchronous money effects stay in the receiving same-ID session"
     );
 
-    peer.update_local_script_engine_with_owner(&team_build_money_engine(29))
+    peer.advance_script_frame_with(&team_build_money_engine(29))
         .expect("run the peer's own receiving TeamBuild path");
     assert_eq!(
         peer.get_player(1).unwrap().resources.supplies,
@@ -705,7 +705,7 @@ fn authored_team_build_applies_both_money_callbacks_to_receiving_world() {
     owner.get_player_mut(1).unwrap().set_can_build_units(true);
     let reset_owner_before = owner.get_player(1).unwrap().resources.supplies;
     owner
-        .update_local_script_engine_with_owner(&team_build_money_engine(17))
+        .advance_script_frame_with(&team_build_money_engine(17))
         .expect("callbacks still route through the receiving owner after reset");
     assert_eq!(
         owner.get_player(1).unwrap().resources.supplies,
@@ -758,7 +758,7 @@ fn transferred_prototype_updates_siblings_and_recruits_for_its_current_owner() {
         ))
         .unwrap();
     owner
-        .update_local_script_engine_with_owner(&single_action_engine("SpawnSibling", spawn))
+        .advance_script_frame_with(&single_action_engine("SpawnSibling", spawn))
         .expect("create a second instance of the authored prototype");
     let sibling = owner
         .host_objects()
@@ -775,7 +775,7 @@ fn transferred_prototype_updates_siblings_and_recruits_for_its_current_owner() {
     );
 
     owner
-        .update_local_script_engine_with_owner(&transfer_engine())
+        .advance_script_frame_with(&transfer_engine())
         .expect("transfer the shared prototype");
     for id in [first, sibling] {
         assert_eq!(owner.host_object(id).unwrap().owner_player_id, Some(2));
@@ -805,7 +805,7 @@ fn transferred_prototype_updates_siblings_and_recruits_for_its_current_owner() {
         .add_parameter(Parameter::with_real(ParameterType::Real, 999.0))
         .unwrap();
     owner
-        .update_local_script_engine_with_owner(&single_action_engine("RecruitTransferred", recruit))
+        .advance_script_frame_with(&single_action_engine("RecruitTransferred", recruit))
         .expect("recruit through the transferred prototype");
     let recruited = owner.host_object(candidate).unwrap();
     assert_eq!(recruited.owner_player_id, Some(2));
@@ -830,7 +830,7 @@ fn transfer_moves_prototype_owner_and_two_worlds_continue_independently() {
     let receiver_before = owner.get_player(2).unwrap().resources.supplies;
     let peer_receiver_before = peer.get_player(2).unwrap().resources.supplies;
     owner
-        .update_local_script_engine_with_owner(&transfer_engine())
+        .advance_script_frame_with(&transfer_engine())
         .expect("transfer prototype through a receiving script action");
     assert_eq!(
         owner.host_object(owner_member).unwrap().owner_player_id,
@@ -931,7 +931,7 @@ fn map_authored_generic_team_camera_condition_uses_receiving_view_completion() {
         move_camera.add_parameter(parameter).unwrap();
     }
     moving
-        .update_local_script_engine_with_owner(&single_action_engine(
+        .advance_script_frame_with(&single_action_engine(
             "StartReceivingCamera",
             move_camera,
         ))

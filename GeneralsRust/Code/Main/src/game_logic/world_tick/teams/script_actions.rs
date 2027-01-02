@@ -26,7 +26,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         let source_owner = self
             .team_factory
-            .with_read_without_flushing(|factory| -> generals_sim::GameLogicResult<Option<u32>> {
+            .read(|factory| -> generals_sim::GameLogicResult<Option<u32>> {
                 let Some(team) = factory.instances().find_by_id(team_id) else {
                     return Ok(None);
                 };
@@ -34,8 +34,7 @@ impl GameLogic {
                     .read()
                     .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))?;
                 Ok(team.get_controlling_player_id())
-            })
-            .map_err(|error| generals_sim::GameLogicError::Threading(error.to_string()))??;
+            })?;
         let Some(source_owner) = source_owner else {
             return Ok(());
         };

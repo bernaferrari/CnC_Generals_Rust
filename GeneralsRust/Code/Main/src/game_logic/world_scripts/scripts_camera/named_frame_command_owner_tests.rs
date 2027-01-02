@@ -3,12 +3,12 @@ use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::{ScriptNamedCommand, ScriptOwnerQuery};
 
 fn execute(world: &mut GameLogic, kind: ScriptActionType, name: &str) {
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut action = ScriptAction::new(kind);
     action
         .add_parameter(Parameter::with_string(ParameterType::Unit, name.into()))

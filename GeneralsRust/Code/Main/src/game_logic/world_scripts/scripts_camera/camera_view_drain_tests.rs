@@ -5,7 +5,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine};
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 
 fn flush(world: &mut GameLogic) {
@@ -180,12 +181,12 @@ fn camera_view_drain_nested_authored_blur_then_bw_applies_before_next_action() {
             let mut list = ScriptList::new();
             list.append_script(Box::new(outer));
             list.append_script(Box::new(inner));
-            let mut engine = ScriptEngine::new_in_published_world().unwrap();
+            let mut engine = crate::game_logic::detached_script_interpreter();
             engine
                 .set_script_list_for_player(0, Some(Box::new(list)))
                 .unwrap();
             let mut world = GameLogic::new();
-            world.install_owned_script_engine(engine);
+            world.install_script_interpreter(engine);
             world.scenario.scripts_loaded = true;
             world.evaluate_and_execute_scripts(0.0);
             assert_eq!(world.scenario.mission_script_counter, 1);

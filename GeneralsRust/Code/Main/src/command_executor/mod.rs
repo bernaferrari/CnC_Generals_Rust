@@ -136,11 +136,11 @@ impl<'a> CommandExecutor<'a> {
     pub(crate) fn new_with_target_policy_and_effects(
         game_logic: &'a mut GameLogic,
         player_id: u32,
-        interpreter: crate::game_logic::ScriptExecution<'a>,
+        interpreter: &'a crate::game_logic::ScriptInterpreter,
         ui: crate::game_logic::ScriptPresentationEffects<'a>,
     ) -> Self {
         let mut executor = Self::new_with_effects(game_logic, player_id, ui);
-        executor.target_policy = Some(interpreter.interpreter());
+        executor.target_policy = Some(interpreter);
         executor.ui.script_events = Some(interpreter);
         executor
     }

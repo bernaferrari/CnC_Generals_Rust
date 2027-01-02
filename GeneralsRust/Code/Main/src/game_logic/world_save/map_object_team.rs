@@ -543,12 +543,12 @@ mod tests {
         script.action = Some(Box::new(increment));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine.set_counter("MapTeamCreateCount", 0).unwrap();
         engine
             .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
-        world.install_owned_script_engine(engine);
+        world.install_script_interpreter(engine);
         let parent = world
             .create_placed_map_object_with_effects_checked(
                 &placed("ExactMapTeam"),
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(world.get_player(2).unwrap().power_produced, 20);
         assert_eq!(world.get_player(1).unwrap().power_produced, 0);
         assert_eq!(
-            world.with_owned_script_engine(|engine, _| engine
+            world.with_script_execution(|engine, _| engine
                 .get_counter("MapTeamCreateCount")
                 .unwrap()
                 .value),
@@ -701,13 +701,13 @@ mod tests {
             ] {
                 action.add_parameter(parameter).unwrap();
             }
-            world.install_owned_script_engine(
-                gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap(),
+            world.install_script_interpreter(
+                crate::game_logic::detached_script_interpreter(),
             );
             world
-                .with_owned_script_engine(|engine, world| {
+                .with_script_execution(|engine, world| {
                     world.execute_script_team_actions_with_effects_checked(
-                        world.script_execution_for(engine),
+                        engine,
                         &action,
                         None,
                         &mut Default::default(),

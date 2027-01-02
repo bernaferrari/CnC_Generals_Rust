@@ -24,7 +24,7 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
     peer.timing.logic_random.seed_random(93);
     let expected = SessionRandom::from_state(receiving.timing.logic_random.snapshot());
     let peer_before = peer.timing.logic_random.seed_words();
-    let engine = receiving.take_legacy_script_engine_for_test().unwrap();
+    let engine = receiving.take_script_interpreter().unwrap();
 
     let frames = random_timer("frames", 3, 90);
     let mut seconds = ScriptAction::new(ScriptActionType::SetRandomMsecTimer);
@@ -101,7 +101,7 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
     let peer_before = peer.timing.logic_random.seed_words();
     let run = |world: &mut GameLogic, action: &ScriptAction| {
         world
-            .with_owned_script_engine(|engine, receiving| {
+            .with_script_execution(|engine, receiving| {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                 with_session_random(&peer.timing.logic_random, || {
                     engine
@@ -187,7 +187,7 @@ fn kind_priority_matches_the_receiving_worlds_templates() {
     ];
     for world in [&mut owner, &mut peer] {
         world
-            .with_owned_script_engine(|engine, receiving| {
+            .with_script_execution(|engine, receiving| {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                 for action in &actions {
                     engine

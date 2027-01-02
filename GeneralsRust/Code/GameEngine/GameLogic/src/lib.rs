@@ -26,7 +26,6 @@ pub mod system;
 pub mod contain_module_overrides;
 pub mod modules;
 pub mod object;
-pub mod scripting;
 pub mod weapon;
 
 pub mod build_list_info;
@@ -73,7 +72,6 @@ pub use weapon::with_weapon_store_mut;
 
 pub use player::player_list;
 
-pub use scripting::get_script_engine;
 
 // Re-export singleton stubs from helpers for gameplay systems
 

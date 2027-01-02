@@ -2,7 +2,7 @@
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_game_domain::command_options::SpecialPowerCommandOption;
 
 fn world() -> (GameLogic, ObjectId, ObjectId) {
@@ -98,7 +98,7 @@ fn action(kind: ScriptActionType, token_type: ParameterType, token: &str) -> Scr
     action
 }
 
-fn run(engine: &ScriptEngine, world: &mut GameLogic, action: &ScriptAction) {
+fn run(engine: &ScriptInterpreter, world: &mut GameLogic, action: &ScriptAction) {
     let frame = world.timing.frame;
     engine.friend_execute_action_with_driver(
         action,
@@ -112,7 +112,7 @@ fn run(engine: &ScriptEngine, world: &mut GameLogic, action: &ScriptAction) {
 fn build_and_recruit_use_literal_prototypes_even_with_a_calling_team() {
     use generals_sim::scripting::program::THIS_TEAM;
 
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     for kind in [ScriptActionType::BuildTeam, ScriptActionType::RecruitTeam] {
         let (mut owner, unit, _) = world();
         super::condition_cursor_control_tests::admit(&owner, "OwnedSquad", 77, None);
@@ -167,7 +167,7 @@ fn authored_build_recruit_and_supply_actions_mutate_only_the_borrowed_world() {
     let peer_team_before = peer.host_object(peer_unit).unwrap().identity.team_instance_id;
     let peer_before =
         serde_json::to_vec(&peer.behavior.ai_manager.ai_players[&1].capture_queue_persist()).unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     run(
         &engine,
         &mut owner,
@@ -296,7 +296,7 @@ fn supply_script_acquires_enemy_at_deadline_in_only_the_receiving_world() {
 
     let mut first = prepared_world();
     let mut second = prepared_world();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut supply = action(
         ScriptActionType::AiPlayerBuildSupplyCenter,
         ParameterType::Side,
@@ -375,7 +375,7 @@ fn ai_match_phase_queues_research_only_after_the_authored_action() {
             .is_empty()
     );
 
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut upgrade = action(
         ScriptActionType::AiPlayerBuildUpgrade,
         ParameterType::Side,
@@ -510,7 +510,7 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
         .create_object_for_player("CampaignSupplyGuard", 5, Vec3::new(420.0, 0.0, -80.0))
         .unwrap();
 
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let caller = world
         .get_player(3)
         .unwrap()
@@ -674,7 +674,7 @@ fn ordinary_script_nearest_team_queues_one_typed_priority_pad_only_after_relocat
         Some((77, vec![head.0, earlier.0]))
     );
 
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut nearest = action(
         ScriptActionType::AiPlayerBuildTypeNearestTeam,
         ParameterType::Side,
@@ -732,7 +732,7 @@ fn upgrade_and_nearest_team_actions_apply_immediately_to_actual_owner() {
     admit(&owner, "NearestOwnedTeam", 77, Some(unit));
     admit(&peer, "NearestOwnedTeam", 77, Some(peer_unit));
     let before = peer.behavior.ai_manager.ai_players[&1].building_queue.len();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let mut nearest = action(
         ScriptActionType::AiPlayerBuildTypeNearestTeam,
         ParameterType::Side,
@@ -836,7 +836,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
             "ActualPath".into(),
         ))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     run(&engine, &mut owner, &action);
     assert_eq!(owner.ai_group_members_of(unit), Some(vec![unit]));
     assert_eq!(owner.host_object(unit).unwrap().motion.navigation.requested_destination, None);
@@ -878,7 +878,7 @@ fn front_defense_script_admits_actual_layout_row_in_supplied_ai() {
     owner.behavior.ai_manager.ai_players.get_mut(&1).unwrap().base_center = Vec3::ZERO;
     let before = owner.behavior.ai_manager.ai_players[&1].building_queue.len();
     let peer_before = peer.behavior.ai_manager.ai_players[&1].building_queue.len();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     super::condition_cursor_control_tests::admit(&owner, "DefenseCaller", 77, None);
     engine.friend_execute_action_with_driver(
         &action(
@@ -949,7 +949,7 @@ fn panic_action_uses_actual_team_member_and_own_closest_waypoint() {
             "MissingPath".into(),
         ))
         .unwrap();
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     run(&engine, &mut owner, &panic);
     assert!(owner.host_object(unit).unwrap().unit_ai_runtime.panic().is_none());
     panic.parameters[1].as_mut().unwrap().string_value = "ActualPanicPath".into();

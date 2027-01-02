@@ -40,7 +40,7 @@ fn query(world: &mut GameLogic, kind: ConditionType) -> bool {
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
     world
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             let frame = receiving.timing.frame;
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
             engine.evaluate_conditions_with_driver(

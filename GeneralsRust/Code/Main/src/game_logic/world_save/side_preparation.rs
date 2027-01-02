@@ -88,21 +88,10 @@ impl GameLogic {
                     )?
                     .read_entire_and_close()
                     .ok()?;
-                let templates = if let Some(interpreter) = self.script_interpreter() {
-                    interpreter.template_lookup()
-                } else {
-                    self.services.world_services
-                        .scripts()
-                        .engine()
-                        .read()
-                        .ok()
-                        .and_then(|engine| {
-                            engine
-                                .as_ref()
-                                .map(|engine| engine.interpreter().template_lookup())
-                        })
-                        .unwrap_or_default()
-                };
+                let templates = self
+                    .script_interpreter()
+                    .map(|interpreter| interpreter.template_lookup())
+                    .unwrap_or_default();
                 let services = self.services.world_services.clone();
                 let reader = ScriptListReadInfo::with_templates(templates, move || {
                     services.allocate_script_group()
@@ -225,10 +214,8 @@ impl GameLogic {
             // Remove references to retired Player IDs before those IDs can be
             // reused by the next map's authored owners.
             if !retired.is_empty() {
-                let teams = crate::unwrap_lock_result(
-                    self.team_factory
-                        .with_read_without_flushing(|factory| factory.instances().snapshot()),
-                );
+                let teams = self.team_factory
+                        .read(|factory| factory.instances().snapshot());
                 for team in teams {
                     let mut team = crate::write_or_recover(&team);
                     for id in &retired {

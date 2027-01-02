@@ -72,20 +72,8 @@ pub trait ScriptProgramDriver {
     ) -> GameLogicResult<ScriptActionResult>;
     /// Direct access to the world running the program.
     fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver;
-    /// Standalone adapter for a player effect declined by the receiving driver.
-    fn execute_standalone_player_action(
-        &mut self,
-        opcode: ScriptActionType,
-        action: PlayerAction<'_>,
-    ) -> Result<ScriptActionResult, ScriptError>;
-    fn execute_standalone_object_action(
-        &mut self,
-        opcode: ScriptActionType,
-        action: ObjectAction<'_>,
-    ) -> Result<ScriptActionResult, ScriptError>;
     fn timer_random_int(&self, low: i32, high: i32) -> Result<i32, ScriptError>;
     fn timer_random_real(&self, low: f32, high: f32) -> Result<f32, ScriptError>;
-    fn script_activation_changed(&self, _name: &str, _active: bool) {}
     fn priority_template_name(&self, _name: &str) -> Option<String> {
         None
     }
@@ -109,12 +97,7 @@ impl ScriptInterpreter {
         queries: &mut impl ScriptConditionQueries,
     ) -> Result<Option<bool>, super::ScriptError> {
         if let Some(value) = match_outcome_condition(condition, || {
-            let world = queries.receiving_world();
-            if !world.uses_receiving_script_bindings() {
-                ScriptOwnerQuery::Unavailable
-            } else {
-                world.local_victory_state()
-            }
+            queries.receiving_world().local_victory_state()
         }) {
             return Ok(Some(value));
         }
@@ -349,7 +332,6 @@ pub fn dispatch_action(
         || interpreter
             .try_execute_control_action(
                 action,
-                |name, active| driver.script_activation_changed(name, active),
                 |name| driver.priority_template_name(name),
                 |kind| driver.priority_templates_with_kind(kind),
             )
@@ -371,14 +353,14 @@ pub fn dispatch_action(
         let current = interpreter.current_player();
         request
             .apply_to(driver.receiving_world(), current.as_deref())
-            .unwrap_or_else(|| driver.execute_standalone_player_action(action.action_type, request))
+            .unwrap_or(Err(ScriptError::MissingReceivingEffect(action.action_type)))
             .map_err(|error| GameLogicError::Configuration(format!("Script action error: {error}")))?
     } else if let Some(request) = ObjectAction::decode(action)
         .map_err(|error| GameLogicError::Configuration(format!("Script action error: {error}")))?
     {
         request
             .apply_to(driver.receiving_world(), interpreter)
-            .unwrap_or_else(|| driver.execute_standalone_object_action(action.action_type, request))
+            .unwrap_or(Err(ScriptError::MissingReceivingEffect(action.action_type)))
             .map_err(|error| {
                 GameLogicError::Configuration(format!("Script action error: {error}"))
             })?
@@ -648,22 +630,6 @@ mod tests {
                 self
             }
 
-            fn execute_standalone_player_action(
-                &mut self,
-                _opcode: ScriptActionType,
-                _action: PlayerAction<'_>,
-            ) -> Result<ScriptActionResult, ScriptError> {
-                panic!("script unexpectedly executed a player action")
-            }
-
-            fn execute_standalone_object_action(
-                &mut self,
-                _opcode: ScriptActionType,
-                _action: ObjectAction<'_>,
-            ) -> Result<ScriptActionResult, ScriptError> {
-                panic!("script unexpectedly executed a standalone object action")
-            }
-
             fn timer_random_int(&self, low: i32, high: i32) -> Result<i32, ScriptError> {
                 assert_eq!((low, high), (3, 15));
                 Ok(9)
@@ -836,20 +802,6 @@ mod tests {
             }
             fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
                 self
-            }
-            fn execute_standalone_player_action(
-                &mut self,
-                _opcode: ScriptActionType,
-                _action: PlayerAction<'_>,
-            ) -> Result<ScriptActionResult, ScriptError> {
-                unreachable!()
-            }
-            fn execute_standalone_object_action(
-                &mut self,
-                _opcode: ScriptActionType,
-                _action: ObjectAction<'_>,
-            ) -> Result<ScriptActionResult, ScriptError> {
-                unreachable!()
             }
             fn timer_random_int(&self, low: i32, _high: i32) -> Result<i32, ScriptError> {
                 Ok(low)

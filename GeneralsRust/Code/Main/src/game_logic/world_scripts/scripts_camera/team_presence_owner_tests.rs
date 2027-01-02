@@ -5,7 +5,7 @@ use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, THIS_TEAM,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 use generals_sim::scripting::team_scripts::{TeamStateObservation, TeamStateStep};
@@ -34,7 +34,7 @@ fn evaluate(owner: &mut GameLogic, kind: ConditionType, name: &str, context: Opt
     branch.set_first_and_condition(Some(Box::new(condition)));
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.evaluate_conditions_with_driver(
         &mut script,
         context,

@@ -171,7 +171,7 @@ fn camera_create_prototype(world: &mut GameLogic, name: &str, singleton: bool) {
     assert_eq!(effects.len(), usize::from(singleton));
 }
 
-fn camera_create_engine() -> gamelogic::scripting::engine::ScriptEngine {
+fn camera_create_engine() -> crate::game_logic::ScriptInterpreter {
     use generals_sim::scripting::program::{
         Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,
     };
@@ -185,7 +185,7 @@ fn camera_create_engine() -> gamelogic::scripting::engine::ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
@@ -219,7 +219,7 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
     world.activate_team_for_host_object(unit);
     let source_id = world.host_object(unit).unwrap().identity.team_instance_id.unwrap();
     camera_create_prototype(&mut world, "CreatedTeam", false);
-    world.install_owned_script_engine(camera_create_engine());
+    world.install_script_interpreter(camera_create_engine());
     let mut merge = ScriptAction::new(ScriptActionType::TeamMergeIntoTeam);
     for name in ["SourceTeam", "CreatedTeam"] {
         merge
@@ -227,12 +227,12 @@ fn native_authored_merge_uses_borrowed_interpreter_then_retires_source_and_activ
             .unwrap();
     }
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             assert!(
                 world.scenario.scripting.session_scripts.is_none(),
                 "exercise actual borrowed interpreter"
             );
-            world.execute_script_team_actions(world.script_execution_for(engine), &merge, None);
+            world.execute_script_team_actions(engine, &merge, None);
             assert_eq!(
                 world.view.session_view.impulse.intensity, 2.0,
                 "callback completes before authored action returns"
@@ -262,7 +262,7 @@ fn native_team_implicit_find_runs_create_shake_in_receiving_interpreter_once() {
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
     camera_create_prototype(&mut world, "CreatedTeam", false);
-    world.install_owned_script_engine(camera_create_engine());
+    world.install_script_interpreter(camera_create_engine());
     world.host_object_mut(unit).unwrap().identity.team_instance_name = "CreatedTeam".into();
     world.host_object_mut(unit).unwrap().identity.team_instance_id = None;
     world.activate_team_for_host_object(unit);
@@ -338,19 +338,19 @@ fn native_nested_authored_create_keeps_current_interpreter_and_exact_team_identi
     let mut list = ScriptList::new();
     list.append_script(Box::new(outer_script));
     list.append_script(Box::new(inner_script));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     let unit = world
         .create_object_for_player("RosterUnit", 1, glam::Vec3::ZERO)
         .unwrap();
     world.host_object_mut(unit).unwrap().identity.team_instance_name = "OuterTeam".into();
     world.host_object_mut(unit).unwrap().identity.team_instance_id = None;
     world
-        .with_owned_script_engine(|engine, world| {
-            world.admit_team_for_host_object(unit, Some(world.script_execution_for(engine)), true);
+        .with_script_execution(|engine, world| {
+            world.admit_team_for_host_object(unit, Some(engine), true);
             assert_eq!(world.view.session_view.impulse.intensity, 2.0);
             let factory = world.team_factory.lock().unwrap();
             let inner = factory.instances().snapshot_for_prototype("InnerTeam").remove(0);
@@ -473,11 +473,11 @@ fn death_runs_the_resident_team_script_on_the_receiving_world_once() {
         script.action = Some(Box::new(action));
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
-        let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let engine = crate::game_logic::detached_script_interpreter();
         engine
             .set_script_list_for_player(0, Some(Box::new(list)))
             .unwrap();
-        world.install_owned_script_engine(engine);
+        world.install_script_interpreter(engine);
         member
     }
 
@@ -628,11 +628,11 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
     let mut list = ScriptList::new();
     list.append_script(Box::new(main));
     list.append_script(Box::new(callback));
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
     world.evaluate_and_execute_scripts(0.0);
     assert_eq!(world.view.session_view.impulse.intensity, 2.0);
@@ -682,16 +682,16 @@ fn native_merge_missing_source_still_creates_inactive_destination_and_runs_recei
     let mut world = owner();
     let peer = owner();
     camera_create_prototype(&mut world, "MissingSourceDestination", false);
-    world.install_owned_script_engine(camera_create_engine());
+    world.install_script_interpreter(camera_create_engine());
     world
-        .with_owned_script_engine(|engine, world| {
+        .with_script_execution(|engine, world| {
             world
                 .merge_owned_script_team(
                     "AbsentSource",
                     "MissingSourceDestination",
                     None,
                     None,
-                    Some(world.script_execution_for(engine)),
+                    Some(engine),
                 )
                 .unwrap();
         })

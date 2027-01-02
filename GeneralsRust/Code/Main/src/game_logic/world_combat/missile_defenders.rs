@@ -963,7 +963,7 @@ impl GameLogic {
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         self.attach_slave_drone_checked(master_id, kind, interpreter, presentation_effects)
@@ -977,7 +977,7 @@ impl GameLogic {
         &mut self,
         master_id: ObjectId,
         kind: crate::game_logic::host_slave_drones::SlaveDroneKind,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         use crate::game_logic::host_slave_drones::{

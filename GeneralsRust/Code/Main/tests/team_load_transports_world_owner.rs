@@ -6,12 +6,12 @@ use game_engine::common::{
         key_team_is_singleton, key_team_name, key_team_owner,
     },
 };
-use gamelogic::scripting::{
-    core::{
+use generals_main::game_logic::ScriptInterpreter;
+use generals_sim::scripting::{
+    program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
         ScriptActionType, ScriptList,
     },
-    engine::ScriptEngine,
 };
 use generals_main::game_logic::{AIState, GameLogic, GameMode, ObjectId};
 use glam::Vec3;
@@ -80,7 +80,7 @@ fn world(map: &std::path::Path, is_transport: bool) -> (GameLogic, ObjectId, Obj
     (world, ranger, vehicle)
 }
 
-fn script_engine(team: &str) -> ScriptEngine {
+fn script_engine(team: &str) -> ScriptInterpreter {
     let mut action = ScriptAction::new(ScriptActionType::TeamLoadTransports);
     action
         .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
@@ -94,7 +94,7 @@ fn script_engine(team: &str) -> ScriptEngine {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
@@ -111,14 +111,14 @@ fn authored_load_orders_are_synchronous_and_belong_to_the_receiving_world() {
     assert_eq!(owner.host_object(owner_transport).unwrap().transit.passengers.max_transport, 2);
 
     owner
-        .update_local_script_engine_with_owner(&script_engine("LoadRoster"))
+        .advance_script_frame_with(&script_engine("LoadRoster"))
         .unwrap();
     let unit = owner.host_object(owner_unit).unwrap();
     assert_eq!(unit.targeting.target, Some(owner_transport));
     assert_eq!(unit.ai_state(), AIState::Entering);
     assert_eq!(peer.host_object(peer_unit).unwrap().targeting.target, None);
 
-    peer.update_local_script_engine_with_owner(&script_engine("LoadRoster"))
+    peer.advance_script_frame_with(&script_engine("LoadRoster"))
         .unwrap();
     assert_eq!(peer.host_object(peer_unit).unwrap().targeting.target, None);
     assert_eq!(
@@ -127,7 +127,7 @@ fn authored_load_orders_are_synchronous_and_belong_to_the_receiving_world() {
     );
 
     owner
-        .update_local_script_engine_with_owner(&script_engine("MissingRoster"))
+        .advance_script_frame_with(&script_engine("MissingRoster"))
         .unwrap();
     assert_eq!(
         owner.host_object(owner_unit).unwrap().targeting.target,

@@ -6,7 +6,7 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_TEAM,
 };
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::world::ScriptOwnerQuery;
 
@@ -55,7 +55,7 @@ fn force_select_uses_exact_calling_team_and_selects_the_drawable() {
     assert_eq!(first, peer_first);
     owner.apply_player_drawable_selection(1, &[second], true);
     owner.host_object_mut(first).unwrap().status.unselectable = true;
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .friend_execute_action_with_driver_checked(
             &force_select(THIS_TEAM, "OwnedNamedInfantry", false, ""),
@@ -137,7 +137,7 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
     let events = RefCell::new(Vec::new());
     let mut ui = Ui;
     let mut audio = Audio(&events);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
     let mut observe = |world: &GameLogic| {
         assert_eq!(world.get_player(1).unwrap().selected_objects, [first]);
@@ -169,7 +169,7 @@ fn team_attitude_moves_members_into_a_new_group_before_writing_mood() {
     let (peer, peer_first, _) = world();
     let older = admit(&owner, "AttitudeGroupRoster", first, 1);
     let group = owner.create_team_ai_group(&[first.0]);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
 
     attitude(&engine, &mut owner, Some(older), THIS_TEAM, 3);
 
@@ -294,7 +294,7 @@ fn scripted_boobytrap_uses_the_calling_team_before_the_next_action() {
     assert_eq!(team, admit(&peer, "TrapRoster", peer_first, 1));
     admit(&peer, "TrapRoster", peer_second, 2);
 
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     for team_name in [THIS_TEAM, "TrapRoster"] {
         let mut action = ScriptAction::new(ScriptActionType::TeamSetBoobytrapped);
         action
@@ -362,7 +362,7 @@ fn increment(name: &str) -> ScriptAction {
     action
 }
 
-fn update(engine: &ScriptEngine, world: &mut GameLogic) {
+fn update(engine: &ScriptInterpreter, world: &mut GameLogic) {
     engine
         .update_with_driver(
             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
@@ -371,7 +371,7 @@ fn update(engine: &ScriptEngine, world: &mut GameLogic) {
         .unwrap();
 }
 
-fn sequence_engine() -> ScriptEngine {
+fn sequence_engine() -> ScriptInterpreter {
     let mut body = guard(THIS_TEAM);
     body.next_action = Some(Box::new(increment("AfterGuard")));
     let mut script = Script::new();
@@ -380,7 +380,7 @@ fn sequence_engine() -> ScriptEngine {
     script.action = Some(Box::new(body));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("AfterGuard", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
@@ -388,7 +388,7 @@ fn sequence_engine() -> ScriptEngine {
     engine
 }
 
-fn start(engine: &ScriptEngine, world: &mut GameLogic, id: u32) {
+fn start(engine: &ScriptInterpreter, world: &mut GameLogic, id: u32) {
     let mut action = ScriptAction::new(ScriptActionType::TeamExecuteSequentialScriptLooping);
     action
         .add_parameter(Parameter::with_string(
@@ -418,7 +418,7 @@ fn literal_context_selects_older_same_name_instance_and_missing_id_cannot_retarg
     let (mut world, first, second) = world();
     let older = admit(&world, "SiblingRoster", first, 1);
     let newer = admit(&world, "SiblingRoster", second, 2);
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     engine.friend_execute_action_with_driver(
         &guard("SiblingRoster"),
         Some(older),
@@ -615,7 +615,7 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
         let mut list = ScriptList::new();
         list.append_script(Box::new(script));
         world
-            .with_owned_script_engine(|engine, _| {
+            .with_script_execution(|engine, _| {
                 engine.set_counter("SavedWaitCount", 0).unwrap();
                 engine
                     .set_script_list_for_player(0, Some(Box::new(list)))
@@ -627,8 +627,8 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
     fn tick(world: &mut GameLogic, frame: u32) -> i32 {
         world.timing.frame = frame;
         world
-            .with_owned_script_engine(|engine, world| {
-                world.update_local_script_engine_with_owner(engine).unwrap();
+            .with_script_execution(|engine, world| {
+                world.advance_script_frame_with(engine).unwrap();
                 engine.get_counter("SavedWaitCount").unwrap().value
             })
             .unwrap()
@@ -637,7 +637,7 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
     let (mut source, object, _) = world();
     install(&mut source);
     source
-        .with_owned_script_engine(|engine, _| {
+        .with_script_execution(|engine, _| {
             let mut sequence = SequentialScript::new();
             sequence.object_id = object.0;
             sequence.frames_to_wait = 3;
@@ -729,7 +729,7 @@ fn sequence_idle_contains_cycle_is_bounded_and_still_visits_each_live_member() {
     assert!(engine.has_active_sequential_script_for_team(id));
 }
 
-fn attitude(engine: &ScriptEngine, world: &mut GameLogic, id: Option<u32>, raw: &str, mood: i32) {
+fn attitude(engine: &ScriptInterpreter, world: &mut GameLogic, id: Option<u32>, raw: &str, mood: i32) {
     let mut action = ScriptAction::new(ScriptActionType::TeamSetAttitude);
     action
         .add_parameter(Parameter::with_string(ParameterType::Team, raw.into()))
@@ -757,7 +757,7 @@ fn team_attitude_same_ids_in_two_worlds_select_only_exact_older_context() {
     for id in [older_member, newer_member] {
         first_world.host_object_mut(id).unwrap().identity.team_instance_name = "ForeignRoster".into();
     }
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     attitude(&engine, &mut first_world, Some(older), THIS_TEAM, -2);
     assert_eq!(
         first_world.host_object(older_member).unwrap().orders.ai_attitude,
@@ -815,7 +815,7 @@ fn team_attitude_modifies_dead_immobile_ai_but_skips_non_ai_and_missing_context(
         .unwrap()
         .template_mut()
         .set_authored_ai_update_interface(Some(false));
-    let engine = ScriptEngine::new_in_published_world().unwrap();
+    let engine = crate::game_logic::detached_script_interpreter();
     attitude(&engine, &mut world, Some(id), THIS_TEAM, 3);
     assert_eq!(world.host_object(first).unwrap().orders.ai_attitude, 3);
     assert_eq!(world.host_object(second).unwrap().orders.ai_attitude, 0);

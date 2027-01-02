@@ -323,11 +323,11 @@ fn callback_world_with(content: &[crate::fixture_content::FixtureObject]) -> Gam
         .unwrap();
     receipt.action = Some(Box::new(display));
     list.append_script(Box::new(receipt));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     world
 }
 
@@ -402,12 +402,12 @@ fn failed_reentrant_create_callback_keeps_receipt_and_queue_retry_does_not_recre
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(create));
     scripts.append_script(Box::new(peer_create));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_counter("PeerCreateVisits", 0).unwrap();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
 
     assert!(!world.build_owned_specific_ai_team_with_effects(
         1,
@@ -890,11 +890,11 @@ fn owned_condition_cache_preserves_delay_missing_and_difficulty_isolation() {
     script.normal = false;
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    rejected.install_owned_script_engine(engine);
+    rejected.install_script_interpreter(engine);
     rejected
         .behavior.ai_manager
         .ai_players
@@ -1107,14 +1107,14 @@ fn factory_null_team_then_admitted_team_callbacks_do_not_inherit_caller_team() {
     script.action = Some(Box::new(display));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
-    world.with_owned_script_engine(|engine, world| {
+    world.install_script_interpreter(engine);
+    world.with_script_execution(|engine, world| {
         world.execute_script_team_actions(
-            world.script_execution_for(engine),
+            engine,
             &build("Leaf"),
             Some(parent_id),
         );
@@ -1183,11 +1183,11 @@ fn queued_condition_reads_actual_team_members_and_ai_idle_without_name_heuristic
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(scripts)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     let mut absent = ThingTemplate::new("NoAiMember");
     absent.add_kind_of(KindOf::Infantry);
     absent.set_authored_ai_update_interface(Some(false));

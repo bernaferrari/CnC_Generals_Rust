@@ -166,7 +166,6 @@ impl CnCGameEngine {
             mut logic,
             info: _,
             campaign_state,
-            runtime_world,
             #[cfg(test)]
             shroud: _,
             client_drawables,
@@ -178,15 +177,6 @@ impl CnCGameEngine {
             owns_session_camera,
             logic_rng_seed_words,
         } = staged;
-        let runtime_world = match runtime_world.preflight_native(&logic.services.world_services) {
-            Ok(world) => world,
-            Err(error) => {
-                let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                return Err(HostLoadFailure::Staging(format!(
-                    "{error}; rejecting saved candidate during preflight: {cleanup:?}"
-                )));
-            }
-        };
         let epoch = match native_map
             .epoch()
             .filter(|epoch| *epoch == self.next_native_world_epoch())
@@ -245,7 +235,7 @@ impl CnCGameEngine {
             read_or_recover(self.control.game_client.game_text_store())
                 .publish_legacy_language_strings_in(common);
         }
-        runtime_world.publish_services();
+        logic.publish_services();
         // Only admitted replacement cancels a source prepared start. Failed
         // staging/preflight above retains its live pending owner and windows.
         self.transition.pending_match_start = None;

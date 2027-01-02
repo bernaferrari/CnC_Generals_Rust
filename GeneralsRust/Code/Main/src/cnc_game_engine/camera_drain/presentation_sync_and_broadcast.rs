@@ -549,13 +549,18 @@ impl CnCGameEngine {
         let (icons, lighting, snow) = match meta {
             Some(m) => (m.draw_icon_ui, &m.lighting, m.weather_is_snowy),
             None => (
-                self.game_logic.get_draw_icon_ui(),
+                self.game_logic.icons_are_drawn(),
                 self.game_logic.lighting_rules(),
                 self.game_logic.weather_state().is_snowy(),
             ),
         };
+        let motion = match self.last_presentation_frame.as_ref().filter(|_| meta.is_some()) {
+            Some(frame) => frame.world_env.terrain_motion,
+            None => crate::presentation_frame::PresentationTerrainMotion::from_logic(&self.game_logic),
+        };
         let client = &mut self.control.game_client;
         client.admit_draw_icon_ui(icons);
+        client.admit_breeze(motion.native().ok().map(|motion| motion.breeze));
         client.set_session_model_environment(lighting, snow);
         if let Err(err) = client.update_input() {
             log::trace!("GameClient input update failed: {err}");

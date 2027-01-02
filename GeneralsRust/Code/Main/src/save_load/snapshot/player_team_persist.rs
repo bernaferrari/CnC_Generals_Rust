@@ -615,8 +615,7 @@ pub(super) fn apply_teams_to_factory(
     persist: &TeamFactoryChunkPersist,
 ) -> SaveLoadResult<()> {
     team_factory
-        .with_read_without_flushing(|factory| validate_team_factory_restore(factory, persist))
-        .map_err(|e| SaveLoadError::Corrupted(e.to_string()))??;
+        .read(|factory| validate_team_factory_restore(factory, persist))?;
 
     let mut factory = team_factory
         .lock()

@@ -6,13 +6,13 @@ use game_engine::common::{
         key_player_display_name, key_player_faction, key_player_is_human, key_player_name,
     },
 };
+use generals_main::game_logic::ScriptInterpreter;
 use gamelogic::{
     scripting::{
         core::{
             Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
             ScriptActionType, ScriptList,
         },
-        engine::ScriptEngine,
     },
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
@@ -60,7 +60,7 @@ fn map_file(
         .get_side_info_mut(0)
         .expect("owner side")
         .set_script_list(Some(Box::new(scripts)));
-    let script_engine = ScriptEngine::new_in_published_world().expect("script templates");
+    let script_engine = generals_main::game_logic::detached_script_interpreter();
 
     let mut map = DataChunkOutput::new();
     map.open_data_chunk("HeightMapData", 3);

@@ -367,9 +367,9 @@ fn instant_build_player_completion_admits_power_and_owned_ai_synchronously() {
     let (mut foreign, _) = construction_world(400, 2);
     let assert_census_frame = |world: &mut GameLogic, expected| {
         world
-            .with_owned_script_engine(|engine, world| {
-                world.update_local_script_engine_with_owner(engine).unwrap();
-                assert_eq!(engine.interpreter().object_count_changed_frame(), expected);
+            .with_script_execution(|engine, world| {
+                world.advance_script_frame_with(engine).unwrap();
+                assert_eq!(engine.object_count_changed_frame(), expected);
             })
             .unwrap();
     };
@@ -468,8 +468,8 @@ fn attached_completion_scripts() -> generals_sim::scripting::program::ScriptList
     list
 }
 
-fn attached_completion_engine() -> gamelogic::scripting::engine::ScriptEngine {
-    let engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+fn attached_completion_engine() -> crate::game_logic::ScriptInterpreter {
+    let engine = crate::game_logic::detached_script_interpreter();
     engine
         .set_script_list_for_player(0, Some(Box::new(attached_completion_scripts())))
         .unwrap();
@@ -502,8 +502,8 @@ fn authored_ai_completion_applies_metadata_and_nested_script_to_its_owner() {
     assert_eq!(id, foreign_id);
     prime_ai_completion(&mut first, id);
     prime_ai_completion(&mut foreign, foreign_id);
-    first.install_owned_script_engine(attached_completion_engine());
-    foreign.install_owned_script_engine(attached_completion_engine());
+    first.install_script_interpreter(attached_completion_engine());
+    foreign.install_script_interpreter(attached_completion_engine());
     first
         .behavior.ai_manager
         .ai_players
@@ -602,7 +602,7 @@ fn ordinary_completion_records_canonical_academy_exactly_once() {
 
 #[test]
 fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
-    use crate::game_logic::ScriptExecution;
+    use crate::game_logic::ScriptInterpreter;
     use game_engine::common::name_key_generator::NameKeyNamespace;
     use generals_sim::scripting::interpreter::ScriptInterpreter;
 
@@ -634,7 +634,7 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         unsellable: true,
     });
     let detached = world.scenario.scripting.session_scripts.take().unwrap();
-    let detached_frame = detached.interpreter().object_count_changed_frame();
+    let detached_frame = detached.object_count_changed_frame();
     let runtime = ScriptInterpreter::new(1, &mut NameKeyNamespace::default());
     runtime
         .install_script_list(
@@ -645,12 +645,12 @@ fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
         )
         .unwrap();
     world
-        .notify_structure_construction_complete_with_interpreter(id, ScriptExecution(&runtime))
+        .notify_structure_construction_complete_with_interpreter(id, &runtime)
         .unwrap();
     assert_eq!(world.scenario.scripting.new_script_messages, ["attached:done"]);
     assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 675.0);
     assert_eq!(runtime.object_count_changed_frame(), world.timing.frame);
-    assert_eq!(detached.interpreter().object_count_changed_frame(), detached_frame);
+    assert_eq!(detached.object_count_changed_frame(), detached_frame);
     assert!(world.scenario.scripting.session_scripts.is_none());
 
     world.scenario.scripting.session_scripts = Some(detached);
@@ -707,7 +707,7 @@ fn rebuilt_structure_callback_rebinds_only_exact_owned_hole_successor() {
         unsellable: true,
     });
     ai.building_queue.insert(0, unrelated);
-    world.install_owned_script_engine(attached_completion_engine());
+    world.install_script_interpreter(attached_completion_engine());
     world.notify_owned_ai_structure_produced(structure);
     let ai = &world.behavior.ai_manager.ai_players[&0];
     assert_eq!(ai.building_queue[0].object_id, Some(unrelated_hole));

@@ -80,7 +80,7 @@ fn action(
             .unwrap();
     }
     world
-        .with_owned_script_engine(|engine, receiving| {
+        .with_script_execution(|engine, receiving| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
             engine.friend_execute_action_with_driver(
                 &action,

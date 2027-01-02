@@ -104,14 +104,14 @@ mod tests {
         let mut first = GameLogic::new();
         let mut second = GameLogic::new();
         let first_engine =
-            gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+            crate::game_logic::detached_script_interpreter();
         first_engine.set_breeze_info(0.25, 0.5, 0.75, 17, 0.125);
-        first.install_owned_script_engine(first_engine);
+        first.install_script_interpreter(first_engine);
         let mut second_engine =
-            gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+            crate::game_logic::detached_script_interpreter();
         second_engine.set_breeze_info(1.25, 2.5, 3.75, 29, 0.625);
         second_engine.set_time_frozen_debug(true);
-        second.install_owned_script_engine(second_engine);
+        second.install_script_interpreter(second_engine);
         first.rules.combat_rules.physics_definitions.effective.gravity = -0.25;
         second.rules.combat_rules.physics_definitions.effective.gravity = -2.0;
         let baseline = PresentationTerrainMotion::from_logic(&first);

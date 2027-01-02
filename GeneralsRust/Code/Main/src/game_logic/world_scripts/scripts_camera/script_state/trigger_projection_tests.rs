@@ -4,7 +4,8 @@ use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList,
 };
-use gamelogic::scripting::engine::{ScriptEngine, get_script_engine, with_script_engine_ref};
+use crate::game_logic::ScriptInterpreter;
+use gamelogic::scripting::engine::{get_script_engine, with_script_engine_ref};
 
 fn area() -> game_engine::polygon_trigger::PolygonTrigger {
     use game_engine::common::ascii_string::AsciiString;
@@ -122,14 +123,14 @@ fn install_condition(world: &mut GameLogic, unit: &str, kind: ConditionType) {
     script.action = Some(Box::new(action));
     let mut list = ScriptList::new();
     list.append_script(Box::new(script));
-    let mut engine = ScriptEngine::new_in_published_world().unwrap();
+    let mut engine = crate::game_logic::detached_script_interpreter();
     engine.set_action_handler(Some(Arc::new(MissionScriptActionHandler::new(
         world.scenario.scripting.mission_scripts.clone(),
     ))));
     engine
         .set_script_list_for_player(0, Some(Box::new(list)))
         .unwrap();
-    world.install_owned_script_engine(engine);
+    world.install_script_interpreter(engine);
     world.scenario.scripts_loaded = true;
 }
 
@@ -234,7 +235,6 @@ fn trigger_projection_empty_public_census_preserves_owner_frame() {
         || {
             let mut world = GameLogic::new();
             world.timing.frame = 77;
-            world.inject_host_script_query_snapshot();
             assert_eq!(world.host_trigger_world.lock().unwrap().current_frame(), 0);
             assert!(
                 world

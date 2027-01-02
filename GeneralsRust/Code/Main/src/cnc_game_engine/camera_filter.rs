@@ -133,7 +133,7 @@ mod tests {
                 use generals_sim::scripting::program::{
                     Parameter, ParameterType, Script, ScriptAction, ScriptActionType, ScriptList,
                 };
-                use gamelogic::scripting::engine::ScriptEngine;
+                use crate::game_logic::ScriptInterpreter;
                 let mut world = crate::game_logic::GameLogic::new();
                 let peer = crate::game_logic::GameLogic::new();
                 let peer_before = peer.capture_camera_continuation().unwrap();
@@ -159,14 +159,14 @@ mod tests {
                 script.action = next;
                 let mut list = ScriptList::new();
                 list.append_script(Box::new(script));
-                let interpreter = ScriptEngine::new_in_published_world().unwrap();
+                let interpreter = crate::game_logic::detached_script_interpreter();
                 interpreter
                     .set_script_list_for_player(0, Some(Box::new(list)))
                     .unwrap();
-                world.install_owned_script_engine(interpreter);
+                world.install_script_interpreter(interpreter);
                 world
-                    .with_owned_script_engine(|engine, world| {
-                        world.execute_owned_ai_condition(world.script_execution_for(engine), "BorrowedAxisSetup", None);
+                    .with_script_execution(|engine, world| {
+                        world.execute_owned_ai_condition(engine, "BorrowedAxisSetup", None);
                     })
                     .unwrap();
                 assert!(!world.camera_movement_finished());

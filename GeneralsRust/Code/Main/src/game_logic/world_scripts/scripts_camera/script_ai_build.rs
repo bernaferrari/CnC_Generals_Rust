@@ -30,15 +30,13 @@ impl GameLogic {
         &mut self,
         team: &str,
         recruit_radius: Option<f32>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         // C++ requires the prototype controller; neither a live team nor the
         // script caller substitutes for a missing prototype/controller.
-        let controller = crate::unwrap_lock_result(
-            self.team_factory
-                .with_read_without_flushing(|factory| factory.admitted_prototype_controller(team)),
-        )
+        let controller = self.team_factory
+                .read(|factory| factory.admitted_prototype_controller(team))
         .flatten();
         let Some(controller) = controller else {
             return;

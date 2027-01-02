@@ -79,7 +79,7 @@ impl GameLogic {
     pub(crate) fn notify_owned_ai_structure_produced_with_effects(
         &mut self,
         structure: ObjectId,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let Some(object) = self.host_object(structure) else {
@@ -159,7 +159,7 @@ impl GameLogic {
         owner: u32,
         actor: &generals_sim::object::ActorHandle,
         script: &str,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let id = actor.id();

@@ -556,7 +556,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn host_apply_upgrade_production_completions_with_interpreter(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
     ) {
         self.host_apply_upgrade_production_completions_with_interpreter_with_effects(
@@ -569,7 +569,7 @@ impl GameLogic {
     #[cfg(test)]
     pub(crate) fn host_apply_upgrade_production_completions_with_interpreter_with_effects(
         &mut self,
-        engine: crate::game_logic::ScriptExecution<'_>,
+        engine: &crate::game_logic::ScriptInterpreter,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
@@ -583,7 +583,7 @@ impl GameLogic {
     #[cfg(test)]
     fn apply_upgrade_completions_on_owner_with_effects(
         &mut self,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         upgrade_completions: Vec<(Team, String, ObjectId)>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
@@ -602,7 +602,7 @@ impl GameLogic {
 
     fn complete_upgrade_on_owner_with_effects(
         &mut self,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         team: Team,
         upgrade_name: String,
         producer_id: ObjectId,
@@ -623,7 +623,7 @@ impl GameLogic {
     /// One synchronous transaction. Its observer is also used by lifetime witnesses.
     fn complete_upgrade_on_owner_with_observer(
         &mut self,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         team: Team,
         upgrade_name: String,
         producer_id: ObjectId,
@@ -654,13 +654,12 @@ impl GameLogic {
             // Validate the driver before any spending or queue retirement.
             // Borrow only scripting so ScoreKeeper can run before notification.
             let driver = interpreter
-                .map(crate::game_logic::ScriptExecution::interpreter)
                 .or_else(|| {
                     self.scenario
                         .scripting
                         .session_scripts
                         .as_deref()
-                        .map(|scripts| scripts.interpreter())
+                        .map(|scripts| scripts)
                 })
                 .ok_or_else(|| {
                     generals_sim::GameLogicError::Configuration(
@@ -705,7 +704,7 @@ impl GameLogic {
     fn grant_produced_upgrade(
         &mut self,
         grant: &crate::game_logic::host_upgrade_rules::UpgradeGrant<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         let pid = grant.player_id;

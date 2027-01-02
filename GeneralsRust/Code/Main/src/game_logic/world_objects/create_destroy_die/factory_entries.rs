@@ -460,7 +460,7 @@ impl GameLogic {
         team_id: u32,
         position: Vec3,
         activate: bool,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
     ) -> Option<ObjectId> {
         self.create_object_on_exact_script_team_with_effects(
             template,
@@ -482,7 +482,7 @@ impl GameLogic {
         controller: u32,
         initial_team: SpawnTeam<'_>,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<ObjectId> {
         // Independent callers retain the existing nonfallible surface until their
@@ -507,7 +507,7 @@ impl GameLogic {
         controller: u32,
         initial_team: SpawnTeam<'_>,
         position: Vec3,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.place_team_object(
@@ -526,7 +526,7 @@ impl GameLogic {
         controller: u32,
         initial_team: SpawnTeam<'_>,
         placement: TeamPlacement,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         let (position, creation_purpose) = match placement {
@@ -565,7 +565,7 @@ impl GameLogic {
     pub(super) fn spawn_factory_object(
         &mut self,
         spawn: FactorySpawn<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<ObjectId>> {
         self.spawn_with_birth(spawn, interpreter, ui)
@@ -576,7 +576,7 @@ impl GameLogic {
     pub(super) fn spawn_with_birth(
         &mut self,
         spawn: FactorySpawn<'_>,
-        interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
+        interpreter: Option<&crate::game_logic::ScriptInterpreter>,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> FactoryResult {
         // Object birth may invoke callbacks requiring World and Main services.

@@ -77,7 +77,7 @@ mod script_execution;
 mod special_power_notifications;
 pub use generals_sim::kind_of::KindOfSet;
 pub use host_types::*;
-pub(crate) use script_execution::ScriptExecution;
+pub use script_execution::{ScriptInterpreter, detached_script_interpreter, new_script_interpreter};
 // Child modules (`use super::*`) historically saw these parent imports.
 use glam::{Vec2, Vec3};
 use std::collections::HashMap;

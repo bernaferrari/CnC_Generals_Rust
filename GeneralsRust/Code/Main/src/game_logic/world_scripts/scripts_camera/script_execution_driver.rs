@@ -3,10 +3,9 @@ use super::*;
 use game_engine::common::random_value::SessionRandom;
 use game_engine::common::rts::science::ScienceType;
 use game_engine::common::game_common::Relationship;
-use gamelogic::scripting::engine::ScriptEngine;
+use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::context::ScriptContext;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
-use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::scripting::object_actions::ObjectPanelFlag;
 use generals_sim::scripting::receiving_program::ReceivingScriptProgram;
 use generals_sim::team_area::{
@@ -94,7 +93,7 @@ impl TeamAreaHost for OwnedTeamAreaHost<'_> {
 
 pub(super) struct HostScriptExecutionDriver<'a> {
     world: &'a mut GameLogic,
-    interpreter: Option<ScriptExecution<'a>>,
+    interpreter: Option<&'a ScriptInterpreter>,
     ui: crate::game_logic::ScriptPresentationEffects<'a>,
     cached_player_difficulty: std::cell::RefCell<
         Option<(
@@ -121,7 +120,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
 
     pub(super) fn with_execution(
         world: &'a mut GameLogic,
-        interpreter: ScriptExecution<'a>,
+        interpreter: &'a ScriptInterpreter,
     ) -> Self {
         Self {
             world,
@@ -137,14 +136,14 @@ impl<'a> HostScriptExecutionDriver<'a> {
     }
 
     #[cfg(test)]
-    pub(super) fn with_interpreter(world: &'a mut GameLogic, engine: &'a ScriptEngine) -> Self {
-        let execution = world.script_execution_for(engine);
+    pub(super) fn with_interpreter(world: &'a mut GameLogic, engine: &'a ScriptInterpreter) -> Self {
+        let execution = engine;
         Self::with_execution(world, execution)
     }
 
     pub(super) fn with_effects(
         world: &'a mut GameLogic,
-        interpreter: ScriptExecution<'a>,
+        interpreter: &'a ScriptInterpreter,
         mut ui: crate::game_logic::ScriptPresentationEffects<'a>,
     ) -> Self {
         ui.script_events = Some(interpreter);
@@ -173,7 +172,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             &mut ReceivingScriptProgram<'_>,
         ) -> generals_sim::GameLogicResult<R>,
     ) -> generals_sim::GameLogicResult<R> {
-        let ScriptExecution(runtime) = self.interpreter.ok_or_else(|| {
+        let runtime = self.interpreter.ok_or_else(|| {
             generals_sim::GameLogicError::Configuration(
                 "Script frame requires the session's interpreter".into(),
             )
@@ -186,17 +185,17 @@ impl<'a> HostScriptExecutionDriver<'a> {
     #[cfg(test)]
     pub(super) fn with_test_effects(
         world: &'a mut GameLogic,
-        engine: &'a ScriptEngine,
+        engine: &'a ScriptInterpreter,
         ui: crate::game_logic::ScriptPresentationEffects<'a>,
     ) -> Self {
-        let execution = world.script_execution_for(engine);
+        let execution = engine;
         Self::with_effects(world, execution, ui)
     }
 
     #[cfg(test)]
     pub(super) fn with_ui(
         world: &'a mut GameLogic,
-        interpreter: &'a ScriptEngine,
+        interpreter: &'a ScriptInterpreter,
         mut ui: Option<&'a mut dyn crate::game_logic::ScriptUiEffects>,
     ) -> Self {
         let effects = crate::game_logic::ScriptPresentationEffects {
@@ -226,7 +225,6 @@ impl<'a> HostScriptExecutionDriver<'a> {
 
     fn choose_victim_uses_normal(&self) -> generals_sim::GameLogicResult<bool> {
         let interpreter = self.interpreter
-            .map(crate::game_logic::ScriptExecution::interpreter)
             .or_else(|| self.world.script_interpreter())
             .ok_or_else(|| generals_sim::GameLogicError::Configuration(
                 "Script target selection requires the receiving interpreter".into()
