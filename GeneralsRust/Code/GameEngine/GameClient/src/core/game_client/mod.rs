@@ -26,14 +26,12 @@ use glam;
 
 use crate::core::Region3D;
 use crate::core::subsystems::{
-    AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
+    DisplayStringManagerSubsystem, FontLibrarySubsystem,
     TerrainVisualStub, VideoPlayerSubsystem,
     create_mouse,
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
 use crate::drawable::*;
-use crate::effects::{DecalManager, EffectsConfig};
-use crate::fx_list::init_fx_list_store;
 use crate::game_text::GameText;
 
 use crate::gui::ui_state::UiOwner;

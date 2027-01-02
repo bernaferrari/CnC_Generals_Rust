@@ -24,11 +24,8 @@ fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
             });
             // FXList.ini is receiving-session content (FXList.cpp); each world
             // admits the catalog before it dispatches.
-            let mut catalog = game_client::fx_list::FXListStore::new();
-            catalog.add_fx_list(
-                definition.name.to_string(),
-                game_client::fx_list::FXList::from_definition(&definition),
-            );
+            let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+            catalog.add_fx_list(definition);
             let rules = game_engine::common::global_data::read().clone();
             assert!(rules.shake.max_shake_range > 0. && rules.shake.shake_normal_intensity > 0.);
             let mut owner = world();

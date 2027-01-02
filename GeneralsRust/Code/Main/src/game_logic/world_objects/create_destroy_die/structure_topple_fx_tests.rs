@@ -5,7 +5,8 @@ use generals_sim::object::ObjectShroudStatus;
 use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use generals_presentation::fx::HostFxObjectPose;
-use std::sync::mpsc::{self, Receiver, Sender};
+use crate::game_logic::observed_fx::ObservedFx;
+use std::sync::mpsc::Receiver;
 
 #[path = "structure_topple_filter_tests.rs"]
 mod structure_topple_filter_tests;
@@ -16,58 +17,24 @@ struct Effect {
     primary: Option<HostFxObjectPose>,
     position: Option<Coord3D>,
 }
-struct Nugget {
-    name: &'static str,
-    events: Sender<Effect>,
-}
-impl game_client::fx_list::FXNugget for Nugget {
-    fn do_fx_pos(
-        &self,
-        position: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        self.events
-            .send(Effect {
-                name: self.name,
-                primary: None,
-                position: position.copied(),
-            })
-            .unwrap();
-    }
-    fn do_fx_obj_host(&self, primary: &HostFxObjectPose, _: Option<&HostFxObjectPose>) {
-        // No catalog lock may span a callback. This is the real client nugget.
-        self.events
-            .send(Effect {
-                name: self.name,
-                primary: Some(*primary),
-                position: None,
-            })
-            .unwrap();
-    }
-}
-fn install_fx() -> (Receiver<Effect>, game_client::fx_list::FXListStore) {
-    let (events, received) = mpsc::channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    for name in [
+fn install_fx() -> (Receiver<Effect>, ObservedFx) {
+    const LISTS: [&str; 6] = [
         "FX_OwnToppleStart",
         "FX_OwnToppleDelay",
         "FX_OwnToppleAngle",
         "FX_OwnToppleLater",
         "FX_OwnToppleDone",
         "FX_OwnToppleCrush",
-    ] {
-        let mut fx = game_client::fx_list::FXList::new();
-        fx.add_fx_nugget(Box::new(Nugget {
-            name,
-            events: events.clone(),
-        }));
-        catalog.add_fx_list(name.into(), fx);
+    ];
+    let (mut fx, received) = ObservedFx::new(|played| Effect {
+        name: played.named(&LISTS),
+        primary: played.object,
+        position: played.position.filter(|_| played.object.is_none()),
+    });
+    for name in LISTS {
+        fx.watch_empty(name);
     }
-    game_client::fx_list::register_fx_list_manager_bridge();
-    (received, catalog)
+    (received, fx)
 }
 fn world(local: u32, x: f32) -> (GameLogic, ObjectId) {
     world_with_crushing(local, x, None)
@@ -95,7 +62,7 @@ fn world_fx(
     x: f32,
     weapon: Option<&generals_sim::weapon::WeaponDefinition>,
     filters: &str,
-    catalog: Option<&game_client::fx_list::FXListStore>,
+    catalog: Option<&ObservedFx>,
 ) -> (GameLogic, ObjectId) {
     let crushing = weapon.map_or(String::new(), |weapon| {
         format!(
@@ -145,7 +112,7 @@ End
             .unwrap();
     let mut world = GameLogic::new();
     if let Some(catalog) = catalog {
-        world.admit_fx_catalog(catalog.clone());
+        catalog.admit_to(&mut world);
     }
     world
         .admit_receiving_module_content_with_weapons(

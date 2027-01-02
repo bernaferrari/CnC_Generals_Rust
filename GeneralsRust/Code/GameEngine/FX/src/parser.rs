@@ -111,7 +111,7 @@ pub fn parse_fx_nugget_definition<Name: for<'a> From<&'a str>, Values: FxValuePa
                 radius: real(properties, "Radius", 0.0)?,
             })
         }
-        "particlesystem" => Ok(FXNugget::ParticleSystem {
+        "particlesystem" => Ok(FXNugget::ParticleSystem(ParticleSystemEffect {
             name: name("Name"),
             count: integer(properties, "Count", 1)?,
             offset: property(properties, "Offset")
@@ -129,7 +129,7 @@ pub fn parse_fx_nugget_definition<Name: for<'a> From<&'a str>, Values: FxValuePa
             attach_to_object: boolean(properties, "AttachToObject", false)?,
             create_at_ground_height: boolean(properties, "CreateAtGroundHeight", false)?,
             use_callers_radius: boolean(properties, "UseCallersRadius", false)?,
-        }),
+        })),
         "fxlistatbonepos" => Ok(FXNugget::FXListAtBonePos {
             fx_name: name("FX"),
             bone_name: name("BoneName"),

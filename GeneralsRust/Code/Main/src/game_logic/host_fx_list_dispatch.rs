@@ -1,12 +1,10 @@
-//! Authored FXList execution at explicit receiving operation boundaries.
+//! Plays authored effect lists for a running game.
 //!
-//! Native Main uses `HostFxBorrow` for world operations and `ObjectFxServices`
-//! while an Object is borrowed. Both execute the same C++ nugget-order kernel.
-//! The standalone Core helpers below retain their separate component API;
-//! native callers must not discover a receiver through those global bridges.
+//! `HostFxBorrow` serves world operations, `ObjectFxServices` serves operations
+//! that already hold an `Object`. Both run the client's `fx_list` kernel.
 //!
-//! C++ `FXList.cpp:79-100,782-805`: a Sound nugget plays its audio-event name,
-//! never the FXList template name.
+//! C++ `FXList.cpp:79-100,782-805`: a Sound nugget plays its own audio event,
+//! never the name of the list.
 
 use generals_presentation::fx::HostFxObjectPose;
 use glam::Vec3;
@@ -50,75 +48,6 @@ fn host_to_native_coord(pos: Vec3) -> glam::Vec3 {
 /// so ParticleSystem Offset / OrientToObject follow the unit, not world axes.
 pub fn host_to_native_mat4(host: glam::Mat4) -> glam::Mat4 {
     generals_sim::combat::projectile_flight::swap_transform_yz(host)
-}
-
-/// C++ `FXList::doFXPos` — run every nugget via the registered GameClient runner.
-///
-/// Returns `true` when a manager was registered (the C++ client path owns
-/// playback, including Sound nuggets). Returns `false` when the runner is
-/// absent so callers can fall back to Sound-nugget audio names.
-pub fn dispatch_fx_list_at_pos(name: &str, pos: Vec3) -> bool {
-    dispatch_fx_list_at_pos_ex(name, pos, None, 0.0, 0.0)
-}
-
-/// C++ `FXList::doFXPos(fxl, pos, mtx, weaponSpeed, victimPos, damageRadius)`.
-///
-/// Tracer and RayEffect nuggets require a secondary endpoint. The 2-arg helper
-/// keeps non-weapon callers unchanged (secondary = None).
-pub fn dispatch_fx_list_at_pos_ex(
-    name: &str,
-    pos: Vec3,
-    secondary: Option<Vec3>,
-    primary_speed: f32,
-    override_radius: f32,
-) -> bool {
-    dispatch_fx_list_at_pos_oriented(name, pos, secondary, primary_speed, override_radius, None)
-}
-
-/// Same as [`dispatch_fx_list_at_pos_ex`] with C++ drawable transform.
-pub fn dispatch_fx_list_at_pos_oriented(
-    name: &str,
-    pos: Vec3,
-    secondary: Option<Vec3>,
-    primary_speed: f32,
-    override_radius: f32,
-    matrix: Option<glam::Mat4>,
-) -> bool {
-    let name = strip_fx_list_prefix(name);
-    if is_none_fx_list(name) {
-        return false;
-    }
-    let Some(fx) = gamelogic::helpers::TheFXList::get() else {
-        return false;
-    };
-    let legacy_pos = host_to_native_coord(pos);
-    let leftover_secondary = secondary.map(host_to_native_coord);
-    let leftover_matrix = matrix.map(host_to_native_mat4);
-    fx.do_fx_at_position_ex(
-        name,
-        &legacy_pos,
-        leftover_secondary.as_ref(),
-        primary_speed,
-        override_radius,
-        leftover_matrix.as_ref(),
-    );
-    gamelogic::helpers::get_fx_list_manager().is_some()
-}
-
-/// C++ `FXList::doFXObj` — object form used by death, TransitionDamage, DamageFX.
-///
-/// Passes the primary object so ParticleSystem nuggets get the object transform
-/// (`OrientToObject` / `AttachToObject` / `FXListAtBonePos`).
-pub fn dispatch_fx_list_at_object(name: &str, primary_id: u32, secondary_id: Option<u32>) -> bool {
-    let name = strip_fx_list_prefix(name);
-    if is_none_fx_list(name) {
-        return false;
-    }
-    let Some(fx) = gamelogic::helpers::TheFXList::get() else {
-        return false;
-    };
-    fx.do_fx_obj(name, primary_id, secondary_id);
-    gamelogic::helpers::get_fx_list_manager().is_some()
 }
 
 #[cfg(any(test, not(feature = "game_client")))]
@@ -194,143 +123,6 @@ pub(in crate::game_logic) fn queue_detached_fx(
         }
     }
     true
-}
-
-/// Publish a live host object's leftover-space pose for `doFXObj`.
-///
-/// Production never fills leftover `OBJECT_REGISTRY`. GameClient leftover
-/// `doFXObj` reads this table (then the live drawable) so death/transition
-/// FX still get `OrientToObject` / `AttachToObject` / `FXListAtBonePos`.
-pub fn publish_host_fx_object(id: u32, pos: Vec3, orientation: f32, player_index: i32) {
-    publish_host_fx_object_ex(id, pos, orientation, player_index, 0.0);
-}
-
-/// Same as [`publish_host_fx_object`] with C++ bounding-circle radius.
-pub fn publish_host_fx_object_ex(
-    id: u32,
-    pos: Vec3,
-    orientation: f32,
-    player_index: i32,
-    bounding_circle_radius: f32,
-) {
-    publish_host_fx_object_with_visibility(
-        id,
-        pos,
-        orientation,
-        player_index,
-        bounding_circle_radius,
-        host_object_is_shrouded_for_local(id),
-    );
-}
-
-/// Native emission uses the receiving observer's answer, including false.
-pub fn publish_host_fx_object_with_visibility(
-    id: u32,
-    pos: Vec3,
-    orientation: f32,
-    player_index: i32,
-    bounding_circle_radius: f32,
-    is_shrouded: bool,
-) {
-    publish_host_fx_object_pose(
-        id,
-        pos,
-        orientation,
-        player_index,
-        bounding_circle_radius,
-        is_shrouded,
-    );
-}
-
-/// Publish one standalone host-FX pose using the visibility of its receiving
-/// session. The reader is borrowed for the synchronous observation only.
-#[cfg(test)]
-pub(crate) fn publish_host_fx_object_from_receiver(
-    object: &crate::game_logic::Object,
-    viewer: Option<u32>,
-    shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
-) {
-    gamelogic::helpers::set_host_fx_object_pose(standalone_host_fx_pose(object, viewer, shroud));
-}
-
-#[cfg(test)]
-fn standalone_host_fx_pose(
-    object: &crate::game_logic::Object,
-    viewer: Option<u32>,
-    shroud: &std::sync::Mutex<generals_sim::shroud::ShroudManager>,
-) -> HostFxObjectPose {
-    host_fx_object_pose(
-        object.id.0,
-        object.get_position(),
-        object.get_orientation(),
-        object.owner_player_id.map(|player| player as i32).unwrap_or(-1),
-        // Match the standalone Topple adapter's bounding radius.
-        0.0,
-        crate::game_logic::GameLogic::host_fx_visibility_for(viewer, shroud, object.id.0),
-    )
-}
-
-fn publish_host_fx_object_pose(
-    id: u32,
-    pos: Vec3,
-    orientation: f32,
-    player_index: i32,
-    bounding_circle_radius: f32,
-    is_shrouded: bool,
-) {
-    gamelogic::helpers::set_host_fx_object_pose(host_fx_object_pose(
-        id,
-        pos,
-        orientation,
-        player_index,
-        bounding_circle_radius,
-        is_shrouded,
-    ));
-}
-
-pub(super) fn host_fx_object_pose(
-    id: u32,
-    pos: Vec3,
-    orientation: f32,
-    player_index: i32,
-    bounding_circle_radius: f32,
-    is_shrouded: bool,
-) -> HostFxObjectPose {
-    let position = host_to_native_coord(pos);
-    HostFxObjectPose {
-        id,
-        position,
-        transform: glam::Mat4::from_translation(position) * glam::Mat4::from_rotation_z(orientation),
-        player_index,
-        bounding_circle_radius,
-        is_shrouded,
-    }
-}
-
-pub(crate) fn host_object_is_shrouded_for_local(id: u32) -> bool {
-    use generals_sim::object::ObjectShroudStatus;
-    // C++ PartitionManager.cpp:3017-3023 fails closed: a negative player index
-    // or a missing cell reports SHROUDED. An unanswerable query here must
-    // suppress host FX, never leak it.
-    let Some(list) = gamelogic::player::try_player_list() else {
-        return true;
-    };
-    let player = list
-        .read()
-        .ok()
-        .map(|list| list.get_local_player_index())
-        .unwrap_or(-1);
-    if player < 0 {
-        return true;
-    }
-    let shroud_manager = gamelogic::system::shroud_manager::get_shroud_manager();
-    let Ok(shroud) = shroud_manager.lock() else {
-        return true;
-    };
-    match shroud.get_host_object_shroud_status(player as u32, id) {
-        Some(status) => (status as u8) >= (ObjectShroudStatus::Fogged as u8),
-        None => false,
-    }
 }
 
 fn host_object_fx_radius(obj: &crate::game_logic::Object) -> f32 {
@@ -551,63 +343,7 @@ pub fn sound_names_for_fx_list(name: &str) -> Vec<String> {
     if is_none_fx_list(name) {
         return Vec::new();
     }
-    common_ini_sound_names(name)
-}
-
-fn common_ini_sound_names(name: &str) -> Vec<String> {
-    use game_engine::common::ini::ini_fx_list::{FXNugget, get_fx_list_store};
-    let store = get_fx_list_store();
-    let Some(fx) = store.find_fx_list(name) else {
-        return Vec::new();
-    };
-    fx.nuggets
-        .iter()
-        .filter_map(|nugget| match nugget {
-            FXNugget::Sound { name } => {
-                let sound = name.as_str().trim();
-                if sound.is_empty() || sound.eq_ignore_ascii_case("None") {
-                    None
-                } else {
-                    Some(sound.to_string())
-                }
-            }
-            _ => None,
-        })
-        .collect()
-}
-
-/// Authored ParticleSystem nugget names inside `name`.
-///
-/// C++ `ParticleSystemFXNugget::reallyDoFX` creates these templates. The live
-/// host uses them instead of a generic `MuzzleFlash` preset.
-pub fn particle_template_names_for_fx_list(name: &str) -> Vec<String> {
-    let name = strip_fx_list_prefix(name);
-    if is_none_fx_list(name) {
-        return Vec::new();
-    }
-    common_ini_particle_names(name)
-}
-
-fn common_ini_particle_names(name: &str) -> Vec<String> {
-    use game_engine::common::ini::ini_fx_list::{FXNugget, get_fx_list_store};
-    let store = get_fx_list_store();
-    let Some(fx) = store.find_fx_list(name) else {
-        return Vec::new();
-    };
-    fx.nuggets
-        .iter()
-        .filter_map(|nugget| match nugget {
-            FXNugget::ParticleSystem { name, .. } => {
-                let particle = name.as_str().trim();
-                if particle.is_empty() || particle.eq_ignore_ascii_case("None") {
-                    None
-                } else {
-                    Some(particle.to_string())
-                }
-            }
-            _ => None,
-        })
-        .collect()
+    game_engine::common::ini::ini_fx_list::get_fx_list_store().sound_names(name)
 }
 
 /// Map an audio-queue name to the Miles events that should actually play.
@@ -640,21 +376,6 @@ pub(crate) fn resolve_audio_event_names_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn none_fx_list_does_not_dispatch() {
-        assert!(!dispatch_fx_list_at_pos("None", Vec3::ZERO));
-        assert!(!dispatch_fx_list_at_pos_ex(
-            "",
-            Vec3::ZERO,
-            Some(Vec3::ONE),
-            1.0,
-            2.0
-        ));
-        assert!(!dispatch_fx_list_at_object("None", 1, None));
-        assert!(particle_template_names_for_fx_list("None").is_empty());
-        assert!(particle_template_names_for_fx_list("FX:None").is_empty());
-    }
 
     #[test]
     fn coord_swizzle_is_z_up() {
@@ -698,33 +419,6 @@ mod emission_player_owner_tests {
         shroud.set_host_object_shroud_status(1, id.0, status);
         drop(shroud);
         (world, id)
-    }
-    #[test]
-    fn standalone_pose_publication_borrows_receiving_shroud_for_same_id_worlds() {
-        crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-            module_path!(),
-            "standalone_pose_publication_borrows_receiving_shroud_for_same_id_worlds",
-            || {
-                let position = Vec3::new(11., 0., 22.);
-                let (source, id) = world(ObjectShroudStatus::Clear, position);
-                let (peer, peer_id) = world(ObjectShroudStatus::Fogged, position);
-                assert_eq!(id, peer_id);
-
-                let publish = |world: &GameLogic| {
-                    let object = world.host_object(id).unwrap();
-                    publish_host_fx_object_from_receiver(
-                        object,
-                        world.local_player_id(),
-                        world.services.world_services.shroud(),
-                    );
-                    gamelogic::helpers::host_fx_object_pose(id.0).unwrap()
-                };
-
-                assert!(!publish(&source).is_shrouded);
-                assert!(publish(&peer).is_shrouded);
-                assert!(!publish(&source).is_shrouded);
-            },
-        );
     }
 
     #[test]
@@ -787,13 +481,6 @@ mod emission_player_owner_tests {
                 let (mut source, id) = world(ObjectShroudStatus::Clear, position);
                 let (mut peer, peer_id) = world(ObjectShroudStatus::Fogged, Vec3::new(31., 4., 42.));
                 assert_eq!(id, peer_id);
-                // Leave a stale standalone event pose under the same ID in both owners.
-                for world in [&source, &peer] {
-                    gamelogic::helpers::set_host_fx_object_pose_on(
-                        &world.services.world_services,
-                        host_fx_object_pose(id.0, Vec3::splat(90.), 0.5, 1, 0., false),
-                    );
-                }
                 let mut source_particles = particles();
                 let mut peer_particles = particles();
                 let (client, offset) = emit(&mut source, &mut source_particles, id);

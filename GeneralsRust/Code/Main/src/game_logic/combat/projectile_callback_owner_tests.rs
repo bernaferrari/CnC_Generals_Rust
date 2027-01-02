@@ -608,7 +608,7 @@ fn detonation_fx_uses_projectile_pose_and_only_gates_the_visual_effect() {
         world.apply_receiving_weapon_overrides(&[format!(
             "Weapon RankedImpact\n AttackRange = {range}\n SuspendFXDelay = {delay}\n PrimaryDamageRadius = 20\nEnd\n"
         )]).unwrap();
-        let mut catalog = game_client::fx_list::FXListStore::new();
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
         assert_eq!(catalog.apply_source(
             "FXList FX_RankedImpact\n ParticleSystem\n Name = DetonationFxParticle\n Offset = X:1 Y:2 Z:3\n UseCallersRadius = Yes\n End\nEnd\n"
         ).unwrap(), 1);

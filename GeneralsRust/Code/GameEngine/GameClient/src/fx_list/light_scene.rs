@@ -3,7 +3,6 @@ use super::{DisplayDynamicLight, DisplayLightPulse, light_pulse_too_small};
 
 #[derive(Default, Debug)]
 pub struct DisplayLightScene {
-    pulses: Vec<DisplayLightPulse>,
     lights: Vec<DisplayDynamicLight>,
 }
 impl DisplayLightScene {
@@ -11,7 +10,6 @@ impl DisplayLightScene {
         if light_pulse_too_small(pulse.inner_radius, pulse.outer_radius) {
             return false;
         }
-        self.pulses.push(pulse.clone());
         self.lights.push(DisplayDynamicLight {
             pos: pulse.pos,
             color: pulse.color,
@@ -32,9 +30,6 @@ impl DisplayLightScene {
     }
     pub fn lights(&self) -> &[DisplayDynamicLight] {
         &self.lights
-    }
-    pub fn drain_pulses(&mut self) -> Vec<DisplayLightPulse> {
-        self.pulses.drain(..).collect()
     }
     pub fn clear_lights(&mut self) {
         self.lights.clear();
@@ -80,7 +75,6 @@ mod tests {
 
     #[test]
     fn light_admission_fade_and_clear_belong_to_the_receiving_scene() {
-        crate::test_support::ensure_ambient_host();
         let pulse = DisplayLightPulse {
             pos: [1.0, 2.0, 3.0],
             color: [1.0, 0.5, 0.25],
@@ -100,8 +94,6 @@ mod tests {
         peer.clear_lights();
         assert_eq!(first.lights().len(), 1);
         assert!(peer.lights().is_empty());
-        assert_eq!(first.drain_pulses(), vec![pulse.clone()]);
-        assert_eq!(peer.drain_pulses(), vec![pulse]);
         first.update();
         assert_eq!(first.lights()[0].color, [1.0, 0.5, 0.25]);
         first.update();
@@ -112,7 +104,6 @@ mod tests {
 
     #[test]
     fn cpp_size_cull_admits_no_scene_state() {
-        crate::test_support::ensure_ambient_host();
         let mut scene = DisplayLightScene::default();
         assert!(!scene.create_pulse(DisplayLightPulse {
             pos: [0.0; 3],
@@ -123,6 +114,5 @@ mod tests {
             decay_frames: 0,
         }));
         assert!(scene.lights().is_empty());
-        assert!(scene.drain_pulses().is_empty());
     }
 }

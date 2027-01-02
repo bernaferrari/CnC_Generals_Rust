@@ -9,60 +9,39 @@ use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use gamelogic::helpers::HostFxObjectPose;
 use glam::{Mat4, Quat, Vec3};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use crate::game_logic::observed_fx::ObservedFx;
+use std::sync::mpsc::Receiver;
 
 #[derive(Debug)]
 enum Observation {
     Transition(Coord3D),
     Die(HostFxObjectPose, Option<HostFxObjectPose>),
 }
-struct Observe(bool, Sender<Observation>);
-impl game_client::fx_list::FXNugget for Observe {
-    fn do_fx_pos(
-        &self,
-        position: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        assert!(!self.0, "FXListDie must retain object form");
-        self.1
-            .send(Observation::Transition(*position.unwrap()))
-            .unwrap();
-    }
-    fn do_fx_obj_host(&self, primary: &HostFxObjectPose, secondary: Option<&HostFxObjectPose>) {
-        assert!(self.0, "TransitionDamageFX must retain positional form");
-        self.1
-            .send(Observation::Die(*primary, secondary.copied()))
-            .unwrap();
-    }
-}
-fn install() -> (Receiver<Observation>, game_client::fx_list::FXListStore) {
-    let (sent, received) = channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    for (name, die) in [
-        ("FX_PhysicsReceivingTransition", false),
-        ("FX_PhysicsReceivingDie", true),
-    ] {
-        let mut definition = FXList::new(name.into());
-        definition.add_nugget(FXNugget::ViewShake {
-            shake_type: CameraShakeType::Normal,
-        });
-        let mut list = game_client::fx_list::FXList::from_definition(&definition);
-        list.add_fx_nugget(Box::new(Observe(die, sent.clone())));
-        catalog.add_fx_list(name.into(), list);
-    }
-    (received, catalog)
+const TRANSITION: &str = "FX_PhysicsReceivingTransition";
+const DIE: &str = "FX_PhysicsReceivingDie";
+fn install() -> (Receiver<Observation>, ObservedFx) {
+    let (mut fx, received) = ObservedFx::new(|played| match played.object {
+        Some(victim) => {
+            assert_eq!(played.list, DIE, "TransitionDamageFX must retain positional form");
+            Observation::Die(victim, played.source)
+        }
+        None => {
+            assert_eq!(played.list, TRANSITION, "FXListDie must retain object form");
+            Observation::Transition(played.position.unwrap())
+        }
+    });
+    fx.watch_shake(TRANSITION);
+    fx.watch_shake(DIE);
+    (received, fx)
 }
 const VICTIM: ObjectId = ObjectId(9701);
 const CRUSHER: ObjectId = ObjectId(9702);
 /// C++ FXList.ini is session content: the receiving world admits its
 /// catalog before any Object exists.
-fn world_fx(far: bool, catalog: Option<&game_client::fx_list::FXListStore>) -> GameLogic {
+fn world_fx(far: bool, catalog: Option<&ObservedFx>) -> GameLogic {
     let mut world = GameLogic::new();
     if let Some(catalog) = catalog {
-        world.admit_fx_catalog(catalog.clone());
+        catalog.admit_to(&mut world);
     }
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     world.add_player(Player::new(1, Team::USA, "Local", true));

@@ -49,8 +49,8 @@ impl std::ops::DerefMut for DrawableWorld {
 /// Drawable-only loan permits particle callbacks to borrow the same world's
 /// manager without taking either owner out of its lifetime.
 pub struct DrawableState {
-    pub(super) fx: crate::fx_list::FxClientState,
-    pub(super) tracer_ray: std::sync::Arc<crate::effects::TracerRayEffectStores>,
+    /// Lights that effects have lit in this client's scene.
+    pub(super) lights: crate::fx_list::DisplayLightScene,
     pub(super) next_drawable_id: DrawableId,
     pub(super) reserved_archive_ids: Option<game_engine::common::fast_hash::FxHashSet<DrawableId>>,
     pub(super) ray_effects: crate::effects::ray_effect_registry::RayEffectSystem,
@@ -75,8 +75,7 @@ pub struct DrawableState {
 impl DrawableState {
     pub fn new() -> Self {
         Self {
-            fx: Default::default(),
-            tracer_ray: Default::default(),
+            lights: Default::default(),
             next_drawable_id: DrawableId(1),
             reserved_archive_ids: None,
             ray_effects: Default::default(),
@@ -303,24 +302,17 @@ impl GameClient {
 
 impl NativeDrawableOwner<'_> {
     pub fn create_light_pulse(&mut self, pulse: crate::fx_list::DisplayLightPulse) -> bool {
-        let admitted = self.drawables.fx.create_display_light_pulse(pulse);
-        // The native scene consumes the light directly; legacy pulse receipts
-        // are not another growing writable presentation stream.
-        self.drawables.fx.drain_display_light_pulses();
-        admitted
+        self.drawables.lights.create_pulse(pulse)
     }
 }
 impl GameClient {
     pub fn dynamic_lights(&self) -> &[crate::fx_list::DisplayDynamicLight] {
-        self.drawables.fx.scene.lights()
+        self.drawables.lights.lights()
     }
 
-    pub fn fx(&self) -> &crate::fx_list::FxClientState {
-        &self.drawables.fx
-    }
-
-    pub fn fx_mut(&mut self) -> &mut crate::fx_list::FxClientState {
-        &mut self.drawables.fx
+    /// Fade the effect lights by one frame.
+    pub fn tick_dynamic_lights(&mut self) {
+        self.drawables.lights.update();
     }
 
     fn ensure_client_stores(

@@ -144,11 +144,8 @@ fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {
     definition.add_nugget(FXNugget::Sound {
         name: "ThrustTreeSound".into(),
     });
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        "ThrustTreeFX".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     world.admit_fx_catalog(catalog);
     let mut object = thrust_actor(id);
     object.motion.collision.crusher_level = 2;

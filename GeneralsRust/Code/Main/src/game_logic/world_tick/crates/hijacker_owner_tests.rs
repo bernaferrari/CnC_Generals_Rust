@@ -97,11 +97,8 @@ fn same_id_peer_reset_does_not_redirect_receiving_ride_tree_fx() {
     definition.add_nugget(FXNugget::Sound {
         name: "HijackerTreeSound".into(),
     });
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        "HijackerTreeFX".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     a.admit_fx_catalog(catalog);
     let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
     terrain

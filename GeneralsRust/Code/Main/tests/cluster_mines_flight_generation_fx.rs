@@ -160,7 +160,6 @@ fn clientless_object_point_and_transition_fx_queue_receiving_sounds() {
         owner.place_cluster_mines_unvaried(Team::China, position, None);
         owner.place_cluster_mines_unvaried(Team::China, Vec3::splat(900.), None);
         assert!(!owner.apply_host_damage(bomb, 30.).unwrap().0);
-        assert!(gamelogic::helpers::host_fx_object_pose(bomb.0).is_none());
         object_dispatched
     });
 
@@ -175,5 +174,4 @@ fn clientless_object_point_and_transition_fx_queue_receiving_sounds() {
     ]);
     assert!(object_dispatched);
     assert!(peer.queued_audio_events.is_empty());
-    assert!(owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(bomb.0)).is_none());
 }

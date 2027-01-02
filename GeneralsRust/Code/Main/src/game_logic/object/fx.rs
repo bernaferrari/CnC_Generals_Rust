@@ -143,22 +143,12 @@ impl Object {
             BodyStateFx::Transition(event) => {
                 object.queue_transition_damage_fx_event(event)
             }
-            BodyStateFx::FxListDie => object.fire_fx_list_die(),
+            BodyStateFx::FxListDie => object.fire_fx_list_die_with_fx(&mut |_, _, _| false),
             BodyStateFx::FxListDieSlot(mut config) => object
                 .fire_fx_list_die_config_with_player_upgrades(
                     &mut config,
                     &[],
-                    &mut |name, object, at_object| {
-                        if at_object {
-                            crate::game_logic::dispatch_fx_list_at_object(
-                                name,
-                                object.id.0,
-                                source.map(|source| source.id),
-                            )
-                        } else {
-                            crate::game_logic::dispatch_fx_list_at_pos(name, object.get_position())
-                        }
-                    },
+                    &mut |_, _, _| false,
                 ),
             BodyStateFx::ArmorDamage {
                 damage_type,
@@ -174,7 +164,7 @@ impl Object {
                 );
             }
             BodyStateFx::ObjectPhase { name, at_object } => {
-                Self::standalone_object_fx(&name, object, at_object)
+                Self::silent_object_fx(&name, object, at_object)
             }
         }
     }

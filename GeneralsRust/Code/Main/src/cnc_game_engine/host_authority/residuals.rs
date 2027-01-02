@@ -100,11 +100,11 @@ impl CnCGameEngine {
         if self.game_logic.game_mode() == GameMode::Shell
             && self.game_logic.get_frame() != previous_frame
         {
-            // Menu rendering skips GameClient::update_native_effects. Age
+            // Menu rendering skips the client's visual update. Age
             // pulses on completed shell ticks, never on extra GPU presents.
             #[cfg(feature = "game_client")]
             for _ in previous_frame..self.game_logic.get_frame() {
-                self.control.game_client.fx_mut().tick_scene_dynamic_lights();
+                self.control.game_client.tick_dynamic_lights();
             }
             // The menu camera updates independently. Publish the completed
             // shell tick so Draw also sees current poses and new Objects.

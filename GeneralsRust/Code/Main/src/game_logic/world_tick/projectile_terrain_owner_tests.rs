@@ -4,32 +4,8 @@
 use crate::game_logic::weapon_bootstrap::{HostDumbProjectileFlight, HostProjectileFlight};
 use crate::game_logic::{GameLogic, ObjectId, Weapon};
 use glam::Vec3;
-use std::sync::mpsc::{Receiver, Sender, channel};
-
-/// ProjectileDetonationFX witness. Weapon::handleProjectileDetonation runs the
-/// FXList at the detonation position (doFXPos) before Body damage, so the
-/// end-phase impact queue is already drained when the update returns.
-struct DetonationWitness(Sender<glam::Vec3>);
-
-impl game_client::fx_list::FXNugget for DetonationWitness {
-    fn do_fx_pos(
-        &self,
-        primary: Option<&glam::Vec3>,
-        _: Option<&glam::Mat4>,
-        _: f32,
-        _: Option<&glam::Vec3>,
-        _: f32,
-    ) {
-        self.0.send(*primary.expect("detonation position")).unwrap();
-    }
-    fn do_fx_obj_host(
-        &self,
-        _: &generals_presentation::fx::HostFxObjectPose,
-        _: Option<&generals_presentation::fx::HostFxObjectPose>,
-    ) {
-        panic!("bridge crossing does not invent a direct victim");
-    }
-}
+use crate::game_logic::observed_fx::ObservedFx;
+use std::sync::mpsc::Receiver;
 
 /// The local player sees the crossing, so its client FX gate admits it.
 fn witness(world: &mut GameLogic) -> Receiver<glam::Vec3> {
@@ -45,12 +21,14 @@ fn witness(world: &mut GameLogic) -> Receiver<glam::Vec3> {
         shroud.init_shroud_grid_at_origin([-100.0, -100.0], 200.0, 200.0);
         shroud.do_shroud_reveal(&glam::Vec3::new(20.0, 20.0, 0.0), 40.0, 1 << 1);
     }
-    let (send, receive) = channel();
-    let mut fx = game_client::fx_list::FXList::new();
-    fx.add_fx_nugget(Box::new(DetonationWitness(send)));
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list("ProjectileOwnerImpact".into(), fx);
-    world.admit_fx_catalog(catalog);
+    // Weapon::handleProjectileDetonation plays the list at the detonation
+    // position before Body damage.
+    let (mut fx, receive) = ObservedFx::new(|played| {
+        assert!(played.object.is_none(), "bridge crossing does not invent a direct victim");
+        played.position.expect("detonation position")
+    });
+    fx.watch_empty("ProjectileOwnerImpact");
+    fx.admit_to(world);
     receive
 }
 

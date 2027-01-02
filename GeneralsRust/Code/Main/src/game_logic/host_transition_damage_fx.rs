@@ -874,50 +874,8 @@ pub fn dispatch_armor_damage_fx(
         actual_damage,
         now,
         source,
-        &mut dispatch_standalone_armor_fx,
+        &mut |_, _, _| {},
     )
-}
-
-fn dispatch_standalone_armor_fx(
-    obj: &mut crate::game_logic::Object,
-    name: &str,
-    source: Option<&HostDamageFxVictim>,
-) {
-    let is_shrouded =
-        crate::game_logic::host_fx_list_dispatch::host_object_is_shrouded_for_local(obj.id.0);
-    gamelogic::helpers::set_host_fx_object_pose(armor_fx_pose(obj, is_shrouded));
-    execute_selected_armor_fx(obj, name, source);
-}
-
-fn armor_fx_pose(
-    obj: &crate::game_logic::Object,
-    is_shrouded: bool,
-) -> generals_presentation::fx::HostFxObjectPose {
-    crate::game_logic::host_fx_list_dispatch::host_fx_object_pose(
-        obj.id.0,
-        obj.get_position(),
-        obj.get_orientation(),
-        obj.owner_player_id.map(|player| player as i32).unwrap_or(-1),
-        crate::game_logic::host_supply_gather::host_bounding_circle_radius(
-            obj.geometry_info().authored,
-            (*obj.geometry_info()).bounding_circle_radius(),
-            obj.thing().geometry.radius.max(obj.display.selection_radius),
-        ),
-        is_shrouded,
-    )
-}
-
-fn execute_selected_armor_fx(
-    obj: &crate::game_logic::Object,
-    name: &str,
-    source: Option<&HostDamageFxVictim>,
-) {
-    let victim = snapshot_damage_fx_source(obj);
-    game_engine::common::ini::ini_damage_fx::DamageFX::execute_selected_fx_list(
-        name,
-        source.map(|value| value as &dyn game_engine::common::ini::ini_damage_fx::Object),
-        Some(&victim),
-    );
 }
 
 /// Select from immutable authored definitions, commit the original throttle,

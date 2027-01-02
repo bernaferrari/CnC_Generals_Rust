@@ -1,4 +1,4 @@
-use super::*;
+//! Light pulses and how they brighten terrain vertices.
 
 /// C++ `TheDisplay->createLightPulse` request (W3DDisplay.cpp).
 #[derive(Debug, Clone, PartialEq)]
@@ -37,15 +37,6 @@ const PATHFIND_CELL_SIZE_F: f32 = 10.0;
 /// `innerRadius + attenuationWidth < 2 * PATHFIND_CELL_SIZE_F + 1`.
 pub fn light_pulse_too_small(inner_radius: f32, outer_radius: f32) -> bool {
     inner_radius + outer_radius < 2.0 * PATHFIND_CELL_SIZE_F + 1.0
-}
-
-/// Scene-local light pulse admission (tests / owned DisplayLightScene).
-pub fn create_display_light_pulse(scene: &mut DisplayLightScene, pulse: DisplayLightPulse) -> bool {
-    scene.create_pulse(pulse)
-}
-
-pub fn scene_dynamic_lights(scene: &DisplayLightScene) -> Vec<DisplayDynamicLight> {
-    scene.lights().to_vec()
 }
 
 /// C++ `Get_Far_Attenuation_Range(midRange, range)` then
@@ -115,21 +106,3 @@ pub fn do_the_dynamic_light(
     shade_b = shade_b.clamp(0.0, 1.0) * 255.0;
     (shade_b as u32) | ((shade_g as u32) << 8) | ((shade_r as u32) << 16) | (alpha << 24)
 }
-
-/// C++ `W3DDynamicLight::On_Frame_Update` fade (increase then decay range/color).
-pub fn tick_scene_dynamic_lights(scene: &mut DisplayLightScene) {
-    scene.update();
-}
-
-pub fn clear_scene_dynamic_lights(scene: &mut DisplayLightScene) {
-    scene.clear_lights();
-}
-
-pub fn drain_display_light_pulses(scene: &mut DisplayLightScene) -> Vec<DisplayLightPulse> {
-    scene.drain_pulses()
-}
-
-pub fn register_decal_manager(fx: &mut FxClientState, manager: Arc<Mutex<DecalManager>>) {
-    fx.register_decal_manager(manager);
-}
-

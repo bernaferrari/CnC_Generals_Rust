@@ -62,7 +62,7 @@ impl crate::game_logic::NativeAudioEffects for ObserveAudio {
     }
 }
 fn install_fx() -> (
-    game_client::fx_list::FXListStore,
+    game_engine::common::ini::ini_fx_list::FXListStore,
     Receiver<Observation>,
     Sender<Observation>,
 ) {
@@ -74,18 +74,15 @@ fn install_fx() -> (
             name: format!("OwnerVisibility_{marker}").into(),
         });
     }
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        "FX_OwnerVisibility".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     (catalog, events, observed)
 }
 
 fn world(
     local: u32,
     x: f32,
-    catalog: &game_client::fx_list::FXListStore,
+    catalog: &game_engine::common::ini::ini_fx_list::FXListStore,
 ) -> (GameLogic, ObjectId, ObjectId) {
     let mut logic = GameLogic::new();
     // Admit this owner explicitly; FX needs no retail map/content bootstrap.
@@ -218,7 +215,7 @@ fn sound_without_native_sink_is_queued_on_the_receiving_session() {
     definition.add_nugget(game_engine::common::ini::ini_fx_list::FXNugget::Sound {
         name: "FX_ActualSoundEvent".into(),
     });
-    catalog.add_fx_list("FX_SoundEvent".into(), game_client::fx_list::FXList::from_definition(&definition));
+    catalog.add_fx_list(definition);
     let (mut owner, primary, _) = world(0, 10.0, &catalog);
     let (peer, peer_primary, _) = world(7, 100.0, &catalog);
     assert_eq!(primary, peer_primary);
@@ -394,17 +391,14 @@ fn object_fx_keeps_owned_pose_when_foreign_core_object_has_same_id() {
     );
 }
 
-fn install_session_shake_definition(name: &str) -> game_client::fx_list::FXListStore {
+fn install_session_shake_definition(name: &str) -> game_engine::common::ini::ini_fx_list::FXListStore {
     use game_engine::common::ini::ini_fx_list::{CameraShakeType, FXList, FXNugget};
     let mut definition = FXList::new(name.into());
     definition.add_nugget(FXNugget::ViewShake {
         shake_type: CameraShakeType::Normal,
     });
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        name.into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     catalog
 }
 
@@ -602,10 +596,7 @@ fn authored_nested_bone_fx_borrows_same_session_impulse_and_world_visibility() {
         bone_name: "Muzzle".into(),
         orient_to_bone: false,
     });
-    catalog.add_fx_list(
-        "FX_SessionViewBone".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    catalog.add_fx_list(definition);
     let (mut logic, id, _) = world(0, 10.0, &catalog);
     reveal_fx_positions(&logic, 0);
     logic.view.session_view.target = Vec3::new(10.0, 0.0, 12.0);
@@ -641,10 +632,7 @@ fn armor_damage_bone_fx_uses_each_receiving_view_after_world_move() {
         bone_name: "Muzzle".into(),
         orient_to_bone: false,
     });
-    catalog.add_fx_list(
-        "FX_DamageBoneParent".into(),
-        game_client::fx_list::FXList::from_definition(&list),
-    );
+    catalog.add_fx_list(list);
     let (mut first, id, _) = world(0, 10.0, &catalog);
     let (mut second, peer_id, _) = world(0, 10.0, &catalog);
     for (logic, victim) in [(&mut first, id), (&mut second, peer_id)] {

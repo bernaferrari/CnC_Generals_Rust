@@ -14,7 +14,7 @@ fn world() -> (GameLogic, [ObjectId; 2]) {
 }
 /// FXList.ini is receiving-session content; the world admits it before
 /// any Object exists.
-fn world_fx(catalog: Option<&game_client::fx_list::FXListStore>) -> (GameLogic, [ObjectId; 2]) {
+fn world_fx(catalog: Option<&game_engine::common::ini::ini_fx_list::FXListStore>) -> (GameLogic, [ObjectId; 2]) {
     let source = r#"Object ImmediateShakeVictim
 KindOf = INERT IMMOBILE
 Body = ActiveBody Body
@@ -76,17 +76,14 @@ End
     world.initialize_receiving_named_cache_for_fixture();
     (world, ids)
 }
-fn install_death_fx() -> game_client::fx_list::FXListStore {
+fn install_death_fx() -> game_engine::common::ini::ini_fx_list::FXListStore {
     use game_engine::common::ini::ini_fx_list::{CameraShakeType, FXList, FXNugget};
     let mut definition = FXList::new("FX_ImmediateShakeDeath".into());
     definition.add_nugget(FXNugget::ViewShake {
         shake_type: CameraShakeType::Normal,
     });
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        "FX_ImmediateShakeDeath".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     catalog
 }
 fn action(kind: ScriptActionType, parameter: Parameter) -> Box<ScriptAction> {

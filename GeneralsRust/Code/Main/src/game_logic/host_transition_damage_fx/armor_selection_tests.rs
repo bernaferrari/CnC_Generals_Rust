@@ -255,32 +255,17 @@ fn standalone_hive_dispatches_hull_damage_fx() {
 }
 
 #[test]
-fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime() {
+fn no_view_armor_fx_uses_the_receiving_session_audio() {
     use crate::game_logic::{GameLogic, SessionAudio, object::BodyStateFx};
     use game_engine::common::ini::ini_fx_list::{FXList, FXNugget};
-    use game_engine::common::ini::{FxListObjRuntime, register_fx_list_obj_runtime};
     use generals_sim::object::ObjectShroudStatus;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    #[derive(Default)]
-    struct StandaloneRuntime(AtomicUsize);
-
-    impl FxListObjRuntime for StandaloneRuntime {
-        fn do_fx_obj(&self, _: &str, _: Option<u32>, _: Option<u32>) -> bool {
-            self.0.fetch_add(1, Ordering::Relaxed);
-            true
-        }
-    }
 
     isolated(
-        "no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime",
+        "no_view_armor_fx_uses_the_receiving_session_audio",
         || {
             let owner = GameLogic::new();
             let peer = GameLogic::new();
-            let runtime = Arc::new(StandaloneRuntime::default());
             let (mut victim, damage_fx) = owner.with_own_services(|| {
-                register_fx_list_obj_runtime(runtime.clone());
                 (body(), ini_damage_fx::get_damage_fx_store().unwrap().clone())
             });
             let id = victim.id.0;
@@ -319,7 +304,6 @@ fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime
                     Some(1),
                     &owner.services.world_services,
                 );
-                assert!(gamelogic::helpers::host_fx_object_pose(id).is_none());
             });
 
             let requests = audio.drain_requests();
@@ -328,8 +312,6 @@ fn no_view_armor_fx_uses_session_audio_even_with_a_registered_standalone_runtime
             assert_eq!(requests[0].position, Some(position));
             assert_eq!(requests[0].player_index, Some(2));
             assert_eq!(requests[0].object_id, None);
-            assert_eq!(runtime.0.load(Ordering::Relaxed), 0);
-            assert!(owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(id)).is_none());
             assert_eq!(victim.active_body_ledger.next_damage_fx_time, 130);
         },
     );
@@ -458,7 +440,6 @@ fn detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity() {
                         &owner.services.world_services,
                     );
                 }
-                assert!(gamelogic::helpers::host_fx_object_pose(victim.id.0).is_none());
             });
             victim.set_position(glam::Vec3::new(1., 2., 3.));
             victim.owner_player_id = Some(3);
@@ -479,7 +460,6 @@ fn detached_phase_fx_queues_receiving_sound_with_cpp_visibility_and_identity() {
                 assert_eq!(request.position, Some(position));
                 assert_eq!(request.object_id, None);
             }
-            assert!(owner.with_own_services(|| gamelogic::helpers::host_fx_object_pose(victim.id.0)).is_none());
         },
     );
 }

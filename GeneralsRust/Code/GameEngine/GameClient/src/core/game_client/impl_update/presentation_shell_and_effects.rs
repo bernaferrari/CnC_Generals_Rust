@@ -63,7 +63,9 @@ impl GameClient {
             return Ok(prepared);
         }
 
-        self.update_native_effects(visual_delta)?;
+        if visual_delta > 0.0 {
+            self.tick_dynamic_lights();
+        }
         // C++ GameClient.cpp:719-726: terrain, then the display's update.
         self.update_terrain_visual();
         self.update_display_only()?;
@@ -100,45 +102,6 @@ impl GameClient {
         self.update_display_string_manager()?;
         self.pump_message_stream_to_receiving_owner(recorder, receive)?;
         self.timing.rendered_object_count = 0;
-        Ok(())
-    }
-
-    // Main advances its receiving SessionView impulse at the admitted view phase.
-    // Native scene effects must not advance an unrelated standalone Core View.
-    fn update_native_effects(&mut self, delta_time: f32) -> GameClientResult<()> {
-        self.update_scene_lights(delta_time);
-        self.update_effect_decals(delta_time)
-    }
-
-    /// Flush light pulses and particle systems queued through the per-world
-    /// `FXListManagerInterface` bridge into this client's live `FxClientState`
-    /// (`DisplayLightScene`) and `ParticleSystemManager`.
-    pub fn flush_bridge_fx_effects(&mut self) -> (usize, usize) {
-        let drawables = &mut *self.drawables;
-        let Some(visual_world) = self.visual_world.as_ref() else {
-            return (0, 0);
-        };
-        crate::fx_list::flush_bridge_fx_effects_for_world(
-            visual_world.world_services(),
-            &mut drawables.state.fx,
-            drawables.particles.as_mut(),
-        )
-    }
-
-    fn update_scene_lights(&mut self, delta_time: f32) {
-        let _ = self.flush_bridge_fx_effects();
-        if delta_time > 0.0 {
-            self.drawables.fx.scene.update();
-        }
-    }
-
-    fn update_effect_decals(&mut self, delta_time: f32) -> GameClientResult<()> {
-        if let Some(ref decals) = self.subsystem_manager.decal_manager {
-            if let Ok(mut guard) = decals.lock() {
-                let config = EffectsConfig::default();
-                guard.update(delta_time, &config);
-            }
-        }
         Ok(())
     }
 

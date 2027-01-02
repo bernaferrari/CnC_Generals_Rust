@@ -189,11 +189,8 @@ fn real_fx_nugget_uses_receiving_rule_owner_despite_foreign_global_and_reused_id
             definition.add_nugget(game_engine::common::ini::ini_fx_list::FXNugget::ViewShake {
                 shake_type: CameraShakeType::Normal,
             });
-            let mut catalog = game_client::fx_list::FXListStore::new();
-            catalog.add_fx_list(
-                "LocalShake".into(),
-                game_client::fx_list::FXList::from_definition(&definition),
-            );
+            let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+            catalog.add_fx_list(definition);
             source.admit_fx_catalog(catalog.clone());
             peer.admit_fx_catalog(catalog);
             assert!(source.dispatch_fx_list_at_host_position_with_effects(

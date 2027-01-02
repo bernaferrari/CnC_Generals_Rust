@@ -4,33 +4,13 @@ use super::*;
 use crate::game_logic::{GameLogic, Player, Team};
 use crate::save_load::snapshot::{ClientDrawableWorldSnapshot, ClientSaveState, SnapshotBuilder};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
-use game_engine::common::ini::ini_fx_list as fx;
+use crate::game_logic::observed_fx::ObservedFx;
 
-struct Observe(std::sync::mpsc::Sender<()>);
-impl game_client::fx_list::FXNugget for Observe {
-    fn do_fx_pos(
-        &self,
-        _: Option<&glam::Vec3>,
-        _: Option<&glam::Mat4>,
-        _: f32,
-        _: Option<&glam::Vec3>,
-        _: f32,
-    ) {
-        panic!("authored Die keeps object primary dispatch");
-    }
-    fn do_fx_obj_host(
-        &self,
-        _: &generals_presentation::fx::HostFxObjectPose,
-        _: Option<&generals_presentation::fx::HostFxObjectPose>,
-    ) {
-        self.0.send(()).unwrap();
-    }
-}
 /// C++ GameEngine::init loads FXList.ini into the session's FX store before
 /// any Object exists (GameEngine.cpp:428-458); each world admits its own.
-fn world(catalog: &game_client::fx_list::FXListStore) -> (GameLogic, crate::game_logic::ObjectId) {
+fn world(fx: &ObservedFx) -> (GameLogic, crate::game_logic::ObjectId) {
     let mut world = GameLogic::new();
-    world.admit_receiving_fx_catalog(catalog.clone()).unwrap();
+    fx.admit_to(&mut world);
     world.admit_receiving_module_content(
         crate::assets::ReceivingObjectContent::from_sources([(
             "native-companion-die.ini".into(),
@@ -61,18 +41,13 @@ fn native_die_camera_companion_archive_restores_view_height_and_receipts_without
         module_path!(),
         "native_die_camera_companion_archive_restores_view_height_and_receipts_without_replay",
         || {
-            let mut definition = fx::FXList::new("FX_NativeCompanionDie".into());
-            definition.add_nugget(fx::FXNugget::ViewShake {
-                shake_type: fx::CameraShakeType::Normal,
+            let (mut fx, events) = ObservedFx::new(|played| {
+                assert!(played.object.is_some(), "authored Die plays on its object");
             });
-            let (sender, events) = std::sync::mpsc::channel();
-            let mut list = game_client::fx_list::FXList::from_definition(&definition);
-            list.add_fx_nugget(Box::new(Observe(sender)));
-            let mut catalog = game_client::fx_list::FXListStore::new();
-            catalog.add_fx_list("FX_NativeCompanionDie".into(), list);
-            let (mut source, id) = world(&catalog);
-            let (mut receiving, same_id) = world(&catalog);
-            let (mut peer, peer_id) = world(&catalog);
+            fx.watch_shake("FX_NativeCompanionDie");
+            let (mut source, id) = world(&fx);
+            let (mut receiving, same_id) = world(&fx);
+            let (mut peer, peer_id) = world(&fx);
             assert_eq!(id, same_id);
             assert_eq!(id, peer_id);
             peer.view.session_view.target = Vec3::splat(77.);

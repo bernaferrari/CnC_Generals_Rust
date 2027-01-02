@@ -154,13 +154,8 @@ End
         game_logic
             .queued_audio_events
             .iter()
-            .any(|e| e.event_type == "TerroristCarBomb")
-            || crate::game_logic::dispatch_fx_list_at_object(
-                crate::game_logic::host_car_bomb::CAR_BOMB_CONVERT_FX_LIST,
-                target_id.0,
-                None
-            ),
-        "convert must dispatch FX_MakeCarBombSuccess or its TerroristCarBomb sound"
+            .any(|e| e.event_type == "TerroristCarBomb"),
+        "convert must play the TerroristCarBomb sound of FX_MakeCarBombSuccess"
     );
 }
 

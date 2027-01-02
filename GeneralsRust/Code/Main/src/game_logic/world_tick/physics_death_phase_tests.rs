@@ -7,7 +7,8 @@ use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use gamelogic::helpers::HostFxObjectPose;
 use glam::Vec3;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use crate::game_logic::observed_fx::ObservedFx;
+use std::sync::mpsc::Receiver;
 
 const ZERO: &str = "FX_CrushPhaseZero";
 const DIE: &str = "FX_CrushPhaseDie";
@@ -15,35 +16,12 @@ const NORMAL: &str = "FX_CrushPhaseNormal";
 const VETERAN: &str = "FX_CrushPhaseVeteran";
 const CRUSHER: ObjectId = ObjectId(98001);
 
-struct Observe(&'static str, Sender<(&'static str, Option<u32>)>);
-impl game_client::fx_list::FXNugget for Observe {
-    fn do_fx_pos(
-        &self,
-        _: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        panic!("crush Die/Armor must retain object-form FX");
-    }
-    fn do_fx_obj_host(&self, _: &HostFxObjectPose, secondary: Option<&HostFxObjectPose>) {
-        self.1
-            .send((self.0, secondary.map(|pose| pose.id)))
-            .unwrap();
-    }
-}
-fn install() -> (Receiver<(&'static str, Option<u32>)>, game_client::fx_list::FXListStore) {
-    let (send, receive) = channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    for name in [ZERO, DIE, NORMAL, VETERAN] {
-        let mut definition = fx::FXList::new(name.into());
-        definition.add_nugget(fx::FXNugget::ViewShake {
-            shake_type: fx::CameraShakeType::Normal,
-        });
-        let mut owned = game_client::fx_list::FXList::from_definition(&definition);
-        owned.add_fx_nugget(Box::new(Observe(name, send.clone())));
-        catalog.add_fx_list(name.into(), owned);
+const LISTS: [&str; 4] = [ZERO, DIE, NORMAL, VETERAN];
+type Played = (&'static str, Option<u32>);
+fn install() -> (Receiver<Played>, ObservedFx) {
+    let (mut fx, receive) = ObservedFx::new(|played| played.on_object(&LISTS));
+    for name in LISTS {
+        fx.watch_shake(name);
     }
     let mut rules = damage::DamageFX::new();
     rules.set_major_minor_fx(
@@ -63,10 +41,10 @@ fn install() -> (Receiver<(&'static str, Option<u32>)>, game_client::fx_list::FX
     damage::get_damage_fx_store_mut()
         .unwrap()
         .add_damage_fx("DamageFX_CrushPhase".into(), rules);
-    (receive, catalog)
+    (receive, fx)
 }
-fn admit_fx(world: &mut GameLogic, catalog: &game_client::fx_list::FXListStore) {
-    world.admit_fx_baseline(catalog.clone());
+fn admit_fx(world: &mut GameLogic, fx: &ObservedFx) {
+    fx.admit_to(world);
     if let Some(definitions) = damage::get_damage_fx_store() {
         world.rules.combat_rules.damage_fx_base = definitions.clone();
         world.rules.combat_rules.damage_fx_definitions = definitions.clone();

@@ -33,3 +33,31 @@ fn flipped_scorch_cell_uses_opposite_winding() {
     assert_eq!(unflipped.indices.len(), flipped.indices.len());
     assert_ne!(unflipped.indices, flipped.indices);
 }
+
+#[test]
+fn terrain_scorch_add_dedups_and_drops_oldest_like_cpp() {
+    use game_client_rust::terrain::scorch_mesh::MAX_SCORCH_MARKS;
+
+    let mut buf = TerrainScorchBuffer::new();
+    assert!(buf.add_scorch([100.0, 200.0, 0.0], 20.0, 1));
+    assert!(
+        !buf.add_scorch([101.0, 201.0, 0.0], 20.0, 1),
+        "abs(dx)<radius/4 and same type/radius is a C++ duplicate"
+    );
+    assert!(
+        buf.add_scorch([100.0, 200.0, 0.0], 20.0, 2),
+        "different type is not a duplicate"
+    );
+    assert_eq!(buf.len(), 2);
+
+    buf.clear();
+    for i in 0..MAX_SCORCH_MARKS {
+        assert!(buf.add_scorch([i as f32 * 1000.0, 0.0, 0.0], 10.0, 0));
+    }
+    assert_eq!(buf.len(), MAX_SCORCH_MARKS);
+    assert!(buf.add_scorch([999_000.0, 0.0, 0.0], 10.0, 0));
+    assert_eq!(buf.len(), MAX_SCORCH_MARKS);
+    assert_eq!(buf.marks()[0].location[0], 1000.0);
+    assert_eq!(buf.marks()[MAX_SCORCH_MARKS - 1].location[0], 999_000.0);
+}
+

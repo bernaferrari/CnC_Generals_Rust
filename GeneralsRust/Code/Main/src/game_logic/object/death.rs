@@ -71,7 +71,7 @@ impl Object {
         if !started {
             return true;
         }
-        self.dispatch_pending_collapse_fx_with(&mut Self::standalone_object_fx);
+        self.dispatch_pending_collapse_fx_with(&mut Self::silent_object_fx);
         true
     }
     pub(in crate::game_logic) fn prepare_structure_collapse(
@@ -154,7 +154,7 @@ impl Object {
         current_frame: u32,
         rng: &game_engine::common::random_value::SessionRandom,
     ) -> bool {
-        self.tick_structure_collapse_with_fx(current_frame, &mut Self::standalone_object_fx, rng)
+        self.tick_structure_collapse_with_fx(current_frame, &mut Self::silent_object_fx, rng)
     }
 
     pub(in crate::game_logic) fn tick_structure_collapse_with_fx(
@@ -193,7 +193,7 @@ impl Object {
     ) {
         self.poll_structure_collapse_phase_with_fx(
             current_frame,
-            &mut Self::standalone_object_fx,
+            &mut Self::silent_object_fx,
             rng,
         )
     }
@@ -308,7 +308,7 @@ impl Object {
             client_random,
         );
         if prepared {
-            self.dispatch_pending_structure_topple_fx();
+            self.discard_structure_topple_fx();
             if let Some(st) = self.display.collapse.structure_topple_data.as_mut() {
                 st.finish_start_fx_dispatch(current_frame, client_random);
             }
@@ -1002,46 +1002,6 @@ impl Object {
             .is_some_and(|effects| std::mem::take(&mut effects.pending_death_audio_stop))
     }
 
-    pub fn fire_fx_list_die(&mut self) {
-        self.ensure_fx_list_die();
-        let upgrades: Vec<String> = self.armament.upgrades.applied_upgrades.iter().cloned().collect();
-        let death_type = self.status.death.kind;
-        // C++ FXListDie::onDie → doFXObj when OrientToObject, else doFXPos.
-        let killer = self.condition.damage.last_damage_source.map(|id| id.0);
-        let pos = self.get_position();
-        let leftover_status = self.object_status_mask_for_queries();
-        let Some(fx) = self.life.demise.fx_list_die.as_mut() else {
-            return;
-        };
-        let hits = fx.collect_applicable_mux_hits(
-            &upgrades, death_type, self.veterancy.experience.level, leftover_status,
-        );
-        for (i, hit) in hits.into_iter().enumerate() {
-            if !hit.orient_to_object {
-                if let Some(name) = hit.death_fx {
-                    let _ = crate::game_logic::dispatch_fx_list_at_pos(&name, pos);
-                }
-                if self.life.death_effects.pending_death_audio.is_none() {
-                    self.life.death_effects.pending_death_audio = hit.death_audio;
-                }
-                continue;
-            }
-            if i == 0 {
-                if self.life.death_effects.pending_death_fx.is_none() {
-                    self.life.death_effects.pending_death_fx = hit.death_fx;
-                }
-                if self.life.death_effects.pending_death_audio.is_none() {
-                    self.life.death_effects.pending_death_audio = hit.death_audio;
-                }
-            } else if let Some(name) = hit.death_fx {
-                let _ = crate::game_logic::dispatch_fx_list_at_object(&name, self.id.0, killer);
-                if self.life.death_effects.pending_death_audio.is_none() {
-                    self.life.death_effects.pending_death_audio = hit.death_audio;
-                }
-            }
-        }
-    }
-
     /// Native FXListDie runs every applicable module inline, including the
     /// first object-oriented module (FXListDie.cpp:51-78). No replay name is
     /// admitted to the end-of-frame presentation drain.
@@ -1257,7 +1217,8 @@ impl Object {
         st.take_crush_sweep_samples(pos.x, pos.z)
     }
 
-    /// C++ StructureToppleUpdate::update residual. True when fall completes.
+    /// C++ `StructureToppleUpdate::update`. True when the fall completes.
+    #[cfg(test)]
     pub fn tick_structure_topple(
         &mut self,
         current_frame: u32,
@@ -1269,7 +1230,7 @@ impl Object {
             };
             st.tick(current_frame, client_random)
         };
-        self.dispatch_pending_structure_topple_fx();
+        self.discard_structure_topple_fx();
         if !finished {
             return false;
         }
@@ -1278,19 +1239,11 @@ impl Object {
         true
     }
 
-    fn dispatch_pending_structure_topple_fx(&mut self) {
-        if !self.structure_topple_fx_is_allowed() {
-            if let Some(data) = self.display.collapse.structure_topple_data.as_mut() {
-                let _ = data.take_pending_fx();
-            }
-            return;
-        }
-        let pos = self.get_position();
-        let ori = self.get_orientation();
-        let player = self.owner_player_id.map(|p| p as i32).unwrap_or(-1);
-        let id = self.id.0;
-        if let Some(st) = self.display.collapse.structure_topple_data.as_mut() {
-            crate::game_logic::host_structure_topple::dispatch_pending_fx(st, id, pos, ori, player);
+    /// Structure topples outside a running game have nothing to show effects on.
+    #[cfg(test)]
+    fn discard_structure_topple_fx(&mut self) {
+        if let Some(data) = self.display.collapse.structure_topple_data.as_mut() {
+            data.take_pending_fx();
         }
     }
 
@@ -1494,7 +1447,7 @@ impl Object {
             dir_y,
             topple_speed,
             options,
-            &mut Self::standalone_object_fx,
+            &mut Self::silent_object_fx,
         )
     }
 
@@ -1551,7 +1504,7 @@ impl Object {
 
     /// C++ ToppleUpdate::update residual. Returns true if death-by-topple this frame.
     pub fn tick_topple(&mut self) -> bool {
-        self.tick_topple_with_fx(&mut Self::standalone_object_fx)
+        self.tick_topple_with_fx(&mut Self::silent_object_fx)
     }
 
     pub(in crate::game_logic) fn tick_topple_with_fx(
@@ -1603,7 +1556,7 @@ impl Object {
             // falling forever with zero angular velocity and acceleration.
             speed.max(crate::game_logic::host_topple::TOPPLE_MIN_CRUSH_SPEED),
             crate::game_logic::host_topple::TOPPLE_OPTIONS_NONE,
-            &mut Self::standalone_object_fx,
+            &mut Self::silent_object_fx,
         )
     }
 }

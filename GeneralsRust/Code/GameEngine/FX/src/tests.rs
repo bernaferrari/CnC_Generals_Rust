@@ -49,13 +49,13 @@ fn tracer_defaults_and_conversions_match_cpp() {
 }
 #[test]
 fn particle_ranges_are_not_sampled_or_truncated() {
-    let FXNugget::ParticleSystem {
+    let FXNugget::ParticleSystem(ParticleSystemEffect {
         radius,
         height,
         initial_delay,
         rotate_y,
         ..
-    } = parse(
+    }) = parse(
         "ParticleSystem",
         &[
             ("Radius", "3 17 UNIFORM"),

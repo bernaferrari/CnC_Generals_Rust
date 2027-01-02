@@ -7,51 +7,29 @@ use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use gamelogic::helpers::HostFxObjectPose;
 use glam::Vec3;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use crate::game_logic::observed_fx::ObservedFx;
+use std::sync::mpsc::Receiver;
 
 const DIE: &str = "FX_LandingPhaseDie";
 const ARMOR: &str = "FX_LandingPhaseArmor";
 const RULES: &str = "DamageFX_LandingPhase";
 const ZERO_ARMOR: &str = "Armor_LandingPhaseUnresistableZero";
 
-struct Observe(&'static str, Sender<(&'static str, Option<u32>)>);
-impl game_client::fx_list::FXNugget for Observe {
-    fn do_fx_pos(
-        &self,
-        _: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        panic!("landing Die/Armor must retain receiving object-form dispatch");
+const LISTS: [&str; 2] = [DIE, ARMOR];
+type Played = (&'static str, Option<u32>);
+fn install() -> (Receiver<Played>, ObservedFx) {
+    let (mut fx, receive) = ObservedFx::new(|played| played.on_object(&LISTS));
+    for name in LISTS {
+        fx.watch_shake(name);
     }
-    fn do_fx_obj_host(&self, _: &HostFxObjectPose, secondary: Option<&HostFxObjectPose>) {
-        self.1
-            .send((self.0, secondary.map(|pose| pose.id)))
-            .unwrap();
-    }
-}
-fn install() -> (Receiver<(&'static str, Option<u32>)>, game_client::fx_list::FXListStore) {
-    let (send, receive) = channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    for name in [DIE, ARMOR] {
-        let mut definition = fx::FXList::new(name.into());
-        definition.add_nugget(fx::FXNugget::ViewShake {
-            shake_type: fx::CameraShakeType::Normal,
-        });
-        let mut list = game_client::fx_list::FXList::from_definition(&definition);
-        list.add_fx_nugget(Box::new(Observe(name, send.clone())));
-        catalog.add_fx_list(name.into(), list);
-    }
-    (receive, catalog)
+    (receive, fx)
 }
 fn world() -> (GameLogic, ObjectId) {
     world_fx(None)
 }
 /// C++ FXList.ini is session content: the receiving world admits its
 /// catalog before any Object exists.
-fn world_fx(catalog: Option<&game_client::fx_list::FXListStore>) -> (GameLogic, ObjectId) {
+fn world_fx(catalog: Option<&ObservedFx>) -> (GameLogic, ObjectId) {
     let content = crate::assets::ReceivingObjectContent::from_sources([(
         "physics_landing_phase.ini".into(),
         format!(
@@ -106,7 +84,7 @@ End
         1
     );
     if let Some(catalog) = catalog {
-        world.admit_fx_catalog(catalog.clone());
+        catalog.admit_to(&mut world);
     }
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
     world.add_player(Player::new(1, Team::USA, "Local", true));

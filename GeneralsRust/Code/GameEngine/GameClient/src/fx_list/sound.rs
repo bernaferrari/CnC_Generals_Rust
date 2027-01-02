@@ -27,29 +27,8 @@ pub(super) fn sound_fx_event(
     event
 }
 
-/// Valid definitions follow SoundFXNugget's original position/player/event path.
-/// Missing content is reported before any audio handle/request is admitted.
-pub fn submit_sound_fx_owned(
-    name: &str,
-    position: Option<&Coord3D>,
-    player: Option<i32>,
-    manager: &mut AudioManager,
-    instance: &AudioInstance,
-    locality: &AudioSubmissionLocality,
-    selection: &mut dyn AudioEventSelection,
-) -> Result<u32, String> {
-    if name.is_empty() || name == "NoSound" {
-        return Ok(AHSV_NO_SOUND);
-    }
-    let info = manager.find_audio_event_info(name).ok_or_else(|| {
-        format!("SoundFXNugget definition '{name}' is unavailable in receiving audio manager")
-    })?;
-    let mut event = sound_fx_event(name, position, player);
-    event.set_volume(info.volume);
-    event.set_audio_event_info(info);
-    event.admit_instance(instance);
-    Ok(manager.add_audio_event_with_locality_and_selection(&event, locality, selection))
-}
+/// C++ `SoundFXNugget`: play the sound at its position, on behalf of its player.
+/// Missing content is reported before any audio request is admitted.
 pub fn submit_sound_fx_with_policy(
     name: &str,
     position: Option<&Coord3D>,
@@ -136,16 +115,16 @@ mod tests {
             audio: &mut audio,
         };
         let local = AudioSubmissionLocality::from_resolver(3, &Players(3));
-        let instance = AudioInstance::default();
         assert!(
-            submit_sound_fx_owned(
+            submit_sound_fx_with_policy(
                 "MissingSound",
                 None,
                 Some(3),
                 &mut manager,
-                &instance,
+                None,
                 &local,
-                &mut selection
+                &mut selection,
+                &Default::default(),
             )
             .unwrap_err()
             .contains("MissingSound")

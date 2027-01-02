@@ -258,9 +258,6 @@ impl CnCGameEngine {
         // immutable labels before any native event can open ReplayMenu.
         self.admit_replay_menu_application_metadata();
 
-        if let Err(e) = self.control.game_client.init_audio_subsystems() {
-            warn!("GameClient audio subsystems init failed: {}", e);
-        }
         game_client_tail_timer.finish();
 
         // Native Recorder lives in the receiving GameLogic. Standalone

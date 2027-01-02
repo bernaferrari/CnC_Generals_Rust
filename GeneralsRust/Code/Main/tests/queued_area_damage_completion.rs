@@ -75,7 +75,7 @@ Weapon {rule}
 End
 "#
     );
-    let (mut world, fx) = queued_shot::setup(label, &rows, &weapon_source, radius);
+    let mut world = queued_shot::setup(label, &rows, &weapon_source, radius);
     if let Some(has_variation) = variation {
         let variation_line = if has_variation {
             "BuildVariations = QueuedVictim\n"
@@ -206,7 +206,6 @@ End
         intended,
         sink,
         rows,
-        fx,
     }
     .queue()
 }
@@ -240,10 +239,7 @@ fn instant(label: &str, health: f32, sink: bool) {
             if lethal { 10.0 } else { 0.0 }
         );
     }
-    f.expect_fx(
-        if xp > 0.0 { "Veteran" } else { "Regular" },
-        Some(f.shooters[0]),
-    );
+    f.expect_fx(if xp > 0.0 { "Veteran" } else { "Regular" });
     f.no_repeat();
 }
 #[test]
@@ -296,10 +292,7 @@ fn delayed(label: &str, remove_source: bool) {
     }
     assert!(!f.world.host_objects().lookup(&f.victim).is_some());
     assert_eq!(f.xp(), if remove_source { 0.0 } else { 10.0 });
-    f.expect_fx(
-        if remove_source { "Regular" } else { "Veteran" },
-        (!remove_source).then_some(source),
-    );
+    f.expect_fx(if remove_source { "Regular" } else { "Veteran" });
     f.no_repeat();
 }
 #[test]
@@ -560,7 +553,7 @@ fn ordinary_library_queued_area_two_accepted_hits_credit_once() {
         .iter()
         .find(|id| f.world.host_objects()[id].veterancy.experience.current == 10.0)
         .unwrap();
-    f.expect_fx("Veteran", Some(killer));
+    f.expect_fx("Veteran");
     f.no_repeat();
 }
 #[test]
@@ -588,7 +581,7 @@ fn ordinary_library_queued_area_interleaved_worlds() {
     assert_eq!(a.xp(), 10.0);
     assert_eq!(b.xp(), 0.0);
     assert_eq!(b.world.host_objects()[&b.victim].active_body_ledger.health.current, 100.0);
-    a.expect_fx("Veteran", Some(a.shooters[0]));
+    a.expect_fx("Veteran");
     assert!(b.take_fx().is_empty());
     b.world.update();
     assert_eq!(b.xp(), 10.0);
@@ -600,7 +593,7 @@ fn ordinary_library_queued_area_interleaved_worlds() {
         b.world.host_objects()[&b.shooters[0]].veterancy.experience.level,
         VeterancyLevel::Rookie
     );
-    b.expect_fx("Regular", Some(b.shooters[0]));
+    b.expect_fx("Regular");
     assert!(a.take_fx().is_empty());
     a.no_repeat();
     assert!(b.take_fx().is_empty());
@@ -623,26 +616,9 @@ fn ordinary_library_queued_area_two_collateral_kills_complete_in_encounter_order
         f.world.host_objects()[&f.shooters[0]].veterancy.experience.level,
         VeterancyLevel::Elite
     );
-    let observed = f.take_fx();
-    let hits = observed
-        .iter()
-        .map(|event| (event.list.clone(), event.victim, event.source))
-        .collect::<Vec<_>>();
-    assert_eq!(hits.len(), 2);
-    assert_eq!(hits[0].0, format!("FX_{}_Veteran", f.rows));
-    assert_eq!(hits[1].0, format!("FX_{}_Elite", f.rows));
-    let mut victims = hits.iter().map(|h| h.1.unwrap()).collect::<Vec<_>>();
-    victims.sort_unstable();
-    let mut expected = vec![f.victim.0, other.0];
-    expected.sort_unstable();
-    assert_eq!(victims, expected); // HashMap encounter order is intentionally not sorted.
-    assert!(hits.iter().all(|h| h.2 == Some(f.shooters[0].0)));
     assert_eq!(
-        observed
-            .into_iter()
-            .flat_map(|event| event.sounds)
-            .collect::<Vec<_>>(),
-        vec![
+        f.take_fx(),
+        [
             format!("Sound_{}_Veteran", f.rows),
             format!("Sound_{}_Elite", f.rows)
         ]
@@ -688,13 +664,7 @@ fn ordinary_library_queued_area_secondary_and_sphere_boundary() {
     assert_eq!(f.world.host_objects()[&boundary].active_body_ledger.health.current, 200.0);
     assert_eq!(f.world.host_objects()[&outside].active_body_ledger.health.current, 200.0);
     assert_eq!(f.xp(), 0.0);
-    let observed = f.take_fx();
-    let hits = observed
-        .iter()
-        .map(|event| (event.list.clone(), event.victim, event.source))
-        .collect::<Vec<_>>();
-    assert_eq!(hits.len(), 2);
-    assert!(hits.iter().all(|h| h.0 == format!("FX_{}_Regular", f.rows)));
+    assert_eq!(f.take_fx(), vec![format!("Sound_{}_Regular", f.rows); 2]);
 }
 
 #[test]
@@ -715,7 +685,7 @@ fn ordinary_library_queued_area_uses_the_cylinder_center() {
     // by 3. Its edge is therefore more than 5 units from the impact.
     assert_eq!(f.world.host_objects()[&cylinder].active_body_ledger.health.current, 200.0);
     assert_eq!(f.world.host_objects()[&f.victim].active_body_ledger.health.current, 100.0);
-    f.expect_fx("Regular", Some(f.shooters[0]));
+    f.expect_fx("Regular");
 }
 
 #[test]
@@ -803,7 +773,7 @@ fn ordinary_library_queued_area_self_mask_includes_source_and_producer() {
     assert_eq!(f.world.host_objects()[&f.shooters[0]].active_body_ledger.health.current, 400.0);
     assert_eq!(f.world.host_objects()[&f.victim].active_body_ledger.health.current, 100.0);
     assert_eq!(f.xp(), 0.0);
-    f.expect_fx("Regular", Some(f.shooters[0]));
+    f.expect_fx("Regular");
 }
 
 #[test]
@@ -827,7 +797,7 @@ fn ordinary_library_queued_area_preserves_a_narrow_secondary_band() {
     // A sphere of radius 1 at x=16.00025 has edge distance 5.00025
     // from the impact at x=10. It is between the two authored radii.
     assert_eq!(f.world.host_objects()[&f.victim].active_body_ledger.health.current, 175.0);
-    f.expect_fx("Regular", Some(f.shooters[0]));
+    f.expect_fx("Regular");
 }
 
 #[test]
@@ -852,7 +822,7 @@ fn ordinary_library_queued_area_shock_after_nonlethal_damage() {
     assert!(victim.movement.velocity.y > 0.0);
     assert!(victim.is_shock_stunned());
     assert_eq!(f.xp(), 0.0);
-    f.expect_fx("Regular", Some(f.shooters[0]));
+    f.expect_fx("Regular");
 }
 
 #[test]
@@ -876,6 +846,6 @@ fn ordinary_library_queued_area_dead_but_installed_source_at_arrival() {
         f.world.host_objects()[&source].veterancy.experience.level,
         VeterancyLevel::Veteran
     );
-    f.expect_fx("Veteran", Some(source));
+    f.expect_fx("Veteran");
     f.no_repeat();
 }

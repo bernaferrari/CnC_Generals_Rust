@@ -283,7 +283,7 @@ impl Object {
     /// C++ MissileLauncherBuildingUpdate::update — door bits keyed to ready-frame.
     /// Returns `(DoorOpenIdleAudio play, stop)` for GameLogic to queue.
     pub fn tick_missile_launcher_building(&mut self, now: u32) -> (Option<String>, bool) {
-        self.tick_missile_launcher_building_with_fx(now, &mut Self::standalone_object_fx)
+        self.tick_missile_launcher_building_with_fx(now, &mut Self::silent_object_fx)
     }
 
     pub(in crate::game_logic) fn tick_missile_launcher_building_with_fx(
@@ -320,8 +320,7 @@ impl Object {
         };
         let before = data.door_state;
         data.update(now, ready_frame, is_ready);
-        // Leftover `TheFXList::do_fx_at_position` on every door-state enter
-        // (C++ `FXList::doFXPos` at the building). `pending_fx` is the name.
+        // C++ plays `FXList::doFXPos` at the building on every door state.
         let pending_fx = data.pending_fx.take();
         let pending_idle = data.pending_idle_audio.take();
         let stop_idle = std::mem::take(&mut data.stop_idle_audio);

@@ -10,12 +10,11 @@ use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::common::ascii_string::AsciiString;
 use crate::common::common_services::CommonServices;
-use crate::common::game_common::ObjectShroudStatus;
-use crate::common::ini::ini::INI;
+use crate::common::ini::ini::{INI, INIError, INILoadType, INIResult};
 
 pub use generals_fx::{
-    CameraShakeType, DispatchedFxNugget, Distribution, FXListError, FXListResult, FxCatalog,
-    FxRandomVariable, ScorchType,
+    CameraShakeType, Distribution, FXListError, FXListResult, FxCatalog,
+    FxRandomVariable, ParticleSystemEffect, ScorchType,
 };
 pub type FXNugget = generals_fx::FXNugget<AsciiString>;
 
@@ -34,8 +33,6 @@ impl generals_fx::FxValueParser for EngineFxValues {
             .map_err(|_| FXListError::ParseError("invalid duration".into()))
     }
 }
-/// Shared pure parser with the engine's original unit conversions.
-
 fn ini_fx_list_cell() -> std::sync::Arc<parking_lot::RwLock<FXListStore>> {
     std::sync::Arc::clone(&crate::common::common_services::common_services().ini.fx_list)
 }
@@ -50,6 +47,7 @@ pub fn get_fx_list_store_mut() -> OwnedWriteGuard<FXListStore> {
     cell.write_arc()
 }
 
+/// One nugget, with the engine's unit conversions.
 pub fn parse_fx_nugget_definition(
     kind: &str,
     properties: &HashMap<String, String>,
@@ -78,128 +76,125 @@ impl FXList {
     }
 }
 
-/// C++ `FXList::doFXObj` live runner (GameClient registers the full nugget impls).
-pub trait FxListObjRuntime: Send + Sync {
-    /// Handle `FXList::doFXObj` for `name`. Return `true` when the client runner
-    /// owns playback (shroud + every nugget). `false` lets Common dispatch locally.
-    fn do_fx_obj(&self, name: &str, primary_id: Option<u32>, secondary_id: Option<u32>) -> bool;
-    fn object_shrouded_status(&self, _object_id: u32) -> Option<ObjectShroudStatus> {
-        None
-    }
-}
-
-/// Register the live `FXList::doFXObj` runner (C++ DamageFX.cpp:73).
-pub fn register_fx_list_obj_runtime(runtime: Arc<dyn FxListObjRuntime>) {
-    let services = crate::common::common_services::common_services();
-    if let Ok(mut slot) = services.system.fx_list_obj_runtime.write() {
-        *slot = Some(runtime);
-    }
-}
-
-pub fn fx_list_obj_runtime() -> Option<Arc<dyn FxListObjRuntime>> {
-    fx_list_obj_runtime_on(&crate::common::common_services::common_services())
-}
-
-pub(super) fn fx_list_obj_runtime_on(services: &CommonServices) -> Option<Arc<dyn FxListObjRuntime>> {
-    services
-        .system
-        .fx_list_obj_runtime
-        .read()
-        .ok()
-        .and_then(|slot| slot.clone())
-}
-
-#[cfg(test)]
-fn record_dispatched_fx_nugget(nugget: DispatchedFxNugget) {
-    record_dispatched_fx_nugget_on(&crate::common::common_services::common_services(), nugget);
-}
-
-#[cfg(test)]
-pub(super) fn record_dispatched_fx_nugget_on(
-    services: &CommonServices,
-    nugget: DispatchedFxNugget,
-) {
-    if let Ok(mut log) = services.system.dispatched_fx_nuggets.lock() {
-        log.push(nugget);
-    }
-}
-
-#[cfg(test)]
-pub fn take_dispatched_fx_nuggets() -> Vec<DispatchedFxNugget> {
-    let services = crate::common::common_services::common_services();
-    match services.system.dispatched_fx_nuggets.lock() {
-        Ok(mut log) => std::mem::take(&mut *log),
-        Err(poisoned) => std::mem::take(&mut *poisoned.into_inner()),
-    }
-}
-
-/// C++ `FXList.cpp:796` — skip FX when primary is fogged/shrouded.
-pub fn fx_obj_is_visible(
-    primary_id: Option<u32>,
-    primary_shroud: Option<ObjectShroudStatus>,
-) -> bool {
-    fx_obj_is_visible_with_runtime(primary_id, primary_shroud, fx_list_obj_runtime)
-}
-
-pub(super) fn fx_obj_is_visible_with_runtime(
-    primary_id: Option<u32>,
-    primary_shroud: Option<ObjectShroudStatus>,
-    runtime: impl FnOnce() -> Option<Arc<dyn FxListObjRuntime>>,
-) -> bool {
-    let Some(primary_id) = primary_id else {
-        return true;
-    };
-    let status = primary_shroud.or_else(|| {
-        runtime().and_then(|runtime| runtime.object_shrouded_status(primary_id))
-    });
-    let Some(status) = status else {
-        return true;
-    };
-    (status as u32) <= (ObjectShroudStatus::PartialClear as u32)
-}
-
-#[cfg(test)]
-impl FXList {
-    /// Trace the C++ FXList.cpp:794–804 shroud gate and ordered nuggets.
-    pub fn do_fx_obj(&self, primary_id: Option<u32>, primary_shroud: Option<ObjectShroudStatus>) {
-        if !fx_obj_is_visible(primary_id, primary_shroud) {
-            return;
-        }
-        for nugget in &self.nuggets {
-            record_dispatched_fx_nugget(nugget.dispatched_kind());
-        }
-    }
-}
-
-/// FX List store
+/// Every effect list a session knows, by exact name (C++ `FXListStore`).
+#[derive(Clone, Default)]
 pub struct FXListStore {
     fx_lists: FxCatalog<Arc<FXList>, AsciiString>,
 }
 
 impl FXListStore {
     pub fn new() -> Self {
-        Self {
-            fx_lists: FxCatalog::default(),
-        }
+        Self::default()
     }
 
     pub fn add_fx_list(&mut self, fx_list: FXList) {
         self.fx_lists.insert(fx_list.name.clone(), Arc::new(fx_list));
     }
 
-    pub fn find_fx_list(&self, name: &str) -> Option<&FXList> {
-        self.fx_lists.find(name).map(Arc::as_ref)
+    /// The list is shared, so an effect may outlive the lock on its store.
+    pub fn find_fx_list(&self, name: &str) -> Option<&Arc<FXList>> {
+        self.fx_lists.find(name)
     }
 
-    pub(super) fn find_shared(&self, name: &str) -> Option<Arc<FXList>> {
-        self.fx_lists.find(name).cloned()
+    /// Sounds the list plays itself, in authored order.
+    pub fn sound_names(&self, name: &str) -> Vec<String> {
+        self.find_fx_list(name).map_or_else(Vec::new, |list| {
+            list.nuggets
+                .iter()
+                .filter_map(|nugget| match nugget {
+                    FXNugget::Sound { name } => Some(name.as_str().to_string()),
+                    _ => None,
+                })
+                .collect()
+        })
+    }
+
+    /// Add every `FXList` block of a mixed INI source, replacing lists of the same name.
+    /// A parse failure leaves this store unchanged.
+    pub fn apply_source(&mut self, source: &str) -> INIResult<usize> {
+        let lists = INI::new().with_inline_source(source, |ini| {
+            let mut lists = Vec::new();
+            loop {
+                ini.read_line()?;
+                if ini.is_eof() {
+                    return Ok(lists);
+                }
+                let tokens = ini.get_line_tokens();
+                let starts_list = tokens
+                    .first()
+                    .is_some_and(|key| key.eq_ignore_ascii_case("FXList"))
+                    && tokens.get(1) != Some(&"=");
+                if starts_list {
+                    lists.push(parse_fx_list(ini)?);
+                } else if !tokens.is_empty() {
+                    ini.skip_current_definition()?;
+                }
+            }
+        })?;
+        let count = lists.len();
+        for list in lists {
+            self.add_fx_list(list);
+        }
+        Ok(count)
     }
 }
 
-impl Default for FXListStore {
-    fn default() -> Self {
-        Self::new()
+/// C++ `INI::parseFXListDefinition`: the block whose header line was just read.
+fn parse_fx_list(ini: &mut INI) -> INIResult<FXList> {
+    let name = ini
+        .get_line_tokens()
+        .into_iter()
+        .skip(1)
+        .find(|token| *token != "=")
+        .ok_or(INIError::InvalidData)?
+        .into();
+    let mut list = FXList::new(name);
+    loop {
+        ini.read_line()?;
+        if ini.is_eof() {
+            return Err(INIError::EndOfFile);
+        }
+        let Some(kind) = ini.get_line_tokens().first().map(|kind| kind.to_string()) else {
+            continue;
+        };
+        if kind.eq_ignore_ascii_case("End") {
+            return Ok(list);
+        }
+        let mut fields = HashMap::new();
+        loop {
+            let Some((key, values)) = ini.read_block_field()? else {
+                continue;
+            };
+            if key.eq_ignore_ascii_case("End") {
+                break;
+            }
+            // C++ applies repeated fields in input order: last value wins.
+            fields.insert(key.to_ascii_uppercase(), values.join(" "));
+        }
+        list.add_nugget(parse_fx_nugget_definition(&kind, &fields).map_err(|error| {
+            log::warn!(
+                "FXList '{}' nugget '{kind}' failed near line {}: {error}",
+                list.name,
+                ini.get_line_num(),
+            );
+            INIError::InvalidData
+        })?);
     }
+}
+
+/// Load the game's effect lists into the store of the current engine.
+pub fn load_fx_lists() -> INIResult<()> {
+    for path in ["Data/INI/Default/FXList.ini", "Data/INI/FXList.ini"] {
+        INI::new().load(path, INILoadType::Overwrite)?;
+    }
+    Ok(())
+}
+
+/// `FXList` entry of the INI block table.
+pub fn parse_fx_list_block(ini: &mut INI) -> INIResult<()> {
+    let list = parse_fx_list(ini)?;
+    get_fx_list_store_mut().add_fx_list(list);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -261,7 +256,7 @@ mod tests {
         ));
         assert!(matches!(
             &fx_list.nuggets[6],
-            FXNugget::ParticleSystem { .. }
+            FXNugget::ParticleSystem(_)
         ));
         assert!(matches!(
             &fx_list.nuggets[7],
@@ -269,21 +264,4 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn do_fx_obj_visits_every_nugget_unless_fogged() {
-        // C++ FXList.cpp:794-804
-        let _ = take_dispatched_fx_nuggets();
-        let mut fx_list = FXList::new(AsciiString::from("DoFxObjTest"));
-        fx_list.add_nugget(FXNugget::Sound {
-            name: AsciiString::from("Hit"),
-        });
-        fx_list.add_nugget(FXNugget::ViewShake {
-            shake_type: CameraShakeType::Strong,
-        });
-        fx_list.do_fx_obj(Some(1), Some(ObjectShroudStatus::Clear));
-        let dispatched = take_dispatched_fx_nuggets();
-        assert_eq!(dispatched.len(), 2);
-        fx_list.do_fx_obj(Some(1), Some(ObjectShroudStatus::Fogged));
-        assert!(take_dispatched_fx_nuggets().is_empty());
-    }
 }

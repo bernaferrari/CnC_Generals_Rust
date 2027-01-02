@@ -1,14 +1,20 @@
 //! Native FX executes one receiving operation at each original nugget boundary.
 use super::*;
 use game_client::fx_list::{
-    FxObservation, FxRayRequest, FxSource, FxTracerRequest, GameClientFxRuntime,
+    FxObservation, FxRayRequest, FxSource, FxTracerRequest, GameClientFxRuntime, ParticleSpawn,
+};
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::ini_fx_list::{
+    CameraShakeType, FXList, FXListStore, ParticleSystemEffect,
 };
 use game_engine::common::random_value::RandomState;
 
 #[derive(Default)]
 pub(crate) struct HostFxState {
-    pub(super) baseline: Option<game_client::fx_list::FXListStore>,
-    pub(super) catalog: Option<game_client::fx_list::FXListStore>,
+    pub(super) baseline: Option<FXListStore>,
+    pub(super) catalog: Option<FXListStore>,
+    #[cfg(test)]
+    pub(crate) observer: Option<crate::game_logic::observed_fx::FxObserver>,
 }
 
 impl std::fmt::Debug for HostFxState {
@@ -31,7 +37,7 @@ impl crate::game_logic::GameLogic {
     /// App/content admission hands the selected immutable catalog to one
     /// session. Fixtures use this same receiver without process registrations.
     #[cfg(test)]
-    pub(crate) fn admit_fx_catalog(&mut self, catalog: game_client::fx_list::FXListStore) {
+    pub(crate) fn admit_fx_catalog(&mut self, catalog: FXListStore) {
         self.view.session_view.fx.catalog = Some(catalog);
     }
     /// Receiving-session FX catalog admission (ObjectFxBorrow reads only
@@ -39,7 +45,7 @@ impl crate::game_logic::GameLogic {
     /// object creation so live objects never straddle two catalogs.
     pub fn admit_receiving_fx_catalog(
         &mut self,
-        catalog: game_client::fx_list::FXListStore,
+        catalog: FXListStore,
     ) -> Result<(), String> {
         if !self.objects.registered_is_empty() {
             return Err("FX catalog admission requires an empty receiving world".into());
@@ -47,7 +53,7 @@ impl crate::game_logic::GameLogic {
         self.admit_fx_baseline(catalog);
         Ok(())
     }
-    pub(crate) fn fx_baseline(&self) -> Option<&game_client::fx_list::FXListStore> {
+    pub(crate) fn fx_baseline(&self) -> Option<&FXListStore> {
         self.view.session_view.fx.baseline.as_ref()
     }
     /// Admit application FX definitions before this session creates objects.
@@ -79,7 +85,7 @@ impl crate::game_logic::GameLogic {
     pub fn resolve_owned_audio_event_names(&self, event_type: &str) -> Vec<String> {
         super::resolve_audio_event_names_with(event_type, |name| self.fx_list_sound_names(name))
     }
-    pub(crate) fn admit_fx_baseline(&mut self, baseline: game_client::fx_list::FXListStore) {
+    pub(crate) fn admit_fx_baseline(&mut self, baseline: FXListStore) {
         self.view.session_view.fx.catalog = Some(baseline.clone());
         self.view.session_view.fx.baseline = Some(baseline);
     }
@@ -118,13 +124,14 @@ impl HostFxBorrow<'_, '_> {
     }
 }
 impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
-    fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<game_client::fx_list::FXList>> {
+    fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<FXList>> {
         self.world
             .view.session_view
             .fx
             .catalog
             .as_ref()?
             .find_fx_list(name)
+            .cloned()
     }
     fn observe(&mut self, source: FxSource) -> FxObservation {
         match source {
@@ -209,6 +216,14 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
         if name.is_empty() || name == "NoSound" {
             return Ok(());
         }
+        #[cfg(test)]
+        if crate::game_logic::observed_fx::observe(
+            self.world.view.session_view.fx.observer.as_ref(),
+            name,
+            input,
+        ) {
+            return Ok(());
+        }
         let player = input
             .object
             .map(|object| object.player_index)
@@ -248,9 +263,9 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
     }
     fn particles(
         &mut self,
-        nugget: &game_client::effects::fxlist_integration::ParticleSystemFXNugget,
+        effect: &ParticleSystemEffect<AsciiString>,
         input: &FxObservation,
-        matrix: Option<glam::Mat3>,
+        basis: Option<glam::Mat3>,
     ) -> Result<(), String> {
         let Some(primary) = input.primary else {
             return Ok(());
@@ -270,14 +285,13 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
         manager
             .admit_effective_definitions()
             .map_err(|error| error.to_string())?;
-        nugget.do_fx_with_services(
-            glam::Vec3::new(primary.x, primary.y, primary.z),
-            matrix.as_ref(),
-            input.object.map(|object| object.id),
-            if input.object.is_some() {
-                0.
-            } else {
-                input.radius
+        game_client::fx_list::spawn_particle_effect(
+            effect,
+            ParticleSpawn {
+                position: primary,
+                basis,
+                object: input.object.map(|object| object.id),
+                radius: input.radius,
             },
             manager,
             &mut |low, high| random.next_real(low, high),
@@ -296,7 +310,7 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
     fn shake(
         &mut self,
         position: glam::Vec3,
-        kind: game_client::display::view::CameraShakeType,
+        kind: CameraShakeType,
     ) {
         let view = &mut self.world.view.session_view;
         let target = view.target;
@@ -304,7 +318,7 @@ impl GameClientFxRuntime for HostFxBorrow<'_, '_> {
         view.impulse.enqueue_with_rules(
             Vec3::new(position.x, position.z, position.y),
             target,
-            kind.into(),
+            kind,
             &rules,
             &mut |low, high| view.client_random.next_real(low, high),
         );

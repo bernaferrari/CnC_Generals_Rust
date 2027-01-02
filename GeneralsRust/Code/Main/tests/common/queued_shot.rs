@@ -5,8 +5,6 @@ mod queued_damage_fx;
 mod weapon_volley;
 
 use generals_main::game_logic::{GameLogic, ObjectId, Player, Team};
-use queued_damage_fx::Observation;
-use std::sync::mpsc::Receiver;
 pub use weapon_volley::WIND_UP_MS;
 
 // The shot is accepted at frame 100, ten units from its target at one unit per
@@ -21,7 +19,6 @@ pub struct Fixture {
     pub intended: ObjectId,
     pub sink: Option<ObjectId>,
     pub rows: String,
-    pub fx: Receiver<Observation>,
 }
 
 pub fn setup(
@@ -29,7 +26,7 @@ pub fn setup(
     rows: &str,
     weapon_source: &str,
     radius: f32,
-) -> (GameLogic, Receiver<Observation>) {
+) -> GameLogic {
     let damage_fx_source = format!(
         r#"
 DamageFX {rows}
@@ -68,14 +65,14 @@ End
     assert_eq!(weapon.1.primary_damage_radius, radius);
     world.admit_receiving_weapon_snapshot(vec![weapon]).unwrap();
     world.admit_damage_fx_source(&damage_fx_source).unwrap();
-    let fx = queued_damage_fx::admit_observed_source(&mut world, &damage_fx_source, rows);
+    queued_damage_fx::admit_fx_lists(&mut world, &damage_fx_source, rows);
     for (id, team) in [(0, Team::USA), (1, Team::China)] {
         let mut player = Player::new(id, team, label, id == 0);
         player.alliance_team = id as i32;
         player.is_alive = true;
         world.add_player(player);
     }
-    (world, fx)
+    world
 }
 
 impl Fixture {
@@ -93,33 +90,13 @@ impl Fixture {
         weapon_volley::total_xp(&self.world, &self.shooters)
     }
 
-    pub fn take_fx(&self) -> Vec<Observation> {
-        self.fx.try_iter().collect()
+    /// Sounds of the damage effects that played since the last call, in order.
+    pub fn take_fx(&mut self) -> Vec<String> {
+        queued_damage_fx::take_sounds(&mut self.world, &self.rows)
     }
 
-    pub fn expect_fx(&self, level: &str, source: Option<ObjectId>) {
-        let observed = self.take_fx();
-        assert_eq!(
-            observed
-                .iter()
-                .map(|event| (event.list.clone(), event.victim, event.source))
-                .collect::<Vec<_>>(),
-            vec![(
-                format!("FX_{}_{level}", self.rows),
-                Some(self.victim.0),
-                source.map(|id| id.0)
-            )]
-        );
-        // The actual native list ran before this report. These are the Sound
-        // names from its compiled nuggets, not a Common dispatch log or a
-        // claim that an audio device played the sound.
-        assert_eq!(
-            observed
-                .into_iter()
-                .flat_map(|event| event.sounds)
-                .collect::<Vec<_>>(),
-            vec![format!("Sound_{}_{level}", self.rows)]
-        );
+    pub fn expect_fx(&mut self, level: &str) {
+        assert_eq!(self.take_fx(), [format!("Sound_{}_{level}", self.rows)]);
     }
 
     pub fn no_repeat(&mut self) {

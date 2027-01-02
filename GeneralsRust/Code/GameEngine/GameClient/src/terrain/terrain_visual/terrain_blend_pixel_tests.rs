@@ -152,8 +152,8 @@ fn check_enhanced_blend_light(
         assert!(dark[i].abs_diff(dark_base[i]) <= 3,
             "ambient at (28, {row}): third layer {}, base {}", dark[i], dark_base[i]);
     }
-    let mut fx = crate::fx_list::FxClientState::default();
-    assert!(fx.create_display_light_pulse(crate::fx_list::DisplayLightPulse {
+    let mut lights = crate::fx_list::DisplayLightScene::default();
+    assert!(lights.create_pulse(crate::fx_list::DisplayLightPulse {
         pos: [0.5, 0.5, 10.],
         // Keep the graded response above 50 levels and below saturation.
         color: [0.30, 0., 0.],
@@ -162,16 +162,16 @@ fn check_enhanced_blend_light(
         increase_frames: 0,
         decay_frames: 4,
     }));
-    bank.admit_dynamic_lights(fx.scene.lights());
+    bank.admit_dynamic_lights(lights.lights());
     let blended = sample(&mut bank);
-    let mut remote = fx.scene.lights()[0].clone();
+    let mut remote = lights.lights()[0].clone();
     remote.pos[1] -= 512.;
     let mut crowded = vec![remote; 31];
-    crowded.extend_from_slice(fx.scene.lights());
+    crowded.extend_from_slice(lights.lights());
     bank.admit_dynamic_lights(&crowded);
     assert_eq!(sample(&mut bank), blended, "distant lights displaced the local pulse at rows {rows:?}");
 
-    peer.admit_dynamic_lights(fx.scene.lights());
+    peer.admit_dynamic_lights(lights.lights());
     let base = sample(&mut peer);
     for (i, row) in rows.into_iter().enumerate() {
         assert!(base[i].saturating_sub(dark_base[i]) > 50 && base[i] < 255,

@@ -893,22 +893,10 @@ fn remote_charge_requires_receiving_sticky_object() {
 #[cfg(feature = "game_client")]
 #[test]
 fn slow_death_final_fx_precedes_final_weapon_fx_and_damage() {
-    use game_engine::common::ini::INI;
     let mut world = GameLogic::new();
-    let catalog = world.with_own_services(|| {
-        INI::new().with_inline_source(
-            "FXList FX_SlowFinalOrder\n Sound\n Name = SlowFinalCue\n End\nEnd\nFXList FX_SlowWeaponOrder\n Sound\n Name = SlowWeaponCue\n End\nEnd\n",
-            |ini| ini.parse_current_file(),
-        ).expect("authored FXList content");
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        for name in ["FX_SlowFinalOrder", "FX_SlowWeaponOrder"] {
-            let definition = game_engine::common::ini::ini_fx_list::get_fx_list_store()
-                .find_fx_list(name).expect("authored FXList").clone();
-            catalog.add_fx_list(name.into(), game_client::fx_list::FXList::from_definition(&definition));
-        }
-        catalog
-    });
-    world.admit_fx_catalog(catalog);
+    world
+        .admit_fx_source("FXList FX_SlowFinalOrder\n Sound\n Name = SlowFinalCue\n End\nEnd\nFXList FX_SlowWeaponOrder\n Sound\n Name = SlowWeaponCue\n End\nEnd\n")
+        .expect("authored FXList content");
     let mut weapons = std::collections::HashMap::new();
     crate::assets::ini_template_loader::parse_weapon_definitions_ini_into(
         &mut weapons,

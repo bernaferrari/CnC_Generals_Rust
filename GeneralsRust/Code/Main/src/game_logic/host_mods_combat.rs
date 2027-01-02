@@ -106,11 +106,13 @@ pub(super) mod host_fx_list_die;
 #[path = "host_fx_list_dispatch.rs"]
 pub(crate) mod host_fx_list_dispatch;
 pub use host_fx_list_dispatch::{
-    dispatch_fx_list_at_object, dispatch_fx_list_at_pos, dispatch_fx_list_at_pos_ex,
-    dispatch_fx_list_at_pos_oriented, host_to_native_mat4, is_authored_fx_list_name,
-    particle_template_names_for_fx_list, publish_host_fx_object, publish_host_fx_object_ex,
-    resolve_audio_event_names, sound_names_for_fx_list,
+    host_to_native_mat4, is_authored_fx_list_name, resolve_audio_event_names,
+    sound_names_for_fx_list,
 };
+
+#[cfg(all(test, feature = "game_client"))]
+#[path = "observed_fx.rs"]
+pub(crate) mod observed_fx;
 
 #[path = "host_heal.rs"]
 pub mod host_heal;

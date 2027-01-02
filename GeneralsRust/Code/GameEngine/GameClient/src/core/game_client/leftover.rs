@@ -726,7 +726,7 @@ impl Drop for GameClient {
         self.drawables.ray_effects.reset();
         self.drawables.owned_laser_order.clear();
 
-        crate::effects::clear_live_effects_after_drawables(self.fx_mut());
+        self.drawables.lights.clear_lights();
 
         // C++ GameClient::~GameClient destroys all Drawables before deleting
         // TheTerrainVisual (GameClient.cpp:132-181). A temporary/test client

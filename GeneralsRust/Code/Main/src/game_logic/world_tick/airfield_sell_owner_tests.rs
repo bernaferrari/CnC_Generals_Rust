@@ -505,11 +505,8 @@ fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking
         definition.add_nugget(FXNugget::Sound {
             name: "AirfieldTreeSound".into(),
         });
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        catalog.add_fx_list(
-            "AirfieldPositionTree".into(),
-            game_client::fx_list::FXList::from_definition(&definition),
-        );
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+        catalog.add_fx_list(definition);
         world.admit_fx_catalog(catalog);
         let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
         terrain

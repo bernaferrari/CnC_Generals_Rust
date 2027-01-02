@@ -917,7 +917,7 @@ End
         frame.world_env.world_min = [0.; 3];
         frame.world_env.world_max = [128.; 3];
         let mut lights = DisplayLightScene::default();
-        assert!(create_display_light_pulse(&mut lights, DisplayLightPulse {
+        assert!(lights.create_pulse(DisplayLightPulse {
             pos: [64., 64., 1.],
             color: [1.; 3],
             inner_radius: 20.,
@@ -925,7 +925,7 @@ End
             increase_frames: 0,
             decay_frames: 5,
         }));
-        frame.dynamic_lights = scene_dynamic_lights(&lights);
+        frame.dynamic_lights = lights.lights().to_vec();
         assert!(frame.dynamic_lights.iter().any(|l| l.enabled && l.color[0] > 0.5));
         let mut env = WorldEnvironment::default();
         env.observe(&frame, &world, |_| Material::Turf);

@@ -76,9 +76,6 @@ impl GameClient {
     ) -> GameClientResult<()> {
         // This is the existing native manager boundary, borrowed once. Installed
         // CU/bone callbacks receive the receiver and never relock this parent.
-        // Flush any bridge-dispatched FX particles/lights from the bound world
-        // before drawables and particle systems advance this frame.
-        let _ = self.flush_bridge_fx_effects();
         {
             let assets = self.render.render_bridge.asset_manager();
             self.drawables

@@ -885,15 +885,15 @@ mod tests {
     #[test]
     fn terrain_light_runs_match_full_bake_and_limit_uploads() {
         use bytemuck::Zeroable;
-        use crate::fx_list::{DisplayLightPulse, DisplayLightScene, create_display_light_pulse, scene_dynamic_lights};
+        use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
         let mut scene = DisplayLightScene::default();
         for x in [180., 185., 2000.] {
-            assert!(create_display_light_pulse(&mut scene, DisplayLightPulse {
+            assert!(scene.create_pulse(DisplayLightPulse {
                 pos: [x, 0., 3.], color: [0.17, 0.22, 0.05],
                 inner_radius: 10., outer_radius: 20., increase_frames: 1, decay_frames: 1,
             }));
         }
-        let lights = scene_dynamic_lights(&scene);
+        let lights = scene.lights().to_vec();
         let mut vertices = vec![TerrainVertex::zeroed(); 3 * LightRun::LEN + 1];
         let bases = vec![[0.2, 0.2, 0.2, 1.]; vertices.len()];
         for (i, vertex) in vertices.iter_mut().enumerate() {
@@ -916,14 +916,12 @@ mod tests {
     fn live_chunk_upload_bakes_do_the_dynamic_light() {
         crate::test_support::ensure_ambient_host();
         use crate::fx_list::{
-            DisplayLightPulse, DisplayLightScene, clear_scene_dynamic_lights, create_display_light_pulse,
-            do_the_dynamic_light, drain_display_light_pulses, scene_dynamic_lights,
+            DisplayLightPulse, DisplayLightScene, do_the_dynamic_light,
         };
 
         let mut scene = DisplayLightScene::default();
-        let _ = drain_display_light_pulses(&mut scene);
-        clear_scene_dynamic_lights(&mut scene);
-        assert!(create_display_light_pulse(&mut scene, DisplayLightPulse {
+        scene.clear_lights();
+        assert!(scene.create_pulse(DisplayLightPulse {
             pos: [0.0, 0.0, 3.0],
             color: [1.0, 0.0, 0.0],
             inner_radius: 10.0,
@@ -931,7 +929,7 @@ mod tests {
             increase_frames: 1,
             decay_frames: 1,
         }));
-        let lights = scene_dynamic_lights(&scene);
+        let lights = scene.lights().to_vec();
         let static_rgba = [0.2, 0.2, 0.2, 1.0];
         let baked = TerrainVisualImpl::bake_terrain_vertex_dynamic_light(
             [0.0, 0.0, 0.0],
@@ -958,7 +956,7 @@ mod tests {
             "pulse must change sun-lit terrain color"
         );
 
-        clear_scene_dynamic_lights(&mut scene);
+        scene.clear_lights();
     }
 
     #[test]

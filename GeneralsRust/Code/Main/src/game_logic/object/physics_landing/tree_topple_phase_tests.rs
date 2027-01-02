@@ -55,11 +55,8 @@ fn world() -> GameLogic {
     definition.add_nugget(FXNugget::Sound {
         name: "TreeToppleVoice".into(),
     });
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        "OwnedTreeTopple".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     world.admit_fx_catalog(catalog);
     world
 }

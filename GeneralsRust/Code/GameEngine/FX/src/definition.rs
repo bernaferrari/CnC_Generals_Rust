@@ -78,27 +78,31 @@ pub enum FXNugget<Name = String> {
         scorch_type: ScorchType,
         radius: f32,
     },
-    ParticleSystem {
-        name: Name,
-        count: i32,
-        offset: (f32, f32, f32),
-        radius: FxRandomVariable,
-        height: FxRandomVariable,
-        initial_delay: FxRandomVariable,
-        rotate_x: f32,
-        rotate_y: f32,
-        rotate_z: f32,
-        orient_to_object: bool,
-        ricochet: bool,
-        attach_to_object: bool,
-        create_at_ground_height: bool,
-        use_callers_radius: bool,
-    },
+    ParticleSystem(ParticleSystemEffect<Name>),
     FXListAtBonePos {
         fx_name: Name,
         bone_name: Name,
         orient_to_bone: bool,
     },
+}
+
+/// C++ `ParticleSystemFXNugget` (FXList.cpp:474): where and how to start particle systems.
+#[derive(Debug, Clone)]
+pub struct ParticleSystemEffect<Name = String> {
+    pub name: Name,
+    pub count: i32,
+    pub offset: (f32, f32, f32),
+    pub radius: FxRandomVariable,
+    pub height: FxRandomVariable,
+    pub initial_delay: FxRandomVariable,
+    pub rotate_x: f32,
+    pub rotate_y: f32,
+    pub rotate_z: f32,
+    pub orient_to_object: bool,
+    pub ricochet: bool,
+    pub attach_to_object: bool,
+    pub create_at_ground_height: bool,
+    pub use_callers_radius: bool,
 }
 
 /// Authored ranges are definitions; sampling belongs to the executing client.
@@ -129,38 +133,3 @@ impl From<f32> for FxRandomVariable {
     }
 }
 
-/// Nuggets actually visited by Common `FXList::doFXObj` (tests + leftover drain).
-#[derive(Debug, Clone, PartialEq)]
-pub enum DispatchedFxNugget {
-    Sound(String),
-    Tracer(String),
-    RayEffect(String),
-    LightPulse,
-    ViewShake(CameraShakeType),
-    TerrainScorch(ScorchType),
-    ParticleSystem(String),
-    FXListAtBonePos(String),
-}
-
-impl<Name: std::borrow::Borrow<str>> FXNugget<Name> {
-    pub fn dispatched_kind(&self) -> DispatchedFxNugget {
-        match self {
-            FXNugget::Sound { name } => DispatchedFxNugget::Sound(name.borrow().to_string()),
-            FXNugget::Tracer { name, .. } => DispatchedFxNugget::Tracer(name.borrow().to_string()),
-            FXNugget::RayEffect { name, .. } => {
-                DispatchedFxNugget::RayEffect(name.borrow().to_string())
-            }
-            FXNugget::LightPulse { .. } => DispatchedFxNugget::LightPulse,
-            FXNugget::ViewShake { shake_type } => DispatchedFxNugget::ViewShake(*shake_type),
-            FXNugget::TerrainScorch { scorch_type, .. } => {
-                DispatchedFxNugget::TerrainScorch(*scorch_type)
-            }
-            FXNugget::ParticleSystem { name, .. } => {
-                DispatchedFxNugget::ParticleSystem(name.borrow().to_string())
-            }
-            FXNugget::FXListAtBonePos { fx_name, .. } => {
-                DispatchedFxNugget::FXListAtBonePos(fx_name.borrow().to_string())
-            }
-        }
-    }
-}

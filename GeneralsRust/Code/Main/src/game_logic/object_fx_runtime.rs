@@ -3,7 +3,11 @@
 use generals_game_domain::math::PortableMath as _;
 use super::*;
 use game_client::fx_list::{
-    FxObservation, FxRayRequest, FxSource, FxTracerRequest, GameClientFxRuntime,
+    FxObservation, FxRayRequest, FxSource, FxTracerRequest, GameClientFxRuntime, ParticleSpawn,
+};
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::ini_fx_list::{
+    CameraShakeType, FXList, FXListStore, ParticleSystemEffect,
 };
 use generals_presentation::fx::HostFxObjectPose;
 use std::{
@@ -394,13 +398,14 @@ struct ObjectFxBorrow<'a, 'b, 's, 'o> {
     secondary: Option<HostFxObjectPose>,
 }
 impl GameClientFxRuntime for ObjectFxBorrow<'_, '_, '_, '_> {
-    fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<game_client::fx_list::FXList>> {
+    fn find_list(&mut self, name: &str) -> Option<std::sync::Arc<FXList>> {
         self.services
             .session
             .fx
             .catalog
             .as_ref()?
             .find_fx_list(name)
+            .cloned()
     }
     fn observe(&mut self, source: FxSource) -> FxObservation {
         match source {
@@ -471,6 +476,14 @@ impl GameClientFxRuntime for ObjectFxBorrow<'_, '_, '_, '_> {
         self.services.environment.frame
     }
     fn sound(&mut self, name: &str, input: &FxObservation) -> Result<(), String> {
+        #[cfg(test)]
+        if crate::game_logic::observed_fx::observe(
+            self.services.session.fx.observer.as_ref(),
+            name,
+            input,
+        ) {
+            return Ok(());
+        }
         let player = input
             .object
             .map(|object| object.player_index)
@@ -518,9 +531,9 @@ impl GameClientFxRuntime for ObjectFxBorrow<'_, '_, '_, '_> {
     }
     fn particles(
         &mut self,
-        nugget: &game_client::effects::fxlist_integration::ParticleSystemFXNugget,
+        effect: &ParticleSystemEffect<AsciiString>,
         input: &FxObservation,
-        matrix: Option<glam::Mat3>,
+        basis: Option<glam::Mat3>,
     ) -> Result<(), String> {
         let Some(position) = input.primary else {
             return Ok(());
@@ -536,14 +549,13 @@ impl GameClientFxRuntime for ObjectFxBorrow<'_, '_, '_, '_> {
         manager
             .admit_effective_definitions()
             .map_err(|error| error.to_string())?;
-        nugget.do_fx_with_services(
-            Vec3::new(position.x, position.y, position.z),
-            matrix.as_ref(),
-            input.object.map(|object| object.id),
-            if input.object.is_some() {
-                0.
-            } else {
-                input.radius
+        game_client::fx_list::spawn_particle_effect(
+            effect,
+            ParticleSpawn {
+                position: position,
+                basis,
+                object: input.object.map(|object| object.id),
+                radius: input.radius,
             },
             manager,
             &mut |lo, hi| random.next_real(lo, hi),
@@ -568,14 +580,14 @@ impl GameClientFxRuntime for ObjectFxBorrow<'_, '_, '_, '_> {
     fn shake(
         &mut self,
         position: glam::Vec3,
-        kind: game_client::display::view::CameraShakeType,
+        kind: CameraShakeType,
     ) {
         let session = &mut self.services.session;
         let rules = session.camera.shake_policy.current();
         session.impulse.enqueue_with_rules(
             Vec3::new(position.x, position.z, position.y),
             session.target,
-            kind.into(),
+            kind,
             &rules,
             &mut |lo, hi| session.client_random.next_real(lo, hi),
         );

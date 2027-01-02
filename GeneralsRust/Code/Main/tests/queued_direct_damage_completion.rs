@@ -36,7 +36,7 @@ Weapon {rule}
 End
 "#
     );
-    let (mut world, fx) = queued_shot::setup(label, &rows, &weapon_source, 0.0);
+    let mut world = queued_shot::setup(label, &rows, &weapon_source, 0.0);
     let make = |name: &str, hp: f32, xp: f32| {
         let mut t = ThingTemplate::new(name);
         t.set_health(hp)
@@ -123,7 +123,6 @@ End
         intended: victim,
         sink,
         rows,
-        fx,
     }
     .queue()
 }
@@ -156,10 +155,7 @@ fn instant(label: &str, health: f32, sink: bool) {
             if lethal { 10.0 } else { 0.0 }
         );
     }
-    f.expect_fx(
-        if xp > 0.0 { "Veteran" } else { "Regular" },
-        Some(f.shooters[0]),
-    );
+    f.expect_fx(if xp > 0.0 { "Veteran" } else { "Regular" });
     f.no_repeat();
 }
 #[test]
@@ -212,10 +208,7 @@ fn delayed(label: &str, remove_source: bool) {
     }
     assert!(!f.world.host_objects().lookup(&f.victim).is_some());
     assert_eq!(f.xp(), if remove_source { 0.0 } else { 10.0 });
-    f.expect_fx(
-        if remove_source { "Regular" } else { "Veteran" },
-        (!remove_source).then_some(source),
-    );
+    f.expect_fx(if remove_source { "Regular" } else { "Veteran" });
     f.no_repeat();
 }
 #[test]
@@ -249,7 +242,7 @@ fn ordinary_library_queued_direct_two_accepted_hits_credit_once() {
         .iter()
         .find(|id| f.world.host_objects()[id].veterancy.experience.current == 10.0)
         .unwrap();
-    f.expect_fx("Veteran", Some(killer));
+    f.expect_fx("Veteran");
     f.no_repeat();
 }
 #[test]
@@ -277,7 +270,7 @@ fn ordinary_library_queued_direct_interleaved_worlds() {
     assert_eq!(a.xp(), 10.0);
     assert_eq!(b.xp(), 0.0);
     assert_eq!(b.world.host_objects()[&b.victim].active_body_ledger.health.current, 100.0);
-    a.expect_fx("Veteran", Some(a.shooters[0]));
+    a.expect_fx("Veteran");
     assert!(b.take_fx().is_empty());
     b.world.update();
     assert_eq!(b.xp(), 10.0);
@@ -289,7 +282,7 @@ fn ordinary_library_queued_direct_interleaved_worlds() {
         b.world.host_objects()[&b.shooters[0]].veterancy.experience.level,
         VeterancyLevel::Rookie
     );
-    b.expect_fx("Regular", Some(b.shooters[0]));
+    b.expect_fx("Regular");
     assert!(a.take_fx().is_empty());
     a.no_repeat();
     assert!(b.take_fx().is_empty());

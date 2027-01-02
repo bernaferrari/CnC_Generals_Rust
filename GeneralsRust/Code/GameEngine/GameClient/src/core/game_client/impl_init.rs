@@ -87,10 +87,6 @@ impl GameClient {
         device: std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
         instance: game_engine::common::audio::AudioInstance,
     ) {
-        if let Some(audio) = self.subsystem_manager.audio.as_ref() {
-            lock_or_recover(audio)
-                .bind_common_audio_instance(std::sync::Arc::clone(&device), instance.clone());
-        }
         if let Some(slot) = self.media.video_player_slot.as_ref() {
             crate::video_player::bind_video_slot_movie_audio_device(slot, &device);
         }
@@ -176,7 +172,6 @@ impl GameClient {
         self.init_core_subsystems()?;
         self.init_input_subsystems()?;
         self.init_display_subsystems()?;
-        self.init_audio_subsystems()?;
         self.init_game_subsystems()?;
         self.post_process_display_strings()?;
         self.reset_message_stream()?;
@@ -224,11 +219,6 @@ impl GameClient {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
             ui.bind_logic_world(visual_world.world_services());
         }
-        gamelogic::helpers::install_legacy_tracer_ray_owner_in(
-            visual_world.world_services(),
-            std::sync::Arc::clone(&self.drawables.tracer_ray)
-                as std::sync::Arc<dyn std::any::Any + Send + Sync>,
-        );
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
             visual_world.world_services(),
         );
@@ -272,8 +262,7 @@ impl GameClient {
         self.drawables.anim2d = Default::default();
         self.drawables.native_drawable_order.clear();
         self.drawables.ray_effects.reset();
-        self.drawables.fx.scene = Default::default();
-        self.drawables.tracer_ray.clear();
+        self.drawables.lights.clear_lights();
         self.drawables.owned_laser_order.clear();
         self.drawables.drawable_object_map.clear();
         self.drawables.presentation_direct_drawable_bindings.clear();
@@ -301,12 +290,6 @@ impl GameClient {
         self.drawables.drawable_object_map.clear();
         self.drawables.owned_laser_order.clear();
         Ok(())
-    }
-
-    pub fn retire_native_direct_audio(&mut self) {
-        if let Some(audio) = self.subsystem_manager.audio.as_ref() {
-            lock_or_recover(audio).retire_direct_audio();
-        }
     }
 
     fn clear_world_animation_runtime_after_retirement(&mut self) -> GameClientResult<()> {
@@ -392,9 +375,8 @@ impl GameClient {
 
         // C++ GameClient.cpp:438-451 clears Drawables, then resets the
         // Display/Terrain/RayEffects for the next match. Drop the Rust
-        // transient tracer/ray/light streams at the same boundary.
-        crate::effects::clear_live_effects_after_drawables(self.fx_mut());
-
+        // transient lights at the same boundary.
+        self.drawables.lights.clear_lights();
 
         // C++ GameClient.cpp:451-452 TheSnowManager->reset() restores
         // m_isVisible=TRUE so SHOW_WEATHER=No does not stick across maps.
@@ -609,30 +591,6 @@ impl GameClient {
         &mut self.shell.menu_manager.command_map
     }
 
-    pub fn init_audio_subsystems(&mut self) -> GameClientResult<()> {
-        if self.subsystem_manager.audio.is_none() {
-            let mut audio = AudioSubsystem::new()
-                .map_err(|e| GameClientError::SubsystemError(format!("Audio init failed: {e}")))?;
-            if let Some(device) = self.audio.native_audio_device.as_ref() {
-                audio.bind_common_audio_instance(
-                    std::sync::Arc::clone(device),
-                    self.audio.native_audio_instance.clone(),
-                );
-            }
-            audio.init()?;
-            let audio_arc = Arc::new(Mutex::new(audio));
-            let hook_audio = Arc::clone(&audio_arc);
-            self.fx_mut().register_audio(Box::new(move |event, position| {
-                if let Ok(mut guard) = hook_audio.lock() {
-                    let _ = guard.play_event(event, position);
-                }
-            }));
-            self.subsystem_manager.audio = Some(audio_arc);
-        }
-
-        Ok(())
-    }
-
     pub fn init_game_subsystems(&mut self) -> GameClientResult<()> {
         crate::snow::register_weather_definition_parser();
         if self.subsystem_manager.terrain_visual.is_none() {
@@ -675,25 +633,20 @@ impl GameClient {
             );
         }));
 
-        init_fx_list_store()
+        game_engine::common::ini::ini_fx_list::load_fx_lists()
             .map_err(|e| GameClientError::SubsystemError(format!("FXList init failed: {e}")))?;
         crate::effects::particle_manager::initialize_particle_system_manager(
             &mut self.drawables.particles,
         );
 
-        if self.subsystem_manager.decal_manager.is_none() {
-            let decals = Arc::new(Mutex::new(DecalManager::default()));
-            self.fx_mut().register_decal_manager(Arc::clone(&decals));
-            let _ = register_scorch_hook(Arc::new(move |position, size, type_id| {
-                // C++ W3DGameClient::addScorch → terrain scorch only, no decal.
-                let _ = crate::terrain::scorch_mesh::add_terrain_scorch(
-                    [position.x, position.y, position.z],
-                    size,
-                    type_id,
-                );
-            }));
-            self.subsystem_manager.decal_manager = Some(decals);
-        }
+        let _ = register_scorch_hook(Arc::new(move |position, size, type_id| {
+            // C++ W3DGameClient::addScorch → terrain scorch only, no decal.
+            let _ = crate::terrain::scorch_mesh::add_terrain_scorch(
+                [position.x, position.y, position.z],
+                size,
+                type_id,
+            );
+        }));
 
         let mut prefs = UserPreferences::new();
         let _ = prefs.load("Options.ini");

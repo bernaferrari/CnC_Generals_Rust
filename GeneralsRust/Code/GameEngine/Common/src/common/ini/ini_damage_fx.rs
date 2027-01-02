@@ -11,15 +11,7 @@ use crate::common::owned_lock::{ProjectedReadGuard, ProjectedWriteGuard};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
-use crate::common::audio::AudioEventRts;
-use crate::common::audio::game_audio::{get_global_audio_manager, initialize_global_audio_manager};
-use crate::common::game_common::ObjectShroudStatus;
 use crate::common::ini::ini::{FieldParse, INI, INIError, INIResult};
-use crate::common::ini::ini_fx_list::{
-    FXNugget, fx_list_obj_runtime_on, fx_obj_is_visible_with_runtime,
-};
-#[cfg(test)]
-use crate::common::ini::ini_fx_list::record_dispatched_fx_nugget_on;
 
 /// Damage types enum
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -67,26 +59,6 @@ pub enum DamageType {
 /// Level count for different damage intensities
 pub const LEVEL_COUNT: usize = 4;
 
-/// C++ `MAX_BONE_POINTS` in FXListAtBonePosFXNugget (FXList.cpp:732).
-pub const FX_LIST_AT_BONE_POS_MAX_BONE_POINTS: usize = 40;
-
-/// Bone-point query matching C++
-/// `Drawable::getCurrentClientBonePositions(name, start, pos[], mtx[], max)`:
-/// `start == 0` is the unadorned bone name only, `start >= 1` walks
-/// `Name01`.. up to `max_bones` points. Each entry is (bonePos, boneMtx
-/// column-major 4x4).
-pub type FxBonePosQuery =
-    fn(object_id: u32, bone_name: &str, start: i32, max_bones: usize) -> Vec<([f32; 3], [f32; 16])>;
-
-use crate::common::system::critical_section::lock_or_recover;
-
-pub fn fx_bone_pos_runtime() -> Option<FxBonePosQuery> {
-    fx_bone_pos_runtime_on(&common_services())
-}
-
-fn fx_bone_pos_runtime_on(services: &CommonServices) -> Option<FxBonePosQuery> {
-    *lock_or_recover(&services.system.fx_bone_pos_runtime)
-}
 
 pub const DAMAGE_NUM_TYPES: usize = 38;
 
@@ -99,10 +71,6 @@ pub trait Object {
     fn get_id(&self) -> u32;
     fn get_veterancy_level(&self) -> usize {
         0
-    }
-    /// C++ `Object::getShroudedStatus`. Default None = unknown (treated visible).
-    fn get_shrouded_status(&self) -> Option<ObjectShroudStatus> {
-        None
     }
 }
 
@@ -164,149 +132,6 @@ impl DamageFX {
     /// Clear all damage FX data
     pub fn clear(&mut self) {
         self.dfx = std::array::from_fn(|_| std::array::from_fn(|_| DamageFXEntry::default()));
-    }
-
-    /// Execute an already selected list through the existing client runtime
-    /// and Common fallback. Selection/throttle owners can release definition
-    /// guards before admitting synchronous FX callbacks.
-    pub fn execute_selected_fx_list(
-        fx_list_name: &str,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-    ) {
-        Self::execute_selected_fx_list_on(&common_services(), fx_list_name, source, victim);
-    }
-
-    /// Select the runtime, visibility, definitions and nested lists on the
-    /// receiving engine, without publishing its services for the traversal.
-    pub fn execute_selected_fx_list_on(
-        services: &Arc<CommonServices>,
-        fx_list_name: &str,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-    ) {
-        // C++ DamageFX.cpp:73 calls FXList::doFXObj with victim, then source.
-        let victim_id = victim.map(|obj| obj.get_id());
-        let source_id = source.map(|obj| obj.get_id());
-        let victim_shroud = victim.and_then(|obj| obj.get_shrouded_status());
-        let runtime = fx_list_obj_runtime_on(services);
-
-        if runtime
-            .as_ref()
-            .is_some_and(|runtime| runtime.do_fx_obj(fx_list_name, victim_id, source_id))
-        {
-            return;
-        }
-
-        // Release the catalog read before a nugget can dispatch a nested list
-        // or reenter the receiving engine through an authored callback.
-        let fx_list = services.ini.fx_list.read().find_shared(fx_list_name);
-        let Some(fx_list) = fx_list else {
-            return;
-        };
-        if !fx_obj_is_visible_with_runtime(victim_id, victim_shroud, || {
-            fx_list_obj_runtime_on(services)
-        }) {
-            return;
-        }
-
-        for nugget in &fx_list.nuggets {
-            Self::dispatch_nugget(services, nugget, source, victim);
-        }
-    }
-
-    /// C++ `FXListAtBonePosFXNugget::doFXObj` (FXList.cpp:681-735): walk the
-    /// victim's `BoneName` then `BoneName01`..`BoneName40` bone points and run
-    /// the nested FXList at each bone that the standalone drawable exposes.
-    fn execute_fx_list_at_bones(
-        services: &Arc<CommonServices>,
-        nested: &str,
-        bone_name: &str,
-        victim: Option<&dyn Object>,
-    ) {
-        if bone_name.is_empty() {
-            return;
-        }
-        let Some(query) = fx_bone_pos_runtime_on(services) else {
-            return;
-        };
-        let Some(victim) = victim else {
-            return;
-        };
-        for start in [0, 1] {
-            let bones = query(
-                victim.get_id(),
-                bone_name,
-                start,
-                FX_LIST_AT_BONE_POS_MAX_BONE_POINTS,
-            );
-            for _ in bones {
-                Self::execute_selected_fx_list_on(services, nested, None, Some(victim));
-            }
-        }
-    }
-
-    fn dispatch_nugget(
-        services: &Arc<CommonServices>,
-        nugget: &FXNugget,
-        source: Option<&dyn Object>,
-        victim: Option<&dyn Object>,
-    ) {
-        #[cfg(test)]
-        record_dispatched_fx_nugget_on(services, nugget.dispatched_kind());
-        match nugget {
-            FXNugget::Sound { name } => {
-                let name = name.as_str();
-                if !name.is_empty() && !name.eq_ignore_ascii_case("NoSound") {
-                    let target = victim.or(source).map(Object::get_id);
-                    with_common_services(services, || Self::play_sound_nugget(name, target));
-                }
-            }
-            FXNugget::FXListAtBonePos {
-                fx_name, bone_name, ..
-            } => {
-                let nested = fx_name.as_str();
-                if !nested.is_empty() && !nested.eq_ignore_ascii_case("None") {
-                    // C++ FXList.cpp:690-696 — doFxAtBones(primary, 0) then
-                    // (primary, 1) walking BoneName, BoneName01…BoneName40.
-                    // C++ doFxAtBones only runs the nested list per bone point
-                    // found on the drawable; no drawable / no bones runs nothing
-                    // (no body-center substitute).
-                    Self::execute_fx_list_at_bones(services, nested, bone_name.as_str(), victim);
-                }
-            }
-            FXNugget::Tracer { .. }
-            | FXNugget::RayEffect { .. }
-            | FXNugget::LightPulse { .. }
-            | FXNugget::ViewShake { .. }
-            | FXNugget::TerrainScorch { .. }
-            | FXNugget::ParticleSystem { .. } => {
-                // C++ runs these in FXList.cpp:799-803 (Tracer 137-191,
-                // RayEffect 260-288, LightPulse 304-338, ViewShake 341-381,
-                // TerrainScorch 384-441, ParticleSystem 474-662). The
-                // registered GameClient runner owns these effects.
-            }
-        }
-    }
-
-    fn play_sound_nugget(sound_name: &str, target: Option<u32>) {
-        let mut event = AudioEventRts::with_event_name(sound_name);
-        if let Some(target) = target {
-            event.set_object_id(target);
-        }
-
-        let manager = get_global_audio_manager().unwrap_or_else(initialize_global_audio_manager);
-        let mut manager = manager
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(info) = manager
-            .find_audio_event_info(event.get_event_name())
-            .or_else(|| manager.new_audio_event_info(event.get_event_name().to_string()))
-        {
-            event.set_audio_event_info(info.clone());
-            event.set_volume(info.volume);
-        }
-        let _ = manager.add_audio_event(&event);
     }
 
     /// Get throttle time for damage FX
@@ -844,7 +669,6 @@ mod tests {
     struct TestObject {
         name: String,
         id: u32,
-        shroud: Option<ObjectShroudStatus>,
     }
 
     impl Object for TestObject {
@@ -855,17 +679,12 @@ mod tests {
         fn get_id(&self) -> u32 {
             self.id
         }
-
-        fn get_shrouded_status(&self) -> Option<ObjectShroudStatus> {
-            self.shroud
-        }
     }
 
     fn test_object(name: &str, id: u32) -> TestObject {
         TestObject {
             name: name.to_string(),
             id,
-            shroud: None,
         }
     }
 
@@ -941,63 +760,6 @@ mod tests {
             one_second.get_damage_fx_throttle_time(DamageType::Explosion, None),
             1
         );
-    }
-
-    #[test]
-    fn detached_damage_fx_uses_receiving_catalog_for_every_nested_bone() {
-        use crate::common::ini::ini_fx_list::{DispatchedFxNugget, FXList, ScorchType};
-
-        fn first_bone(id: u32, name: &str, start: i32, _: usize) -> Vec<([f32; 3], [f32; 16])> {
-            assert_eq!((id, name), (7, "Muzzle"));
-            if start == 0 {
-                vec![([10.0, 0.0, 0.0], [0.0; 16])]
-            } else {
-                Vec::new()
-            }
-        }
-
-        let receiving = Arc::new(CommonServices::new());
-        let peer = Arc::new(CommonServices::new());
-        for (owner, radius, sound) in [(&receiving, 2.0, "ReceivingImpact"), (&peer, 5.0, "PeerImpact")] {
-            let mut outer = FXList::new("Outer".into());
-            outer.add_nugget(FXNugget::FXListAtBonePos {
-                fx_name: "Nested".into(),
-                bone_name: "Muzzle".into(),
-                orient_to_bone: true,
-            });
-            let mut nested = FXList::new("Nested".into());
-            nested.add_nugget(FXNugget::TerrainScorch {
-                scorch_type: if radius < 3.0 { ScorchType::Scorch1 } else { ScorchType::Scorch2 },
-                radius,
-            });
-            nested.add_nugget(FXNugget::Sound { name: sound.into() });
-            let mut catalog = owner.ini.fx_list.write();
-            catalog.add_fx_list(outer);
-            catalog.add_fx_list(nested);
-            *owner.system.fx_bone_pos_runtime.lock().unwrap() = Some(first_bone);
-        }
-
-        let victim = test_object("Victim", 7);
-        with_common_services(&peer, || {
-            DamageFX::execute_selected_fx_list_on(&receiving, "Outer", None, Some(&victim));
-            assert!(Arc::ptr_eq(&common_services(), &peer));
-            assert!(peer.system.dispatched_fx_nuggets.lock().unwrap().is_empty());
-            assert!(get_global_audio_manager().is_none());
-        });
-        assert_eq!(
-            *receiving.system.dispatched_fx_nuggets.lock().unwrap(),
-            [
-                DispatchedFxNugget::FXListAtBonePos("Nested".into()),
-                DispatchedFxNugget::TerrainScorch(ScorchType::Scorch1),
-                DispatchedFxNugget::Sound("ReceivingImpact".into()),
-            ]
-        );
-        with_common_services(&receiving, || {
-            let manager = get_global_audio_manager().expect("receiving audio manager");
-            let manager = manager.lock().unwrap();
-            assert!(manager.find_audio_event_info("ReceivingImpact").is_some());
-            assert!(manager.find_audio_event_info("PeerImpact").is_none());
-        });
     }
 
     #[test]

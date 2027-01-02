@@ -182,29 +182,14 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Video/BinkVideoPlayer.cpp"
 note = "Live Bink audio codec port: BinkAudioTrack/Layout parsed by BinkAudioDecoder (intro/speech slider volume, frame split); no TLS, no Miles/kira soundtrack binding remain."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/fx_client_state.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/FXList.cpp"
-note = "FxClientState owns light scene + audio/decal/pulse hooks on GameClient::drawables.fx; TLS FX_* removed; free APIs take &mut owner."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/fx_owned_light_scene.rs"
-cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp"
-note = "DisplayLightScene owns pulse admission and dynamic light fade; 0 process globals."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/effects/tracer_fx.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/FXList.cpp"
-note = "TracerFxState on GameClient::drawables.tracers; removed TRACERS/TRACER_DRAWABLES TLS; peels use live-client loan."
+note = "Tracer placement and lifetime arithmetic; no state of its own."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/credits.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/Credits.cpp"
 note = "Credits residual peels read CreditsManager fields; process residual atomics removed."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/effects/ray_effect_system.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/RayEffect.cpp"
-note = "RayFxState on GameClient::drawables.rays; removed process OnceLock Mutex store; peels use live-client loan."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/display/image.rs"
@@ -229,7 +214,7 @@ note = "Terrain height/underwater/align providers in LazyLock bag; 0 file global
 [[module]]
 path = "Code/GameEngine/GameClient/src/fx_list.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/FXList.cpp"
-note = "FXListStore catalogs are explicit receiving/session owners; no GameClient catalog facade, live-client peel, ownerless store, or test TLS."
+note = "Plays the effect lists of the shared FXListStore through the receiving world runtime; no catalog, global or TLS of its own."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/snow.rs"

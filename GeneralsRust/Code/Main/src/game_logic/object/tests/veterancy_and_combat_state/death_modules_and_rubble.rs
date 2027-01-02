@@ -788,8 +788,7 @@ fn fx_list_die_queues_on_rubble() {
         41,
         &mut crate::game_logic::HostHealthEvents::default(),
     );
-    let (fx, audio) = o.take_pending_death_fx_audio();
-    assert_eq!(fx.as_deref(), Some("FX_VehicleDie"));
+    let (_, audio) = o.take_pending_death_fx_audio();
     assert_eq!(audio.as_deref(), Some("VehicleDestroyed"));
 }
 
@@ -807,9 +806,12 @@ fn fx_list_die_extra_module_uses_last_damage_source() {
         ..Default::default()
     }));
     o.condition.damage.last_damage_source = Some(ObjectId(99));
-    o.fire_fx_list_die();
-    let (fx, _) = o.take_pending_death_fx_audio();
-    assert_eq!(fx.as_deref(), Some("FX_VehicleDie"));
+    let mut played = Vec::new();
+    o.fire_fx_list_die_with_fx(&mut |name, _, _| {
+        played.push(name.to_string());
+        true
+    });
+    assert_eq!(played, ["FX_VehicleDie", "FX_RicochetDie"]);
     assert_eq!(o.condition.damage.last_damage_source, Some(ObjectId(99)));
 }
 
@@ -823,9 +825,7 @@ fn fx_list_die_exempt_status_skips_burned_object() {
     let mut o = Object::new(t, ObjectId(3), Team::USA);
     o.life.demise.fx_list_die = Some(Box::new(fx_list_die_from_behavior_attrs_for_test()));
     o.core.object_status_bits = object_status_mask_from_names(&["BURNED"]);
-    o.fire_fx_list_die();
-    let (fx, _) = o.take_pending_death_fx_audio();
-    assert!(fx.is_none(), "ExemptStatus BURNED must skip FXListDie");
+    o.fire_fx_list_die_with_fx(&mut |_, _, _| panic!("ExemptStatus BURNED must skip FXListDie"));
 }
 
 #[test]

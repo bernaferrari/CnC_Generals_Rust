@@ -7,10 +7,6 @@
 use crate::common::ini::ini_ai_data::AIDataStore;
 use crate::common::language::LanguageId;
 use std::collections::HashMap;
-use crate::common::ini::ini_damage_fx::FxBonePosQuery;
-#[cfg(test)]
-use crate::common::ini::ini_fx_list::DispatchedFxNugget;
-use crate::common::ini::ini_fx_list::FxListObjRuntime;
 use crate::common::ini::ini_game_data::GlobalData;
 use crate::common::system::build_assistant::BuildAssistant;
 use crate::common::system::cd_manager::CDManagerInterface;
@@ -103,13 +99,6 @@ pub struct SystemStores {
     /// C++ debug system + profiler.
     pub debug_system: ParkingMutex<Option<Arc<Mutex<DebugSystem>>>>,
     pub profiler: ParkingMutex<Option<Arc<Profiler>>>,
-    /// FXList::doFXObj live runner.
-    pub fx_list_obj_runtime: RwLock<Option<Arc<dyn FxListObjRuntime>>>,
-    /// Standalone FX fixture trace.
-    #[cfg(test)]
-    pub dispatched_fx_nuggets: Mutex<Vec<DispatchedFxNugget>>,
-    /// Drawable bone-position query for FX.
-    pub fx_bone_pos_runtime: Mutex<Option<FxBonePosQuery>>,
     /// C++ `TheWritableGlobalData` / `TheGlobalData`.
     pub global_data: Mutex<Option<Arc<ParkingRwLock<GlobalData>>>>,
     /// C++ `TheGameState`.
@@ -194,10 +183,6 @@ impl SystemStores {
             zh_registry: ParkingMutex::new(Registry::new()),
             debug_system: ParkingMutex::new(None),
             profiler: ParkingMutex::new(None),
-            fx_list_obj_runtime: RwLock::new(None),
-            #[cfg(test)]
-            dispatched_fx_nuggets: Mutex::new(Vec::new()),
-            fx_bone_pos_runtime: Mutex::new(None),
             global_data: Mutex::new(None),
             game_state: {
                 // Avoid get_global_data during CommonServices construction.

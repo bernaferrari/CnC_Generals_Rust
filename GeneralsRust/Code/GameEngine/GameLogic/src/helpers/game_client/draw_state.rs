@@ -160,15 +160,6 @@ pub(crate) struct ClientVisualState {
     /// Leftover `addWaterVelocity` impulses queued for this world only.
     pub(crate) water_velocity_impulses:
         parking_lot::Mutex<Vec<(Real, Real, Real, Real, UnsignedInt)>>,
-    /// Type-erased receiving-client legacy tracer/ray owner. GameLogic cannot
-    /// name the GameClient concrete type; installation and downcasting both
-    /// happen in GameClient, scoped to this world rather than the process.
-    pub(crate) legacy_tracer_ray_owner:
-        parking_lot::Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
-    /// Type-erased per-world bridge FX pending queue (light pulses and particle
-    /// system spawns emitted through `FXListManagerInterface`).
-    pub(crate) bridge_fx_pending:
-        parking_lot::Mutex<Option<Arc<dyn std::any::Any + Send + Sync>>>,
 }
 
 impl ClientVisualState {
@@ -208,43 +199,6 @@ impl Default for ClientVisualState {
             hooks: parking_lot::Mutex::new(DrawHooks::default()),
             terrain_visual_pending_props: parking_lot::Mutex::new(Vec::new()),
             water_velocity_impulses: parking_lot::Mutex::new(Vec::new()),
-            legacy_tracer_ray_owner: parking_lot::Mutex::new(None),
-            bridge_fx_pending: parking_lot::Mutex::new(None),
         }
     }
-}
-
-pub fn bridge_fx_pending_in(
-    world: &Arc<crate::system::engine_stores::WorldServices>,
-) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-    world.client_visuals().bridge_fx_pending.lock().clone()
-}
-
-pub fn get_or_init_bridge_fx_pending_in<T: Default + Send + Sync + 'static>(
-    world: &Arc<crate::system::engine_stores::WorldServices>,
-) -> Arc<T> {
-    let mut slot = world.client_visuals().bridge_fx_pending.lock();
-    if let Some(existing) = slot.as_ref().and_then(|v| v.clone().downcast::<T>().ok()) {
-        return existing;
-    }
-    let created = Arc::new(T::default());
-    *slot = Some(Arc::clone(&created) as Arc<dyn std::any::Any + Send + Sync>);
-    created
-}
-
-pub fn install_legacy_tracer_ray_owner_in(
-    world: &Arc<crate::system::engine_stores::WorldServices>,
-    owner: Arc<dyn std::any::Any + Send + Sync>,
-) {
-    *world.client_visuals().legacy_tracer_ray_owner.lock() = Some(owner);
-}
-
-pub fn legacy_tracer_ray_owner_in(
-    world: &Arc<crate::system::engine_stores::WorldServices>,
-) -> Option<Arc<dyn std::any::Any + Send + Sync>> {
-    world
-        .client_visuals()
-        .legacy_tracer_ray_owner
-        .lock()
-        .clone()
 }

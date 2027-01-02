@@ -100,19 +100,6 @@ impl DerefMut for CombatParticleHost {
     }
 }
 
-fn host_dispatch_fx(
-    name: &str,
-    position: Vec3,
-    secondary: Option<Vec3>,
-    speed: f32,
-    radius: f32,
-    matrix: Option<glam::Mat4>,
-) -> bool {
-    crate::game_logic::dispatch_fx_list_at_pos_oriented(
-        name, position, secondary, speed, radius, matrix,
-    )
-}
-
 fn spawn_host_attached_system<P: ParticleBindingAccess + ?Sized>(
     host: &mut CombatParticleHost,
     kind: CombatParticleKind,
@@ -658,9 +645,7 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
                 primary_speed,
                 override_radius,
                 drawable_matrix,
-                &mut |name, position, secondary, speed, radius, matrix| {
-                    host_dispatch_fx(name, position, secondary, speed, radius, matrix)
-                },
+                &mut |_, _, _, _, _, _| false,
             )
     }
 

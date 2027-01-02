@@ -151,11 +151,8 @@ fn source_z_only_snap_has_no_tree_event_and_horizontal_physics_motion_does() {
         definition.add_nugget(FXNugget::Sound {
             name: "SourceZTreeSound".into(),
         });
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        catalog.add_fx_list(
-            "SourceZTreeFX".into(),
-            game_client::fx_list::FXList::from_definition(&definition),
-        );
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+        catalog.add_fx_list(definition);
         world.admit_fx_catalog(catalog);
         let mut object = receiving_actor(id, mode);
         if mode == LocomotorBehaviorZ::SurfaceRelativeHeight {

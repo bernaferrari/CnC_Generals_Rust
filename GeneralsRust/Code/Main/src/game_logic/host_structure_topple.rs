@@ -1,5 +1,4 @@
-//! Main bindings for StructureToppleUpdate authoring, weapon lookup, and FX dispatch.
-use glam::Vec3;
+//! Main bindings for StructureToppleUpdate authoring, and weapon lookup.
 
 #[path = "host_structure_topple/definition.rs"]
 pub(crate) mod definition;
@@ -14,27 +13,3 @@ pub use generals_sim::structure_topple::{
     TOPPLED_STRUCTURE_WEAPON_PRIMARY_RADIUS,
 };
 
-/// Leftover `TheFXList` Start/Delay `doFXPos` + Done/Angle `doFXObj`.
-pub(crate) fn dispatch_pending_fx(
-    runtime: &mut HostStructureToppleData,
-    object_id: u32,
-    object_pos: Vec3,
-    orientation: f32,
-    player_index: i32,
-) {
-    let events = runtime.take_pending_fx();
-    for ev in events {
-        if ev.at_object {
-            crate::game_logic::publish_host_fx_object(
-                object_id,
-                object_pos,
-                orientation,
-                player_index,
-            );
-            let _ = crate::game_logic::dispatch_fx_list_at_object(&ev.name, object_id, None);
-        } else {
-            let _ =
-                crate::game_logic::dispatch_fx_list_at_pos(&ev.name, Vec3::new(ev.x, ev.y, ev.z));
-        }
-    }
-}

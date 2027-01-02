@@ -17,19 +17,6 @@ use generals_sim::special_power_strikes::{
 use crate::game_logic::ObjectId;
 use glam::Vec3;
 
-fn host_dispatch_fx(
-    name: &str,
-    position: Vec3,
-    secondary: Option<Vec3>,
-    speed: f32,
-    radius: f32,
-    matrix: Option<glam::Mat4>,
-) -> bool {
-    crate::game_logic::dispatch_fx_list_at_pos_oriented(
-        name, position, secondary, speed, radius, matrix,
-    )
-}
-
 /// Main-owned orchestration methods for the sim-owned strike registry.
 ///
 /// Each method preserves the exact legacy body; only the ownership of the
@@ -133,7 +120,7 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
             total_damage,
             objects_hit,
             objects_destroyed,
-            &mut host_dispatch_fx,
+            &mut |_, _, _, _, _, _| false,
         );
     }
 
@@ -155,7 +142,7 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
             wave_shell_count,
             is_final_wave,
             epicenters,
-            &mut host_dispatch_fx,
+            &mut |_, _, _, _, _, _| false,
         );
     }
 
@@ -201,7 +188,7 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
             position,
             spawn_frame,
             parent_strike_id,
-            &mut host_dispatch_fx,
+            &mut |_, _, _, _, _, _| false,
         )
     }
 
@@ -247,7 +234,7 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
             wave_shell_count,
             is_final_wave,
             epicenter,
-            &mut host_dispatch_fx,
+            &mut |_, _, _, _, _, _| false,
         )
     }
 
@@ -267,7 +254,7 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
             objects_destroyed,
             is_final_wave,
             epicenter,
-            &mut host_dispatch_fx,
+            &mut |_, _, _, _, _, _| false,
         )
     }
 
@@ -275,7 +262,7 @@ impl HostSpecialPowerStrikeRegistryMainExt for HostSpecialPowerStrikeRegistry {
     fn advance_particle_intensity_schedule(&mut self, current_frame: u32) {
         self.advance_particle_intensity_schedule_with_dispatch(
             current_frame,
-            &mut host_dispatch_fx,
+            &mut |_, _, _, _, _, _| false,
         )
     }
 }

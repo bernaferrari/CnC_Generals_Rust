@@ -1,5 +1,5 @@
 use game_engine::common::ini::ini::INI;
-use game_engine::common::ini::ini_fx_list::{CameraShakeType, FXNugget, get_fx_list_store};
+use game_engine::common::ini::ini_fx_list::{ParticleSystemEffect, CameraShakeType, FXNugget, get_fx_list_store};
 use std::sync::Mutex;
 
 #[test]
@@ -87,15 +87,15 @@ End
     ));
     assert!(matches!(
         &fx.nuggets[3],
-        FXNugget::ParticleSystem {
+        FXNugget::ParticleSystem(ParticleSystemEffect {
             offset: (1.0, 2.0, 3.0),
             orient_to_object: true,
             ..
-        }
+        })
     ));
     assert!(matches!(
         &fx.nuggets[4],
-        FXNugget::ParticleSystem { ricochet: true, .. }
+        FXNugget::ParticleSystem(ParticleSystemEffect { ricochet: true, .. })
     ));
 }
 

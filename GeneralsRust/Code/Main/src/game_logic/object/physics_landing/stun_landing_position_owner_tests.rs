@@ -43,11 +43,8 @@ fn saved_stun_landing_position_delivers_tree_fx_before_resuming_ground_tail() {
     definition.add_nugget(FXNugget::Sound {
         name: "StunLandingTreeSound".into(),
     });
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list(
-        "StunLandingTreeFX".into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+    catalog.add_fx_list(definition);
     world.admit_fx_catalog(catalog);
     let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
     terrain

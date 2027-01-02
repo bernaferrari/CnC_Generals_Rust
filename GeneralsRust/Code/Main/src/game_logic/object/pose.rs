@@ -1076,9 +1076,7 @@ impl Object {
         mut event: crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent,
     ) {
         crate::game_logic::host_transition_damage_fx::dispatch_detached_transition_fx(
-            self, &mut event, |name, position| {
-                let _ = crate::game_logic::dispatch_fx_list_at_pos(name, position);
-            },
+            self, &mut event, |_, _| {},
         );
         self.life.death_effects.pending_transition_damage_fx.push(event);
     }
@@ -1099,21 +1097,8 @@ impl Object {
         self.life.death_effects.pending_transition_damage_fx.push(event);
     }
 
-    /// Adapter for isolated Object calls without a driving session. Native
-    /// callers pass an explicit callback to the matching `_with_fx` operation.
-    pub(super) fn standalone_object_fx(name: &str, object: &Object, at_object: bool) {
-        if at_object {
-            crate::game_logic::publish_host_fx_object(
-                object.id.0,
-                object.get_position(),
-                object.get_orientation(),
-                object.owner_player_id.map(|p| p as i32).unwrap_or(-1),
-            );
-            let _ = crate::game_logic::dispatch_fx_list_at_object(name, object.id.0, None);
-        } else {
-            let _ = crate::game_logic::dispatch_fx_list_at_pos(name, object.get_position());
-        }
-    }
+    /// For object operations outside a running game, where nothing shows effects.
+    pub(super) fn silent_object_fx(_: &str, _: &Object, _: bool) {}
 
     /// Model flags observe canonical Body state; pose and AI setters cannot
     /// reclassify health or invoke damage modules and their clocks.

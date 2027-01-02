@@ -66,7 +66,7 @@ End
 "#
     );
     assert_eq!(world.admit_damage_fx_source(&damage_fx_source).unwrap(), 1);
-    let fx = queued_damage_fx::admit_observed_source(&mut world, &damage_fx_source, &rows);
+    queued_damage_fx::admit_fx_lists(&mut world, &damage_fx_source, &rows);
     for (id, team) in [(0, Team::USA), (1, Team::China)] {
         let mut player = Player::new(id, team, &format!("LibrarySplashPlayer{id}"), true);
         player.alliance_team = id as i32;
@@ -143,7 +143,7 @@ End
         world.host_objects()[&shooter].armament.weapon.as_ref().unwrap().ammo,
         Some(8)
     );
-    assert!(fx.try_recv().is_err());
+    assert!(queued_damage_fx::take_sounds(&mut world, &rows).is_empty());
     world.set_current_frame(100);
     assert_eq!(
         world.player_relationship(0, 1),
@@ -198,17 +198,9 @@ End
         world.host_objects()[&anchor].active_body_ledger.health.current,
         if scatter { 500.0 } else { 400.0 }
     );
-    let calls: Vec<_> = fx.try_iter().collect();
-    assert_eq!(calls.len(), count);
-    let mut observed_victims: Vec<_> = calls.iter().map(|call| call.victim.unwrap()).collect();
-    observed_victims.sort_unstable();
-    let mut expected_victims: Vec<_> = targets.iter().map(|id| id.0).collect();
-    expected_victims.sort_unstable();
-    assert_eq!(
-        observed_victims, expected_victims,
-        "each victim completes exactly once"
-    );
-    for (index, event) in calls.iter().enumerate() {
+    let sounds = queued_damage_fx::take_sounds(&mut world, &rows);
+    assert_eq!(sounds.len(), count, "each victim completes exactly once");
+    for (index, sound) in sounds.iter().enumerate() {
         let level = if expected_xp == 0.0 {
             "Regular"
         } else if index == 0 {
@@ -217,12 +209,10 @@ End
             "Elite"
         };
         assert_eq!(
-            event.list,
-            format!("FX_{rows}_{level}"),
+            *sound,
+            format!("Sound_{rows}_{level}"),
             "each kill completes its own promotion before DamageFX"
         );
-        assert_eq!(event.source, Some(shooter.0));
-        assert_eq!(event.sounds, vec![format!("Sound_{rows}_{level}")]);
     }
     world.update();
     assert_eq!(
@@ -233,7 +223,7 @@ End
     if let Some(sink) = sink {
         assert_eq!(world.host_objects()[&sink].veterancy.experience.current, awarded);
     }
-    assert!(fx.try_recv().is_err());
+    assert!(queued_damage_fx::take_sounds(&mut world, &rows).is_empty());
 }
 
 #[test]

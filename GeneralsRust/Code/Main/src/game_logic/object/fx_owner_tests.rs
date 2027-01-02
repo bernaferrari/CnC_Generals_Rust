@@ -42,7 +42,7 @@ impl crate::game_logic::NativeAudioEffects for ObserveAudio {
         Ok(())
     }
 }
-fn install(catalog: &mut game_client::fx_list::FXListStore, name: &str, shake: bool, marker: u8) {
+fn install(catalog: &mut game_engine::common::ini::ini_fx_list::FXListStore, name: &str, shake: bool, marker: u8) {
     let mut definition = FXList::new(name.into());
     if shake {
         definition.add_nugget(FXNugget::ViewShake {
@@ -52,10 +52,7 @@ fn install(catalog: &mut game_client::fx_list::FXListStore, name: &str, shake: b
     definition.add_nugget(FXNugget::Sound {
         name: format!("ObjectOwner_{marker}").into(),
     });
-    catalog.add_fx_list(
-        name.into(),
-        game_client::fx_list::FXList::from_definition(&definition),
-    );
+    catalog.add_fx_list(definition);
 }
 fn with_audio<R>(
     world: &mut GameLogic,
@@ -96,7 +93,7 @@ fn with_audio<R>(
 },
     )
 }
-fn world(id: ObjectId, target: Vec3, catalog: &game_client::fx_list::FXListStore) -> GameLogic {
+fn world(id: ObjectId, target: Vec3, catalog: &game_engine::common::ini::ini_fx_list::FXListStore) -> GameLogic {
     let mut world = GameLogic::new();
     world.admit_fx_catalog(catalog.clone());
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));
@@ -128,7 +125,7 @@ fn expected_impulse(world: &GameLogic) -> f32 {
 #[test]
 fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer() {
     let (sent, received) = channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     install(&mut catalog, "FX_NativeFirstDie", true, 1);
     install(&mut catalog, "FX_NativeAdditionalDie", false, 2);
     let id = ObjectId(9301);
@@ -220,7 +217,7 @@ fn native_die_first_and_additional_modules_are_inline_owned_once_and_keep_killer
 #[test]
 fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_body() {
     let (sent, received) = channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
+    let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     install(
         &mut catalog,
         crate::game_logic::host_battle_bus::BATTLE_BUS_FX_START_UNDEATH,
@@ -335,7 +332,7 @@ fn native_second_life_start_uses_receiving_view_for_normal_and_indestructible_bo
 #[test]
 fn body_visual_change_replaces_auto_particles_immediately_in_receiving_world() {
     let (sent, _received) = channel();
-    let catalog = game_client::fx_list::FXListStore::new();
+    let catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     let id = ObjectId(9410);
     let mut owner = world(id, Vec3::new(10., 0., 12.), &catalog);
     let mut peer = world(id, Vec3::new(40., 0., 12.), &catalog);
@@ -463,7 +460,7 @@ fn flammable_ignition_callback_precedes_sound_spread_and_state_commit() {
 
 #[test]
 fn direct_fire_spread_ignition_replaces_only_the_receiving_world_particles() {
-    let catalog = game_client::fx_list::FXListStore::new();
+    let catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     let id = ObjectId(9412);
     let mut owner = world(id, Vec3::new(10., 0., 12.), &catalog);
     let mut peer = world(id, Vec3::new(40., 0., 12.), &catalog);
@@ -491,7 +488,7 @@ fn direct_fire_spread_ignition_replaces_only_the_receiving_world_particles() {
 
 #[test]
 fn flame_damage_ignition_finishes_inline_in_the_receiving_world() {
-    let catalog = game_client::fx_list::FXListStore::new();
+    let catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     let id = ObjectId(9414);
     let mut owner = world(id, Vec3::new(10., 0., 12.), &catalog);
     let mut peer = world(id, Vec3::new(40., 0., 12.), &catalog);
@@ -544,7 +541,7 @@ fn flame_damage_ignition_finishes_inline_in_the_receiving_world() {
 
 #[test]
 fn opening_flame_damage_and_object_status_use_original_expiration() {
-    let catalog = game_client::fx_list::FXListStore::new();
+    let catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     let id = ObjectId(9417);
     let mut owner = world(id, Vec3::ZERO, &catalog);
     let mut peer = world(id, Vec3::ZERO, &catalog);
@@ -629,7 +626,7 @@ fn opening_flame_damage_and_object_status_use_original_expiration() {
 
 #[test]
 fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
-    let catalog = game_client::fx_list::FXListStore::new();
+    let catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
     let id = ObjectId(9413);
     let mut owner = world(id, Vec3::new(10., 0., 12.), &catalog);
     let mut peer = world(id, Vec3::new(40., 0., 12.), &catalog);
@@ -671,7 +668,7 @@ fn fire_spread_timer_extinguishes_particles_synchronously_for_owner_only() {
 #[test]
 fn retired_damage_victim_cannot_finish_on_a_reused_id() {
     let id = ObjectId(9499);
-    let mut owner = world(id, Vec3::ZERO, &game_client::fx_list::FXListStore::new());
+    let mut owner = world(id, Vec3::ZERO, &game_engine::common::ini::ini_fx_list::FXListStore::new());
     let mut called = false;
     let result = owner
         .resolve_body_damage(

@@ -1,785 +1,415 @@
+use std::sync::Arc;
+
+use game_engine::common::ascii_string::AsciiString;
+use game_engine::common::ini::ini_fx_list::{
+    CameraShakeType, FXList, FXListStore, FXNugget, ParticleSystemEffect, ScorchType,
+};
+use generals_presentation::fx::HostFxObjectPose;
+use glam::{Mat3, Mat4, Vec3};
+
 use super::*;
-use crate::message_stream::game_message::Coord3D as MessageCoord3D;
+use crate::effects::particle_manager::{ParticleSystemManager, ParticleSystemTemplate};
 
-fn shroud_fixture() -> (
-    generals_sim::shroud::ShroudVisibility,
-    generals_sim::shroud::ShroudControl,
-) {
-    let manager = Arc::new(Mutex::new(generals_sim::shroud::ShroudManager::new()));
-    (
-        generals_sim::shroud::ShroudVisibility::new(Arc::clone(&manager)),
-        generals_sim::shroud::ShroudControl::new(manager),
-    )
+/// A world with one tank, writing down everything an effect asks of it.
+struct Recorder {
+    lists: FXListStore,
+    tank: HostFxObjectPose,
+    bones: Vec<Mat4>,
+    hidden_beyond: f32,
+    random: f32,
+    log: Vec<String>,
 }
 
-struct RecordedPositionalNugget {
-    positions: Arc<Mutex<Vec<Coord3D>>>,
-}
+const TANK: u32 = 7;
+const SHOOTER: Vec3 = Vec3::new(10.0, -10.0, 0.0);
 
-impl FXNugget for RecordedPositionalNugget {
-    fn do_fx_pos(
-        &self,
-        primary: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        if let Some(primary) = primary {
-            self.positions.lock().unwrap().push(*primary);
-        }
-    }
-}
-
-#[test]
-fn dispatch_releases_catalog_guard_before_nugget_callbacks() {
-    crate::test_support::ensure_ambient_host();
-    struct WritesCatalog {
-        catalog: Arc<RwLock<FXListStore>>,
-    }
-    impl FXNugget for WritesCatalog {
-        fn do_fx_pos(
-            &self,
-            _: Option<&Coord3D>,
-            _: Option<&Matrix3D>,
-            _: f32,
-            _: Option<&Coord3D>,
-            _: f32,
-        ) {
-            let mut store = self
-                .catalog
-                .try_write()
-                .expect("dispatch must release catalog read guard before callbacks");
-            store.add_fx_list("FX_CallbackAdmitted".into(), FXList::new());
-        }
-    }
-    let catalog = Arc::new(RwLock::new(FXListStore::new()));
-    let mut fx = FXList::new();
-    fx.add_fx_nugget(Box::new(WritesCatalog {
-        catalog: Arc::clone(&catalog),
-    }));
-    catalog
-        .write()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .add_fx_list("FX_CallbackSource".into(), fx);
-    let fx = catalog
-        .read()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .find_fx_list("FX_CallbackSource")
-        .expect("source fx");
-    assert!(do_resolved_fx_obj_in_world(&fx, None, None, None, None));
-    assert!(
-        catalog
-            .read()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .find_fx_list("FX_CallbackAdmitted")
-            .is_some()
-    );
-}
-
-#[test]
-fn shared_rules_feed_explicit_client_catalog_and_logic_without_consuming_rng() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::ini::ini_fx_list::{
-        Distribution, FXNugget as Rule, get_fx_list_store as authored_store,
-    };
-    let source = "FXList FX_SharedRulesAdapter\n Sound\n Name = Before\n End\n ParticleSystem\n Name = Smoke\n Radius = 3 17 UNIFORM\n Height = 2 8 GAUSSIAN\n End\n Sound\n Name = After\n End\nEnd\n";
-    let mut ini = INI::new();
-    ini.with_inline_source(source, |ini| {
-        ini.read_line()?;
-        parse_fx_list_definition(ini)
-    })
-    .unwrap();
-
-    let mut client_catalog = FXListStore::new();
-    assert_eq!(client_catalog.apply_source(source).unwrap(), 1);
-    assert_eq!(
-        client_catalog.sound_names("FX_SharedRulesAdapter"),
-        ["Before", "After"]
-    );
-    assert!(
-        gamelogic::helpers::TheFXListStore::find_fx_list("FX_SharedRulesAdapter").is_some()
-    );
-    let store = authored_store();
-    let authored = store.find_fx_list("FX_SharedRulesAdapter").unwrap();
-    assert_eq!(authored.nuggets.len(), 3);
-    let Rule::ParticleSystem { radius, height, .. } = &authored.nuggets[1] else {
-        panic!()
-    };
-    assert_eq!((radius.minimum, radius.maximum), (3.0, 17.0));
-    assert_eq!(height.distribution, Distribution::Gaussian);
-    assert_eq!(
-        client_catalog
-            .find_fx_list("FX_SharedRulesAdapter")
-            .unwrap()
-            .nuggets
-            .len(),
-        3
-    );
-}
-
-#[test]
-fn owned_catalog_lookup_survives_a_different_name_key_namespace() {
-    crate::test_support::ensure_ambient_host();
-    let mut store = std::thread::spawn(|| {
-        crate::test_support::ensure_ambient_host();
-        NameKeyGenerator::init();
-        let mut store = FXListStore::new();
-        store.add_fx_list("FX_ClientCatalogExisting".into(), FXList::new());
-        store
-    })
-    .join()
-    .unwrap();
-    std::thread::spawn(move || {
-        crate::test_support::ensure_ambient_host();
-        NameKeyGenerator::init();
-        assert!(store.find_fx_list("FX_ClientCatalogMissing").is_none());
-        let previous = store.find_fx_list("FX_ClientCatalogExisting").unwrap();
-        assert!(store.find_fx_list("fx_clientcatalogexisting").is_none());
-        assert!(store.find_fx_list("nOnE").is_none());
-        store.add_fx_list("FX_ClientCatalogExisting".into(), FXList::new());
-        let replaced = store.find_fx_list("FX_ClientCatalogExisting").unwrap();
-        assert!(!Arc::ptr_eq(&previous, &replaced));
-        assert_eq!(NameKeyGenerator::name_to_key("FirstClientAmbientKey"), 1);
-    })
-    .join()
-    .unwrap();
-}
-
-#[test]
-fn runtime_fx_parser_accepts_retail_labeled_values() {
-    crate::test_support::ensure_ambient_host();
-    use game_engine::common::ini::ini_fx_list::{FXNugget as Rule, parse_fx_nugget_definition};
-    let fields = HashMap::from([("Color".into(), "R:255 G:128 B:0".into())]);
-    let Rule::Tracer { color, .. } = parse_fx_nugget_definition("Tracer", &fields).unwrap()
-    else {
-        panic!()
-    };
-    assert_eq!(color, (1.0, 128.0 / 255.0, 0.0));
-    let fields = HashMap::from([("Offset".into(), "X:1 Y:15: Z:-2".into())]);
-    let Rule::ParticleSystem { offset, .. } =
-        parse_fx_nugget_definition("ParticleSystem", &fields).unwrap()
-    else {
-        panic!()
-    };
-    assert_eq!(offset, (1.0, 15.0, -2.0));
-}
-
-#[test]
-fn runtime_fx_parser_loads_complete_retail_file_when_present() {
-    crate::test_support::ensure_ambient_host();
-    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../windows_game/extracted_big_files_v2/INI/FXList.ini");
-    let Ok(source) = std::fs::read_to_string(&path) else {
-        return;
-    };
-    let _ = register_block_parser("FXList", parse_fx_list_definition);
-
-    let mut ini = INI::new();
-    ini.with_inline_source(&source, |ini| ini.parse_current_file())
-        .unwrap_or_else(|error| panic!("retail {} must parse: {error:?}", path.display()));
-
-    let mut catalog = FXListStore::new();
-    catalog
-        .apply_source(&source)
-        .unwrap_or_else(|error| panic!("retail {} must parse: {error:?}", path.display()));
-    let tank = catalog
-        .find_fx_list("WeaponFX_GenericTankGun")
-        .expect("known retail runtime FXList stored")
-        .clone();
-    assert!(tank.nuggets.len() >= 4);
-}
-
-#[test]
-fn fx_list_at_bone_pos_empty_name_queries_no_bones() {
-    crate::test_support::ensure_ambient_host();
-    let nugget = FXListAtBonePosFXNugget::default();
-    assert!(nugget.bone_name.is_empty());
-    assert!(nugget.orient_to_bone);
-}
-
-#[test]
-fn fx_obj_is_visible_fail_closes_when_local_player_invalid() {
-    crate::test_support::ensure_ambient_host();
-    let prev_player = gamelogic::player::player_list()
-        .read()
-        .ok()
-        .map(|list| list.get_local_player_index())
-        .unwrap_or(-1);
-    let __arc_bind = gamelogic::player::player_list();
-if let Ok(mut list) = __arc_bind.write() {
-        list.set_local_player_index(-1);
-    }
-    assert!(
-        fx_obj_is_visible(None, fx_local_player_index()),
-        "C++ `if (primary && …)` plays when primary is null"
-    );
-    assert!(
-        fx_local_player_index() < 0,
-        "local player must be invalid for this gate"
-    );
-    let __arc_bind = gamelogic::player::player_list();
-if let Ok(mut players) = __arc_bind.write() {
-        players.set_local_player_index(prev_player);
-    }
-}
-
-#[test]
-fn sound_fx_nugget_do_fx_obj_sets_player_index_on_audio_event() {
-    crate::test_support::ensure_ambient_host();
-    let mut event =
-        game_engine::common::audio::audio_event_rts::AudioEventRts::with_event_name("UnitDie");
-    event.set_player_index(3);
-    assert_eq!(event.get_player_index(), 3);
-    let nugget = SoundFXNugget {
-        sound_name: "UnitDie".to_string(),
-    };
-    nugget.do_fx_obj(None, None);
-}
-
-#[test]
-fn ray_nugget_spawns_one_cpp_template_ray() {
-    crate::test_support::ensure_ambient_host();
-    let world = Arc::new(WorldServices::new_for_world());
-    let effect_stores = Arc::new(crate::effects::TracerRayEffectStores::default());
-    gamelogic::helpers::install_legacy_tracer_ray_owner_in(
-        &world,
-        effect_stores.clone(),
-    );
-    let nugget = RayEffectFXNugget {
-        template_name: "GenericLaser".to_string(),
-        primary_offset: Vec3::new(1.0, 0.0, 0.0),
-        secondary_offset: Vec3::new(0.0, 2.0, 0.0),
-    };
-    with_tactical_fx_view_services(|view| {
-        nugget.do_fx_pos_with_view_in_world(
-            Some(&Coord3D::new(0.0, 0.0, 0.0)),
-            None,
-            0.0,
-            Some(&Coord3D::new(10.0, 0.0, 0.0)),
-            0.0,
-            view,
-            Some(&world),
-        );
-    });
-    let rays = effect_stores.lock_rays().live_effects();
-    assert_eq!(rays.len(), 1);
-    assert_eq!(rays[0].start, [1.0, 0.0, 0.0]);
-    assert_eq!(rays[0].end, [10.0, 2.0, 0.0]);
-}
-
-#[test]
-fn light_pulse_fx_nugget_creates_display_light_not_decal() {
-    crate::test_support::ensure_ambient_host();
-    let mut fx = FxClientState::default();
-    let _ = fx.drain_display_light_pulses();
-    let nugget = LightPulseFXNugget {
-        color: Vec3::new(1.0, 0.25, 0.0),
-        radius: 50.0,
-        bounding_circle_pct: 0.0,
-        increase_frames: 3,
-        decrease_frames: 9,
-    };
-    let pos = Coord3D {
-        x: 12.0,
-        y: 34.0,
-        z: 5.0,
-    };
-    fx.clear_scene_dynamic_lights();
-    {
-        let mut add_scorch = |_, _, _| {};
-        let mut shake = |_: &Coord3D, _| {};
-        let mut find_list = |_: &str| None;
-        let mut bones = |_, _: &str, _, _| Vec::new();
-        let mut visible = |_: Option<&Coord3D>| true;
-        let mut create_light_pulse = |pulse: DisplayLightPulse| fx.create_display_light_pulse(pulse);
-        let mut play_fx_audio = |_: &str, _: Option<MessageCoord3D>| false;
-        nugget.do_fx_pos_with_view(
-            Some(&pos),
-            None,
-            0.0,
-            None,
-            0.0,
-            &mut FxViewServices {
-                add_scorch: &mut add_scorch,
-                shake: &mut shake,
-                find_list: &mut find_list,
-                bone_transforms: &mut bones,
-                position_visible: &mut visible,
-                create_light_pulse: &mut create_light_pulse,
-                play_fx_audio: &mut play_fx_audio,
-                client_random: &Default::default(),
+impl Recorder {
+    fn new(source: &str) -> Self {
+        let mut lists = FXListStore::new();
+        lists.apply_source(source).unwrap();
+        let position = Vec3::new(10.0, 20.0, 30.0);
+        Self {
+            lists,
+            tank: HostFxObjectPose {
+                id: TANK,
+                position,
+                transform: Mat4::from_translation(position),
+                player_index: 2,
+                bounding_circle_radius: 50.0,
+                is_shrouded: false,
             },
-        );
-    }
-    let pulses = fx.drain_display_light_pulses();
-    assert_eq!(
-        pulses.len(),
-        1,
-        "FXList LightPulse must call TheDisplay createLightPulse"
-    );
-    let lights = fx.scene_dynamic_lights();
-    assert_eq!(
-        lights.len(),
-        1,
-        "createLightPulse must allocate a scene dynamic light"
-    );
-    assert_eq!(lights[0].far_atten_start, 1.0);
-    assert_eq!(lights[0].far_atten_end, 51.0);
-    assert!(lights[0].far_attenuation);
-    assert!(lights[0].decay_range && lights[0].decay_color);
-    assert_eq!(pulses[0].pos, [12.0, 34.0, 5.0]);
-    assert_eq!(pulses[0].color, [1.0, 0.25, 0.0]);
-    assert_eq!(
-        pulses[0].inner_radius, 1.0,
-        "C++ always passes innerRadius=1"
-    );
-    assert_eq!(pulses[0].outer_radius, 50.0);
-    assert_eq!(pulses[0].increase_frames, 3);
-    assert_eq!(pulses[0].decay_frames, 9);
-    assert!(!light_pulse_too_small(
-        pulses[0].inner_radius,
-        pulses[0].outer_radius
-    ));
-}
-
-#[test]
-fn scene_dynamic_lights_fade_like_cpp_w3d_dynamic_light() {
-    crate::test_support::ensure_ambient_host();
-    let mut fx = FxClientState::default();
-    let _ = fx.drain_display_light_pulses();
-    fx.clear_scene_dynamic_lights();
-    assert!(fx.create_display_light_pulse(DisplayLightPulse {
-        pos: [1.0, 2.0, 3.0],
-        color: [1.0, 0.5, 0.0],
-        inner_radius: 1.0,
-        outer_radius: 50.0,
-        increase_frames: 2,
-        decay_frames: 3,
-    }));
-    fx.tick_scene_dynamic_lights();
-    let lights = fx.scene_dynamic_lights();
-    assert_eq!(lights.len(), 1);
-    assert!((lights[0].color[0] - 0.5).abs() < 1.0e-5);
-    assert!((lights[0].far_atten_end - 25.5).abs() < 1.0e-4);
-    fx.tick_scene_dynamic_lights();
-    let lights = fx.scene_dynamic_lights();
-    assert!((lights[0].color[0] - 1.0).abs() < 1.0e-5);
-    assert!((lights[0].far_atten_end - 51.0).abs() < 1.0e-4);
-    fx.tick_scene_dynamic_lights();
-    let lights = fx.scene_dynamic_lights();
-    assert!((lights[0].color[0] - (2.0 / 3.0)).abs() < 1.0e-5);
-    fx.tick_scene_dynamic_lights();
-    let lights = fx.scene_dynamic_lights();
-    assert!((lights[0].color[0] - (1.0 / 3.0)).abs() < 1.0e-5);
-    fx.tick_scene_dynamic_lights();
-    assert!(
-        fx.scene_dynamic_lights().is_empty(),
-        "C++ disables the light when decay count hits 0"
-    );
-}
-
-#[test]
-fn light_pulse_fx_nugget_culls_sub_cell_radius_like_cpp() {
-    crate::test_support::ensure_ambient_host();
-    let mut fx = FxClientState::default();
-    let _ = fx.drain_display_light_pulses();
-    let nugget = LightPulseFXNugget {
-        color: Vec3::ONE,
-        radius: 5.0,
-        bounding_circle_pct: 0.0,
-        increase_frames: 1,
-        decrease_frames: 1,
-    };
-    let pos = Coord3D {
-        x: 0.0,
-        y: 0.0,
-        z: 0.0,
-    };
-    nugget.do_fx_pos(Some(&pos), None, 0.0, None, 0.0);
-    assert!(
-        fx.drain_display_light_pulses().is_empty(),
-        "C++ skips pulses with inner+outer < 2*PATHFIND_CELL_SIZE_F+1"
-    );
-    assert!(light_pulse_too_small(1.0, 5.0));
-    assert!(!light_pulse_too_small(1.0, 20.0));
-}
-
-#[test]
-fn tracer_fx_nugget_do_fx_pos_calls_create_tracer_fx() {
-    crate::test_support::ensure_ambient_host();
-    use crate::effects::tracer_fx::bake_tracer_gpu_mesh;
-
-    let world = Arc::new(WorldServices::new_for_world());
-    let effect_stores = Arc::new(crate::effects::TracerRayEffectStores::default());
-    gamelogic::helpers::install_legacy_tracer_ray_owner_in(
-        &world,
-        effect_stores.clone(),
-    );
-    let nugget = TracerFXNugget {
-        tracer_name: "GenericTracer".to_string(),
-        bone_name: String::new(),
-        speed: 10.0,
-        decay_at: 0.5,
-        length: 10.0,
-        width: 2.0,
-        color: Vec3::new(0.9, 0.2, 0.1),
-        probability: 1.0,
-    };
-    let mut list = FXList::new();
-    list.add_fx_nugget(Box::new(nugget.clone()));
-    let primary = Coord3D::new(0.0, 0.0, 0.0);
-    let secondary = Coord3D::new(100.0, 0.0, 0.0);
-    list.do_fx_pos_with_cell_visibility(
-        Some(&primary),
-        None,
-        0.0,
-        Some(&secondary),
-        0.0,
-        false,
-    );
-    assert!(
-        effect_stores.lock_tracers().live_tracers().is_empty(),
-        "FXList::doFXPos must skip Tracer nuggets when the cell is not CELLSHROUD_CLEAR"
-    );
-    with_tactical_fx_view_services(|view| {
-        nugget.do_fx_pos_with_view_in_world(
-            Some(&primary),
-            None,
-            0.0,
-            Some(&secondary),
-            0.0,
-            view,
-            Some(&world),
-        );
-    });
-
-    let tracers = effect_stores.lock_tracers().live_tracers();
-    assert_eq!(
-        tracers.len(),
-        1,
-        "shipped FXList TracerFXNugget must call create_tracer_fx"
-    );
-    let drawables = effect_stores.lock_tracers().live_drawables();
-    assert_eq!(
-        drawables.len(),
-        1,
-        "shipped FXList TracerFXNugget must spawn W3DTracerDraw like C++ newDrawable"
-    );
-    assert_eq!(drawables[0].tracer_name, "GenericTracer");
-    assert_eq!(drawables[0].length, 10.0);
-    assert_eq!(drawables[0].speed, 10.0);
-    assert_eq!(tracers[0].tracer_name, "GenericTracer");
-    assert_eq!(tracers[0].speed, 10.0);
-    assert_eq!(tracers[0].length, 10.0);
-    assert_eq!(tracers[0].width, 2.0);
-    assert_eq!(tracers[0].color, [0.9, 0.2, 0.1]);
-
-    let spawn = tracers[0].spawn_frame;
-    let dist = ((secondary.x - primary.x).powi(2)
-        + (secondary.y - primary.y).powi(2)
-        + (secondary.z - primary.z).powi(2))
-    .sqrt();
-    let frames = if dist - 10.0 >= 0.0 {
-        (dist - 10.0) / 10.0
-    } else {
-        1.0
-    };
-    let expire_span = (frames * 0.5).ceil().max(0.0) as u32;
-    assert_eq!(tracers[0].expire_frame, spawn + expire_span);
-
-    let n = 1_u32;
-    effect_stores.lock_tracers().update(spawn);
-    let after = effect_stores.lock_tracers().live_tracers();
-    assert_eq!(after.len(), 1);
-    let mut opacity = 1.0_f32;
-    let remaining = expire_span as f32;
-    opacity -= opacity / remaining;
-    assert!((after[0].opacity - opacity).abs() < 1.0e-5);
-    assert!((after[0].pos[0] - 10.0 * n as f32).abs() < 1.0e-4);
-
-    let mesh = bake_tracer_gpu_mesh(&after[0], 0);
-    assert_eq!(mesh.vertices.len(), 4);
-    for v in &mesh.vertices {
-        assert!((v.color[0] - 0.9).abs() < 1.0e-5);
-        assert!((v.color[3] - opacity).abs() < 1.0e-5);
-    }
-}
-
-#[test]
-fn fx_list_do_fx_pos_runs_light_pulse_nugget() {
-    crate::test_support::ensure_ambient_host();
-    let mut fx = FxClientState::default();
-    let _ = fx.drain_display_light_pulses();
-    let nugget = LightPulseFXNugget {
-        color: Vec3::new(0.2, 0.4, 0.8),
-        radius: 40.0,
-        bounding_circle_pct: 0.0,
-        increase_frames: 2,
-        decrease_frames: 4,
-    };
-    let mut list = FXList::new();
-    list.add_fx_nugget(Box::new(nugget.clone()));
-    let pos = Coord3D {
-        x: -8.0,
-        y: 16.0,
-        z: 1.0,
-    };
-    // Public doFXPos stays fail-closed without CELLSHROUD_CLEAR.
-    list.do_fx_pos(Some(&pos), None, 0.0, None, 0.0);
-    assert!(
-        fx.drain_display_light_pulses().is_empty(),
-        "FXList::doFXPos must skip LightPulse nuggets when the cell is not CELLSHROUD_CLEAR"
-    );
-    // Receiving FxClientState owns TheDisplay light scene (no process TLS).
-    {
-        let mut add_scorch = |_, _, _| {};
-        let mut shake = |_: &Coord3D, _| {};
-        let mut find_list = |_: &str| None;
-        let mut bones = |_, _: &str, _, _| Vec::new();
-        let mut visible = |_: Option<&Coord3D>| true;
-        let mut create_light_pulse =
-            |pulse: DisplayLightPulse| fx.create_display_light_pulse(pulse);
-        let mut play_fx_audio = |_: &str, _: Option<MessageCoord3D>| false;
-        nugget.do_fx_pos_with_view(
-            Some(&pos),
-            None,
-            0.0,
-            None,
-            0.0,
-            &mut FxViewServices {
-                add_scorch: &mut add_scorch,
-                shake: &mut shake,
-                find_list: &mut find_list,
-                bone_transforms: &mut bones,
-                position_visible: &mut visible,
-                create_light_pulse: &mut create_light_pulse,
-                play_fx_audio: &mut play_fx_audio,
-                client_random: &Default::default(),
-            },
-        );
-    }
-    let pulses = fx.drain_display_light_pulses();
-    assert_eq!(pulses.len(), 1);
-    assert_eq!(pulses[0].outer_radius, 40.0);
-    assert_eq!(pulses[0].pos, [-8.0, 16.0, 1.0]);
-}
-
-#[test]
-fn fx_list_do_fx_pos_skips_audio_and_particles_on_unexplored_cell() {
-    crate::test_support::ensure_ambient_host();
-    use std::sync::atomic::{AtomicU32, Ordering};
-
-    let mut fx = FxClientState::default();
-    let played = Arc::new(AtomicU32::new(0));
-    let hook_played = Arc::clone(&played);
-    fx.register_audio(Box::new(move |name, _pos| {
-        if name == "WeaponFireShrouded" {
-            hook_played.fetch_add(1, Ordering::SeqCst);
+            bones: Vec::new(),
+            hidden_beyond: f32::MAX,
+            random: 0.5,
+            log: Vec::new(),
         }
-    }));
-    let _ = fx.drain_display_light_pulses();
-
-    let pos = Coord3D::new(50.0, 50.0, 0.0);
-    let prev_player = gamelogic::player::player_list()
-        .read()
-        .ok()
-        .map(|list| list.get_local_player_index())
-        .unwrap_or(-1);
-
-    let (shroud_visibility, shroud_control) = shroud_fixture();
-    shroud_control.init_grid(500.0, 500.0).expect("shroud grid");
-    if let Ok(mut players) = gamelogic::player::player_list().write() {
-        players.set_local_player_index(0);
     }
 
-    let sound = SoundFXNugget {
-        sound_name: "WeaponFireShrouded".to_string(),
-    };
-    let light = LightPulseFXNugget {
-        color: Vec3::ONE,
-        radius: 40.0,
-        bounding_circle_pct: 0.0,
-        increase_frames: 2,
-        decrease_frames: 4,
-    };
-    let recorded_positions = Arc::new(Mutex::new(Vec::new()));
-    let mut list = FXList::new();
-    list.add_fx_nugget(Box::new(sound.clone()));
-    list.add_fx_nugget(Box::new(light.clone()));
-    list.add_fx_nugget(Box::new(RecordedPositionalNugget {
-        positions: Arc::clone(&recorded_positions),
-    }));
+    fn play(&mut self, source: FxSource) -> Result<bool, String> {
+        execute_fx_with_runtime(self, "Effect", source)
+    }
 
-    // Positional FX observes the driving world's shroud; unexplored stays silent.
-    list.do_fx_pos_with_visibility(Some(&pos), None, 0.0, None, 0.0, &shroud_visibility);
-    assert_eq!(
-        played.load(Ordering::SeqCst),
-        0,
-        "unexplored CELLSHROUD_SHROUDED must not leak Sound nuggets"
-    );
-    assert!(
-        fx.drain_display_light_pulses().is_empty(),
-        "unexplored CELLSHROUD_SHROUDED must not leak LightPulse/particle nuggets"
-    );
-    assert!(
-        recorded_positions.lock().unwrap().is_empty(),
-        "unexplored CELLSHROUD_SHROUDED must skip the authored positional pass"
-    );
-    assert!(
-        !fx_pos_cell_is_clear_with_visibility(Some(&pos), 0, &shroud_visibility),
-        "unexplored cell must report CELLSHROUD_SHROUDED"
-    );
-
-    // player_mask bit0 = local player 0
-    shroud_control.reveal(&pos, 75.0, 1).expect("shroud reveal");
-    assert!(
-        fx_pos_cell_is_clear_with_visibility(Some(&pos), 0, &shroud_visibility),
-        "doShroudReveal must admit CELLSHROUD_CLEAR for the local player"
-    );
-    list.do_fx_pos_with_visibility(Some(&pos), None, 0.0, None, 0.0, &shroud_visibility);
-    assert_eq!(
-        recorded_positions.lock().unwrap().as_slice(),
-        &[pos],
-        "CELLSHROUD_CLEAR must run the authored positional pass"
-    );
-
-    // Receiving FxClientState owns TheAudio / TheDisplay hooks (no process TLS).
-    {
-        let mut add_scorch = |_, _, _| {};
-        let mut shake = |_: &Coord3D, _| {};
-        let mut find_list = |_: &str| None;
-        let mut bones = |_, _: &str, _, _| Vec::new();
-        let mut visible = |_: Option<&Coord3D>| true;
-        let mut create_light_pulse = |_: DisplayLightPulse| false;
-        let mut play_fx_audio = |name: &str, pos: Option<MessageCoord3D>| {
-            fx.with_audio(|hook| hook(name, pos))
+    fn play_at_tank(&mut self) -> Vec<String> {
+        let source = FxSource::Objects {
+            primary: TANK,
+            secondary: Some(1),
         };
-        sound.do_fx_pos_with_view(
-            Some(&pos),
-            None,
-            0.0,
-            None,
-            0.0,
-            &mut FxViewServices {
-                add_scorch: &mut add_scorch,
-                shake: &mut shake,
-                find_list: &mut find_list,
-                bone_transforms: &mut bones,
-                position_visible: &mut visible,
-                create_light_pulse: &mut create_light_pulse,
-                play_fx_audio: &mut play_fx_audio,
-                client_random: &Default::default(),
-            },
-        );
+        assert_eq!(self.play(source), Ok(true));
+        std::mem::take(&mut self.log)
     }
-    {
-        let mut add_scorch = |_, _, _| {};
-        let mut shake = |_: &Coord3D, _| {};
-        let mut find_list = |_: &str| None;
-        let mut bones = |_, _: &str, _, _| Vec::new();
-        let mut visible = |_: Option<&Coord3D>| true;
-        let mut create_light_pulse =
-            |pulse: DisplayLightPulse| fx.create_display_light_pulse(pulse);
-        let mut play_fx_audio = |_: &str, _: Option<MessageCoord3D>| false;
-        light.do_fx_pos_with_view(
-            Some(&pos),
-            None,
-            0.0,
-            None,
-            0.0,
-            &mut FxViewServices {
-                add_scorch: &mut add_scorch,
-                shake: &mut shake,
-                find_list: &mut find_list,
-                bone_transforms: &mut bones,
-                position_visible: &mut visible,
-                create_light_pulse: &mut create_light_pulse,
-                play_fx_audio: &mut play_fx_audio,
-                client_random: &Default::default(),
-            },
-        );
+}
+
+fn at(position: Vec3) -> FxSource {
+    FxSource::Position {
+        primary: Some(position),
+        matrix: None,
+        secondary: Some(Vec3::ZERO),
+        speed: 12.0,
+        radius: 0.0,
     }
-    assert_eq!(
-        played.load(Ordering::SeqCst),
-        1,
-        "CELLSHROUD_CLEAR must play Sound nuggets"
+}
+
+impl GameClientFxRuntime for Recorder {
+    fn find_list(&mut self, name: &str) -> Option<Arc<FXList>> {
+        self.lists.find_fx_list(name).cloned()
+    }
+    fn observe(&mut self, source: FxSource) -> FxObservation {
+        match source {
+            FxSource::Position {
+                primary,
+                matrix,
+                secondary,
+                speed,
+                radius,
+            } => FxObservation {
+                primary,
+                matrix,
+                secondary,
+                speed,
+                radius,
+                object: None,
+                secondary_object: None,
+            },
+            FxSource::Objects { primary, secondary } => {
+                let object = Some(self.tank).filter(|tank| tank.id == primary);
+                FxObservation {
+                    primary: object.map(|tank| tank.position),
+                    matrix: object.map(|tank| tank.transform),
+                    secondary: secondary.map(|_| SHOOTER),
+                    speed: 0.0,
+                    radius: 0.0,
+                    object,
+                    secondary_object: None,
+                }
+            }
+        }
+    }
+    fn visible(&mut self, observation: &FxObservation) -> bool {
+        observation.object.is_none_or(|tank| !tank.is_shrouded)
+            && observation.primary.unwrap().x < self.hidden_beyond
+    }
+    fn random_real(&mut self, _: f32, _: f32) -> f32 {
+        self.random
+    }
+    fn random_u32(&mut self) -> u32 {
+        6
+    }
+    fn frame(&self) -> u32 {
+        100
+    }
+    fn sound(&mut self, name: &str, input: &FxObservation) -> Result<(), String> {
+        if name == "Missing" {
+            return Err(name.into());
+        }
+        let player = input.object.map(|tank| tank.player_index);
+        self.log
+            .push(format!("sound {name} {:?} {player:?}", input.primary));
+        // The world may change while a list plays.
+        self.tank.position.z += 1.0;
+        Ok(())
+    }
+    fn particles(
+        &mut self,
+        effect: &ParticleSystemEffect<AsciiString>,
+        _: &FxObservation,
+        basis: Option<Mat3>,
+    ) -> Result<(), String> {
+        let forward = basis.map(|basis| basis.x_axis.round());
+        self.log
+            .push(format!("particles {} {forward:?}", effect.name.as_str()));
+        Ok(())
+    }
+    fn light(&mut self, pulse: DisplayLightPulse) -> Result<(), String> {
+        self.log.push(format!(
+            "light {} {}/{}",
+            pulse.outer_radius, pulse.increase_frames, pulse.decay_frames
+        ));
+        Ok(())
+    }
+    fn shake(&mut self, position: Coord3D, kind: CameraShakeType) {
+        self.log.push(format!("shake {position} {kind:?}"));
+    }
+    fn scorch(&mut self, _: Coord3D, radius: f32, kind: i32) {
+        self.log.push(format!("scorch {kind} {radius}"));
+    }
+    fn tracer(&mut self, request: &FxTracerRequest<'_>) -> Result<(), String> {
+        self.log.push(format!(
+            "tracer {} {} -> {} speed {} frame {}",
+            request.template, request.primary, request.secondary, request.speed, request.frame
+        ));
+        Ok(())
+    }
+    fn ray(&mut self, request: &FxRayRequest<'_>) -> Result<(), String> {
+        self.log.push(format!(
+            "ray {} {} -> {}",
+            request.template, request.primary, request.secondary
+        ));
+        Ok(())
+    }
+    fn bones(
+        &mut self,
+        object: u32,
+        name: &str,
+        start: i32,
+        _: usize,
+    ) -> Result<Vec<Matrix3D>, String> {
+        self.log.push(format!("bones {object} {name} from {start}"));
+        Ok(if start == 0 { self.bones.clone() } else { Vec::new() })
+    }
+}
+
+#[test]
+fn an_object_plays_every_nugget_in_order_and_is_looked_at_again_for_each() {
+    let mut world = Recorder::new(
+        "FXList Effect
+           Sound
+             Name = Bang
+           End
+           ViewShake
+             Type = STRONG
+           End
+           LightPulse
+             Radius = 30
+             RadiusAsPercentOfObjectSize = 200%
+             IncreaseTime = 100
+             DecreaseTime = 500
+           End
+           TerrainScorch
+             Type = RANDOM
+             Radius = 9
+           End
+           TerrainScorch
+             Type = SCORCH_2
+             Radius = 8
+           End
+           ParticleSystem
+             Name = Smoke
+           End
+           ParticleSystem
+             Name = Sparks
+             Ricochet = Yes
+           End
+         End",
     );
-    assert_eq!(fx.drain_display_light_pulses().len(), 1);
+    assert_eq!(
+        world.play_at_tank(),
+        [
+            "sound Bang Some(Vec3(10.0, 20.0, 30.0)) Some(2)",
+            "shake [10, 20, 31] Strong",
+            "light 100 3/15",
+            "scorch 2 9",
+            "scorch 1 8",
+            "particles Smoke Some(Vec3(1.0, 0.0, 0.0))",
+            "particles Sparks Some(Vec3(-0.0, 1.0, 0.0))",
+        ]
+    );
+}
 
-    if let Ok(mut players) = gamelogic::player::player_list().write() {
-        players.set_local_player_index(prev_player);
+#[test]
+fn a_position_has_no_object_size_and_no_bones() {
+    let mut world = Recorder::new(
+        "FXList Effect
+           LightPulse
+             Radius = 30
+             RadiusAsPercentOfObjectSize = 200%
+           End
+           ParticleSystem
+             Name = Sparks
+             Ricochet = Yes
+           End
+           FXListAtBonePos
+             FX = Nested
+             BoneName = Muzzle
+           End
+         End",
+    );
+    assert_eq!(world.play(at(Vec3::X)), Ok(true));
+    assert_eq!(world.log, ["light 30 0/0", "particles Sparks None"]);
+}
+
+#[test]
+fn tracers_and_rays_join_both_points() {
+    let mut world = Recorder::new(
+        "FXList Effect
+           Tracer
+             TracerName = Shot
+             Probability = 0.6
+           End
+           Tracer
+             TracerName = Unlikely
+             Probability = 0.5
+           End
+           RayEffect
+             Name = Beam
+             PrimaryOffset = X:1 Y:0 Z:0
+             SecondaryOffset = X:0 Y:2 Z:0
+           End
+         End",
+    );
+    assert_eq!(world.play(at(Vec3::new(5.0, 0.0, 0.0))), Ok(true));
+    assert_eq!(
+        world.log,
+        [
+            "tracer Shot [5, 0, 0] -> [0, 0, 0] speed 12 frame 100",
+            "ray Beam [6, 0, 0] -> [0, 2, 0]",
+        ]
+    );
+}
+
+const AT_BONES: &str = "FXList Effect
+       FXListAtBonePos
+         FX = Nested
+         BoneName = Muzzle
+       End
+     End
+     FXList Nested
+       Sound
+         Name = Puff
+       End
+     End";
+
+#[test]
+fn bones_play_the_nested_list_where_the_player_can_see_it() {
+    let mut world = Recorder::new(AT_BONES);
+    world.bones = [1.0, 90.0]
+        .map(|x| Mat4::from_translation(Vec3::new(x, 0.0, 0.0)))
+        .to_vec();
+    world.hidden_beyond = 50.0;
+    assert_eq!(
+        world.play_at_tank(),
+        [
+            "bones 7 Muzzle from 0",
+            "sound Puff Some(Vec3(11.0, 20.0, 30.0)) None",
+            "bones 7 Muzzle from 1",
+        ]
+    );
+}
+
+#[test]
+fn hidden_effects_count_as_played_and_unknown_ones_do_not() {
+    let mut world = Recorder::new("FXList Effect\n Sound\n Name = Bang\n End\nEnd");
+    world.tank.is_shrouded = true;
+    assert!(world.play_at_tank().is_empty());
+    let gone = FxSource::Objects {
+        primary: 99,
+        secondary: None,
+    };
+    assert_eq!(world.play(gone), Ok(false));
+    assert_eq!(
+        execute_fx_with_runtime(&mut world, "Unknown", at(Vec3::ZERO)),
+        Ok(false)
+    );
+    assert!(world.log.is_empty());
+}
+
+#[test]
+fn missing_content_is_an_error_after_the_nuggets_before_it() {
+    let mut world = Recorder::new(
+        "FXList Effect\n ViewShake\n End\n Sound\n Name = Missing\n End\n ViewShake\n End\nEnd",
+    );
+    assert_eq!(world.play(at(Vec3::ZERO)), Err("Missing".into()));
+    assert_eq!(world.log, ["shake [0, 0, 0] Normal"]);
+
+    let mut world = Recorder::new(AT_BONES.split("FXList Nested").next().unwrap());
+    let source = FxSource::Objects {
+        primary: TANK,
+        secondary: None,
+    };
+    assert!(world.play(source).unwrap_err().contains("Nested"));
+}
+
+#[test]
+fn a_list_that_names_itself_stops() {
+    let mut world = Recorder::new("");
+    let mut list = FXList::new("Effect".into());
+    list.add_nugget(FXNugget::TerrainScorch {
+        scorch_type: ScorchType::Scorch1,
+        radius: 1.0,
+    });
+    world.lists.add_fx_list(list.clone());
+    assert!(runtime::play_list(&mut world, &list, at(Vec3::ZERO), 128).is_err());
+}
+
+fn impact() -> ParticleSystemEffect<AsciiString> {
+    let mut lists = FXListStore::new();
+    lists
+        .apply_source("FXList Effect\n ParticleSystem\n Name = Impact\n End\nEnd")
+        .unwrap();
+    let FXNugget::ParticleSystem(effect) = &lists.find_fx_list("Effect").unwrap().nuggets[0]
+    else {
+        panic!("one particle nugget");
+    };
+    effect.clone()
+}
+
+fn particles() -> ParticleSystemManager {
+    let mut manager = ParticleSystemManager::new();
+    manager.register_template(Arc::new(ParticleSystemTemplate::new("Impact".into())));
+    manager
+}
+
+#[test]
+fn particles_start_on_the_ground_after_their_delay() {
+    let mut manager = particles();
+    let effect = ParticleSystemEffect {
+        count: 2,
+        offset: (2.0, 3.0, 4.0),
+        create_at_ground_height: true,
+        initial_delay: 100.0.into(),
+        ..impact()
+    };
+    let spawn = ParticleSpawn {
+        position: Vec3::new(10.0, 20.0, 30.0),
+        ..Default::default()
+    };
+    spawn_particle_effect(&effect, spawn, &mut manager, &mut |low, _| low, &mut |_| {
+        Some(71.0)
+    });
+    assert_eq!(manager.active_system_count(), 2);
+    for system in manager.all_particle_systems() {
+        assert_eq!(system.position(), Vec3::new(12.0, 23.0, 71.0));
+        assert_eq!(system.initial_delay_left(), 3);
     }
 }
 
 #[test]
-fn sound_fx_nugget_without_hook_routes_via_gameplay_dispatch_fallback() {
-    crate::test_support::ensure_ambient_host();
-    // Residual: FXList SoundFX must not be a silent no-op when the GameClient
-    // audio hook is absent — falls back to dispatch_positional_sound.
-    let nugget = SoundFXNugget {
-        sound_name: "TestCombatFire".to_string(),
+fn attached_particles_take_the_objects_orientation() {
+    let mut manager = particles();
+    let effect = ParticleSystemEffect {
+        attach_to_object: true,
+        orient_to_object: true,
+        ..impact()
     };
-    let pos = Coord3D {
-        x: 10.0,
-        y: 0.0,
-        z: 20.0,
+    let basis = Mat3::from_rotation_z(0.5);
+    let spawn = ParticleSpawn {
+        position: Vec3::new(50.0, 60.0, 70.0),
+        basis: Some(basis),
+        object: Some(900),
+        radius: 0.0,
     };
-    // Must not panic; empty-name guard lives inside dispatch.
-    nugget.do_fx_pos(Some(&pos), None, 0.0, None, 0.0);
-    // Empty name remains a true no-op (dispatch fail-closed).
-    let empty = SoundFXNugget {
-        sound_name: String::new(),
-    };
-    empty.do_fx_pos(Some(&pos), None, 0.0, None, 0.0);
-}
-
-#[test]
-fn light_pulse_host_radius_as_percent_uses_geometry() {
-    crate::test_support::ensure_ambient_host();
-    let mut fx = FxClientState::default();
-    let _ = fx.drain_display_light_pulses();
-    let nugget = LightPulseFXNugget {
-        color: Vec3::ONE,
-        radius: 10.0,
-        bounding_circle_pct: 2.0,
-        increase_frames: 1,
-        decrease_frames: 1,
-    };
-    let pose = generals_presentation::fx::HostFxObjectPose {
-        id: 7,
-        position: Coord3D::new(1.0, 2.0, 3.0),
-        transform: Default::default(),
-        player_index: 0,
-        bounding_circle_radius: 25.0,
-        is_shrouded: false,
-    };
-    {
-        let mut add_scorch = |_, _, _| {};
-        let mut shake = |_: &Coord3D, _| {};
-        let mut find_list = |_: &str| None;
-        let mut bones = |_, _: &str, _, _| Vec::new();
-        let mut visible = |_: Option<&Coord3D>| true;
-        let mut create_light_pulse =
-            |pulse: DisplayLightPulse| fx.create_display_light_pulse(pulse);
-        let mut play_fx_audio = |_: &str, _: Option<MessageCoord3D>| false;
-        nugget.do_fx_obj_host_with_view(
-            &pose,
-            None,
-            &mut FxViewServices {
-                add_scorch: &mut add_scorch,
-                shake: &mut shake,
-                find_list: &mut find_list,
-                bone_transforms: &mut bones,
-                position_visible: &mut visible,
-                create_light_pulse: &mut create_light_pulse,
-                play_fx_audio: &mut play_fx_audio,
-                client_random: &Default::default(),
-            },
-        );
-    }
-    let pulses = fx.drain_display_light_pulses();
-    assert_eq!(pulses.len(), 1);
-    assert!((pulses[0].outer_radius - 50.0).abs() < 0.01);
-    assert_eq!(pulses[0].pos, [1.0, 2.0, 3.0]);
+    spawn_particle_effect(&effect, spawn, &mut manager, &mut |low, _| low, &mut |_| None);
+    let system = manager.all_particle_systems().next().unwrap();
+    assert_eq!(system.attached_object_id(), 900);
+    assert_eq!(system.local_transform(), basis);
+    assert!(!system.is_stopped());
 }

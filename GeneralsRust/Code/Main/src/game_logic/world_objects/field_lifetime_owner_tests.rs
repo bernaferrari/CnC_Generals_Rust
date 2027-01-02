@@ -6,41 +6,15 @@ use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::special_power_strikes::{ANTHRAX_TOXIN_OBJECT_NAME, NUKE_RADIATION_OBJECT_NAME};
 
 #[cfg(feature = "game_client")]
-struct ExpiryWitness(std::sync::mpsc::Sender<generals_presentation::fx::HostFxObjectPose>);
-
-#[cfg(feature = "game_client")]
-impl game_client::fx_list::FXNugget for ExpiryWitness {
-    fn do_fx_pos(
-        &self,
-        _: Option<&glam::Vec3>,
-        _: Option<&glam::Mat4>,
-        _: f32,
-        _: Option<&glam::Vec3>,
-        _: f32,
-    ) {
-        panic!("InstantDeath expiry FX must observe the installed field object");
-    }
-    fn do_fx_obj_host(
-        &self,
-        primary: &generals_presentation::fx::HostFxObjectPose,
-        secondary: Option<&generals_presentation::fx::HostFxObjectPose>,
-    ) {
-        assert!(secondary.is_none(), "InstantDeath FX has no secondary");
-        self.0.send(*primary).unwrap();
-    }
-}
-
-#[cfg(feature = "game_client")]
 fn install_expiry_witness(
     world: &mut GameLogic,
 ) -> std::sync::mpsc::Receiver<generals_presentation::fx::HostFxObjectPose> {
-    let (send, receive) = std::sync::mpsc::channel();
-    let mut fx = game_client::fx_list::FXList::new();
-    fx.add_fx_nugget(Box::new(ExpiryWitness(send)));
-    // FXList.ini is receiving-session content; this world admits the witness.
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    catalog.add_fx_list("OwnedFieldExpiryWitness".into(), fx);
-    world.admit_fx_catalog(catalog);
+    let (mut fx, receive) = crate::game_logic::observed_fx::ObservedFx::new(|played| {
+        assert!(played.source.is_none(), "InstantDeath FX has no secondary");
+        played.object.expect("InstantDeath expiry FX plays on the field object")
+    });
+    fx.watch_empty("OwnedFieldExpiryWitness");
+    fx.admit_to(world);
     receive
 }
 

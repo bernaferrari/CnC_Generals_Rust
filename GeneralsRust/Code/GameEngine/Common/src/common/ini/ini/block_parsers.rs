@@ -321,91 +321,6 @@ pub(super) fn parse_unnamed_property_block(ini: &mut INI) -> INIResult<HashMap<S
     Ok(properties)
 }
 
-/// C++ parses FXList blocks through exactly one parser (`Source/Common/INI/
-/// INI.cpp:82` -> `Source/GameClient/FXList.cpp:850-858`,
-/// `INI::parseFXListDefinition` -> `FXListStore::parseFXListDefinition`: name
-/// token, NAMEKEY-keyed slot, `fxl.clear()` + `TheFXListFieldParse` re-parse
-/// of the eight nugget kinds). Both Rust block adapters use the shared generals_fx nugget parser; resolves
-/// precedence at runtime in [`INI::find_block_parser`]:
-/// `EXTRA_BLOCK_PARSERS` win over `BLOCK_PARSE_TABLE`.
-///
-/// - Client runs: `GameClient::fx_list::init_fx_list_store` registers
-///   `parse_fx_list_definition` under `"FXList"` (GameClient
-///   `fx_list.rs:829-832`) before loading `Data/INI/{Default/,}FXList.ini`,
-///   so the GameClient parser handles every FXList block from then on and
-///   fills the canonical Common definitions and a derived client execution cache.
-/// - Headless runs (no GameClient init; e.g. Main `ini_crc_boot` loading
-///   `Data/INI/FXList.ini`): this table entry is the only parser and feeds
-///   the Common `ini_fx_list` store consumed by `thing_template` per-unit FX,
-///   `ini_damage_fx`, and Main `host_fx_list_dispatch`. Removing it would
-///   turn those loads into hard "Unknown block" errors (non-tolerant
-///   dispatch in `INI::parse_file`), so it must stay.
-///
-/// Keep this loop's grammar equal to the GameClient parser: name token
-/// skipping `=` (via `get_next_value_token`), `End`-terminated property
-/// blocks, unknown nugget kind -> `INIError::InvalidData`.
-fn parse_fx_list_block(ini: &mut INI) -> INIResult<()> {
-    let name = ini.get_next_value_token().ok_or(INIError::InvalidData)?;
-    let mut fx_list = super::super::ini_fx_list::FXList::new(AsciiString::from(name.as_str()));
-
-    loop {
-        if read_block_line(ini)? {
-            break;
-        }
-
-        // Client parity: the nugget kind is the FIRST token of the line
-        // (C++ `initFromINI` field lookup), not the whole trimmed line.
-        let nugget_kind = ini.buffer.trim().split_whitespace().next().unwrap_or("");
-        if nugget_kind.is_empty() {
-            continue;
-        }
-        if nugget_kind.eq_ignore_ascii_case("End") {
-            break;
-        }
-
-        let nugget_kind = nugget_kind.to_string();
-        let mut properties = HashMap::new();
-        loop {
-            if read_block_line(ini)? {
-                break;
-            }
-            if ini.buffer.trim().is_empty() {
-                continue;
-            }
-            if ini.buffer.trim().eq_ignore_ascii_case("End") {
-                break;
-            }
-            let (key, value) = parse_key_value_line(&ini.buffer).ok_or(INIError::InvalidData)?;
-            properties.insert(key.to_ascii_uppercase(), value);
-        }
-
-        let nugget =
-            super::super::ini_fx_list::parse_fx_nugget_definition(&nugget_kind, &properties)
-                .map_err(|error| {
-                    eprintln!(
-                        "FXList '{}' nugget '{}' failed near line {}: {}",
-                        name,
-                        nugget_kind,
-                        ini.get_line_num(),
-                        error
-                    );
-                    log::warn!(
-                        "FXList '{}' nugget '{}' failed near line {}: {}",
-                        name,
-                        nugget_kind,
-                        ini.get_line_num(),
-                        error
-                    );
-                    INIError::InvalidData
-                })?;
-        fx_list.add_nugget(nugget);
-    }
-
-    let mut store = super::super::ini_fx_list::get_fx_list_store_mut();
-    store.add_fx_list(fx_list);
-    Ok(())
-}
-
 /// C++ `LocomotorStore::parseLocomotorTemplateDefinition` into the receiving
 /// engine's `TheLocomotorStore`; a parse that fills no engine fails closed.
 fn parse_locomotor_block(ini: &mut INI) -> INIResult<()> {
@@ -670,14 +585,9 @@ pub(super) const BLOCK_PARSE_TABLE: &[BlockParse] = &[
         token: "GameData",
         parse: parse_game_data_block,
     },
-    // Client runs: GameClient `fx_list::init_fx_list_store` registers the
-    // winning "FXList" parser via `register_block_parser`, which
-    // `find_block_parser` prefers over this entry. This entry stays as the
-    // headless fallback feeding the Common `ini_fx_list` store — see
-    // `parse_fx_list_block` for the full precedence analysis.
     BlockParse {
         token: "FXList",
-        parse: parse_fx_list_block,
+        parse: super::super::ini_fx_list::parse_fx_list_block,
     },
     BlockParse {
         token: "HeaderTemplate",

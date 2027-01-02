@@ -2,6 +2,7 @@
 //! module queues deletion. These exercise installed native objects and FX.
 //! FX, DamageFX, camera shake, and promotion health rules are admitted into
 //! each receiving world before construction, including encoded restore targets.
+use crate::game_logic::observed_fx::ObservedFx;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::object::DamageHitContext;
@@ -172,49 +173,25 @@ const FIRST: &str = "FX_AuthoredDieFirst";
 const SECOND: &str = "FX_AuthoredDieSecond";
 const CHILD: &str = "FX_AuthoredDieChildTransfer";
 const ARMOR: &str = "FX_AuthoredDieVeteranArmor";
-struct Observe(&'static str, Sender<(&'static str, Option<u32>)>);
-impl game_client::fx_list::FXNugget for Observe {
-    fn do_fx_pos(
-        &self,
-        _: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        panic!("authored OrientToObject must retain object dispatch");
+const LISTS: [&str; 4] = [FIRST, SECOND, CHILD, ARMOR];
+type Played = (&'static str, Option<u32>);
+fn install() -> (ObservedFx, Receiver<Played>) {
+    let (mut fx, receiver) = ObservedFx::new(|played| played.on_object(&LISTS));
+    for name in LISTS {
+        fx.watch_shake(name);
     }
-    fn do_fx_obj_host(&self, _: &HostFxObjectPose, secondary: Option<&HostFxObjectPose>) {
-        self.1.send((self.0, secondary.map(|p| p.id))).unwrap();
-    }
-}
-fn install() -> (
-    game_client::fx_list::FXListStore,
-    Receiver<(&'static str, Option<u32>)>,
-) {
-    let (sender, receiver) = channel();
-    let mut catalog = game_client::fx_list::FXListStore::new();
-    for name in [FIRST, SECOND, CHILD, ARMOR] {
-        let mut definition = fx::FXList::new(name.into());
-        definition.add_nugget(fx::FXNugget::ViewShake {
-            shake_type: fx::CameraShakeType::Normal,
-        });
-        let mut list = game_client::fx_list::FXList::from_definition(&definition);
-        list.add_fx_nugget(Box::new(Observe(name, sender.clone())));
-        catalog.add_fx_list(name.into(), list);
-    }
-    (catalog, receiver)
+    (fx, receiver)
 }
 fn world(
     middle: &str,
-    catalog: &game_client::fx_list::FXListStore,
+    fx: &ObservedFx,
 ) -> (GameLogic, ObjectId, ObjectId) {
-    world_with_kind(middle, "INERT IMMOBILE", catalog)
+    world_with_kind(middle, "INERT IMMOBILE", fx)
 }
 fn world_with_kind(
     middle: &str,
     kind: &str,
-    catalog: &game_client::fx_list::FXListStore,
+    fx: &ObservedFx,
 ) -> (GameLogic, ObjectId, ObjectId) {
     // One immutable authored source feeds the parser witness and the real
     // paired owner. Keep its admitted projection instead of replacing it with
@@ -229,7 +206,7 @@ fn world_with_kind(
     assert!(parser.get_definition("AuthoredDieVictim").is_some());
     assert!(parser.get_definition("AuthoredDieChild").is_some());
     let mut world = GameLogic::new();
-    world.admit_receiving_fx_catalog(catalog.clone()).unwrap();
+    fx.admit_to(&mut world);
     // ActiveBody reads the receiving GameData health table on promotion,
     // not the standalone retail multipliers (ActiveBody.cpp:1442-1450).
     world
@@ -328,10 +305,10 @@ fn queued_destroy_keeps_later_authored_fx_and_receiving_camera() {
         module_path!(),
         "queued_destroy_keeps_later_authored_fx_and_receiving_camera",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let (mut owner, victim, source) =
-                world("Behavior = DestroyDie DeleteTag\nEnd", &catalog);
-            let (peer, peer_id, _) = world("Behavior = DestroyDie DeleteTag\nEnd", &catalog);
+                world("Behavior = DestroyDie DeleteTag\nEnd", &fx);
+            let (peer, peer_id, _) = world("Behavior = DestroyDie DeleteTag\nEnd", &fx);
             assert_eq!(peer_id, victim);
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(
@@ -356,10 +333,10 @@ fn authored_die_uses_incoming_null_or_self_not_retained_damage_history() {
         module_path!(),
         "authored_die_uses_incoming_null_or_self_not_retained_damage_history",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             for self_source in [false, true] {
                 let (mut owner, victim, source) =
-                    world("Behavior = KeepObjectDie KeepTag\nEnd", &catalog);
+                    world("Behavior = KeepObjectDie KeepTag\nEnd", &fx);
                 hit(&mut owner, victim, Some(source), 1.);
                 assert_eq!(owner.objects[&victim].condition.damage.last_damage_source, Some(source));
                 hit(&mut owner, victim, self_source.then_some(victim), 1000.);
@@ -386,9 +363,9 @@ fn instant_death_does_not_skip_later_die_interfaces() {
         module_path!(),
         "instant_death_does_not_skip_later_die_interfaces",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let (mut owner, victim, source) =
-                world("Behavior = InstantDeathBehavior InstantTag\nEnd", &catalog);
+                world("Behavior = InstantDeathBehavior InstantTag\nEnd", &fx);
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(
                 events.try_iter().collect::<Vec<_>>(),
@@ -405,10 +382,10 @@ fn slow_initial_fx_is_inline_and_cannot_revoke_prior_destroy_slot() {
         module_path!(),
         "slow_initial_fx_is_inline_and_cannot_revoke_prior_destroy_slot",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let (mut owner, victim, source) = world(&format!(
                 "Behavior = DestroyDie DeleteTag\nEnd\nBehavior = SlowDeathBehavior SlowTag\nDestructionDelay = 1000\nFX = INITIAL {CHILD}\nEnd"
-            ), &catalog);
+            ), &fx);
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(
                 events.try_iter().collect::<Vec<_>>(),
@@ -442,10 +419,10 @@ fn authored_jet_on_elevated_ground_uses_receiving_ground_effect_before_delete() 
         module_path!(),
         "authored_jet_on_elevated_ground_uses_receiving_ground_effect_before_delete",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let (mut owner, victim, source) = world(&format!(
                 "Behavior = JetSlowDeathBehavior JetTag\nDeathTypes = NONE\nFXOnGroundDeath = {CHILD}\nFXInitialDeath = {ARMOR}\nEnd"
-            ), &catalog);
+            ), &fx);
             let (object, fixture_partition_object) =
                 owner.host_object_and_partition_mut(victim).unwrap();
             object.set_position_with_partition_owner(
@@ -480,9 +457,9 @@ fn retained_authored_die_receipts_survive_encoded_world_restore() {
         module_path!(),
         "retained_authored_die_receipts_survive_encoded_world_restore",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let modules = "Behavior = KeepObjectDie KeepTag\nEnd";
-            let (mut owner, victim, source) = world(modules, &catalog);
+            let (mut owner, victim, source) = world(modules, &fx);
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(events.try_iter().count(), 2);
             let builder = crate::save_load::SnapshotBuilder::new();
@@ -490,7 +467,7 @@ fn retained_authored_die_receipts_survive_encoded_world_restore() {
             let bytes = generals_save::codec::encode(&snapshot).unwrap();
             let decoded =
                 crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
-            let (mut restored, restored_id, _) = world(modules, &catalog);
+            let (mut restored, restored_id, _) = world(modules, &fx);
             assert_eq!(restored_id, victim);
             builder
                 .restore_from_snapshot(&decoded, &mut restored)
@@ -517,11 +494,11 @@ fn bridge_repair_starts_a_new_authored_die_episode() {
         module_path!(),
         "bridge_repair_starts_a_new_authored_die_episode",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let (mut owner, victim, source) = world_with_kind(
                 "Behavior = BridgeBehavior BridgeTag\nEnd",
                 "BRIDGE STRUCTURE IMMOBILE",
-                &catalog,
+                &fx,
             );
             hit(&mut owner, victim, Some(source), 1000.);
             assert_eq!(
@@ -577,10 +554,10 @@ fn duplicate_create_slots_interleave_with_fx_and_transfer_previous_body_history(
         module_path!(),
         "duplicate_create_slots_interleave_with_fx_and_transfer_previous_body_history",
         || {
-            let (catalog, events) = install();
+            let (fx, events) = install();
             let (mut owner, victim, source) = world(&format!(
                 "Behavior = CreateObjectDie CreateFirst\nCreationList = OCL_AuthoredDieChild\nTransferPreviousHealth = Yes\nEnd\nBehavior = FXListDie Between\nDeathFX = {SECOND}\nEnd\nBehavior = CreateObjectDie CreateLast\nCreationList = OCL_AuthoredDieChild\nTransferPreviousHealth = Yes\nEnd"
-            ), &catalog);
+            ), &fx);
             // Retain this fixture's exact Body/armor-FX override on the
             // already admitted child; do not erase its paired constructor data.
             let child = owner.definitions.templates.get_mut("AuthoredDieChild").unwrap();
@@ -618,7 +595,7 @@ fn duplicate_create_slots_interleave_with_fx_and_transfer_previous_body_history(
 fn standalone_body_create_receipt_resolves_against_the_receiving_world() {
     let (mut owner, victim, _) = world(
         "Behavior = CreateObjectDie CreateTag\nCreationList = OCL_AuthoredDieChild\nEnd",
-        &game_client::fx_list::FXListStore::new(),
+        &install().0,
     );
     let frame = owner.timing.frame;
     {
@@ -668,7 +645,7 @@ fn actual_death_weapon_runs_after_kill_credit_before_outer_armor_fx() {
         "actual_death_weapon_runs_after_kill_credit_before_outer_armor_fx",
         || {
             use crate::game_logic::{HostArmorSet, Player, VeterancyLevel};
-            let (catalog, events) = install();
+            let (fx, events) = install();
             for blast in [110, 200] {
                 let name = format!("AuthoredDieBlast{blast}");
                 let mut rows = std::collections::HashMap::new();
@@ -684,7 +661,7 @@ fn actual_death_weapon_runs_after_kill_credit_before_outer_armor_fx() {
                 );
                 let (mut owner, victim, source) = world(&format!(
                     "Behavior = FireWeaponWhenDeadBehavior BlastTag\nStartsActive = Yes\nDeathWeapon = {name}\nEnd\nBehavior = KeepObjectDie KeepTag\nEnd"
-                ), &catalog);
+                ), &fx);
                 owner
                     .admit_weapon_content_snapshot(rows.into_iter().collect(), &[])
                     .unwrap();

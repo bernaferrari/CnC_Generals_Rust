@@ -7,7 +7,6 @@ use super::*;
 use crate::game_logic::{GameLogic, ObjectId, Player, Team, VeterancyLevel};
 use game_engine::common::ini::INI;
 use game_engine::common::ini::ini_damage_fx::init_global_damage_fx_store;
-use game_engine::common::ini::ini_fx_list::DispatchedFxNugget;
 use glam::Vec3;
 use std::time::Duration;
 
@@ -120,37 +119,6 @@ struct FxCall {
     source: Option<u32>,
 }
 struct Observer(std::sync::mpsc::Receiver<FxCall>);
-#[cfg(feature = "game_client")]
-struct ObserveList {
-    name: String,
-    sender: std::sync::mpsc::Sender<FxCall>,
-}
-#[cfg(feature = "game_client")]
-impl game_client::fx_list::FXNugget for ObserveList {
-    fn do_fx_pos(
-        &self,
-        _: Option<&glam::Vec3>,
-        _: Option<&glam::Mat4>,
-        _: f32,
-        _: Option<&glam::Vec3>,
-        _: f32,
-    ) {
-        panic!("Armor FX must retain object dispatch");
-    }
-    fn do_fx_obj_host(
-        &self,
-        victim: &generals_presentation::fx::HostFxObjectPose,
-        source: Option<&generals_presentation::fx::HostFxObjectPose>,
-    ) {
-        self.sender
-            .send(FxCall {
-                name: self.name.clone(),
-                victim: Some(victim.id),
-                source: source.map(|pose| pose.id),
-            })
-            .unwrap();
-    }
-}
 impl Observer {
     fn take(&self) -> Vec<FxCall> {
         self.0.try_iter().collect()
@@ -158,7 +126,7 @@ impl Observer {
 }
 // Read actual native Sound-nugget submissions in admission order. This checks
 // queued audio names, not hardware playback or the obsolete Common dispatch log.
-fn take_dispatched_fx_nuggets(world: &mut GameLogic) -> Vec<DispatchedFxNugget> {
+fn take_fx_sounds(world: &mut GameLogic) -> Vec<String> {
     world
         .queued_audio_events
         .drain_requests()
@@ -166,7 +134,7 @@ fn take_dispatched_fx_nuggets(world: &mut GameLogic) -> Vec<DispatchedFxNugget> 
         .filter(|event| {
             event.resolved_sound_event && event.event_type.starts_with("Sound_SplashCompletion")
         })
-        .map(|event| DispatchedFxNugget::Sound(event.event_type))
+        .map(|event| event.event_type)
         .collect()
 }
 
@@ -345,13 +313,21 @@ End
     let weapon_catalog = manager.weapon_definitions_snapshot();
     // Keep the AssetManager alive for this test; process ASSET_MANAGER is gone.
     let _asset_manager = Arc::new(Mutex::new(manager));
-    let (_sender, receiver) = std::sync::mpsc::channel();
 
     // World owns CommonServices; register DamageFX / FXList / audio into
     // that bag, then leave it published for the isolated child (apply uses free-fns).
     let mut world = GameLogic::new();
     #[cfg(feature = "game_client")]
-    let mut fx_catalog = game_client::fx_list::FXListStore::new();
+    let (mut fx, receiver) = crate::game_logic::observed_fx::ObservedFx::new(|played| {
+        let victim = played.object.expect("Armor FX must retain object dispatch");
+        FxCall {
+            name: played.list,
+            victim: Some(victim.id),
+            source: played.source.map(|pose| pose.id),
+        }
+    });
+    #[cfg(not(feature = "game_client"))]
+    let (_sender, receiver) = std::sync::mpsc::channel();
     world.with_own_services(|| {
         init_global_damage_fx_store();
         let mut effects = String::new();
@@ -373,19 +349,12 @@ End
         for rows in ["SplashCompletionRows", "SplashCompletionNestedRows"] {
             for level in ["REGULAR", "VETERAN", "ELITE"] {
                 let name = format!("FX_{rows}_{level}");
-                let definition = game_engine::common::ini::ini_fx_list::get_fx_list_store()
+                let list = game_engine::common::ini::ini_fx_list::get_fx_list_store()
                     .find_fx_list(&name)
                     .expect("actual parsed FX list")
                     .clone();
                 #[cfg(feature = "game_client")]
-                {
-                    let mut list = game_client::fx_list::FXList::from_definition(&definition);
-                    list.add_fx_nugget(Box::new(ObserveList {
-                        name: name.clone(),
-                        sender: _sender.clone(),
-                    }));
-                    fx_catalog.add_fx_list(name, list);
-                }
+                fx.watch((*list).clone());
                 let sound = format!("Sound_{rows}_{level}");
                 let manager = game_engine::common::audio::game_audio::get_global_audio_manager()
                     .unwrap_or_else(
@@ -402,13 +371,6 @@ End
                 );
             }
         }
-        #[cfg(feature = "game_client")]
-        assert!(
-            fx_catalog
-                .find_fx_list("FX_SplashCompletionRows_VETERAN")
-                .is_some(),
-            "fixture catalog must retain ObserveList FX"
-        );
     });
     world.install_as_active_stores();
     {
@@ -428,9 +390,9 @@ End
             "world.damage_fx_definitions must retain SplashCompletionRows"
         );
     }
-    // Object damage FX plays from this world's admitted catalog (ObserveList lives here).
+    // Object damage FX plays from this world's admitted catalog (with its observer).
     #[cfg(feature = "game_client")]
-    world.admit_fx_catalog(fx_catalog);
+    fx.admit_to(&mut world);
 
     let content = crate::assets::ReceivingObjectContent::from_sources([(
         "Data/INI/Object/SplashCompletion.ini".into(),
@@ -454,7 +416,7 @@ End
         shroud.reveal_map_for_player_permanently(0).unwrap();
     }
     let observer = Observer(receiver);
-    assert!(take_dispatched_fx_nuggets(&mut world).is_empty());
+    assert!(take_fx_sounds(&mut world).is_empty());
     (world, observer)
 }
 
@@ -505,8 +467,8 @@ fn assert_fx(
         }]
     );
     assert_eq!(
-        take_dispatched_fx_nuggets(world),
-        [DispatchedFxNugget::Sound(format!("Sound_{rows}_{level}"))]
+        take_fx_sounds(world),
+        [format!("Sound_{rows}_{level}")]
     );
 }
 fn promotion(kind: Splash) {
@@ -555,16 +517,16 @@ fn two_victims(kind: Splash) {
     deadlines.sort_unstable();
     assert_eq!(deadlines, [115, 127]);
     assert_eq!(
-        take_dispatched_fx_nuggets(&mut world),
+        take_fx_sounds(&mut world),
         [
-            DispatchedFxNugget::Sound("Sound_SplashCompletionRows_VETERAN".into()),
-            DispatchedFxNugget::Sound("Sound_SplashCompletionRows_ELITE".into()),
+            "Sound_SplashCompletionRows_VETERAN",
+            "Sound_SplashCompletionRows_ELITE",
         ]
     );
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
     assert_eq!(world.objects[&source].veterancy.experience.current, 20.0);
     assert!(fx.take().is_empty());
-    assert!(take_dispatched_fx_nuggets(&mut world).is_empty());
+    assert!(take_fx_sounds(&mut world).is_empty());
 }
 fn nested(kind: Splash) {
     let (mut world, fx) = install();
@@ -602,10 +564,10 @@ fn nested(kind: Splash) {
     assert_eq!(world.objects[&secondary].active_body_ledger.next_damage_fx_time, 115);
     assert_eq!(world.objects[&outer].active_body_ledger.next_damage_fx_time, 115);
     assert_eq!(
-        take_dispatched_fx_nuggets(&mut world),
+        take_fx_sounds(&mut world),
         [
-            DispatchedFxNugget::Sound("Sound_SplashCompletionNestedRows_VETERAN".into()),
-            DispatchedFxNugget::Sound("Sound_SplashCompletionRows_VETERAN".into()),
+            "Sound_SplashCompletionNestedRows_VETERAN",
+            "Sound_SplashCompletionRows_VETERAN",
         ]
     );
 }
@@ -726,7 +688,7 @@ fn nested_kills_next_candidate(kind: Splash) {
         );
         assert_eq!(calls.last().unwrap().source, Some(source.0));
     }
-    assert_eq!(take_dispatched_fx_nuggets(&mut world).len(), 3);
+    assert_eq!(take_fx_sounds(&mut world).len(), 3);
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 0);
     assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     assert!(fx.take().is_empty());

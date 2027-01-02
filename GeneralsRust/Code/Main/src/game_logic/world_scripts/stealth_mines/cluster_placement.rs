@@ -272,7 +272,7 @@ mod tests {
         definition.add_nugget(FXNugget::Sound {
             name: "ClusterGenerationFxSound".into(),
         });
-        definition.add_nugget(FXNugget::ParticleSystem {
+        definition.add_nugget(FXNugget::ParticleSystem(game_engine::common::ini::ini_fx_list::ParticleSystemEffect {
             name: "ClusterFxParticle".into(),
             count: 1,
             offset: (3.0, 1.0, 0.0),
@@ -287,12 +287,9 @@ mod tests {
             attach_to_object: false,
             create_at_ground_height: false,
             use_callers_radius: false,
-        });
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        catalog.add_fx_list(
-            "FX_ReceivingClusterMine".into(),
-            game_client::fx_list::FXList::from_definition(&definition),
-        );
+        }));
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+        catalog.add_fx_list(definition);
         world.admit_fx_catalog(catalog);
 
         let mut bomb = crate::game_logic::ThingTemplate::new("ClusterMinesBomb");
@@ -360,11 +357,8 @@ mod tests {
         definition.add_nugget(FXNugget::Sound {
             name: "ClusterGenerationFxSound".into(),
         });
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        catalog.add_fx_list(
-            "FX_ReceivingClusterMine".into(),
-            game_client::fx_list::FXList::from_definition(&definition),
-        );
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+        catalog.add_fx_list(definition);
         world.admit_fx_catalog(catalog);
 
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -400,11 +394,8 @@ mod tests {
         definition.add_nugget(FXNugget::Sound {
             name: "ClusterGenerationFxSound".into(),
         });
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        catalog.add_fx_list(
-            "WeaponFX_ClusterMineImpact".into(),
-            game_client::fx_list::FXList::from_definition(&definition),
-        );
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+        catalog.add_fx_list(definition);
         world.admit_fx_catalog(catalog);
 
         let events = Arc::new(Mutex::new(Vec::new()));
@@ -453,11 +444,8 @@ mod tests {
         definition.add_nugget(FXNugget::Sound {
             name: "ClusterGenerationFxSound".into(),
         });
-        let mut catalog = game_client::fx_list::FXListStore::new();
-        catalog.add_fx_list(
-            "WeaponFX_ClusterMineImpact".into(),
-            game_client::fx_list::FXList::from_definition(&definition),
-        );
+        let mut catalog = game_engine::common::ini::ini_fx_list::FXListStore::new();
+        catalog.add_fx_list(definition);
         world.admit_fx_catalog(catalog);
 
         let events = Arc::new(Mutex::new(Vec::new()));

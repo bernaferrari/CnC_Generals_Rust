@@ -204,7 +204,6 @@ impl ThingTemplate {
                 crate::common::ini::ini_fx_list::get_fx_list_store()
                     .find_fx_list(fx_name)
                     .cloned()
-                    .map(Arc::new)
             };
             self.per_unit_fx.insert(name, fx_list);
         }

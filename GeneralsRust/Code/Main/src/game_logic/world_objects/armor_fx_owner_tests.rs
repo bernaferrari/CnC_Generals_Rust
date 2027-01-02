@@ -1,6 +1,7 @@
 //! ActiveBody309–315 and DamageFX61–93 through the real native damage owner.
 //! These witnesses cover receiving FX and continuation, not full GPU loading.
 use crate::game_logic::combat::DamageType;
+use crate::game_logic::observed_fx::ObservedFx;
 use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::object::DamageHitContext;
 use crate::game_logic::{
@@ -12,7 +13,7 @@ use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use generals_presentation::fx::HostFxObjectPose;
 use glam::Vec3;
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::Receiver;
 
 const VICTIM: ObjectId = ObjectId(9811);
 const SOURCE: ObjectId = ObjectId(9812);
@@ -23,28 +24,10 @@ const VETERAN: &str = "FX_ReceivingArmorVeteran";
 
 #[derive(Debug)]
 struct Observed(&'static str, HostFxObjectPose, Option<HostFxObjectPose>);
-struct Observe(&'static str, Sender<Observed>);
-impl game_client::fx_list::FXNugget for Observe {
-    fn do_fx_pos(
-        &self,
-        _: Option<&Coord3D>,
-        _: Option<&Matrix3D>,
-        _: f32,
-        _: Option<&Coord3D>,
-        _: f32,
-    ) {
-        panic!("DamageFX must retain object primary/secondary dispatch");
-    }
-    fn do_fx_obj_host(&self, primary: &HostFxObjectPose, secondary: Option<&HostFxObjectPose>) {
-        self.1
-            .send(Observed(self.0, *primary, secondary.copied()))
-            .unwrap();
-    }
-}
 /// Session-owned FX content: C++ loads FXList.ini and DamageFX.ini into the
 /// running game's stores, so each receiving world admits its own catalogs.
 struct Content {
-    fx: game_client::fx_list::FXListStore,
+    fx: ObservedFx,
     damage_fx: rules::DamageFXStore,
 }
 impl Content {
@@ -53,16 +36,12 @@ impl Content {
     }
 }
 fn install() -> (Receiver<Observed>, Content) {
-    let (sender, receiver) = channel();
-    let mut fx = game_client::fx_list::FXListStore::new();
+    let (mut fx, receiver) = ObservedFx::new(|played| {
+        let name = played.named(&[MINOR, MAJOR, VETERAN]);
+        Observed(name, played.object.expect("DamageFX plays on its victim"), played.source)
+    });
     for name in [MINOR, MAJOR, VETERAN] {
-        let mut definition = fx::FXList::new(name.into());
-        definition.add_nugget(fx::FXNugget::ViewShake {
-            shake_type: fx::CameraShakeType::Normal,
-        });
-        let mut list = game_client::fx_list::FXList::from_definition(&definition);
-        list.add_fx_nugget(Box::new(Observe(name, sender.clone())));
-        fx.add_fx_list(name.into(), list);
+        fx.watch_shake(name);
     }
     let mut definition = rules::DamageFX::new();
     for dt in [
@@ -105,7 +84,7 @@ fn world_admitting(content: Option<&Content>, sources: &[(&str, &str)]) -> GameL
             .unwrap();
     }
     if let Some(content) = content {
-        world.admit_fx_catalog(content.fx.clone());
+        content.fx.admit_to(&mut world);
         world.rules.combat_rules.damage_fx_definitions = content.damage_fx.clone();
     }
     world.add_player(Player::new(0, Team::Neutral, "Neutral", false));

@@ -382,8 +382,6 @@ impl CnCGameEngine {
             crate::subsystem_manager::SubsystemInterface::reset(audio)
                 .map_err(|err| format!("failed to reset receiving audio before restore: {err}")).map_err(HostLoadFailure::Committed)?;
         }
-        #[cfg(feature = "game_client")]
-        self.control.game_client.retire_native_direct_audio();
         if let Some(local) = saved_local {
             self.current_player_id = local;
             self.match_view.local_player_id = Some(local);

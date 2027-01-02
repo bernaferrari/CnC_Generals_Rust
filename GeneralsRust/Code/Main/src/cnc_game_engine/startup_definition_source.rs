@@ -35,7 +35,7 @@ pub(super) struct StartupSimulationRules {
     body: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     damage_fx: game_engine::common::ini::ini_damage_fx::DamageFXStore,
     #[cfg(feature = "game_client")]
-    fx_catalog: Option<game_client::fx_list::FXListStore>,
+    fx_catalog: Option<game_engine::common::ini::ini_fx_list::FXListStore>,
     body_auto_particles: game_engine::common::ini::ini_game_data::BodyAutoParticleRules,
     lighting: game_engine::common::ini::ini_game_data::LightingContentRules,
     static_lod_level: Option<game_engine::common::ini::ini_game_lod::StaticGameLODLevel>,

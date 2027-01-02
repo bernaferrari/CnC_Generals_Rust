@@ -8,14 +8,12 @@ use game_engine::common::system::critical_section::{
 
 /// Manages subsystem lifecycle and dependencies
 pub struct SubsystemManager {
-    audio: Option<Arc<Mutex<AudioSubsystem>>>,
     input_mouse: Option<crate::input::Mouse>,
     terrain_visual: Option<Arc<Mutex<TerrainVisualStub>>>,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
     display_strings: Option<Arc<Mutex<DisplayStringManagerSubsystem>>>,
     in_game_ui: Option<InGameUi>,
     video_player: Option<Arc<Mutex<VideoPlayerSubsystem>>>,
-    decal_manager: Option<Arc<Mutex<DecalManager>>>,
 }
 
 // Subsystem manager implementation
@@ -23,14 +21,12 @@ pub struct SubsystemManager {
 impl SubsystemManager {
     fn new() -> Self {
         Self {
-            audio: None,
             input_mouse: None,
             terrain_visual: None,
             font_library: None,
             display_strings: None,
             in_game_ui: None,
             video_player: None,
-            decal_manager: None,
         }
     }
 
@@ -46,10 +42,6 @@ impl SubsystemManager {
         fx: &mut crate::display::display_fx::DisplayFxState,
         lighting: &game_engine::common::ini::ini_game_data::LightingContentRules,
     ) -> GameClientResult<()> {
-        if let Some(ref audio) = self.audio {
-            lock_or_recover(audio).reset()?;
-        }
-
         if let Some(ref mut mouse) = self.input_mouse {
             mouse.reset()?;
         }
@@ -68,12 +60,6 @@ impl SubsystemManager {
 
         if let Some(ref video) = self.video_player {
             lock_or_recover(video).reset()?;
-        }
-
-        if let Some(ref decals) = self.decal_manager {
-            if let Ok(mut guard) = decals.lock() {
-                guard.clear_all();
-            }
         }
 
         Ok(())
