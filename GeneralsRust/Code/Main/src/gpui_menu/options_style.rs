@@ -423,10 +423,6 @@ impl GuidePage {
                             "Pause or resume the game"
                         },
                     ),
-                    (
-                        "Ctrl + Shift + H".into(),
-                        "Switch between the modern and classic HUD",
-                    ),
                 ]);
                 let tip = if right {
                     "In single player or skirmish, select a squad and Alt + right drag across open ground. Release to confirm the preview."

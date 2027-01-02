@@ -8,14 +8,7 @@ cargo +1.100.0 build --locked -p generals_main --bin generals --features network
 
 To play, run `cargo play`.
 
-Every menu is drawn by GPUI. The match HUD comes in two designs, and both use the same saves and settings:
-
-| Match HUD | Launch command |
-| --- | --- |
-| Modern (default) | `./target/debug/generals` |
-| Classic, the original bottom bar | `./target/debug/generals --hud classic` |
-
-Press **Control + Shift + H** to switch between them while playing.
+GPUI draws every menu and the match HUD. WGPU draws the 3D scene under them.
 
 The macOS host presents Metal directly under GPUI. Windows and Linux use the
 portable compositor, which transfers completed offscreen frames to GPUI with
@@ -191,13 +184,11 @@ Timeline markers identify recorded orders and let you jump between events. Seeki
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 
-For a selection check, park two dozers behind the USA Command Center. Hover over each cab, then click. Both actions should target the same vehicle. The visible roof and radar tower should still select the Command Center. Both HUD modes use the same world picking code. It checks the rotated building bounds first, then the rendered rigid meshes when available.
+For a selection check, park two dozers behind the USA Command Center. Hover over each cab, then click. Both actions should target the same vehicle. The visible roof and radar tower should still select the Command Center. World picking checks the rotated building bounds first, then the rendered rigid meshes when available.
 
-The host measures controls in logical points and renders the scene in backing pixels. A change of display size rescales existing WND controls from their reference rectangles, including hidden controls. The original control bar artwork and the collapsed bar use the new screen dimensions. GPUI adjusts the roster and tooltip text using logical size so Retina scaling is applied once.
+The host measures controls in logical points and renders the scene in backing pixels, so Retina scaling is applied once.
 
-For a live comparison, load a skirmish, open the roster and switch between a small window and fullscreen. Close the roster with the mouse, queue a unit, collapse the HUD, return to windowed mode and expand it again. The bottom edge, command icons, queue and radar should stay aligned. Press Control + Shift + H twice with the roster open to check that the original layout is restored in the classic HUD.
-
-During a match, press **Control + Shift + H** to switch the HUD in place. Close any menus first. The shortcut affects only the current session. To compare, select the Command Center, hover over a production command, and switch while the description is visible. The price, selection and queue should stay the same.
+To check resizing, load a skirmish, open the roster and switch between a small window and fullscreen. Close the roster with the mouse, queue a unit, collapse the HUD, return to windowed mode and expand it again. The bottom edge, command icons, queue and radar should stay aligned.
 
 ## Local multiplayer
 
@@ -225,18 +216,15 @@ For an offline build, drop `--features network`. The Multiplayer page explains w
 The modern GPUI shell builds its pages from the current game. Options, skirmish,
 the general picker, saved games, replays, pause and score reports use native
 actions. Some controls retain names ending in `.wnd` as action identifiers for
-localization and comparison. They do not require corresponding windows.
+localization. They do not refer to windows.
 The receiving game owns preferences, recording, saves, campaign state and orders.
 
-The default GPUI host disables script layout construction on its own window
-manager. An unexpected request logs the filename and fails before widget creation.
 The command grid, radar, promotions, mission notices, briefing and replay controls
-use GPUI hit testing. Switch to the original HUD with Ctrl+Shift+H or start
-with `--hud classic` to compare the same game using authored layouts.
+use GPUI hit testing. The game has no window system besides GPUI.
 
-WGPU supplies the 3D scene and annotations. Both modes draw unit labels once, aligned to the same projected health region. GPUI overlays the native controls and receives pointer input in logical pixels.
+WGPU supplies the 3D scene and annotations. Unit labels are drawn once, aligned to the projected health region. GPUI overlays the native controls and receives pointer input in logical pixels.
 
-In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. The original start callback still validates the lobby. In-game options continue the current match’s pause backdrop behind the hidden control bar.
+In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. In-game options continue the current match’s pause backdrop behind the hidden control bar.
 
 The general picker follows its visible columns with the arrow keys. Home and End focus the first and last available generals. With the pause menu itself focused, Enter resumes play. Multi-choice prompts require an explicit choice.
 
@@ -316,13 +304,7 @@ use the dark launcher artwork, or `--light` to restore the default.
 
 Run the Main library tests with the same features and filter on `gpui_menu::`, `gpui_menu_host::`, `gpui_single_host::` and `graphics::ui_radar::`. In GameClient, `video_texture_reuse_tests::` checks that projection leaves scene annotations and unclaimed draws intact. The Challenge callback tests exercise the hidden roster after a game reset.
 
-To audit a native run, launch with
-`RUST_LOG=info,game_client_rust::gui::window_manager=debug`.
-Check for `layouts=0, WND roots=[]` on shell activation. Any subsequent
-`Creating window` or `Unexpected WND layout request` before switching to the
-classic HUD indicates a regression.
-
-For a comparison-backend paint audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives, retained GPU draws and images accepted before tessellation. Compare the same scene with both HUD settings. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.
+For a paint audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives, retained GPU draws and images accepted before tessellation. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.
 
 For radar alerts, compare the same match with each HUD. A message alone should never trigger a chirp. The first visible draw plays RadarEvent once for each new marker except beacon pulses. Fake events never draw. Check that the marker rotates, shrinks, fades and disappears even when no unit moves. The GPUI test `marker_rotation_fade_and_expiry_are_independent_of_object_uploads` checks these stages, texture reuse and the next changed object layer. The in-game log should contain no failed RadarGeneric, RadarAlly, RadarAttack or DeathSmoke requests.
 

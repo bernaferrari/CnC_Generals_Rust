@@ -65,7 +65,7 @@ impl CnCGameEngine {
                         self.quick_load_from_hotkey("UI quick-load");
                     } else {
                         #[cfg(gpui_menu_native)]
-                        if self.queue_gpui_restore(&slot, None) {
+                        if self.queue_gpui_restore(&slot, false) {
                             break;
                         }
                         let _ = self.load_game_from_ui(&slot);

@@ -54,7 +54,7 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) presentation_frame_ok: bool,
     pub(super) presentation_frame_shared: bool,
     pub(super) presentation_object_count: u32,
-    pub(super) shell: ShellStatus,
+    pub(super) shell_active: bool,
     pub(super) waypoint_mode: bool,
     pub(super) window_visible: bool,
     pub(super) evidence: InteractivePlayabilityEvidence,
@@ -68,14 +68,6 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) present_period_ms: Option<f32>,
     pub(super) camera: Option<CameraStatus>,
     pub(super) window_rect: (i32, i32, u32, u32),
-    pub(super) gadget_hits: Vec<String>,
-}
-
-#[derive(Debug, Default)]
-pub(super) struct ShellStatus {
-    pub(super) screen_count: u32,
-    pub(super) top_wnd: String,
-    pub(super) active: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -196,72 +188,17 @@ pub(super) struct RuntimeHostBridge {
     update_cpu_samples: u64,
 }
 
-/// Named WND gadgets an OS clicker may aim at (menu → match). Diagnostic only.
-pub(super) const STATUS_GADGET_HIT_NAMES: &[&str] = &[
-    "MainMenu.wnd:ButtonSinglePlayer",
-    "MainMenu.wnd:ButtonSkirmish",
-    "MainMenu.wnd:ButtonUSA",
-    "MainMenu.wnd:ButtonGLA",
-    "MainMenu.wnd:ButtonChina",
-    "MainMenu.wnd:ButtonChallenge",
-    "MainMenu.wnd:ButtonSingleBack",
-    "MainMenu.wnd:ButtonEasy",
-    "MainMenu.wnd:ButtonMedium",
-    "MainMenu.wnd:ButtonHard",
-    "MainMenu.wnd:ButtonDiffBack",
-    "SkirmishGameOptionsMenu.wnd:ButtonStart",
-    "SkirmishMapSelectMenu.wnd:ButtonOk",
-    // In-match command-grid cameos (ControlBar.wnd ButtonCommand01-14). A slot
-    // publishes only when a live, enabled, non-hidden window hit-tests at its
-    // own center, so empty/unbound slots stay omitted (BuildUiHunt drive aid).
-    "ControlBar.wnd:ButtonCommand01",
-    "ControlBar.wnd:ButtonCommand02",
-    "ControlBar.wnd:ButtonCommand03",
-    "ControlBar.wnd:ButtonCommand04",
-    "ControlBar.wnd:ButtonCommand05",
-    "ControlBar.wnd:ButtonCommand06",
-    "ControlBar.wnd:ButtonCommand07",
-    "ControlBar.wnd:ButtonCommand08",
-    "ControlBar.wnd:ButtonCommand09",
-    "ControlBar.wnd:ButtonCommand10",
-    "ControlBar.wnd:ButtonCommand11",
-    "ControlBar.wnd:ButtonCommand12",
-    "ControlBar.wnd:ButtonCommand13",
-    "ControlBar.wnd:ButtonCommand14",
-    // In-match save/load chain (SaveLoadUiHunt drive aid): QuitMenu
-    // ButtonSaveLoad opens PopupSaveLoad.wnd; ListboxGames publishes the
-    // list center for affine row-1 math; confirm buttons publish only while
-    // their HIDDEN parent is shown. Same diagnostic-only contract as above.
-    "QuitMenu.wnd:ButtonSaveLoad",
-    "QuitMenu.wnd:ButtonReturn",
-    "PopupSaveLoad.wnd:ButtonSave",
-    "PopupSaveLoad.wnd:ButtonLoad",
-    "PopupSaveLoad.wnd:ButtonSaveDescConfirm",
-    "PopupSaveLoad.wnd:ButtonOverwriteConfirm",
-    "PopupSaveLoad.wnd:ButtonLoadConfirm",
-    "PopupSaveLoad.wnd:ListboxGames",
-];
-
 /// Diagnostic clicker-aim fragment for status.txt. Never writes playable_claim
 /// or five-flag evidence keys.
 fn write_clicker_aim_status(
     out: &mut String,
     (x, y, width, height): (i32, i32, u32, u32),
-    gadget_hits: &[String],
 ) -> std::fmt::Result {
     writeln!(
         out,
         "window_outer_x={x}\nwindow_outer_y={y}\nwindow_outer_w={width}\nwindow_outer_h={height}"
     )?;
-    for hit in gadget_hits {
-        let hit = hit.trim();
-        if hit.is_empty() {
-            continue;
-        }
-        out.push_str("gadget_hit=");
-        out.push_str(hit);
-        out.push('\n');
-    }
+
     Ok(())
 }
 
@@ -393,9 +330,7 @@ impl RuntimeHostSnapshot {
             "presentation_object_count={}",
             self.presentation_object_count
         )?;
-        writeln!(payload, "shell_screen_count={}", self.shell.screen_count)?;
-        writeln!(payload, "shell_top_wnd={}", self.shell.top_wnd)?;
-        writeln!(payload, "shell_active={}", self.shell.active)?;
+        writeln!(payload, "shell_active={}", self.shell_active)?;
         writeln!(
             payload,
             "presentation_live_fallback_reads={}",
@@ -410,10 +345,10 @@ impl RuntimeHostSnapshot {
         if virtual_host {
             writeln!(payload, "virtual_host=1")?;
         }
-        let navigation = self.evidence.wnd_menu_to_match_complete();
+        let navigation = self.evidence.menu_to_match_complete();
         writeln!(payload, "live_frame_ok={live_frame_ok}")?;
         writeln!(payload, "window_visible={visible}")?;
-        writeln!(payload, "wnd_widget_tree_nav={navigation}")?;
+        writeln!(payload, "menu_navigation={navigation}")?;
         let ingame = matches!(self.state.as_str(), "InGame" | "Paused");
         let gameplay = self.evidence.gameplay_complete();
         let sit_through_missing =
@@ -426,7 +361,7 @@ impl RuntimeHostSnapshot {
             );
         writeln!(payload, "ingame={ingame}")?;
         writeln!(payload, "gameplay={gameplay}")?;
-        writeln!(payload, "interactive_menu_wnd_match={}", navigation)?;
+        writeln!(payload, "interactive_menu_match={}", navigation)?;
         writeln!(
             payload,
             "physical_build_and_produce={}",
@@ -516,7 +451,7 @@ impl RuntimeHostSnapshot {
             "sample_unit_pos={}",
             self.roster.sample.as_deref().unwrap_or("-")
         )?;
-        write_clicker_aim_status(payload, self.window_rect, &self.gadget_hits)?;
+        write_clicker_aim_status(payload, self.window_rect)?;
         Ok(())
     }
 }
@@ -819,11 +754,6 @@ impl RuntimeHostBridge {
         snapshot.write_playability(payload, self.has_published_live_frame, self.virtual_host)?;
         snapshot.render.write_counts(payload)?;
         writeln!(payload, "radar_pixels={}", snapshot.world.radar_pixels)?;
-        writeln!(
-            payload,
-            "radar_capture_reference={}",
-            snapshot.world.radar_reference
-        )?;
         snapshot.worker.write_status(payload)?;
         snapshot.write_timings_and_view(payload)?;
         writeln!(payload, "pending_capture={}", snapshot.pending_capture)?;
@@ -1027,15 +957,9 @@ mod clicker_aim_status_tests {
     }
 
     #[test]
-    fn format_clicker_aim_status_contains_window_and_gadget_keys() {
-        let hits = vec![
-            "ButtonSinglePlayer@120,80".to_string(),
-            "ButtonSkirmish@120,140".to_string(),
-            "ButtonStart@200,400".to_string(),
-            "ButtonOk@240,420".to_string(),
-        ];
+    fn clicker_aim_status_reports_the_window_and_no_evidence() {
         let mut status = String::new();
-        write_clicker_aim_status(&mut status, (64, 48, 1280, 720), &hits).unwrap();
+        write_clicker_aim_status(&mut status, (64, 48, 1280, 720)).unwrap();
         assert!(
             status.contains("window_outer_x=64")
                 && status.contains("window_outer_y=48")
@@ -1044,32 +968,13 @@ mod clicker_aim_status_tests {
             "status must contain window_outer_* keys when provided: {status}"
         );
         assert!(
-            status.contains("gadget_hit=ButtonSinglePlayer@120,80")
-                && status.contains("gadget_hit=ButtonSkirmish@120,140")
-                && status.contains("gadget_hit=ButtonStart@200,400")
-                && status.contains("gadget_hit=ButtonOk@240,420"),
-            "status must contain gadget_hit=Name@x,y when provided: {status}"
-        );
-        assert!(
             !status.contains("playable_claim")
                 && !status.contains("window_visible=")
-                && !status.contains("wnd_widget_tree_nav=")
+                && !status.contains("menu_navigation=")
                 && !status.contains("live_frame_ok="),
             "clicker-aim fragment must not write playable_claim or five-flag evidence: {status}"
         );
     }
 
-    #[test]
-    fn format_clicker_aim_status_omits_empty_gadget_hits() {
-        let mut status = String::new();
-        write_clicker_aim_status(&mut status, (0, 0, 0, 0), &[]).unwrap();
-        assert!(status.contains("window_outer_x=0"));
-        assert!(status.contains("window_outer_y=0"));
-        assert!(status.contains("window_outer_w=0"));
-        assert!(status.contains("window_outer_h=0"));
-        assert!(
-            !status.contains("gadget_hit="),
-            "empty gadget list must omit gadget_hit keys: {status}"
-        );
-    }
+
 }

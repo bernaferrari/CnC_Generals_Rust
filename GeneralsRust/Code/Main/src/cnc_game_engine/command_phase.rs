@@ -17,26 +17,6 @@ struct SourcePreparationBefore {
     pending_file: String,
     map_name: String,
     identity: Option<LastNewGameIdentity>,
-    #[cfg(feature = "game_client")]
-    background_image: Option<bool>,
-}
-
-#[cfg(feature = "game_client")]
-fn create_source_background_layout(
-    manager: &mut game_client::gui::window_manager::WindowManager,
-    filename: &str,
-    effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,
-) -> game_client::gui::game_window::WindowResult<
-    std::rc::Rc<std::cell::RefCell<game_client::gui::window_manager::WindowLayout>>,
-> {
-    let (layout, _) = manager.create_layout_with_windows(filename, effects)?;
-    if layout.borrow().get_first_window().is_none() {
-        manager.destroy_layout(&layout, effects);
-        return Err(game_client::gui::game_window::WindowError::InvalidWindow);
-    }
-    layout.borrow().hide(manager, false);
-    layout.borrow_mut().bring_forward(manager);
-    Ok(layout)
 }
 
 enum NativeLogicOperation {
@@ -182,7 +162,6 @@ impl CnCGameEngine {
         ) -> R,
     ) -> R {
         #[cfg(feature = "game_client")]
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let gather = observe_match.then(|| {
             (self.host_physical_gather_evidence_eligible(), self.local_player_id_for_ui())
         });
@@ -190,7 +169,7 @@ impl CnCGameEngine {
         let tracked_carriers = &mut self.orders.physical_gather_carrier_ids;
         let playability = &mut self.host.interactive_playability;
         #[cfg(feature = "game_client")]
-        let window_manager_owner = self.control.game_client.window_manager_owner();
+        let ui_owner = self.control.game_client.ui_owner();
         #[cfg(feature = "game_client")]
         let mut script_window_messages = Vec::new();
         #[cfg(feature = "game_client")]
@@ -236,14 +215,13 @@ impl CnCGameEngine {
         let mut ui = super::control_bar_viewport::NativeScriptUi::new(
             snow,
             &mut self.control.control_bar,
-            window_manager_owner,
+            ui_owner,
         )
         .with_cinematic_input(cinematic_input)
         .with_game_text(script_game_text)
         .with_window_effects(
             {
                 let mut effects = script_window_effects;
-                effects.admit_control_bar_callback_observation(receiving_callback_observation);
                 effects
             },
             script_window_stream,
@@ -337,17 +315,6 @@ impl CnCGameEngine {
             pending_file: global.files.pending_file.clone(),
             map_name: global.writable.map_name.clone(),
             identity: self.last_new_game_identity(),
-            #[cfg(feature = "game_client")]
-            background_image: self
-                .transition.source_new_game_background
-                .as_ref()
-                .and_then(|layout| layout.borrow().get_first_window())
-                .map(|window| {
-                    window
-                        .borrow()
-                        .get_status()
-                        .contains(game_client::gui::game_window::WindowStatus::IMAGE)
-                }),
         })
     }
 
@@ -367,27 +334,7 @@ impl CnCGameEngine {
             global.files.pending_file = before.pending_file;
             global.writable.map_name = before.map_name;
         }
-        #[cfg(feature = "game_client")]
-        match before.background_image {
-            None => self.destroy_source_new_game_background(),
-            Some(image) => {
-                if let Some(window) = self
-                    .transition.source_new_game_background
-                    .as_ref()
-                    .and_then(|layout| layout.borrow().get_first_window())
-                {
-                    if image {
-                        window
-                            .borrow_mut()
-                            .set_status(game_client::gui::game_window::WindowStatus::IMAGE);
-                    } else {
-                        window
-                            .borrow_mut()
-                            .clear_status(game_client::gui::game_window::WindowStatus::IMAGE);
-                    }
-                }
-            }
-        }
+
         // Restore the existing receiving stream in place. Cloning a
         // SessionRandom handle would share its atomic state; replacing the
         // handle would break any operation-local borrower retained by this
@@ -451,52 +398,6 @@ impl CnCGameEngine {
         // rank, hideShell. startNewGame(FALSE) then parks actual map loading.
         self.game_logic
             .prepare_native_command_difficulty(dispatch.difficulty_code);
-        #[cfg(feature = "game_client")]
-        if !self.control.game_client.host_presents_startup() {
-            if self.transition.source_new_game_background.is_none() {
-                let mut created = None;
-                let facts = self.receiving_menu_world_facts();
-                let receiving_callback_observation =
-                    self.receiving_control_bar_callback_observation();
-                self.control.game_client
-                    .with_window_event_effects(Some(facts), |effects| {
-                        effects
-                            .admit_control_bar_callback_observation(receiving_callback_observation);
-                        created = Some(effects.with_manager(|manager, effects| {
-                            create_source_background_layout(
-                                manager,
-                                "Menus/BlankWindow.wnd",
-                                effects,
-                            )
-                        }));
-                    });
-                match created {
-                    Some(Ok(layout)) => self.transition.source_new_game_background = Some(layout),
-                    Some(Err(error)) => {
-                        warn!("Cannot prepare native NewGame: Menus/BlankWindow.wnd: {error}");
-                        return Ok(false);
-                    }
-                    None => {
-                        warn!(
-                            "Cannot prepare native NewGame: receiving WindowManager unavailable for Menus/BlankWindow.wnd"
-                        );
-                        return Ok(false);
-                    }
-                }
-            }
-            let root = self
-                .transition.source_new_game_background
-                .as_ref()
-                .and_then(|layout| layout.borrow().get_first_window());
-            let Some(root) = root else {
-                warn!(
-                    "Cannot prepare native NewGame: required Menus/BlankWindow.wnd has no first window"
-                );
-                return Ok(false);
-            };
-            root.borrow_mut()
-                .clear_status(game_client::gui::game_window::WindowStatus::IMAGE);
-        }
         self.game_logic
             .prepare_native_command_mode(dispatch.game_mode);
         let request = if let Some(descriptor) = message.shell_map_launch() {
@@ -527,20 +428,6 @@ impl CnCGameEngine {
             self.update_last_new_game_dispatch(dispatch);
         }
         Ok(started)
-    }
-
-    pub(super) fn destroy_source_new_game_background(&mut self) {
-        #[cfg(feature = "game_client")]
-        if let Some(layout) = self.transition.source_new_game_background.take() {
-            let facts = self.receiving_menu_world_facts();
-            let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-            self.control.game_client
-                .with_window_event_effects(Some(facts), |effects| {
-                    effects.admit_control_bar_callback_observation(receiving_callback_observation);
-                    effects
-                        .with_manager(|manager, effects| manager.destroy_layout(&layout, effects));
-                });
-        }
     }
 
     /// C++ processCommandList dispatches synchronously. The native reset has no
@@ -644,37 +531,3 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
-mod source_background_tests {
-    use super::*;
-
-    #[test]
-    fn actual_source_background_creation_rejects_missing_and_empty_layouts() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut receiving = game_client::gui::window_manager::WindowManager::new();
-        let missing = directory.path().join("SourceMissingBlankWindow-501.wnd");
-        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            assert!(
-                create_source_background_layout(
-                    &mut receiving,
-                    missing.to_str().unwrap(),
-                    effects,
-                )
-                .is_err()
-            );
-            assert_eq!(receiving.window_count(), 0);
-            let empty = directory.path().join("SourceEmptyBlankWindow-501.wnd");
-            std::fs::write(&empty, "FILE_VERSION = 2;\n").unwrap();
-            assert!(matches!(
-                create_source_background_layout(
-                    &mut receiving,
-                    empty.to_str().unwrap(),
-                    effects,
-                ),
-                Err(game_client::gui::game_window::WindowError::InvalidParameter)
-            ));
-            assert_eq!(receiving.window_count(), 0);
-            assert_eq!(receiving.root_window_count(), 0);
-        });
-    }
-}

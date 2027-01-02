@@ -104,7 +104,6 @@ impl CnCGameEngine {
         self.host_invalidate_active_popup_for_world_boundary();
 
         self.transition.pending_match_start = None;
-        self.destroy_source_new_game_background();
 
         // The receiving application keeps its persistent view until map admission
         // resets it. A detached candidate never publishes or replaces this state.
@@ -112,8 +111,6 @@ impl CnCGameEngine {
             &mut self.game_logic.view.session_view,
             &mut logic.view.session_view,
         );
-        #[cfg(feature = "game_client")]
-        self.control.control_bar.discard_pending_command_clicks();
         #[cfg(feature = "game_client")]
         self.control.game_client.clear_pending_client_messages();
         *self.game_logic.host_mut() = logic;
@@ -139,7 +136,7 @@ impl CnCGameEngine {
             self.game_logic.game_mode(),
             crate::game_logic::GameMode::Replay
         ) {
-            self.set_owned_control_bar_scheme("Observer");
+            self.reset_control_bar_for_local_player();
         }
         pending_map_audio.admit_to_live(
             super::super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)
@@ -289,7 +286,6 @@ impl CnCGameEngine {
         // Only admitted replacement cancels a source prepared start. Failed
         // staging/preflight above retains its live pending owner and windows.
         self.transition.pending_match_start = None;
-        self.destroy_source_new_game_background();
         // The staged map starts at the receiving client RNG position.
         // Commit the accepted map's draws even for the pose-only camera path.
         #[cfg(feature = "game_client")]
@@ -311,8 +307,6 @@ impl CnCGameEngine {
             .and_then(|initial| initial.local_slot)
             .or_else(|| logic.local_player_id());
         #[cfg(feature = "game_client")]
-        self.control.control_bar.discard_pending_command_clicks();
-        #[cfg(feature = "game_client")]
         self.control.game_client.clear_pending_client_messages();
         // Retire the old world's communicator before switching name-key
         // namespaces. A hidden campaign list can otherwise outlive its map
@@ -320,12 +314,10 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if !self.host.headless && matches!(self.game_logic.game_mode(),
             crate::game_logic::GameMode::SinglePlayer | crate::game_logic::GameMode::Skirmish) {
-            self.control.game_client.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| {
-                    game_client::gui::callbacks::diplomacy::reset_diplomacy(manager, effects)
-                        .map_err(|error| error.to_string())
-                })
-            }).map_err(HostLoadFailure::Committed)?;
+            self.control.game_client.with_ui_effects(
+                None,
+                game_client::gui::callbacks::diplomacy::reset_diplomacy,
+            );
         }
         let old_logic = self.game_logic.replace(logic);
         if let Some(assets) = self.game_logic.application_assets() {
@@ -682,7 +674,7 @@ impl CnCGameEngine {
             self.game_logic.game_mode(),
             crate::game_logic::GameMode::Replay
         ) {
-            self.set_owned_control_bar_scheme("Observer");
+            self.reset_control_bar_for_local_player();
         }
         // Keep the client companion staged until the first complete frozen
         // frame after the successful world replacement. Actual collection
@@ -706,10 +698,6 @@ impl CnCGameEngine {
         // update controls, after its restored/default camera is installed.
         #[cfg(feature = "game_client")]
         self.initialize_receiving_replay_controls();
-        // The receiving Recorder policy may have been replaced by this commit.
-        // Application definitions remain owned by the existing admitted snapshot.
-        #[cfg(feature = "game_client")]
-        self.configure_receiving_replay_menu();
         let needs_owner = campaign_state
             .as_ref()
             .is_some_and(crate::save_load::campaign_state_requires_owner);

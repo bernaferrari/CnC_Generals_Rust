@@ -8,7 +8,6 @@ use crate::gpui_menu::skirmish::TOGGLE_FAVORITE;
 use crate::save_load::save_file::{read_profile_file, write_profile_file};
 use game_client::gui::{
     callbacks,
-    gadgets::text::ValidationMode,
     native_skirmish,
     skirmish_setup::{SkirmishLobby, SlotState},
 };
@@ -517,7 +516,6 @@ impl Setup {
                             placeholder: "Player".into(),
                             enabled: true,
                             max_bytes: 32,
-                            validation: ValidationMode::None,
                         }));
                     } else {
                         controls.push(choices(
@@ -787,7 +785,7 @@ use crate::lock_or_recover;
 impl CnCGameEngine {
     pub(super) fn open_native_skirmish(&mut self) -> Result<(), String> {
         let cache = self.ensure_receiving_map_cache();
-        native_skirmish::open(self.control.game_client.window_manager_owner_ref(), &cache);
+        native_skirmish::open(&self.control.game_client.ui_owner(), &cache);
         let catalogs = {
             let cache = lock_or_recover(&cache);
             [false, true].map(|system| {

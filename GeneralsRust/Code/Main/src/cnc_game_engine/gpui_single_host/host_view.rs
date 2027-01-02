@@ -409,7 +409,7 @@ impl GeneralsGpuiHostView {
             .size_full()
             .relative()
             .children(self.engine.as_ref().and_then(|engine| engine.application.gpui_menu.as_ref())
-                .and_then(|host| host.surface.render_with_hud(window, Some(&host.hud))))
+                .and_then(|host| host.surface.render(window, &host.hud)))
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
             .child(pointer)

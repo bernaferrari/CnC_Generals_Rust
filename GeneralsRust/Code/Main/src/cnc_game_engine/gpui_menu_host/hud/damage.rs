@@ -382,49 +382,6 @@ impl Marker {
     }
 }
 
-impl Hud {
-    pub(in crate::cnc_game_engine::gpui_menu_host) fn paint_damage(
-        &self,
-        layer: Div,
-        sx: f32,
-        sy: f32,
-    ) -> Div {
-        if self.native_frame.is_some() {
-            return layer;
-        }
-        let Some(marker) = self.damage.as_ref() else {
-            return layer;
-        };
-        let width = self.size.0 as f32 * sx;
-        let height = self.size.1 as f32 * sy;
-        if width < 64. || height < 64. {
-            return layer;
-        }
-        let x = (marker.x * sx).clamp(20., width - 20.);
-        let y = (marker.y * sy).clamp(20., height - 20.);
-        layer.child(
-            div()
-                .absolute()
-                .left(px(x - 13.))
-                .top(px(y - 13.))
-                .size(px(26.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(4.))
-                .bg(rgba(0x261611ea))
-                .border_1()
-                .border_color(rgb(0xff9551))
-                .text_size(px(24.))
-                .line_height(px(24.))
-                .font_weight(FontWeight::BOLD)
-                .text_color(rgb(0xffb76c))
-                .opacity(marker.opacity)
-                .child(marker.glyph),
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,9 +1,7 @@
-//! Synchronous native UI adapter on independent authored window trees.
+//! The script UI of each client reaches only that client.
 use super::NativeScriptUi;
 use crate::game_logic::ScriptUiEffects;
 use game_client::gui::control_bar::ControlBar;
-use game_client::gui::game_window::WindowEventEffects;
-use game_client::gui::window_manager::WindowManager;
 
 #[test]
 fn native_weather_adapter_only_changes_its_borrowed_snow() {
@@ -14,7 +12,7 @@ fn native_weather_adapter_only_changes_its_borrowed_snow() {
         NativeScriptUi::new(
             &mut snow,
             &mut bar,
-            game_client::gui::window_manager::WindowManagerOwner::new(),
+            game_client::gui::ui_state::UiOwner::new(),
         )
         .weather_visible(visible);
         assert_eq!(snow.is_visible(), visible);
@@ -23,78 +21,34 @@ fn native_weather_adapter_only_changes_its_borrowed_snow() {
 }
 
 #[test]
-fn create_window_requires_effects_and_stays_local_to_manager() {
-    WindowEventEffects::with_standalone(|effects| {
-        let mut receiving = WindowManager::new();
-        let mut peer = WindowManager::new();
-        let parent = receiving
-            .create_window(None, 23, 117, 801, 100, effects)
-            .unwrap();
-        let foreign = peer
-            .create_window(None, 41, 211, 1001, 100, effects)
-            .unwrap();
-        assert!(!parent.borrow().is_hidden());
-        assert!(!foreign.borrow().is_hidden());
-    });
-}
-
-#[test]
 fn native_popup_uses_each_receiving_clients_loaded_text() {
     use game_client::core::GameClient;
-    use game_client::gui::gadgets::{ListBox, ListBoxItemData};
-    use game_client::gui::WindowWidget;
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    fn setup(client: &mut GameClient) {
-        let id = NameKeyGenerator::name_to_key("Diplomacy.wnd:ListboxSolo") as i32;
-        client.window_manager_owner().with_manager(|manager| {
-            WindowEventEffects::with_standalone(|effects| {
-                let window = manager.create_window(None, 0, 0, 200, 80, effects).unwrap();
-                let mut window = window.borrow_mut();
-                window.set_id(id);
-                window.set_widget(WindowWidget::ListBox(ListBox::new(id as u32, 0, 0, 200, 80)));
-            });
-        });
-    }
 
     fn show(client: &mut GameClient) -> String {
-        client.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                effects.with_diplomacy(|diplomacy| {
-                    diplomacy.update_briefing_text_translated("", "", true, manager);
-                });
-            });
-        });
-        let owner = client.window_manager_owner();
+        let owner = client.ui_owner();
         let mut messages = Vec::new();
         let (_, snow, _, _, effects, stream, text) =
             client.split_frame_snow_drawable_script_ui_and_hints(&mut messages);
         let mut bar = ControlBar::new();
-        let mut ui = NativeScriptUi::new(snow, &mut bar, owner)
+        NativeScriptUi::new(snow, &mut bar, owner)
             .with_window_effects(effects, stream)
-            .with_game_text(text);
-        ui.popup_message(&crate::game_logic::ScriptPopupMessageRequest {
-            message: "SCRIPT:OwnedPopup".into(),
-            x_percent: 0,
-            y_percent: 0,
-            width: 80,
-            pause: false,
-            pause_music: false,
-            popup_generation: 1,
-        }).unwrap();
-        drop(ui);
-        let id = NameKeyGenerator::name_to_key("Diplomacy.wnd:ListboxSolo") as i32;
-        client.window_manager_owner().with_manager(|manager| {
-            let window = manager.get_window_by_id(id).unwrap();
-            let window = window.borrow();
-            match window.widget().unwrap() {
-                WindowWidget::ListBox(listbox) => match listbox.get_item_column_data(0, 0).unwrap() {
-                    ListBoxItemData::Text(text) => text.clone(),
-                    _ => panic!("briefing text expected"),
-                },
-                _ => panic!("briefing listbox expected"),
-            }
-        })
+            .with_game_text(text)
+            .popup_message(&crate::game_logic::ScriptPopupMessageRequest {
+                message: "SCRIPT:OwnedPopup".into(),
+                x_percent: 0,
+                y_percent: 0,
+                width: 80,
+                pause: false,
+                pause_music: false,
+                popup_generation: 1,
+            })
+            .unwrap();
+        client
+            .with_ui_effects(None, |effects| {
+                game_client::gui::callbacks::in_game_popup_message::clear_popup_message(effects)
+            })
+            .expect("the popup is on screen")
+            .message
     }
 
     let root = tempfile::tempdir().unwrap();
@@ -109,8 +63,6 @@ fn native_popup_uses_each_receiving_clients_loaded_text() {
     std::fs::write(second_dir.join("map.str"), "SCRIPT:OwnedPopup\n\"Second client\"\nEND\n").unwrap();
     let mut first = GameClient::new().unwrap();
     let mut second = GameClient::new().unwrap();
-    setup(&mut first);
-    setup(&mut second);
     first.admit_map_text(&first_dir.join("world.map"));
     second.admit_map_text(&second_dir.join("world.map"));
     assert_eq!(show(&mut first), "First client");
@@ -186,7 +138,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
         list.append_script(Box::new(script));
         let engine = ScriptEngine::new_in_published_world().unwrap();
         engine.set_script_list_for_player(0, Some(Box::new(list))).unwrap();
-        let owner = client.window_manager_owner();
+        let owner = client.ui_owner();
         let mut messages = Vec::new();
         let (_, snow, _, _, effects, stream, text) =
             client.split_frame_snow_drawable_script_ui_and_hints(&mut messages);

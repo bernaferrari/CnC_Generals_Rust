@@ -7,7 +7,7 @@ impl CnCGameEngine {
     ) -> Result<game_client::gui::callbacks::diplomacy::DiplomacyWorldFacts, String> {
         let multiplayer = self.receiving_observer_multiplayer();
         use game_client::gui::callbacks::diplomacy::{
-            DiplomacyWorldFacts, DiplomaticRelationship, PlayerInfo, PlayerStatus,
+            DiplomacyWorldFacts, PlayerInfo, PlayerStatus,
         };
         let chat = super::chat_owner::chat_world_facts_from_world(&self.game_logic, multiplayer)
             .ok_or("Diplomacy requires an admitted local player")?;
@@ -70,11 +70,6 @@ impl CnCGameEngine {
                         PlayerStatus::Active
                     } else {
                         PlayerStatus::Defeated
-                    },
-                    relationship: if facts.is_local || facts.mutually_allied {
-                        DiplomaticRelationship::Ally
-                    } else {
-                        DiplomaticRelationship::Neutral
                     },
                     is_muted: facts.muted,
                 },

@@ -1,6 +1,6 @@
-//! Read-only projection of the authored score table and Tactical Analysis.
+//! The score table and Tactical Analysis of a finished match.
 use super::MenuImage;
-use game_client::gui::{GameWindow, WindowWidget, window_manager::WindowManager};
+use game_client::gui::UiState;
 use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, FontWeight, IntoElement, ObjectFit, SharedString, base::ColorTokens, div, img,
@@ -10,32 +10,7 @@ use gpui_kit::{
 mod comparison;
 pub(super) use comparison::ReportTab;
 
-const HEADINGS: [&str; 8] = [
-    "PlayerName",
-    "UnitsBuilt",
-    "UnitsLost",
-    "UnitsDestroyed",
-    "BuildingsConstructed",
-    "BuildingsLost",
-    "BuildingsDestroyed",
-    "SuppliesCollected",
-];
-const CELLS: [&str; 8] = [
-    "Player",
-    "UnitsBuilt",
-    "UnitsLost",
-    "UnitsDestroyed",
-    "BuildingsBuilt",
-    "BuildingsLost",
-    "BuildingsDestroyed",
-    "Resources",
-];
-const PARENT: &str = "ScoreScreen.wnd:ParentScoreScreen";
-const WINNER: &str = "ScoreScreen.wnd:GameWindowWinner";
-const ADVICE: &str = "ScoreScreen.wnd:ListboxWarschoolAdvice";
-const ADVICE_TITLE: &str = "ScoreScreen.wnd:StaticTextWarSchool";
-
-/// Artwork from the same mapped image catalog as the retail WND.
+/// Artwork from the same mapped image catalog as the original.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct ScoreArtwork {
     backdrop: Option<MenuImage>,
@@ -76,9 +51,8 @@ pub(super) fn action_label(label: &str) -> &str {
 impl ScoreSummary {
     pub(crate) fn from_snapshot(
         snapshot: &game_client::gui::callbacks::score_screen::ScoreScreenAcademySnapshot,
-        manager: &WindowManager,
+        manager: &UiState,
     ) -> Self {
-        use game_client::gui::callbacks::score_screen::native;
         let label = |key: &str, fallback: &str| {
             let value = manager.fetch_game_text(key);
             if value.trim().is_empty() || value == key || value.starts_with("MISSING:") {
@@ -87,7 +61,7 @@ impl ScoreSummary {
                 value.replace('&', "")
             }
         };
-        let rows = native::rows(snapshot).into_iter().map(|row| {
+        let rows = game_client::gui::callbacks::score_screen::rows(snapshot).into_iter().map(|row| {
             let mut cells = [const { String::new() }; 8];
             cells[0] = match row.label.as_str() {
                 "GUI:Player" => label("GUI:Player", "Player"),
@@ -134,116 +108,6 @@ impl ScoreSummary {
 
     pub(crate) fn challenge_result(&mut self, header: String, remarks: String) {
         self.advice = Some((header, vec![remarks]));
-    }
-
-    pub(crate) fn capture(manager: &WindowManager) -> Option<Self> {
-        let visible = |name: &str| {
-            manager
-                .find_window_by_name(name)
-                .filter(|window| !window.borrow().is_hidden())
-        };
-        let text = |field: &str, row: &str| {
-            visible(&format!("ScoreScreen.wnd:StaticText{field}{row}"))
-                .map(|window| window.borrow().get_text().to_owned())
-                .unwrap_or_default()
-        };
-        let image_name = |name: &str| {
-            visible(name)?
-                .borrow()
-                .get_enabled_draw_data(0)?
-                .image
-                .map(|image| image.name)
-        };
-        let headings = HEADINGS.map(|field| text(field, ""));
-        if headings[0].is_empty() && visible(PARENT).is_none() {
-            return None;
-        }
-        let rows: Vec<_> = (0..8)
-            .filter_map(|index| {
-                let row = index.to_string();
-                let player = visible(&format!("ScoreScreen.wnd:StaticTextPlayer{row}"))?;
-                let color = player.borrow().instance_data().enabled_text.color;
-                let mut cells = CELLS.map(|field| text(field, &row));
-                // ScoreScreen.cpp shows either a named observer or numeric
-                // counters. An unpopulated WND still exposes all eight rows
-                // with sample labels such as "##", "Units Lost" and "$$$".
-                if cells[0].trim().is_empty() {
-                    return None;
-                }
-                let stats = &cells[1..];
-                if stats.iter().all(|value| value.trim().is_empty()) {
-                    let observer = text("Observer", &row);
-                    if observer.is_empty() {
-                        return None;
-                    }
-                    cells[0].push_str(" · ");
-                    cells[0].push_str(&observer);
-                } else if !stats.iter().any(|value| value.trim().parse::<i64>().is_ok()) {
-                    return None;
-                }
-                if matches!(cells[0].as_str(), "GUI:EasyAI" | "GUI:MediumAI" | "GUI:HardAI") {
-                    let label = manager.fetch_game_text(&cells[0]);
-                    if !label.is_empty() && !label.starts_with("MISSING:") {
-                        cells[0] = label;
-                    }
-                }
-                Some(ScoreRow {
-                    cells,
-                    totals: None,
-                    color,
-                    icon: None,
-                    icon_name: image_name(&format!("{WINNER}{row}")),
-                })
-            })
-            .collect();
-        let advice = visible(ADVICE_TITLE)
-            .zip(visible(ADVICE))
-            .and_then(|(title, window)| {
-                let window = window.borrow();
-                let Some(WindowWidget::ListBox(list)) = window.widget() else {
-                    return None;
-                };
-                let entries: Vec<_> = list.items().iter()
-                    .filter(|item| !item.text.trim().is_empty())
-                    .map(|item| item.text.clone()).collect();
-                (!entries.is_empty()).then(|| (title.borrow().get_text().to_owned(), entries))
-            });
-        // The shell map can already be running by the next projection.
-        // The score window owns the outgoing match, including frame zero.
-        let report = visible(PARENT).and_then(|parent| {
-            use game_client::gui::callbacks::score_screen::ScoreScreenAcademySnapshot;
-            let parent = parent.borrow();
-            let snapshot = parent.get_user_data::<ScoreScreenAcademySnapshot>()?;
-            Some(MatchReport {
-                map: super::save_map_label_with_text(&snapshot.map_name, |key| manager.fetch_game_text(key)),
-                elapsed: snapshot.end_frame / generals_sim::time::LOGIC_HZ,
-                replay: snapshot.replay_multiplayer.is_some(),
-            })
-        });
-        Some(Self {
-            report,
-            headings,
-            rows,
-            advice,
-            artwork: ScoreArtwork::default(),
-            backdrop_name: image_name(PARENT),
-        })
-    }
-
-    pub(crate) fn owns_window(window: &GameWindow) -> bool {
-        let name = window.get_name();
-        if matches!(name, ADVICE | ADVICE_TITLE) || name.starts_with(WINNER) {
-            return true;
-        }
-        let Some(suffix) = name.strip_prefix("ScoreScreen.wnd:StaticText") else {
-            return false;
-        };
-        HEADINGS.contains(&suffix)
-            || CELLS.iter().chain(["Observer"].iter()).any(|prefix| {
-                suffix
-                    .strip_prefix(prefix)
-                    .is_some_and(|row| row.len() == 1 && row.as_bytes()[0].is_ascii_digit())
-            })
     }
 
     pub(crate) fn resolve_artwork(&mut self, mut export: impl FnMut(&str) -> Option<MenuImage>) {
@@ -401,7 +265,6 @@ impl ScoreSummary {
                             .border_color(outline),
                     )
                     .children(self.rows.iter().enumerate().map(|(idx, entry)| {
-                        // WND WinColor stores ARGB. GPUI rgba expects RGBA.
                         row(&entry.cells, false, entry.icon.as_ref(), idx % 2 == 1, Some(entry.color))
                             .text_color(rgba(0xeaf2faff))
                     }))
@@ -447,7 +310,6 @@ impl ScoreSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_client::gui::{gadgets::ListBox, game_window::WindowEventEffects};
 
     #[test]
     fn score_action_uses_the_localized_command() {
@@ -456,97 +318,5 @@ mod tests {
         assert_eq!(action_label("Rejouer ?"), "Rejouer");
         assert_eq!(action_label("继续？"), "继续");
         assert_eq!(action_label("Continue"), "Continue");
-    }
-
-    #[test]
-    fn projects_score_columns_and_advice_as_read_only_content() {
-        crate::game_logic::ensure_world_ambient();
-        let mut manager = WindowManager::new();
-        WindowEventEffects::with_standalone(|effects| {
-            let mut text = |name: &str, value: &str| {
-                let window = manager.create_window(None, 0, 0, 160, 40, effects).unwrap();
-                window.borrow_mut().set_name(name);
-                window.borrow_mut().set_text(value).unwrap();
-                window.borrow_mut().hide(false, &mut manager).unwrap();
-                window
-            };
-            text("ScoreScreen.wnd:StaticTextPlayerName", "Player Name");
-            text("ScoreScreen.wnd:StaticTextPlayer0", "USA");
-            text("ScoreScreen.wnd:StaticTextUnitsBuilt0", "12");
-            text("ScoreScreen.wnd:StaticTextPlayer1", "PlayerName");
-            text("ScoreScreen.wnd:StaticTextUnitsBuilt1", "##");
-            text("ScoreScreen.wnd:StaticTextObserver1", "Observer");
-            text("ScoreScreen.wnd:StaticTextPlayer2", "Viewer");
-            text("ScoreScreen.wnd:StaticTextObserver2", "Observer");
-            for (window, name) in [
-                (text(PARENT, ""), "USAScoreScreen"),
-                (text(&format!("{WINNER}0"), ""), "USABadge"),
-            ] {
-                window
-                    .borrow_mut()
-                    .set_enabled_image(
-                        0,
-                        game_client::gui::game_window::Image {
-                            name: name.into(),
-                            width: 20,
-                            height: 20,
-                        },
-                    )
-                    .unwrap();
-            }
-            text(ADVICE_TITLE, "Tactical Analysis");
-            let advice = text(ADVICE, "");
-            let mut list = ListBox::new(1, 0, 0, 400, 100);
-            list.add_item("Protect your supplies.");
-            advice.borrow_mut().set_widget(WindowWidget::ListBox(list));
-        });
-        use game_client::gui::callbacks::score_screen::ScoreScreenAcademySnapshot;
-        let parent = manager.find_window_by_name(PARENT).unwrap();
-        parent.borrow_mut().set_user_data(ScoreScreenAcademySnapshot {
-            end_frame: 19 * generals_sim::time::LOGIC_HZ + 1,
-            show_advice: true,
-            advice: Default::default(),
-            player_roster: None,
-            is_single_player: None,
-            is_skirmish: Some(true),
-            session_difficulty: None,
-            skirmish_outcome: None,
-            replay_multiplayer: None,
-            map_name: "Maps/Alpine Assault/alpine assault.map".into(),
-            recorded_replay: None,
-        });
-        let mut summary = ScoreSummary::capture(&manager).unwrap();
-        let report = summary.report.as_ref().unwrap();
-        assert_eq!(report.elapsed, 19);
-        assert_eq!(report.map, "Alpine Assault");
-        assert!(!report.replay);
-        let mut snapshot = parent.borrow()
-            .get_user_data::<ScoreScreenAcademySnapshot>().unwrap().clone();
-        snapshot.replay_multiplayer = Some(false);
-        parent.borrow_mut().set_user_data(snapshot);
-        assert!(ScoreSummary::capture(&manager).unwrap().report.unwrap().replay);
-        summary.resolve_artwork(|name| Some(MenuImage::File(format!("{name}.png").into())));
-        assert_eq!(
-            summary.backdrop_art(),
-            Some(&MenuImage::File("USAScoreScreen.png".into()))
-        );
-        assert_eq!(
-            summary.rows[0].icon.as_ref(),
-            Some(&MenuImage::File("USABadge.png".into()))
-        );
-        assert_eq!(summary.rows.len(), 2);
-        assert_eq!(summary.rows[1].cells[0], "Viewer · Observer");
-        assert!(summary.rows[1].cells[1..].iter().all(String::is_empty));
-        let observer = manager.find_window_by_name("ScoreScreen.wnd:StaticTextObserver1").unwrap();
-        assert!(ScoreSummary::owns_window(&observer.borrow()));
-        assert_eq!(summary.rows[0].cells[0], "USA");
-        assert_eq!(summary.rows[0].cells[1], "12");
-        assert_eq!(
-            summary.advice,
-            Some((
-                "Tactical Analysis".into(),
-                vec!["Protect your supplies.".into()]
-            ))
-        );
     }
 }

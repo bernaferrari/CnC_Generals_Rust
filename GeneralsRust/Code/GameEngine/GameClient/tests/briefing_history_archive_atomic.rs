@@ -1,15 +1,8 @@
 use game_client_rust::core::game_client::{GameClient, GameClientDrawableArchive};
-use game_client_rust::gui::callbacks::diplomacy::{
-    get_briefing_text_list, update_diplomacy_briefing_text,
-};
 
 fn add_briefing(client: &mut GameClient, text: &str) {
-    client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            effects.with_diplomacy(|owner| {
-                update_diplomacy_briefing_text(text, false, manager, owner)
-            });
-        });
+    client.with_ui_effects(None, |effects| {
+        effects.with_diplomacy(|owner| owner.update_briefing_text(text, false));
     });
 }
 
@@ -23,7 +16,7 @@ fn bind_world() -> game_engine::common::common_services::CommonServicesScope {
 }
 
 fn history(client: &GameClient) -> Vec<String> {
-    get_briefing_text_list(client.diplomacy())
+    client.diplomacy().briefing_text_list().to_vec()
 }
 
 #[test]

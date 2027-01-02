@@ -65,7 +65,7 @@ pub struct ExecutableSmokeResult {
     pub status: String,
     pub detail: String,
     /// True only via `retail_windowed_playable_claim` (all five flags).
-    /// Headless host smoke never sets `window_visible` / `wnd_widget_tree_nav`.
+    /// Headless host smoke never sets `window_visible` / `menu_navigation`.
     /// Residual-pack honesty must not OR into this flag (`host_wave_inflation`).
     pub playable_claim: bool,
     /// Honest headless vertical slice: shell WND + skirmish latch chain
@@ -78,7 +78,7 @@ pub struct ExecutableSmokeResult {
     pub process_started: bool,
     pub reached_menu: bool,
     /// Retail shell WND: shell active with MainMenu/Skirmish layout on stack.
-    pub shell_wnd_ok: bool,
+    pub shell_ok: bool,
     pub reached_ingame: bool,
     /// Runtime-host select+move command accepted (not WND click; still not full playable_claim).
     pub gameplay_cmd_ok: bool,
@@ -116,12 +116,12 @@ pub struct ExecutableSmokeResult {
     /// Host published a visible (non-headless) OS window.
     pub window_visible: bool,
     /// Host published a hit-verified WND widget-tree LeftDown/Up click.
-    pub wnd_widget_tree_nav: bool,
+    pub menu_navigation: bool,
     /// Physical winit command after a physical WND menu→match transition.
     /// Never set by runtime-host control-file commands.
     pub interactive_gameplay: bool,
     /// Comma-separated names of the five retail sit-through flags that are still
-    /// false (`window_visible`, `wnd_widget_tree_nav`, `live_frame_ok`, `ingame`,
+    /// false (`window_visible`, `menu_navigation`, `live_frame_ok`, `ingame`,
     /// `gameplay`). Empty only when `playable_claim` is true.
     pub retail_sit_through_missing: String,
     /// Peak InGame unit mesh render_item_count from host status (world draw residual).
@@ -171,24 +171,18 @@ impl ExecutableSmokeResult {
         capture_promoted || windowed_surface_presented
     }
 
-    /// Named gadgets that count as MainMenu → Skirmish (not Parent/Ruler/Options).
-    pub fn wnd_nav_gadget_is_skirmish_path(name: &str) -> bool {
-        let n = name.to_ascii_lowercase();
-        n.contains("buttonskirmish")
-            || n.contains("buttonstart")
-            || n.contains("skirmishgameoptions")
-    }
+
 
     /// Honest retail `playable_claim`: all five must be true. Headless host smoke
-    /// never passes `window_visible` / `wnd_widget_tree_nav`.
+    /// never passes `window_visible` / `menu_navigation`.
     pub fn retail_windowed_playable_claim(
         window_visible: bool,
-        wnd_widget_tree_nav: bool,
+        menu_navigation: bool,
         gpu_present: bool,
         ingame: bool,
         gameplay: bool,
     ) -> bool {
-        window_visible && wnd_widget_tree_nav && gpu_present && ingame && gameplay
+        window_visible && menu_navigation && gpu_present && ingame && gameplay
     }
 
     /// Headless smoke must keep `playable_claim == false`. Windowed smoke may
@@ -208,7 +202,7 @@ impl ExecutableSmokeResult {
         if self.windowed_launch {
             if Self::retail_windowed_playable_claim(
                 self.window_visible,
-                self.wnd_widget_tree_nav,
+                self.menu_navigation,
                 self.live_frame_ok,
                 self.reached_ingame,
                 self.interactive_gameplay,
@@ -226,7 +220,7 @@ impl ExecutableSmokeResult {
     /// Empty iff `retail_windowed_playable_claim` would be true.
     pub fn retail_sit_through_missing_flags(
         window_visible: bool,
-        wnd_widget_tree_nav: bool,
+        menu_navigation: bool,
         live_frame_ok: bool,
         ingame: bool,
         gameplay: bool,
@@ -235,8 +229,8 @@ impl ExecutableSmokeResult {
         if !window_visible {
             missing.push("window_visible");
         }
-        if !wnd_widget_tree_nav {
-            missing.push("wnd_widget_tree_nav");
+        if !menu_navigation {
+            missing.push("menu_navigation");
         }
         if !live_frame_ok {
             missing.push("live_frame_ok");
@@ -262,14 +256,14 @@ impl ExecutableSmokeResult {
         // Fifth flag: physical/inject RMB order latch, not host select/move residual.
         self.retail_sit_through_missing = Self::retail_sit_through_missing_flags(
             self.window_visible,
-            self.wnd_widget_tree_nav,
+            self.menu_navigation,
             self.live_frame_ok,
             self.reached_ingame,
             self.interactive_gameplay,
         );
         self.playable_claim = Self::retail_windowed_playable_claim(
             self.window_visible,
-            self.wnd_widget_tree_nav,
+            self.menu_navigation,
             self.live_frame_ok,
             self.reached_ingame,
             self.interactive_gameplay,
@@ -285,7 +279,7 @@ impl ExecutableSmokeResult {
             || (self.presentation_frame_ok
                 && self.presentation_live_fallback_ok
                 && self.max_shared_presentation_objects > 0);
-        self.host_vertical_slice_ok = self.shell_wnd_ok
+        self.host_vertical_slice_ok = self.shell_ok
             && self.skirmish_menu_ok
             && self.skirmish_start_click_ok
             && self.reached_ingame
@@ -309,7 +303,7 @@ impl Default for ExecutableSmokeResult {
             executable_host_ok: false,
             process_started: false,
             reached_menu: false,
-            shell_wnd_ok: false,
+            shell_ok: false,
             reached_ingame: false,
             gameplay_cmd_ok: false,
             accepted: BitFlags::empty(),
@@ -323,7 +317,7 @@ impl Default for ExecutableSmokeResult {
             live_frame_ok: false,
             present_capture_ok: false,
             window_visible: false,
-            wnd_widget_tree_nav: false,
+            menu_navigation: false,
             interactive_gameplay: false,
             retail_sit_through_missing: Self::retail_sit_through_missing_flags(
                 false, false, false, false, false,

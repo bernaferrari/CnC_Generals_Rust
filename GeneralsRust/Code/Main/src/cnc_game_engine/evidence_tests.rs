@@ -7,55 +7,31 @@
 
 use super::InteractivePlayabilityEvidence;
 
-#[test]
-fn scripted_or_hover_only_input_cannot_claim_retail_navigation() {
-    let mut evidence = InteractivePlayabilityEvidence::default();
-    evidence.note_menu_wnd_click(true, true, false);
-    evidence.note_skirmish_path_gadget(true, "MainMenu.wnd:ButtonSkirmish");
-    evidence.note_offline_match_started(true, true);
-    evidence.note_gameplay_order(true, true);
 
-    assert!(!evidence.wnd_menu_to_match_complete());
-    assert!(!evidence.gameplay_complete());
-}
 
 #[test]
 fn physical_offline_menu_to_match_and_order_completes_evidence() {
-    // handle_mouse_button_input only latches when windowed+consumed+hit all true.
     let mut evidence = InteractivePlayabilityEvidence::default();
-    evidence.note_menu_wnd_click(true, true, true);
-    evidence.note_skirmish_path_gadget(true, "MainMenu.wnd:ButtonSkirmish");
+    evidence.note_menu_click(true);
     evidence.note_offline_match_started(true, true);
     evidence.note_gameplay_order(true, true);
 
-    assert!(evidence.wnd_menu_to_match_complete());
+    assert!(evidence.menu_to_match_complete());
     assert!(evidence.gameplay_complete());
 }
 
 #[test]
 fn network_or_headless_paths_do_not_complete_retail_evidence() {
     let mut evidence = InteractivePlayabilityEvidence::default();
-    evidence.note_menu_wnd_click(false, true, true);
-    evidence.note_skirmish_path_gadget(false, "MainMenu.wnd:ButtonSkirmish");
+    evidence.note_menu_click(false);
     evidence.note_offline_match_started(true, false);
     evidence.note_gameplay_order(false, true);
 
-    assert!(!evidence.wnd_menu_to_match_complete());
+    assert!(!evidence.menu_to_match_complete());
     assert!(!evidence.gameplay_complete());
 }
 
-#[test]
-fn headless_or_miss_hit_cannot_latch_menu_click() {
-    let mut a = InteractivePlayabilityEvidence::default();
-    a.note_menu_wnd_click(false, true, true);
-    assert!(!a.menu_wnd_click, "headless must fail closed");
-    let mut b = InteractivePlayabilityEvidence::default();
-    b.note_menu_wnd_click(true, false, true);
-    assert!(!b.menu_wnd_click, "non-consumed click must fail closed");
-    let mut c = InteractivePlayabilityEvidence::default();
-    c.note_menu_wnd_click(true, true, false);
-    assert!(!c.menu_wnd_click, "miss hit must fail closed");
-}
+
 
 #[test]
 fn gameplay_order_without_selection_or_menu_match_does_not_latch() {
@@ -65,8 +41,7 @@ fn gameplay_order_without_selection_or_menu_match_does_not_latch() {
     assert!(!evidence.gameplay_complete());
     assert!(!evidence.gameplay_order);
 
-    evidence.note_menu_wnd_click(true, true, true);
-    evidence.note_skirmish_path_gadget(true, "MainMenu.wnd:ButtonSkirmish");
+    evidence.note_menu_click(true);
     evidence.note_offline_match_started(true, true);
     // Menu→match done but no selection.
     evidence.note_gameplay_order(true, false);
@@ -123,25 +98,15 @@ fn physical_popup_save_load_requires_confirmed_physical_successes_in_order() {
     assert!(evidence.save_load_continue_complete());
 }
 
-#[test]
-fn options_chrome_is_not_skirmish_path_and_cannot_complete_wnd_nav() {
-    let mut evidence = InteractivePlayabilityEvidence::default();
-    evidence.note_menu_wnd_click(true, true, true);
-    evidence.note_skirmish_path_gadget(true, "MainMenu.wnd:ButtonOptions");
-    evidence.note_offline_match_started(true, true);
-    assert!(!evidence.skirmish_path);
-    assert!(!evidence.wnd_menu_to_match_complete());
-}
+
 
 #[test]
-fn inject_miss_leaves_menu_click_false_and_claim_incomplete() {
-    // Simulates inject_winit_equivalent_named_gadget_click miss: handle never
-    // sees windowed+consumed+hit, so note_menu_wnd_click is never called with
-    // all trues. start_game alone cannot complete menu→match.
+fn a_start_command_without_a_menu_click_is_not_evidence() {
+    // A start command alone cannot complete menu→match.
     let mut evidence = InteractivePlayabilityEvidence::default();
     evidence.note_offline_match_started(true, true);
-    assert!(!evidence.match_started_from_menu_wnd);
-    assert!(!evidence.wnd_menu_to_match_complete());
+    assert!(!evidence.match_started_from_menu);
+    assert!(!evidence.menu_to_match_complete());
     evidence.note_gameplay_order(true, true);
     assert!(!evidence.gameplay_complete());
 }

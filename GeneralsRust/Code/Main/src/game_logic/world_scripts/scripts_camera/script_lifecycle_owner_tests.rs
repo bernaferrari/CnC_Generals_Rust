@@ -570,9 +570,6 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
             &mut self,
             _: &mut crate::presentation_frame::camera::SessionCamera,
             _: bool,
-            _: bool,
-            _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-            _: bool,
         ) {
             unreachable!("this script never changes letterbox mode");
         }

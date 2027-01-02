@@ -1,4 +1,5 @@
 use super::*;
+use crate::cnc_game_engine::gpui_menu_host::native_shell::ShellAction;
 
 impl CnCGameEngine {
     /// Via `host_route_shell_owned_screen_change`.
@@ -10,8 +11,7 @@ impl CnCGameEngine {
         self.host_route_shell_owned_screen_change(screen)
     }
 
-    /// Host shell-owned screen route (MainMenu/Options/Credits/
-    /// LoadGame/Skirmish WND push path).
+    /// Screens of the soft UI that the shell owns.
     pub(in crate::cnc_game_engine) fn host_route_shell_owned_screen_change(
         &mut self,
         screen: Screen,
@@ -19,13 +19,9 @@ impl CnCGameEngine {
         // Host shell screen route.
         match screen {
             Screen::MainMenu => self.enter_shell_menu_from_runtime_host(None)?,
-            Screen::Options => self.enter_shell_options_from_runtime_host()?,
-            Screen::Credits => {
-                self.enter_shell_screen_from_runtime_host(Some("Credits"), "Menus/CreditsMenu.wnd")?
-            }
-            Screen::LoadGame => {
-                self.enter_shell_screen_from_runtime_host(Some("LoadGame"), "Menus/SaveLoad.wnd")?
-            }
+            Screen::Options => self.enter_shell_page("Options", ShellAction::Options)?,
+            Screen::Credits => self.enter_shell_page("Credits", ShellAction::Credits)?,
+            Screen::LoadGame => self.enter_shell_page("LoadGame", ShellAction::LoadGame)?,
             Screen::Skirmish => self.enter_shell_menu_from_runtime_host(Some("Skirmish"))?,
             _ => {}
         }
@@ -62,7 +58,6 @@ impl CnCGameEngine {
                 // Radar movies use InGameUI path when available.
                 // C++ doMoviePlayRadar only attempts the receiving InGameUI
                 // radar path; a missing window or media title is silently ignored.
-                let _ = self.control.game_client.play_radar_movie(name);
             }
         }
         // C++ ScriptActions.cpp:2705-2716 one-shot playMovie parity: each script
@@ -294,10 +289,7 @@ impl CnCGameEngine {
         // not discarded. Still calls `host_load_map_or_default` (does not skip).
         if let Some(mut pending) = self.transition.pending_match_start.take() {
             #[cfg(feature = "game_client")]
-            if !self
-                .advance_cpp_load_screen_prelude(&mut pending)
-                .map_err(anyhow::Error::msg)?
-            {
+            if !self.advance_load_screen_prelude(&mut pending) {
                 self.transition.pending_match_start = Some(pending);
                 return Ok(());
             }

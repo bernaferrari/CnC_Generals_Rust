@@ -23,19 +23,7 @@ mod artwork;
 mod challenge;
 use active_menu::RENDER_LIMIT;
 use challenge::challenge_text;
-mod controls;
-mod screen_projection;
 pub(in crate::cnc_game_engine) const GRID_KEYS: &[u8; 14] = b"qawsedrftgyhuj";
-pub(in crate::cnc_game_engine) fn hud_input_available(manager: &WindowManager) -> bool {
-    manager.modal_window().is_none() && manager.get_capture().is_none()
-        && manager.get_grab_window().is_none()
-}
-pub(in crate::cnc_game_engine) fn grid_button_available(win: &GameWindow) -> bool {
-    use game_client::gui::game_window::WindowState;
-    win.is_enabled() && !win.is_hidden()
-        && !win.get_status().intersects(WindowStatus::NO_INPUT | WindowStatus::NOT_READY)
-        && !win.instance_data().state.contains(WindowState::DISABLED)
-}
 use play_options::PlayOptions;
 use super::{CnCGameEngine, GameState};
 use self::save_browser::gallery_map_label;
@@ -45,22 +33,12 @@ use crate::gpui_menu::{
     ChallengeCard, CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuImage, MenuTextEdit, StartPosition,
 };
-use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
-use game_client::gui::window_manager::WindowManager;
-use game_client::gui::{GameWindow, WindowLayout, WindowStatus, WindowWidget};
-use std::collections::BTreeMap;
+use game_client::gui::ui_state::UiState;
 use std::path::{Path, PathBuf};
 use active_menu::active_menu;
 use artwork::{
     MenuArtCache, crop_menu_artwork, decode_menu_page, map_thumbnail, save_map_path,
 };
-use challenge::{
-    GENERAL_POSITION, fill_challenge_briefing, hover_challenge_general, project_challenge_roster,
-};
-use controls::{ControlProjection, collect_controls};
-#[cfg(test)]
-use controls::{capture_loading_window, loading_map_preview};
-use screen_projection::{CAREER_STATS, project_screen, projects_layout};
 
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
@@ -72,14 +50,10 @@ pub(super) struct GpuiMenuHost {
     pub(super) loading_video: loading_video::LoadingVideo,
     pub(crate) hud: hud::Hud,
     pub(crate) surface: surface::Surface,
-    pub(super) hud_enabled: bool,
     hud_art: hud::HudArt,
-    hud_scratch: hud::Hud,
     damage: Option<hud::damage::Alert>,
     pub(super) alert_history: hud::damage::AlertHistory,
     pub(super) portrait_page: usize,
-    squad_pressed: bool,
-    roster_layout: Option<hud::RosterLayout>,
     pub(super) projected_window: Option<game_client::gui::callbacks::ProjectedWindowSize>,
     pub(super) modern_camera: bool,
     pub(super) pending_modern_camera: bool,
@@ -128,10 +102,9 @@ impl GpuiMenuHost {
         self.user_data_root.as_ref().map(|root| root.join("Screenshots"))
     }
 
-    pub(super) fn new(user_data_root: Option<&Path>, classic_hud: bool) -> Self {
+    pub(super) fn new(user_data_root: Option<&Path>) -> Self {
         Self {
             user_data_root: user_data_root.map(Path::to_path_buf),
-            hud_enabled: !classic_hud,
             ..Self::default()
         }
     }
@@ -151,8 +124,8 @@ impl GpuiMenuHost {
 
 pub(super) enum MenuProjection {
     Active(MenuScreen),
-    /// WND is mid-transition between shell menus (e.g. MainMenu -> OptionsMenu).
-    /// Keep the GPUI window alive so the Winit window does not flash forward and back.
+    /// No page is ready yet. Keep showing the last one, so the battlefield
+    /// does not flash through between two menus.
     Transitioning,
     Close,
 }
@@ -166,38 +139,12 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             return MenuProjection::Transitioning;
         }
-        // Before the synchronous map load the old lobby can still appear
-        // first in the root list. Project the newly initialized layout directly.
+        // The loading screen replaces the lobby before the synchronous map load.
         let deployment = self
             .application
             .gpui_menu
             .as_ref()
-            .and_then(|host| host.native_loading.clone())
-            .or_else(|| {
-                self.application
-                    .gpui_menu
-                    .as_ref()
-                    .and_then(|host| host.prepared_map.as_ref())
-                    .and(self.startup.active_load_screen)
-                    .and_then(|kind| {
-                        self.control
-                            .game_client
-                            .window_manager_owner_ref()
-                            .with_manager_ref(|manager| {
-                                let root =
-                                    game_client::gui::load_screen::descriptor_for_kind(kind).root;
-                                let layout =
-                                    manager.find_window_by_name(root)?.borrow().get_layout()?;
-                                project_screen(
-                                    &layout.borrow(),
-                                    None,
-                                    GameState::Loading,
-                                    manager,
-                                    None,
-                                )
-                            })
-                    })
-            });
+            .and_then(|host| host.native_loading.clone());
         let mut screen = match deployment
             .map(MenuProjection::Active)
             .unwrap_or_else(|| active_menu(self))
@@ -231,8 +178,7 @@ impl CnCGameEngine {
                 && let Some(MenuControl::LoadingBriefing(info)) = screen.controls.iter_mut()
                     .find(|control| matches!(control, MenuControl::LoadingBriefing(_)))
             {
-                // The retail backdrop has baked-in empty frames at the WND
-                // coordinates. Use the shell logo above the GPUI map card.
+                // The retail backdrop has baked-in empty frames. Use the shell logo above the GPUI map card.
                 screen.shell_backdrop = None;
                 info.battlefield = gallery_map_label(&self.control.game_client, map_name);
                 if info.map.image.is_none()
@@ -242,7 +188,7 @@ impl CnCGameEngine {
                         &self.game_logic.services.world_services,
                         &self.application.application_assets);
                 }
-                // ShellGameLoadScreen has no WND map rectangle for replays.
+                // ShellGameLoadScreen has no map preview for replays.
                 if (info.map.width == 0 || info.map.height == 0)
                     && let Some((width, height)) = info.map.image.as_ref().and_then(MenuImage::dimensions)
                 {
@@ -255,195 +201,22 @@ impl CnCGameEngine {
         MenuProjection::Active(screen)
     }
 
-    fn sync_order_button_draft(&mut self, right: bool) -> Result<(), String> {
-        self.with_receiving_menu_effects(|effects| {
-            game_client::gui::callbacks::menu_callbacks::set_order_button_draft(right, effects)
-        })
-    }
-
+    /// Every page handles its own actions. The first owner that recognizes
+    /// one consumes it.
     pub(super) fn apply_gpui_menu_action(
         &mut self,
         layout: &str,
-        mut action: MenuAction,
-        edits: Vec<MenuTextEdit>,
+        action: &MenuAction,
+        edits: &[MenuTextEdit],
     ) -> Result<(), String> {
-        if self.handle_native_options(layout, &action)? {
-            return Ok(());
-        }
-        if self.handle_native_score(layout, &action, &edits)? {
-            return Ok(());
-        }
-        if self.handle_native_skirmish(layout, &action, &edits)? {
-            return Ok(());
-        }
-        if self.handle_native_replay(layout, &action, &edits)? {
-            return Ok(());
-        }
-        if self.handle_save_action(layout, &mut action, &edits)? {
-            return Ok(());
-        }
-        if self.handle_native_pause(layout, &action)? {
-            return Ok(());
-        }
-        if self.handle_native_action(layout, &action)? {
-            return Ok(());
-        }
-        // Shell layouts survive world changes. Reinitializing a returning
-        // layout (e.g. ScoreScreen -> Skirmish) must use the same name keys
-        // as the shell tick that created its controls. Only live match
-        // overlays need the simulation services for their callbacks.
-        let services = (self.get_state() != GameState::Menu)
-            .then(|| std::sync::Arc::clone(&self.game_logic.services.world_services));
-        let commit_edits = |effects: &mut game_client::gui::game_window::WindowEventEffects<'_>| {
-            edits.iter().all(|edit| {
-                game_client::gui::game_window::set_named_menu_text(&edit.name, &edit.value, effects)
-            })
-        };
-        // A GPUI-only choice cannot navigate. Avoid borrowing the legacy
-        // input stack and rebuilding the entire screen for a draft change.
-        if let MenuAction::Select { name, index } = &action
-            && name.starts_with("GPUI:")
-        {
-            if layout != "optionsmenu.wnd" {
-                return Ok(());
-            }
-            if !edits.is_empty() {
-                let mut save_edits = || self.with_receiving_menu_effects(commit_edits);
-                let committed = match services {
-                    Some(services) => gamelogic::system::engine_stores::with_world_services(&services, save_edits),
-                    None => save_edits(),
-                }?;
-                if !committed {
-                    return Ok(());
-                }
-            }
-            if let Some(host) = self.application.gpui_menu.as_mut() {
-                let previous = host.pending_modern_camera;
-                host.select_option(name, *index, &mut self.clock.render_limit.pending);
-                if previous != host.pending_modern_camera {
-                    // Only the order checkbox is shared with the legacy settings page.
-                    let right = game_client::gui::callbacks::menu_callbacks::right_click_orders(
-                        self.control.ui_manager.options_preferences_mut(), host.pending_modern_camera,
-                    );
-                    self.sync_order_button_draft(right)?;
-                }
-            }
-            return Ok(());
-        }
-        let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
-            && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
-        use game_client::gui::game_window::{MenuButtonRoute, menu_button_route};
-        let mut reset_controls = false;
-        let dispatch = || {
-            let mut owner_action = None;
-            let handled = self.with_receiving_menu_effects(|effects| {
-                if !commit_edits(effects) {
-                    return false;
-                }
-                match action {
-                    MenuAction::Lan(_) => false,
-                    MenuAction::DismissCredits => {
-                        game_client::gui::callbacks::owned_credits_menu::dismiss_credits(effects)
-                    }
-                    MenuAction::Press(name) => {
-                        if layout == "mainmenu.wnd" {
-                            game_client::gui::reveal_main_menu_first_input_like_cpp(effects);
-                        }
-                        // Release the edits' manager borrow before native dispatch.
-                        let route = menu_button_route(&name, effects);
-                        if route != MenuButtonRoute::Gadget {
-                            owner_action = Some((name, route));
-                            return true;
-                        }
-                        game_client::gui::game_window::activate_named_menu_button(&name, effects)
-                    }
-                    MenuAction::ChallengeHover { name, entering } => {
-                        layout == "challengemenu.wnd" && effects.with_manager(|manager, effects| {
-                            hover_challenge_general(manager, effects, &name, entering)
-                        })
-                    }
-                    MenuAction::RightPress(name) => {
-                        game_client::gui::game_window::right_click_named_menu_button(&name, effects)
-                    }
-                    MenuAction::EditText => true,
-                    MenuAction::RenameSave { .. } => false,
-                    MenuAction::SubmitText(name) => {
-                        game_client::gui::game_window::submit_named_menu_text(&name, effects)
-                    }
-                    MenuAction::SetSlider { name, value } => {
-                        game_client::gui::game_window::set_named_menu_slider(&name, value, effects)
-                    }
-                    MenuAction::Select { name, index } => {
-                        game_client::gui::game_window::select_named_menu_item(&name, index, effects)
-                    }
-                }
-            })?;
-            match owner_action {
-                Some((name, route)) => {
-                    let used = self.activate_gpui_owner_button(&name)?;
-                    if used {
-                        match route {
-                            MenuButtonRoute::AcceptOptions => self.accept_gameplay_options()?,
-                            MenuButtonRoute::ResetOptions => {
-                                self.clock.render_limit.pending = super::render_limit::DEFAULT_RATE;
-                                if let Some(host) = self.application.gpui_menu.as_mut() {
-                                    reset_controls = true;
-                                    host.pending_modern_camera = true;
-                                    host.draft = PlayOptions::default();
-                                }
-                            }
-                            MenuButtonRoute::CancelOptions | MenuButtonRoute::OpenOptions => {
-                                self.clock.render_limit.cancel();
-                                if let Some(host) = self.application.gpui_menu.as_mut() {
-                                    host.pending_modern_camera = host.modern_camera;
-                                    host.draft = host.play.clone();
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                    Ok::<bool, String>(used)
-                }
-                None => Ok(handled),
-            }
-        };
-        match services {
-            Some(services) => gamelogic::system::engine_stores::with_world_services(&services, dispatch),
-            None => dispatch(),
-        }?;
-        if reset_controls {
-            self.sync_order_button_draft(true)?;
-        }
-        let projection = active_menu(self);
-        // The WND callback can leave its design-time "Entry" value when
-        // no campaign manager is attached. Seed the actual edit gadget once
-        // on opening so accepting without typing saves the displayed name.
-        if opening_save && let MenuProjection::Active(screen) = &projection
-            && let Some(field) = screen.controls.iter().find_map(|control| match control {
-                MenuControl::Text(field) if field.name.ends_with(":EntryDesc")
-                    && field.value == "Entry" => Some(field),
-                _ => None,
-            })
-        {
-            let description = gallery_map_label(&self.control.game_client, &self.presentation_or_boot_map_name());
-            let value = if description.is_empty() || description.len() > field.max_bytes {
-                "Saved Game"
-            } else {
-                description.as_str()
-            };
-            self.with_receiving_menu_effects(|effects| {
-                game_client::gui::game_window::set_named_menu_text(&field.name, value, effects)
-            })?;
-        }
-        if matches!(projection, MenuProjection::Close)
-            && let Some(menu) = self.application.gpui_menu.as_mut()
-        {
-            menu.close();
-        }
+        self.host.interactive_playability.note_menu_click(!self.host.headless);
+        let _handled = self.handle_native_options(layout, action)?
+            || self.handle_native_score(layout, action, edits)?
+            || self.handle_native_skirmish(layout, action, edits)?
+            || self.handle_native_replay(layout, action, edits)?
+            || self.handle_save_action(layout, action, edits)?
+            || self.handle_native_pause(layout, action)?
+            || self.handle_native_action(layout, action)?;
         Ok(())
     }
-
 }
-
-#[cfg(test)]
-mod layout_inventory;

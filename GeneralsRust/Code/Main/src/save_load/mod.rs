@@ -265,33 +265,16 @@ pub struct AvailableGameInfo {
     pub save_info: SaveGameInfo,
 }
 
-/// GameState.cpp populateSaveGameListbox uses the description and creation
-/// time. Reuse the gallery's inventory so WND row indices name the same slots.
-#[cfg(feature = "game_client")]
-pub(crate) fn popup_save_load_entries(
-    saves: &[AvailableGameInfo],
-) -> Vec<game_client::gui::callbacks::PopupSaveLoadEntry> {
-    use game_client::gui::callbacks::PopupSaveLoadEntry;
-    saves
-        .iter()
-        .map(|save| {
-            let info = &save.save_info;
-            let description = if info.description.trim().is_empty() {
-                info.display_name.clone()
-            } else {
-                info.description.clone()
-            };
-            let (display_time, display_date) =
-                game_engine::System::SaveGame::format_save_list_date_time(info.save_date);
-            PopupSaveLoadEntry {
-                filename: save.filename.clone(),
-                description,
-                display_time,
-                display_date,
-                is_mission: info.save_type == SaveFileType::Mission,
-            }
-        })
-        .collect()
+/// GameState.cpp populateSaveGameListbox shows the description, then the time
+/// and date of creation.
+pub(crate) fn save_list_label(info: &SaveGameInfo) -> (String, String) {
+    let title = if info.description.trim().is_empty() {
+        info.display_name.clone()
+    } else {
+        info.description.clone()
+    };
+    let (time, date) = game_engine::System::SaveGame::format_save_list_date_time(info.save_date);
+    (title, format!("{time} · {date}"))
 }
 
 /// Complete the native replay directory preparation before the first match.

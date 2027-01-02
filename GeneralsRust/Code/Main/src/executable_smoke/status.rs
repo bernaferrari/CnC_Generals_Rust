@@ -22,14 +22,12 @@ struct StatusSnap {
     presentation_frame_ok: bool,
     presentation_frame_shared: bool,
     presentation_object_count: u32,
-    shell_screen_count: u32,
-    shell_top_wnd: String,
     shell_active: bool,
     presentation_live_fallback_reads: u32,
     waypoint_mode: bool,
     live_frame_ok: bool,
     window_visible: bool,
-    wnd_widget_tree_nav: bool,
+    menu_navigation: bool,
     interactive_gameplay: bool,
     /// Physical workflow evidence. These intentionally have no fallback to
     /// `last_gameplay_cmd`, which is a runtime-host control-channel diagnostic.
@@ -53,7 +51,6 @@ struct StatusSnap {
     camera_local_base: String,
     sample_unit_pos: String,
     radar_pixels: u32,
-    radar_capture_reference: String,
     present_ms: f32,
     present_collect_ms: f32,
     present_terrain_ms: f32,
@@ -114,10 +111,6 @@ fn parse_status(path: &Path) -> Option<StatusSnap> {
             "presentation_object_count" => {
                 snap.presentation_object_count = v.trim().parse().unwrap_or(0);
             }
-            "shell_screen_count" => {
-                snap.shell_screen_count = v.trim().parse().unwrap_or(0);
-            }
-            "shell_top_wnd" => snap.shell_top_wnd = v.trim().to_string(),
             "shell_active" => {
                 snap.shell_active = matches!(
                     v.trim().to_ascii_lowercase().as_str(),
@@ -145,8 +138,8 @@ fn parse_status(path: &Path) -> Option<StatusSnap> {
                     "1" | "true" | "yes" | "on"
                 );
             }
-            "wnd_widget_tree_nav" => {
-                snap.wnd_widget_tree_nav = matches!(
+            "menu_navigation" => {
+                snap.menu_navigation = matches!(
                     v.trim().to_ascii_lowercase().as_str(),
                     "1" | "true" | "yes" | "on"
                 );
@@ -212,7 +205,6 @@ fn parse_status(path: &Path) -> Option<StatusSnap> {
             "radar_pixels" => {
                 snap.radar_pixels = v.trim().parse().unwrap_or(0);
             }
-            "radar_capture_reference" => snap.radar_capture_reference = v.trim().to_string(),
             "present_ms" => {
                 snap.present_ms = v.trim().parse().unwrap_or(0.0);
             }

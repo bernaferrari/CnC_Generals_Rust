@@ -44,18 +44,18 @@ fn main() {
 
     let pass = r.executable_host_ok
         && r.reached_menu
-        && r.shell_wnd_ok
+        && r.shell_ok
         && (r.status == "success" || r.status == "success_forced_exit");
     if pass {
         println!(
-            "boot_shell_menu_gate: PASS menu={} shell_wnd={} frames={} status={}",
-            r.reached_menu, r.shell_wnd_ok, r.frames_observed, r.status
+            "boot_shell_menu_gate: PASS menu={} shell={} frames={} status={}",
+            r.reached_menu, r.shell_ok, r.frames_observed, r.status
         );
         std::process::exit(0);
     }
     eprintln!(
-        "boot_shell_menu_gate: FAIL status={} host_ok={} menu={} shell_wnd={} — {}",
-        r.status, r.executable_host_ok, r.reached_menu, r.shell_wnd_ok, r.detail
+        "boot_shell_menu_gate: FAIL status={} host_ok={} menu={} shell={} — {}",
+        r.status, r.executable_host_ok, r.reached_menu, r.shell_ok, r.detail
     );
     std::process::exit(1);
 }

@@ -1,20 +1,13 @@
-//! GPUI backend for winRepaint. Let the original callbacks advance once, then
-//! submit their ordered geometry, atlas crops and text to the host window.
-use super::{
-    hud::{Hud, gpui_image, image_opacity},
-    radar::Radar,
-};
-use crate::graphics::ui_radar::NativeRadarFrame;
+//! Hands the client's screen-space drawing (order markers, tooltips, captions
+//! and full-screen video) to GPUI: ordered geometry, atlas crops and text.
+use super::hud::{Hud, gpui_image, image_opacity};
 use game_client::{
-    core::subsystems::InGameUISubsystem,
     display::image::ImageCollection,
     gui::{
         ui_renderer::{
             TextAlignment, TextLayout, UIBlendMode, UIRect, UIRenderer, VerticalAlignment,
             WindowOutput, WindowPaint,
         },
-        GameWindow, WindowStatus, game_window::WindowState,
-        window_manager::WindowManager,
     },
 };
 use gpui_kit::{
@@ -34,8 +27,6 @@ type SpriteKey = (TextureView, [u32; 4], bool, [u8; 3]);
 
 #[derive(PartialEq)]
 enum Paint {
-    Radar,
-    Control(i32),
     Rect(UIRect, u32),
     Triangle([[f32; 2]; 3], u32),
     LineQuad([[f32; 2]; 4], u32, u32),
@@ -43,8 +34,8 @@ enum Paint {
     Label(TextLayout, SharedString, bool),
 }
 
-// Retail loading screens tile the same grid over the whole window. Keep
-// adjacent copies in one canvas without crossing clips, fades or other draws.
+// Keep adjacent copies of one image in one canvas without crossing clips,
+// fades or other draws.
 fn same_canvas(a: &(Option<UIRect>, Paint), b: &(Option<UIRect>, Paint)) -> bool {
     match (&a.1, &b.1) {
         (Paint::LineQuad(..), Paint::LineQuad(..)) => a.0 == b.0,
@@ -57,10 +48,6 @@ fn same_canvas(a: &(Option<UIRect>, Paint), b: &(Option<UIRect>, Paint)) -> bool
 
 #[derive(Default)]
 pub(crate) struct Surface {
-    pub(crate) radar: Radar,
-    ids: Vec<i32>,
-    radar_id: Option<i32>,
-    reset_cover: Option<(i32, UIRect, u32)>,
     size: (u32, u32),
     // Never keep the previous world's image collection alive between draws.
     images: Option<Weak<Images>>,
@@ -112,32 +99,7 @@ fn bounds(points: impl Iterator<Item = [f32; 2]>) -> UIRect {
     UIRect::new(x, y, r - x, b - y)
 }
 
-// The retail command bars bake a second rounded bevel into the scanlines
-// beneath the command grid. Extend the clean interior to the metal trim on
-// the GPUI cache copy only. Coordinates are in the original 1024 x 256 atlas.
-pub(super) fn flatten_command_well(file: &str, top: u32, image: &mut image::DynamicImage) {
-    let Some(pixels) = image.as_mut_rgba8() else { return };
-    let file = file.rsplit(['/', '\\']).next().unwrap_or_default();
-    let (left, right) = match (top, pixels.dimensions()) {
-        (64, (799, 191)) if file.eq_ignore_ascii_case("SACommandBar.tga") => (220, 608),
-        (71, (799, 184)) if file.eq_ignore_ascii_case("SNCommandBar.tga") => (224, 606),
-        (55, (799, 200)) if file.eq_ignore_ascii_case("SUCommandBar.tga") => (219, 604),
-        _ => return,
-    };
-    for y in 146..250 {
-        // Keep alternating light/dark rows in phase, including China's odd rows.
-        let source = (y & !1).clamp(156, 240) + (y & 1);
-        for x in left..right {
-            let interior = x.clamp(left + 10, right - 10);
-            if interior != x || source != y {
-                let sample = *pixels.get_pixel(interior, source - top);
-                pixels.put_pixel(x, y - top, sample);
-            }
-        }
-    }
-}
-
-fn crop(page: &image::DynamicImage, file: &str, uv: UIRect, rotated: bool, tint: [u8; 3]) -> Option<Art> {
+fn crop(page: &image::DynamicImage, uv: UIRect, rotated: bool, tint: [u8; 3]) -> Option<Art> {
     let coord = |n: f32, size: u32| (n.clamp(0., 1.) * size as f32).round() as u32;
     let x = coord(uv.x, page.width());
     let y = coord(uv.y, page.height());
@@ -147,9 +109,6 @@ fn crop(page: &image::DynamicImage, file: &str, uv: UIRect, rotated: bool, tint:
         return None;
     }
     let mut image = page.crop_imm(x, y, w, h);
-    if !rotated && x == 0 && (page.width(), page.height()) == (1024, 256) {
-        flatten_command_well(file, y, &mut image);
-    }
     if rotated {
         image = image.rotate270();
     }
@@ -165,51 +124,12 @@ fn crop(page: &image::DynamicImage, file: &str, uv: UIRect, rotated: bool, tint:
     Some(gpui_image(image))
 }
 
-// GameEngine::reset and GameLogic::prepareNewGame clear IMAGE *after*
-// creating BlankWindow. Read the active bank at repaint, not at load time.
-// A single quad is equivalent only when the inset and border are identical.
-fn reset_cover(win: &GameWindow) -> Option<(i32, UIRect, u32)> {
-    let data = win.instance_data();
-    if win.is_hidden()
-        || !win.children().is_empty()
-        || data.video_buffer.is_some()
-        || win.get_status().intersects(WindowStatus::IMAGE | WindowStatus::SEE_THRU | WindowStatus::BORDER)
-    {
-        return None;
-    }
-    let entry = if !win.is_enabled() || data.state.contains(WindowState::DISABLED) {
-        &data.disabled_draw_data[0]
-    } else if data.state.contains(WindowState::HILITED) {
-        &data.hilite_draw_data[0]
-    } else {
-        &data.enabled_draw_data[0]
-    };
-    let (x, y) = win.get_screen_position();
-    let (w, h) = win.get_size();
-    if w <= 2 || h <= 2 || entry.color != entry.border_color || entry.color >> 24 != 255 {
-        return None;
-    }
-    let rect = UIRect::new(x as f32, y as f32, w as f32, h as f32);
-    Some((win.get_id(), rect, entry.color.rotate_left(8)))
-}
-
-// ReplayControls.cpp supplies an input-only tree. A mod can make even a
-// deeply nested child visible, so check the entire tree before skipping paint.
-fn transparent_tree(win: &GameWindow) -> bool {
-    win.get_status().contains(WindowStatus::SEE_THRU)
-        && win.children().iter().all(|child| transparent_tree(&child.borrow()))
-}
-
 impl Surface {
-    pub(crate) fn prepare(&mut self, ids: &[i32]) {
-        // Use the same mapped atlas as win_find_image for this WND repaint.
-        self.start_frame(
-            ids,
-            Some(&game_client::display::image::get_mapped_image_collection()),
-        );
+    pub(crate) fn prepare(&mut self) {
+        self.start_frame(Some(&game_client::display::image::get_mapped_image_collection()));
     }
 
-    fn start_frame(&mut self, ids: &[i32], images: Option<&Arc<Images>>) {
+    fn start_frame(&mut self, images: Option<&Arc<Images>>) {
         let next = images.map(Arc::downgrade);
         if let Some(previous) = &self.images
             && !next.as_ref().is_some_and(|next| previous.ptr_eq(next))
@@ -217,10 +137,6 @@ impl Surface {
             self.reset();
         }
         self.images = next;
-        self.ids.clear();
-        self.radar_id = None;
-        self.reset_cover = None;
-        self.ids.extend_from_slice(ids);
         self.prepared = true;
     }
 
@@ -235,53 +151,10 @@ impl Surface {
         self.dirty |= !self.current.is_empty();
         self.current.clear();
         self.next.clear();
-        self.ids.clear();
-        self.radar_id = None;
-        self.reset_cover = None;
         self.images = None;
         self.retired.append(&mut self.video);
         self.retire_sprites();
-        self.radar.reset();
         self.prepared = false;
-    }
-
-    pub(crate) fn begin(
-        &mut self,
-        frame: Option<&NativeRadarFrame>,
-        windows: &WindowManager,
-        ui: Option<&mut InGameUISubsystem>,
-    ) -> &[i32] {
-        // QuitFull and QuitNoSave can expose their roots during winRepaint,
-        // after the menu snapshot. The GPUI pause view owns these layouts
-        // through both transitions. Never draw the underlying WND buttons
-        // on the battlefield while they are changing visibility.
-        for root in windows.get_window_list() {
-            let root = root.borrow();
-            match root.get_name() {
-                "QuitMenu.wnd:QuitMenuParent" | "QuitNoSave.wnd:QuitMenuParent" => {
-                    self.ids.push(root.get_id());
-                }
-                "BlankWindow.wnd:BlankWindow" if self.reset_cover.is_none() => {
-                    if let Some(cover) = reset_cover(&root) {
-                        self.ids.push(cover.0);
-                        self.reset_cover = Some(cover);
-                    }
-                }
-                "ReplayControl.wnd:ParentReplayControl" if transparent_tree(&root) => {
-                    self.ids.push(root.get_id());
-                }
-                _ => {}
-            }
-        }
-        if let (Some(frame), Some(_)) = (frame, ui) {
-            if let Some(id) = self.radar.update(frame, windows) {
-                self.radar_id = Some(id);
-                self.ids.push(id);
-            }
-        } else {
-            self.radar.clear();
-        }
-        &self.ids
     }
 
     fn sprite(
@@ -318,7 +191,7 @@ impl Surface {
             }
         }
         let atlas = images.find_image_by_name(self.names.get(texture)?)?;
-        let art = crop(atlas.get_image_data()?, atlas.get_filename(), uv, rotated, tint)?;
+        let art = crop(atlas.get_image_data()?, uv, rotated, tint)?;
         self.sprites.insert(key, art.clone());
         Some(art)
     }
@@ -398,17 +271,6 @@ impl Surface {
         Some(())
     }
 
-    fn push_control(&mut self, id: i32) {
-        let paint = if let Some((_, rect, rgba)) = self.reset_cover.filter(|cover| cover.0 == id) {
-            Paint::Rect(rect, rgba)
-        } else if Some(id) == self.radar_id {
-            Paint::Radar
-        } else {
-            Paint::Control(id)
-        };
-        self.next.push((None, paint));
-    }
-
     pub(crate) fn collect(&mut self, renderer: &mut UIRenderer) {
         self.dirty |= self.size != renderer.screen_size();
         self.size = renderer.screen_size();
@@ -433,10 +295,6 @@ impl Surface {
                     direct += 1;
                     return true;
                 }
-                WindowOutput::Control(id) => {
-                    self.push_control(id);
-                    return true;
-                }
                 WindowOutput::Paint(draw) => draw,
             };
             let checkpoint = self.next.len();
@@ -456,7 +314,7 @@ impl Surface {
         });
         if log::log_enabled!(log::Level::Trace) {
             log::trace!(
-                "GPUI winRepaint {} primitives, {missed} GPU-only draws, {direct} direct images",
+                "GPUI overlay {} primitives, {missed} GPU-only draws, {direct} direct images",
                 self.next.len()
             );
         }
@@ -482,24 +340,19 @@ impl Surface {
         if !enabled || self.prepared {
             self.reset();
         }
-        self.radar.take_dirty() | std::mem::take(&mut self.dirty)
+        std::mem::take(&mut self.dirty)
     }
 
     pub(crate) fn finish(&mut self, window: &mut Window, enabled: bool) -> bool {
         let changed = self.finish_frame(enabled);
-        self.radar.release_retired(window);
         for art in self.retired.drain(..) {
             let _ = window.drop_image(art);
         }
         changed
     }
 
-    pub(crate) fn render(&self, window: &Window) -> Option<Div> {
-        self.render_with_hud(window, None)
-    }
-
-    pub(crate) fn render_with_hud(&self, window: &Window, hud: Option<&Hud>) -> Option<Div> {
-        if (self.current.is_empty() && hud.is_none_or(|hud| !hud.has_standalone_overlay()))
+    pub(crate) fn render(&self, window: &Window, hud: &Hud) -> Option<Div> {
+        if (self.current.is_empty() && hud.is_empty())
             || self.size.0 == 0 || self.size.1 == 0
         {
             return None;
@@ -528,16 +381,6 @@ impl Surface {
             };
             let (x, y) = mask.map_or((0., 0.), |r| (r.x, r.y));
             let child = match paint {
-                Paint::Control(id) => {
-                    if let Some(hud) = hud {
-                        layer = hud.paint_control(layer, window, *id);
-                    }
-                    continue;
-                }
-                Paint::Radar => {
-                    layer = self.radar.paint(layer, sx, sy);
-                    continue;
-                }
                 Paint::Rect(r, c) => rect(*r, x, y).bg(rgba(*c)),
                 Paint::Image(_, art, gray, _) if run.len() > 1 => {
                     let art = art.clone();
@@ -558,7 +401,7 @@ impl Surface {
                                 if let Err(err) = window.paint_image(
                                     dest, dest, Default::default(), art.clone(), 0, gray,
                                 ) {
-                                    log::warn!("Could not paint WND tile: {err}");
+                                    log::warn!("Could not paint tile: {err}");
                                     break;
                                 }
                             }
@@ -646,7 +489,7 @@ impl Surface {
                     if label.single_line || !label.word_wrap {
                         el = el.whitespace_nowrap();
                     } else {
-                        // WND wrapped text is limited to the authored canvas.
+                        // Wrapped text is limited to the authored canvas.
                         el = el.overflow_hidden();
                     }
                     el = match label.alignment {
@@ -668,49 +511,7 @@ impl Surface {
                 child
             });
         }
-        if let Some(hud) = hud {
-            layer = hud.paint_placement(layer, window);
-            layer = hud.paint_damage(layer, sx, sy);
-            if let Some(banner) = &hud.outcome {
-                layer = banner.paint(layer, sx, sy);
-            }
-            layer = hud.paint_pointer(layer, window);
-        }
-        Some(layer)
-    }
-}
-
-#[cfg(test)]
-pub(super) fn check_retail_surface(script: &std::path::Path, replay: bool) {
-    use game_client::gui::game_window::WindowEventEffects;
-    let mut manager = WindowManager::new();
-    let (layout, _) = WindowEventEffects::with_standalone(|effects| {
-        manager.create_layout_with_windows(script.to_str().unwrap(), effects).unwrap()
-    });
-    layout.borrow().hide(&mut manager, false);
-    let root = layout.borrow().get_first_window().unwrap();
-    let id = root.borrow().get_id();
-    let mut surface = Surface::default();
-    surface.start_frame(&[], None);
-    if replay {
-        assert!(surface.begin(None, &manager, None).contains(&id));
-        assert_eq!(root.borrow().children().len(), 5);
-        root.borrow().children()[0].borrow_mut().clear_status(WindowStatus::SEE_THRU);
-        surface.start_frame(&[], None);
-        assert!(!surface.begin(None, &manager, None).contains(&id));
-    } else {
-        assert!(!surface.begin(None, &manager, None).contains(&id));
-        root.borrow_mut().clear_status(WindowStatus::IMAGE);
-        surface.start_frame(&[], None);
-        assert!(surface.begin(None, &manager, None).contains(&id));
-        surface.push_control(72);
-        surface.push_control(id);
-        surface.push_control(73);
-        assert!(matches!(surface.next.as_slice(), [
-            (_, Paint::Control(72)), (_, Paint::Rect(_, 0x020202ff)), (_, Paint::Control(73))
-        ]));
-        surface.start_frame(&[], None);
-        assert!(surface.reset_cover.is_none());
+        Some(hud.paint(layer, window))
     }
 }
 
@@ -720,7 +521,7 @@ mod tests {
     use game_client::gui::ui_renderer::UIVertex;
 
     fn sample_video_frame(surface: &mut Surface, images: &Arc<Images>) {
-        surface.start_frame(&[21], Some(images));
+        surface.start_frame(Some(images));
         let image = gpui_image(image::DynamicImage::new_rgba8(2, 2));
         surface.video.push(image.clone());
         surface.next.push((
@@ -740,8 +541,7 @@ mod tests {
         drop(old);
         assert!(previous.upgrade().is_none());
         let new = Arc::new(Images::default());
-        surface.start_frame(&[42], Some(&new));
-        assert_eq!(surface.ids, [42]);
+        surface.start_frame(Some(&new));
         assert!(surface.video.is_empty() && surface.current.is_empty());
         assert_eq!(surface.retired.len(), 1);
         surface.publish();
@@ -754,7 +554,7 @@ mod tests {
         let images = Arc::new(Images::default());
         sample_video_frame(&mut surface, &images);
         for changed in [true, false] {
-            surface.start_frame(&[], Some(&images));
+            surface.start_frame(Some(&images));
             surface.publish();
             assert_eq!(surface.finish_frame(true), changed);
             assert!(surface.current.is_empty() && surface.video.is_empty());
@@ -771,11 +571,11 @@ mod tests {
             assert!(!surface.finish_frame(true));
             assert_eq!(surface.current.len(), 1);
             if enabled {
-                surface.start_frame(&[21], Some(&images));
+                surface.start_frame(Some(&images));
             }
             assert!(surface.finish_frame(enabled));
             assert!(surface.current.is_empty() && surface.video.is_empty());
-            assert!(surface.images.is_none() && surface.ids.is_empty());
+            assert!(surface.images.is_none());
             assert_eq!(surface.retired.len(), 1);
             surface.retired.clear();
             assert!(!surface.finish_frame(enabled));
@@ -876,28 +676,6 @@ mod tests {
     }
 
     #[test]
-    fn pause_roots_stay_with_the_menu_during_the_hud_handoff() {
-        crate::game_logic::ensure_world_ambient();
-        let mut manager = WindowManager::new();
-        let mut surface = Surface::default();
-        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            let mut make = |name: &str, hidden: bool| {
-                let root = manager.create_window(None, 0, 0, 160, 40, effects).unwrap();
-                root.borrow_mut().set_name(name);
-                root.borrow_mut().hide(hidden, &mut manager).unwrap();
-                root.borrow().get_id()
-            };
-            let full = make("QuitMenu.wnd:QuitMenuParent", false);
-            let replay = make("QuitNoSave.wnd:QuitMenuParent", true);
-            let dialog = make("QuitMessageBox.wnd:Parent", false);
-            surface.start_frame(&[17], None);
-            let ids = surface.begin(None, &manager, None);
-            assert!(ids.contains(&17) && ids.contains(&full) && ids.contains(&replay));
-            assert!(!ids.contains(&dialog));
-        });
-    }
-
-    #[test]
     fn animated_lines_preserve_both_endpoints_and_clip_boundaries() {
         let mut surface = Surface::default();
         let mut vertices = [[0., 1.], [1., 0.], [5., 4.], [4., 5.]].map(|[x, y]| UIVertex {
@@ -923,39 +701,7 @@ mod tests {
     }
 
     #[test]
-    fn foreground_stays_above_delegated_cameos_and_below_later_controls() {
-        let mut surface = Surface::default();
-        surface.start_frame(&[17, 19], None);
-        surface.radar_id = Some(18);
-        let rect = UIRect::new(0., 0., 128., 128.);
-        surface.next.push((None, Paint::Rect(rect, 0x101010ff)));
-        surface.push_control(17);
-        surface.push_control(18);
-        surface.next.push((None, Paint::Rect(rect, 0xffffff40)));
-        surface.push_control(19);
-        surface.publish();
-        assert!(matches!(
-            surface.current.as_slice(),
-            [
-                (_, Paint::Rect(_, 0x101010ff)),
-                (_, Paint::Control(17)),
-                (_, Paint::Radar),
-                (_, Paint::Rect(_, 0xffffff40)),
-                (_, Paint::Control(19))
-            ]
-        ));
-        // A restored window tree may reuse the old radar ID for a button.
-        surface.start_frame(&[18], None);
-        surface.push_control(18);
-        surface.publish();
-        assert!(matches!(
-            surface.current.as_slice(),
-            [(_, Paint::Control(18))]
-        ));
-    }
-
-    #[test]
-    fn repeated_tiles_never_cross_a_clip_tint_fade_or_control() {
+    fn repeated_tiles_never_cross_a_clip_tint_fade_or_shape() {
         let art = gpui_image(image::DynamicImage::new_rgba8(2, 2));
         let rect = UIRect::new(0., 0., 16., 16.);
         let tile = |x, clip, gray, opacity| {
@@ -965,36 +711,11 @@ mod tests {
             tile(0., None, false, 1.), tile(16., None, false, 1.),
             tile(32., Some(rect), false, 1.), tile(48., Some(rect), true, 1.),
             tile(64., Some(rect), true, 0.5), tile(80., Some(rect), true, 0.5),
-            (None, Paint::Control(7)), tile(96., None, false, 1.),
+            (None, Paint::Rect(rect, 7)), tile(96., None, false, 1.),
             (None, Paint::Image(rect, gpui_image(image::DynamicImage::new_rgba8(2, 2)), false, 1.)),
         ];
         assert_eq!(paints.chunk_by(same_canvas).map(<[_]>::len).collect::<Vec<_>>(),
             [2, 1, 1, 1, 1, 1, 1, 1]);
-    }
-
-    #[test]
-    fn command_well_keeps_scanline_phase_trim_and_custom_atlases() {
-        for (file, top, left, right) in [
-            ("sacommandbar.tga", 64, 220, 608),
-            ("SNCommandBar.tga", 71, 224, 606),
-            ("SUCommandBar.tga", 55, 219, 604),
-        ] {
-            let mut art = image::DynamicImage::new_rgba8(799, 255 - top);
-            let pixels = art.as_mut_rgba8().unwrap();
-            for y in 156..=241 {
-                for x in [left + 10, 400, right - 10] {
-                    pixels.put_pixel(x, y - top, image::Rgba([y as u8, 0, 0, 255]));
-                }
-            }
-            let original = art.clone();
-            flatten_command_well("custom.tga", top, &mut art);
-            assert_eq!(art, original);
-            flatten_command_well(file, top, &mut art);
-            let value = |x, y| art.as_rgba8().unwrap().get_pixel(x, y - top)[0];
-            assert_eq!((value(left, 146), value(right - 1, 147)), (156, 157));
-            assert_eq!((value(left - 1, 180), value(right, 180)), (0, 0));
-            assert_eq!((value(400, 249), value(400, 250)), (241, 0));
-        }
     }
 
     #[test]
@@ -1003,11 +724,11 @@ mod tests {
         sheet.put_pixel(1, 0, image::Rgba([200, 40, 20, 255]));
         sheet.put_pixel(2, 0, image::Rgba([10, 80, 90, 100]));
         let page = image::DynamicImage::ImageRgba8(sheet);
-        let image = crop(&page, "", UIRect::new(0.25, 0., 0.5, 1.), true, [128, 255, 255]).unwrap();
+        let image = crop(&page, UIRect::new(0.25, 0., 0.5, 1.), true, [128, 255, 255]).unwrap();
         assert_eq!(
             image.as_bytes(0).unwrap(),
             &[90, 80, 5, 100, 20, 40, 100, 255]
         );
-        assert!(crop(&page, "", UIRect::new(1., 0., 0., 1.), false, [255; 3]).is_none());
+        assert!(crop(&page, UIRect::new(1., 0., 0., 1.), false, [255; 3]).is_none());
     }
 }

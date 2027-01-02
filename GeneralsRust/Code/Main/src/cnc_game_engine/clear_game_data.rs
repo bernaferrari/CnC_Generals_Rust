@@ -52,7 +52,7 @@ impl CnCGameEngine {
 
         // Source suffix: HideControlBar, closeWindows, then show the cursor.
         #[cfg(feature = "game_client")]
-        self.hide_owned_control_bar(true);
+        self.hide_owned_control_bar();
         if let Some(interpreter) = self.game_logic.script_interpreter() {
             interpreter.presentation().close_game_windows();
         }
@@ -60,7 +60,6 @@ impl CnCGameEngine {
         if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             mouse.set_visibility(true);
         }
-        self.destroy_source_new_game_background();
         Ok(true)
     }
 }

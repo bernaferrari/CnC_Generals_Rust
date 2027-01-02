@@ -592,55 +592,6 @@ use crate::message_stream::game_message::GameMessageType;
     }
 
     #[test]
-    fn ensure_shell_visible_does_not_requeue_active_shell_map() {
-        crate::test_support::ensure_ambient_host();
-        init_global_data();
-        let global_data = get_global_data().expect("global data should be initialized");
-        {
-            let mut global = global_data.write();
-            global.files.initial_file.clear();
-            global.media.shell_map_on = false;
-            global.media.shell_map_name = "Maps\\ShellMap\\ShellMap.map".to_string();
-            global.pending_file.clear();
-        }
-        if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-            logic.set_game_mode(generals_game_domain::primitives::GAME_NONE);
-        }
-
-        let mut client = GameClient::new().expect("GameClient::new should succeed");
-        let mut shell = client.window_manager_owner().shell_handle();
-        shell.init().unwrap();
-        shell.reset().unwrap();
-        shell.show_shell_map(false);
-        client.message_stream_mut().clear_messages();
-        {
-            let mut global = global_data.write();
-            global.media.shell_map_on = true;
-        }
-
-        client
-            .ensure_shell_visible(None)
-            .expect("first shell activation should succeed");
-        client
-            .ensure_shell_visible(None)
-            .expect("second shell activation should succeed");
-
-        // NewGame is owned by the receiving client's stream (not THE_MESSAGE_STREAM).
-        let new_games: Vec<_> = client
-            .message_stream()
-            .get_messages()
-            .iter()
-            .filter(|msg| matches!(msg.get_type(), GameMessageType::NewGame))
-            .collect();
-        assert_eq!(new_games.len(), 1);
-        let launch_map = new_games[0]
-            .shell_map_launch()
-            .map(|launch| launch.map.as_str());
-        assert_eq!(launch_map, Some("Maps\\ShellMap\\ShellMap.map"));
-        assert!(client.window_manager_owner().shell_handle().is_shell_map_on());
-    }
-
-    #[test]
     fn game_client_reset_restores_snow_visibility() {
         crate::test_support::ensure_ambient_host();
         // C++ GameClient.cpp:451-452 TheSnowManager->reset() → m_isVisible=TRUE

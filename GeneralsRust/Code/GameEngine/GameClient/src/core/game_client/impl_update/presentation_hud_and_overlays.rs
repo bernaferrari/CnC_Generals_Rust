@@ -79,13 +79,8 @@ impl GameClient {
         };
         let ui = ui;
         let ms = remaining_ms.unwrap_or(10_000).max(0);
-        self.ui.window_manager_owner.with_manager(|manager| {
-            crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                text,
-                false,
-                manager,
-                self.shell.menu_manager.diplomacy_mut(),
-            );
+        self.ui.ui_owner.with_manager(|manager| {
+            self.shell.menu_manager.diplomacy_mut().update_briefing_text(text, false);
             ui.push_military_subtitle(text, ms, frame, manager);
         });
     }
@@ -222,99 +217,6 @@ impl GameClient {
         let ui = ui;
         ui.push_hud_message_at(message, frame);
         true
-    }
-
-    /// C++ `TheInGameUI->message` HUD bridge: drain GameLogic's displayed
-    /// message store into the drawn InGameUI-subsystem HUD messages with
-    /// GameText localization (VictoryConditions.cpp:174-176 pushes
-    /// `GUI:PlayerHasBeenDefeated` + player name; radar messages push
-    /// `RADAR:*` labels). The first local defeat also forces the radar on
-    /// and switches in-game chat to Everyone (VictoryConditions.cpp:200-215).
-    pub fn drain_logic_hud_messages(&mut self, logic_frame: u32) {
-        if self.input.authority == ClientInputAuthority::NativeHosted {
-            return;
-        }
-        let world = self
-            .subsystem_manager
-            .in_game_ui
-            .as_ref()
-            .and_then(|ui| ui.logic_world());
-        let messages = gamelogic::helpers::TheInGameUI::drain_displayed_messages(world.as_deref());
-        if messages.is_empty() {
-            return;
-        }
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        let guard = ui;
-        for message in messages {
-            let (display, defeat) = Self::localize_logic_hud_message(&message);
-            guard.push_hud_message_at(display, logic_frame);
-            let local_defeat = defeat
-                && world
-                    .clone()
-                    .map(gamelogic::helpers::ClientVisualHandle::new)
-                    .map(|handle| {
-                        generals_presentation::client_ports::ClientVictoryConditionsPort::is_local_defeat(
-                            &handle,
-                        )
-                    })
-                    .unwrap_or_else(gamelogic::helpers::TheVictoryConditions::is_local_defeat);
-            if local_defeat {
-                // C++ VictoryConditions.cpp:212-213 (one-shot latch on the
-                // local player's elimination).
-                if let Ok(mut radar) =
-                    game_engine::common::system::radar::get_radar_system().write()
-                {
-                    radar.force_on(true);
-                }
-                let label = self.shell.menu_manager.ingame_ui_mut().assign_chat_type(
-                    crate::gui::callbacks::ingame_callbacks::InGameChatType::Everyone,
-                );
-                if let Some(label) = label {
-                    let _ = label.borrow_mut().set_text(
-                        &crate::gui::callbacks::ingame_callbacks::chat_type_label(
-                            &crate::gui::callbacks::ingame_callbacks::InGameChatType::Everyone,
-                            false,
-                        ),
-                    );
-                }
-            }
-        }
-    }
-
-    /// Localize one GameLogic HUD message the way C++ `InGameUI::message`
-    /// does: the label is a GameText key; `GUI:PlayerHasBeenDefeated {name}`
-    /// substitutes the player name into the localized template. Returns the
-    /// display text and whether this is a defeat announcement.
-    fn localize_logic_hud_message(message: &str) -> (String, bool) {
-        const DEFEAT_LABEL: &str = "GUI:PlayerHasBeenDefeated";
-        if message == DEFEAT_LABEL {
-            return Self::localize_defeat_message("");
-        }
-        if let Some(rest) = message.strip_prefix(DEFEAT_LABEL) {
-            if rest.starts_with(' ') {
-                return Self::localize_defeat_message(rest.trim_start());
-            }
-        }
-        // Plain label-style strings ("RADAR:UnderAttack") localize through
-        // the same GameText seam the rest of the HUD uses; anything the
-        // string table does not know is displayed verbatim.
-        if message.contains(':') {
-            let (text, exists) = crate::game_text::GameText::fetch_with_exists(message);
-            if exists {
-                return (text, false);
-            }
-        }
-        (message.to_string(), false)
-    }
-
-    fn localize_defeat_message(name: &str) -> (String, bool) {
-        let template = crate::game_text::GameText::fetch("GUI:PlayerHasBeenDefeated");
-        if template.starts_with("MISSING:") {
-            return (format!("{name} has been defeated"), true);
-        }
-        (template.replace("%s", name), true)
     }
 
     /// Apply presentation cinematic text as a W3DDisplay caption residual.

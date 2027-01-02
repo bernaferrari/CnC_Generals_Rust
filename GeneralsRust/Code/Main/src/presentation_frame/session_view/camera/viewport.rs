@@ -242,7 +242,7 @@ impl super::SessionCamera {
 }
 
 #[cfg(feature = "game_client")]
-impl game_client::gui::callbacks::control_bar_callbacks::ControlBarViewport
+impl game_client::gui::control_bar::ControlBarViewport
     for super::SessionCamera
 {
     fn display_size(&self) -> (u32, u32) {

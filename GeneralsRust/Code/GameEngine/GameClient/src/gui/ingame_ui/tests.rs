@@ -381,65 +381,6 @@ mod tests {
         assert_eq!(InGameUI::INVALID_DRAWABLE_ID, 0);
     }
 
-    fn test_window(name: &str, status: WindowStatus) -> Rc<RefCell<GameWindow>> {
-        let window = Rc::new(RefCell::new(GameWindow::new()));
-        {
-            let mut guard = window.borrow_mut();
-            guard.set_name(name);
-            guard.set_status_exact(status);
-        }
-        window
-    }
-
-    #[test]
-    fn opaque_window_blocks_world_input_like_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let window = test_window(
-            "Popup.wnd:Dialog",
-            WindowStatus::ENABLED | WindowStatus::ACTIVE,
-        );
-
-        assert!(InGameUI::window_chain_blocks_world_input(Some(window)));
-    }
-
-    #[test]
-    fn see_through_window_does_not_block_world_input() {
-        crate::test_support::ensure_ambient_host();
-        let window = test_window(
-            "ControlBar.wnd:Transparent",
-            WindowStatus::ENABLED | WindowStatus::ACTIVE | WindowStatus::SEE_THRU,
-        );
-
-        assert!(!InGameUI::window_chain_blocks_world_input(Some(window)));
-    }
-
-    #[test]
-    fn opaque_parent_blocks_see_through_child() {
-        crate::test_support::ensure_ambient_host();
-        let parent = test_window(
-            "Popup.wnd:Panel",
-            WindowStatus::ENABLED | WindowStatus::ACTIVE,
-        );
-        let child = test_window(
-            "Popup.wnd:PassThroughChild",
-            WindowStatus::ENABLED | WindowStatus::ACTIVE | WindowStatus::SEE_THRU,
-        );
-        child.borrow_mut().set_parent(Some(&parent));
-
-        assert!(InGameUI::window_chain_blocks_world_input(Some(child)));
-    }
-
-    #[test]
-    fn left_hud_window_keeps_world_input_unblocked() {
-        crate::test_support::ensure_ambient_host();
-        let window = test_window(
-            "ControlBar.wnd:LeftHUD",
-            WindowStatus::ENABLED | WindowStatus::ACTIVE,
-        );
-
-        assert!(!InGameUI::window_chain_blocks_world_input(Some(window)));
-    }
-
     #[test]
     fn set_input_enabled_clears_modes_only_on_falling_edge() {
         crate::test_support::ensure_ambient_host();
@@ -719,47 +660,6 @@ mod tests {
         );
         let faded = InGameUI::floating_text_draw_rgba((0, 255, 0), 0);
         assert_eq!(faded[3], 0.0);
-    }
-
-    #[test]
-    fn popup_message_appends_diplomacy_briefing_identifier() {
-        crate::test_support::ensure_ambient_host();
-        use crate::core::game_client::ClientInputAuthority;
-        use crate::gui::callbacks::menu_callbacks::MenuManager;
-        use crate::gui::game_window::WindowEventEffects;
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let mut menus = MenuManager::new();
-        let mut messages = Vec::new();
-        let mut effects = WindowEventEffects::new(&mut messages);
-        effects.window_manager_owner = Some(&owner);
-        effects.menus = Some(menus.receiving_menus(ClientInputAuthority::NativeHosted));
-        effects.logic_frame = Some(0);
-        owner.with_manager(|wm| {
-            crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                "",
-                true,
-                wm,
-                effects.menus.as_mut().unwrap().diplomacy,
-            );
-        });
-        crate::helpers::popup_message(
-            "SCRIPT:Wave6InGameUIPopup",
-            10,
-            20,
-            80,
-            false,
-            false,
-            &mut effects,
-        );
-        owner.complete_event_callbacks(&mut effects);
-        assert!(
-            crate::gui::callbacks::diplomacy::get_briefing_text_list(
-                effects.menus.as_ref().unwrap().diplomacy,
-            )
-            .iter()
-            .any(|line| line.contains("SCRIPT:Wave6InGameUIPopup")),
-            "popupMessage must UpdateDiplomacyBriefingText before opening the modal"
-        );
     }
 
     #[test]

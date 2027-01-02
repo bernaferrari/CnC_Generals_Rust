@@ -1,37 +1,8 @@
-//! Diplomacy Callback Functions
-//!
-//! This module handles diplomacy screen callbacks and player interaction
-//! management including alliances, team changes, and communication controls.
+//! The briefing and diplomacy window of one client (Diplomacy.cpp).
 
-use crate::gui::gadgets::{ListBoxAddEntry, ListBoxItemData};
-use crate::gui::{
-    AnimateWindowManager, AnimationType, Color, GameWindow, WindowLayout, WindowMessage,
-    WindowMsgData, WindowMsgHandled, WindowWidget,
-};
+use crate::gui::ui_effects::UiEffects;
 
-use game_engine::common::ini::ini_game_data::get_global_data;
-use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::recorder::with_recorder;
-use gamelogic::helpers::TheGameLogic;
-use gamelogic::player::ThePlayerList;
-use log::{debug, info};
-use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
-
-/// Maximum number of player slots
-const MAX_SLOTS: usize = 8;
-const KEY_ESC: usize = 0x1B;
-
-/// Diplomatic relationship types
-#[derive(Debug, Clone, PartialEq)]
-pub enum DiplomaticRelationship {
-    Ally,
-    Enemy,
-    Neutral,
-}
-
-/// Player status in diplomacy
+/// Player status in the diplomacy list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerStatus {
     Active,
@@ -40,14 +11,13 @@ pub enum PlayerStatus {
     Observer,
 }
 
-/// Player information for diplomacy display
+/// One player row.
 #[derive(Debug, Clone)]
 pub struct PlayerInfo {
     pub name: String,
     pub side: String,
     pub team: i32,
     pub status: PlayerStatus,
-    pub relationship: DiplomaticRelationship,
     pub is_muted: bool,
     pub is_human: bool,
     pub color: u32,
@@ -60,7 +30,6 @@ impl Default for PlayerInfo {
             side: String::new(),
             team: -1,
             status: PlayerStatus::Observer,
-            relationship: DiplomaticRelationship::Neutral,
             is_muted: false,
             is_human: true,
             color: 0xffff_ffff,
@@ -68,283 +37,69 @@ impl Default for PlayerInfo {
     }
 }
 
-#[derive(Default)]
-struct DiplomacyUiState {
-    layout: Option<Rc<RefCell<WindowLayout>>>,
-    window: Option<Rc<RefCell<GameWindow>>>,
-    animate_manager: AnimateWindowManager,
-    slots_in_rows: [Option<i32>; MAX_SLOTS],
+/// What the running match reports for the diplomacy window.
+#[derive(Clone, Debug)]
+pub struct DiplomacyWorldFacts {
+    pub input_enabled: bool,
+    pub intro_movie: bool,
+    pub loading_map: bool,
+    pub multiplayer: bool,
+    pub local_slot: Option<i32>,
+    pub players: std::collections::HashMap<i32, PlayerInfo>,
 }
 
-/// Diplomacy screen state and callbacks
+#[derive(Default)]
 pub struct DiplomacyCallbacks {
     active: bool,
-    players: HashMap<i32, PlayerInfo>,
-    local_player_id: i32,
     briefing_list: Vec<String>,
-    ui: DiplomacyUiState,
-    generation: u64,
-    retiring: bool,
 }
 
 impl DiplomacyCallbacks {
-    pub fn new() -> Self {
-        Self {
-            active: false,
-            players: HashMap::new(),
-            local_player_id: 0,
-            briefing_list: Vec::new(),
-            ui: Default::default(),
-            generation: 0,
-            retiring: false,
-        }
-    }
-
-    /// A hide request may be ignored during entry, and the root remains
-    /// visible until the reverse slide finishes (Diplomacy.cpp:125-131, 281-299).
     pub fn is_active(&self) -> bool {
-        if self.ui.window.is_some() {
-            is_diplomacy_active(self)
-        } else {
-            // Layout-free simulator calls retain their explicit state.
-            self.active
-        }
+        self.active
     }
 
-    /// Set local player ID
-    pub fn set_local_player(&mut self, player_id: i32) -> Result<(), Box<dyn std::error::Error>> {
-        debug!("Setting local player ID to: {}", player_id);
-
-        if player_id < 0 || player_id as usize >= MAX_SLOTS {
-            return Err(format!("Invalid player ID: {}", player_id).into());
-        }
-
-        self.local_player_id = player_id;
-        Ok(())
-    }
-
-    /// Update player information
-    pub fn update_player_info(
-        &mut self,
-        player_id: i32,
-        info: PlayerInfo,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        debug!("Updating player info for player {}: {:?}", player_id, info);
-
-        if player_id < 0 || player_id as usize >= MAX_SLOTS {
-            return Err(format!("Invalid player ID: {}", player_id).into());
-        }
-
-        self.players.insert(player_id, info);
-        self.update_player_row(player_id, receiving_manager);
-        Ok(())
-    }
-
-    /// Set diplomatic relationship with a player
-    pub fn set_relationship(
-        &mut self,
-        player_id: i32,
-        relationship: DiplomaticRelationship,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        info!(
-            "Setting relationship with player {} to: {:?}",
-            player_id, relationship
-        );
-
-        if let Some(player_info) = self.players.get_mut(&player_id) {
-            player_info.relationship = relationship;
-            self.update_player_row(player_id, receiving_manager);
-            Ok(())
-        } else {
-            Err(format!("Player {} not found", player_id).into())
-        }
-    }
-
-    /// Mute/unmute a player
-    pub fn set_player_muted(
-        &mut self,
-        player_id: i32,
-        muted: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        info!("Setting player {} muted state to: {}", player_id, muted);
-
-        if let Some(player_info) = self.players.get_mut(&player_id) {
-            player_info.is_muted = muted;
-            self.update_player_row(player_id, receiving_manager);
-            Ok(())
-        } else {
-            Err(format!("Player {} not found", player_id).into())
-        }
-    }
-
-    /// Get all players
-    pub fn get_all_players(&self) -> &HashMap<i32, PlayerInfo> {
-        &self.players
-    }
-
-    /// Get military briefing history.
+    /// Military briefing labels, oldest first.
     pub fn briefing_text_list(&self) -> &[String] {
         &self.briefing_list
     }
 
-    /// Update military briefing history.
-    pub fn update_briefing_text(
-        &mut self,
-        new_text: &str,
-        clear: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let translated = receiving_manager.fetch_game_text(new_text);
-        self.update_briefing_text_translated(new_text, &translated, clear, receiving_manager);
-    }
-
-    pub fn update_briefing_text_translated(
-        &mut self,
-        new_text: &str,
-        translated: &str,
-        clear: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
+    /// C++ `UpdateDiplomacyBriefingText`: each label is listed once.
+    pub fn update_briefing_text(&mut self, label: &str, clear: bool) {
         if clear {
             self.briefing_list.clear();
-            Self::reset_listbox_solo(receiving_manager);
         }
-
-        if new_text.is_empty() || self.briefing_list.iter().any(|entry| entry == new_text) {
-            return;
+        if !label.is_empty() && !self.briefing_list.iter().any(|entry| entry == label) {
+            self.briefing_list.push(label.to_string());
         }
-
-        self.briefing_list.push(new_text.to_string());
-        Self::append_translated_briefing_to_listbox(
-            translated, self.briefing_list.len() - 1, receiving_manager,
-        );
-    }
-
-    fn briefing_message_color(index: usize) -> Color {
-        if index % 2 == 0 {
-            Color::new(255, 255, 255, 255)
-        } else {
-            Color::new(180, 180, 180, 255)
-        }
-    }
-
-    fn with_listbox_solo<R>(
-        f: impl FnOnce(&mut crate::gui::gadgets::ListBox) -> R,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Option<R> {
-        let key = NameKeyGenerator::name_to_key("Diplomacy.wnd:ListboxSolo") as i32;
-        // Resolve the window in this receiving tree, then borrow its listbox.
-        let window = (|manager: &mut crate::gui::window_manager::WindowManager| {
-            manager.get_window_by_id(key)
-        })(receiving_manager)?;
-        let mut win = window.borrow_mut();
-        match win.widget.as_mut() {
-            Some(WindowWidget::ListBox(listbox)) => Some(f(listbox)),
-            _ => None,
-        }
-    }
-
-    fn reset_listbox_solo(receiving_manager: &mut crate::gui::window_manager::WindowManager) {
-        let _ = Self::with_listbox_solo(|listbox| listbox.clear(), receiving_manager);
-    }
-
-    fn append_briefing_to_listbox(
-        label: &str,
-        index: usize,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let translated = receiving_manager.fetch_game_text(label);
-        Self::append_translated_briefing_to_listbox(&translated, index, receiving_manager);
-    }
-
-    fn append_translated_briefing_to_listbox(
-        translated: &str,
-        index: usize,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let color = Self::briefing_message_color(index);
-        let _ = Self::with_listbox_solo(
-            |listbox| {
-                listbox.add_entry(ListBoxAddEntry {
-                    row: -1,
-                    column: 0,
-                    overwrite: true,
-                    data: ListBoxItemData::Text(translated.to_owned()),
-                    color: Some(color),
-                })
-            },
-            receiving_manager,
-        );
-    }
-
-    /// Check if a player is muted
-    pub fn is_player_muted(&self, player_id: i32) -> bool {
-        self.players
-            .get(&player_id)
-            .map(|info| info.is_muted)
-            .unwrap_or(false)
-    }
-
-    /// Get diplomatic relationship with a player
-    pub fn get_relationship(&self, player_id: i32) -> DiplomaticRelationship {
-        self.players
-            .get(&player_id)
-            .map(|info| info.relationship.clone())
-            .unwrap_or(DiplomaticRelationship::Neutral)
-    }
-
-    fn update_player_row(
-        &self,
-        player_id: i32,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let Some(info) = self.players.get(&player_id) else {
-            return;
-        };
-
-        let player_key =
-            NameKeyGenerator::name_to_key(&format!("Diplomacy.wnd:StaticTextPlayer{}", player_id));
-        let side_key =
-            NameKeyGenerator::name_to_key(&format!("Diplomacy.wnd:StaticTextSide{}", player_id));
-        let team_key =
-            NameKeyGenerator::name_to_key(&format!("Diplomacy.wnd:StaticTextTeam{}", player_id));
-        let status_key =
-            NameKeyGenerator::name_to_key(&format!("Diplomacy.wnd:StaticTextStatus{}", player_id));
-
-        let status_text = match info.status {
-            PlayerStatus::Active => "Active",
-            PlayerStatus::Defeated => "Defeated",
-            PlayerStatus::Disconnected => "Disconnected",
-            PlayerStatus::Observer => "Observer",
-        };
-
-        (|manager: &mut crate::gui::window_manager::WindowManager| {
-            if let Some(win) = manager.get_window_by_id(player_key as i32) {
-                let _ = win.borrow_mut().set_text(&info.name);
-            }
-            if let Some(win) = manager.get_window_by_id(side_key as i32) {
-                let _ = win.borrow_mut().set_text(&info.side);
-            }
-            if let Some(win) = manager.get_window_by_id(team_key as i32) {
-                let _ = win.borrow_mut().set_text(&format!("{}", info.team));
-            }
-            if let Some(win) = manager.get_window_by_id(status_key as i32) {
-                let _ = win.borrow_mut().set_text(status_text);
-            }
-        })(receiving_manager);
-    }
-}
-impl Default for DiplomacyCallbacks {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
-mod owner;
-pub use owner::*;
+/// C++ `ToggleDiplomacy`. It never opens during a movie, a load or while a
+/// script has disabled input.
+pub fn toggle_diplomacy(effects: &mut UiEffects<'_>) -> Result<(), String> {
+    super::quit_menu::hide_quit_menu(effects);
+    if effects.with_diplomacy(|owner| owner.active) {
+        hide_diplomacy(effects);
+        return Ok(());
+    }
+    let world = effects
+        .diplomacy_world
+        .ok_or("Diplomacy requires the running match")?;
+    if world.input_enabled && !world.intro_movie && !world.loading_map {
+        effects.with_diplomacy(|owner| owner.active = true);
+    }
+    Ok(())
+}
+
+pub fn hide_diplomacy(effects: &mut UiEffects<'_>) {
+    effects.with_diplomacy(|owner| owner.active = false);
+}
+
+/// Close the window and forget the briefing of the previous match.
+pub fn reset_diplomacy(effects: &mut UiEffects<'_>) {
+    effects.with_diplomacy(|owner| *owner = DiplomacyCallbacks::default());
+}
 
 #[cfg(test)]
 mod tests {
@@ -352,108 +107,39 @@ mod tests {
 
     #[test]
     fn briefing_history_tracks_unique_labels_and_reset_clears() {
-        crate::test_support::ensure_ambient_host();
-        let mut diplomacy = DiplomacyCallbacks::new();
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-
-        diplomacy.update_briefing_text("SCRIPT:Intro", false, &mut manager);
-        diplomacy.update_briefing_text("SCRIPT:Intro", false, &mut manager);
-        diplomacy.update_briefing_text("", false, &mut manager);
-        diplomacy.update_briefing_text("SCRIPT:Second", false, &mut manager);
-
-        assert_eq!(
-            diplomacy.briefing_text_list(),
-            &["SCRIPT:Intro".to_string(), "SCRIPT:Second".to_string()]
-        );
-
-        diplomacy.update_briefing_text("SCRIPT:Replacement", true, &mut manager);
-        assert_eq!(
-            diplomacy.briefing_text_list(),
-            &["SCRIPT:Replacement".to_string()]
-        );
-
-        diplomacy.update_briefing_text("", true, &mut manager);
-        assert!(diplomacy.briefing_text_list().is_empty());
+        let mut owner = DiplomacyCallbacks::default();
+        for label in ["SCRIPT:Intro", "SCRIPT:Intro", "", "SCRIPT:Second"] {
+            owner.update_briefing_text(label, false);
+        }
+        assert_eq!(owner.briefing_text_list(), ["SCRIPT:Intro", "SCRIPT:Second"]);
+        owner.update_briefing_text("SCRIPT:Replacement", true);
+        assert_eq!(owner.briefing_text_list(), ["SCRIPT:Replacement"]);
+        owner.update_briefing_text("", true);
+        assert!(owner.briefing_text_list().is_empty());
     }
 
     #[test]
-    fn test_diplomatic_relationships() {
+    fn toggle_opens_only_while_input_is_enabled() {
         crate::test_support::ensure_ambient_host();
-        let mut diplomacy = DiplomacyCallbacks::new();
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-
-        // Add a player first
-        let player_info = PlayerInfo::default();
-        diplomacy
-            .update_player_info(0, player_info, &mut manager)
-            .unwrap();
-
-        // Test setting relationship
-        assert!(
-            diplomacy
-                .set_relationship(0, DiplomaticRelationship::Ally, &mut manager)
-                .is_ok()
-        );
-        assert_eq!(diplomacy.get_relationship(0), DiplomaticRelationship::Ally);
-
-        // Test setting relationship for non-existent player
-        assert!(
-            diplomacy
-                .set_relationship(99, DiplomaticRelationship::Enemy, &mut manager)
-                .is_err()
-        );
-
-        // Test default relationship for non-existent player
-        assert_eq!(
-            diplomacy.get_relationship(99),
-            DiplomaticRelationship::Neutral
-        );
-    }
-
-    #[test]
-    fn test_mute_functionality() {
-        crate::test_support::ensure_ambient_host();
-        let mut diplomacy = DiplomacyCallbacks::new();
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-
-        // Add a player first
-        let player_info = PlayerInfo::default();
-        diplomacy
-            .update_player_info(0, player_info, &mut manager)
-            .unwrap();
-
-        // Test muting
-        assert!(!diplomacy.is_player_muted(0));
-        assert!(diplomacy.set_player_muted(0, true, &mut manager).is_ok());
-        assert!(diplomacy.is_player_muted(0));
-
-        // Test unmuting
-        assert!(diplomacy.set_player_muted(0, false, &mut manager).is_ok());
-        assert!(!diplomacy.is_player_muted(0));
-
-        // Test muting non-existent player
-        assert!(diplomacy.set_player_muted(99, true, &mut manager).is_err());
-        assert!(!diplomacy.is_player_muted(99)); // Default false
-    }
-}
-
-#[cfg(test)]
-mod os_wnd_tests {
-    use super::*;
-    fn install_named_button(
-        client: &mut crate::core::game_client::GameClient,
-        name: &str,
-        x: i32,
-        y: i32,
-    ) {
-        client.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                let button = manager
-                    .create_window(None, x, y, 80, 24, effects)
-                    .expect(name);
-                button.borrow_mut().set_name(name);
-                let _ = button.borrow_mut().hide_without_manager_side_effects(false);
-            })
+        let mut world = DiplomacyWorldFacts {
+            input_enabled: false,
+            intro_movie: false,
+            loading_map: false,
+            multiplayer: false,
+            local_slot: None,
+            players: Default::default(),
+        };
+        UiEffects::with_standalone(|effects| {
+            assert!(toggle_diplomacy(effects).is_err());
+            for enabled in [false, true] {
+                world.input_enabled = enabled;
+                effects.with_diplomacy_facts(Some(&world), |effects| {
+                    toggle_diplomacy(effects).unwrap();
+                    assert_eq!(effects.with_diplomacy(|owner| owner.is_active()), enabled);
+                });
+            }
+            toggle_diplomacy(effects).unwrap();
+            assert!(!effects.with_diplomacy(|owner| owner.is_active()));
         });
     }
 }

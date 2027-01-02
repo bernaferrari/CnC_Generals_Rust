@@ -43,14 +43,9 @@ impl CnCGameEngine {
         }
         // Clear stale match residuals before map identity changes.
         self.host_clear_match();
-        #[cfg(feature = "game_client")]
-        let active_load_screen = if self.startup.loading_overlay_active {
-            self.startup.active_load_screen
-        } else {
-            None
-        };
-        #[cfg(feature = "game_client")]
-        let mut last_load_screen_progress = None::<(f32, String)>;
+        let loading_screen =
+            self.startup.loading_overlay_active && self.startup.active_load_screen.is_some();
+        let mut last_progress = None::<(f32, String)>;
 
         let epoch = self.next_native_world_epoch();
         // This existing direct route is intentionally non-atomic. Retire old
@@ -80,12 +75,8 @@ impl CnCGameEngine {
             super::map_native_admission::deliver_map_rank_ui(&game_client, control_bar, event)
         };
         #[cfg(feature = "game_client")]
-        let (draw_services, mut load_surface) = self
-            .render.render_pipeline
-            .borrow_native_draw_services_and_load_surface();
-        #[cfg(feature = "game_client")]
         let mut attempt = match native_candidate.attempt(
-            draw_services,
+            self.render.render_pipeline.borrow_native_draw_services(),
             &mut self.render.graphics_system,
             self.current_player_id,
             policy,
@@ -106,40 +97,6 @@ impl CnCGameEngine {
         let native = Some(&mut attempt as &mut dyn crate::game_logic::NativeMapAdmission);
         #[cfg(not(feature = "game_client"))]
         let native = None;
-        #[cfg(feature = "game_client")]
-        let audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
-        #[cfg(feature = "game_client")]
-        let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
-        #[cfg(feature = "game_client")]
-        if let Err(error) = self.sound.menu_audio.require_bound() {
-            warn!("Native map load audio unavailable: {error}");
-            return None;
-        }
-        #[cfg(feature = "game_client")]
-        let menu_audio = &mut self.sound.menu_audio;
-        #[cfg(feature = "game_client")]
-        if game_client.borrow().ui_renderer().is_none() {
-            warn!("Native map load has no receiving UI renderer");
-            return None;
-        }
-        #[cfg(gpui_menu_native)]
-        let native_loading = self.application.gpui_menu.as_ref()
-            .is_some_and(|menu| menu.native_loading.is_some());
-        #[cfg(feature = "game_client")]
-        let mut present_load =
-            |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
-                #[cfg(gpui_menu_native)]
-                if native_loading && active_load_screen.is_some() {
-                    return Ok(());
-                }
-                let mut draw = crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(services, None)?;
-                load_surface.present(&mut |frame, radar| draw.flush(frame, radar))
-            };
-        #[cfg(feature = "game_client")]
-        let mut load_screen_presentation_pump =
-            game_client::gui::load_screen::LoadScreenPresentationPump::for_native(
-                &mut present_load,
-            );
         let requested_campaign_context = self
             .transition.campaign_manager
             .map_context_for(map_name)
@@ -152,104 +109,32 @@ impl CnCGameEngine {
             self.game_logic
                 .install_owned_chunky_map_preload(map_name, preload);
         }
-        let loaded = if self.game_logic.game_mode() == GameMode::Shell {
+        let shell = self.game_logic.game_mode() == GameMode::Shell;
+        let mut record_progress = |progress: f32, phase: &str| {
+            if loading_screen && !shell {
+                last_progress = Some((progress.clamp(0.0, 1.0), phase.to_owned()));
+            }
+            Ok(())
+        };
+        let loaded = if shell || self.game_logic.game_mode() == GameMode::Replay {
             self.game_logic
                 .load_map_with_campaign_context_and_progress_and_native_checked(
                     map_name,
                     requested_campaign_context,
-                    |_, _, _, _| Ok(()),
-                    native,
-                )
-                .map(|accepted| accepted.then(|| map_name.to_owned()))
-        } else if self.game_logic.game_mode() == GameMode::Replay {
-            self.game_logic
-                .load_map_with_campaign_context_and_progress_and_native_checked(
-                    map_name,
-                    requested_campaign_context,
-                    |audio_random, audio_policy, progress, phase| {
-                        #[cfg(feature = "game_client")]
-                        if let Some(kind) = active_load_screen {
-                            let progress = progress.clamp(0.0, 1.0);
-                            let mut audio = menu_audio.lend(
-                                audio_random,
-                                audio_policy,
-                                audio_locality,
-                                audio_view,
-                            );
-                            let mut client = game_client.borrow_mut();
-                            let mut load_owner =
-                                client.load_screen_runtime_mut(&mut audio);
-                            Self::pump_cpp_load_screen_progress(
-                                &mut load_screen_presentation_pump,
-                                kind,
-                                progress,
-                                load_owner.runtime_mut(),
-                            )?;
-                            last_load_screen_progress = Some((progress, phase.to_string()));
-                        }
-                        #[cfg(not(feature = "game_client"))]
-                        let _ = (progress, phase);
-                        Ok(())
-                    },
+                    |_, _, progress, phase| record_progress(progress, phase),
                     native,
                 )
                 .map(|accepted| accepted.then(|| map_name.to_owned()))
         } else {
-            #[cfg(feature = "game_client")]
-            {
-                if let Some(kind) = active_load_screen {
-                    self.game_logic
-                        .load_map_or_fallback_with_campaign_contexts_and_progress_and_native_checked(
-                            map_name,
-                            DEFAULT_SKIRMISH_MAP,
-                            requested_campaign_context,
-                            fallback_campaign_context,
-                            |audio_random, audio_policy, progress, phase| {
-                                let progress = progress.clamp(0.0, 1.0);
-                                let mut audio = menu_audio.lend(
-                                    audio_random,
-                                    audio_policy,
-                                    audio_locality,
-                                    audio_view,
-                                );
-                                let mut client = game_client.borrow_mut();
-                                let mut load_owner =
-                                    client.load_screen_runtime_mut(&mut audio);
-                                Self::pump_cpp_load_screen_progress(
-                                    &mut load_screen_presentation_pump,
-                                    kind,
-                                    progress,
-                                    load_owner.runtime_mut(),
-                                )?;
-                                last_load_screen_progress = Some((progress, phase.to_string()));
-                                Ok(())
-                            },
-                            native,
-                        )
-                } else {
-                    self.game_logic
-                        .load_map_or_fallback_with_campaign_contexts_and_progress_and_native_checked(
-                            map_name,
-                            DEFAULT_SKIRMISH_MAP,
-                            requested_campaign_context,
-                            fallback_campaign_context,
-                            |_, _, _, _| Ok(()),
-                            native,
-                        )
-                }
-            }
-            #[cfg(not(feature = "game_client"))]
-            {
-                self.game_logic
-                    .load_map_or_fallback_with_campaign_contexts_and_progress_and_native_checked(
-                        map_name,
-                        DEFAULT_SKIRMISH_MAP,
-                        requested_campaign_context,
-                        fallback_campaign_context,
-                        |_, _, _, _| Ok(()),
-                        native,
-                    )
-            }
+            self.game_logic
+                .load_map_or_fallback_with_campaign_contexts_and_progress_and_native_checked(
+                    map_name,
+                    DEFAULT_SKIRMISH_MAP,
+                    requested_campaign_context,
+                    fallback_campaign_context,
+                    |_, _, progress, phase| record_progress(progress, phase),
+                    native,
+                )
         };
 
         let loaded = match loaded {
@@ -275,22 +160,8 @@ impl CnCGameEngine {
         drop(game_client);
 
         #[cfg(feature = "game_client")]
-        drop(load_screen_presentation_pump);
-        #[cfg(feature = "game_client")]
-        drop(present_load);
-        #[cfg(feature = "game_client")]
-        drop(load_surface);
-
-        #[cfg(feature = "game_client")]
-        if let Some((progress, phase)) = last_load_screen_progress {
-            // The map callback has already updated and drawn the .wnd screen.
-            // Only synchronize host-owned status after releasing the mutable
-            // GameLogic borrow; calling update_shell_loading_progress here
-            // would issue a duplicate final frame pump.
-            self.startup.last_reported_progress = progress;
-            if !phase.trim().is_empty() {
-                self.startup.loading_phase = phase;
-            }
+        if let Some((progress, phase)) = last_progress {
+            self.update_shell_loading_progress(progress, Some(&phase));
         }
 
         let Some(loaded) = loaded else {

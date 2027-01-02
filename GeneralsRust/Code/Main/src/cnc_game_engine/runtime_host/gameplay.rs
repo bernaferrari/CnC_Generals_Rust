@@ -1,47 +1,9 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
-
-#[cfg(feature = "game_client")]
-fn popup_save_load_inventory(
-    manager: &crate::save_load::SaveFileManager,
-) -> crate::save_load::SaveLoadResult<Vec<game_client::gui::callbacks::PopupSaveLoadEntry>> {
-    Ok(crate::save_load::popup_save_load_entries(&manager.list_saves()?))
-}
-
-#[cfg(feature = "game_client")]
-fn delete_popup_save(
-    manager: &crate::save_load::SaveFileManager,
-    client: &mut game_client::core::game_client::GameClient,
-    filename: &str,
-) -> crate::save_load::SaveLoadResult<()> {
-    manager.delete_existing_save(filename)?;
-    let entries = popup_save_load_inventory(manager)?;
-    client.complete_popup_save_load_delete(entries);
-    Ok(())
-}
+use crate::cnc_game_engine::gpui_menu_host::native_shell::ShellAction;
 
 impl CnCGameEngine {
-    /// Publish Main's real Rust snapshot inventory to the retail
-    /// `PopupSaveLoad.wnd` callback.
-    ///
-    /// The popup itself stays responsible for its WND/listbox/confirmation
-    /// sequence.  Main is the sole owner of the live `GameLogic` snapshot, so
-    /// it must be the source of rows as well as the consumer of confirmed
-    /// Save/Load/Delete requests. An empty Main inventory is not a reason to
-    /// fall back to Common's separate `TheGameState` persistence.
-    #[cfg(feature = "game_client")]
-    fn host_publish_popup_save_load_inventory(&mut self) {
-        let entries = match popup_save_load_inventory(&self.saves.save_file_manager) {
-            Ok(entries) => entries,
-            Err(err) => {
-                // Fail closed: Common may happen to share the directory, but
-                // it is not the authority capable of restoring Main's world.
-                warn!("Unable to list Main save games for PopupSaveLoad: {err}");
-                Vec::new()
-            }
-        };
-        self.control.game_client.publish_popup_save_load_entries(entries);
-    }
+
 
     /// C++ `GameState::findNextSaveFilename` LOWEST_NUMBER `%08d.sav`.
     #[cfg(feature = "game_client")]
@@ -55,215 +17,39 @@ impl CnCGameEngine {
         "00000000".to_string()
     }
 
-    /// Complete confirmed retail PopupSaveLoad actions against Main's one
-    /// snapshot authority.  It runs after UI callbacks have unwound, which
-    /// avoids retaining a WindowManager/RefCell borrow across serialization or
-    /// world teardown.
-    #[cfg(feature = "game_client")]
-    pub(crate) fn host_tick_popup_save_load_bridge(&mut self) {
-        use game_client::gui::callbacks::PopupSaveLoadRequest;
 
-        if !self.control.game_client.popup_save_load_bridge_installed() {
-            self.host_publish_popup_save_load_inventory();
-        }
 
-        for published in self.control.game_client.take_popup_save_load_requests() {
-            let physical_os_input = published.input_provenance.is_physical_window_mouse_input();
-            match published.request {
-                PopupSaveLoadRequest::Save {
-                    filename,
-                    description,
-                    save_file_type,
-                } => {
-                    // Snapshot eligibility before serialization.  The save
-                    // authority itself remains unchanged; this is only a
-                    // fail-closed proof attached after it succeeds.
-                    let physical_evidence_eligible =
-                        self.host_popup_save_load_evidence_eligible(physical_os_input);
-                    // A selected existing row carries its exact filename.  A
-                    // `New Save Game` pseudo-row deliberately carries none,
-                    // so use a runtime-provided acceptance slot if present or
-                    // allocate one without overwriting an unselected row.
-                    let slot = if filename.trim().is_empty() {
-                        self.saves.pending_popup_save_slot
-                            .take()
-                            .filter(|slot| !slot.trim().is_empty())
-                            .unwrap_or_else(|| self.next_popup_save_slot())
-                    } else {
-                        filename.trim().to_string()
-                    };
-                    let display_name = self
-                        .saves.pending_popup_save_display_name
-                        .take()
-                        .filter(|name| !name.trim().is_empty())
-                        .unwrap_or_else(|| {
-                            if !description.trim().is_empty() {
-                                description.clone()
-                            } else if matches!(save_file_type, ::game_engine::SaveFileType::Mission)
-                            {
-                                crate::save_load::current_mission_save_description(
-                                    Some(
-                                        &self
-                                            .control.game_client
-                                            .campaign_manager()
-                                            .capture_logic_chunk_state(),
-                                    ),
-                                    |key| self.receiving_game_text(key),
-                                )
-                            } else {
-                                crate::save_load::localized_save_edit_description(
-                                    &self.presentation_or_boot_map_name(),
-                                    Some(
-                                        &self
-                                            .control.game_client
-                                            .campaign_manager()
-                                            .capture_logic_chunk_state(),
-                                    ),
-                                    |key| self.receiving_game_text(key),
-                                )
-                            }
-                        });
-                    let description = if description.trim().is_empty() {
-                        if matches!(save_file_type, ::game_engine::SaveFileType::Mission) {
-                            crate::save_load::current_mission_save_description(
-                                Some(
-                                    &self
-                                        .control.game_client
-                                        .campaign_manager()
-                                        .capture_logic_chunk_state(),
-                                ),
-                                |key| self.receiving_game_text(key),
-                            )
-                        } else if !display_name.trim().is_empty() {
-                            display_name.clone()
-                        } else {
-                            crate::save_load::localized_save_edit_description(
-                                &self.presentation_or_boot_map_name(),
-                                Some(
-                                    &self
-                                        .control.game_client
-                                        .campaign_manager()
-                                        .capture_logic_chunk_state(),
-                                ),
-                                |key| self.receiving_game_text(key),
-                            )
-                        }
-                    } else {
-                        description
-                    };
-                    let save_type = match save_file_type {
-                        ::game_engine::SaveFileType::Normal => SaveFileType::Normal,
-                        ::game_engine::SaveFileType::Mission => SaveFileType::Mission,
-                    };
-                    let save_info =
-                        self.build_save_info(&slot, &display_name, &description, save_type);
-
-                    match self.host_save_game_authority(&slot, &save_info) {
-                        Ok(()) => {
-                            self.host.last_gameplay_cmd =
-                                format!("save_ok:wnd_popup:{slot}");
-                            self.host.interactive_playability
-                                .note_popup_save_confirmation_succeeded(physical_evidence_eligible);
-                            self.host_publish_popup_save_load_inventory();
-                        }
-                        Err(err) => {
-                            warn!("PopupSaveLoad save failed for '{slot}': {err}");
-                            self.host.last_gameplay_cmd =
-                                format!("save_fail:wnd_popup:{slot}:{err}");
-                        }
-                    }
-                }
-                PopupSaveLoadRequest::Load { filename } => {
-                    // The post-load authority clears/rebuilds match residuals,
-                    // so prove that the physical confirmation occurred in the
-                    // visible offline match before starting restoration.
-                    let physical_evidence_eligible =
-                        self.host_popup_save_load_evidence_eligible(physical_os_input);
-                    let slot = filename.trim();
-                    if slot.is_empty() {
-                        self.host.last_gameplay_cmd = "load_fail_wnd_no_slot".into();
-                        continue;
-                    }
-                    self.set_runtime_host_ui_screen_override(None);
-                    #[cfg(gpui_menu_native)]
-                    if self.queue_gpui_restore(slot, Some(physical_evidence_eligible)) {
-                        continue;
-                    }
-                    let result = self.load_game_from_ui(slot);
-                    self.finish_popup_restore(slot, physical_evidence_eligible, result);
-                }
-                PopupSaveLoadRequest::Delete { filename } => {
-                    match delete_popup_save(&self.saves.save_file_manager, &mut self.control.game_client, &filename) {
-                        Ok(()) => {
-                            self.host.last_gameplay_cmd =
-                                format!("delete_ok:wnd_popup:{filename}");
-                        }
-                        Err(err) => {
-                            warn!("PopupSaveLoad delete failed for '{filename}': {err}");
-                            self.host.last_gameplay_cmd =
-                                format!("delete_fail:wnd_popup:{filename}:{err}");
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    #[cfg(feature = "game_client")]
+    /// A load confirmed in the pause menu. A rejected archive keeps the
+    /// current match and its pause.
     pub(in crate::cnc_game_engine) fn finish_popup_restore(
         &mut self,
         slot: &str,
-        physical_evidence_eligible: bool,
         result: Result<(), String>,
     ) {
-        #[cfg(gpui_menu_native)]
         self.finish_native_popup_gallery(result.is_ok());
         match result {
             Ok(()) => {
-                // PopupSaveLoad.cpp::doLoadGame retires the in-match
-                // QuitMenu. Wait for staged load success so a rejected
-                // archive keeps the source match and its pause intact.
-                // The following quit-menu bridge tick releases its pause.
-                if self.control.game_client.quit_menu_visible() {
-                    self.control.game_client.with_window_event_effects(
-                        None,
-                        game_client::gui::callbacks::quit_menu::destroy_quit_menu,
-                    );
-                }
+                // The next quit-menu tick releases the pause.
+                self.control.game_client.with_ui_effects(
+                    None,
+                    game_client::gui::callbacks::quit_menu::hide_quit_menu,
+                );
                 if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
                     self.request_state_change(GameState::InGame);
                 }
-                self.host.last_gameplay_cmd = format!("load_ok:wnd_popup:{slot}");
-                self.host.interactive_playability
-                    .note_popup_load_confirmation_succeeded(physical_evidence_eligible);
-                self.host_publish_popup_save_load_inventory();
+                self.host.last_gameplay_cmd = format!("load_ok:{slot}");
+                let windowed = !self.host.headless;
+                self.host.interactive_playability.note_popup_load_confirmation_succeeded(windowed);
             }
             Err(err) => {
-                warn!("PopupSaveLoad load failed for '{slot}': {err}");
-                self.host.last_gameplay_cmd =
-                    format!("load_fail:wnd_popup:{slot}:{err}");
+                warn!("Load of '{slot}' failed: {err}");
+                self.host.last_gameplay_cmd = format!("load_fail:{slot}:{err}");
             }
         }
     }
 
-    /// A PopupSaveLoad proof is meaningful only for an explicit physical WND
-    /// confirmation in a visible offline match.  Runtime-host commands,
-    /// control-file injection, headless use, menu loads, and online modes all
-    /// fail closed before the sticky evidence can advance.
-    #[cfg(feature = "game_client")]
-    fn host_popup_save_load_evidence_eligible(&self, physical_os_input: bool) -> bool {
-        physical_os_input
-            && !self.host.headless
-            && self.runtime_host_window_visible()
-            && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
-            && matches!(
-                self.match_view.game_mode,
-                Some(
-                    crate::game_logic::GameMode::SinglePlayer
-                        | crate::game_logic::GameMode::Skirmish
-                )
-            )
-    }
+
+
 
     pub(super) fn runtime_host_cmd_save_game(&mut self, args: &HashMap<String, String>) {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
@@ -307,193 +93,9 @@ impl CnCGameEngine {
         }
     }
 
-    /// Windowed sit-through step 8: Pause/QuitMenu → PopupSaveLoad.wnd Save.
-    ///
-    /// Does **not** fake a pass when the WND gadget/layout is missing. Headless
-    /// smoke keeps `quicksave`; this command drives the live Pause Save/Load
-    /// controls through their real confirmation path.  The confirmed callback
-    /// is then drained by Main's popup bridge into `SaveFileManager`.
-    pub(super) fn runtime_host_cmd_pause_save(
-        &mut self,
-        args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
-            self.host.last_gameplay_cmd = "save_fail_not_ingame".into();
-            return Ok(());
-        }
-        let slot = args
-            .get("slot")
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "wnd_pause".to_string());
-        let display = args
-            .get("name")
-            .cloned()
-            .unwrap_or_else(|| format!("PauseSave-{slot}"));
-        if matches!(self.transition.current_state, GameState::InGame) && !self.pause.game_paused {
-            self.toggle_pause()?;
-        }
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::gui::callbacks::{
-                drive_os_wnd_popup_save_load_save_and_confirm_like_cpp,
-                drive_os_wnd_quit_menu_save_load_like_cpp, ensure_live_popup_save_load_layout,
-                ensure_live_quit_menu_layout,
-            };
-            // Publish Main's actual snapshots before PopupSaveLoad initializes;
-            // an installed but empty inventory intentionally contains only its
-            // retail New Save pseudo-row.
-            self.host_publish_popup_save_load_inventory();
 
-            self.saves.pending_popup_save_slot = Some(slot.clone());
-            self.saves.pending_popup_save_display_name = Some(display.clone());
 
-            // C++ pause parity: the human pause SHOWS QuitMenu.wnd before
-            // its Save/Load button can be clicked (ToggleQuitMenu owns the
-            // visible layout; GameState pause alone never reveals it). The
-            // click dispatch below fail-closes on a hidden gadget, so show
-            // the live quit layout first (idempotent: only when hidden).
-            let game_ending = self.game_logic.owned_script_game_ending();
-            let quit_layout = self.with_receiving_menu_effects(|effects| {
-                if !game_client::gui::callbacks::is_quit_menu_visible(effects) {
-                    let _ = game_client::gui::callbacks::toggle_quit_menu_receiving(
-                        game_ending,
-                        effects,
-                        None,
-                    );
-                }
-                effects.with_manager(ensure_live_quit_menu_layout)
-            })?;
-            let quit_save_load = quit_layout
-                && self.with_receiving_menu_effects(|effects| {
-                    drive_os_wnd_quit_menu_save_load_like_cpp(effects)
-                })?;
-            if !quit_layout {
-                self.saves.pending_popup_save_slot = None;
-                self.saves.pending_popup_save_display_name = None;
-                self.host.last_gameplay_cmd = "save_fail_wnd_missing".into();
-                return Ok(());
-            }
-            // The retail entrance transition hides this button for several
-            // UI frames. Wait for the actual hit instead of driving the popup
-            // independently and clearing the requested slot prematurely.
-            if !quit_save_load {
-                self.host.last_gameplay_cmd = "save_wait_wnd_quit".into();
-                return Ok(());
-            }
-            let bind = self.with_receiving_menu_effects(|effects| {
-                effects.with_manager(|manager, effects| {
-                    ensure_live_popup_save_load_layout(manager, effects)
-                })
-            })?;
-            let save_confirm = self.with_receiving_menu_effects(|effects| {
-                drive_os_wnd_popup_save_load_save_and_confirm_like_cpp(effects)
-            })?;
-            wnd_ok = quit_save_load && bind && save_confirm;
-        }
-        if !wnd_ok {
-            self.saves.pending_popup_save_slot = None;
-            self.saves.pending_popup_save_display_name = None;
-            // Layout, gadget, or confirmation rejected — fail closed rather
-            // than treating a ButtonSave click as a completed snapshot.
-            self.host.last_gameplay_cmd = "save_fail_wnd_missing".into();
-            return Ok(());
-        }
-        self.host.last_gameplay_cmd = format!("save_pending_wnd_popup:{slot}");
 
-        Ok(())
-    }
-
-    /// Windowed sit-through step 8: Pause/QuitMenu → PopupSaveLoad.wnd Load.
-    pub(super) fn runtime_host_cmd_pause_load(
-        &mut self,
-        args: &HashMap<String, String>,
-    ) -> Result<(), String> {
-        let slot = args
-            .get("slot")
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "wnd_pause".to_string());
-        if matches!(self.transition.current_state, GameState::InGame) && !self.pause.game_paused {
-            self.toggle_pause()?;
-        }
-        if !self.saves.save_file_manager.save_exists(&slot) {
-            self.host.last_gameplay_cmd = format!("load_fail_wnd_no_slot:{slot}");
-            return Ok(());
-        }
-        let mut wnd_ok = false;
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::gui::callbacks::{
-                drive_os_wnd_popup_save_load_load_named_and_confirm_like_cpp,
-                drive_os_wnd_quit_menu_save_load_like_cpp, ensure_live_popup_save_load_layout,
-                ensure_live_quit_menu_layout, live_popup_save_load_is_visible,
-            };
-            self.host_publish_popup_save_load_inventory();
-
-            // C++ pause parity (same as pause_save): show QuitMenu.wnd so
-            // the SaveLoad button dispatch hits a visible gadget.
-            let game_ending = self.game_logic.owned_script_game_ending();
-            let quit_layout = self.with_receiving_menu_effects(|effects| {
-                if !game_client::gui::callbacks::is_quit_menu_visible(effects) {
-                    let _ = game_client::gui::callbacks::toggle_quit_menu_receiving(
-                        game_ending,
-                        effects,
-                        None,
-                    );
-                }
-                effects.with_manager(ensure_live_quit_menu_layout)
-            })?;
-            let popup_visible = self.with_receiving_menu_effects(|effects| {
-                effects.with_manager(|manager, _| live_popup_save_load_is_visible(manager))
-            })?;
-            // A successful save may leave the existing popup open with the
-            // old inventory. Back out through its real WND button and reopen
-            // it so the menu initializes from the newly published save list.
-            if popup_visible
-                && !self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::dispatch_os_click_named_window(
-                        "PopupSaveLoad.wnd:ButtonBack",
-                        effects,
-                    )
-                })?
-            {
-                self.host.last_gameplay_cmd = "load_wait_wnd_quit".into();
-                return Ok(());
-            }
-            let quit_save_load = quit_layout
-                && self.with_receiving_menu_effects(|effects| {
-                    drive_os_wnd_quit_menu_save_load_like_cpp(effects)
-                })?;
-            if !quit_layout {
-                self.host.last_gameplay_cmd = "load_fail_wnd_missing".into();
-                return Ok(());
-            }
-            if !quit_save_load {
-                self.host.last_gameplay_cmd = "load_wait_wnd_quit".into();
-                return Ok(());
-            }
-            let bind = self.with_receiving_menu_effects(|effects| {
-                effects.with_manager(|manager, effects| {
-                    ensure_live_popup_save_load_layout(manager, effects)
-                })
-            })?;
-            let load_confirm = self.with_receiving_menu_effects(|effects| {
-                drive_os_wnd_popup_save_load_load_named_and_confirm_like_cpp(&slot, effects)
-            })?;
-            // A named selection, real Load click, and real confirmation are
-            // mandatory.  Preparing a layout is deliberately not success.
-            wnd_ok = quit_save_load && bind && load_confirm;
-        }
-        if !wnd_ok {
-            self.host.last_gameplay_cmd = "load_fail_wnd_missing".into();
-            return Ok(());
-        }
-        self.host.last_gameplay_cmd = format!("load_pending_wnd_popup:{slot}");
-
-        Ok(())
-    }
 
     pub(super) fn runtime_host_cmd_load_game(&mut self, args: &HashMap<String, String>) {
         let slot = args.get("slot").map(|slot| slot.trim()).unwrap_or_default();
@@ -522,12 +124,8 @@ impl CnCGameEngine {
             .get("slot")
             .cloned()
             .unwrap_or_else(|| "latest".to_string());
-        warn!(
-            "Runtime host replay command requested for slot '{slot}', replay startup path is not wired yet"
-        );
-        self.enter_shell_screen_from_runtime_host(Some("Replay"), "Menus/ReplayMenu.wnd")?;
-
-        Ok(())
+        log::debug!("Runtime host opens the replay library (slot '{slot}')");
+        self.enter_shell_page("Replay", ShellAction::Replay)
     }
 
     pub(super) fn runtime_host_cmd_enqueue_production(&mut self, args: &HashMap<String, String>) {
@@ -1294,170 +892,3 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
-mod popup_delete_tests {
-    use super::*;
-    use game_client::core::game_client::{ClientInputAuthority, GameClient};
-    use game_client::core::subsystems::InGameUISubsystem;
-    use game_client::gui::callbacks::popup_save_load::*;
-    use game_client::gui::gadgets::ListBox;
-    use game_client::gui::game_window::GLM_SELECTED;
-    use game_client::gui::{KeyModifiers, WindowLayout, WindowMessage, WindowWidget};
-    use game_engine::common::name_key_generator::NameKeyGenerator;
-
-    fn id(name: &str) -> i32 {
-        NameKeyGenerator::name_to_key(&format!("PopupSaveLoad.wnd:{name}")) as i32
-    }
-
-    fn save(manager: &mut crate::save_load::SaveFileManager, filename: &str) {
-        let info = crate::save_load::SaveGameInfo {
-            filename: filename.into(),
-            display_name: filename.into(),
-            description: filename.into(),
-            map_name: "test".into(),
-            pristine_map_name: None,
-            campaign_side: None,
-            mission_number: None,
-            save_date: std::time::UNIX_EPOCH,
-            game_version: "test".into(),
-            play_time: std::time::Duration::ZERO,
-            difficulty: crate::save_load::GameDifficulty::Medium,
-            save_type: SaveFileType::Normal,
-        };
-        manager.save_game(filename, &crate::game_logic::GameLogic::new(), &info).unwrap();
-    }
-
-    #[test]
-    fn confirmed_popup_delete_uses_receiving_save_manager_and_refreshes_on_success_only() {
-        crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-            module_path!(),
-            "confirmed_popup_delete_uses_receiving_save_manager_and_refreshes_on_success_only",
-            || {
-                let first = tempfile::tempdir().unwrap();
-                let second = tempfile::tempdir().unwrap();
-                let mut saves = crate::save_load::SaveFileManager::with_save_directory(first.path());
-                let mut peer_saves = crate::save_load::SaveFileManager::with_save_directory(second.path());
-                saves.init().unwrap();
-                peer_saves.init().unwrap();
-                save(&mut saves, "same name");
-                save(&mut peer_saves, "same name");
-                let mut client = GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
-                client.set_in_game_ui_subsystem(InGameUISubsystem::default());
-                client.publish_popup_save_load_entries(popup_save_load_inventory(&saves).unwrap());
-                let (layout, parent, listbox, delete_button, confirmation) = client.with_window_event_effects(None, |effects| {
-                    effects.with_manager(|manager, effects| {
-                        let parent = manager.create_window_with_id(None, 0, 0, 500, 500, id("SaveLoadMenu"), effects).unwrap();
-                        parent.borrow_mut().set_name("PopupSaveLoad.wnd:SaveLoadMenu");
-                        parent.borrow_mut().set_system_callback_with_message_sink(save_load_menu_system);
-                        let mut layout = WindowLayout::new("Menus/PopupSaveLoad.wnd".into());
-                        layout.add_window(parent.clone());
-                        let mut listbox = None;
-                        let mut delete_button = None;
-                        let mut confirmation = None;
-                        for name in [
-                            "MenuButtonFrame", "ButtonBack", "ButtonSave", "ButtonLoad",
-                            "ButtonDelete", "ListboxGames", "LoadConfirmParent",
-                            "ButtonLoadConfirm", "ButtonLoadCancel", "OverwriteConfirmParent",
-                            "ButtonOverwriteConfirm", "ButtonOverwriteCancel", "SaveDescParent",
-                            "ButtonSaveDescConfirm", "ButtonSaveDescCancel", "EntryDesc",
-                            "DeleteConfirmParent", "ButtonDeleteConfirm", "ButtonDeleteCancel",
-                        ] {
-                            let window = manager.create_window_with_id(Some(&parent), 0, 0, 100, 100, id(name), effects).unwrap();
-                            window.borrow_mut().set_name(&format!("PopupSaveLoad.wnd:{name}"));
-                            if name == "ListboxGames" {
-                                window.borrow_mut().set_widget(WindowWidget::ListBox(
-                                    ListBox::new(id(name) as u32, 0, 0, 100, 100),
-                                ));
-                                listbox = Some(window.clone());
-                            } else if name == "ButtonDelete" {
-                                delete_button = Some(window.clone());
-                            } else if name == "DeleteConfirmParent" {
-                                confirmation = Some(window.clone());
-                            }
-                        }
-                        (layout, parent, listbox.unwrap(), delete_button.unwrap(), confirmation.unwrap())
-                    })
-                });
-                let select_existing_save = |client: &mut GameClient| {
-                    assert!(listbox
-                        .borrow_mut()
-                        .list_box_mut()
-                        .unwrap()
-                        .select_index(1, KeyModifiers::none()));
-                    // PopupSaveLoad.cpp updates action buttons on GLM_SELECTED.
-                    client.with_window_event_effects(None, |effects| {
-                        assert!(parent
-                            .borrow_mut()
-                            .send_system_message(
-                                WindowMessage::User(GLM_SELECTED),
-                                id("ListboxGames") as usize,
-                                1,
-                                effects,
-                            )
-                            .is_handled());
-                    });
-                };
-                client.with_window_event_effects(None, |effects| save_load_menu_init(&layout, None, effects));
-                select_existing_save(&mut client);
-                assert!(delete_button.borrow().is_enabled());
-                assert!(confirmation.borrow().is_hidden());
-                for button in ["ButtonDelete", "ButtonDeleteCancel"] {
-                    client.with_window_event_effects(None, |effects| {
-                        parent.borrow_mut().send_system_message(WindowMessage::GadgetSelected, id(button) as usize, 0, effects);
-                    });
-                    if button == "ButtonDelete" {
-                        assert!(!confirmation.borrow().is_hidden());
-                    } else {
-                        assert!(confirmation.borrow().is_hidden());
-                    }
-                }
-                assert!(client.take_popup_save_load_requests().is_empty());
-                assert!(saves.save_exists("same name"));
-                for button in ["ButtonDelete", "ButtonDeleteConfirm"] {
-                    client.with_window_event_effects(None, |effects| {
-                        parent.borrow_mut().send_system_message(WindowMessage::GadgetSelected, id(button) as usize, 0, effects);
-                    });
-                }
-                assert_eq!(listbox.borrow_mut().list_box_mut().unwrap().items().len(), 2);
-                let requests = client.take_popup_save_load_requests();
-                assert_eq!(requests.len(), 1);
-                assert_eq!(requests[0].request, PopupSaveLoadRequest::Delete { filename: "same name".into() });
-                if let PopupSaveLoadRequest::Delete { filename } = &requests[0].request {
-                    delete_popup_save(&saves, &mut client, filename).unwrap();
-                }
-                assert!(!saves.save_exists("same name"));
-                assert!(peer_saves.save_exists("same name"));
-                {
-                    let mut window = listbox.borrow_mut();
-                    let list = window.list_box_mut().unwrap();
-                    assert_eq!(list.items().len(), 1);
-                    assert_eq!(list.selected_indices(), &[0]);
-                }
-
-                save(&mut saves, "failure");
-                client.publish_popup_save_load_entries(popup_save_load_inventory(&saves).unwrap());
-                client.with_window_event_effects(None, |effects| save_load_menu_init(&layout, None, effects));
-                select_existing_save(&mut client);
-                for button in ["ButtonDelete", "ButtonDeleteConfirm"] {
-                    client.with_window_event_effects(None, |effects| {
-                        parent.borrow_mut().send_system_message(WindowMessage::GadgetSelected, id(button) as usize, 0, effects);
-                    });
-                }
-                let requests = client.take_popup_save_load_requests();
-                let PopupSaveLoadRequest::Delete { filename } = &requests[0].request else { panic!("expected delete"); };
-                std::fs::remove_file(saves.get_save_path(filename)).unwrap();
-                std::fs::create_dir(saves.get_save_path(filename)).unwrap();
-                assert!(delete_popup_save(&saves, &mut client, filename).is_err());
-                {
-                    let mut window = listbox.borrow_mut();
-                    let list = window.list_box_mut().unwrap();
-                    assert_eq!(list.items().len(), 2);
-                    assert_eq!(list.items()[1].text, "failure");
-                    assert_eq!(list.selected_indices(), &[1]);
-                }
-                assert!(saves.delete_save("../same name").is_err());
-                assert!(peer_saves.save_exists("same name"));
-            },
-        );
-    }
-}

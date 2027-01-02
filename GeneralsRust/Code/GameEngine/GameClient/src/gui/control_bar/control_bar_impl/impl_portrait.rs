@@ -1,277 +1,25 @@
 // Split from `gui/control_bar/control_bar.rs` dump. Included by `control_bar_impl/mod.rs`.
 
-fn production_queue_is_visible(manager: &crate::gui::window_manager::WindowManager) -> bool {
-    manager
-        .find_window_by_name("ControlBar.wnd:ProductionQueueWindow")
-        .is_some_and(|window| !window.borrow().is_hidden())
-}
-
-/// The eligible selection's authored portrait and veterancy overlay.
-pub struct SelectedUnitPortrait<'a> {
-    pub image: Option<&'a str>,
-    pub veterancy: Option<&'a str>,
-}
-
 impl ControlBar {
-    fn receiving_cameo_image(&self, name: &str) -> Option<crate::gui::game_window::Image> {
-        let source = self.receiving_cameo_images.as_ref()?.find(name)?;
-        let size = source.get_image_size();
-        Some(crate::gui::game_window::Image {
-            name: source.get_name().to_owned(),
-            width: size.x,
-            height: size.y,
-        })
-    }
 
-    /// Apply the frozen selection to the authored right HUD windows.
-    pub fn apply_selected_portrait_to_windows(
-        &self,
-        selection: Option<SelectedUnitPortrait<'_>>,
-        manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        use crate::gui::game_window::WindowStatus;
-        use crate::gui::w3d_gadget_draw::AuthoredButtonOverlay;
 
-        let Some(parent) = manager.find_window_by_name("ControlBar.wnd:WinUnitSelected") else {
-            return;
-        };
-        let Some(cameo) = manager.find_window_by_name("ControlBar.wnd:CameoWindow") else {
-            return;
-        };
-        let selection = selection.filter(|_| !production_queue_is_visible(manager));
-        let visible = selection.is_some();
-        let (portrait, overlay) = selection.map_or((None, None), |selection| {
-            (
-                selection
-                    .image
-                    .and_then(|name| self.receiving_cameo_image(name)),
-                selection
-                    .veterancy
-                    .and_then(|name| self.receiving_cameo_image(name)),
-            )
-        });
 
-        // ControlBar.cpp:2601-2661 swaps the scheme background for the
-        // selected portrait, and clears its overlay when the portrait leaves.
-        if let Some(background) = manager.find_window_by_name("ControlBar.wnd:RightHUD") {
-            let mut background = background.borrow_mut();
-            if visible {
-                background.clear_status(WindowStatus::IMAGE);
-            } else {
-                background.set_status(WindowStatus::IMAGE);
-            }
-        }
-        if parent.borrow().is_hidden() == visible {
-            let _ = manager.hide_window(&parent, !visible);
-        }
 
-        let mut cameo = cameo.borrow_mut();
-        if let Some(image) = portrait {
-            let _ = cameo.set_enabled_image(0, image);
-        } else {
-            let _ = cameo.clear_enabled_image(0);
-        }
-        if visible {
-            cameo.set_status(WindowStatus::IMAGE);
-        } else {
-            cameo.clear_status(WindowStatus::IMAGE);
-        }
-        if let Some(image) = overlay {
-            cameo.set_user_data(AuthoredButtonOverlay(image));
-        } else if cameo.get_user_data::<AuthoredButtonOverlay>().is_some() {
-            cameo.user_data = None;
-        }
-    }
-
-    /// Apply C++'s five right-HUD upgrade windows to this manager's tree.
-    pub fn apply_upgrade_cameos_to_windows(
-        &self,
-        manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        // ControlBarCommand.cpp:745-750 clears the portrait and its upgrades
-        // while the production queue owns the right-hand panel.
-        let queue_visible = production_queue_is_visible(manager);
-        for index in 0..MAX_RIGHT_HUD_UPGRADE_CAMEOS {
-            let name = format!("ControlBar.wnd:UnitUpgrade{}", index + 1);
-            let Some(window) = manager.find_window_by_name(&name) else {
-                continue;
-            };
-            let cameo = self
-                .portrait_state
-                .upgrade_cameos
-                .get(index)
-                .filter(|cameo| !queue_visible && cameo.is_visible);
-            let visible = cameo.is_some();
-            if window.borrow().is_hidden() == visible {
-                let _ = window.borrow_mut().hide(!visible, manager);
-            }
-            let Some(cameo) = cameo else {
-                continue;
-            };
-            let image = self.receiving_cameo_image(&cameo.button_image);
-            let current_image = window
-                .borrow()
-                .get_enabled_draw_data(0)
-                .and_then(|data| data.image);
-            let image_changed = match (&current_image, &image) {
-                (Some(current), Some(next)) => {
-                    current.name != next.name
-                        || current.width != next.width
-                        || current.height != next.height
-                }
-                (None, None) => false,
-                _ => true,
-            };
-            if image_changed {
-                let mut window = window.borrow_mut();
-                if let Some(image) = image {
-                    let _ = window.set_enabled_image(0, image);
-                } else {
-                    let _ = window.clear_enabled_image(0);
-                }
-            }
-            let mut window = window.borrow_mut();
-            use crate::gui::game_window::WindowStatus;
-            window.set_status(WindowStatus::USE_OVERLAY_STATES);
-            if window.get_status().contains(WindowStatus::ENABLED) != cameo.is_completed {
-                let _ = window.enable(cameo.is_completed);
-            }
-        }
-    }
 
     // ---------------------------------------------------------------------------
     // Star image / general button flash
     // C++ ControlBar.cpp:1621-1647
     // ---------------------------------------------------------------------------
 
-    fn leftover_apply_button_general_image(
-        &self,
-        highlight: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let Some(images) = &self.general_button_images else {
-            return;
-        };
-        let Some(win) = leftover_find_window(BUTTON_GENERAL, receiving_manager) else {
-            return;
-        };
-        let image = &images[usize::from(highlight)];
-        let mut win = win.borrow_mut();
-        if win.instance_data().enabled_draw_data[0]
-            .image
-            .as_ref()
-            .is_none_or(|current| current.name != image.name)
-        {
-            let _ = win.set_enabled_image(0, image.clone());
-        }
-    }
 
-    fn update_star_image(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        // Observed players' unspent points never enable local promotions.
-        if self.observer_mode {
-            self.gen_star_flash = false;
-            self.leftover_apply_button_general_image(false, receiving_manager);
-            return;
-        }
-        // C++ getStarImage: flash while sciencePurchasePoints > 0.
-        // Leftover PlayerList is empty on the live host — use presentation SPP.
-        let leftover_points = if let Some(port) = self.player_status_port() {
-            port.local_science_purchase_points().unwrap_or(0)
-        } else {
-            logic_player_list()
-                .read()
-                .ok()
-                .and_then(|list| list.get_local_player().cloned())
-                .and_then(|p| {
-                    p.read()
-                        .ok()
-                        .map(|guard| guard.get_science_purchase_points())
-                })
-                .unwrap_or(0)
-        };
-        let current_points = if leftover_points > 0 {
-            leftover_points
-        } else {
-            self.science_state.live_science_purchase_points.unwrap_or(0)
-        };
 
-        // ControlBar.cpp:1623-1626 only disarms the star here. Opening
-        // promotions acknowledges it even while unspent points remain.
-        if self.last_flashed_at_point_value > current_points || current_points <= 0 {
-            self.gen_star_flash = false;
-        } else {
-            self.last_flashed_at_point_value = current_points;
-        }
 
-        if !self.gen_star_flash {
-            self.leftover_apply_button_general_image(false, receiving_manager);
-            return;
-        }
-        let highlight = self.current_frame % LOGICFRAMES_PER_SECOND > LOGICFRAMES_PER_SECOND / 2;
-        self.leftover_apply_button_general_image(highlight, receiving_manager);
-    }
 
-    fn leftover_set_win_u_attack_enabled(
-        &mut self,
-        enabled: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        self.radar_glow_window_enabled = enabled;
-        leftover_enable_window(WIN_U_ATTACK, enabled, receiving_manager);
-    }
 
-    fn update_radar_attack_glow(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        let glow = self
-            .logic_world
-            .as_ref()
-            .and_then(std::sync::Weak::upgrade)
-            .is_some_and(|world| gamelogic::helpers::TheControlBar::take_radar_attack_glow_in(&world));
-        if glow {
-            self.trigger_radar_attack_glow(receiving_manager);
-        }
-        if !self.radar_attack_glow_on {
-            return;
-        }
-        if self.remaining_radar_attack_glow_frames == 0 {
-            self.radar_attack_glow_on = false;
-            self.leftover_set_win_u_attack_enabled(true, receiving_manager);
-            return;
-        }
-        self.remaining_radar_attack_glow_frames =
-            self.remaining_radar_attack_glow_frames.saturating_sub(1);
-        if self.remaining_radar_attack_glow_frames == 0 {
-            self.radar_attack_glow_on = false;
-            self.leftover_set_win_u_attack_enabled(true, receiving_manager);
-            return;
-        }
-        if self
-            .remaining_radar_attack_glow_frames
-            .is_multiple_of(RADAR_ATTACK_GLOW_NUM_TIMES)
-        {
-            let enabled = !self.radar_glow_window_enabled;
-            self.leftover_set_win_u_attack_enabled(enabled, receiving_manager);
-        }
-    }
 
-    pub fn trigger_radar_attack_glow(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        self.radar_attack_glow_on = true;
-        self.remaining_radar_attack_glow_frames = RADAR_ATTACK_GLOW_FRAMES;
-        if leftover_find_window(WIN_U_ATTACK, receiving_manager).is_none() {
-            return;
-        }
-        if self.radar_glow_window_enabled {
-            self.leftover_set_win_u_attack_enabled(false, receiving_manager);
-        }
-    }
+
+
+
 
     pub fn show_rally_point(&mut self, loc: Option<[f32; 3]>) {
         let Some(loc) = loc else {
@@ -429,46 +177,9 @@ impl ControlBar {
                     generals_sim::object::VeterancyLevel::Heroic => Some("SSChevron3L".to_string()),
                     _ => None,
                 };
-                let upgrade_inputs = leftover_authored_upgrade_cameo_names(&template_name)
-                    .into_iter()
-                    .map(|name| {
-                        let upgrade = self
-                            .receiving_upgrade_catalog
-                            .as_ref()
-                            .and_then(|catalog| catalog.find_upgrade(&name));
-                        let input = upgrade.as_deref().map(|template| {
-                            gamelogic::helpers::ClientControlBarUpgradeInput {
-                                name: name.clone(),
-                                upgrade_type: template.get_upgrade_type(),
-                                cost: template.get_cost(),
-                                mask_bits: template.get_mask().bits(),
-                            }
-                        });
-                        (name, upgrade, input)
-                    })
-                    .collect::<Vec<_>>();
-                let upgrade_cameos = upgrade_inputs
-                    .into_iter()
-                    .map(|(name, upgrade, input)| {
-                        let is_completed = input
-                            .as_ref()
-                            .and_then(|input| port.control_bar_portrait_upgrade_complete(obj_id, input))
-                            .unwrap_or(false);
-                        UpgradeCameoState {
-                            button_image: upgrade
-                                .as_deref()
-                                .map(upgrade_cameo_image_name)
-                                .unwrap_or_default(),
-                            upgrade_name: name,
-                            is_completed,
-                            is_visible: upgrade.is_some(),
-                        }
-                    })
-                    .collect();
                 self.portrait_state = PortraitDisplayState {
                     portrait_image: template_name,
                     veterancy_overlay,
-                    upgrade_cameos,
                     is_visible: true,
                     health_current: 0.0,
                     health_maximum: 0.0,
@@ -523,37 +234,9 @@ impl ControlBar {
 
         // Live-registry portrait path: health stays 0 here; presentation overlay
         // (`sync_selection_display_from_presentation`) supplies snapshot HP.
-        let upgrade_cameos = leftover_authored_upgrade_cameo_names(&template_name)
-            .into_iter()
-            .map(|name| {
-                let upgrade = self
-                    .receiving_upgrade_catalog
-                    .as_ref()
-                    .and_then(|catalog| catalog.find_upgrade(&name));
-                let is_completed = upgrade.as_ref().is_some_and(|upgrade| {
-                    obj.has_upgrade(upgrade)
-                        || obj.get_controlling_player().is_some_and(|player| {
-                            player
-                                .read()
-                                .ok()
-                                .is_some_and(|player| player.has_upgrade_complete(upgrade))
-                        })
-                });
-                UpgradeCameoState {
-                    button_image: upgrade
-                        .as_deref()
-                        .map(upgrade_cameo_image_name)
-                        .unwrap_or_default(),
-                    upgrade_name: name,
-                    is_completed,
-                    is_visible: upgrade.is_some(),
-                }
-            })
-            .collect();
         self.portrait_state = PortraitDisplayState {
             portrait_image: template_name,
             veterancy_overlay,
-            upgrade_cameos,
             is_visible: true,
             health_current: 0.0,
             health_maximum: 0.0,
@@ -568,24 +251,7 @@ impl ControlBar {
         };
     }
 
-    fn update_observer_portrait_preserving_target(
-        &mut self,
-        native_roster: Option<&super::control_bar_observer::NativeObserverRoster>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let frame = native_roster.map_or(self.current_frame, |roster| roster.frame);
-        if !frame.is_multiple_of(LOGICFRAMES_PER_SECOND / 2) {
-            return Ok(());
-        }
-        self.update_context_observer_preserving_target(native_roster, receiving_manager)?;
 
-        let obj_id = { self.context.selected_objects.first().copied() };
-        if let Some(id) = obj_id {
-            self.update_portrait_for_object(id);
-        }
-
-        Ok(())
-    }
 
     pub fn set_portrait_by_object_id(&mut self, obj_id: Option<u32>) {
         // Wave 249/1006/1018: dual-world peels catalog portrait on selection;
@@ -619,7 +285,7 @@ impl ControlBar {
     ///
     /// Prefer this over `update_portrait_for_object` for production dual-tick /
     /// headless host paths: no OBJECT_REGISTRY re-read, health is snapshot-owned.
-    /// Does not require WindowManager / ControlBar.wnd load (fail-closed for WND).
+    /// Does not require UiState / ControlBar.wnd load (fail-closed for WND).
     pub fn sync_selection_display_from_presentation(
         &mut self,
         primary_template_name: Option<&str>,
@@ -637,7 +303,6 @@ impl ControlBar {
                 self.portrait_state = PortraitDisplayState {
                     portrait_image: name.to_string(),
                     veterancy_overlay: veterancy_overlay.map(str::to_string),
-                    upgrade_cameos: std::mem::take(&mut self.portrait_state.upgrade_cameos),
                     is_visible: true,
                     health_current,
                     health_maximum: health_maximum.max(1.0),
@@ -724,46 +389,14 @@ impl ControlBar {
         }
     }
 
-    /// Presentation-fed C++ `setPortraitByObject` cameo strip.
-    ///
-    /// `authored_cameos` preserves the positions of `UpgradeCameo1..5`,
-    /// including empty slots. `completed_upgrades` is object `hasUpgrade` plus player
-    /// `hasUpgradeComplete`. Applied names that are not authored never appear.
-    pub fn sync_upgrade_cameos_from_presentation(
+    /// The selected object's charge and rally point.
+    pub fn sync_special_power_from_presentation(
         &mut self,
-        authored_cameos: &[String],
-        completed_upgrades: &[String],
         rally_point: Option<[f32; 3]>,
         special_power_ready: bool,
         special_power_cooldown_remaining: f32,
         special_power_cooldown_total: f32,
     ) {
-        let cameos: Vec<UpgradeCameoState> = authored_cameos
-            .iter()
-            .take(MAX_RIGHT_HUD_UPGRADE_CAMEOS)
-            .map(|name| {
-                let name = name.trim().to_owned();
-                let upgrade = self
-                    .receiving_upgrade_catalog
-                    .as_ref()
-                    .and_then(|catalog| catalog.find_upgrade(&name));
-                let is_visible = !name.is_empty() && upgrade.is_some();
-                let is_completed = is_visible
-                    && completed_upgrades
-                        .iter()
-                        .any(|owned| owned.eq_ignore_ascii_case(&name));
-                UpgradeCameoState {
-                    button_image: upgrade
-                        .as_deref()
-                        .map(upgrade_cameo_image_name)
-                        .unwrap_or_default(),
-                    upgrade_name: name,
-                    is_completed,
-                    is_visible,
-                }
-            })
-            .collect();
-        self.portrait_state.upgrade_cameos = cameos;
         self.portrait_state.special_power_ready = special_power_ready;
         self.portrait_state.special_power_cooldown_remaining = special_power_cooldown_remaining;
         self.portrait_state.special_power_cooldown_total = special_power_cooldown_total;
@@ -846,9 +479,6 @@ impl ControlBar {
         self.presentation_garrisoned_count = garrisoned_count;
         self.presentation_under_construction = under_construction;
         self.presentation_construction_percent = construction_percent.clamp(0.0, 1.0);
-        if under_construction {
-            self.displayed_construct_percent = self.presentation_construction_percent;
-        }
         if self.presentation_selected_context.is_some() {
             self.context.last_recorded_inventory_count = garrisoned_count as u32;
             self.context.ui_dirty = true;
@@ -913,45 +543,10 @@ impl ControlBar {
         }
     }
 
-    pub fn sync_ocl_timer_from_presentation(
-        &mut self,
-        seconds: u32,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
+
+
+    pub fn sync_ocl_timer_from_presentation(&mut self, seconds: u32) {
         self.presentation_ocl_timer_seconds = seconds;
-        if seconds != self.displayed_ocl_timer_seconds {
-            self.displayed_ocl_timer_seconds = seconds;
-            // C++ ControlBarOCLTimer.cpp:23-49: when the displayed second
-            // changes, updateOCLTimerTextDisplay reveals CP_OCL_TIMER and
-            // rewrites the countdown text. The host presentation path feeds
-            // seconds here, so the window must reveal from this sync too —
-            // the registry-empty update lane cannot be the only writer.
-            let kind = self
-                .presentation_selected_context
-                .and_then(|facts| facts.ocl_timer_kind)
-                .or_else(|| {
-                    self.presentation_selected_context
-                        .is_none()
-                        .then(|| {
-                            self.context
-                                .selected_objects
-                                .first()
-                                .copied()
-                                .map(super::control_bar_ocl_timer::ocl_timer_kind_for_object)
-                        })
-                        .flatten()
-                });
-            if let Some(kind) = kind {
-                let (text, progress) =
-                    super::control_bar_ocl_timer::format_ocl_timer_display(seconds, 0.0);
-                super::control_bar_ocl_timer::apply_ocl_timer_windows(
-                    &text,
-                    progress,
-                    kind,
-                    receiving_manager,
-                );
-            }
-        }
     }
 
     pub fn selection_panel_health(&self) -> Option<(f32, f32)> {
@@ -966,55 +561,6 @@ impl ControlBar {
     }
 }
 
-#[cfg(test)]
-mod native_observer_roster_portrait_tests {
-    use super::*;
-    use crate::gui::control_bar::control_bar_observer::{
-        NativeObserverPlayer, NativeObserverRoster,
-    };
-    use gamelogic::player::{Player as CorePlayer, PlayerList, player_list};
-    use std::sync::{Arc, RwLock};
 
-}
 
-/// C++ `UpgradeTemplate::getButtonImage` resolves the template's own art.
-fn upgrade_cameo_image_name(upgrade: &UpgradeTemplate) -> String {
-    upgrade
-        .get_button_image()
-        .map(|image| image.get_name())
-        .unwrap_or_else(|| upgrade.get_button_image_name().as_str())
-        .trim()
-        .to_owned()
-}
 
-/// C++ `ThingTemplate::getUpgradeCameoName(0..4)` via leftover ThingFactory.
-pub fn leftover_authored_upgrade_cameo_names(template_name: &str) -> [String; 5] {
-    let trimmed = template_name.trim();
-    if trimmed.is_empty() {
-        return Default::default();
-    }
-    let Ok(factory_guard) = game_engine::common::thing::get_thing_factory() else {
-        return Default::default();
-    };
-    let Some(factory) = factory_guard.as_ref() else {
-        return Default::default();
-    };
-    let Some(template) = factory.find_template(trimmed, false) else {
-        return Default::default();
-    };
-    let mut names = [
-        String::new(),
-        String::new(),
-        String::new(),
-        String::new(),
-        String::new(),
-    ];
-    for (i, slot) in names.iter_mut().enumerate() {
-        let name = template.get_upgrade_cameo_name(i);
-        let text = name.as_str().trim();
-        if !text.is_empty() {
-            *slot = text.to_string();
-        }
-    }
-    names
-}

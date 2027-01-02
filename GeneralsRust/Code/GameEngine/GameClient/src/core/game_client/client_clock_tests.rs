@@ -17,7 +17,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
         .initialize_player(0)
         .expect("fresh local player command queue");
     let mut client = GameClient::new().unwrap();
-    client.window_manager_owner().shell_handle().init().unwrap();
+    client.ui_owner().set_shell_active(true);
     client.subsystem_manager.in_game_ui =
         Some(crate::core::subsystems::InGameUISubsystem::default());
     client.initialized = true;
@@ -31,7 +31,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
         "extra presentation cannot create a new client phase"
     );
     let mut peer = GameClient::new().unwrap();
-    peer.window_manager_owner().shell_handle().init().unwrap();
+    peer.ui_owner().set_shell_active(true);
     peer.subsystem_manager.in_game_ui =
         Some(crate::core::subsystems::InGameUISubsystem::default());
     peer.initialized = true;
@@ -58,11 +58,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
     );
     assert_eq!(peer.get_frame(), 900);
     let mut no_companion = GameClient::new().unwrap();
-    no_companion
-        .window_manager_owner()
-        .shell_handle()
-        .init()
-        .unwrap();
+    no_companion.ui_owner().set_shell_active(true);
     no_companion.subsystem_manager.in_game_ui =
         Some(crate::core::subsystems::InGameUISubsystem::default());
     no_companion.initialized = true;

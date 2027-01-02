@@ -6,7 +6,6 @@ fn main() -> generals_sim::GameLogicResult<()> {
     println!("{}", format_shell_smoke_report(&r));
     let pass = r.status == "success"
         && r.session_ok
-        && r.control_bar_layout_ok
         && r.hud_selection_ok
         && r.selection_consumers_ok
         && r.screen_skirmish_ok

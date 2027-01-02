@@ -1,200 +1,67 @@
-//! GUI System Module
+//! Client UI state and the operations the native interface runs on it.
 //!
-//! This module provides the complete UI system for the game, converted from the original
-//! Command & Conquer Generals GUI systems including GameWindow, GameWindowManager,
-//! GameFont, and Shell systems.
-//!
-//! The system handles:
-//! - Window hierarchy management with parent-child relationships
-//! - Event handling and message dispatching
-//! - Window layouts and positioning
-//! - Window transitions and animations
-//! - Font management and text rendering
-//! - Shell-based menu navigation with stack management
-//! - Menu theming and animation support
-//! - Safe reference counting for window relationships
-//!
-//! # Architecture
-//!
-//! The system is built around several main components:
-//! - [`GameWindow`] - Individual UI windows and controls
-//! - [`WindowManager`] - Central coordinator for all window operations
-//! - [`GameFont`] - Font representation and text rendering
-//! - [`FontLibrary`] - Font loading and caching system
-//! - [`Shell`] - Stack-based menu system for screen management
-//! - [`ShellMenuScheme`] - Menu theming and decoration system
+//! Main draws every screen with GPUI. This module owns what those screens
+//! show and do: the control bar, in-game messages, menus and lobbies.
 
-pub mod animate_window_manager;
 pub mod callbacks;
+pub mod campaign_launch;
 pub mod campaign_launch_host_bridge;
 pub mod campaign_manager;
 pub mod campaign_playthrough;
+mod challenge_game_info;
 pub mod challenge_generals;
-pub use campaign_playthrough::{
-    CampaignPlaythroughReport, CampaignPlaythroughStep, play_through_campaign,
-    playable_challenge_campaign_names, resolve_campaign_map_file,
-    run_retail_campaign_and_challenge_playthrough, start_challenge_playthrough,
-};
-pub use challenge_generals::{NUM_GENERALS, };
+pub mod command_hints;
 pub mod command_panel;
 pub mod control_bar;
 pub mod custom_match_preferences;
 pub mod display_string;
 pub mod font;
-pub mod gadgets;
 pub mod game_font;
-pub mod game_window;
-pub mod game_window_global;
-pub mod game_window_transitions;
-pub mod game_window_transitions_styles;
-pub mod gui_callbacks;
-pub mod header_template;
-pub mod ime_manager;
-pub mod menu_audio;
-mod challenge_game_info;
 pub mod ingame_ui;
 pub mod lan_preferences;
 pub mod lan_setup;
 pub mod load_screen;
-pub mod loading_screen;
-pub mod menu_flags;
+pub mod menu_audio;
 mod menu_preferences;
-pub mod menus;
-pub mod options_host_bridge;
-pub mod process_animate_window;
-pub mod shell;
 pub mod native_challenge;
 pub mod native_skirmish;
+pub mod options_host_bridge;
+pub mod replay_menu;
 pub mod skirmish_preferences;
 pub mod skirmish_setup;
+pub mod ui_effects;
 pub mod ui_globals;
 pub mod ui_renderer;
-pub mod w3d_gadget_draw;
-pub mod win_instance_data;
-pub mod window_draw_context;
-pub mod window_layout;
-pub mod window_manager;
-pub mod window_script;
-pub mod window_video_manager;
-pub use window_video_manager::{WindowVideoPlayType, WindowVideoState, };
+pub mod ui_state;
+pub mod ui_types;
+pub mod load_movies;
 
-// Re-export main types for convenience
-pub use game_window::{GCM_ADD_ENTRY, GCM_DEL_ALL, GCM_DEL_ENTRY, GCM_GET_ITEM_DATA, GCM_GET_SELECTION, GCM_GET_TEXT, GCM_SELECTED, GCM_SET_ITEM_DATA, GCM_SET_SELECTION, GCM_SET_TEXT, GCM_UPDATE_TEXT, GLM_DOUBLE_CLICKED, GLM_RIGHT_CLICKED, GLM_SELECTED, GWS_PUSH_BUTTON, GWS_STATIC_TEXT, GWS_USER_WINDOW, GameWindow, WIN_COLOR_UNDEFINED, WindowCallbacks, WindowDrawData, WindowError, WindowId, WindowInputReturnCode, WindowInstanceData, WindowMessage, WindowMsgData, WindowMsgHandled, WindowMsgPayload, WindowRegion, WindowResult, WindowState, WindowStatus, WindowTextColors, WindowWidget, gadget_combo_box_add_entry, gadget_combo_box_get_text, payload, pop_payload, push_payload, replace_payload, with_payload, with_payload_mut, write_input_focus_response};
-pub use game_window_transitions::GameWindowTransitionsHandler;
-
-pub use window_manager::{
-    CaptureFlags, ModalWindow, TabDirection, WindowLayout, WindowLayoutInfo, WindowManager,
-    WindowManagerOwner, WindowMouseFacts,
+pub use callbacks::{
+    DiplomacyCallbacks, InGameChatType, MenuManager, PlayerInfo, PlayerStatus,
 };
-
-// Re-export font system types for convenience
-pub use display_string::{
-    DisplayString, DisplayStringHandle, DisplayStringManager, get_display_string_manager,
+pub use campaign_playthrough::{
+    CampaignPlaythroughReport, CampaignPlaythroughStep, play_through_campaign,
+    playable_challenge_campaign_names, resolve_campaign_map_file,
+    run_retail_campaign_and_challenge_playthrough, start_challenge_playthrough,
 };
+pub use challenge_generals::NUM_GENERALS;
+pub use command_panel::{
+    CommandButton, CommandButtonState, CommandButtonType, CommandPanel, CommandPanelContext,
+    CommandPanelError,
+};
+pub use display_string::{DisplayString, DisplayStringHandle, DisplayStringManager};
 pub use font::{
     FontData, FontDesc, FontError, FontLibrary, FontMetrics, GameFont, get_font_library,
 };
-pub use header_template::{HeaderTemplate, HeaderTemplateManager, get_header_template_manager};
-
-// Re-export shell system types for convenience
-pub use lan_preferences::LanPreferences;
-pub use lan_setup::get_lan_setup;
-pub use shell::{AnimateWindowManager, AnimationType, Color, Coord2D, GameDifficulty, LayoutState, Shell, ShellError, ShellHandle, ShellMenuScheme, ShellMenuSchemeManager, ShowSide, WindowLayout as ShellWindowLayout, dispatch_os_click_named_window, drain_deferred_shell_pushes, mark_host_match_start, note_os_wnd_widget_tree_hit_for_owner, os_wnd_widget_under_cursor_name_for_owner, queue_shell_hide, queue_shell_operation, queue_shell_pop, queue_shell_push, queue_shell_reverse_animate_window, queue_shell_shutdown_complete, queue_shell_window_animation, reveal_main_menu_first_input_like_cpp, show_shell_map_if_available, simulate_main_menu_options_button_gadget_selected, soft_reveal_main_menu_for_host_inject, tick_main_menu_transitions};
-pub use skirmish_preferences::SkirmishPreferences;
-pub use skirmish_setup::get_skirmish_setup;
-
-// Re-export gadget system types for convenience
-pub use gadgets::{
-    Color as GadgetColor, Gadget, GadgetId, GadgetMessage, GadgetState, GadgetTheme,
-    GadgetValue, InputEvent, KeyCode, KeyModifiers, MouseButton, Rect,
-    button::{ButtonCallback, ButtonStyle, ClockMode, PushButton},
-    slider::{
-        HorizontalSlider, SliderCallback, SliderConfig, SliderOrientation, SliderStyle,
-        VerticalSlider,
-    },
-    text::{
-        StaticText, TextAlignment, TextConfig, TextEntry, TextEntryCallback, ValidationMode,
-        VerticalAlignment,
-    },
-};
-
-// Re-export menu system types for convenience
-pub use menus::{
-    DisconnectMenu, EstablishConnectionsMenu, EstablishConnectionsMenuState, NATConnectionState,
-};
-
-// Re-export callback system types for convenience
-pub use callbacks::{ControlBarCallbacks, ControlBarState, CreditsMenu, DiplomacyCallbacks, DiplomaticRelationship, ExtendedMessageBoxCallbacks, IdleWorkerCallbacks, InGameChatCallbacks, InGameChatType, InGameUISystem, MainMenu, MapSelectMenu, MenuCallbacks, MenuManager, MessageBoxCallbacks, MessageBoxResult, MessageBoxSystem, MessageBoxType, OptionsMenu, PlayerInfo, PlayerStatus, QuitMessageBoxCallbacks, ReplayControlCallbacks, SinglePlayerMenu, destroy_quit_menu, ex_message_box_ok_cancel, hide_control_bar, hide_diplomacy, hide_in_game_chat, hide_quit_menu, is_diplomacy_active, message_box_ok, message_box_ok_cancel, message_box_yes_no, quit_message_box_yes_no, reset_diplomacy, reset_in_game_chat, show_control_bar, toggle_diplomacy, };
-
-// Re-export in-game UI types
 pub use ingame_ui::{
     DrawableID, HintData, HintType, InGameUI, InGameUIError, InGameUIIniSettings, MessageText,
     MilitarySubtitle, Minimap, MinimapIcon, MouseCursor, MouseMode, PlacementPreview,
     ResourceDisplay, SelectionBox, SelectionState,
 };
-
-// Re-export command panel types
-pub use command_panel::{
-    CommandButton, CommandButtonState, CommandButtonType, CommandPanel, CommandPanelContext,
-    CommandPanelError,
-};
-
-// Re-export UI renderer types
-pub use ui_renderer::{
-    RenderStats, UIBlendMode, UIDrawCommand, UIRect, UIRenderer, UIRendererError,
-};
-
-// Re-export integrated UI system types
-
-/// Maximum tooltip text length
-pub const TOOLTIP_MAX_LEN: usize = 64;
-
-/// Maximum number of draw data entries per window state
-pub const MAX_DRAW_DATA: usize = 9;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_window_creation() {
-        crate::test_support::ensure_ambient_host();
-        let mut window_manager = WindowManager::new();
-        let window = window_manager.test_create_window(None, 0, 0, 100, 100);
-        assert!(window.is_ok());
-
-        let window = window.unwrap();
-        assert_eq!(window.borrow().get_size(), (100, 100));
-        assert_eq!(window.borrow().get_position(), (0, 0));
-    }
-
-    #[test]
-    fn test_window_hierarchy() {
-        crate::test_support::ensure_ambient_host();
-        let mut window_manager = WindowManager::new();
-
-        let parent = window_manager.test_create_window(None, 0, 0, 200, 200).unwrap();
-        let child = window_manager
-            .test_create_window(Some(&parent), 10, 10, 50, 50)
-            .unwrap();
-
-        assert!(parent.borrow().is_child(&*child.borrow()));
-        let child_parent = child.borrow().get_parent();
-        assert!(child_parent.is_some());
-    }
-
-    #[test]
-    fn test_window_status() {
-        crate::test_support::ensure_ambient_host();
-        let mut window_manager = WindowManager::new();
-        let window = window_manager.test_create_window(None, 0, 0, 100, 100).unwrap();
-
-        window.borrow_mut().set_status(WindowStatus::ENABLED);
-        assert!(window.borrow().get_status().contains(WindowStatus::ENABLED));
-
-        window.borrow_mut().hide_without_manager_side_effects(true).unwrap();
-        assert!(window.borrow().is_hidden());
-    }
-}
-
-pub mod command_hints;
+pub use lan_preferences::LanPreferences;
+pub use lan_setup::get_lan_setup;
+pub use skirmish_preferences::SkirmishPreferences;
+pub use skirmish_setup::get_skirmish_setup;
+pub use ui_effects::UiEffects;
+pub use ui_renderer::{RenderStats, UIBlendMode, UIDrawCommand, UIRect, UIRenderer, UIRendererError};
+pub use ui_state::{UiOwner, UiState};

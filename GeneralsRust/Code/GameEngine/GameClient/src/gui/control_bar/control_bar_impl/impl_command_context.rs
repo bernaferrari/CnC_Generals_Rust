@@ -9,8 +9,7 @@ impl ControlBar {
 
     fn update_context_command(
         &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+        effects: &mut UiEffects<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let obj_id = {
             let context = &self.context;
@@ -38,7 +37,7 @@ impl ControlBar {
                         let last = self.context.last_recorded_inventory_count;
                         if last != count {
                             self.context.last_recorded_inventory_count = count;
-                            self.evaluate_context_ui(receiving_manager, effects)?;
+                            self.evaluate_context_ui(effects)?;
                         }
                     }
                 }
@@ -54,7 +53,7 @@ impl ControlBar {
                                         let mut ctx = &mut self.context;
                                         ctx.last_recorded_inventory_count = count;
                                     }
-                                    self.evaluate_context_ui(receiving_manager, effects)?;
+                                    self.evaluate_context_ui(effects)?;
                                 }
                             }
                         }
@@ -75,7 +74,7 @@ impl ControlBar {
             // even when OBJECT_REGISTRY has no producer Arc.
             // Dual-world residual: live production modules own queue when registry is bound.
             let mut context = std::mem::take(&mut self.context);
-            self.populate_build_queue(&mut context, obj_id, receiving_manager, effects)?;
+            self.populate_build_queue(&mut context, obj_id, effects)?;
             self.context = context;
         } else if !has_production && !self.portrait_state.is_visible {
             // Only clear when neither registry nor presentation claims production.
@@ -105,33 +104,13 @@ impl ControlBar {
             }
         }
 
-        // ControlBarCommand.cpp:713-780 binds the queue before drawing its head.
         let queue_visible = has_production || !self.build_queue_data.is_empty();
-        let queue_window =
-            receiving_manager.find_window_by_name("ControlBar.wnd:ProductionQueueWindow");
-        if receiving_frame
-            && (queue_visible || queue_window.as_ref().is_some_and(|win| !win.borrow().is_hidden()))
-        {
-            self.bind_build_queue_windows(&self.context, receiving_manager, effects);
-        }
-        if let Some(window) = queue_window {
-            let _ = window.borrow_mut().hide(!queue_visible, receiving_manager);
-        }
         if queue_visible {
             if !receiving_frame {
                 self.set_portrait_by_object_id(None);
             }
         } else if !receiving_frame {
             self.set_portrait_by_object_id(Some(obj_id));
-        }
-        if let Some(win) = receiving_manager.find_window_by_name("ControlBar.wnd:ButtonQueue01")
-            && let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                win.borrow_mut().widget_mut()
-        {
-            let clock = first_progress
-                .filter(|_| queue_visible)
-                .map(|percent| (percent * 100.0).clamp(0.0, 100.0) as u8);
-            button.set_control_bar_clock(clock, self.build_up_clock_color);
         }
 
         let context = &self.context;
@@ -141,10 +120,6 @@ impl ControlBar {
         // then reuse this single upgraded handle across the entire button loop.
         let roster_port = self.control_bar_roster_port();
 
-        // C++ ControlBarCommand.cpp:788-881: evaluate each shown ButtonCommand
-        // window, then winHide / winEnable / WIN_STATUS_NOT_READY / ALWAYS_COLOR.
-        let mut availability_by_name: HashMap<String, (CommandAvailability, Option<u8>)> =
-            HashMap::new();
         for button in &buttons_snapshot {
             let (availability, clock) = self.command_availability_and_clock_with_port(
                 roster_port.as_ref(),
@@ -210,14 +185,7 @@ impl ControlBar {
                     }
                 }
             }
-            availability_by_name.insert(button.command_name.clone(), (availability, clock));
         }
-
-        self.apply_command_availability_to_windows(
-            &buttons_snapshot,
-            &availability_by_name,
-            receiving_manager,
-        );
 
         Ok(())
     }
@@ -278,16 +246,6 @@ impl ControlBar {
             &self.context.selected_objects,
             &input,
         )
-    }
-
-    fn exact_control_bar_command_result(
-        &self,
-        command: &CommandButton,
-        obj_id: u32,
-        player_id: u32,
-    ) -> Option<generals_presentation::client_dto::ClientControlBarCommandAvailabilityResult> {
-        let port = self.control_bar_roster_port()?;
-        self.exact_control_bar_command_result_with_port(&port, command, obj_id, player_id)
     }
 
     fn exact_control_bar_availability(
@@ -834,17 +792,6 @@ impl ControlBar {
         CommandAvailability::Active
     }
 
-    fn command_not_ready_clock(&self, command: &CommandButton, obj_id: u32) -> Option<u8> {
-        if let Some(result) = self.exact_control_bar_command_result(
-            command,
-            obj_id,
-            self.context.player_id,
-        ) {
-            return result.inverse_clock_percent;
-        }
-        self.command_not_ready_clock_without_exact(command, obj_id, false)
-    }
-
     fn command_not_ready_clock_without_exact(
         &self,
         command: &CommandButton,
@@ -893,236 +840,14 @@ impl ControlBar {
         None
     }
 
-    fn apply_command_availability_to_windows(
-        &self,
-        buttons: &[CommandButton],
-        availability_by_name: &HashMap<String, (CommandAvailability, Option<u8>)>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-            for i in 0..14 {
-                let win_name = format!("ControlBar.wnd:ButtonCommand{:02}", i + 1);
-                let Some(win) = receiving_manager.find_window_by_name(&win_name) else {
-                    continue;
-                };
-                // Clear the previous command before any early exit for an
-                // empty, hidden or rebound slot.
-                if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                    win.borrow_mut().widget_mut()
-                {
-                    button.clear_clock();
-                }
-                if win.borrow().is_hidden() {
-                    continue;
-                }
-                let command_name = win
-                    .borrow()
-                    .get_user_data::<String>()
-                    .cloned()
-                    .or_else(|| buttons.get(i).map(|button| button.command_name.clone()));
-                let Some(command_name) = command_name else {
-                    continue;
-                };
-                let Some((availability, clock)) = availability_by_name.get(&command_name) else {
-                    continue;
-                };
-                let options = buttons
-                    .iter()
-                    .find(|button| button.command_name == command_name)
-                    .map(|button| button.options)
-                    .unwrap_or(0);
-                let mut window = win.borrow_mut();
-                self.refresh_window_presentation_can_make(&mut window);
-                let _ = window.clear_status(crate::gui::game_window::WindowStatus::NOT_READY);
-                let _ = window.clear_status(crate::gui::game_window::WindowStatus::ALWAYS_COLOR);
-                match availability {
-                    CommandAvailability::Hidden => {
-                        let _ = window.hide(true, receiving_manager);
-                    }
-                    CommandAvailability::Restricted => {
-                        let _ = window.enable(false);
-                    }
-                    CommandAvailability::NotReady => {
-                        let _ = window.enable(false);
-                        window.set_status(crate::gui::game_window::WindowStatus::NOT_READY);
-                        if let Some(percent) = clock {
-                            if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                                window.widget_mut()
-                            {
-                                button.set_control_bar_clock(Some(*percent), self.build_up_clock_color);
-                            }
-                        }
-                    }
-                    CommandAvailability::CantAfford => {
-                        let _ = window.enable(false);
-                        window.set_status(crate::gui::game_window::WindowStatus::ALWAYS_COLOR);
-                    }
-                    CommandAvailability::Available | CommandAvailability::Active => {
-                        let _ = window.enable(true);
-                    }
-                }
-                // C++ ControlBarCommand.cpp:866-879: for CHECK_LIKE commands
-                // keep the push button "pushed"/"unpushed" from the current
-                // running status, re-applied every frame.
-                // GadgetCheckLikeButtonSetVisualCheck(win, availability == COMMAND_ACTIVE).
-                if (options & CommandOption::CheckLike as u32) != 0 {
-                    window.set_check_like_visual_check(*availability == CommandAvailability::Active);
-                    if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                        window.widget_mut()
-                    {
-                        button.set_checkbox(true, *availability == CommandAvailability::Active);
-                    }
-                }
-            }
-        })(receiving_manager);
-    }
+
 
     // ---------------------------------------------------------------------------
     // Command processing (click dispatch)
     // C++ ControlBar.cpp:2071-2090
     // ---------------------------------------------------------------------------
 
-    /// C++ ControlBar::processContextSensitiveButtonClick → processCommandUI.
-    pub fn process_context_sensitive_button_click(
-        &mut self,
-        click: crate::helpers::LiveControlBarClick,
-        window_manager_owner: &crate::gui::window_manager::WindowManagerOwner,
-        emitted_messages: &mut Vec<crate::message_stream::game_message::GameMessage>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-    ) -> bool {
-        let resolved = (|manager: &crate::gui::window_manager::WindowManager| {
-            let Some(target) = click.target.as_ref().and_then(std::rc::Weak::upgrade) else {
-                return None;
-            };
-            let Some(registered) =
-                manager.get_window_by_id(click.control_id as crate::gui::WindowId)
-            else {
-                return None;
-            };
-            if !std::rc::Rc::ptr_eq(&target, &registered) {
-                return None;
-            }
-            let window = registered.borrow();
-            if window
-                .get_status()
-                .contains(crate::gui::WindowStatus::DESTROYED)
-            {
-                return None;
-            }
-            let command_name = window
-                .get_user_data::<CommandButton>()
-                .map(|button| button.command_name.clone())
-                .or_else(|| window.get_user_data::<String>().cloned())
-                .or_else(|| {
-                    window
-                        .get_user_data::<IniCommandButton>()
-                        .map(|button| button.name.clone())
-                });
-            let bound_button = window
-                .get_user_data::<CommandButton>()
-                .cloned()
-                .or_else(|| {
-                    window
-                        .get_user_data::<IniCommandButton>()
-                        .map(Self::command_from_definition)
-                });
-            Some((window.get_name().to_owned(), command_name, bound_button))
-        })(receiving_manager);
-        let Some((target_name, command_name, bound_button)) = resolved else {
-            return true;
-        };
-        let queue_slot = target_name
-            .strip_prefix("ControlBar.wnd:ButtonQueue")
-            .and_then(|suffix| suffix.parse::<usize>().ok())
-            .and_then(|slot| slot.checked_sub(1));
-        if let Some(i) = queue_slot {
-            if i < self.build_queue_data.len() {
-                {
-                    let ctx = &self.context;
-                    let _ = self.cancel_build_queue_item(
-                        i,
-                        &ctx,
-                        emitted_messages,
-                        ui,
-                        click.input_provenance,
-                    );
-                }
-            }
-            return true;
-        }
-        let Some(command_name) = command_name.filter(|name| !name.is_empty()) else {
-            return true;
-        };
-        let slot = target_name
-            .strip_prefix("ControlBar.wnd:ButtonCommand")
-            .and_then(|suffix| suffix.parse::<usize>().ok())
-            .and_then(|slot| slot.checked_sub(1));
-        let slot_button = slot.and_then(|i| self.context.available_commands.get(i).cloned());
-        if command_name.eq_ignore_ascii_case("Command_StructureExit")
-            || slot_button
-                .as_ref()
-                .is_some_and(|button| button.command_type == CommandType::Exit)
-        {
-            let occupant = slot.and_then(|i| self.context.contain_data.get(i).copied().flatten());
-            let Some(occupant) = occupant else {
-                return true;
-            };
-            if let Some(i) = slot {
-                let button = self.context.available_commands.get(i).cloned();
-                if let Some(mut button) = button {
-                    button.exit_object_id = Some(occupant);
-                    {
-                        let ctx = &self.context;
-                        let _ = self.execute_command(
-                            &button,
-                            CommandSourceType::FromUser,
-                            &ctx,
-                            emitted_messages,
-                            ui,
-                            click.input_provenance,
-                        );
-                    }
-                    return true;
-                }
-            }
-        }
-        // C++ GadgetButtonGetData is the actual immutable definition attached
-        // to this validated source. A current context entry/availability still wins.
-        if self
-            .context
-            .available_commands
-            .iter()
-            .any(|button| button.command_name == command_name)
-        {
-            let _ = self.process_command(
-                &command_name,
-                CommandSourceType::FromUser,
-                emitted_messages,
-                ui,
-                click.input_provenance,
-            );
-        } else if let Some(button) = bound_button {
-            let _ = self.execute_command(
-                &button,
-                CommandSourceType::FromUser,
-                &self.context,
-                emitted_messages,
-                ui,
-                click.input_provenance,
-            );
-        } else if !super::host_control_bar_bridge_enabled(ui) {
-            // Standalone Core retains its separate authored-catalog route.
-            let _ = self.process_command(
-                &command_name,
-                CommandSourceType::FromUser,
-                emitted_messages,
-                ui,
-                click.input_provenance,
-            );
-        }
-        true
-    }
+
 
     pub fn process_command(
         &mut self,
@@ -1638,7 +1363,7 @@ fn leftover_presentation_can_make_restricted(bar: &ControlBar, command: &Command
 }
 
 fn leftover_presentation_money_restricted(bar: &ControlBar, command: &CommandButton) -> bool {
-    let money = bar.presentation_money.unwrap_or(bar.last_displayed_money);
+    let money = bar.presentation_money.unwrap_or(-1);
     if money < 0 {
         return false;
     }

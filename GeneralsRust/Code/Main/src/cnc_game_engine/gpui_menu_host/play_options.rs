@@ -18,7 +18,7 @@ impl GpuiMenuHost {
 
 impl super::super::CnCGameEngine {
     pub(in crate::cnc_game_engine) fn sync_hud_position(&mut self) {
-        if !self.control.control_bar.native_hud() || !matches!(self.transition.current_state,
+        if !matches!(self.transition.current_state,
             super::super::GameState::InGame | super::super::GameState::Paused) {
             return;
         }
@@ -114,10 +114,8 @@ impl GpuiMenuHost {
         };
         // A change of control style or key layout can hide subsequent
         // requests already queued by the previous frame.
-        if key == "HudPosition" && !self.hud_enabled
-            || !self.pending_modern_camera && !independent_of_camera(key) && (key.starts_with("Modern") || key.starts_with("Letter"))
-            || key.starts_with("Letter") && self.draft.value("ModernKeys") != 0
-        {
+        if !self.pending_modern_camera && !independent_of_camera(key) && (key.starts_with("Modern") || key.starts_with("Letter"))
+            || key.starts_with("Letter") && self.draft.value("ModernKeys") != 0 {
             return false;
         }
         self.draft.select(key, index)
@@ -457,7 +455,6 @@ impl PlayOptions {
         controls: &mut Vec<MenuControl>,
         sections: &mut Vec<OptionsSection>,
         modern: bool,
-        native_hud: bool,
     ) {
         let mut row = |key: &str,
                        title: String,
@@ -494,9 +491,6 @@ impl PlayOptions {
         let mut accessibility = Vec::new();
         for (i, s) in SETTINGS.iter().enumerate() {
             if !modern && s.key.starts_with("Modern") && !independent_of_camera(s.key) {
-                continue;
-            }
-            if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
             if matches!(s.key, "SceneQuality" | "SceneScale" | "ParticleEffects" | "SceneGrass" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
@@ -628,6 +622,32 @@ impl PlayOptions {
 mod tests {
     use super::*;
     #[test]
+    fn hud_position_round_trips_without_changing_orders() {
+        let mut host = GpuiMenuHost::new(None);
+        let mut profile = UserPreferences::new();
+        for modern in [false, true] {
+            host.pending_modern_camera = modern;
+            let mut controls = Vec::new();
+            let mut sections = vec![OptionsSection {
+                area: OptionsArea::Display, heading: "Display".into(), rows: vec![],
+            }];
+            host.draft.project(&mut controls, &mut sections, modern);
+            assert!(sections[0].rows.iter().any(|row|
+                row.caption.as_deref() == Some("HUD position")));
+            for position in [1, 2, 0] {
+                assert!(host.select_option("GPUI:Play:HudPosition", position, &mut 60));
+                host.draft.save(&mut profile);
+                assert_eq!(PlayOptions::read(&profile).value("HudPosition"), position as i32);
+                assert_eq!(host.play.value("HudPosition"), 0);
+                assert_eq!(host.pending_modern_camera, modern);
+            }
+            assert!(!host.select_option("GPUI:Play:HudPosition", 3, &mut 60));
+        }
+        profile.set_int("HudPosition", -1);
+        assert_eq!(PlayOptions::read(&profile).value("HudPosition"), 0);
+    }
+
+    #[test]
     fn host_choices_need_no_windows_and_reject_hidden_or_stale_options() {
         let mut host = GpuiMenuHost::default();
         let mut rate = 60;
@@ -651,7 +671,7 @@ mod tests {
     #[test]
     fn particle_styles_are_display_preferences_independent_of_controls() {
         for modern in [true, false] {
-            let mut host = GpuiMenuHost::new(None, false);
+            let mut host = GpuiMenuHost::new(None);
             host.pending_modern_camera = modern;
             assert!(host.select_option("GPUI:Play:ParticleEffects", 3, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
@@ -678,7 +698,7 @@ mod tests {
             let mut sections = vec![OptionsSection {
                 area: OptionsArea::Display, heading: "DISPLAY".into(), rows: vec![],
             }];
-            host.draft.project(&mut controls, &mut sections, modern, true);
+            host.draft.project(&mut controls, &mut sections, modern);
             let grass = sections[0].rows.iter().find(|row| row.caption.as_deref() == Some("3D grass")).unwrap();
             let MenuControl::Choices(choice) = &controls[grass.index] else { panic!("missing grass picker") };
             assert_eq!(choice.current_text, "Off");
@@ -695,37 +715,6 @@ mod tests {
     }
 
     #[test]
-    fn hud_position_is_gpui_only_and_round_trips_without_changing_orders() {
-        let mut host = GpuiMenuHost::new(None, true);
-        let mut profile = UserPreferences::new();
-        for modern in [false, true] {
-            host.pending_modern_camera = modern;
-            for native in [false, true] {
-                host.hud_enabled = native;
-                let mut controls = Vec::new();
-                let mut sections = vec![OptionsSection {
-                    area: OptionsArea::Display, heading: "Display".into(), rows: vec![],
-                }];
-                host.draft.project(&mut controls, &mut sections, modern, native);
-                assert_eq!(sections[0].rows.iter().any(|row|
-                    row.caption.as_deref() == Some("HUD position")), native);
-                for position in [1, 2, 0] {
-                    assert_eq!(host.select_option("GPUI:Play:HudPosition", position, &mut 60), native);
-                    if native {
-                        host.draft.save(&mut profile);
-                        assert_eq!(PlayOptions::read(&profile).value("HudPosition"), position as i32);
-                    }
-                    assert_eq!(host.play.value("HudPosition"), 0);
-                    assert_eq!(host.pending_modern_camera, modern);
-                }
-                assert!(!host.select_option("GPUI:Play:HudPosition", 3, &mut 60));
-            }
-        }
-        profile.set_int("HudPosition", -1);
-        assert_eq!(PlayOptions::read(&profile).value("HudPosition"), 0);
-    }
-
-    #[test]
     fn chatter_is_in_audio_with_either_control_style() {
         use crate::game_logic::{AudioEventRequest, audio_dispatch_impl::UnitVoiceSlot};
         for modern in [true, false] {
@@ -735,7 +724,7 @@ mod tests {
                 heading: "AUDIO".into(),
                 rows: vec![],
             }];
-            PlayOptions::default().project(&mut controls, &mut sections, modern, true);
+            PlayOptions::default().project(&mut controls, &mut sections, modern);
             assert_eq!(sections[0].rows.len(), 2);
             assert_eq!(sections[0].rows[1].caption.as_deref(), Some("Battle mix"));
             let row = &sections[0].rows[0];
@@ -753,7 +742,7 @@ mod tests {
     #[test]
     fn unit_replies_are_paced_per_match_without_starving_rapid_clicks() {
         use std::time::{Duration, Instant};
-        let mut host = GpuiMenuHost::new(None, false);
+        let mut host = GpuiMenuHost::new(None);
         let start = Instant::now();
         let at = |s| start + Duration::from_secs(s);
         assert!(host.allow_unit_response(1, "select", at(0)));

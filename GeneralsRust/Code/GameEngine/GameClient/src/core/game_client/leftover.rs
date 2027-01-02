@@ -462,16 +462,15 @@ impl GameClient {
     pub fn flush_text_bearing_drawables(&mut self) -> GameClientResult<()> {
         let draw_group_info = self.ensure_draw_group_info();
         let draw_group_info = read_or_recover(&draw_group_info);
-        let facts = self.scripts.display.fx().draw_facts();
-        let mut draw_context = crate::gui::window_draw_context::WindowDrawContext::new(
-            self.ui.ui_renderer.as_mut(),
-            facts,
-        );
-        self.ui.window_manager_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
+        let Some(renderer) = self.ui.ui_renderer.as_mut() else {
+            self.drawables.text_bearing_drawables.clear();
+            return Ok(());
+        };
+        self.ui.ui_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
             for &drawable_id in &self.drawables.text_bearing_drawables {
                 if let Some(drawable) = self.drawables.drawable_map.get(&drawable_id) {
                     let group = None;
-                    drawable.draw_ui_text(&mut draw_context, &draw_group_info, &self.tactical_view, group, strings)?;
+                    drawable.draw_ui_text(renderer, &draw_group_info, &self.tactical_view, group, strings)?;
                 }
             }
             Ok(())

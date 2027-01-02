@@ -50,13 +50,13 @@ impl GeneralsGpuiHostView {
             cx.notify();
             return Break(Wait);
         };
-        let popup = restore.popup_confirmation;
+        let from_pause_menu = restore.from_pause_menu;
         let result = engine.load_game_from_ui(&slot);
         // Time spent decoding a save is not elapsed simulation time.
         self.last_frame_start = None;
         self.budget_monitor.reset();
-        if let Some(eligible) = popup {
-            engine.finish_popup_restore(&slot, eligible, result.clone());
+        if from_pause_menu {
+            engine.finish_popup_restore(&slot, result.clone());
         }
         if let Err(error) = &result {
             error!("GPUI restore failed: {error}");

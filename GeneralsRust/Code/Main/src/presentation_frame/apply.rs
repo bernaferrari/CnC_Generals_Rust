@@ -7,15 +7,11 @@ include!("command_set_strip.rs");
 use game_client::gui::{
     control_bar::{
         ControlBar, PresentationAvailabilityResidual, SelectedContextFacts,
-        SelectedObjectCommandFacts, SelectedUnitPortrait,
+        SelectedObjectCommandFacts,
     },
-    game_window::WindowEventEffects,
-    window_manager::WindowManager,
+    ui_effects::UiEffects,
 };
 
-#[cfg(all(test, feature = "game_client"))]
-#[path = "control_bar_power_tests.rs"]
-mod control_bar_power_tests;
 
 /// Audio event captured at tick end with all GameLogic-owned facts already
 /// resolved so the main/audio thread can admit and play strictly once without
@@ -902,16 +898,16 @@ impl PresentationFrame {
     pub fn apply_to_control_bar(
         &self,
         control_bar: &mut ControlBar,
-        manager: &mut WindowManager,
-        effects: &mut WindowEventEffects<'_>,
+        effects: &mut UiEffects<'_>,
     ) {
         self.apply_to_control_bar_with_selection(
             control_bar,
-            manager,
             effects,
             &self.selected_unit_display_infos(),
-            |bar, manager, effects| {
-                let _ = bar.update_owned(std::time::Duration::from_millis(33), manager, effects);
+            |bar, effects| {
+                if let Err(error) = bar.update(None, false, effects) {
+                    log::warn!("Control bar update failed: {error}");
+                }
             },
         );
     }
@@ -920,10 +916,9 @@ impl PresentationFrame {
     pub(crate) fn apply_to_control_bar_with_selection<R>(
         &self,
         control_bar: &mut ControlBar,
-        manager: &mut WindowManager,
-        effects: &mut WindowEventEffects<'_>,
+        effects: &mut UiEffects<'_>,
         infos: &[crate::ui::UnitDisplayInfo],
-        update: impl FnOnce(&mut ControlBar, &mut WindowManager, &mut WindowEventEffects<'_>) -> R,
+        update: impl FnOnce(&mut ControlBar, &mut UiEffects<'_>) -> R,
     ) -> R {
         // The frame's receiving world owns the catalog this bar resolves.
         if self.hud.command_definitions.is_some() {
@@ -932,9 +927,9 @@ impl PresentationFrame {
                 self.hud.control_bar_bridge.0.clone(),
             );
         }
-        let (mut panel, primary) = self.control_bar_selection_primary(infos);
+        let (panel, primary) = self.control_bar_selection_primary(infos);
         let ids = self.display_selection_ids(infos).map(|id| id.0).collect();
-        self.apply_control_bar_resources(control_bar, manager, effects);
+        self.apply_control_bar_resources(control_bar, effects);
         let controllable = primary.is_some_and(|o| self.is_owned_by_local(o));
         control_bar.sync_selection_controllable_from_presentation(controllable);
         control_bar.apply_presentation_production_images(&self.commands.selected_production_images);
@@ -952,8 +947,6 @@ impl PresentationFrame {
                 !player.beacon_template.is_empty() && object.template_name == player.beacon_template
             });
         control_bar.apply_presentation_selected_player(selected_player);
-        let completed_upgrades =
-            self.with_unlocked_sciences(std::mem::take(&mut panel.applied_upgrades));
         let controlled = controllable.then_some(&panel);
         let sync_display = |bar: &mut ControlBar| {
             bar.sync_selection_display_from_presentation(
@@ -971,44 +964,33 @@ impl PresentationFrame {
             );
         };
         sync_display(control_bar);
-        self.apply_control_bar_context(control_bar, manager, primary, &panel, controllable, beacon);
+        self.apply_control_bar_context(control_bar, primary, &panel, controllable, beacon);
         self.apply_control_bar_commands(
             control_bar,
             primary.filter(|_| controllable),
             ids,
             controllable || beacon,
         );
-        let update_result = update(control_bar, manager, effects);
+        let update_result = update(control_bar, effects);
         // Re-project the frozen selection identity after context evaluation:
         // C++ updateContextCommand's queue branch swaps the portrait for the
         // build-queue strip (ControlBarCommand.cpp), but this frame's apply is
         // the authority — the portrait/queue channels must carry snapshot
         // values, not context-churn defaults.
         sync_display(control_bar);
-        control_bar.sync_sciences_from_presentation(&self.local.unlocked_sciences, manager);
+        control_bar.sync_sciences_from_presentation(&self.local.unlocked_sciences);
         control_bar.sync_rank_progress_from_presentation(
             self.local.rank_progress_percent,
             self.local.skill_points,
             self.local.rank_level as i32,
             self.local.science_purchase_points,
-            manager,
         );
-        control_bar.sync_upgrade_cameos_from_presentation(
-            &panel.upgrade_cameo_names,
-            &completed_upgrades,
+        control_bar.sync_special_power_from_presentation(
             controlled.and_then(|p| p.rally_point),
             controllable && panel.special_power_ready,
             controlled.map_or(0.0, |p| p.special_power_cooldown_remaining),
             controlled.map_or(0.0, |p| p.special_power_cooldown),
         );
-        let portrait = primary
-            .and_then(|object| self.commands.selected_portraits.get(&object.id))
-            .map(|image| SelectedUnitPortrait {
-                image: image.as_deref(),
-                veterancy: panel.veterancy_overlay.as_deref(),
-            });
-        control_bar.apply_selected_portrait_to_windows(portrait, manager);
-        control_bar.apply_upgrade_cameos_to_windows(manager);
         update_result
     }
 
@@ -1016,8 +998,7 @@ impl PresentationFrame {
     fn apply_control_bar_resources(
         &self,
         control_bar: &mut ControlBar,
-        manager: &mut WindowManager,
-        effects: &mut WindowEventEffects<'_>,
+        effects: &mut UiEffects<'_>,
     ) {
         // Player research must be current before this draw evaluates the grid.
         control_bar.sync_radar_and_queues_from_presentation(
@@ -1026,18 +1007,12 @@ impl PresentationFrame {
             &self.local.queued_upgrades,
         );
         control_bar.apply_presentation_money(self.local.supplies as i32);
-        control_bar.apply_presentation_beacon_limit(self.local.beacon_button_enabled);
         control_bar.apply_presentation_command_overrides(&self.hud.control_bar_overrides);
         control_bar.apply_presentation_cameo_flashes(&self.indicators.cameo_flash);
         // Special-power shortcut buttons come from the PlayerTemplate's
         // SpecialPowerShortcutCommandSet (ControlBar.cpp:3256 populateSpecialPowerShortcut),
         // admitted through the receiving shortcut snapshot, never from selection.
-        control_bar.apply_receiving_shortcuts(
-            self.commands.receiving_shortcuts.clone(),
-            manager,
-            effects,
-        );
-        control_bar.apply_presentation_power(self.local.power_produced, self.local.power_consumed);
+        control_bar.apply_receiving_shortcuts(self.commands.receiving_shortcuts.clone());
         control_bar.apply_production_quotes(
             self.commands
                 .can_make_cameos
@@ -1058,7 +1033,6 @@ impl PresentationFrame {
     fn apply_control_bar_context(
         &self,
         control_bar: &mut ControlBar,
-        manager: &mut WindowManager,
         primary: Option<&RenderableObject>,
         panel: &crate::ui::ControlBarSelectionPanelState,
         controllable: bool,
@@ -1082,11 +1056,6 @@ impl PresentationFrame {
                     .contains(&object.id.0)
             }),
         });
-        let beacon_caption = primary
-            .filter(|_| beacon)
-            .and_then(|object| object.indicators.beacon_caption.clone())
-            .unwrap_or_default();
-        control_bar.apply_presentation_beacon_caption(beacon_caption);
         let garrison_max = if controllable || neutral_garrison {
             panel.max_garrison
         } else {
@@ -1110,7 +1079,6 @@ impl PresentationFrame {
         // OCL timer residual into ControlBar OclTimer dual path.
         control_bar.sync_ocl_timer_from_presentation(
             controlled.map_or(0, |p| p.ocl_timer_seconds),
-            manager,
         );
     }
 

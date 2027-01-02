@@ -138,12 +138,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
             shell.session_ok
         ));
     }
-    if !shell.control_bar_layout_ok {
-        failed.push(format!(
-            "shell control_bar_layout_ok={} (ControlBar.wnd ensure residual)",
-            shell.control_bar_layout_ok
-        ));
-    }
+
 
     // 6) Observe ten seconds of retail mission startup, independently of victory.
     let campaign = run_golden_campaign(None, 300)?;
@@ -218,7 +213,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
                 if exec.executable_host_ok && exec.reached_ingame && !exec.host_vertical_slice_ok {
                     failed.push(format!(
                         "executable_smoke host_vertical_slice_ok=false (expected true on success; shell={} menu={} start={} construct={} train={} gameplay={} render_alive={} render_items={} render_stable={} live_fallback={} map_seen={})",
-                        exec.shell_wnd_ok,
+                        exec.shell_ok,
                         exec.skirmish_menu_ok,
                         exec.skirmish_start_click_ok,
                         exec.accepted.contains(SmokeCommand::Construct),

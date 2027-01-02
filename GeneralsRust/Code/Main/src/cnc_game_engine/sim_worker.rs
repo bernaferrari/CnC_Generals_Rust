@@ -1577,7 +1577,6 @@ impl super::CnCGameEngine {
             menu_audio_receipts,
         );
 
-        let power = self.receiving_power_observation();
         let status = self.host.active.then(|| self.capture_runtime_world_status());
         // These orders are produced on the host immediately before a tick.
         // An autonomous catch-up batch must not skip their command phase.
@@ -1596,7 +1595,7 @@ impl super::CnCGameEngine {
         let mut visuals = std::mem::take(&mut worker.spare_visuals);
         visuals.seed_from(&self.effects);
         let payload = SimPublishPayload {
-            game_logic: self.game_logic.start_tick(epoch, power, status),
+            game_logic: self.game_logic.start_tick(epoch, status),
             visuals,
         };
         let scene = SceneTick {

@@ -236,68 +236,7 @@ impl CreditsManager {
         self.credit_index += 1;
     }
 
-    pub fn draw(&self, draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>) {
-        let (display_width, display_height) = draw_context
-            .renderer
-            .as_ref()
-            .map(|renderer| {
-                let (w, h) = renderer.screen_size();
-                (w as i32, h as i32)
-            })
-            .unwrap_or((1024, 768));
-        for index in &self.displayed_lines {
-            let line = &self.credit_lines[*index];
-            let perc = credit_opacity(line.pos_y, display_height);
 
-            let (r, g, b, a) = game_get_color_components(line.color);
-            let color = game_make_color(r, g, b, ((a as f32) * perc) as u8);
-            let drop_color = game_make_color(0, 0, 0, ((a as f32) * perc) as u8);
-
-            match line.style {
-                CreditStyle::Title | CreditStyle::Position | CreditStyle::Normal => {
-                    if let Some(display) = &line.display_string {
-                        display.borrow_mut().draw_with_drop(
-                            line.pos_x,
-                            line.pos_y,
-                            color,
-                            drop_color,
-                            1,
-                            1,
-                            draw_context,
-                        );
-                    }
-                }
-                CreditStyle::Column => {
-                    let chunk = display_width / 3;
-                    if let Some(display) = &line.display_string {
-                        let (width, _) = display.borrow_mut().get_size();
-                        display.borrow_mut().draw_with_drop(
-                            chunk - width / 2,
-                            line.pos_y,
-                            color,
-                            drop_color,
-                            1,
-                            1,
-                            draw_context,
-                        );
-                    }
-                    if let Some(display) = &line.second_display_string {
-                        let (width, _) = display.borrow_mut().get_size();
-                        display.borrow_mut().draw_with_drop(
-                            2 * chunk - width / 2,
-                            line.pos_y,
-                            color,
-                            drop_color,
-                            1,
-                            1,
-                            draw_context,
-                        );
-                    }
-                }
-                CreditStyle::Blank => {}
-            }
-        }
-    }
 
     pub fn visible_lines(&self, display_height: i32) -> impl Iterator<Item = VisibleCreditLine<'_>> {
         let height = display_height.max(1);
@@ -587,21 +526,8 @@ fn parse_color(value: &str) -> Option<Color> {
 }
 
 #[cfg(test)]
-mod os_wnd_tests {
+mod tests {
     use super::*;
-    use crate::gui::game_window::WindowEventEffects;
-
-    fn with_fixture(operation: impl FnOnce(&mut WindowEventEffects<'_>, &crate::gui::window_manager::WindowManagerOwner)) {
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let mut menus = crate::gui::callbacks::menu_callbacks::MenuManager::new();
-        let mut messages = Vec::new();
-        let mut effects = WindowEventEffects::new(&mut messages);
-        effects.window_manager_owner = Some(&owner);
-        effects.menus = Some(
-            menus.receiving_menus(crate::core::game_client::ClientInputAuthority::NativeHosted),
-        );
-        operation(&mut effects, &owner);
-    }
 
     #[test]
     fn mounted_credits_keep_localized_headings_columns_and_cpp_line_spacing() {
@@ -638,5 +564,4 @@ mod os_wnd_tests {
         assert!(roll.is_finished());
         assert_eq!(roll.visible_lines(600).count(), 0);
     }
-
 }

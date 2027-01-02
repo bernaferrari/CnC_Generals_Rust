@@ -327,7 +327,7 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
 #[cfg(feature = "game_client")]
 #[test]
 fn native_hud_docking_moves_the_view_without_moving_the_camera() {
-    use game_client::gui::callbacks::control_bar_callbacks::ControlBarViewport;
+    use game_client::gui::control_bar::ControlBarViewport;
     for (width, height) in [(800, 600), (1280, 720), (3840, 2160)] {
         let mut camera = SessionCamera::default();
         camera.resize_display(width, height).unwrap();

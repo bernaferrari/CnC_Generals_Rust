@@ -231,7 +231,6 @@ fn main() {
         .arg(format!("-gpui_control={}", control.display()))
         .arg(format!("-gpui_status={}", status.display()))
         .arg(format!("-gpui_frame={}", work.join("frame.png").display()))
-        .env("GENERALS_RUNTIME_HOST_WND", "1")
         .env("GENERALS_GOLDEN_CAPTURE", &capture)
         .env(
             "GENERALS_GOLDEN_STATE",

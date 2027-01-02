@@ -186,7 +186,7 @@ fn rename_updates_both_save_labels_and_keeps_the_slot_time_and_preview() {
     assert_eq!(rows[0].save_info.description, "São Paulo");
     assert_eq!(rows[0].save_info.save_date, info.save_date);
     #[cfg(feature = "game_client")]
-    assert_eq!(popup_save_load_entries(&rows)[0].description, "São Paulo");
+    assert_eq!(save_list_label(&rows[0].save_info).0, "São Paulo");
     let mut archive = SaveFileManager::read_archive(&path).unwrap();
     assert_eq!(archive.save_info.display_name, "São Paulo");
     assert_eq!(archive.save_info.description, "São Paulo");

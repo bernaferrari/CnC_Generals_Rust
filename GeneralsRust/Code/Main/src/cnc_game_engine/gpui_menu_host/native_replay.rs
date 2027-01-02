@@ -1,10 +1,7 @@
 //! ReplayMenu.cpp's library and confirmations. Decorated names are GPUI command
 //! identifiers only. The receiving Recorder owns compatibility and playback.
 use super::{CnCGameEngine, MenuAction, MenuControl, MenuScreen, MenuTextEdit};
-use game_client::gui::{
-    callbacks::replay_menu::ingress::ReplayMenuReceiver,
-    shell::replay_menu::{Color, ReplayListEntry, ReplayMenu},
-};
+use game_client::gui::replay_menu::{ReplayListEntry, ReplayMenu};
 
 const LIBRARY: &str = "replaymenu.wnd";
 const DIALOG: &str = "messagebox.wnd";
@@ -62,7 +59,7 @@ pub(super) fn screen(layout: &str, controls: Vec<MenuControl>) -> MenuScreen {
 
 fn library(
     entries: &[ReplayListEntry],
-    selected: i32,
+    selected: Option<usize>,
     mut label: impl FnMut(&str, &str) -> String,
 ) -> MenuScreen {
     let mut controls = vec![MenuControl::ScreenTitle(label(
@@ -83,12 +80,12 @@ fn library(
             },
             text: entry.name.clone(),
             detail,
-            mismatch: entry.color == Color::gray(),
-            selected: Some(selected == index as i32),
+            mismatch: !entry.compatible,
+            selected: Some(selected == Some(index)),
             enabled: true,
         }
     }));
-    let selected = selected >= 0 && (selected as usize) < entries.len();
+    let selected = selected.is_some();
     controls.extend([
         button(BACK, label("GUI:Back", "Back"), true),
         button(DELETE, label("GUI:Delete", "Delete"), selected),
@@ -155,8 +152,7 @@ impl Prompt {
 
 impl CnCGameEngine {
     pub(super) fn open_native_replay(&mut self) -> Result<(), String> {
-        let mut menu = ReplayMenu::new_owned(self.receiving_replay_menu_inputs());
-        menu.populate_replay_listbox();
+        let menu = ReplayMenu::open(self.receiving_replay_menu_inputs());
         self.application.gpui_menu
             .as_mut()
             .ok_or("Missing GPUI host")?
@@ -167,8 +163,8 @@ impl CnCGameEngine {
     pub(super) fn native_replay_screen(&self) -> Option<MenuScreen> {
         let browser = self.application.gpui_menu.as_ref()?.replay_browser.as_ref()?;
         self.control.game_client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| {
+            .ui_owner()
+            .with_manager(|manager| {
                 let label = |key: &str, fallback: &str| {
                     let value = manager.fetch_game_text(key);
                     if !value.trim().is_empty() && !value.starts_with("MISSING:") && value != key {
@@ -180,8 +176,8 @@ impl CnCGameEngine {
                 Some(match browser.prompt.as_ref() {
                     Some(prompt) => prompt.screen(label),
                     None => library(
-                        browser.menu.get_replay_list(),
-                        browser.menu.get_selected_index(),
+                        browser.menu.entries(),
+                        browser.menu.selected(),
                         label,
                     ),
                 })
@@ -207,9 +203,7 @@ impl CnCGameEngine {
         // replay whose title is identical to the localized "Last replay".
         let filename = match (layout, &browser.prompt, action) {
             (LIBRARY, None, MenuAction::Select { name, index }) if name == LIST => {
-                if *index < browser.menu.get_replay_list().len() {
-                    browser.menu.set_selected_index(*index as i32);
-                }
+                browser.menu.select(*index);
                 return Ok(true);
             }
             (LIBRARY, None, MenuAction::Press(name)) if name == BACK => {
@@ -217,7 +211,7 @@ impl CnCGameEngine {
                 return Ok(true);
             }
             (LIBRARY, None, MenuAction::Press(name)) => {
-                let Ok(filename) = browser.menu.selected_replay_filename() else {
+                let Some(filename) = browser.menu.selected_filename().map(str::to_owned) else {
                     return Ok(true);
                 };
                 match name.as_str() {
@@ -292,22 +286,20 @@ mod tests {
 
     #[test]
     fn library_preserves_selection_and_compatibility_without_windows() {
-        let entries = [Color::white(), Color::gray()].map(|color| {
-            ReplayListEntry::new(
-                "Last replay".into(),
-                "12:30".into(),
-                "1.04".into(),
-                "Bay".into(),
-                color,
-                "Bay.rep".into(),
-            )
+        let entries = [true, false].map(|compatible| ReplayListEntry {
+            name: "Last replay".into(),
+            date: "12:30".into(),
+            version: "1.04".into(),
+            map: "Bay".into(),
+            compatible,
+            filename: "Bay.rep".into(),
         });
-        let page = library(&entries, 1, |_, fallback| fallback.into());
+        let page = library(&entries, Some(1), |_, fallback| fallback.into());
         assert!(matches!(&page.controls[2], MenuControl::ReplayRow {
             action: MenuAction::Select { index: 1, .. }, detail, selected: Some(true),
             mismatch: true, enabled: true, ..
         } if detail == "Bay · 12:30 · 1.04"));
-        let empty = library(&[], -1, |_, fallback| fallback.into());
+        let empty = library(&[], None, |_, fallback| fallback.into());
         assert_eq!(
             empty
                 .controls

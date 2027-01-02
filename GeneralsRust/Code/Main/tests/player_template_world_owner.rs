@@ -247,15 +247,11 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .set_in_game_ui_subsystem(game_client::core::subsystems::InGameUISubsystem::default());
     peer_client
         .set_in_game_ui_subsystem(game_client::core::subsystems::InGameUISubsystem::default());
-    first_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            first_frame.apply_to_control_bar(&mut first_bar, manager, effects)
-        });
+    first_client.with_ui_effects(None, |effects| {
+        first_frame.apply_to_control_bar(&mut first_bar, effects)
     });
-    peer_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            peer_frame.apply_to_control_bar(&mut peer_bar, manager, effects)
-        });
+    peer_client.with_ui_effects(None, |effects| {
+        peer_frame.apply_to_control_bar(&mut peer_bar, effects)
     });
     let first_button = &first_bar.get_science_state().rank1_buttons[0];
     let peer_button = &peer_bar.get_science_state().rank1_buttons[0];
@@ -263,12 +259,12 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     assert_eq!(peer_button.command_name, "BuyShared");
     assert!(first_button.is_enabled && !first_button.is_hidden);
     assert!(!peer_button.is_enabled && !peer_button.is_hidden);
-    assert_eq!(
-        first_bar.get_special_power_shortcuts()[0].command_name,
-        "SelectOwned"
-    );
-    assert!(!first_bar.get_special_power_shortcuts()[0].is_hidden);
-    assert!(peer_bar.get_special_power_shortcuts()[0].is_hidden);
+    let shortcut = |bar: &game_client::gui::control_bar::ControlBar| {
+        bar.native_command(game_client::gui::control_bar::NativeCommandSlot::Shortcut(0))
+            .map(|command| command.button.command_name)
+    };
+    assert_eq!(shortcut(&first_bar).as_deref(), Some("SelectOwned"));
+    assert_eq!(shortcut(&peer_bar), None);
     assert_eq!(
         first_bar.command_availability("StopSelected"),
         Some(game_client::gui::control_bar::CommandAvailability::Available),
@@ -299,10 +295,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     );
     let purchased_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
-    first_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            purchased_frame.apply_to_control_bar(&mut first_bar, manager, effects)
-        });
+    first_client.with_ui_effects(None, |effects| {
+        purchased_frame.apply_to_control_bar(&mut first_bar, effects)
     });
     assert!(first_bar.get_science_state().rank1_buttons[0].is_purchased);
     assert!(!peer_bar.get_science_state().rank1_buttons[0].is_purchased);
@@ -322,10 +316,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     first.set_control_bar_override("Rank1", 0, None);
     let overridden_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
-    first_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            overridden_frame.apply_to_control_bar(&mut first_bar, manager, effects)
-        });
+    first_client.with_ui_effects(None, |effects| {
+        overridden_frame.apply_to_control_bar(&mut first_bar, effects)
     });
     assert!(first_bar.get_context().available_commands[1].button_hidden);
     assert!(first_bar.get_science_state().rank1_buttons[0].is_hidden);
@@ -411,10 +403,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .disabled.paralyzed = true;
     let multi_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
-    first_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            multi_frame.apply_to_control_bar(&mut first_bar, manager, effects)
-        });
+    first_client.with_ui_effects(None, |effects| {
+        multi_frame.apply_to_control_bar(&mut first_bar, effects)
     });
     assert!(
         first_bar
@@ -431,10 +421,8 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     first.host_object_mut(second).unwrap().orders.command_set_override = Some("MissingSet".into());
     let missing_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
-    first_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            missing_frame.apply_to_control_bar(&mut first_bar, manager, effects)
-        });
+    first_client.with_ui_effects(None, |effects| {
+        missing_frame.apply_to_control_bar(&mut first_bar, effects)
     });
     assert!(
         first_bar

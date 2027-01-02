@@ -1,11 +1,10 @@
-//! The GPUI shell owns its page, confirmation and credit roll. Only a request
-//! for an authored child screen enters the legacy layout stack.
+//! The shell owns its page, confirmation and credit roll.
 use super::native_shell::{NativeShell, ShellAction};
 use super::{
-    CnCGameEngine, CreditLine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen,
+    CnCGameEngine, CreditLine, GameState, MenuAction, MenuControl, MenuScreen,
 };
 use game_client::credits::CreditsManager;
-use game_client::gui::{callbacks::owned_credits_menu, shell::main_menu};
+use game_client::gui::{callbacks::owned_credits_menu, campaign_launch};
 
 #[derive(Default)]
 pub(super) struct Navigation {
@@ -73,7 +72,6 @@ impl CnCGameEngine {
     fn native_shell_active(&self) -> bool {
         self.shell.shell_menu_active
             && self.get_state() == GameState::Menu
-            && self.control.game_client.host_presents_startup()
             && self
                 .application.gpui_menu
                 .as_ref()
@@ -81,40 +79,21 @@ impl CnCGameEngine {
             && self.transition.pending_match_start.is_none()
     }
 
-    pub(super) fn native_page(&self) -> Option<MenuProjection> {
+    pub(super) fn native_page(&self) -> Option<MenuScreen> {
         if !self.native_shell_active() {
             return None;
         }
-        let owner = self.control.game_client.window_manager_owner_ref();
-        if owner
-            .with_shell_ref(|shell| shell.get_screen_count() != 0)
-            .unwrap_or(false)
-        {
-            return None;
-        }
-        if let Some(screen) = self.native_skirmish_screen() {
-            return Some(MenuProjection::Active(screen));
-        }
-        if let Some(screen) = self.native_replay_screen() {
-            return Some(MenuProjection::Active(screen));
-        }
-        if let Some(screen) = self.native_saves_screen() {
-            return Some(MenuProjection::Active(screen));
-        }
-        if let Some(screen) = self.lan_screen() {
-            return Some(MenuProjection::Active(screen));
-        }
-        if let Some(screen) = self.native_general_screen() {
-            return Some(MenuProjection::Active(screen));
+        let page = self.native_skirmish_screen()
+            .or_else(|| self.native_replay_screen())
+            .or_else(|| self.native_saves_screen())
+            .or_else(|| self.lan_screen())
+            .or_else(|| self.native_general_screen());
+        if page.is_some() {
+            return page;
         }
         let nav = &self.application.gpui_menu.as_ref()?.navigation;
-        owner.with_manager_ref(|manager| {
-            if manager.modal_window().is_some() {
-                return None;
-            }
-            Some(MenuProjection::Active(
-                nav.screen(manager.screen_size().1, |key| manager.fetch_game_text(key)),
-            ))
+        self.control.game_client.ui_owner().with_manager(|manager| {
+            Some(nav.screen(manager.screen_size().1, |key| manager.fetch_game_text(key)))
         })
     }
 
@@ -129,8 +108,8 @@ impl CnCGameEngine {
         };
         let size = self
             .control.game_client
-            .window_manager_owner_ref()
-            .with_manager_ref(|m| m.screen_size());
+            .ui_owner()
+            .with_manager(|m| m.screen_size());
         roll.update(size);
         if roll.is_finished() || self.transition.current_state == GameState::InGame {
             self.dismiss_native_credits()?;
@@ -188,7 +167,7 @@ impl CnCGameEngine {
             {
                 match name.as_str() {
                     "QuitMessageBox.wnd:ButtonYes" => {
-                        self.with_receiving_menu_effects(main_menu::quit_native_shell)?
+                        self.with_receiving_menu_effects(campaign_launch::quit_game)?
                     }
                     "QuitMessageBox.wnd:ButtonNo" => host.navigation.confirm_exit = false,
                     _ => {}
@@ -205,6 +184,11 @@ impl CnCGameEngine {
         let Some(choice) = host.navigation.page.press(name) else {
             return Ok(true);
         };
+        self.run_shell_action(choice)?;
+        Ok(true)
+    }
+
+    pub(in crate::cnc_game_engine) fn run_shell_action(&mut self, choice: ShellAction) -> Result<(), String> {
         match choice {
             ShellAction::Navigate | ShellAction::Continue => {}
             ShellAction::Multiplayer => self.open_lan()?,
@@ -214,13 +198,17 @@ impl CnCGameEngine {
                     host.navigation.roll = Some(roll);
                 }
             }
-            ShellAction::Exit => host.navigation.confirm_exit = true,
+            ShellAction::Exit => {
+                if let Some(host) = self.application.gpui_menu.as_mut() {
+                    host.navigation.confirm_exit = true;
+                }
+            }
             ShellAction::Campaign {
                 faction,
                 difficulty,
             } => {
                 self.with_receiving_menu_effects(|effects| {
-                    main_menu::launch_native_campaign(faction, difficulty, false, effects)
+                    campaign_launch::launch_campaign(faction, difficulty, false, effects)
                 })??;
             }
             ShellAction::Challenge { difficulty } => self.open_native_general(difficulty)?,
@@ -229,6 +217,6 @@ impl CnCGameEngine {
             ShellAction::Replay => self.open_native_replay()?,
             ShellAction::Skirmish => self.open_native_skirmish()?,
         }
-        Ok(true)
+        Ok(())
     }
 }

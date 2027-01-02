@@ -40,14 +40,13 @@ impl CnCGameEngine {
         self.saves.autosave_clock = Default::default();
         self.selection.selected_objects.clear();
         self.control.control_bar.clear_observer_target_owned();
-        self.control.control_bar.discard_pending_command_clicks();
         self.control.control_bar.set_observer_mode(false);
         self.retire_match_presentation();
         self.control.last_ui_state = None;
         self.host_refresh_match_sim_from_logic();
-        let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);
-        self.set_owned_control_bar_scheme(&side);
-        self.show_owned_control_bar(true);
+        let side = self.game_logic.local_player_side();
+        self.reset_control_bar_for_local_player();
+        self.show_owned_control_bar();
         // Do not call the new-match seed path: it zeros cumulative statistics.
         if let Err(error) = self.host_ensure_presentation_frame_for_render() {
             log::warn!("Replay takeover will refresh on the next gameplay frame: {error}");

@@ -28,7 +28,7 @@ impl CinematicInputLoan<'_> {
         was_enabled: bool,
         deselect: &mut dyn FnMut(u32),
         bar: &mut game_client::gui::control_bar::ControlBar,
-        effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,
+        effects: &mut game_client::gui::ui_effects::UiEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
         if !effects.has_ui() {
             return Err(generals_sim::GameLogicError::Configuration(
@@ -65,7 +65,6 @@ impl CinematicInputLoan<'_> {
         deselect(self.local_player);
         effects.ui_mut().clear_cinematic_selection_and_modes();
         *self.waypoint = false;
-        effects.with_manager(|manager, _| bar.delete_build_tooltip_layout_owned(manager));
         reset_look_at_translator_fields(
             self.modes,
             self.rotating,

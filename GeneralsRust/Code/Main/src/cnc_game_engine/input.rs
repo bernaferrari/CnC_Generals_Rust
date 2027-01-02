@@ -4,7 +4,7 @@ use crate::ui::options_menu::TerrainLodEffect;
 
 #[cfg(feature = "game_client")]
 type HostWindowEventEffects<'borrow, 'receiver> =
-    Option<&'borrow mut game_client::gui::game_window::WindowEventEffects<'receiver>>;
+    Option<&'borrow mut game_client::gui::ui_effects::UiEffects<'receiver>>;
 #[cfg(not(feature = "game_client"))]
 type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 

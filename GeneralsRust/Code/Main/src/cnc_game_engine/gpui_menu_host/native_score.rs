@@ -6,9 +6,9 @@ use super::{
 };
 use crate::gpui_menu::{MenuText, score::ScoreSummary};
 use game_client::gui::{
-    callbacks::score_screen::{ScoreScreenAcademySnapshot, native},
-    gadgets::text::ValidationMode,
-    shell::replay_menu::{ReplayMenu, ReplayMenuInputs},
+    callbacks::score_screen::{self, ScoreScreenAcademySnapshot},
+    campaign_launch::game_data_present,
+    replay_menu::{ReplayMenu, ReplayMenuInputs},
 };
 
 const REPORT: &str = "scorescreen.wnd";
@@ -79,12 +79,11 @@ impl Naming {
                 placeholder: "Replay name".into(),
                 enabled: true,
                 max_bytes: 128,
-                validation: ValidationMode::None,
             }),
         ];
         controls.extend(
             self.library
-                .get_replay_list()
+                .entries()
                 .iter()
                 .enumerate()
                 .map(|(index, entry)| MenuControl::ReplayRow {
@@ -99,7 +98,7 @@ impl Naming {
                         .collect::<Vec<_>>()
                         .join(" · "),
                     mismatch: false,
-                    selected: Some(self.library.get_selected_index() == index as i32),
+                    selected: Some(self.library.selected() == Some(index)),
                     enabled: entry.filename
                         != format!("{}{}", inputs.last_replay_filename, inputs.replay_extension),
                 }),
@@ -135,9 +134,9 @@ impl Naming {
                 }
                 match action {
                     MenuAction::Select { name, index } if name == LIST => {
-                        if let Some(entry) = self.library.get_replay_list().get(*index) {
+                        if let Some(entry) = self.library.entries().get(*index) {
                             self.name.clone_from(&entry.name);
-                            self.library.set_selected_index(*index as i32);
+                            self.library.select(*index);
                         }
                         return false;
                     }
@@ -149,7 +148,7 @@ impl Naming {
             }
             _ => return false,
         };
-        self.alert = Some(match native::save_replay(inputs, &name, overwrite) {
+        self.alert = Some(match score_screen::save_replay(inputs, &name, overwrite) {
             Ok(true) => return true,
             Ok(false) => Alert::Overwrite(name),
             Err(error) => Alert::Failed(error.to_string()),
@@ -162,27 +161,19 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn open_native_score(
         &mut self,
         snapshot: &ScoreScreenAcademySnapshot,
-    ) -> Result<bool, String> {
-        if !self.control.game_client.host_presents_startup()
-            || !self
-                .application.gpui_menu
-                .as_ref()
-                .is_some()
-        {
-            return Ok(false);
-        }
-        let summary = self
-            .control.game_client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| ScoreSummary::from_snapshot(snapshot, manager));
+    ) -> Result<(), String> {
         let facts = self.receiving_menu_world_facts();
         // Do not drain host requests recursively during clearGameData.
         self.control.game_client
-            .with_receiving_shell(Some(facts), |shell, effects| {
-                shell.set_shell_active(true);
-                native::begin(snapshot, effects);
-            })
-            .ok_or("Score report requires the receiving shell")?;
+            .with_ui_effects(Some(facts), |effects| score_screen::begin(snapshot, effects));
+        self.control.game_client.ui_owner().set_shell_active(true);
+        if self.application.gpui_menu.is_none() {
+            return Ok(());
+        }
+        let summary = self
+            .control.game_client
+            .ui_owner()
+            .with_manager(|manager| ScoreSummary::from_snapshot(snapshot, manager));
         self.reset_native_navigation();
         let host = self
             .application.gpui_menu
@@ -204,7 +195,7 @@ impl CnCGameEngine {
             notice: None,
             skirmish: snapshot.is_skirmish == Some(true) && snapshot.replay_multiplayer.is_none(),
         });
-        Ok(true)
+        Ok(())
     }
 
     pub(in crate::cnc_game_engine) fn tick_native_score(&mut self) -> Result<(), String> {
@@ -216,7 +207,7 @@ impl CnCGameEngine {
         {
             return Ok(());
         }
-        let update = self.with_receiving_menu_effects(native::tick)?;
+        let update = self.with_receiving_menu_effects(score_screen::tick)?;
         let checkpoint_failed = update
             .checkpoint
             .is_some_and(|checkpoint| !self.host_save_campaign_checkpoint(checkpoint));
@@ -263,8 +254,8 @@ impl CnCGameEngine {
             };
             let text = self
                 .control.game_client
-                .window_manager_owner_ref()
-                .with_manager_ref(|manager| manager.fetch_game_text(key));
+                .ui_owner()
+                .with_manager(|manager| manager.fetch_game_text(key));
             controls.push(button(
                 NEXT,
                 if text.is_empty() || text.starts_with("MISSING:") || text == key {
@@ -331,10 +322,8 @@ impl CnCGameEngine {
         }
         if id == REPLAY {
             if let Some(inputs) = &report.replay {
-                let mut library = ReplayMenu::new_owned(inputs.clone());
-                library.populate_replay_listbox();
                 report.naming = Some(Naming {
-                    library,
+                    library: ReplayMenu::open(inputs.clone()),
                     name: String::new(),
                     alert: None,
                 });
@@ -346,7 +335,7 @@ impl CnCGameEngine {
         }
         let skirmish = id == NEXT && report.skirmish;
         let advance = id == NEXT && report.next.is_some_and(|key| key != "GUI:EndCampaign");
-        if advance && !game_client::cd_check::is_first_cd_present() {
+        if advance && !game_data_present() {
             report.notice = Some((
                 "Game data unavailable",
                 "Check the installation before continuing this campaign.",
@@ -357,7 +346,7 @@ impl CnCGameEngine {
             host.score = None;
         }
         self.set_runtime_host_ui_screen_override(None);
-        self.with_receiving_menu_effects(|effects| native::leave(effects, advance))?;
+        self.with_receiving_menu_effects(|effects| score_screen::leave(effects, advance))?;
         if !advance {
             if self.get_state() != GameState::Menu {
                 self.transition_to_state(GameState::Menu)?;

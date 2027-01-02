@@ -158,7 +158,7 @@ pub fn start_military_subtitle(
     label: &str,
     duration_ms: i32,
     frame: u32,
-    manager: &mut crate::gui::window_manager::WindowManager,
+    manager: &crate::gui::ui_state::UiState,
 ) {
     (|hud: &mut LiveHud| {
         hud.subtitle = None;
@@ -492,8 +492,8 @@ pub fn step_live_hud(hud: &mut LiveHud, frame: u32) {
 }
 
 #[cfg(test)]
-pub(super) fn caption_manager(label: &str, text: &str) -> crate::gui::window_manager::WindowManager {
-    let mut manager = crate::gui::window_manager::WindowManager::new();
+pub(super) fn caption_manager(label: &str, text: &str) -> crate::gui::ui_state::UiState {
+    let mut manager = crate::gui::ui_state::UiState::new();
     let mut catalog = crate::game_text::GameText::default();
     catalog.replace_map_strings(&format!("{label}\n\"{text}\"\nEND\n"));
     manager.admit_game_text(Arc::new(std::sync::RwLock::new(catalog)));

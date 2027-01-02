@@ -1821,9 +1821,6 @@ fn command_execution_preserves_foreign_scope_during_receiving_hint() {
             &mut self,
             _camera: &mut crate::presentation_frame::camera::SessionCamera,
             _enabled: bool,
-            _replay: bool,
-            _upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-            _game_ending: bool,
         ) {
         }
 

@@ -30,7 +30,7 @@ use crate::core::script_action_handler::{
 };
 use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
-    HeaderTemplateManagerSubsystem, InGameUISubsystem, TerrainVisualStub, VideoPlayerSubsystem,
+    InGameUISubsystem, TerrainVisualStub, VideoPlayerSubsystem,
     create_keyboard, create_mouse,
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
@@ -40,8 +40,8 @@ use crate::effects::{DecalManager, EffectsConfig};
 use crate::fx_list::init_fx_list_store;
 use crate::game_text::GameText;
 
-use crate::gui::window_manager::WindowManagerOwner;
-use crate::gui::{UIRenderer, WindowStatus};
+use crate::gui::ui_state::UiOwner;
+use crate::gui::UIRenderer;
 use crate::input::*;
 use crate::message_stream::command_list::get_command_list;
 use crate::message_stream::command_router::route_commands_to_gamelogic;

@@ -676,21 +676,7 @@ impl GameClientSubsystem {
         client
             .create_frame_tick_message()
             .map_err(|error| anyhow!(error.to_string()))?;
-        {
-            use game_client::system::SubsystemInterface as _;
-            client.with_window_event_effects_and_menu_audio(Some(menu_world), menu_audio, |effects| {
-                effects.with_manager(|manager, effects| manager.update(effects))
-            });
-            if let Err(error) = game_client::gui::get_display_string_manager().update() {
-                warn!("Display string manager update failed: {error}");
-            }
-        }
-        client
-            .with_receiving_shell_and_menu_audio(Some(menu_world), menu_audio, |shell, effects| {
-                shell.update_receiving(effects)
-            })
-            .ok_or_else(|| anyhow!("native Shell update requires released receiving owner"))?
-            .map_err(|error| anyhow!(error.to_string()))
+        Ok(())
     }
 
     fn update_internal(&mut self, advance_frame: bool) -> Result<()> {

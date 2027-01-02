@@ -115,18 +115,14 @@ pub(crate) struct MatchTransition {
     pub(super) last_new_game_identity: Option<super::dispatch::LastNewGameIdentity>,
     /// Parked UI match start waiting for the next Loading tick to call `load_map`.
     pub(crate) pending_match_start: Option<PendingMatchStart>,
-    #[cfg(feature = "game_client")]
-    pub(crate) source_new_game_background:
-        Option<std::rc::Rc<std::cell::RefCell<game_client::gui::window_manager::WindowLayout>>>,
 }
 
 pub(crate) struct ShellSession {
     /// C++ shell layout admission latch for this app.
     pub(crate) shell_menu_active: bool, // C++ parity: Shell::push("Menus/MainMenu.wnd") / Shell::pop()
-    /// Immutable application definitions/text; captured at content admission,
-    /// never polled from shared registries by OS mouse/key dispatch.
+    /// Slot values a replay may use, from the definitions loaded at startup.
     #[cfg(feature = "game_client")]
-    pub(super) replay_menu_metadata: game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy,
+    pub(super) replay_metadata_limits: game_engine::common::recorder::ReplayMenuMetadataLimits,
     pub(crate) menu_loading_tick_accumulator: Duration,
     pub(crate) menu_loading_last_tick: Instant,
     pub(crate) active_menu_shell_hook: Option<&'static str>,

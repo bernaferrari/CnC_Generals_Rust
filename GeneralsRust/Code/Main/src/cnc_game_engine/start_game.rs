@@ -161,8 +161,7 @@ impl CnCGameEngine {
         // start_game calls must not.
         let interactive_start_from_menu = self.transition.current_state == GameState::Menu
             || (self.transition.current_state == GameState::Loading
-                && self.host.interactive_playability.menu_wnd_click
-                && self.host.interactive_playability.skirmish_path);
+                && self.host.interactive_playability.menu_click);
 
         // A still-running boot worker must not overwrite this match start (or
         // keep finalize_startup_map_load pointed at Menu) after we leave Loading.
@@ -174,16 +173,7 @@ impl CnCGameEngine {
         }
         info!("host_start_game_from_ui: abandoned boot worker");
 
-        // Mark MainMenu as starting a match so shutdown skips reverse-animate
-        // (windowed host start was SIGSEGV'ing mid MainMenuShutdown / hide_shell).
-        #[cfg(feature = "game_client")]
-        if mode != GameMode::Shell {
-            let _ = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::mark_host_match_start(effects)
-            });
-        }
         if source_command && mode == GameMode::SinglePlayer {
-            self.destroy_source_new_game_background();
         }
 
         // Show loading screen before starting map load (matches C++ loading screen flow).
@@ -209,15 +199,6 @@ impl CnCGameEngine {
             self.transition_to_state(GameState::Loading)?;
         }
         info!("host_start_game_from_ui: state=Loading");
-
-        // Prelude playback is advanced by subsequent Loading ticks so winit can
-        // deliver focus/close events between decoder steps.
-        #[cfg(feature = "game_client")]
-        if let Some(kind) = self.startup.active_load_screen {
-            self.with_receiving_load_screen_audio(|runtime| {
-                game_client::gui::load_screen::begin_nonblocking_load_screen_prelude(kind, runtime);
-            });
-        }
 
         // Park the blocking map load for the next Loading tick so runtime-host
         // observers see `state=Loading` before `host_load_map_or_default` runs.
@@ -391,7 +372,6 @@ impl CnCGameEngine {
             campaign_manager.set_victorious(false);
         }
 
-        self.destroy_source_new_game_background();
         self.record_new_game_for_admission(
             mode,
             &map_name,
@@ -556,16 +536,12 @@ impl CnCGameEngine {
             })?;
         }
 
-        info!(
-            "host_start_game_from_ui: pre-note menu_click={} was_menu={} offline={}",
-            self.host.interactive_playability.menu_wnd_click, interactive_start_from_menu, offline_mode
-        );
         self.host.interactive_playability
             .note_offline_match_started(interactive_start_from_menu, offline_mode);
         info!(
             "host_start_game_from_ui: InGame menu_match={} menu_click={}",
-            self.host.interactive_playability.match_started_from_menu_wnd,
-            self.host.interactive_playability.menu_wnd_click
+            self.host.interactive_playability.match_started_from_menu,
+            self.host.interactive_playability.menu_click
         );
 
         let post_ingame_started = Instant::now();

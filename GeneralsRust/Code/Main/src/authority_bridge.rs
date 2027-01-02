@@ -180,10 +180,8 @@ pub fn run_presentation_consumer_path() -> generals_sim::GameLogicResult<(bool, 
         let mut bar = game_client::gui::control_bar::ControlBar::new();
         let mut client =
             game_client::core::GameClient::new().expect("owned headless ControlBar client");
-        client.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                frame.apply_to_control_bar(&mut bar, manager, effects)
-            })
+        client.with_ui_effects(None, |effects| {
+            frame.apply_to_control_bar(&mut bar, effects)
         });
         bar.selection_panel_health()
             .map(|(hp, _)| (hp - 120.0).abs() < 0.01)

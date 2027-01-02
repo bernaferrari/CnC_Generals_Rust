@@ -517,7 +517,6 @@ impl ControlBar {
     fn rebuild_command_buttons(
         &mut self,
         context: &mut ControlBarContext,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) -> Result<(), Box<dyn std::error::Error>> {
         context.available_commands.clear();
 
@@ -550,7 +549,6 @@ impl ControlBar {
             }
         }
 
-        self.bind_command_windows(context, receiving_manager);
         Ok(())
     }
 
@@ -571,182 +569,10 @@ impl ControlBar {
         None
     }
 
-    fn leftover_apply_command_bar_border(&self, win: &mut GameWindow, cmd: &CommandButton) {
-        let border = leftover_mapped_border_type(&cmd.button_border_type);
-        let color = self.get_border_color_for_type(border);
-        if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) = win.widget_mut() {
-            match color {
-                Some(packed) => button.set_border(true, leftover_color_from_packed(packed)),
-                None => button.set_border(false, crate::gui::gadgets::Color::rgba(0, 0, 0, 0)),
-            }
-        }
-    }
 
-    /// C++ ControlBar::setControlCommand (ControlBar.cpp:2403-2480).
-    /// C++ help text reads current CanMake facts on every command update.
-    /// Mutate only the bound window's typed value; its command strings stay put.
-    fn refresh_window_presentation_can_make(&self, window: &mut GameWindow) {
-        if let Some(command) = window
-            .user_data
-            .as_mut()
-            .and_then(|data| data.downcast_mut::<CommandButton>())
-        {
-            (command.presentation_can_make_status, command.presentation_build_cost) =
-                self.presentation_quote(&command.object);
-        }
-    }
-
-    fn set_control_command(
-        &self,
-        win: &Rc<RefCell<GameWindow>>,
-        cmd: &CommandButton,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        // ControlBar.cpp:3092-3108 overrides only these four empty slots.
-        // doTransportInventoryUI has already bound the actual passenger art.
-        let empty_exit = cmd.command_type == CommandType::Exit
-            && cmd.exit_object_id.is_none()
-            && [
-                "Command_StructureExit",
-                "Command_TransportExit",
-                "Command_BunkerExit",
-                "Command_FireBaseExit",
-            ]
-            .iter()
-            .any(|name| cmd.command_name.eq_ignore_ascii_case(name));
-        let marker = self.slot_exit_image.as_ref().filter(|_| empty_exit);
-        let mapped_image = marker.cloned().or_else(|| {
-            if cmd.button_image.is_empty() {
-                None
-            } else {
-                leftover_mapped_image(&cmd.button_image)
-            }
-        });
-
-        {
-            let mut window = win.borrow_mut();
-            if (cmd.options & CommandOption::CheckLike as u32) != 0 {
-                if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                    window.widget_mut()
-                {
-                    button.set_checkbox(true, false);
-                }
-            } else if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                window.widget_mut()
-            {
-                button.set_checkbox(false, false);
-            }
-            if let Some(image) = mapped_image {
-                let _ = window.set_enabled_image(0, image);
-                window.set_status(crate::gui::game_window::WindowStatus::IMAGE);
-            } else if empty_exit || cmd.exit_object_id.is_some() {
-                // Unresolved art must not leave a previous passenger in this slot.
-                let _ = window.clear_enabled_image(0);
-            }
-            if !cmd.text_label.is_empty()
-                || !cmd.sciences_ids.is_empty()
-                || !cmd.sciences.is_empty()
-            {
-                window.mark_control_bar_tooltip();
-            }
-            if let Some(overlay) = cmd.overlay_image.as_deref() {
-                if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                    window.widget_mut()
-                {
-                    button.set_overlay_image(Some(overlay));
-                }
-            } else if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                window.widget_mut()
-            {
-                button.set_overlay_image(None::<String>);
-            }
-            let mut bound_command = cmd.clone();
-            if let Some(marker) = marker {
-                bound_command.button_image.clone_from(&marker.name);
-            }
-            (bound_command.presentation_can_make_status, bound_command.presentation_build_cost) =
-                self.presentation_quote(&cmd.object);
-            bound_command.flash_count = self
-                .command_button_flash_counts
-                .get(&bound_command.command_name)
-                .copied()
-                .unwrap_or(bound_command.flash_count);
-            window.set_user_data(bound_command);
-            self.leftover_apply_command_bar_border(&mut window, cmd);
-            if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                window.widget_mut()
-            {
-                button.set_alt_sound(Some("GUICommandBarClick"));
-            }
-        }
-    }
-
-    /// C++ ControlBar.cpp:1086 / setControlCommand :2403-2480 — bind
-    /// ButtonCommand01..14, tooltip, border, command identity, and hotkeys.
-    pub(crate) fn bind_command_windows(
-        &self,
-        context: &ControlBarContext,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-            for i in 0..14 {
-                let name = format!("ControlBar.wnd:ButtonCommand{:02}", i + 1);
-                let Some(win) = receiving_manager.find_window_by_name(&name) else {
-                    continue;
-                };
-                // ControlBar.cpp:1101 opts all command slots into cameo overlays.
-                // set_control_command supplies only the enabled base image.
-                win.borrow_mut()
-                    .set_status(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES);
-                if let Some(cmd) = context.available_commands.get(i) {
-                    if cmd.button_hidden || cmd.command_name.is_empty() {
-                        let _ = win.borrow_mut().hide(true, receiving_manager);
-                        continue;
-                    }
-                    self.set_control_command(&win, cmd, receiving_manager);
-                    if context.current_state == ControlBarState::StructureInventory {
-                        // C++ ControlBarCommand.cpp:813-821 — ALWAYS_COLOR on
-                        // EXIT_CONTAINER was commented out so subdued
-                        // containers can gray exit cameos.
-                        let _ = win
-                            .borrow_mut()
-                            .clear_status(crate::gui::game_window::WindowStatus::NOT_READY);
-                        let _ = win
-                            .borrow_mut()
-                            .clear_status(crate::gui::game_window::WindowStatus::ALWAYS_COLOR);
-                    }
-                    let _ = win.borrow_mut().enable(cmd.button_enabled);
-                    let _ = win.borrow_mut().hide(false, receiving_manager);
-                } else {
-                    // C++ populateCommand (ControlBarCommand.cpp:262-306):
-                    // every slot without a populated button is winHide(TRUE),
-                    // in EVERY context — not only Command/StructureInventory.
-                    // Repopulation re-shows populated slots below.
-                    let _ = win.borrow_mut().hide(true, receiving_manager);
-                }
-            }
-        })(receiving_manager);
-    }
 }
 
-fn leftover_mapped_border_type(raw: &str) -> CommandButtonMappedBorderType {
-    match raw.trim().to_ascii_uppercase().as_str() {
-        "BUILD" => CommandButtonMappedBorderType::Build,
-        "UPGRADE" => CommandButtonMappedBorderType::Upgrade,
-        "ACTION" => CommandButtonMappedBorderType::Action,
-        "SYSTEM" => CommandButtonMappedBorderType::System,
-        _ => CommandButtonMappedBorderType::None,
-    }
-}
 
-fn leftover_color_from_packed(color: u32) -> crate::gui::gadgets::Color {
-    crate::gui::gadgets::Color::rgba(
-        ((color >> 16) & 0xFF) as u8,
-        ((color >> 8) & 0xFF) as u8,
-        (color & 0xFF) as u8,
-        ((color >> 24) & 0xFF) as u8,
-    )
-}
 
 #[cfg(test)]
 mod host_bridge_execution_tests {

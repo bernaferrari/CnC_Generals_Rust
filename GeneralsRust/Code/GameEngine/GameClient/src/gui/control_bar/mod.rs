@@ -14,7 +14,6 @@
 #![allow(ambiguous_glob_reexports)]
 #![allow(unused_imports)]
 
-use crate::gui::GameWindow;
 use crate::system::SubsystemInterface;
 use game_engine::common::rts::{ScienceType, WeaponSlotType};
 use game_engine::ini::AudioEventRTS;
@@ -30,35 +29,25 @@ mod control_bar_multi_select;
 mod host_command_bridge;
 pub mod control_bar_observer;
 pub mod control_bar_ocl_timer;
-pub use control_bar_ocl_timer::{
-    OCLTimerDisplayState, format_ocl_timer_display,
-    ocl_frames_to_display, 
-    should_update_timer_text, 
-    
-    
-};
+pub use control_bar_ocl_timer::format_ocl_timer_display;
 pub mod control_bar_structure_inventory;
 pub use control_bar_structure_inventory::{
     StructureInventoryLatch,
     MAX_STRUCTURE_INVENTORY_BUTTONS, ResidualStructureInventoryAction,
     STRUCTURE_INVENTORY_EVACUATE_COMMAND_NAME, STRUCTURE_INVENTORY_EVACUATE_ID,
     STRUCTURE_INVENTORY_EXIT_COMMAND_NAME, STRUCTURE_INVENTORY_STOP_COMMAND_NAME,
-    STRUCTURE_INVENTORY_STOP_ID, StructureInventoryOccupant, 
-    
-    
-    
-    
-    
-    
+    STRUCTURE_INVENTORY_STOP_ID, StructureInventoryOccupant,
 };
 pub mod control_bar_under_construction;
 pub mod observer;
 pub mod structure_inventory;
 pub mod under_construction;
+mod viewport;
 
 pub use beacon::*;
 pub use commands::*;
 pub use control_bar::*;
+pub use viewport::ControlBarViewport;
 #[cfg(test)]
 pub(crate) use host_command_bridge::acquire_host_control_bar_bridge_test_guard;
 pub use host_command_bridge::{HostControlBarInputProvenance, HostControlBarPublishedRequest, HostControlBarRequest, HostControlBarTarget, HostControlBarTransport, HostMinimapInteraction, HostMinimapMouseButton, clear_host_control_bar_requests, host_control_bar_bridge_enabled, take_host_control_bar_published_requests, take_host_control_bar_requests, take_host_minimap_interactions};

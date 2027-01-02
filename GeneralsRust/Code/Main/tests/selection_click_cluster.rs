@@ -1,6 +1,6 @@
 use generals_main::pick_ray::{
     MIN_PICK_SPHERE_RADIUS, OS_DOUBLE_CLICK_SLOP_PX, is_os_style_double_click,
-    opaque_window_chain_blocks_pick, presentation_mesh_pick_radius, ray_sphere_hit_t,
+    presentation_mesh_pick_radius, ray_sphere_hit_t,
     world_lmb_selection_allowed,
 };
 use glam::Vec3;
@@ -36,14 +36,6 @@ fn pick_radius_never_inflates_to_twenty_world_units() {
     assert_eq!(presentation_mesh_pick_radius(5.0), 5.0);
     assert_eq!(presentation_mesh_pick_radius(0.0), MIN_PICK_SPHERE_RADIUS);
     assert!(presentation_mesh_pick_radius(5.0) < 20.0);
-}
-
-#[test]
-fn opaque_hud_ancestor_refuses_the_pick() {
-    assert!(!opaque_window_chain_blocks_pick(&[true, true]));
-    assert!(opaque_window_chain_blocks_pick(&[true, false]));
-    assert!(opaque_window_chain_blocks_pick(&[false]));
-    assert!(!opaque_window_chain_blocks_pick(&[]));
 }
 
 #[test]

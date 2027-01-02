@@ -1,7 +1,7 @@
 /// Borrowed receiving UI query services. The radar is the admitted immutable
 /// presentation for this instance; absence explicitly means no radar surface.
 pub struct InGameUiInputContext<'a> {
-    pub manager: &'a crate::gui::window_manager::WindowManager,
+    pub manager: &'a crate::gui::ui_state::UiState,
     pub radar: Option<&'a game_engine::common::system::radar::RadarPresentation>,
     pub mouse_position: (i32, i32),
 }
@@ -73,22 +73,6 @@ pub fn radar_screen_pixel_to_world(
     );
     {
         let manager = input.manager;
-        let window = manager.get_window_by_id(key as i32)?;
-        let (wx, wy) = window.borrow().get_screen_position();
-        let (ww, wh) = window.borrow().get_size();
-        let lx = mx - wx;
-        let ly = my - wy;
-        let extent = radar.map_extent();
-        let cell = local_pixel_to_radar_cell(
-            lx,
-            ly,
-            ww,
-            wh,
-            extent.hi.x - extent.lo.x,
-            extent.hi.y - extent.lo.y,
-        )?;
-        radar
-            .radar_to_world(&cell)
-            .map(|p| Coord3D::new(p.x, p.y, p.z))
+        return None;
     }
 }

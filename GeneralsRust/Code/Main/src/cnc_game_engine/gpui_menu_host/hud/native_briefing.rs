@@ -1,5 +1,4 @@
-//! Project the receiving match into the same briefing and roster components as
-//! the compatibility HUD. All geometry here is in logical display points.
+//! The briefing and player roster card, in logical display points.
 use super::*;
 use crate::game_logic::Team;
 use game_client::gui::callbacks::diplomacy::{PlayerInfo, PlayerStatus};
@@ -68,7 +67,6 @@ fn roster_row(
     }
 }
 
-/// The same completed HUD owns both the panel contents and its close target.
 #[derive(PartialEq)]
 pub(super) enum NativeBriefing {
     Roster(MatchRoster),
@@ -78,7 +76,7 @@ pub(super) enum NativeBriefing {
 pub(super) fn capture(
     world: &crate::game_logic::GameLogic,
     client: &game_client::core::GameClient,
-    manager: &game_client::gui::window_manager::WindowManager,
+    manager: &game_client::gui::ui_state::UiState,
     facts: game_client::gui::callbacks::diplomacy::DiplomacyWorldFacts,
     window: &Window,
     resolve: &mut impl FnMut(&str) -> Option<Artwork>,
@@ -120,13 +118,10 @@ pub(super) fn capture(
             })
             .collect();
         let (bounds, close) =
-            roster_geometry((0, 0), width, height, rows.len(), 1., 1.);
+            roster_geometry(width, height, rows.len());
         NativeBriefing::Roster(MatchRoster {
-            id: 0,
             bounds,
             close,
-            close_state: WindowState::empty(),
-            headings: ["Player", "Army", "Team", "Status"].map(str::to_owned),
             rows,
         })
     } else {
@@ -139,10 +134,8 @@ pub(super) fn capture(
             .collect();
         let (bounds, close) = briefing_geometry(width, height);
         NativeBriefing::Mission(MissionBriefing {
-            id: 0,
             bounds,
             close,
-            close_state: WindowState::empty(),
             entries,
             title: crate::gpui_menu::save_map_label_with_text(
                 world.get_current_map_name(),
@@ -162,7 +155,7 @@ impl CnCGameEngine {
         &self,
         window: &Window,
     ) -> Option<(Div, [i32; 4])> {
-        if !self.control.control_bar.native_hud() || !self.control.game_client.diplomacy().is_active() {
+        if !self.control.game_client.diplomacy().is_active() {
             return None;
         }
         let host = self.application.gpui_menu.as_ref()?;
@@ -179,9 +172,9 @@ impl CnCGameEngine {
                 .w(px(bounds.2 as f32))
                 .h(px(bounds.3 as f32))
         };
-        let (panel, close) = match host.hud.native_briefing.as_ref()? {
-            NativeBriefing::Roster(card) => (card.paint(layer(&card.bounds), 1., 1.), &card.close),
-            NativeBriefing::Mission(card) => (card.paint(layer(&card.bounds), 1., 1.), &card.close),
+        let (panel, close) = match host.hud.briefing.as_ref()? {
+            NativeBriefing::Roster(card) => (card.paint(layer(&card.bounds)), &card.close),
+            NativeBriefing::Mission(card) => (card.paint(layer(&card.bounds)), &card.close),
         };
         Some((panel, [close.0, close.1, close.2, close.3]))
     }
@@ -198,7 +191,7 @@ mod tests {
             assert!(panel.2 as f32 <= width - 32. && panel.3 as f32 <= height - 32.);
             assert_eq!(panel.2 - button.0 - button.2, panel.3 - button.1 - button.3);
             assert_eq!(
-                communicator_frame(&panel, &button, 1., 1.).0,
+                communicator_frame(&panel, &button).0,
                 panel.2 as f32
             );
         }

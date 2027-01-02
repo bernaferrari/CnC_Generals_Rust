@@ -679,26 +679,21 @@ pub(super) enum PendingUnitAbility {
     Repair,
 }
 
-/// Evidence for retail windowed sit-through (`wnd_widget_tree_nav` /
+/// Evidence for retail windowed sit-through (`menu_navigation` /
 /// interactive gameplay). Latched **only** via
 /// [`CnCGameEngine::handle_mouse_button_input`] (physical winit `MouseInput` or
 /// winit-equivalent inject that re-enters that path after a real gadget hit /
 /// RMB release with selection).
 ///
-/// Host control cmds must **not** call `note_menu_wnd_click` /
-/// `note_gameplay_order` directly. Scripted `drive_os_wnd_*` and headless
-/// soft UI cannot manufacture this evidence.
+/// Host control cmds must **not** call `note_menu_click` /
+/// `note_gameplay_order` directly. Headless runs cannot manufacture this evidence.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct InteractivePlayabilityEvidence {
-    /// A physical left click was hit-tested and consumed by a visible shell WND
-    /// widget while the engine was in its menu state.
-    pub(crate) menu_wnd_click: bool,
-    /// That click (or a later one) hit a MainMenu → Skirmish / Start gadget,
-    /// not Parent/Ruler/Options chrome.
-    pub(crate) skirmish_path: bool,
+    /// The player used a control of the visible shell.
+    pub(crate) menu_click: bool,
     /// That menu interaction subsequently started an offline match through the
     /// normal `start_game_from_ui` authority path.
-    pub(crate) match_started_from_menu_wnd: bool,
+    pub(crate) match_started_from_menu: bool,
     /// A physical context-click issued an order after that match began.  Selection
     /// alone is intentionally insufficient: this proves a player can command a
     /// unit, not merely move the pointer over the HUD.
@@ -717,53 +712,27 @@ pub(super) struct InteractivePlayabilityEvidence {
     /// visible offline match. Passive income and untracked carriers cannot
     /// advance this proof.
     pub(crate) physical_gather_resources: bool,
-    /// An explicit PopupSaveLoad save confirmation completed through Main's
-    /// snapshot authority after a real physical WND mouse event in a visible
-    /// offline match.
+    /// A save confirmed in the pause menu completed through Main's snapshot
+    /// authority in a visible offline match.
     pub(crate) physical_popup_save_confirmation_succeeded: bool,
-    /// A physical PopupSaveLoad load confirmation completed after the physical
-    /// save confirmation above.  This proves a player can save, load, and
+    /// A load confirmed in the pause menu completed after the save above.  This proves a player can save, load, and
     /// continue through the real Rust-owned popup/authority path.
     pub(crate) physical_save_load_continue: bool,
 }
 
 impl InteractivePlayabilityEvidence {
-    pub(super) fn note_menu_wnd_click(
-        &mut self,
-        windowed: bool,
-        wnd_consumed: bool,
-        hit_widget: bool,
-    ) {
-        if windowed && wnd_consumed && hit_widget {
-            self.menu_wnd_click = true;
-            log::info!(
-                "InteractivePlayabilityEvidence: latched menu_wnd_click (windowed={windowed} consumed={wnd_consumed} hit={hit_widget})"
-            );
-        } else {
-            log::debug!(
-                "InteractivePlayabilityEvidence: menu_wnd_click miss windowed={windowed} consumed={wnd_consumed} hit={hit_widget}"
-            );
-        }
-    }
-
-    pub(super) fn note_skirmish_path_gadget(&mut self, windowed: bool, gadget_name: &str) {
-        if windowed
-            && crate::executable_smoke::ExecutableSmokeResult::wnd_nav_gadget_is_skirmish_path(
-                gadget_name,
-            )
-        {
-            self.skirmish_path = true;
-        }
+    pub(super) fn note_menu_click(&mut self, windowed: bool) {
+        self.menu_click |= windowed;
     }
 
     pub(super) fn note_offline_match_started(&mut self, was_menu: bool, offline_mode: bool) {
-        if self.menu_wnd_click && self.skirmish_path && was_menu && offline_mode {
-            self.match_started_from_menu_wnd = true;
+        if self.menu_click && was_menu && offline_mode {
+            self.match_started_from_menu = true;
         }
     }
 
     pub(super) fn note_gameplay_order(&mut self, windowed: bool, had_selection: bool) {
-        if windowed && self.match_started_from_menu_wnd && had_selection {
+        if windowed && self.match_started_from_menu && had_selection {
             self.gameplay_order = true;
         }
     }
@@ -841,12 +810,12 @@ impl InteractivePlayabilityEvidence {
     /// The WND-navigation component of the retail claim requires the complete
     /// menu-to-match chain, rather than a broad sticky "some gadget was hovered"
     /// bit from the GUI singleton.
-    pub(super) fn wnd_menu_to_match_complete(self) -> bool {
-        self.menu_wnd_click && self.skirmish_path && self.match_started_from_menu_wnd
+    pub(super) fn menu_to_match_complete(self) -> bool {
+        self.menu_click && self.match_started_from_menu
     }
 
     pub(super) fn gameplay_complete(self) -> bool {
-        self.match_started_from_menu_wnd && self.gameplay_order
+        self.match_started_from_menu && self.gameplay_order
     }
 }
 

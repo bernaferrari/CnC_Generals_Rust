@@ -50,14 +50,6 @@ impl CnCGameEngine {
                     super::native_view_effects::receiving_native_drawable_policy_for(&game_logic);
                 game_logic.require_native_drawable_owner();
                 let window = &self.application.window;
-                let load_kind = self.startup.active_load_screen;
-                self.sound
-                    .menu_audio
-                    .require_bound()
-                    .map_err(anyhow::Error::msg)?;
-                let audio_locality = game_logic.receiving_audio_locality_for_player(-1);
-                let audio_view = super::audio_view::CompletedAudioView::capture(&game_logic);
-                let menu_audio = &mut self.sound.menu_audio;
                 let map_text = self.control.game_client.ensure_game_text_store();
                 let game_client = std::cell::RefCell::new(&mut self.control.game_client);
                 let control_bar = &mut self.control.control_bar;
@@ -68,30 +60,11 @@ impl CnCGameEngine {
                         event,
                     )
                 };
-                if game_client.borrow().ui_renderer().is_none() {
-                    return Err(anyhow::anyhow!("startup loading UI renderer unavailable"));
-                }
-                let (draw_services, mut surface) = self
-                    .render
-                    .render_pipeline
-                    .borrow_native_draw_services_and_load_surface();
-                let mut present =
-                    |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
-                        let mut draw =
-                            crate::graphics::ui_render_pass::NativeUiDraw::for_load_screen(
-                                services, None,
-                            )?;
-                        surface.present(&mut |frame, radar| draw.flush(frame, radar))
-                    };
-                let mut pump =
-                    game_client::gui::load_screen::LoadScreenPresentationPump::for_native(
-                        &mut present,
-                    );
                 let mut retirement =
                     game_client::core::game_client::NativeParticleRetirementService;
                 let mut attempt = native_map
                     .attempt(
-                        draw_services,
+                        self.render.render_pipeline.borrow_native_draw_services(),
                         &mut self.render.graphics_system,
                         self.current_player_id,
                         policy,
@@ -104,47 +77,15 @@ impl CnCGameEngine {
                     .with_pristine_bones(self.application.application_assets.as_ref())
                     .with_game_text(map_text)
                     .with_rank_ui(&mut rank_ui);
-                // C++ updates the load bar without a full present on every MapReader
-                // stage. Throttle GPU presents — under load each present was ~2–13s
-                // and dominated Lone Eagle "Fast legacy sync" stage timers.
-                let mut last_load_present = Instant::now()
-                    .checked_sub(std::time::Duration::from_secs(1))
-                    .unwrap_or_else(Instant::now);
-                let mut last_load_progress = -1.0f32;
                 catch_startup_failure(|| {
                     game_logic.load_map_with_progress_and_native_checked(
                         &map_to_load,
-                        |audio_random, audio_policy, progress, phase| {
+                        |_, _, progress, phase| {
                             let progress = progress.clamp(0.0, 0.995);
                             window.set_title(&format!(
                                 "Command & Conquer Generals Zero Hour - Loading {phase} ({:.0}%)",
                                 progress * 100.0
                             ));
-                            let progress_jumped = (progress - last_load_progress).abs() >= 0.02;
-                            let present_due = last_load_present.elapsed()
-                                >= std::time::Duration::from_millis(100);
-                            if let Some(kind) = load_kind
-                                && (progress_jumped || present_due)
-                            {
-                                let mut audio = menu_audio.lend(
-                                    audio_random,
-                                    audio_policy,
-                                    audio_locality,
-                                    audio_view,
-                                );
-                                let mut client = game_client.borrow_mut();
-                                let mut load_owner =
-                                    client.load_screen_runtime_mut(&mut audio);
-                                Self::pump_cpp_load_screen_progress(
-                                    &mut pump,
-                                    kind,
-                                    progress,
-                                    load_owner.runtime_mut(),
-                                )?;
-                                last_load_present = Instant::now();
-                                last_load_progress = progress;
-                                window.request_redraw();
-                            }
                             Ok(())
                         },
                         Some(&mut attempt),

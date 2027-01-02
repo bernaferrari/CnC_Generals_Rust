@@ -125,7 +125,6 @@ impl LanScreen {
                     placeholder: placeholder.into(),
                     enabled: true,
                     max_bytes,
-                    validation: ValidationMode::None,
                 }));
             }
         }
@@ -137,7 +136,6 @@ impl LanScreen {
                 placeholder: "Message the lobby".into(),
                 enabled: true,
                 max_bytes: CHAT_LIMIT,
-                validation: ValidationMode::None,
             }));
         }
         controls.insert(0, MenuControl::Lan(Box::new(self)));

@@ -1210,6 +1210,47 @@ pub fn get_mapped_image_collection() -> Arc<RwLock<ImageCollection>> {
     ensure_mapped_image_collection()
 }
 
+/// Draw a named mapped image. `place` gets the authored size and returns the
+/// screen corners. Returns false when the art is missing.
+pub(crate) fn draw_mapped_image(
+    renderer: &mut crate::gui::UIRenderer,
+    display: &crate::display::display_fx::DisplayDrawFacts,
+    name: &str,
+    tint: [f32; 4],
+    place: impl FnOnce((i32, i32)) -> [i32; 4],
+) -> bool {
+    let _ = ensure_client_mapped_image(name);
+    let collection = get_mapped_image_collection();
+    let mut collection = collection.write();
+    let Some(image) = collection.find_image_by_name_mut(name) else {
+        return false;
+    };
+    let [x1, y1, x2, y2] = place((image.get_image_width(), image.get_image_height()));
+    if image.get_gpu_texture().is_none() {
+        let _ = image.create_gpu_texture(renderer.device(), renderer.queue());
+    }
+    let Some(texture) = image.get_gpu_texture() else {
+        return false;
+    };
+    let uv = image.get_uv();
+    crate::display::display_fx::queue_draw_image_mesh_on(
+        renderer,
+        display,
+        std::sync::Arc::new(texture.view().clone()),
+        x1 as f32,
+        y1 as f32,
+        x2 as f32,
+        y2 as f32,
+        uv.min.x,
+        uv.min.y,
+        uv.max.x,
+        uv.max.y,
+        tint,
+        crate::display::DrawImageMode::Alpha,
+        image.get_status().contains(ImageStatus::ROTATED_90_CLOCKWISE),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1448,54 +1489,6 @@ mod tests {
             "fixture TGA must decode through shipped ensure_image_data_loaded"
         );
         assert!(loaded.get_image_data().is_some());
-    }
-
-    #[test]
-    fn win_draw_image_queues_command_when_gpu_texture_missing() {
-        crate::test_support::ensure_ambient_host();
-        let mut image = Image::with_name("StageENoGpu");
-        image.set_filename("stage_e_missing_no_gpu.tga");
-        let client = ensure_mapped_image_collection();
-        client.write().add_image(image);
-
-        let manager = crate::gui::window_manager::WindowManager::new();
-        let gui_image = crate::gui::game_window::Image {
-            name: "StageENoGpu".to_string(),
-            width: 64,
-            height: 64,
-        };
-        let mut draw_context = crate::gui::window_draw_context::WindowDrawContext {
-            shell_scheme: None,
-            renderer: None,
-            display: Default::default(),
-            ime: None,
-            manager: Some(&manager),
-            receiving_power: None,
-            receiving_images: None,
-            ..Default::default()
-        };
-        manager.win_draw_image(
-            &gui_image,
-            0,
-            0,
-            64,
-            64,
-            crate::gui::game_window::WIN_COLOR_UNDEFINED,
-            &mut draw_context,
-        );
-
-        let shipped = draw_context.shipped_ui_draw_commands;
-        let queued = draw_context.win_draw_image_commands;
-        let renderer_queued = draw_context
-            .renderer
-            .as_ref()
-            .map(|renderer| renderer.queued_draw_command_count())
-            .unwrap_or(0);
-
-        assert!(
-            shipped > 0 || queued > 0 || renderer_queued > 0,
-            "found-but-untextured win_draw_image must still queue a visible command; shipped={shipped} queued={queued} renderer={renderer_queued}"
-        );
     }
 
     #[test]

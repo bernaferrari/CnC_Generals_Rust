@@ -454,7 +454,7 @@ impl GameClient {
     pub fn lan_setup(
         &self,
     ) -> std::sync::Arc<std::sync::Mutex<crate::gui::lan_setup::LanSetup>> {
-        self.ui.window_manager_owner.lan_setup()
+        self.ui.ui_owner.lan_setup()
     }
 
     /// Snapshot the active LAN or GameSpy lobby for GENREP header recording,
@@ -483,8 +483,8 @@ impl GameClient {
         &self,
     ) -> std::sync::Arc<std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>> {
         // `TheSkirmishGameInfo` lives on this client's UI tree so window
-        // handlers reach it through their `WindowManagerOwner` loan.
-        self.ui.window_manager_owner.skirmish_setup()
+        // handlers reach it through their `UiOwner` loan.
+        self.ui.ui_owner.skirmish_setup()
     }
 
     pub fn set_host_command_authority(
@@ -506,17 +506,11 @@ impl GameClient {
         self.input.host_command_authority.as_deref()
     }
 
-    pub fn win_draw_image_commands(&self) -> &std::sync::atomic::AtomicUsize {
-        &self.draw_counts.win_draw_image_commands
-    }
 
-    pub fn shipped_ui_draw_commands(&self) -> &std::sync::atomic::AtomicUsize {
-        &self.draw_counts.shipped_ui_draw_commands
-    }
 
-    pub fn text_entry_draw_cnt(&self) -> &std::sync::atomic::AtomicU8 {
-        &self.draw_counts.text_entry_draw_cnt
-    }
+
+
+
 
     pub fn ensure_map_cache_manager_with(
         &mut self,

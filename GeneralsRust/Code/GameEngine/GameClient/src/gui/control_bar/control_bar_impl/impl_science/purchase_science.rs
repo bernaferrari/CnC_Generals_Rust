@@ -2,114 +2,6 @@
 
 use super::*;
 
-// ControlBarScheme.cpp:653-661. The WND defaults to the China background.
-// Scale the mapped region, not the backing texture or the authored window.
-pub(super) fn apply_purchase_science_art(
-    name: &str,
-    (mult_x, mult_y): (f32, f32),
-    manager: &mut WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    let Some(parent) = manager.find_window_by_name(GEN_EXP_PARENT) else {
-        return;
-    };
-    let mut parent = parent.borrow_mut();
-    let Some(image) = leftover_mapped_image(name) else {
-        let _ = parent.clear_enabled_image(0);
-        return;
-    };
-    let width = (image.width as f32 * mult_x) as i32;
-    let height = (image.height as f32 * mult_y) as i32;
-    let _ = parent.set_enabled_image(0, image);
-    parent.set_status(crate::gui::game_window::WindowStatus::IMAGE);
-    let _ = effects.with_receiving_manager(manager, |effects| {
-        parent.set_size(width, height, effects)
-    });
-}
-
-type PurchaseScienceWindow = Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>;
-
-fn purchase_science_window_slot(name: &str) -> Option<(usize, usize)> {
-    const PREFIX: &str = "GeneralsExpPoints.wnd:ButtonRank";
-    let (prefix, rest) = name.split_at_checked(PREFIX.len())?;
-    if !prefix.eq_ignore_ascii_case(PREFIX) {
-        return None;
-    }
-    let (rank, rest) = rest.split_at_checked(1)?;
-    let rank = match rank {
-        "1" => 0,
-        "3" => 1,
-        "8" => 2,
-        _ => return None,
-    };
-    let (number, index) = rest.split_at_checked("Number".len())?;
-    if !number.eq_ignore_ascii_case("Number")
-        || !index.bytes().all(|byte| byte.is_ascii_digit())
-        || (index.len() > 1 && index.starts_with('0'))
-    {
-        return None;
-    }
-    Some((rank, index.parse().ok()?))
-}
-
-fn collect_purchase_science_windows(
-    windows: &[std::rc::Rc<std::cell::RefCell<GameWindow>>],
-    ranks: &mut [Vec<PurchaseScienceWindow>; 3],
-    remaining: &mut usize,
-) {
-    for window in windows {
-        if *remaining == 0 {
-            return;
-        }
-        let value = window.borrow();
-        if let Some((rank, index)) = purchase_science_window_slot(value.get_name()) {
-            if let Some(slot) = ranks[rank].get_mut(index).filter(|slot| slot.is_none()) {
-                *slot = Some(window.clone());
-                *remaining -= 1;
-            }
-        }
-        collect_purchase_science_windows(value.children(), ranks, remaining);
-    }
-}
-
-/// Resolve each authored cameo once. Hiding a button releases mouse capture,
-/// so a refresh between mouse-down and mouse-up must leave live slots alone.
-pub(super) fn purchase_science_windows(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) -> [Vec<PurchaseScienceWindow>; 3] {
-    let ranks = [
-        MAX_PURCHASE_SCIENCE_RANK_1,
-        MAX_PURCHASE_SCIENCE_RANK_3,
-        MAX_PURCHASE_SCIENCE_RANK_8,
-    ];
-    let mut remaining = ranks.iter().sum();
-    let mut windows = ranks.map(|count| vec![None; count]);
-    collect_purchase_science_windows(receiving_manager.get_window_list(), &mut windows, &mut remaining);
-    windows
-}
-
-/// C++ ControlBar.cpp:1118-1141 — bind rank cameo windows and USE_OVERLAY_STATES.
-fn leftover_bind_purchase_science_windows_init(
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    leftover_ensure_named_window(GEN_EXP_POINTS_AVAILABLE, receiving_manager, effects);
-    leftover_ensure_named_window(GEN_EXP_TITLE, receiving_manager, effects);
-    let mut bind = |prefix: &str, count: usize| {
-        for i in 0..count {
-            let name = format!("GeneralsExpPoints.wnd:{prefix}{i}");
-            leftover_ensure_named_window(&name, receiving_manager, effects);
-            if let Some(win) = leftover_find_window(&name, receiving_manager) {
-                win.borrow_mut()
-                    .set_status(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES);
-            }
-        }
-    };
-    bind("ButtonRank1Number", MAX_PURCHASE_SCIENCE_RANK_1);
-    bind("ButtonRank3Number", MAX_PURCHASE_SCIENCE_RANK_3);
-    bind("ButtonRank8Number", MAX_PURCHASE_SCIENCE_RANK_8);
-}
-
 /// C++ ControlBarCommand.cpp:1219-1261 — COMMAND_RESTRICTED unless ScienceVec owned.
 pub fn command_button_science_vec_owned(
     crate_player_has: impl Fn(ScienceType) -> bool,
@@ -145,16 +37,8 @@ impl ControlBar {
     // C++ ControlBar.cpp:143-485, 2907-2966
     // ---------------------------------------------------------------------------
 
-    /// The presentation backend belongs to the receiving match's bar.
-    pub fn set_native_hud(&mut self, enabled: bool) {
-        self.native_hud = enabled;
-        if !enabled {
-            self.native_position = NativeHudPosition::Bottom;
-        }
-    }
-
     pub fn set_native_position(&mut self, position: NativeHudPosition) {
-        if self.native_hud && self.native_position != position {
+        if self.native_position != position {
             self.native_position = position;
             self.mark_ui_dirty();
         }
@@ -166,10 +50,6 @@ impl ControlBar {
 
     pub fn native_side(&self) -> bool {
         self.native_position != NativeHudPosition::Bottom
-    }
-
-    pub fn native_hud(&self) -> bool {
-        self.native_hud
     }
 
     /// Use the same local command definitions as the retail presentation.
@@ -187,10 +67,9 @@ impl ControlBar {
         ui: &mut crate::core::subsystems::InGameUISubsystem,
     ) -> bool {
         let state = &self.science_state;
-        if !self.native_hud || !state.is_visible || self.observer_mode
+        if !state.is_visible || self.observer_mode
             || !state.rank1_buttons.iter().chain(&state.rank3_buttons).chain(&state.rank8_buttons)
-                .any(|b| b.command_name == name && b.is_enabled && !b.is_purchased && !b.is_hidden)
-        {
+                .any(|b| b.command_name == name && b.is_enabled && !b.is_purchased && !b.is_hidden) {
             return false;
         }
         let Some(button) = self.promotion_command(name) else { return false };
@@ -203,230 +82,41 @@ impl ControlBar {
         )
     }
 
-    pub(super) fn ensure_generals_exp_layout(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        if self.native_hud { return; }
-        if leftover_find_window(GEN_EXP_PARENT, receiving_manager).is_none() {
-            // C++ ControlBar.cpp:1058-1062 winCreateLayout("GeneralsExpPoints.wnd")
-            // then bind GenExpParent as CP_PURCHASE_SCIENCE. Retail .wnd may be
-            // absent in this tree — fail-closed stub windows still receive hide.
-            (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-                let _ =
-                    receiving_manager.create_layout_with_windows("GeneralsExpPoints.wnd", effects);
-            })(receiving_manager);
-            leftover_ensure_named_window(GEN_EXP_PARENT, receiving_manager, effects);
-            leftover_ensure_named_window(GEN_EXP_PROGRESS, receiving_manager, effects);
-            leftover_ensure_named_window(
-                "GeneralsExpPoints.wnd:ButtonExit",
-                receiving_manager,
-                effects,
-            );
-            leftover_ensure_named_window(BUTTON_GENERAL, receiving_manager, effects);
-            leftover_hide_window(GEN_EXP_PARENT, true, receiving_manager);
-            leftover_hide_window("GeneralsExpPoints.wnd", true, receiving_manager);
-            // The windowed host can select the scheme before opening this layout.
-            if let Some((name, scale)) = game_engine::common::ini::get_control_bar_scheme_manager()
-                .and_then(|manager| {
-                    let manager = manager.read();
-                    let scheme = manager.get_active_scheme()?;
-                    Some((scheme.indicators.power_purchase_image.clone(), manager.get_multiplier()))
-                })
-            {
-                apply_purchase_science_art(&name, scale, receiving_manager, effects);
-            }
-        }
-        leftover_bind_purchase_science_windows_init(receiving_manager, effects);
-        self.science_layout_loaded =
-            leftover_find_window(GEN_EXP_PARENT, receiving_manager).is_some();
-    }
-
     /// Resolve a CommandButton by name for leftover setControlCommand / click.
     pub(super) fn leftover_lookup_command_button(&self, command_name: &str) -> Option<CommandButton> {
         self.leftover_command_button_by_name(command_name)
     }
 
-    pub(super) fn leftover_apply_purchase_science_windows(
-        &self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        if self.native_hud { return; }
-        let rank_windows = purchase_science_windows(receiving_manager);
-        let mut apply_rank = |prefix: &str, windows: &[PurchaseScienceWindow], buttons: &[ScienceButtonState]| {
-            for unused in windows.iter().skip(buttons.len()).flatten() {
-                if !unused.borrow().is_hidden() {
-                    let _ = receiving_manager.hide_window(unused, true);
-                }
-            }
-            for (i, button) in buttons.iter().enumerate() {
-                let found = match windows.get(i) {
-                    Some(win) => win.clone(),
-                    None => leftover_find_window(&format!("GeneralsExpPoints.wnd:{prefix}{i}"), receiving_manager),
-                };
-                if let Some(win) = found {
-                    let hidden = button.is_hidden || button.command_name.is_empty();
-                    if win.borrow().is_hidden() != hidden {
-                        let _ = receiving_manager.hide_window(&win, hidden);
-                    }
-                    let _ = win.borrow_mut().enable(button.is_enabled && !button.is_purchased);
-                    {
-                        let mut win = win.borrow_mut();
-                        win.set_status(crate::gui::game_window::WindowStatus::USE_OVERLAY_STATES);
-                        if button.is_purchased {
-                            win.set_status(crate::gui::game_window::WindowStatus::ALWAYS_COLOR);
-                        } else {
-                            win.clear_status(crate::gui::game_window::WindowStatus::ALWAYS_COLOR);
-                        }
-                    }
-                    if !button.command_name.is_empty() {
-                        let cmd = self
-                            .receiving_upgrade_actions
-                            .as_ref()
-                            .and_then(|actions| {
-                                actions
-                                    .buttons
-                                    .find_command_button_resolved(&button.command_name)
-                            })
-                            .map(Self::command_from_definition)
-                            .or_else(|| {
-                                self.receiving_purchase_sciences
-                                    .is_none()
-                                    .then(|| {
-                                        self.leftover_command_button_by_name(&button.command_name)
-                                    })
-                                    .flatten()
-                            })
-                            .unwrap_or_else(|| {
-                                let mut fallback = CommandButton::default();
-                                fallback.command_name = button.command_name.clone();
-                                fallback.command_type = CommandType::PurchaseScience;
-                                fallback
-                            });
-                        self.set_control_command(&win, &cmd, receiving_manager);
-                    }
-                }
-            }
-        };
-        let [rank1_windows, rank3_windows, rank8_windows] = &rank_windows;
-        apply_rank("ButtonRank1Number", rank1_windows, &self.science_state.rank1_buttons);
-        apply_rank("ButtonRank3Number", rank3_windows, &self.science_state.rank3_buttons);
-        apply_rank("ButtonRank8Number", rank8_windows, &self.science_state.rank8_buttons);
-
-        leftover_set_button_text(
-            GEN_EXP_POINTS_AVAILABLE,
-            &self.science_state.available_points.to_string(),
-            receiving_manager,
-        );
-        let title_key = format!("SCIENCE:Rank{}", self.science_state.rank_level);
-        leftover_set_button_text(
-            GEN_EXP_TITLE,
-            &GameText::fetch(&title_key),
-            receiving_manager,
-        );
-        leftover_set_progress(
-            GEN_EXP_PROGRESS,
-            (self.science_state.experience_progress * 100.0) as i32,
-            receiving_manager,
-        );
-    }
-
-    pub fn show_purchase_science(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.show_purchase_science_receiving(
-            self.control_bar_script_game_ending(),
-            receiving_manager,
-            effects,
-        );
-    }
-    pub fn show_purchase_science_receiving(
-        &mut self,
-        game_ending: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
+    fn show_purchase_science(&mut self, game_ending: bool) {
         if game_ending {
             return;
         }
-        self.ensure_generals_exp_layout(receiving_manager, effects);
-        self.populate_purchase_science(receiving_manager);
-        self.gen_star_flash = false;
-        self.leftover_apply_purchase_science_windows(receiving_manager);
+        self.populate_purchase_science();
         self.science_state.is_visible = true;
-        if self.native_hud { return; }
-        if leftover_find_window(GEN_EXP_PARENT, receiving_manager).is_some() {
-            if !leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager) {
-                return;
-            }
-            leftover_hide_window(GEN_EXP_PARENT, false, receiving_manager);
-            leftover_hide_window("GeneralsExpPoints.wnd", false, receiving_manager);
-        }
-        let transition_requested = leftover_transition_group("GenExpFade", receiving_manager);
-        #[cfg(test)]
-        if transition_requested {
-            self.last_science_transition_group = Some("GenExpFade");
-        }
-        #[cfg(not(test))]
-        let _ = transition_requested;
     }
 
-    pub fn hide_purchase_science(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    ) {
-        if self.native_hud {
-            self.science_state.is_visible = false;
-            return;
-        }
-        // During the opening fade the parent is temporarily hidden. Finish
-        // the transition before hiding it or frame ten will reopen the panel.
-        if self.science_state.is_visible {
-            receiving_manager.transition_remove("GenExpFade", false, None);
-        }
-        leftover_hide_window(GEN_EXP_PARENT, true, receiving_manager);
-        leftover_hide_window("GeneralsExpPoints.wnd", true, receiving_manager);
+    pub fn hide_purchase_science(&mut self) {
         self.science_state.is_visible = false;
     }
 
-    pub fn toggle_purchase_science(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.toggle_purchase_science_receiving(
-            self.control_bar_script_game_ending(),
-            receiving_manager,
-            effects,
-        );
-    }
-    pub fn toggle_purchase_science_receiving(
-        &mut self,
-        game_ending: bool,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        if !self.science_state.is_visible
-            && (self.native_hud || leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager))
-        {
-            self.show_purchase_science_receiving(game_ending, receiving_manager, effects);
+    pub fn toggle_purchase_science(&mut self, game_ending: bool) {
+        if self.science_state.is_visible {
+            self.hide_purchase_science();
         } else {
-            self.hide_purchase_science(receiving_manager);
+            self.show_purchase_science(game_ending);
         }
     }
 
-    /// C++ ControlBarCallback.cpp:396-399 — ButtonGeneral (and CommandMap
-    /// Alt+G via TheControlBar::toggle_purchase_science) opens/closes the
-    /// GeneralsExpPoints window.
-    pub fn on_generals_button(
-        &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.toggle_purchase_science(receiving_manager, effects);
+    /// Resolve the special-power template named by a parsed CommandButton.
+    pub(super) fn catalog_special_power_template(
+        name: &str,
+    ) -> Option<Arc<generals_sim::special_power_template::SpecialPowerTemplate>> {
+        if name.is_empty() {
+            return None;
+        }
+        Some(gamelogic::object::special_power_template::find_or_create_special_power_template(
+            &game_engine::common::ascii_string::AsciiString::from(name),
+        ))
     }
 
     /// Receive the immutable button state frozen by this match's presentation frame.
@@ -446,10 +136,9 @@ impl ControlBar {
 
     pub(super) fn populate_purchase_science(
         &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         if self.install_receiving_purchase_sciences() {
-            self.update_context_purchase_science(receiving_manager);
+            self.update_context_purchase_science();
             return;
         }
         // A complete exact-world evaluation outranks the partial frozen science-ID
@@ -487,7 +176,7 @@ impl ControlBar {
             self.science_state.rank1_buttons = convert(presentation.rank1_buttons);
             self.science_state.rank3_buttons = convert(presentation.rank3_buttons);
             self.science_state.rank8_buttons = convert(presentation.rank8_buttons);
-            self.update_context_purchase_science(receiving_manager);
+            self.update_context_purchase_science();
             return;
         }
 
@@ -563,7 +252,7 @@ impl ControlBar {
         self.science_state.rank3_buttons = rank3_buttons;
         self.science_state.rank8_buttons = rank8_buttons;
 
-        self.update_context_purchase_science(receiving_manager);
+        self.update_context_purchase_science();
     }
 
     fn science_buttons_from_set(
@@ -651,7 +340,6 @@ impl ControlBar {
 
     pub(super) fn update_context_purchase_science(
         &mut self,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         if let Some(progress) = self.science_state.live_rank_progress_percent {
             if let Some(spp) = self.science_state.live_science_purchase_points {
@@ -661,7 +349,6 @@ impl ControlBar {
                 self.science_state.rank_level = rank;
             }
             self.science_state.experience_progress = (progress as f32 / 100.0).clamp(0.0, 1.0);
-            if !self.native_hud { leftover_set_progress(GEN_EXP_PROGRESS, progress, receiving_manager); }
             return;
         }
         if let Some(port) = self.control_bar_roster_port() {
@@ -671,7 +358,6 @@ impl ControlBar {
             self.science_state.available_points = rank.science_purchase_points;
             let progress = rank.progress_percent;
             self.science_state.experience_progress = (progress as f32 / 100.0).clamp(0.0, 1.0);
-            if !self.native_hud { leftover_set_progress(GEN_EXP_PROGRESS, progress, receiving_manager); }
             return;
         }
         // Ownerless compatibility harness fallback; bound exact-world clients
@@ -688,7 +374,6 @@ impl ControlBar {
         self.science_state.available_points = player.get_science_purchase_points();
         let progress = self.leftover_experience_progress_percent(&player);
         self.science_state.experience_progress = (progress as f32 / 100.0).clamp(0.0, 1.0);
-        leftover_set_progress(GEN_EXP_PROGRESS, progress, receiving_manager);
     }
 
     /// Bind live host rank / skill to GeneralsExpPoints ProgressBarExperience.
@@ -702,29 +387,16 @@ impl ControlBar {
         skill_points: i32,
         rank_level: i32,
         science_purchase_points: i32,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         let percent = percent.clamp(0, 100);
         self.science_state.live_rank_progress_percent = Some(percent);
         self.science_state.live_skill_points = Some(skill_points);
         self.science_state.live_rank_level = Some(rank_level);
-        // The first client tick may precede the initial native roster. Restore
-        // the constructor's flash once when the initial points arrive.
-        if self.science_state.live_science_purchase_points.is_none()
-            && science_purchase_points > 0
-            && !self.science_state.is_visible
-        {
-            self.gen_star_flash = true;
-        }
         self.science_state.live_science_purchase_points = Some(science_purchase_points);
         self.science_state.rank_level = rank_level;
         self.science_state.available_points = science_purchase_points;
         self.science_state.rank_title_label = format!("SCIENCE:Rank{rank_level}");
         self.science_state.experience_progress = (percent as f32 / 100.0).clamp(0.0, 1.0);
-        if !self.native_hud { leftover_set_progress(GEN_EXP_PROGRESS, percent, receiving_manager); }
-        // A repeated presentation snapshot is not a rank/point event.
-        // showPurchaseScience must stay acknowledged until the next callback.
-        self.leftover_apply_purchase_science_windows(receiving_manager);
     }
 
     /// Feed unlocked science names from PresentationFrame into purchase UI residual.
@@ -735,7 +407,6 @@ impl ControlBar {
     pub fn sync_sciences_from_presentation(
         &mut self,
         unlocked_sciences: &[String],
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         let mut unlocked: Vec<String> = unlocked_sciences.to_vec();
         unlocked.sort();
@@ -743,7 +414,6 @@ impl ControlBar {
         self.science_state.unlocked_sciences = unlocked.clone();
 
         if self.install_receiving_purchase_sciences() {
-            self.leftover_apply_purchase_science_windows(receiving_manager);
             self.mark_ui_dirty();
             return;
         }
@@ -787,7 +457,6 @@ impl ControlBar {
                 })
                 .collect();
         }
-        self.leftover_apply_purchase_science_windows(receiving_manager);
         self.mark_ui_dirty();
     }
 

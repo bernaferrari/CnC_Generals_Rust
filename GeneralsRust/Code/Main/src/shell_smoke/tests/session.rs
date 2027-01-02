@@ -9,38 +9,10 @@ fn assert_core(r: &ShellSmokeResult) {
     assert!(r.presentation_ok, "published simulation frame: {}", r.detail);
 
     assert!(
-        r.control_bar_layout_ok,
-        "ControlBar.wnd ensure residual: {}",
-        r.detail
-    );
-    assert!(
         r.selection_consumers_ok,
         "multi-consumer selection panel residual: {}",
         r.detail
     );
-    // When WindowZH is present, path+validate honesty must be true; prefer
-    // headless WindowManager load (not required for CI without assets).
-    if r.control_bar_path_resolved {
-        assert!(
-            r.control_bar_wnd_validated,
-            "ControlBar structural validate residual: {}",
-            r.detail
-        );
-        #[cfg(feature = "game_client")]
-        if r.control_bar_window_loaded {
-            assert!(
-                r.control_bar_window_count > 0,
-                "WindowManager load must materialise windows: {}",
-                r.detail
-            );
-        }
-    } else {
-        assert!(
-            !r.control_bar_window_loaded && r.control_bar_window_count == 0,
-            "missing assets must not claim window load: {}",
-            r.detail
-        );
-    }
     assert!(
         r.screen_skirmish_ok,
         "shell→InGame screen residual: {}",

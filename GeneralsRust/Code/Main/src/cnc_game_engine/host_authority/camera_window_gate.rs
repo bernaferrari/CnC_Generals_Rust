@@ -465,16 +465,14 @@ impl CnCGameEngine {
         self.replay.fast_forward = true;
         game_engine::common::global_data::write().media.tivo_fast_mode = false;
         let result = (|| -> Result<Value, String> {
-            let metadata = self.receiving_replay_menu_inputs().metadata;
+            let metadata = self.receiving_replay_menu_inputs().limits;
             require(
-                metadata == game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application(),
+                metadata == game_client::gui::replay_menu::replay_metadata_limits(),
                 "native replay metadata was not admitted after content/text loading",
             )?;
             let metadata_evidence = json!({
-                "color_count": metadata.limits.color_count,
-                "player_template_count": metadata.limits.player_template_count,
-                "slot_labels": metadata.slot_labels,
-                "map_extension": metadata.map_extension,
+                "color_count": metadata.color_count,
+                "player_template_count": metadata.player_template_count,
                 "scope": "receiving Engine snapshot matches completed content/text admission; ordinary input does not poll shared definitions",
             });
             partial_evidence["replay_metadata_admission"] = metadata_evidence.clone();

@@ -178,10 +178,8 @@ pub fn init() -> GameClientResult<()> {
     log::info!("Initializing Game Client Rust v{}", VERSION);
     Ok(())
 }
-pub mod cd_check;
 pub mod client_random_value;
 pub mod font_desc;
-pub mod gadget_slider;
 pub mod game_window_id;
 pub mod input_bridge;
 pub mod selection_system;

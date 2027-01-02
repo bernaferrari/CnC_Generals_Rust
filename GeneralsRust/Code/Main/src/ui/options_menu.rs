@@ -184,7 +184,7 @@ impl ActionBtn {
 /// Options Menu implementation (from C++ OptionsMenu.cpp)
 #[cfg(feature = "game_client")]
 type HostWindowEventEffects<'borrow, 'receiver> =
-    Option<&'borrow mut game_client::gui::game_window::WindowEventEffects<'receiver>>;
+    Option<&'borrow mut game_client::gui::ui_effects::UiEffects<'receiver>>;
 #[cfg(not(feature = "game_client"))]
 type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
@@ -1123,13 +1123,15 @@ impl OptionsMenu {
             Self::text("options.log.apply_settings", "Applying settings...")
         );
 
-        // C++ OptionsMenu.cpp:1168 live-apply via WND saveOptions, not a stub.
+        // C++ OptionsMenu.cpp:1168 applies options live.
         #[cfg(feature = "game_client")]
         {
             let apply = self.host_apply_values();
             if let Some(effects) = effects {
-                let _ = game_client::gui::callbacks::apply_options_from_host_with_preferences_and_terrain(
+                let _ = game_client::gui::callbacks::apply_options(
                     apply,
+                    None,
+                    false,
                     &mut self.preferences,
                     terrain_lod,
                     effects,
@@ -1726,7 +1728,7 @@ mod receiving_terrain_lod_tests {
             .find(|button| button.action == ActionButton::Apply)
             .unwrap();
         let (x, y) = (button.position.0 + 1, button.position.1 + 1);
-        let event = receiver_a.with_window_event_effects(None, |effects| {
+        let event = receiver_a.with_ui_effects(None, |effects| {
             a.handle_mouse_click_with_terrain_lod_and_effects(
                 x,
                 y,
@@ -1759,7 +1761,7 @@ mod receiving_terrain_lod_tests {
         );
         assert!(observed_b.is_empty());
         assert_eq!(b.snapshot_current_values(), before_b);
-        assert!(receiver_b.with_window_event_effects(None, |effects| {
+        assert!(receiver_b.with_ui_effects(None, |effects| {
             b.handle_key_press_with_terrain_lod_and_effects(
                 KeyCode::Enter,
                 Some(&mut |effect| {

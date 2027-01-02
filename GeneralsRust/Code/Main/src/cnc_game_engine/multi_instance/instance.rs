@@ -431,10 +431,8 @@ fn run_instance(
 
     std::fs::create_dir_all(&spawn.userdata)
         .map_err(|e| format!("userdata {}: {e}", spawn.userdata.display()))?;
-    let mut args = crate::command_line::CommandLineArgs::parse_from_args(instance_argv(&spawn))
+    let args = crate::command_line::CommandLineArgs::parse_from_args(instance_argv(&spawn))
         .map_err(|e| format!("command line: {e}"))?;
-    // The grid drives the native WND shell on each receiving engine.
-    args.enable_runtime_host_wnd();
     let mut bridge = RuntimeHostBridge::from_command_line(&args);
     if let Some(bridge) = bridge.as_mut() {
         bridge.publish_booting();

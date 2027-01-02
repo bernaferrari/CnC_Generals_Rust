@@ -29,7 +29,7 @@ fn run_shell_session(
     let host = host::run_host_session(logic, frames)?;
     let (hud_selection_ok, selection_consumers_ok, control_bar_selection) =
         hud::evaluate_selection(&host, logic);
-    let shell_ui = shell::evaluate_shell_ui(logic);
+    let screen_skirmish_ok = shell::menu_navigation_works();
     let host_path_ok = host.host_constructed
         && host.skirmish_config_ok
         && host.menu_config_ok
@@ -38,8 +38,7 @@ fn run_shell_session(
         && hud_selection_ok
         && selection_consumers_ok
         && matches!(control_bar_selection, ControlBarSelection::Healthy | ControlBarSelection::NoSelection)
-        && shell_ui.screen_skirmish_ok
-        && shell_ui.control_bar_layout_ok
+        && screen_skirmish_ok
         && (!host.map_resolved || host.map_loaded);
     let mut out = ShellSmokeResult {
         hud_selection_ok,
@@ -48,14 +47,13 @@ fn run_shell_session(
         session_ok: host_path_ok,
         status: if host_path_ok { "success" } else { "partial" },
         detail: format!(
-            "frames={} map_loaded={} selection={} consumers={} control_bar_selection={control_bar_selection:?} menu_navigation={} presentation={} layout={}",
+            "frames={} map_loaded={} selection={} consumers={} control_bar_selection={control_bar_selection:?} menu_navigation={} presentation={}",
             host.frames_advanced,
             host.map_loaded,
             hud_selection_ok,
             selection_consumers_ok,
-            shell_ui.screen_skirmish_ok,
-            host.presentation_ok,
-            shell_ui.layout_report
+            screen_skirmish_ok,
+            host.presentation_ok
         ),
         ..ShellSmokeResult::default()
     };
@@ -67,12 +65,7 @@ fn run_shell_session(
     out.frames_advanced = host.frames_advanced;
     out.frames_ok = host.frames_ok;
     out.presentation_ok = host.presentation_ok;
-    out.screen_skirmish_ok = shell_ui.screen_skirmish_ok;
-    out.control_bar_layout_ok = shell_ui.control_bar_layout_ok;
-    out.control_bar_path_resolved = shell_ui.control_bar_path_resolved;
-    out.control_bar_wnd_validated = shell_ui.control_bar_wnd_validated;
-    out.control_bar_window_loaded = shell_ui.control_bar_window_loaded;
-    out.control_bar_window_count = shell_ui.control_bar_window_count;
+    out.screen_skirmish_ok = screen_skirmish_ok;
     Ok(out)
 }
 

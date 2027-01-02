@@ -9,9 +9,7 @@ impl ControlBar {
     fn switch_to_context(
         &mut self,
         new_state: ControlBarState,
-        _draw_id: Option<u32>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+        effects: &mut UiEffects<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.portrait_state = PortraitDisplayState::default();
         if new_state == ControlBarState::None {
@@ -25,62 +23,18 @@ impl ControlBar {
         context.construction_queue.clear();
         self.build_queue_data.clear();
         self.displayed_queue_count = 0;
-        self.displayed_construct_percent = -1.0;
-        self.displayed_ocl_timer_seconds = 0;
 
         if let Some(&obj_id) = context.selected_objects.first() {
             self.update_portrait_for_object(obj_id);
             // setPortraitByObject(obj) shows the unit-selected parent
-            // (ControlBar.cpp:2603).
-            leftover_hide_window(
-                "ControlBar.wnd:WinUnitSelected",
-                false,
-                receiving_manager,
-            );
+            // ();
         }
 
-        // C++ ControlBar.cpp:2177-2188 CB_CONTEXT_COMMAND: show CommandWindow,
-        // hide UnderConstruction / OCLTimer / Observer list / Beacon.
-        // populateCommand (ControlBarCommand.cpp:317) winHide(FALSE) ButtonCommand01-14.
-        if new_state == ControlBarState::Command {
-            reveal_ingame_command_window(receiving_manager);
-        }
-        if new_state == ControlBarState::None {
-            // C++ ControlBar.cpp:2128-2137 CB_CONTEXT_NONE hides CP_COMMAND,
-            // CP_BUILD_QUEUE, CP_BEACON, CP_UNDER_CONSTRUCTION, CP_OCL_TIMER,
-            // and both observer context parents.
-            apply_none_context_hide(receiving_manager);
-        }
-        if new_state == ControlBarState::Observer {
-            super::control_bar_observer::init_observer_controls(receiving_manager);
-            let (exact_bound, exact_roster) = self.exact_control_bar_observer_roster();
-            if exact_bound {
-                super::control_bar_observer::reveal_observer_list_window_from_roster(
-                    receiving_manager,
-                    exact_roster.as_ref(),
-                );
-            } else {
-                super::control_bar_observer::reveal_observer_list_window(receiving_manager);
-            }
-        } else if new_state == ControlBarState::OclTimer {
-            // C++ ControlBar.cpp:2293-2295 CB_CONTEXT_OCL_TIMER hides both
-            // observer parents and lets the OCL lane own CP_OCL_TIMER.
-            super::control_bar_observer::hide_observer_context_windows(receiving_manager);
-        } else {
-            // C++ ControlBar.cpp:2135-2137, 2186-2188, 2229-2231, 2250-2252,
-            // 2272-2274: every other context hides CP_OCL_TIMER plus both
-            // observer context parents.
-            super::control_bar_observer::hide_observer_and_ocl_context_windows(receiving_manager);
-        }
-        if new_state == ControlBarState::StructureInventory {
-            reveal_ingame_command_window(receiving_manager);
-        }
-
-        self.rebuild_command_buttons(&mut context, receiving_manager)?;
+        self.rebuild_command_buttons(&mut context)?;
 
         if new_state == ControlBarState::Command {
             if let Some(&obj_id) = context.selected_objects.first() {
-                let _ = self.populate_build_queue(&mut context, obj_id, receiving_manager, effects);
+                let _ = self.populate_build_queue(&mut context, obj_id, effects);
             }
         }
 

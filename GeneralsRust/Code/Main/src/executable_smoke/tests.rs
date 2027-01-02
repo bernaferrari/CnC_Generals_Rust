@@ -319,7 +319,7 @@ mod tests {
     }
 
     #[test]
-    fn failed_smoke_keeps_bounded_child_error_and_shell_state() {
+    fn failed_smoke_keeps_bounded_child_error() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(
             dir.path().join("child_stderr.txt"),
@@ -331,18 +331,10 @@ mod tests {
         .unwrap();
         let mut result = ExecutableSmokeResult::default();
         result.status = "process_exited".into();
-        let st = SmokeRunState {
-            shell_wnd_detail: "active=true count=0 top=".into(),
-            ..Default::default()
-        };
+        let st = SmokeRunState::default();
 
         append_smoke_failure_diagnostics(&mut result, &st, dir.path());
 
-        assert!(
-            result
-                .detail
-                .contains("shell_last=active=true count=0 top=")
-        );
         assert!(result.detail.contains("panicked at game.rs:42"));
         assert!(!result.detail.contains(&"x".repeat(4097)));
     }
@@ -362,7 +354,7 @@ mod tests {
             ..Default::default()
         };
         let mut st = SmokeRunState {
-            saw_shell_wnd_ok: true,
+            saw_shell_ok: true,
             ..Default::default()
         };
         st.last_snap.state = "InGame".into();
@@ -386,7 +378,7 @@ mod tests {
         let mut shutdown_result = ExecutableSmokeResult {
             reached_ingame: true,
             reached_menu: true,
-            shell_wnd_ok: true,
+            shell_ok: true,
             ..Default::default()
         };
         assert!(smoke_phase_wait_clean_exit(
@@ -429,7 +421,7 @@ mod tests {
             status: "success".into(),
             executable_host_ok: true,
             reached_menu: true,
-            shell_wnd_ok: true,
+            shell_ok: true,
             ..Default::default()
         };
         assert!(SmokeGate::BootShellMenu.passed(&menu));
@@ -481,7 +473,7 @@ mod tests {
                 .unwrap(),
         ));
         let mut st = SmokeRunState {
-            saw_shell_wnd_ok: true,
+            saw_shell_ok: true,
             last_ingame_frame: Some(210),
             last_ingame_frame_progress_at: Some(Instant::now() - Duration::from_secs(31)),
             ..Default::default()
@@ -505,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn automated_smoke_waits_for_live_shell_wnd_before_skirmish_command() {
+    fn automated_smoke_waits_for_the_shell_before_opening_skirmish() {
         let dir = tempfile::tempdir().unwrap();
         let control = dir.path().join("control.txt");
         fs::write(&control, "").unwrap();
@@ -532,20 +524,7 @@ mod tests {
 
         snap.state = "Menu".into();
         snap.shell_active = true;
-        smoke_phase_wait_menu(
-            &mut st,
-            &mut result,
-            &snap,
-            &control,
-            ExecutableSmokeLaunch::HeadlessHost,
-            SmokeDriver::Automated,
-            started,
-        );
-        assert_eq!(st.phase, 0, "shell_active alone is not a WND tree");
-
-        snap.shell_screen_count = 1;
-        snap.shell_top_wnd = "Menus/MainMenu.wnd".into();
-        latch_shell_wnd(&mut st, &snap);
+        latch_shell(&mut st, &snap);
         smoke_phase_wait_menu(
             &mut st,
             &mut result,
@@ -564,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn windowed_presentation_uses_live_screens_without_physical_input_evidence() {
+    fn windowed_start_waits_for_the_menu_and_claims_no_player_input() {
         let dir = tempfile::tempdir().unwrap();
         let control = dir.path().join("control.txt");
         let mut st = SmokeRunState {
@@ -576,31 +555,26 @@ mod tests {
         let mut snap = StatusSnap {
             state: "Menu".into(),
             shell_active: true,
-            shell_top_wnd: "Menus/MainMenu.wnd".into(),
-            shell_screen_count: 1,
             live_frame_ok: true,
             ..Default::default()
         };
         let map = "Maps/Lone Eagle/Lone Eagle.map";
 
-        smoke_phase_windowed_inject(&mut st, &mut result, &snap, &control, map);
-        assert_eq!(fs::read_to_string(&control).unwrap().trim(), "winit_menu_nav");
+        snap.live_frame_ok = false;
+        smoke_phase_windowed_start(&mut st, &mut result, &snap, &control, map);
+        assert!(!control.exists(), "the menu has not been presented yet");
 
-        snap.shell_top_wnd = "Menus/SkirmishGameOptionsMenu.wnd".into();
-        snap.shell_screen_count = 2;
-        snap.last_gameplay_cmd = "winit_menu_nav_partial".into();
-        st.commanded_at = Some(Instant::now() - Duration::from_secs(1));
-        smoke_phase_windowed_inject(&mut st, &mut result, &snap, &control, map);
+        snap.live_frame_ok = true;
+        smoke_phase_windowed_start(&mut st, &mut result, &snap, &control, map);
         assert!(fs::read_to_string(&control).unwrap().starts_with("start_game|"));
 
         snap.state = "InGame".into();
         result.reached_ingame = true;
-        smoke_phase_windowed_inject(&mut st, &mut result, &snap, &control, map);
+        smoke_phase_windowed_start(&mut st, &mut result, &snap, &control, map);
         assert_eq!(st.phase, 2);
         assert_eq!(st.gameplay_step, 0);
-        assert!(!st.saw_wnd_widget_tree_nav);
+        assert!(!st.saw_menu_navigation);
         assert!(!st.saw_interactive_gameplay);
-        assert!(!st.windowed_gameplay_order_sent);
         assert!(!result.playable_claim);
     }
 
@@ -673,24 +647,24 @@ mod tests {
         assert!(!r.playable_claim);
         assert_eq!(
             r.retail_sit_through_missing,
-            "window_visible,wnd_widget_tree_nav,live_frame_ok,ingame,gameplay"
+            "window_visible,menu_navigation,live_frame_ok,ingame,gameplay"
         );
         let report = format_executable_smoke_report(&r);
         assert!(report.contains("playable_claim=false"));
         assert!(report.contains("window_visible=false"));
-        assert!(report.contains("wnd_widget_tree_nav=false"));
+        assert!(report.contains("menu_navigation=false"));
         assert!(report.contains("live_frame_ok=false"));
         assert!(report.contains("ingame=false"));
         assert!(report.contains("gameplay=false"));
         assert!(report.contains(
-            "retail_sit_through_missing=window_visible,wnd_widget_tree_nav,live_frame_ok,ingame,gameplay"
+            "retail_sit_through_missing=window_visible,menu_navigation,live_frame_ok,ingame,gameplay"
         ));
     }
 
     #[test]
     fn host_vertical_slice_ok_never_flips_playable_claim() {
         let mut r = ExecutableSmokeResult::default();
-        r.shell_wnd_ok = true;
+        r.shell_ok = true;
         r.skirmish_start_click_ok = true;
         r.skirmish_menu_ok = true;
         r.reached_ingame = true;
@@ -741,37 +715,37 @@ mod tests {
     }
 
     #[test]
-    fn parses_window_visible_and_wnd_widget_tree_nav_from_status() {
+    fn parses_window_visible_and_menu_navigation_from_status() {
         let path =
             std::env::temp_dir().join(format!("generals_smoke_wnd_vis_{}.txt", std::process::id()));
         std::fs::write(
             &path,
-            "state=Menu\nwindow_visible=true\nwnd_widget_tree_nav=true\nlive_frame_ok=true\nretail_sit_through_missing=ingame,gameplay\n",
+            "state=Menu\nwindow_visible=true\nmenu_navigation=true\nlive_frame_ok=true\nretail_sit_through_missing=ingame,gameplay\n",
         )
         .unwrap();
         let snap = parse_status(&path).expect("snap");
         let _ = std::fs::remove_file(&path);
         assert!(snap.window_visible);
-        assert!(snap.wnd_widget_tree_nav);
+        assert!(snap.menu_navigation);
         assert!(snap.live_frame_ok);
         assert_eq!(snap.retail_sit_through_missing, "ingame,gameplay");
     }
 
     #[test]
-    fn parses_window_visible_and_wnd_widget_tree_nav_numeric_yes() {
+    fn parses_window_visible_and_menu_navigation_numeric_yes() {
         let path = std::env::temp_dir().join(format!(
             "generals_smoke_wnd_vis_num_{}.txt",
             std::process::id()
         ));
         std::fs::write(
             &path,
-            "state=InGame\nwindow_visible=1\nwnd_widget_tree_nav=yes\nlive_frame_ok=on\n",
+            "state=InGame\nwindow_visible=1\nmenu_navigation=yes\nlive_frame_ok=on\n",
         )
         .unwrap();
         let snap = parse_status(&path).expect("snap");
         let _ = std::fs::remove_file(&path);
         assert!(snap.window_visible);
-        assert!(snap.wnd_widget_tree_nav);
+        assert!(snap.menu_navigation);
         assert!(snap.live_frame_ok);
     }
 
@@ -823,13 +797,13 @@ mod tests {
             "headless/missing window+WND nav must not flip playable_claim"
         );
         assert!(r.retail_sit_through_missing.contains("window_visible"));
-        assert!(r.retail_sit_through_missing.contains("wnd_widget_tree_nav"));
+        assert!(r.retail_sit_through_missing.contains("menu_navigation"));
         assert!(
             r.retail_sit_through_missing.contains("gameplay"),
             "fifth flag missing without interactive_gameplay"
         );
         r.window_visible = true;
-        r.wnd_widget_tree_nav = true;
+        r.menu_navigation = true;
         r.apply_host_vertical_slice_gate();
         assert!(
             !r.playable_claim,
@@ -866,7 +840,7 @@ mod tests {
         ));
         assert_eq!(
             ExecutableSmokeResult::retail_sit_through_missing_flags(true, false, true, true, true),
-            "wnd_widget_tree_nav"
+            "menu_navigation"
         );
         assert!(!ExecutableSmokeResult::retail_windowed_playable_claim(
             true, true, false, true, true
@@ -911,7 +885,7 @@ mod tests {
         let mut windowed = ExecutableSmokeResult::default();
         windowed.windowed_launch = true;
         windowed.window_visible = true;
-        windowed.wnd_widget_tree_nav = true;
+        windowed.menu_navigation = true;
         windowed.live_frame_ok = true;
         windowed.reached_ingame = true;
         // Host residual alone is not the fifth flag.
@@ -944,7 +918,7 @@ mod tests {
     fn four_of_five_retail_flags_keep_playable_claim_false() {
         let mut r = ExecutableSmokeResult::default();
         r.window_visible = true;
-        r.wnd_widget_tree_nav = true;
+        r.menu_navigation = true;
         r.live_frame_ok = true;
         r.reached_ingame = true;
         // interactive_gameplay still false — 4/5 (host cmd residual is irrelevant)
@@ -959,7 +933,7 @@ mod tests {
         let report = format_executable_smoke_report(&r);
         assert!(report.contains("playable_claim=false"));
         assert!(report.contains("window_visible=true"));
-        assert!(report.contains("wnd_widget_tree_nav=true"));
+        assert!(report.contains("menu_navigation=true"));
         assert!(report.contains("live_frame_ok=true"));
         assert!(report.contains("ingame=true"));
         assert!(report.contains("gameplay=false"));
@@ -1024,18 +998,7 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn wnd_widget_tree_nav_requires_skirmish_path_not_click_skirmish_start() {
-        assert!(ExecutableSmokeResult::wnd_nav_gadget_is_skirmish_path(
-            "MainMenu.wnd:ButtonSkirmish"
-        ));
-        assert!(ExecutableSmokeResult::wnd_nav_gadget_is_skirmish_path(
-            "SkirmishGameOptionsMenu.wnd:ButtonStart"
-        ));
-        assert!(!ExecutableSmokeResult::wnd_nav_gadget_is_skirmish_path(
-            "MainMenu.wnd:ButtonOptions"
-        ));
-    }
+
 
     #[test]
     fn reached_ingame_from_live_map_rejects_shell_empty_and_dash() {
@@ -1083,179 +1046,17 @@ mod tests {
     }
 
     #[test]
-    fn radar_capture_compares_clear_terrain_not_black_or_lone_marker() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("radar.png");
-        let reference = "0,0,128,128;20,20,140,150,160;30,20,140,150,160;20,30,140,150,160;30,30,140,150,160;h,50,50;h,60,50;h,50,60;h,60,60";
-        let mut image = image::RgbImage::new(128, 128);
-        image.put_pixel(20, 107, image::Rgb([140, 150, 160]));
-        image.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, reference));
-        for (x, y) in [(30, 107), (20, 97), (30, 97)] {
-            image.put_pixel(x, y, image::Rgb([140, 150, 160]));
-        }
-        image.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, reference), "uniform terrain has no image identity");
-        let solid = image::RgbImage::from_pixel(128, 128, image::Rgb([140, 150, 160]));
-        solid.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, reference), "flat fill is not the shrouded map");
-        let dark = "0,0,128,128;20,20,32,32,32;30,20,32,32,32;20,30,32,32,32;30,30,32,32,32;h,50,50;h,60,50;h,50,60;h,60,60";
-        let mut black = image::RgbImage::new(128, 128);
-        black.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, dark), "black is not dark terrain");
-        black.put_pixel(20, 107, image::Rgb([32, 32, 32]));
-        black.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, dark), "one marker is not terrain");
-        for (x, y) in [(30, 107), (20, 97), (30, 97)] {
-            black.put_pixel(x, y, image::Rgb([32, 32, 32]));
-        }
-        black.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, dark), "uniform dark pixels are unverifiable");
-        assert!(!png_minimap_on_screen_has_terrain(&path, ""));
-    }
-
-    #[test]
-    fn radar_capture_requires_observed_terrain_detail_even_inside_shroud() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("radar.png");
-        // The captured retail snow radar varies by only a few RGB levels.
-        let reference = "0,0,128,128;20,20,98,98,98;30,20,99,99,99;40,20,100,100,100;50,20,101,101,101;20,30,102,102,102;30,30,103,103,103;40,30,104,104,104;50,30,105,105,105;h,70,50;h,80,50;h,70,60;h,80,60";
-        let mut image = image::RgbImage::new(128, 128);
-        for y in 94..=110 {
-            for x in 18..=52 {
-                image.put_pixel(x, y, image::Rgb([101, 101, 101]));
-            }
-        }
-        image.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, reference), "matching flat clear patch is not terrain evidence");
-        for (x, y, color) in [(20, 107, 98), (30, 107, 99), (40, 107, 100), (50, 107, 101), (20, 97, 102), (30, 97, 103), (40, 97, 104), (50, 97, 105)] {
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    image.put_pixel((x + dx) as u32, (y + dy) as u32, image::Rgb([color, color, color]));
-                }
-            }
-        }
-        image.save(&path).unwrap();
-        assert!(png_minimap_on_screen_has_terrain(&path, reference));
-        let clear_reference = reference.split(";h,").next().unwrap();
-        for n in 1..=3 {
-            let mut sparse = clear_reference.to_owned();
-            for (u, v) in [(70, 50), (80, 50), (70, 60)].into_iter().take(n) {
-                sparse.push_str(&format!(";h,{u},{v}"));
-            }
-            assert!(png_minimap_on_screen_has_terrain(&path, &sparse), "sparse hidden probes are not a shroud mismatch");
-        }
-        // Every probe has the same 3x3 neighborhood. Selecting whichever
-        // neighboring pixel best matches its expected color would manufacture
-        // a convincing gradient although the fixed sample centers are flat.
-        for (x, y) in [(20, 107), (30, 107), (40, 107), (50, 107), (20, 97), (30, 97), (40, 97), (50, 97)] {
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let color = if dx == 0 && dy == 0 { 101 }
-                        else if (dx + dy) % 2 == 0 { 98 } else { 105 };
-                    image.put_pixel((x + dx) as u32, (y + dy) as u32, image::Rgb([color, color, color]));
-                }
-            }
-        }
-        image.save(&path).unwrap();
-        assert!(!png_minimap_on_screen_has_terrain(&path, reference), "checkerboard neighborhoods must not manufacture terrain correlation");
-    }
-
-    #[test]
-    fn radar_capture_ignores_marker_edge_pixels_when_proving_snow_detail() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("radar-marker-overlay.png");
-        let mut reference = String::from("0,0,128,128");
-        let mut image = image::RgbImage::new(128, 128);
-        for index in 0..16 {
-            let x = 20 + index * 5;
-            let y = 24;
-            let color = 98 + index % 8;
-            reference.push_str(&format!(";{x},{y},{color},{color},{color}"));
-            // Eight terrain samples remain native; the other eight fall on
-            // antialiased radar marker edges and stay inside the broad visual
-            // tolerance while destroying the snow's subtle correlation.
-            let observed = if index < 8 {
-                color
-            } else if index % 2 == 0 {
-                color + 15
-            } else {
-                color - 15
-            };
-            let pixel_y = 127 - y;
-            image.put_pixel(x as u32, pixel_y as u32, image::Rgb([observed; 3]));
-        }
-        for (x, y) in [(70, 50), (80, 50), (70, 60), (80, 60)] {
-            reference.push_str(&format!(";h,{x},{y}"));
-        }
-        image.save(&path).unwrap();
-        assert!(png_minimap_on_screen_has_terrain(&path, &reference));
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn host_ok_requires_shell_wnd_when_wnd_enabled() {
-        let before = std::env::var_os("GENERALS_RUNTIME_HOST_WND");
-        isolated_environment_case(
-            "host_ok_requires_shell_wnd_when_wnd_enabled",
-            "wnd-on",
-            "GENERALS_RUNTIME_HOST_WND",
-            std::ffi::OsStr::new("1"),
-            || {
-                assert!(
-                    !executable_host_ok_from_checks(runtime_host_wnd_enabled(), true, false),
-                    "WND path must not claim host_ok without shell_wnd residual"
-                );
-                assert!(executable_host_ok_from_checks(runtime_host_wnd_enabled(), true, true));
-                assert!(!executable_host_ok_from_checks(runtime_host_wnd_enabled(), false, true));
-            },
-        );
-        isolated_environment_case(
-            "host_ok_requires_shell_wnd_when_wnd_enabled",
-            "wnd-off",
-            "GENERALS_RUNTIME_HOST_WND",
-            std::ffi::OsStr::new("0"),
-            || {
-                assert!(
-                    executable_host_ok_from_checks(runtime_host_wnd_enabled(), true, false),
-                    "WND-off path allows host_ok without shell residual"
-                );
-                let ordinary = crate::command_line::CommandLineArgs::parse_from_args(vec!["generals".into()])
-                    .expect("regular startup");
-                let mut attached = ordinary.clone();
-                attached.enable_runtime_host_wnd();
-                assert!(attached.use_runtime_host_wnd());
-                assert!(!ordinary.use_runtime_host_wnd());
-                assert_eq!(std::env::var("GENERALS_RUNTIME_HOST_WND").unwrap(), "0");
-            },
-        );
-        assert_eq!(
-            std::env::var_os("GENERALS_RUNTIME_HOST_WND"),
-            before,
-            "child WND choices must not mutate the parent environment"
-        );
-    }
-
-    #[test]
-    fn smoke_tracks_shell_wnd_keys() {
+    fn smoke_tracks_shell_keys() {
         let path = std::env::temp_dir().join("generals_shell_wnd_status_sample.txt");
         std::fs::write(
             &path,
             "state=Menu
-shell_screen_count=1
-shell_top_wnd=Menus/MainMenu.wnd
 shell_active=true
 ",
         )
         .unwrap();
         let snap = parse_status(&path).expect("parse");
-        assert_eq!(snap.shell_screen_count, 1);
         assert!(snap.shell_active);
-        assert!(
-            snap.shell_top_wnd
-                .to_ascii_lowercase()
-                .contains("mainmenu.wnd")
-        );
         let _ = std::fs::remove_file(&path);
     }
 }

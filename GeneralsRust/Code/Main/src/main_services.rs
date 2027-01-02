@@ -42,8 +42,6 @@ pub struct MainServices {
     pub resource_asset_manager: parking_lot::Mutex<Option<Arc<ResourceAssetManager>>>,
     #[cfg(test)]
     pub host_state_test_env_lock: Arc<parking_lot::Mutex<()>>,
-    #[cfg(test)]
-    pub hud_feedback_chain_lock: Arc<parking_lot::Mutex<()>>,
 }
 
 impl MainServices {
@@ -84,8 +82,6 @@ impl MainServices {
             resource_asset_manager: parking_lot::Mutex::new(None),  // Option<Arc<ResourceAssetManager>>
             #[cfg(test)]
             host_state_test_env_lock: Arc::new(parking_lot::Mutex::new(())),
-            #[cfg(test)]
-            hud_feedback_chain_lock: Arc::new(parking_lot::Mutex::new(())),
         }
     }
 }

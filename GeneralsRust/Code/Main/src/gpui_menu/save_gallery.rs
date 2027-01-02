@@ -76,7 +76,6 @@ impl Gallery {
                     placeholder: "Search by name, map or faction".into(),
                     enabled: true,
                     max_bytes: 128,
-                    validation: ValidationMode::None,
                 };
                 let input = cx.new(|cx| text_input::TextInput::new(&field, 0, cx.focus_handle()));
                 cx.observe(&input, |view, _, cx| {
@@ -242,7 +241,6 @@ fn start_rename(view: &mut MenuView, window: &mut Window, cx: &mut Context<MenuV
         placeholder: "Save name".into(),
         enabled: true,
         max_bytes: 128,
-        validation: ValidationMode::None,
     };
     let input =
         cx.new(|cx| text_input::TextInput::new(&field, view.frame.revision, cx.focus_handle()));

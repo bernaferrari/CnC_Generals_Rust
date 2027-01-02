@@ -189,23 +189,6 @@ fn project_world_to_screen(
     screen.is_finite().then_some(screen)
 }
 
-#[cfg(feature = "game_client")]
-fn opaque_see_thru_chain(
-    mut window: Option<std::rc::Rc<std::cell::RefCell<game_client::gui::GameWindow>>>,
-) -> Vec<bool> {
-    let mut chain = Vec::new();
-    while let Some(current) = window {
-        let guard = current.borrow();
-        chain.push(
-            guard
-                .get_status()
-                .contains(game_client::gui::WindowStatus::SEE_THRU),
-        );
-        window = guard.get_parent();
-    }
-    chain
-}
-
 /// Mirror `InGameUI::selectNextIdleWorker`: only exactly one currently
 /// selected idle worker advances; any empty, multi, or unrelated selection
 /// starts from the first worker.
@@ -365,7 +348,6 @@ fn prefer_mobile_over_structure(
     frame: &crate::presentation_frame::PresentationFrame,
     picked: ObjectId,
     hit: impl Fn(&crate::presentation_frame::RenderableObject) -> Option<f32>,
-    blocked: impl Fn(ObjectId) -> bool,
 ) -> ObjectId {
     if frame.objects.matching(picked, |o| o.is_structure).is_none() {
         return picked;
@@ -376,7 +358,7 @@ fn prefer_mobile_over_structure(
         .filter(|o| o.is_mobile && !o.is_structure && modern_local_focus_target(frame, o))
         .filter_map(|o| {
             let t = hit(o)?;
-            (t.is_finite() && t >= 0.0 && !blocked(o.id)).then_some((t, o.id))
+            (t.is_finite() && t >= 0.0).then_some((t, o.id))
         })
         .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)))
         .map_or(picked, |(_, id)| id)
@@ -750,15 +732,11 @@ impl CnCGameEngine {
         let extra = pick_widened_context_target_along_ray(frame, profile, hit);
         let picked = closer_presentation_pick_along_ray(frame, hit, standard, extra)?;
         let picked = if mode == ScreenPick::ModernSelection && !profile_has_widened_bits(profile) {
-            prefer_mobile_over_structure(frame, picked, hit, |id| {
-                self.host_object_id_blocked_by_opaque_hud(id)
-            })
+            prefer_mobile_over_structure(frame, picked, hit)
         } else {
             picked
         };
-        Some(picked)
-            .filter(|&id| !self.host_object_id_blocked_by_opaque_hud(id))
-            .map(|id| self.remap_ignored_in_gui_pick(frame, id))
+        Some(self.remap_ignored_in_gui_pick(frame, picked))
     }
 
     fn remap_ignored_in_gui_pick(
@@ -778,48 +756,7 @@ impl CnCGameEngine {
         if self.native_bar_visible() && !self.inside_tactical_view(screen) {
             return true;
         }
-        self.host_window_chain_blocks_pick(screen)
-    }
-
-    fn host_window_chain_blocks_pick(&self, screen: (f32, f32)) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            let x = screen.0 as i32;
-            let y = screen.1 as i32;
-            self.control.game_client
-                .window_manager_owner()
-                .with_manager_ref(|manager| {
-                    crate::pick_ray::opaque_window_chain_blocks_pick(&opaque_see_thru_chain(
-                        manager.get_window_under_cursor(x, y, false),
-                    ))
-                })
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            false
-        }
-    }
-
-    pub(super) fn host_object_id_blocked_by_opaque_hud(&self, id: ObjectId) -> bool {
-        let Some(frame) = self.last_presentation_frame.as_ref() else {
-            return false;
-        };
-        let Some(object) = frame.objects.by_id(id) else {
-            return false;
-        };
-        let (view_w, view_h) = self.tactical_viewport_size();
-        let view_projection = self.game_logic.view.session_view.camera.projection_matrix
-            * self.displayed_view_matrix();
-        let Some(screen) =
-            project_world_to_screen(view_projection, object.position, view_w, view_h)
-        else {
-            return false;
-        };
-        // Native HUD strips are outside the render viewport. The actual
-        // pointer has already passed that check, so keep a visible vehicle
-        // pickable when its center has just moved beyond the view edge.
-        let origin = self.tactical_viewport_origin();
-        self.host_window_chain_blocks_pick((screen.x + origin.0, screen.y + origin.1))
+        false
     }
 
     /// Retail `ControlBar.wnd:ButtonIdleWorker` and
@@ -1091,11 +1028,11 @@ impl CnCGameEngine {
     pub(super) fn try_purchase_next_generals_science(&mut self) {
         #[cfg(feature = "game_client")]
         {
-            game_client::helpers::TheControlBar::toggle_purchase_science(
-                self.control.game_client
-                    .in_game_ui_subsystem_mut()
-                    .expect("receiving native UI"),
-            );
+            self.control
+                .game_client
+                .in_game_ui_subsystem_mut()
+                .expect("receiving native UI")
+                .toggle_purchase_science();
         }
     }
 

@@ -270,8 +270,8 @@ impl GeneralsGpuiHostView {
             && !engine.pointer.is_rmb_scrolling
             && !engine.pointer.is_mmb_rotating
             && !engine.selection.is_dragging
-            && engine.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-                manager.get_capture().is_none() && manager.get_grab_window().is_none()
+            && engine.control.game_client.ui_owner().with_manager(|manager| {
+                true && true
             })
             && (!check_pointer || !engine.host_pixel_blocked_by_opaque_window(engine.pointer.mouse_position))
     }
@@ -396,14 +396,6 @@ impl GeneralsGpuiHostView {
         engine.inject_game_client_mouse_button(button, false);
         match button {
             NativeButton::Left => {
-                // A grabbed legacy widget still needs an outside release.
-                if engine.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-                    manager.get_grab_window().is_some() && manager.get_capture().is_none()
-                }) {
-                    let _ = engine.dispatch_os_mouse_to_window_manager(
-                        button, false, -1, -1, MouseInputOrigin::Injected,
-                    );
-                }
                 engine.cancel_world_left_press();
             }
             NativeButton::Right => engine.cancel_world_right_press(),
@@ -518,20 +510,10 @@ impl GeneralsGpuiHostView {
         };
         let modern = self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled());
         if modern && !self.can_navigate(true) {
-            // Give a captured list its wheel event without zooming the terrain
-            // underneath it. This applies equally to detents and trackpads.
-            if let Some(engine) = self.engine.as_mut() {
-                let (x, y) = engine.pointer.mouse_position;
-                let _ = engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32);
-            }
             return;
         }
         if modern && let Some(gesture) = modern_scroll(event.delta, event.modifiers) {
-            let Some(engine) = self.engine.as_mut() else { return };
-            let (x, y) = engine.pointer.mouse_position;
-            if matches!(engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32), Ok(false))
-                && self.can_navigate(true)
-            {
+            if self.can_navigate(true) {
                 let factor = self
                     .engine
                     .as_ref()
@@ -621,24 +603,6 @@ impl GeneralsGpuiHostView {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
-        // Keep the same match state when switching HUD presentation.
-        if pressed
-            && mods.control
-            && mods.shift
-            && !mods.alt
-            && keystroke.key.eq_ignore_ascii_case("h")
-            && engine.transition.current_state == super::super::GameState::InGame
-            && let Some(host) = engine.application.gpui_menu.as_mut()
-        {
-            if !repeat {
-                host.hud_enabled = !host.hud_enabled;
-                host.freeze = false;
-                host.fork_prompt = false;
-                let native = host.hud_enabled && engine.control.game_client.host_presents_startup();
-                engine.switch_native_hud(native);
-            }
-            return;
-        }
         let mapped = if let Some(code) = keypad {
             // Preserve the character for chat. CommandMap and camera holds
             // distinguish physical keypad digits from number-row groups.
@@ -691,7 +655,7 @@ impl GeneralsGpuiHostView {
                 && !engine.presentation_or_boot_in_replay_game()
                 && engine.live_multiplayer.is_none()
                 && !engine.game_logic.host().cinematic_letterbox()
-                && let Some(host) = engine.application.gpui_menu.as_mut().filter(|h| h.hud_enabled)
+                && let Some(host) = engine.application.gpui_menu.as_mut()
             {
                 host.freeze = !host.freeze;
                 self.translated.insert(keystroke.key.clone(), None);
@@ -759,8 +723,7 @@ impl GeneralsGpuiHostView {
                 && !engine.control.chat_panel.is_open()
                 && engine.control.control_bar.get_science_state().is_visible
             {
-                let owner = engine.control.game_client.window_manager_owner_ref();
-                owner.with_manager(|manager| engine.control.control_bar.hide_purchase_science(manager));
+                engine.control.control_bar.hide_purchase_science();
                 return;
             }
             let _ = engine.handle_keyboard_input(&logical, &physical, pressed, repeat);

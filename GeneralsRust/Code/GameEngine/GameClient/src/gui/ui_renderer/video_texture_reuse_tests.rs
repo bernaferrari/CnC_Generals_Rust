@@ -79,9 +79,8 @@ fn cinematic_layers_project_after_hud_in_display_order_with_authored_font() {
     };
     let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
     ui.set_screen_size(800, 600);
-    ui.begin_overlay_frame();
+    ui.begin_presentation_overlay_frame();
     ui.begin_window_projection();
-    assert!(ui.mark_projected_control(31));
     let mut fx = DisplayFxState::default();
     fx.store_movie_frame(2, 2, vec![255; 16]);
     fx.set_copyright_overlay(Some(CopyrightOverlay {
@@ -102,8 +101,6 @@ fn cinematic_layers_project_after_hud_in_display_order_with_authored_font() {
     ui.project_windows(|output| {
         match output {
             WindowOutput::Image(..) => panic!("unexpected image"),
-            WindowOutput::Control(31) => sequence.push("hud"),
-            WindowOutput::Control(id) => panic!("unexpected control {id}"),
             WindowOutput::Paint(draw) => {
                 if let Some((w, h, bytes)) = draw.video {
                     assert_eq!((w, h, bytes.len()), (2, 2, 16));
@@ -131,7 +128,7 @@ fn cinematic_layers_project_after_hud_in_display_order_with_authored_font() {
     });
     assert_eq!(
         sequence,
-        ["hud", "movie", "copyright", "bar", "bar", "caption"]
+        ["movie", "copyright", "bar", "bar", "caption"]
     );
     assert_eq!(ui.queued_draw_command_count(), 0);
 }
@@ -167,10 +164,9 @@ fn screen_hud_keeps_clipped_text_and_cursor_across_repaints_until_update_or_worl
     ui.draw_rect(rect, [1.; 4], 0.);
     for expected_world_draws in [2, 0] {
         ui.set_screen_hud_projection(Some(2));
-        ui.begin_overlay_frame();
+        ui.begin_presentation_overlay_frame();
         ui.begin_window_projection();
-        assert!(ui.mark_projected_control(31));
-        let mut sequence = Vec::new();
+            let mut sequence = Vec::new();
         ui.project_windows(|output| {
             match output {
                 WindowOutput::Paint(draw) => {
@@ -185,11 +181,10 @@ fn screen_hud_keeps_clipped_text_and_cursor_across_repaints_until_update_or_worl
                     }
                 }
                 WindowOutput::Image(..) => panic!("unexpected image"),
-                WindowOutput::Control(id) => sequence.push(id.to_string()),
             }
             true
         });
-        assert_eq!(sequence, ["Objective", "cursor", "01:05", "31"]);
+        assert_eq!(sequence, ["Objective", "cursor", "01:05"]);
         assert_eq!(ui.queued_draw_command_count(), expected_world_draws);
         ui.end_frame();
     }
@@ -241,10 +236,9 @@ fn projected_images_keep_clip_rotation_and_only_tessellate_on_rejection() {
             rotated,
         ));
     };
-    ui.begin_overlay_frame();
+    ui.begin_presentation_overlay_frame();
     ui.begin_window_projection();
     paint(&mut ui, false);
-    assert!(ui.mark_projected_control(7));
     paint(&mut ui, true);
     assert!(ui.frame_buffers.queued_vertices.is_empty());
     let mut order = Vec::new();
@@ -260,19 +254,15 @@ fn projected_images_keep_clip_rotation_and_only_tessellate_on_rejection() {
             order.push(if image.rotated { 2 } else { 1 });
             !image.rotated
         }
-        WindowOutput::Control(id) => {
-            order.push(id);
-            true
-        }
         _ => panic!("unexpected draw"),
     });
-    assert_eq!(order, [1, 7, 2]);
+    assert_eq!(order, [1, 2]);
     assert_eq!(ui.queued_draw_command_count(), 1);
     assert_eq!(ui.frame_buffers.queued_vertices.len(), 4);
     assert_eq!(ui.frame_buffers.queued_vertices[0].tex_coord, [1., 0.25]);
     assert_eq!(ui.frame_buffers.queued_vertices[2].tex_coord, [0.5, 1.]);
     ui.end_frame();
-    ui.begin_overlay_frame();
+    ui.begin_presentation_overlay_frame();
     paint(&mut ui, true);
     assert_eq!(ui.frame_buffers.queued_vertices.len(), 6);
     ui.end_frame();
@@ -285,45 +275,11 @@ fn projection_keeps_world_annotations_and_only_consumes_accepted_window_draws() 
         return;
     };
     let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
-    ui.begin_overlay_frame();
+    ui.begin_presentation_overlay_frame();
     let rect = UIRect::new(10., 20., 60., 30.);
     ui.draw_rect(rect, [1.; 4], 0.);
     ui.begin_window_projection();
     ui.draw_rect(rect, [0.5; 4], 0.);
-    // Background art precedes LeftHUD, foreground art and labels follow.
-    let mut windows = crate::gui::window_manager::WindowManager::new();
-    let left = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
-    left.borrow_mut().set_radar_draw_callback();
-    let command = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
-    let above = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
-    above
-        .borrow_mut()
-        .set_status(crate::gui::game_window::WindowStatus::ABOVE);
-    left.borrow_mut()
-        .set_status(crate::gui::game_window::WindowStatus::BELOW);
-    let ids = [
-        left.borrow().get_id(),
-        command.borrow().get_id(),
-        above.borrow().get_id(),
-    ];
-    let mut button = crate::gui::gadgets::button::PushButton::new(ids[1] as u32, 0, 0, 100, 100);
-    button.set_inverse_clock(37, crate::gui::gadgets::Color::RED);
-    command
-        .borrow_mut()
-        .set_widget(crate::gui::game_window::WindowWidget::PushButton(button));
-    let clock_armed = || {
-        matches!(
-            command.borrow().widget(),
-            Some(crate::gui::game_window::WindowWidget::PushButton(button))
-                if button.clock_request().is_some()
-        )
-    };
-    assert!(clock_armed());
-    windows.draw_all(&mut crate::gui::window_draw_context::WindowDrawContext {
-        delegated_windows: &ids,
-        renderer: Some(&mut ui),
-        ..Default::default()
-    });
     ui.draw_text_simple_named_with_scissor(
         "Build",
         Vec2::ZERO,
@@ -335,17 +291,10 @@ fn projection_keeps_world_annotations_and_only_consumes_accepted_window_draws() 
     )
     .unwrap();
     ui.draw_rect(rect, [0.7; 4], 0.);
-    assert!(!clock_armed());
-    assert!(ui.mark_projected_control(99));
-    let mut positions = Vec::new();
     let mut count = 0;
     ui.project_windows(|output| {
         let draw = match output {
             WindowOutput::Image(..) => panic!("unexpected image"),
-            WindowOutput::Control(id) => {
-                positions.push((count, id));
-                return true;
-            }
             WindowOutput::Paint(draw) => draw,
         };
         count += 1;
@@ -359,10 +308,9 @@ fn projection_keeps_world_annotations_and_only_consumes_accepted_window_draws() 
         count != 3
     });
     assert_eq!(count, 3);
-    assert_eq!(positions, [(1, ids[0]), (1, ids[1]), (1, ids[2]), (3, 99)]);
     assert_eq!(ui.queued_draw_command_count(), 2);
     ui.end_frame();
-    ui.begin_overlay_frame();
+    ui.begin_presentation_overlay_frame();
     ui.begin_window_projection();
     ui.project_windows(|_| panic!("prior frame leaked"));
     ui.end_frame();

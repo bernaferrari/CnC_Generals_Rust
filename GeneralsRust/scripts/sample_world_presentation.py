@@ -1203,7 +1203,7 @@ def private_game_host(args, *, reuse=False, trace=False, options="", handoff=Fal
             command.append("-novsync")
         if args.hud:
             command.append(f"-hud={args.hud}")
-        env = dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")
+        env = dict(os.environ, RUST_LOG="error")
         if args.verify_frozen_capture:
             env.update(GENERALS_GOLDEN_CAPTURE=str(directory / "golden.png"),
                        GENERALS_GOLDEN_LOGIC_FRAME=str(args.end_tick), GENERALS_GOLDEN_STATE="ingame")

@@ -26,8 +26,6 @@ use super::ui_renderer::{UIRect, UIRenderer, UIRendererError};
 
 use crate::display::view::{IPoint2, Point3, with_tactical_view, with_tactical_view_ref};
 use crate::game_text::GameText;
-use crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text;
-use crate::gui::game_window::{GameWindow, WindowStatus};
 use crate::helpers::PendingCommand;
 use crate::input::keyboard::KeyboardState;
 use crate::input::mouse::{ButtonState, MouseButton, MouseState};

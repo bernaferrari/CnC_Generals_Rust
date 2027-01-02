@@ -1,15 +1,17 @@
 //! Native ChallengeMenu.cpp roster. The decorated action IDs retain authored
 //! persona indices, including holes left by disabled generals.
 use super::{
-    ChallengeCard, CnCGameEngine, GENERAL_POSITION, MenuAction, MenuControl, MenuScreen,
-    WindowManager, challenge_text,
+    ChallengeCard, CnCGameEngine, MenuAction, MenuControl, MenuScreen,
+    UiState, challenge_text,
 };
 use game_client::gui::{
     challenge_generals::{ChallengeGenerals, GeneralPersona},
     menu_audio::MenuAudioHandle,
-    shell::main_menu,
+    campaign_launch,
 };
 
+/// Action id prefix; the persona index follows it.
+const GENERAL_POSITION: &str = "ChallengeMenu.wnd:GeneralPosition";
 const LAYOUT: &str = "challengemenu.wnd";
 const PLAY: &str = "ChallengeMenu.wnd:ButtonPlay";
 const BACK: &str = "ChallengeMenu.wnd:ButtonBack";
@@ -22,7 +24,7 @@ pub(super) struct GeneralPicker {
 }
 
 pub(super) fn card(
-    manager: &WindowManager,
+    manager: &UiState,
     general: &GeneralPersona,
     index: usize,
     enabled: bool,
@@ -64,7 +66,7 @@ fn persona(catalog: &ChallengeGenerals, name: &str) -> Option<usize> {
 }
 
 impl GeneralPicker {
-    fn screen(&self, manager: &WindowManager, catalog: &ChallengeGenerals) -> MenuScreen {
+    fn screen(&self, manager: &UiState, catalog: &ChallengeGenerals) -> MenuScreen {
         let label = |key: &str, fallback: &str| {
             let text = challenge_text(manager, key);
             if text.trim().is_empty() || text == key {
@@ -119,7 +121,7 @@ impl GeneralPicker {
 impl CnCGameEngine {
     pub(super) fn open_native_general(&mut self, difficulty: u8) -> Result<(), String> {
         self.with_receiving_menu_effects(|effects| {
-            main_menu::launch_native_campaign("", difficulty, true, effects)
+            campaign_launch::launch_campaign("", difficulty, true, effects)
         })??;
         if let Some(host) = self.application.gpui_menu.as_mut() {
             host.navigation.general = Some(GeneralPicker::default());
@@ -131,11 +133,9 @@ impl CnCGameEngine {
         let picker = self.application.gpui_menu.as_ref()?.navigation.general.as_ref()?;
         let catalog = self.control.game_client.challenge_generals();
         self.control.game_client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| {
-                manager
-                    .modal_window()
-                    .is_none()
+            .ui_owner()
+            .with_manager(|manager| {
+                true
                     .then(|| picker.screen(manager, catalog))
             })
     }
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn roster_needs_no_windows_and_keeps_authored_selection() {
-        let manager = WindowManager::new();
+        let manager = UiState::new();
         let mut catalog = ChallengeGenerals::new();
         for (index, general) in catalog.challenge_generals_mut().iter_mut().enumerate() {
             general.set_starts_enabled(matches!(index, 2 | 10));
@@ -277,6 +277,5 @@ mod tests {
         assert!(!cards[0].selected);
         assert!(cards[1].selected);
         assert_eq!(cards[1].name, "ChallengeMenu.wnd:GeneralPosition10");
-        assert!(manager.get_window_list().is_empty());
     }
 }

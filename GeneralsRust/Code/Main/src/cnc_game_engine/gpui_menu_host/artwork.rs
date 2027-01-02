@@ -113,7 +113,7 @@ fn menu_image(image: image::DynamicImage) -> MenuImage {
 /// custom artwork costs one lookup.
 #[derive(Default)]
 pub(super) struct MenuArtCache {
-    images: BTreeMap<(String, bool), Option<MenuImage>>,
+    images: std::collections::BTreeMap<(String, bool), Option<MenuImage>>,
 }
 
 impl MenuArtCache {

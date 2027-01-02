@@ -63,22 +63,19 @@ fn wnd_stamps_single_use_subdued_and_unsellable() {
 
     #[cfg(feature = "game_client")]
     {
-        let owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| {
-                let mut bar = game_client::gui::control_bar::ControlBar::new();
-                frame.apply_to_control_bar(&mut bar, manager, effects);
-                let residual = bar.presentation_availability();
-                assert!(
-                    residual.single_use_used,
-                    "leftover WND must stamp SINGLE_USE"
-                );
-                assert!(residual.disabled_subdued, "leftover WND must stamp SUBDUED");
-                assert!(
-                    residual.script_unsellable,
-                    "leftover WND must stamp SCRIPT_UNSELLABLE"
-                );
-            });
+        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
+            let mut bar = game_client::gui::control_bar::ControlBar::new();
+            frame.apply_to_control_bar(&mut bar, effects);
+            let residual = bar.presentation_availability();
+            assert!(
+                residual.single_use_used,
+                "leftover WND must stamp SINGLE_USE"
+            );
+            assert!(residual.disabled_subdued, "leftover WND must stamp SUBDUED");
+            assert!(
+                residual.script_unsellable,
+                "leftover WND must stamp SCRIPT_UNSELLABLE"
+            );
         });
     }
 }

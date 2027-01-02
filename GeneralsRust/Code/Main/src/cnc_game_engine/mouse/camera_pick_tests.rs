@@ -68,67 +68,6 @@ fn zero_vertical_wheel_does_not_reach_lookat_side_effects() {
     // side effect (stamp, GameClient injection, zoom, or stopScrolling).
 }
 
-#[cfg(feature = "game_client")]
-#[test]
-fn wnd_wheel_mapping_matches_cpp_zero_spin_direction() {
-    use game_client::gui::game_window::WindowMessage;
-    use winit::{dpi::PhysicalPosition, event::MouseScrollDelta};
-
-    let map = super::ui_dispatch::window_message_for_mouse_wheel;
-
-    // C++ emits no message for raw wheelPos == 0. For a nonzero raw event
-    // whose /120 spin truncates to zero, WindowXlat's spin > 0 / else branch
-    // still maps the message to WHEEL_DOWN (WindowXlat.cpp:106-112).
-    assert_eq!(map(&MouseScrollDelta::LineDelta(0.0, 0.0)), None);
-    assert_eq!(map(&MouseScrollDelta::LineDelta(1.0, 0.0)), None);
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, -0.0)),
-        None,
-        "signed zero vertical delta has no C++ raw wheel message"
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, 0.5)),
-        Some(WindowMessage::WheelDown),
-        "raw +60 becomes spin 0, whose WindowXlat else branch is WheelDown"
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, -0.5)),
-        Some(WindowMessage::WheelDown),
-        "raw -60 also becomes spin 0 and WheelDown"
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, 1.0)),
-        Some(WindowMessage::WheelUp)
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, -1.0)),
-        Some(WindowMessage::WheelDown)
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, 3.0)),
-        Some(WindowMessage::WheelUp)
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::LineDelta(0.0, -3.0)),
-        Some(WindowMessage::WheelDown)
-    );
-
-    // Retain Main's existing PixelDelta-to-lines WND policy; CPP parity for
-    // platform pixel deltas is not established by this test.
-    assert_eq!(
-        map(&MouseScrollDelta::PixelDelta(PhysicalPosition::new(
-            0.0, 16.0
-        ))),
-        Some(WindowMessage::WheelUp)
-    );
-    assert_eq!(
-        map(&MouseScrollDelta::PixelDelta(PhysicalPosition::new(
-            0.0, -16.0
-        ))),
-        Some(WindowMessage::WheelDown)
-    );
-}
-
 #[test]
 fn mouse_ray_extrapolates_beyond_viewport_like_cpp() {
     // W3DConvert.cpp:75-76 converts the raw screen pixel, even when capture

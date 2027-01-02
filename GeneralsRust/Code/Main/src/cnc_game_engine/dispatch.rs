@@ -13,7 +13,6 @@ pub(super) struct RuntimeWorldStatus {
     pub(super) kills: u32,
     pub(super) construction: Option<crate::executable_smoke::ConstructionStatus>,
     pub(super) radar_pixels: u32,
-    pub(super) radar_reference: String,
     pub(super) local_base: Option<glam::Vec3>,
 }
 
@@ -418,8 +417,7 @@ impl CnCGameEngine {
         (!in_shell_game || !in_game) && show_score_screen
     }
 
-    /// C++ `TheShell->push("Menus/ScoreScreen.wnd"); TheShell->showShell(FALSE)`
-    /// (`GameLogicDispatch.cpp:248-249`).
+    /// C++ shows the score screen over the shell (`GameLogicDispatch.cpp:248-249`).
     pub(super) fn host_push_score_screen_like_cpp(
         &mut self,
         end_frame: u32,
@@ -448,40 +446,8 @@ impl CnCGameEngine {
                 map_name: self.presentation_or_boot_map_name(),
                 recorded_replay,
             };
-            #[cfg(gpui_menu_native)]
-            if self.open_native_score(&snapshot)? {
-                self.shell.shell_menu_active = true;
-                self.set_runtime_host_ui_screen_override(Some("ScoreScreen"));
-                return Ok(());
-            }
-            self.control.game_client
-                .window_manager_owner_ref()
-                .try_with_manager(|manager| {
-                    manager.transition_set_group("FadeWholeScreen", false, None)
-                })
-                .ok_or_else(|| {
-                    "ScoreScreen requires released receiving WindowManager".to_string()
-                })?;
-            let facts = self.receiving_menu_world_facts();
-            // Score init observes the outgoing world before reset. Host requests
-            // stay on the receiving mailbox until the enclosing clear returns;
-            // recursively draining here would run lifecycle work during clear.
-            self.control.game_client
-                .with_receiving_shell(Some(facts), |shell, effects| {
-                    game_client::system::SubsystemInterface::init(shell)?;
-                    shell.push_score_screen(snapshot, false, effects)?;
-                    shell.show_shell(false, effects)?;
-                    Ok::<_, Box<dyn std::error::Error>>(())
-                })
-                .ok_or_else(|| "ScoreScreen requires released receiving Shell".to_string())?
-                .map_err(|error| error.to_string())?;
+            self.open_native_score(&snapshot)?;
             self.shell.shell_menu_active = true;
-            self.control.game_client
-                .window_manager_owner_ref()
-                .try_with_manager(|manager| manager.transition_reverse("FadeWholeScreen", None))
-                .ok_or_else(|| {
-                    "ScoreScreen requires released receiving WindowManager".to_string()
-                })?;
         }
         self.set_runtime_host_ui_screen_override(Some("ScoreScreen"));
         Ok(())
@@ -942,32 +908,7 @@ impl CnCGameEngine {
         )
     }
 
-    /// Visible InGame UI residual for the present-frame gate: ControlBar parent
-    /// or any live WindowManager roots. Zero outside gameplay.
-    pub(super) fn runtime_host_ingame_ui_window_count(&self) -> u32 {
-        if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
-            return 0;
-        }
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client
-                .window_manager_owner()
-                .with_manager(|wm| {
-                    if wm
-                        .find_window_by_name("ControlBar.wnd:ControlBarParent")
-                        .is_some()
-                    {
-                        (wm.window_count() as u32).max(1)
-                    } else {
-                        wm.window_count() as u32
-                    }
-                })
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            0
-        }
-    }
+
 
     /// Physical OS window outer frame for status.txt clicker aim.
     /// Headless always reports zeros — there is no OS window to click.
@@ -986,29 +927,7 @@ impl CnCGameEngine {
         (x, y, w, h)
     }
 
-    /// Hittable menu gadget centers (`Name@x,y` OS screen **points**).
-    /// Headless publishes none. Geometry-only / hidden / disabled stay omitted.
-    /// Client/WND center is offset by `inner_position` so an OS clicker can aim.
-    pub(super) fn runtime_host_hittable_gadget_hits(&self) -> Vec<String> {
-        if self.host.headless {
-            return Vec::new();
-        }
-        let origin = self.application.window.inner_position().unwrap_or_default();
-        let scale = self.application.window.scale_factor().max(0.0001);
-        let ox = ((origin.x as f64) / scale).round() as i32;
-        let oy = ((origin.y as f64) / scale).round() as i32;
-        let mut hits = Vec::new();
-        for name in super::runtime::STATUS_GADGET_HIT_NAMES {
-            if let Some((x, y)) = self.named_gadget_center_if_hittable(name) {
-                // WND centers are already logical/client points (same space as
-                // inner_position after /scale). Do not divide again.
-                let sx = ox + x;
-                let sy = oy + y;
-                hits.push(format!("{name}@{sx},{sy}"));
-            }
-        }
-        hits
-    }
+
 
     pub(super) fn set_runtime_ui_state_projection(&mut self, screen: Screen) {
         self.host.base_ui_screen = Some(format!("{screen:?}"));
@@ -1019,90 +938,6 @@ impl CnCGameEngine {
             .map(|value| value.trim())
             .filter(|value| !value.is_empty())
             .map(str::to_string);
-    }
-
-    /// Samples of the actual radar terrain at clear cells, with the receiving
-    /// LeftHUD draw rectangle. Capture verification can compare real pixels
-    /// without assuming that a newly started player has explored 20% of a map.
-    #[cfg(feature = "game_client")]
-    fn runtime_radar_capture_reference(&self) -> String {
-        use game_engine::common::system::radar::{radar_draw_positions, CellShroudStatus};
-        use std::fmt::Write;
-        let radar = self.game_logic.radar();
-        if !radar.is_radar_shown() {
-            return "radar_not_shown".into();
-        }
-        let Some((x, y, width, height)) = self.control.game_client.window_manager_owner()
-            .with_manager_ref(|manager| {
-                let window = manager.find_window_by_name("ControlBar.wnd:LeftHUD")?;
-                let window = window.try_borrow().ok()?;
-                if window.is_hidden() { return None; }
-                let (x, y) = window.get_screen_position();
-                let (width, height) = window.get_size();
-                Some((x, y, width, height))
-            }) else { return "left_hud_unavailable".into() };
-        if width <= 2 || height <= 2 {
-            return "left_hud_empty".into();
-        }
-        let (ul, lr) = radar_draw_positions(x + 1, y + 1, width - 2, height - 2, radar.map_extent());
-        if lr.x <= ul.x || lr.y <= ul.y {
-            return "radar_extent_empty".into();
-        }
-        let terrain = radar.get_terrain_texture();
-        let grid = radar.get_shroud_grid();
-        const SIDE: usize = 128;
-        if terrain.len() < SIDE * SIDE * 4 || grid.len() < SIDE * SIDE {
-            return "radar_layers_unavailable".into();
-        }
-        let logical = super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
-        let capture = if self.host.headless {
-            logical
-        } else {
-            let size = self.application.window.inner_size();
-            (size.width, size.height)
-        };
-        let [x, y, width, height] = super::types::capture_rect_from_window_points(
-            [ul.x, ul.y, lr.x, lr.y],
-            logical,
-            capture,
-        );
-        let mut reference = format!("{x},{y},{width},{height}");
-        let mut samples = 0;
-        'clear_samples: for iy in (2..SIDE - 2).step_by(3) {
-            for ix in (2..SIDE - 2).step_by(3) {
-                if !(-1..=1).all(|dy| (-1..=1).all(|dx| {
-                    let index = ((iy as isize + dy) as usize) * SIDE + (ix as isize + dx) as usize;
-                    grid[index] == CellShroudStatus::Clear
-                })) {
-                    continue;
-                }
-                let p = (iy * SIDE + ix) * 4;
-                if terrain[p].max(terrain[p + 1]).max(terrain[p + 2]) < 32 {
-                    continue;
-                }
-                let _ = write!(reference, ";{},{},{},{},{}", ix, iy, terrain[p], terrain[p + 1], terrain[p + 2]);
-                samples += 1;
-                if samples == 64 { break 'clear_samples; }
-            }
-        }
-        // A uniformly colored terrain is valid. Its shroud boundary provides
-        // independent image identity and rejects an unrelated solid HUD fill.
-        for iy in (4..SIDE - 4).step_by(12) {
-            for ix in (4..SIDE - 4).step_by(12) {
-                if (-2..=2).all(|dy| (-2..=2).all(|dx| {
-                    let index = ((iy as isize + dy) as usize) * SIDE + (ix as isize + dx) as usize;
-                    grid[index] == CellShroudStatus::Shrouded
-                })) {
-                    let _ = write!(reference, ";h,{},{}", ix, iy);
-                }
-            }
-        }
-        reference
-    }
-
-    #[cfg(not(feature = "game_client"))]
-    fn runtime_radar_capture_reference(&self) -> String {
-        String::new()
     }
 
     pub(super) fn take_runtime_host_pending_capture(&mut self) -> bool {
@@ -1121,7 +956,6 @@ impl CnCGameEngine {
             kills,
             construction: self.runtime_host_construction_status(),
             radar_pixels,
-            radar_reference: self.runtime_radar_capture_reference(),
             local_base: logic.player_command_center_position(self.current_player_id),
         }
     }
@@ -1139,7 +973,6 @@ impl CnCGameEngine {
         }
         // No runtime bridge was active on submission, or its world retired.
         RuntimeWorldStatus {
-            radar_reference: "world_unavailable".into(),
             ..Default::default()
         }
     }
@@ -1196,7 +1029,6 @@ impl CnCGameEngine {
         };
         let world = self.runtime_world_status();
         let camera = self.runtime_camera_status();
-        let shell = self.runtime_shell_status();
         let render = self.runtime_render_status();
         let worker = self
             .simulation
@@ -1229,7 +1061,7 @@ impl CnCGameEngine {
             presentation_object_count: frame.map_or(0, |frame| {
                 u32::try_from(frame.objects.len()).unwrap_or(u32::MAX)
             }),
-            shell,
+            shell_active: self.shell.shell_menu_active,
             waypoint_mode: self.orders.sticky_waypoint_mode,
             window_visible: self.runtime_host_window_visible(),
             evidence: self.host.interactive_playability,
@@ -1239,32 +1071,11 @@ impl CnCGameEngine {
             host_update_timings: self.host.update_timings,
             camera: Some(camera),
             window_rect: self.runtime_host_window_outer_rect(),
-            gadget_hits: self.runtime_host_hittable_gadget_hits(),
             ..Default::default()
         }
     }
 
-    fn runtime_shell_status(&self) -> runtime::ShellStatus {
-        #[cfg(feature = "game_client")]
-        {
-            let mut status = self
-                .control
-                .game_client
-                .window_manager_owner()
-                .with_shell_ref(|shell| runtime::ShellStatus {
-                    screen_count: shell.get_screen_count() as u32,
-                    top_wnd: shell.top_filename().unwrap_or_default().to_owned(),
-                    active: shell.is_shell_active(),
-                })
-                .unwrap_or_default();
-            status.active |= self.shell.shell_menu_active;
-            status
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            Default::default()
-        }
-    }
+
 
     fn runtime_render_status(&self) -> runtime::RenderStatus {
         let pipeline = &self.render.render_pipeline;
@@ -1282,11 +1093,7 @@ impl CnCGameEngine {
             item_count: pipeline.debug_render_item_count() as u32,
             terrain_chunks: pipeline.debug_last_terrain_chunks() as u32,
             models: pipeline.debug_model_item_count() as u32,
-            ui: {
-                let pass = pipeline.debug_ui_pass_item_count() as u32;
-                let windows = self.runtime_host_ingame_ui_window_count();
-                pass.max(windows)
-            },
+            ui: pipeline.debug_ui_pass_item_count() as u32,
             selection: pipeline.debug_last_selection_indicators() as u32,
             model_missing: pipeline.debug_last_model_missing() as u32,
             frustum_culled: pipeline.debug_last_frustum_culled() as u32,

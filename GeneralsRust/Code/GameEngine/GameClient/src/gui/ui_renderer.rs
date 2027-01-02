@@ -177,7 +177,6 @@ pub struct WindowPaint<'a> {
 /// A delegated callback occupies the same position as its WND paint would.
 pub enum WindowOutput<'a> {
     Paint(WindowPaint<'a>),
-    Control(i32),
     Image(&'a WindowImage, &'a TextureView, Option<UIRect>),
 }
 
@@ -220,7 +219,6 @@ pub struct RenderStats {
 
 /// UI Renderer - main rendering system
 pub struct UIRenderer {
-    pub(super) native_widget_state: crate::gui::w3d_gadget_draw::NativeWidgetDrawState,
     pub(super) device: Arc<Device>,
     pub(super) queue: Arc<Queue>,
 
@@ -292,7 +290,6 @@ impl UIRenderer {
         let gpu = UiGpuResources::new(&device, &queue, format);
 
         Ok(Self {
-            native_widget_state: Default::default(),
             device,
             queue,
             pipelines: gpu.pipelines,
@@ -410,7 +407,6 @@ impl UIRenderer {
     /// End the current frame
     pub fn end_frame(&mut self) {
         self.projection.start = None;
-        self.projection.controls.clear();
         self.projection.images.clear();
         self.projection.labels.clear();
         self.projection.video.clear();

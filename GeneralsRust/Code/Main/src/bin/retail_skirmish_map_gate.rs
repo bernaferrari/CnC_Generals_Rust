@@ -51,7 +51,7 @@ fn main() {
     let retail_map = !ExecutableSmokeResult::map_is_shell_for_claim(&r.map_seen);
     let pass = r.executable_host_ok
         && r.reached_menu
-        && r.shell_wnd_ok
+        && r.shell_ok
         && r.reached_ingame
         && retail_map
         && (r.status == "success" || r.status == "success_forced_exit");
@@ -67,7 +67,7 @@ fn main() {
         r.status,
         r.executable_host_ok,
         r.reached_menu,
-        r.shell_wnd_ok,
+        r.shell_ok,
         r.reached_ingame,
         r.map_seen,
         r.detail

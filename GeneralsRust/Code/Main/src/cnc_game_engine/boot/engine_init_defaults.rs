@@ -44,9 +44,7 @@ impl ShellSession {
         Self {
             shell_menu_active: false,
             #[cfg(feature = "game_client")]
-            replay_menu_metadata:
-                game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application(
-                ),
+            replay_metadata_limits: game_client::gui::replay_menu::replay_metadata_limits(),
             menu_loading_tick_accumulator: Duration::ZERO,
             menu_loading_last_tick: Instant::now(),
             active_menu_shell_hook: None,

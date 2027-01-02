@@ -203,7 +203,7 @@ impl GeneralsGpuiHostView {
         if let Some(host) = engine.application.gpui_menu.as_mut()
             && host
                 .surface
-                .finish(window, !self.menu_visible && host.hud_enabled)
+                .finish(window, !self.menu_visible)
         {
             cx.notify();
         }

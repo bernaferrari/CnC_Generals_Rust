@@ -3,7 +3,7 @@
 use super::campaign_launch_host_bridge::{
     HostCampaignLaunchDescriptor, MenuHostRequest, MenuLaunchSource,
 };
-use super::game_window::WindowEventEffects;
+use super::ui_effects::UiEffects;
 use game_engine::common::{
     game_common::LOGICFRAMES_PER_SECOND, ini::ensure_player_templates_loaded,
     rts::player_template::get_player_template_store,
@@ -14,7 +14,7 @@ use generals_game_domain::primitives::GAME_SINGLE_PLAYER;
 /// catalog, which stays stable while other generals are hidden.
 ///
 /// Returns false when the general cannot be started yet.
-pub fn launch(index: usize, effects: &mut WindowEventEffects<'_>) -> bool {
+pub fn launch(index: usize, effects: &mut UiEffects<'_>) -> bool {
     if effects.menu_lifecycle_pending() {
         return false;
     }

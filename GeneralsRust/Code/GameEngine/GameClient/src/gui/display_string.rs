@@ -17,7 +17,6 @@ use crate::draw_group_info::DrawGroupInfo;
 use crate::game_text::GameText;
 
 use super::font::{FontDesc, GameFont, get_font_library};
-use super::game_window::GameFont as LegacyGameFont;
 use super::ui_renderer::{UIRect, UIRenderer};
 
 pub type DisplayStringHandle = Rc<RefCell<DisplayString>>;
@@ -105,30 +104,6 @@ impl DisplayFontSource for &GameFont {
         }
         Arc::new(
             GameFont::new(self.desc.clone())
-                .or_else(|_| GameFont::new(FontDesc::default()))
-                .unwrap_or_else(|_| {
-                    GameFont::new(FontDesc::new(
-                        DEFAULT_FONT_NAME,
-                        DEFAULT_FONT_SIZE,
-                        DEFAULT_FONT_BOLD,
-                    ))
-                    .expect("fallback font should be constructible")
-                }),
-        )
-    }
-}
-
-impl DisplayFontSource for &LegacyGameFont {
-    fn same_as_installed(&self, current: &GameFont) -> bool {
-        current.desc == self.to_font_desc()
-    }
-    fn to_display_font(self) -> Arc<GameFont> {
-        let desc = self.to_font_desc();
-        if let Ok(font) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&desc) {
-            return font;
-        }
-        Arc::new(
-            GameFont::new(desc)
                 .or_else(|_| GameFont::new(FontDesc::default()))
                 .unwrap_or_else(|_| {
                     GameFont::new(FontDesc::new(
@@ -304,9 +279,9 @@ impl DisplayString {
         y: i32,
         color: u32,
         drop_color: u32,
-        draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
+        renderer: &mut crate::gui::UIRenderer,
     ) {
-        self.draw_with_drop(x, y, color, drop_color, 1, 1, draw_context);
+        self.draw_with_drop(x, y, color, drop_color, 1, 1, renderer);
     }
 
     pub fn draw_with_drop(
@@ -317,11 +292,9 @@ impl DisplayString {
         drop_color: u32,
         x_drop: i32,
         y_drop: i32,
-        draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
+        renderer: &mut crate::gui::UIRenderer,
     ) {
-        let _ = draw_context.with_renderer(|renderer, display_facts| {
-            self.draw_with_renderer(renderer, x, y, color, drop_color, x_drop, y_drop);
-        });
+        self.draw_with_renderer(renderer, x, y, color, drop_color, x_drop, y_drop);
     }
 
     pub fn draw_with_renderer(
@@ -953,7 +926,7 @@ impl SubsystemInterface for DisplayStringManager {
     }
 }
 
-// Owned on WindowManagerOwner.display_string_manager (live peel / cfg(test) TLS).
+// Owned on UiOwner.display_string_manager (live peel / cfg(test) TLS).
 #[cfg(test)]
 thread_local! {
     static TEST_DISPLAY_STRING_MANAGER: RefCell<DisplayStringManager> =

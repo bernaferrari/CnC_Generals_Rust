@@ -14,7 +14,6 @@ use super::{
 #[derive(Default)]
 pub(super) struct WindowProjection {
     pub(super) start: Option<usize>,
-    pub(super) controls: Vec<(usize, i32)>,
     pub(super) images: Vec<(usize, WindowImage)>,
     pub(super) defer_images: bool,
     pub(super) labels: Vec<(usize, TextLayout, Box<str>, bool)>,
@@ -113,8 +112,7 @@ impl UIRenderer {
     /// queues the same calls on the normal WGPU frame.
     pub fn set_screen_hud_projection(&mut self, world_epoch: Option<u64>) {
         if self.screen_hud.as_ref().map(|hud| hud.world_epoch) != world_epoch {
-            // A render-only wake may be the first frame after Ctrl+Shift+H.
-            // The classic batch includes screen text that GPUI now owns.
+            // Screen text of the previous world must not survive into this one.
             self.clear_client_presentation();
             self.screen_hud = world_epoch.map(|world_epoch| {
                 Box::new(ScreenHud {
@@ -149,7 +147,6 @@ impl UIRenderer {
     pub fn begin_window_projection(&mut self) {
         self.projection.start = Some(self.frame_buffers.queued_draws.len());
         self.projection.defer_images = true;
-        self.projection.controls.clear();
         self.projection.images.clear();
     }
 
@@ -182,18 +179,6 @@ impl UIRenderer {
         true
     }
 
-    /// Consecutive controls can share a GPU command boundary. Keep their
-    /// callback order, including controls before or after all ordinary draws.
-    pub(crate) fn mark_projected_control(&mut self, id: i32) -> bool {
-        if self.projection.start.is_none() {
-            return false;
-        }
-        self.projection
-            .controls
-            .push((self.frame_buffers.queued_draws.len(), id));
-        true
-    }
-
     /// Deliver callback output in repaint order, retaining unsupported GPU
     /// resources in the original pass. Text is always owned by the host.
     pub fn project_windows(&mut self, mut accept: impl FnMut(WindowOutput<'_>) -> bool) {
@@ -223,7 +208,6 @@ impl UIRenderer {
         }
         let buffers = &mut self.frame_buffers;
         let mut labels = self.projection.labels.iter().peekable();
-        let mut controls = self.projection.controls.iter().copied().peekable();
         let mut index = 0;
         let mut images = self.projection.images.iter().peekable();
         buffers.queued_draws.retain_mut(|draw| {
@@ -231,9 +215,6 @@ impl UIRenderer {
             index += 1;
             if i < start {
                 return true;
-            }
-            while let Some((_, id)) = controls.next_if(|(key, _)| *key == i) {
-                accept(WindowOutput::Control(id));
             }
             if let Some((_, image)) = images.next_if(|(key, _)| *key == i) {
                 let texture = draw
@@ -275,8 +256,5 @@ impl UIRenderer {
                 clip: draw.scissor_rect,
             })) && text.is_none()
         });
-        for (_, id) in controls {
-            accept(WindowOutput::Control(id));
-        }
     }
 }

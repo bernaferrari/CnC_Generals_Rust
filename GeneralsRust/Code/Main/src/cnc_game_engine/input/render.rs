@@ -1075,8 +1075,8 @@ impl CnCGameEngine {
         if let Some(renderer) = self.control.game_client.ui_renderer_mut() {
             renderer.set_screen_size(width, height);
         }
-        self.control.game_client.window_manager_owner().with_manager(|manager| {
-            manager.set_screen_size(width as i32, height as i32);
+        self.control.game_client.ui_owner().update(|ui| {
+            ui.set_screen_size(width as i32, height as i32);
         });
         true
     }

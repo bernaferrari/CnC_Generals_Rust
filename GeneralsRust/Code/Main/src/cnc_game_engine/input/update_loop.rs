@@ -213,7 +213,7 @@ impl CnCGameEngine {
                     {
                         self.host.campaign_map_override = None;
                     }
-                    self.hide_shell_menu()?;
+                    self.hide_shell_menu();
                 }
             }
             GameState::Loading => {
@@ -277,28 +277,7 @@ impl CnCGameEngine {
                 info!("Entering InGame state");
                 self.outcome.ingame_entered_at = Some(Instant::now());
                 self.host_set_paused(false);
-                #[cfg(feature = "game_client")]
-                {
-                    if let Err(error) = self.with_receiving_menu_shell(|shell, effects| {
-                        shell.hide_with_effects(true, effects);
-                        shell.set_shell_active(false);
-                    }) {
-                        log::warn!("receiving Shell hide failed: {error}");
-                    }
-                    self.control.game_client
-                        .window_manager_owner()
-                        .with_manager(|manager| {
-                            for name in [
-                                "SkirmishGameOptionsMenu.wnd:SkirmishGameOptionsMenuParent",
-                                "MainMenu.wnd:MainMenuParent",
-                            ] {
-                                if let Some(window) = manager.find_window_by_name(name) {
-                                    let _ = manager.hide_window(&window, true);
-                                }
-                            }
-                        });
-                    self.shell.shell_menu_active = false;
-                }
+                self.hide_shell_menu();
                 self.ensure_gameplay_layouts();
                 self.control.ui_manager
                     .transition_to_screen(crate::ui::Screen::GameHUD);
@@ -551,29 +530,16 @@ impl CnCGameEngine {
             return Ok(None);
         }
         // A Control Bar click belongs to the world visible when the click was
-        // made.  Drain it before a same-frame PopupSaveLoad request can swap
-        // the authoritative world underneath it.
+        // made.
         #[cfg(feature = "game_client")]
         self.host_tick_control_bar_bridge();
-        // OptionsMenu owns its retail checkbox WND; Main owns the live camera
-        // input path. Drain preference updates after the callback unwinds and
-        // before state-specific camera work observes them.
+        // Preference updates reach the camera before its state-specific work.
         #[cfg(feature = "game_client")]
         self.host_tick_options_bridge();
-        // `ControlBar.wnd:LeftHUD` is also part of the retail Control Bar.
-        // Its WND callback queues typed geometry/provenance, while Main owns
-        // the WGPU minimap/FOW conversion and the authoritative world order.
         #[cfg(feature = "game_client")]
         self.host_tick_minimap_bridge();
-        // PopupSaveLoad owns the retail WND sequence, but Main owns the only
-        // Rust snapshot world.  Drain requests after input/UI callbacks have
-        // unwound, before the frame's state-specific work observes a load.
-        #[cfg(feature = "game_client")]
-        self.host_tick_popup_save_load_bridge();
-        // C++ `ToggleQuitMenu` owns the visible WND, while Main owns the only
-        // offline simulation.  Reconcile after popup callbacks have unwound so
-        // a real QuitMenu ButtonReturn/Exit/Restart cannot leave host time
-        // paused (or running) independently of the rendered WND.
+        // A confirmed exit, restart or return takes effect before this frame's
+        // state-specific work.
         #[cfg(feature = "game_client")]
         self.host_tick_quit_menu_bridge()?;
         // C++ ScriptEngine.cpp:5514-5518 appends MSG_CLEAR_GAME_DATA when the
@@ -604,15 +570,6 @@ impl CnCGameEngine {
         // State-based update logic - matches C++ GameEngine::update() conditional updates
         match self.transition.current_state {
             GameState::Menu => {
-                // First-run C++ hides the dropdown until CHAR/mouse. If the
-                // player is staring at terrain with no chrome, reveal after
-                // ~1.5s so Single Player / Skirmish become visible.
-                #[cfg(feature = "game_client")]
-                if self.shell.menu_world_frames_rendered == 45 {
-                    let _ = self.with_receiving_menu_effects(|effects| {
-                        game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
-                    });
-                }
                 // Menu client residual via host helper.
                 match self.host_tick_menu_client(visual_dt, dt) {
                     Ok(true) => return Ok(None),
@@ -673,7 +630,7 @@ impl CnCGameEngine {
             let planning = self.live_multiplayer.is_none()
                 && self.replay.seek_target.is_none()
                 && self.application.gpui_menu.as_ref().is_some_and(|h| {
-                    h.hud_enabled && (h.freeze || h.fork_prompt)
+                    h.freeze || h.fork_prompt
                         && (h.modern_camera || self.presentation_or_boot_in_replay_game())
                 });
             #[cfg(not(gpui_menu_native))]
@@ -724,11 +681,7 @@ impl CnCGameEngine {
                 // C++ ConnectionManager.cpp:599-612: DisconnectChat routes to
                 // TheDisconnectMenu->showChat, never to the in-game chat panel.
                 if line.is_disconnect {
-                    let formatted = format!("[{sender_name}] {}", line.message);
-                    #[cfg(feature = "game_client")]
-                    self.control.game_client.show_disconnect_chat(&formatted);
-                    #[cfg(not(feature = "game_client"))]
-                    let _ = formatted;
+                    log::info!("Disconnect chat from {sender_name}: {}", line.message);
                     continue;
                 }
                 // C++ ConnectionManager.cpp:639-652: enforce target_mask,

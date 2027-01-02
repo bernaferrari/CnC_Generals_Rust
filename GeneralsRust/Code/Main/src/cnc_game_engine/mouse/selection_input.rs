@@ -391,10 +391,13 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn build_grid_mode(&self) -> i32 {
         #[cfg(gpui_menu_native)]
-        if self.control.control_bar.native_hud() {
-            return self.modern_setting("ModernBuildGrid", 0);
+        {
+            self.modern_setting("ModernBuildGrid", 0)
         }
-        0
+        #[cfg(not(gpui_menu_native))]
+        {
+            0
+        }
     }
 
     pub(in crate::cnc_game_engine) fn align_build_point(&self, point: Vec3) -> Vec3 {
@@ -1326,7 +1329,7 @@ impl CnCGameEngine {
                         region_hi,
                         viewport,
                     );
-                    matches_stack.unwrap_or(true) && !self.host_object_id_blocked_by_opaque_hud(id)
+                    matches_stack.unwrap_or(true)
                 })
                 .collect();
             (garrison_target, boxed, add_to_group, current)

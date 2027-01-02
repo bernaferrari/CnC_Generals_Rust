@@ -847,7 +847,7 @@ impl CnCGameEngine {
                 {
                     #[cfg(feature = "game_client")]
                     {
-                        self.toggle_owned_control_bar(true);
+                        self.toggle_owned_control_bar();
                     }
                     self.game_hud_mut().toggle_visibility();
                     info!(
@@ -1442,7 +1442,7 @@ impl CnCGameEngine {
                     }
                     #[cfg(feature = "game_client")]
                     {
-                        self.toggle_owned_control_bar(true);
+                        self.toggle_owned_control_bar();
                     }
                     self.game_hud_mut().toggle_visibility();
                     true
@@ -1569,31 +1569,19 @@ impl CnCGameEngine {
 
     #[cfg(feature = "game_client")]
     pub(super) fn communicator_accepts_key(&self) -> bool {
-        if self.transition.current_state != GameState::InGame
-            || (self.game_logic.isInNetworkGame() && !self.control.control_bar.native_hud())
-            || self.control.chat_panel.is_open()
-            || self.control.control_bar.get_science_state().is_visible
-            || self.control.game_client.quit_menu_visible()
-        {
-            return false;
-        }
-        self.control.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-            manager.modal_window().is_none() && !manager.get_focus().is_some_and(|focus| {
-                matches!(focus.borrow().widget(), Some(game_client::gui::WindowWidget::TextEntry(_)))
-            })
-        })
+        self.transition.current_state == GameState::InGame
+            && !self.control.chat_panel.is_open()
+            && !self.control.control_bar.get_science_state().is_visible
+            && !self.control.game_client.quit_menu_visible()
     }
 
     /// DiplomacyInput handles Escape with HideDiplomacy, never ToggleDiplomacy.
     #[cfg(feature = "game_client")]
     pub(super) fn dismiss_communicator(&mut self) {
         let result = self.with_receiving_menu_effects(|effects| {
-            effects.with_manager(|manager, effects| {
-                game_client::gui::callbacks::hide_diplomacy(false, manager, effects)
-                    .map_err(|error| error.to_string())
-            })
+            game_client::gui::callbacks::hide_diplomacy(effects)
         });
-        if let Err(error) = result.and_then(|result| result) {
+        if let Err(error) = result {
             log::warn!("Could not close the briefing window: {error}");
         }
     }
@@ -1601,20 +1589,19 @@ impl CnCGameEngine {
     /// CommandXlat MSG_META_DIPLOMACY and PopupCommunicator share one window.
     pub(super) fn toggle_diplomacy_panel_hotkey(&mut self) {
         #[cfg(feature = "game_client")]
-        if self.control.control_bar.native_hud() || !self.game_logic.isInNetworkGame() {
+        {
             let result = self.with_receiving_menu_effects(|effects| {
-                effects.with_manager(|manager, effects| {
-                    game_client::gui::callbacks::toggle_diplomacy(false, manager, effects, None)
-                        .map_err(|error| error.to_string())
-                })
+                game_client::gui::callbacks::toggle_diplomacy(effects)
             });
             if let Err(error) = result.and_then(|result| result) {
                 log::warn!("Could not toggle the briefing window: {error}");
             }
-            return;
         }
-        self.sync_diplomacy_panel_from_world();
-        self.control.diplomacy_panel.toggle();
+        #[cfg(not(feature = "game_client"))]
+        {
+            self.sync_diplomacy_panel_from_world();
+            self.control.diplomacy_panel.toggle();
+        }
     }
 
     pub(super) fn sync_diplomacy_panel_from_world(&mut self) {

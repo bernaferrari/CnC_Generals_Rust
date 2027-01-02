@@ -14,24 +14,13 @@ impl GameLogic {
         &mut self,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let upgrade_observer = self.receiving_upgrade_tooltip_observer();
-        let game_ending = ui.script_events.map_or_else(
-            || self.owned_script_game_ending(),
-            |recipient| recipient.is_game_ending(),
-        );
         let Some(ui) = ui.ui.as_mut() else {
             return;
         };
         // Catch up detached/headless intent on the next receiving Client loan.
         ui.weather_visible(self.battle.environment.weather_state.visible);
         for enabled in std::mem::take(&mut self.view.session_view.pending_letterbox_visibility) {
-            ui.letterbox(
-                &mut self.view.session_view.camera,
-                enabled,
-                matches!(self.rules.match_rules.game_mode, GameMode::Replay),
-                game_engine::common::thing::receiving_module_content::UpgradeTooltipSource::Receiving(&upgrade_observer),
-                game_ending,
-            );
+            ui.letterbox(&mut self.view.session_view.camera, enabled);
             self.view
                 .session_view
                 .letterbox_visibility_delivered_since_present = true;
@@ -402,14 +391,7 @@ impl GameLogic {
         self.deliver_pending_script_ui(ui);
         for last in hooks.drain_letterbox_events() {
             if let Some(ui) = ui.ui.as_mut() {
-                let upgrade_observer = self.receiving_upgrade_tooltip_observer();
-                ui.letterbox(
-                    &mut self.view.session_view.camera,
-                    last,
-                    matches!(self.rules.match_rules.game_mode, GameMode::Replay),
-                    game_engine::common::thing::receiving_module_content::UpgradeTooltipSource::Receiving(&upgrade_observer),
-                    interpreter.is_game_ending(),
-                );
+                ui.letterbox(&mut self.view.session_view.camera, last);
                 self.view
                     .session_view
                     .letterbox_visibility_delivered_since_present = true;

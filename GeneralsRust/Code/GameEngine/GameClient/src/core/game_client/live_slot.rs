@@ -175,7 +175,7 @@ impl GameClient {
         &'a mut crate::snow::SnowManager,
         NativeDrawableOwner<'a>,
         &'a mut crate::gui::command_hints::CommandHintState,
-        crate::gui::game_window::WindowEventEffects<'a>,
+        crate::gui::ui_effects::UiEffects<'a>,
         &'a mut crate::message_stream::message_stream::MessageStream,
         &'a std::sync::RwLock<crate::game_text::GameText>,
     ) {
@@ -192,38 +192,20 @@ impl GameClient {
             &mut self.effects.snow,
             drawable_owner,
             &mut self.effects.command_hints,
-            crate::gui::game_window::WindowEventEffects {
+            crate::gui::ui_effects::UiEffects {
                 cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
-                control_bar_observation: None,
-                menu_audio: None,
-                input_provenance:
-                    crate::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-                standalone_view: None,
                 client_frame: Some(client_frame),
-                logic_frame: None,
                 ui: self.subsystem_manager.in_game_ui.as_mut(),
-                payloads: Default::default(),
-                pending_window_callbacks: Default::default(),
-                diplomacy_world: None,
                 menus: Some(
                     self.shell
                         .menu_manager
-                        .receiving_menus(self.input.authority),
+                        .receiving_menus(),
                 ),
-                manager: None,
-                ime: Some(&mut self.ui.ime),
-                window_manager_owner: Some(&self.ui.window_manager_owner),
-                selected_window: None,
-                lent_windows: Vec::new(),
-                emitted_messages: emitted,
-                pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.shell.campaign_manager),
-                main_menu: Some(&mut self.shell.main_menu),
-                menu_world: None,
+                ui_owner: Some(&self.ui.ui_owner),
+                                campaign_manager: Some(&mut self.shell.campaign_manager),
                 menu_host: Some(&mut self.shell.menu_host),
                 script_display: Some(&mut self.scripts.display),
-                window_videos: Some(&mut self.media.window_videos.challenge),
-                pending_main_menu_actions: Vec::new(),
+                ..crate::gui::ui_effects::UiEffects::new(emitted)
             },
             &mut self.input.message_stream,
             text,

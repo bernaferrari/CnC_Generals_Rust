@@ -30,7 +30,7 @@ fn main() {
     // EXECUTABLE_SMOKE_WINDOWED=1: launch the child with
     // `-runtime_host=windowed -windowed` (real visible OS window) and drive
     // the same automated control-file chain. Physical five-flag latches
-    // (wnd_widget_tree_nav / interactive_gameplay) still require real OS
+    // (menu_navigation / interactive_gameplay) still require real OS
     // mouse input; injects keep them honest.
     let windowed = std::env::var("EXECUTABLE_SMOKE_WINDOWED")
         .map(|v| !(v == "0" || v.eq_ignore_ascii_case("false")))

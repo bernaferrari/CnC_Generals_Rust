@@ -82,10 +82,10 @@ impl SmokeGate {
         finished
             && r.executable_host_ok
             && match self {
-                Self::BootShellMenu => r.reached_menu && r.shell_wnd_ok,
+                Self::BootShellMenu => r.reached_menu && r.shell_ok,
                 Self::LoadRetailMap => {
                     r.reached_menu
-                        && r.shell_wnd_ok
+                        && r.shell_ok
                         && r.reached_ingame
                         && !ExecutableSmokeResult::map_is_shell_for_claim(&r.map_seen)
                 }

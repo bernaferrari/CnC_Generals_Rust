@@ -27,19 +27,13 @@ impl CnCGameEngine {
         } else {
             None
         };
-        let owner = self.control.game_client.window_manager_owner();
         let bar = &mut self.control.control_bar;
-        let client = &mut self.control.game_client;
         self.game_logic.apply_receiving_rank_science(id, action, default_general_name, None, &mut |event| {
             match event {
                 ReceivingRankScienceUi::ScienceAdded => bar.mark_ui_dirty(),
                 ReceivingRankScienceUi::RankChanged { purchase_points }
                 | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
-                    if let Some(ui) = client.in_game_ui_subsystem_mut() {
-                        owner.with_manager(|manager| {
-                            bar.on_receiving_player_rank_or_points_changed(manager, ui, purchase_points);
-                        });
-                    }
+                    bar.on_rank_or_points_changed(purchase_points);
                 }
             }
         })?;
@@ -207,13 +201,6 @@ impl CnCGameEngine {
         {
             let gc = &mut self.control.game_client;
             gc.set_session_model_environment(lighting, weather_is_snowy);
-            if early_menu_frame {
-                debug!(
-                    "Menu update_internal: calling gc.ensure_shell_visible (menu_frame={})",
-                    self.shell.menu_world_frames_rendered
-                );
-            }
-            let _ = gc.ensure_shell_visible(Some(menu_world));
             let _ = gc.create_frame_tick_message();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_input");
@@ -226,23 +213,14 @@ impl CnCGameEngine {
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_pre_draw_ui");
             }
-            let locality = self.game_logic.receiving_audio_locality_for_player(-1);
-            let audio_view = super::super::audio_view::CompletedAudioView::capture(&self.game_logic);
-            let logic = self.game_logic.host_mut();
-            let mut menu_audio = self.sound.menu_audio.lend(
-                &mut logic.view.session_view.audio_random,
-                logic.queued_audio_events.policy(),
-                locality,
-                audio_view,
-            );
-            let _ = gc.update_pre_draw_ui_with_menu_audio(Some(&mut menu_audio));
+            let _ = gc.update_pre_draw_ui();
             // C++ GameClient.cpp:719-741 — TerrainVisual + DisplayStringManager.
             gc.update_terrain_visual();
             let _ = gc.update_display_string_manager();
             if early_menu_frame {
                 debug!("Menu update_internal: calling gc.update_post_draw_ui");
             }
-            let _ = gc.update_post_draw_ui(Some(menu_world), None, Some(&mut menu_audio));
+            let _ = gc.update_post_draw_ui(None);
         }
         if let Some(time_of_day) = requested_time_of_day {
             self.game_logic.set_receiving_time_of_day(time_of_day);

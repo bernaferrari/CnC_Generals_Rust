@@ -24,8 +24,8 @@ enum Phase {
 
 pub(in crate::cnc_game_engine) struct Restore {
     slot: String,
-    /// Only a confirmed PopupSaveLoad request owns a QuitMenu and input receipt.
-    pub(in crate::cnc_game_engine) popup_confirmation: Option<bool>,
+    /// The pause menu asked for it, and closes once the restore succeeds.
+    pub(in crate::cnc_game_engine) from_pause_menu: bool,
     preview: SavePreview,
     image: Option<Arc<RenderImage>>,
     is_map: bool,
@@ -50,12 +50,12 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn queue_gpui_restore(
         &mut self,
         slot: &str,
-        popup_confirmation: Option<bool>,
+        from_pause_menu: bool,
     ) -> bool {
         let Some(host) = self.application.gpui_menu.as_mut() else {
             return false;
         };
-        // The WND callback has already resolved the real slot. Never look it
+        // The caller has already resolved the real slot. Never look it
         // up again by gallery index or let a double-click replace the request.
         if host.restore.is_none() {
             let preview = self
@@ -86,7 +86,7 @@ impl CnCGameEngine {
                 restore.image = Some(gpui_image(map));
                 restore.is_map = true;
             }
-            restore.popup_confirmation = popup_confirmation;
+            restore.from_pause_menu = from_pause_menu;
             host.restore = Some(restore);
         }
         true
@@ -101,7 +101,7 @@ impl Restore {
         });
         Self {
             slot,
-            popup_confirmation: None,
+            from_pause_menu: false,
             preview,
             image,
             is_map: false,

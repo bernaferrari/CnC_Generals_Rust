@@ -2,7 +2,7 @@
 //! pause receipt, restart dispatch, recorder and match teardown.
 use super::{CnCGameEngine, GameState, MenuAction, MenuControl, MenuScreen};
 use crate::game_logic::GameMode;
-use game_client::gui::callbacks::{quit_menu, replay_menu::ingress::ReplayMenuReceiver};
+use game_client::gui::callbacks::quit_menu;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Prompt {
@@ -124,10 +124,8 @@ fn pause_screen(
 
 impl CnCGameEngine {
     pub(super) fn native_mission_notice(&self) -> Option<MenuScreen> {
-        if !self.control.game_client.host_presents_startup()
-            || self.control.game_client.quit_menu_visible()
-            || !matches!(self.get_state(), GameState::InGame | GameState::Paused)
-        {
+        if self.control.game_client.quit_menu_visible()
+            || !matches!(self.get_state(), GameState::InGame | GameState::Paused) {
             return None;
         }
         let (generation, text) = self.control.game_client.native_popup_message()?;
@@ -157,10 +155,8 @@ impl CnCGameEngine {
     }
 
     pub(super) fn native_pause_screen(&self) -> Option<MenuScreen> {
-        if !self.control.game_client.host_presents_startup()
-            || !self.control.game_client.quit_menu_visible()
-            || !matches!(self.get_state(), GameState::InGame | GameState::Paused)
-        {
+        if !self.control.game_client.quit_menu_visible()
+            || !matches!(self.get_state(), GameState::InGame | GameState::Paused) {
             return None;
         }
         if let Some(screen) = self.native_saves_screen() {
@@ -168,11 +164,8 @@ impl CnCGameEngine {
         }
         let prompt = self.application.gpui_menu.as_ref()?.pause_prompt;
         self.control.game_client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| {
-                if manager.modal_window().is_some() {
-                    return None;
-                }
+            .ui_owner()
+            .with_manager(|manager| {
                 Some(pause_screen(
                     self.game_logic.game_mode(),
                     self.game_logic.script_input_enabled(),
@@ -199,22 +192,18 @@ impl CnCGameEngine {
         action: &MenuAction,
     ) -> Result<bool, String> {
         if layout == "ingamepopupmessage.wnd"
-            && self.control.game_client.host_presents_startup()
             && let MenuAction::Press(id) = action
-            && let Some(token) = id.strip_prefix("mission-notice/")
-        {
+            && let Some(token) = id.strip_prefix("mission-notice/") {
             if let Ok(generation) = token.parse() {
                 self.host_dismiss_in_game_popup_message(generation);
             }
             return Ok(true);
         }
-        if !self.control.game_client.host_presents_startup()
-            || !self.control.game_client.quit_menu_visible()
+        if !self.control.game_client.quit_menu_visible()
             || !matches!(
                 layout,
                 "quitmenu.wnd" | "quitnosave.wnd" | "quitmessagebox.wnd"
-            )
-        {
+            ) {
             return Ok(false);
         }
         let Some(host) = self.application.gpui_menu.as_mut() else {
@@ -237,16 +226,16 @@ impl CnCGameEngine {
                     // Ordinary ClearGameData ignores replay worlds. Use the
                     // recorder lifecycle for both Stop and the pause menu.
                     Prompt::Exit if self.game_logic.game_mode() == GameMode::Replay => {
-                        self.with_receiving_menu_effects(quit_menu::destroy_quit_menu)?;
+                        self.with_receiving_menu_effects(quit_menu::hide_quit_menu)?;
                         self.stop_native_replay()?;
                     }
                     Prompt::Exit => {
-                        self.with_receiving_menu_effects(quit_menu::confirm_host_exit)?;
+                        self.with_receiving_menu_effects(quit_menu::confirm_exit)?;
                         self.host_tick_quit_menu_bridge()?;
                     }
                     Prompt::Surrender => {
                         if self.native_can_surrender() {
-                            self.with_receiving_menu_effects(quit_menu::confirm_host_surrender)?;
+                            self.with_receiving_menu_effects(quit_menu::confirm_surrender)?;
                         }
                     }
                 }
@@ -255,7 +244,7 @@ impl CnCGameEngine {
         }
         match name.as_str() {
             "QuitNoSave.wnd:ButtonReturn" | "QuitMenu.wnd:ButtonReturn" => {
-                self.with_receiving_menu_effects(quit_menu::destroy_quit_menu)?;
+                self.with_receiving_menu_effects(quit_menu::hide_quit_menu)?;
                 self.host_tick_quit_menu_bridge()?;
             }
             "QuitNoSave.wnd:ButtonExit" | "QuitMenu.wnd:ButtonExit" => {

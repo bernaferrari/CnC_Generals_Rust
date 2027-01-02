@@ -1,6 +1,6 @@
-//! GPUI owns both the shell and pause galleries. 
+//! The save galleries of the shell and the pause menu.
 use super::{
-    CnCGameEngine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen, active_menu,
+    CnCGameEngine, GameState, MenuAction, MenuControl, MenuScreen,
 };
 use crate::gpui_menu::{MenuImage, MenuText, MenuTextEdit, SavePreview, save_map_label_with_text};
 use crate::save_load::{AvailableGameInfo, SaveFileType};
@@ -17,13 +17,9 @@ const FULL: &str = "saveload.wnd";
 #[derive(Default)]
 pub(super) struct SaveBrowser {
     native: Option<NativeGallery>,
-    saving: bool,
     showing_main: bool,
     latest: Option<SaveCard>,
     recovering: bool,
-    files: Vec<SaveCard>,
-    error: Option<String>,
-    selected: Option<usize>,
 }
 
 pub(super) struct SaveCard {
@@ -77,8 +73,8 @@ pub(super) fn emblem(faction: &str) -> Option<&'static str> {
 pub(super) fn gallery_map_label(client: &GameClient, map: &str) -> String {
     save_map_label_with_text(map, |key| {
         client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| manager.fetch_game_text(key))
+            .ui_owner()
+            .with_manager(|manager| manager.fetch_game_text(key))
     })
 }
 
@@ -230,7 +226,6 @@ impl NativeGallery {
                     placeholder: "Save name".into(),
                     enabled: true,
                     max_bytes: 128,
-                    validation: game_client::gui::gadgets::text::ValidationMode::None,
                 }));
             }
             let (cancel, confirm, text) = prompt.buttons();
@@ -315,16 +310,15 @@ impl CnCGameEngine {
         let mut gallery = NativeGallery::default();
         match self.saves.save_file_manager.list_saves() {
             Ok(saves) => {
-                let labels = crate::save_load::popup_save_load_entries(&saves);
                 gallery.rows = saves
                     .into_iter()
-                    .zip(labels)
-                    .map(|(save, label)| {
+                    .map(|save| {
+                        let (title, detail) = crate::save_load::save_list_label(&save.save_info);
                         let path = self.saves.save_file_manager.get_save_path(&save.filename);
                         NativeSave {
                             card: SaveCard::new(save, path, &self.control.game_client),
-                            title: label.description,
-                            detail: format!("{} · {}", label.display_time, label.display_date),
+                            title,
+                            detail,
                         }
                     })
                     .collect();
@@ -433,9 +427,8 @@ impl CnCGameEngine {
             };
             let (slot, title) = match (gallery.prompt.take(), &gallery.mode) {
                 (Some(Prompt::Load(slot)), Mode::Load) if slot == row.card.slot => {
-                    // Retire the pause only after restore succeeds. Native input
-                    // must never count as a physical WND confirmation.
-                    self.queue_gpui_restore(&slot, Some(false));
+                    // Retire the pause only after restore succeeds.
+                    self.queue_gpui_restore(&slot, true);
                     return Ok(());
                 }
                 (Some(Prompt::Name), Mode::Save { suggestion }) if row.card.slot.is_empty() => {
@@ -480,6 +473,8 @@ impl CnCGameEngine {
                     }
                 } else {
                     host.browser.close_native_saves();
+                    let windowed = !self.host.headless;
+                    self.host.interactive_playability.note_popup_save_confirmation_succeeded(windowed);
                 }
             }
             return Ok(());
@@ -575,7 +570,7 @@ impl CnCGameEngine {
                 if popup {
                     gallery.error = None;
                     gallery.prompt = Some(Prompt::Load(slot));
-                } else if !self.queue_gpui_restore(&slot, None) {
+                } else if !self.queue_gpui_restore(&slot, false) {
                     self.load_game_from_ui(&slot)?;
                 }
             }
@@ -586,38 +581,10 @@ impl CnCGameEngine {
 }
 
 impl CnCGameEngine {
-    /// Build WND and GPUI rows from the same inventory snapshot. A rename or
-    /// delete must never resolve a display index by re-reading the directory.
-    fn refresh_save_cards(&mut self, open: bool) -> Result<(), String> {
-        let saves = self
-            .saves.save_file_manager
-            .list_saves()
-            .map_err(|e| e.to_string())?;
-        let entries = crate::save_load::popup_save_load_entries(&saves);
-        let files = saves
-            .into_iter()
-            .map(|save| {
-                let path = self.saves.save_file_manager.get_save_path(&save.filename);
-                SaveCard::new(save, path, &self.control.game_client)
-            })
-            .collect();
-        if open {
-            self.control.game_client.complete_popup_save_load_delete(entries);
-        } else {
-            self.control.game_client.publish_popup_save_load_entries(entries);
-        }
-        if let Some(host) = self.application.gpui_menu.as_mut() {
-            host.browser.error = None;
-            host.browser.files = files;
-            host.browser.selected = None;
-        }
-        Ok(())
-    }
-
     pub(super) fn handle_save_action(
         &mut self,
         layout: &str,
-        action: &mut MenuAction,
+        action: &MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
         let Some(host) = self.application.gpui_menu.as_ref() else {
@@ -630,41 +597,12 @@ impl CnCGameEngine {
             return Ok(true);
         }
         match action {
-            MenuAction::RenameSave { index, value } => {
-                if !matches!(layout, FULL | POPUP) {
-                    return Ok(true);
-                }
-                let selected = matches!(active_menu(self), MenuProjection::Active(screen)
-                    if screen.layout == layout && screen.controls.iter().any(|row| matches!(row,
-                        MenuControl::SaveRow { action: MenuAction::Select { index: row_index, .. },
-                            new_save: false, selected: Some(true), enabled: true, .. } if row_index == index)));
-                if !selected {
-                    return Ok(true);
-                }
-                let Some(slot) = index
-                    .checked_sub(usize::from(layout == POPUP))
-                    .and_then(|i| host.browser.files.get(i))
-                    .map(|card| card.slot.clone())
-                else {
-                    return Ok(true);
-                };
-                if let Err(error) = self.saves.save_file_manager.rename_save(&slot, value) {
-                    log::warn!("Cannot rename {slot}: {error}");
-                    if let Some(host) = self.application.gpui_menu.as_mut() {
-                        host.browser.error =
-                            Some("Couldn’t rename this save. The original is unchanged.".into());
-                    }
-                    return Ok(true);
-                }
-                self.refresh_save_cards(true)?;
-                Ok(true)
-            }
             MenuAction::Press(name) if layout == "mainmenu.wnd" && name == CONTINUE => {
                 if self.get_state() == GameState::Menu
                     && host.browser.showing_main
                     && let Some(slot) = host.browser.latest.as_ref().map(|card| card.slot.clone())
                 {
-                    if self.queue_gpui_restore(&slot, None) {
+                    if self.queue_gpui_restore(&slot, false) {
                         return Ok(true);
                     }
                     self.load_game_from_ui(&slot)?;
@@ -674,23 +612,8 @@ impl CnCGameEngine {
             MenuAction::Press(name)
                 if layout == "quitmenu.wnd" && matches!(name.as_str(), SAVE | LOAD) =>
             {
-                let saving = name == SAVE;
-                if self.control.game_client.quit_menu_visible() {
-                    self.open_native_popup(saving)?;
-                    return Ok(true);
-                }
-                self.refresh_save_cards(false)?;
-                if let Some(host) = self.application.gpui_menu.as_mut() {
-                    host.browser.saving = saving;
-                }
-                *name = BOTH.into();
-                Ok(false)
-            }
-            MenuAction::Press(name) if layout == "mainmenu.wnd" && name.ends_with("LoadGame") => {
-                if !self.control.game_client.host_presents_startup() {
-                    self.refresh_save_cards(false)?;
-                }
-                Ok(false)
+                self.open_native_popup(name == SAVE)?;
+                Ok(true)
             }
             _ => Ok(false),
         }
@@ -700,9 +623,6 @@ impl CnCGameEngine {
         let Some(host) = self.application.gpui_menu.as_mut() else {
             return;
         };
-        if matches!(screen.layout.as_str(), FULL | POPUP) && host.browser.native.is_some() {
-            return;
-        }
         let main = (screen.layout == "mainmenu.wnd")
             .then(|| {
                 screen
@@ -750,116 +670,7 @@ impl CnCGameEngine {
                     ],
                 );
             }
-            return;
         }
-        if !matches!(screen.layout.as_str(), FULL | POPUP) {
-            return;
-        }
-        let popup = screen.layout == POPUP;
-        let saving = popup && host.browser.saving;
-        screen.save_mode = Some(saving);
-        let confirming = screen
-            .controls
-            .iter()
-            .filter_map(press)
-            .any(|name| name.ends_with("Confirm"));
-        let existing = screen
-            .controls
-            .iter()
-            .filter(|c| {
-                matches!(
-                    c,
-                    MenuControl::SaveRow {
-                        new_save: false,
-                        ..
-                    }
-                )
-            })
-            .count();
-        if !confirming && existing != host.browser.files.len() {
-            // A delete was confirmed and the native bridge rebuilt its list.
-            if let Err(err) = self.refresh_save_cards(true) {
-                log::warn!("Unable to refresh save gallery: {err}");
-            }
-        }
-        // The retail popup always selects its virtual New Save row initially.
-        // In Load, move the real WND selection too, so its Load and Delete
-        // callbacks target the file highlighted by GPUI.
-        if popup
-            && !saving
-            && !confirming
-            && existing > 0
-            && !screen.controls.iter().any(|c| {
-                matches!(
-                    c,
-                    MenuControl::SaveRow {
-                        new_save: false,
-                        selected: Some(true),
-                        ..
-                    }
-                )
-            })
-        {
-            let result = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::game_window::select_named_menu_item(
-                    "PopupSaveLoad.wnd:ListboxGames",
-                    1,
-                    effects,
-                )
-            });
-            if matches!(result, Ok(true))
-                && let MenuProjection::Active(updated) = active_menu(self)
-                && updated.layout == POPUP
-            {
-                screen.controls = updated.controls;
-            }
-        }
-        let current = popup.then(|| self.gallery_preview());
-        let Some(host) = self.application.gpui_menu.as_mut() else {
-            return;
-        };
-        let browser = &mut host.browser;
-        screen.save_error.clone_from(&browser.error);
-        if !confirming {
-            browser.selected = None;
-        }
-        screen.controls.retain_mut(|control| {
-            if let MenuControl::SaveRow {
-                new_save,
-                selected,
-                action: MenuAction::Select { index, .. },
-                preview,
-                ..
-            } = control
-            {
-                if *new_save {
-                    if let Some(current) = &current {
-                        *preview = current.clone();
-                    }
-                    return saving;
-                }
-                if let Some(i) = index.checked_sub(usize::from(popup))
-                    && let Some(card) = browser.files.get(i)
-                {
-                    *preview = card.preview.clone();
-                    if *selected == Some(true) {
-                        browser.selected = Some(i);
-                    }
-                }
-            }
-            !press(control).is_some_and(|name| {
-                name.ends_with(if saving { ":ButtonLoad" } else { ":ButtonSave" })
-            })
-        });
-        screen.current_save = if confirming {
-            browser
-                .selected
-                .and_then(|i| browser.files.get(i))
-                .map(|card| card.preview.clone())
-                .or(current)
-        } else {
-            current
-        };
     }
 }
 

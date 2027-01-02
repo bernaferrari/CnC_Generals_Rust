@@ -15,7 +15,7 @@ fn main() {
     println!("detail={}", r.detail);
     println!(
         "flags menu={} ingame={} shell_wnd={} map={:?}",
-        r.reached_menu, r.reached_ingame, r.shell_wnd_ok, r.map_seen
+        r.reached_menu, r.reached_ingame, r.shell_ok, r.map_seen
     );
     if matches!(r.status.as_str(), "binary_missing") {
         std::process::exit(2);

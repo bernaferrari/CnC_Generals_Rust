@@ -2,7 +2,6 @@
 //! provide enough behaviour for non-platform builds while keeping dependencies
 //! minimal.
 
-mod ingame_money;
 
 #[cfg(test)]
 mod font_library_tests;
@@ -154,36 +153,6 @@ impl SubsystemInterface for DisplayStringManagerSubsystem {
     }
 }
 
-/// Header template manager wrapper for unified UI font styles.
-#[derive(Default)]
-pub struct HeaderTemplateManagerSubsystem;
-
-impl HeaderTemplateManagerSubsystem {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl SubsystemInterface for HeaderTemplateManagerSubsystem {
-    fn init(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        crate::gui::header_template::register_parser();
-        crate::gui::header_template::HeaderTemplateManager::load_ini_unlocked()
-    }
-
-    fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        // GameClient.cpp:313-315 loads HeaderTemplate.ini at client startup.
-        // GameClient::reset (426-457) keeps those templates across maps. A
-        // match transition can already be using a different INI parser set.
-        Ok(())
-    }
-
-    /// C++ HeaderTemplateManager has no per-frame work; TheAudio is updated
-    /// by its own engine's frame (GameEngine.cpp), never by this manager.
-    fn update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        Ok(())
-    }
-}
-
 /// Packed InGameUI PublicTimer residual for the live postDraw strip.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PresentationSuperweaponTimerResidual {
@@ -214,8 +183,6 @@ pub struct InGameUISubsystem {
     pub(crate) control_bar_events: crate::helpers::LiveControlBarEvents,
     pub(crate) control_bar_observer_look_at: Option<i32>,
     pub(crate) legacy_core_control_bar_ingress: crate::helpers::LegacyCoreControlBarIngress,
-    /// C++ ControlBar m_genArrow (was process Mutex GEN_ARROW).
-    pub(crate) gen_arrow: Option<crate::gui::game_window::Image>,
     pub(crate) live_hud: crate::gui::ingame_ui::LiveHud,
     pub(crate) superweapon_strip: crate::gui::ingame_ui::LiveSuperweaponStrip,
     pub(crate) status: crate::helpers::InGameUIStatusState,
@@ -226,7 +193,6 @@ pub struct InGameUISubsystem {
     pub(crate) radar_presentation:
         Option<Arc<game_engine::common::system::radar::RadarPresentation>>,
 
-    pub(crate) money_display_cache: Option<(i32, String)>,
     /// Wave 964: presentation selection residual (host empty dual-world).
     pub(crate) presentation_selected: Vec<crate::gui::ingame_ui::PresentationSelectedUnitResidual>,
     /// Wave 966: presentation unit catalog residual (host select-similar).
@@ -452,7 +418,7 @@ impl InGameUISubsystem {
         label: &str,
         duration_ms: i32,
         frame: u32,
-        manager: &mut crate::gui::window_manager::WindowManager,
+        manager: &crate::gui::ui_state::UiState,
     ) {
         crate::gui::ingame_ui::start_military_subtitle(
             &mut self.live_hud,
@@ -855,7 +821,6 @@ impl InGameUISubsystem {
         self.control_bar_events = Default::default();
         self.control_bar_observer_look_at = None;
         self.legacy_core_control_bar_ingress = Default::default();
-        self.gen_arrow = None;
         crate::gui::ingame_ui::reset_live_hud(&mut self.live_hud);
         self.superweapon_strip = Default::default();
         self.status = Default::default();
@@ -863,7 +828,6 @@ impl InGameUISubsystem {
         self.radar_presentation = None;
         self.radar_presented_keys.clear();
         self.radar_acknowledgments.clear();
-        self.money_display_cache = None;
         self.beacon_markers.clear();
         self.pending_beacon_events.clear();
         self.selection_events.clear();
@@ -901,19 +865,6 @@ impl InGameUISubsystem {
         self.max_select_count = -1;
         self.pending_special_power = None;
         self.pending_command = None;
-    }
-}
-
-impl InGameUISubsystem {
-    /// Original post-draw UI phase borrows the receiving tree directly.
-    pub fn update_receiving(
-        &mut self,
-        manager: &mut crate::gui::window_manager::WindowManager,
-        diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        self.update_money_and_power_windows(manager);
-        crate::gui::callbacks::diplomacy::tick_diplomacy_animation(manager, diplomacy);
-        Ok(())
     }
 }
 
@@ -1040,7 +991,7 @@ impl SubsystemInterface for InGameUISubsystem {
     }
 
     fn update(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        Err("InGameUI update requires its receiving WindowManager; call update_receiving".into())
+        Err("InGameUI update requires its receiving UiState; call update_receiving".into())
     }
 }
 
@@ -1514,29 +1465,6 @@ mod tests {
     use gamelogic::helpers::TheGameLogic;
 
     #[test]
-    fn match_reset_preserves_startup_header_templates() {
-        use crate::gui::header_template::{get_header_template_manager, register_parser};
-        use game_engine::common::ini::{INI, INILoadType};
-
-        crate::test_support::ensure_ambient_host();
-        let fixture = tempfile::tempdir().unwrap();
-        let path = fixture.path().join("HeaderTemplate.ini");
-        std::fs::write(&path, "HeaderTemplate ChallengeFixture\n  Point = 17\nEnd\n").unwrap();
-        register_parser();
-        INI::new().load(&path, INILoadType::Overwrite).unwrap();
-        drop(fixture);
-
-        let mut headers = HeaderTemplateManagerSubsystem::new();
-        for _ in 0..2 {
-            headers.reset().unwrap();
-            let manager = get_header_template_manager();
-            let manager = manager.lock().unwrap();
-            let header = manager.find_header_template("ChallengeFixture").unwrap();
-            assert_eq!(header.point, 17);
-        }
-    }
-
-    #[test]
     fn terrain_visual_bridge_fallback_normal_is_z_up_like_cpp_world() {
         crate::test_support::ensure_ambient_host();
         let terrain = TerrainVisualStub::default();
@@ -1648,7 +1576,7 @@ mod tests {
     fn in_game_ui_records_military_subtitles_separately_from_hud_messages() {
         crate::test_support::ensure_ambient_host();
         let mut ui = InGameUISubsystem::default();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
+        let mut wm = crate::gui::ui_state::UiState::new();
         let frame = TheGameLogic::get_frame();
         ui.push_military_subtitle("SCRIPT:Caption", 2500, frame, &mut wm);
         assert_eq!(

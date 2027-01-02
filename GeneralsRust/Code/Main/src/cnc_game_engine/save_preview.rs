@@ -62,7 +62,7 @@ pub(crate) fn remove(path: &Path) {
 #[cfg(feature = "game_client")]
 impl crate::cnc_game_engine::CnCGameEngine {
     pub(crate) fn current_save_preview(&self) -> SavePreview {
-        let side = crate::gameplay_layout::control_bar_local_player_side(&self.game_logic);
+        let side = self.game_logic.local_player_side();
         let faction = match side.to_ascii_lowercase().as_str() {
             name if name.starts_with("america") || name.starts_with("usa") => "USA",
             name if name.starts_with("china") => "China",

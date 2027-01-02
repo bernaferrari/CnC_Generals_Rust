@@ -207,16 +207,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Eva.cpp"
 note = "Eva + host/residual latches owned on InGameUISubsystem::eva; removed THE_EVA TLS and residual atomics; APIs take &mut Eva."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/gui/load_screen/types.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/LoadScreen"
-note = "Map-transfer/multiplayer progress hooks on LoadScreenRuntime; residual LoadingScreen owned there; production TLS removed."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/loading_screen.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/LoadScreen"
-note = "LoadingScreenResidual on LoadScreenRuntime; removed residual TLS/atomics; simulate/drive take &mut LoadingScreenResidual."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/bink_audio.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Video/BinkVideoPlayer.cpp"
 note = "Live Bink audio codec port: BinkAudioTrack/Layout parsed by BinkAudioDecoder (intro/speech slider volume, frame split); no TLS, no Miles/kira soundtrack binding remain."
@@ -282,19 +272,9 @@ cpp = "GeneralsMD/Code/GameEngine/Source/Common/Thing/Thing.cpp"
 note = "Terrain height/underwater/align providers in LazyLock bag; 0 file globals."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/gui/callbacks/generals_exp_points.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/GeneralsExpPoints.cpp"
-note = "GeneralsExp residuals persist on WindowManagerOwner; no test TLS; ownerless calls keep the production ephemeral-state fallback."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/fx_list.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/FXList.cpp"
 note = "FXListStore catalogs are explicit receiving/session owners; no GameClient catalog facade, live-client peel, ownerless store, or test TLS."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/callbacks/replay_menu.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/GUICallbacks/Menus/ReplayMenu.cpp"
-note = "ReplayMenu residual state persists on WindowManagerOwner; no test TLS; residual APIs require a receiving owner."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/snow.rs"
@@ -305,11 +285,6 @@ note = "WeatherSetting + SnowManager on GameClient; removed process OnceCells; p
 path = "Code/GameEngine/GameClient/src/map_util.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/MapUtil.cpp"
 note = "MapCache + TechAndSupplyImages on GameClient; removed process OnceLocks; peels use live-client loan / cfg(test) TLS fallback."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/gadgets/button.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/Gadget/GadgetPushButton.cpp"
-note = "ButtonAudioHook on WindowManagerOwner; no live-client peel or test TLS fallback."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/control_bar/control_bar_observer.rs"
@@ -367,11 +342,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/LanguageFilter.cpp"
 note = "LanguageFilter Arc on GameClient; peels live client; cfg(test) TLS fallback only."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/gui/header_template.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/HeaderTemplate.cpp"
-note = "HeaderTemplateManager Arc on GameClient; peels live client; cfg(test) TLS fallback only. Parser OnceLock is set-once."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/presentation_translator_residual.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient"
 note = "TranslatorPresentationResidual Arc on GameClient; peels live client; cfg(test) TLS fallback only."
@@ -385,31 +355,6 @@ note = "Mouse state is owned by GameClient; no TLS, live-client peel, or the_mou
 path = "Code/GameEngine/GameClient/src/render_bridge.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient"
 note = "Queue of model draws the host submits and takes back in the same frame, owned by each GameClient; no process bridge."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/game_window_global.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI"
-note = "win_draw_image command counter on GameClient; no process AtomicUsize."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/w3d_gadget_draw/common.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI"
-note = "Shipped UI draw counter on GameClient; no process AtomicUsize."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/w3d_gadget_draw/text_entry.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI"
-note = "Text-entry draw caret counter on GameClient; no process AtomicU8."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/w3d_gadget_draw/hud.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI"
-note = "Once-log uses OnceLock<()>; removed counted AtomicBool."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/gui/w3d_gadget_draw/power.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI"
-note = "Once-log uses OnceLock<()>; removed counted AtomicBool."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/lan_setup.rs"

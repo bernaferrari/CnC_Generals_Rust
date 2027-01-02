@@ -8,9 +8,6 @@ use game_network::{
 };
 use log::{debug, warn};
 
-use crate::gui::load_screen::{
-    clear_map_transfer_liteupdate_hook, register_map_transfer_liteupdate_hook,
-};
 use crate::message_stream::command_list::get_command_list;
 use crate::message_stream::game_message::{GameMessage, GameMessageType};
 
@@ -64,7 +61,7 @@ impl NetworkBridgeHandle {
 
     /// Attempt to install the bridge. Returns `None` when the networking layer
     /// has not been initialised (e.g. single-player or early startup).
-    pub fn install(runtime: &mut crate::gui::load_screen::LoadScreenRuntime) -> Option<Self> {
+    pub fn install() -> Option<Self> {
         let network = get_network()?;
         let progress = empty_progress();
         let progress_for_listener = Arc::clone(&progress);
@@ -77,14 +74,6 @@ impl NetworkBridgeHandle {
 
         let listener_id = network.register_frame_listener(listener);
         debug!("Registered network frame listener with id {}", listener_id);
-
-        let liteupdate_network = Arc::clone(&network);
-        register_map_transfer_liteupdate_hook(runtime, move |_mouse| {
-            if let Err(err) = pollster::block_on(liteupdate_network.update()) {
-                warn!("Map transfer liteupdate failed: {err}");
-            }
-        });
-        debug!("Registered map-transfer liteupdate hook");
 
         Some(Self {
             network,

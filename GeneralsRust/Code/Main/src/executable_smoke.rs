@@ -11,7 +11,7 @@
 //!
 //! Honesty:
 //! - `playable_claim` is the five-flag retail formula (`window_visible` &&
-//!   `wnd_widget_tree_nav` && `live_frame_ok` && InGame && gameplay). Headless
+//!   `menu_navigation` && `live_frame_ok` && InGame && gameplay). Headless
 //!   host smoke never publishes a visible OS window or OS/WND widget-tree nav, so
 //!   the claim stays false (`executable_smoke_gate` / `behavior_gate` still require
 //!   false for the **headless** host). Windowed launch may publish true when all
@@ -125,7 +125,7 @@ pub fn run_windowed_acceptance_smoke(
 /// (a real, visible OS window) driven through the same runtime-host control
 /// file as the headless automated smoke. The child-side phase-20 ladder uses
 /// winit-equivalent injects (`Injected` origin), so the physical
-/// `wnd_widget_tree_nav` / `interactive_gameplay` latches stay false unless a
+/// `menu_navigation` / `interactive_gameplay` latches stay false unless a
 /// real OS mouse input (human or OS clicker) re-enters
 /// `handle_mouse_button_input` — exactly the retail sit-through contract.
 /// Boot the production `generals` binary to the shell MainMenu.wnd, then exit.
@@ -285,7 +285,6 @@ include!("executable_smoke/bootstrap.rs");
 include!("executable_smoke/attached.rs");
 include!("executable_smoke/frame_loop.rs");
 include!("executable_smoke/construction_wait.rs");
-include!("executable_smoke/windowed_navigation.rs");
 include!("executable_smoke/command_status.rs");
 include!("executable_smoke/gameplay_chain.rs");
 include!("executable_smoke/presentation.rs");

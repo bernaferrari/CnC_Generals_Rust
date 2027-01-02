@@ -23,9 +23,6 @@ impl ScriptUiEffects for RankUi {
         &mut self,
         _camera: &mut crate::presentation_frame::camera::SessionCamera,
         _enabled: bool,
-        _replay: bool,
-        _upgrades: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-        _game_ending: bool,
     ) {
     }
 

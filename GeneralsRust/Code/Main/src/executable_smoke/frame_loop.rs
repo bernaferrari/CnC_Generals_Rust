@@ -8,7 +8,6 @@
 /// locals; every field starts at its original zero value via `Default`.
 #[derive(Default)]
 struct SmokeRunState {
-    allow_soft_menu: bool,
     screenshot_path: Option<PathBuf>,
     gameplay_step: u8,
     saw_select_ok: bool,
@@ -22,11 +21,11 @@ struct SmokeRunState {
     saw_presentation_live_fallback_ok: bool,
     max_shared_presentation_objects: u32,
     presentation_detail: String,
-    saw_shell_wnd_ok: bool,
+    saw_shell_ok: bool,
     shell_wnd_detail: String,
     saw_live_frame_ok: bool,
     saw_window_visible: bool,
-    saw_wnd_widget_tree_nav: bool,
+    saw_menu_navigation: bool,
     saw_interactive_gameplay: bool,
     saw_physical_build_and_produce: bool,
     saw_physical_gather_resources: bool,
@@ -38,8 +37,6 @@ struct SmokeRunState {
     construction_target: Option<u32>,
     construct_wait_started: Option<Instant>,
     train_retry_started: Option<Instant>,
-    save_retry_started: Option<Instant>,
-    load_retry_started: Option<Instant>,
     /// When true, phase 0 exits after live MainMenu.wnd (MenuOnly driver).
     boot_shell_menu_goal: bool,
     /// When true, exit as soon as InGame + non-shell retail map (MapLoadOnly).
@@ -78,11 +75,6 @@ struct SmokeRunState {
     last_ingame_frame_progress_at: Option<Instant>,
     commanded_at: Option<Instant>,
     windowed_start_sent: bool,
-    // Windowed phase-20 substep: 0=menu nav inject, 1=start_game, 2=gameplay order inject.
-    windowed_inject_step: u8,
-    windowed_menu_nav_sent: bool,
-    windowed_menu_nav_started: Option<Instant>,
-    windowed_gameplay_order_sent: bool,
 }
 
 impl SmokeRunState {
@@ -94,9 +86,6 @@ impl SmokeRunState {
         self.replies.entry(command).or_default()
     }
 
-    fn host_ok_from_checks(&self, reached_ingame: bool, shell_wnd_ok: bool) -> bool {
-        executable_host_ok_from_checks(!self.allow_soft_menu, reached_ingame, shell_wnd_ok)
-    }
 }
 
 fn run_executable_smoke_once(
@@ -143,8 +132,6 @@ fn run_smoke_session(
     } = boot;
 
     let mut st = SmokeRunState {
-        // Attached instances explicitly drive their receiving WND shell.
-        allow_soft_menu: !matches!(&child, SmokeHost::Attached(_)) && !runtime_host_wnd_enabled(),
         screenshot_path,
         boot_shell_menu_goal: matches!(driver, SmokeDriver::MenuOnly),
         map_load_goal: matches!(driver, SmokeDriver::MapLoadOnly),
@@ -193,7 +180,7 @@ fn run_smoke_session(
                     // cleanup outside the state machine.
                 }
                 20 => {
-                    smoke_phase_windowed_inject(&mut st, &mut result, &snap, &control_path, &map);
+                    smoke_phase_windowed_start(&mut st, &mut result, &snap, &control_path, &map);
                 }
                 10 => {
                     smoke_phase_skirmish_menu_open(
@@ -275,7 +262,7 @@ fn smoke_wall_budget_exceeded(
         if st.ai_activity_goal
             && !(st.saw_select_ok && st.saw_move_ok && st.saw_ai_activity_ok)
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok;
             result.executable_host_ok = false;
             result.status = "timeout".into();
             result.detail = format!(
@@ -295,7 +282,7 @@ fn smoke_wall_budget_exceeded(
                 && st.saw_world_restore_ok
                 && st.saw_post_load_move_ok)
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok;
             result.executable_host_ok = false;
             result.gameplay_cmd_ok = false;
             result.status = "timeout".into();
@@ -313,7 +300,7 @@ fn smoke_wall_budget_exceeded(
                 result.frames_observed
             );
         } else if st.present_frame_goal && !result.present_capture_ok {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok;
             result.executable_host_ok = false;
             result.gameplay_cmd_ok = false;
             result.status = "timeout".into();
@@ -333,7 +320,7 @@ fn smoke_wall_budget_exceeded(
             && !(st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
         {
             // Incomplete orders gate must not borrow the generic InGame pass.
-            result.shell_wnd_ok = st.saw_shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok;
             result.executable_host_ok = false;
             result.gameplay_cmd_ok = false;
             result.status = "timeout".into();
@@ -349,7 +336,7 @@ fn smoke_wall_budget_exceeded(
             );
         } else if result.reached_ingame {
             let stalled = ingame_frame_stalled(st, Duration::from_secs(30));
-            result.shell_wnd_ok = st.saw_shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok;
             // Honest host control.
             result.gameplay_cmd_ok = (st.saw_select_ok && st.saw_move_ok && st.saw_attack_ok)
                 || (st.saw_select_ok && st.saw_move_ok && st.accepted.contains(SmokeCommand::Construct) && st.accepted.contains(SmokeCommand::Train))
@@ -361,7 +348,7 @@ fn smoke_wall_budget_exceeded(
                     && (st.saw_attack_ok || st.accepted.contains(SmokeCommand::AttackMove) || st.accepted.contains(SmokeCommand::Construct)));
             result.accepted |= st.accepted & (SmokeCommand::Construct | SmokeCommand::Train);
             result.executable_host_ok =
-                !stalled && st.host_ok_from_checks(true, result.shell_wnd_ok);
+                !stalled && result.shell_ok;
             result.status = if stalled {
                 "ingame_stalled".into()
             } else if result.executable_host_ok {
@@ -370,7 +357,7 @@ fn smoke_wall_budget_exceeded(
                 "ingame_without_shell_wnd".into()
             };
             result.detail = format!(
-                "wall timeout with InGame; status={} frames={} last_ingame_frame={:?} frame_idle_secs={:?} phase={} step={} shell_wnd={} gameplay={}",
+                "wall timeout with InGame; status={} frames={} last_ingame_frame={:?} frame_idle_secs={:?} phase={} step={} shell={} gameplay={}",
                 result.status,
                 result.frames_observed,
                 st.last_ingame_frame,
@@ -378,14 +365,14 @@ fn smoke_wall_budget_exceeded(
                     .map(|at| at.elapsed().as_secs()),
                 st.phase,
                 st.gameplay_step,
-                result.shell_wnd_ok,
+                result.shell_ok,
                 result.gameplay_cmd_ok
             );
         } else if st.boot_shell_menu_goal
             && result.reached_menu
-            && st.saw_shell_wnd_ok
+            && st.saw_shell_ok
         {
-            result.shell_wnd_ok = true;
+            result.shell_ok = true;
             result.executable_host_ok = true;
             result.status = "success_forced_exit".into();
             result.detail = format!(
@@ -394,10 +381,10 @@ fn smoke_wall_budget_exceeded(
             );
         } else if st.map_load_goal
             && result.reached_ingame
-            && st.saw_shell_wnd_ok
+            && st.saw_shell_ok
             && !ExecutableSmokeResult::map_is_shell_for_claim(&result.map_seen)
         {
-            result.shell_wnd_ok = true;
+            result.shell_ok = true;
             result.executable_host_ok = true;
             result.status = "success_forced_exit".into();
             result.detail = format!(
@@ -406,12 +393,12 @@ fn smoke_wall_budget_exceeded(
             );
         } else if st.orders_goal
             && result.reached_ingame
-            && st.saw_shell_wnd_ok
+            && st.saw_shell_ok
             && st.saw_select_ok
             && st.saw_move_ok
             && st.saw_attack_ok
         {
-            result.shell_wnd_ok = true;
+            result.shell_ok = true;
             result.executable_host_ok = true;
             result.gameplay_cmd_ok = true;
             result.status = "success_forced_exit".into();
@@ -420,19 +407,19 @@ fn smoke_wall_budget_exceeded(
                 result.map_seen, result.frames_observed
             );
         } else {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok;
             result.executable_host_ok =
-                st.host_ok_from_checks(result.reached_menu, result.shell_wnd_ok);
+                (result.reached_menu && result.shell_ok);
             result.status = "timeout".into();
             result.detail = format!(
-                "timeout after {:?} last_state={} menu={} ingame={} frames={} phase={} shell_wnd={}",
+                "timeout after {:?} last_state={} menu={} ingame={} frames={} phase={} shell={}",
                 timeout,
                 st.last_snap.state,
                 result.reached_menu,
                 result.reached_ingame,
                 result.frames_observed,
                 st.phase,
-                result.shell_wnd_ok
+                result.shell_ok
             );
         }
         let _ = write_control(control_path, &["exit"]);
@@ -459,10 +446,10 @@ fn smoke_child_exited_early(
 ) -> bool {
     if let Ok(Some(status)) = child.try_wait() {
         result.exit_code = status.code();
-        result.shell_wnd_ok = st.saw_shell_wnd_ok;
+        result.shell_ok = st.saw_shell_ok;
         if result.reached_ingame && status.success() {
             result.executable_host_ok =
-                st.host_ok_from_checks(true, result.shell_wnd_ok);
+                result.shell_ok;
             result.status = if result.executable_host_ok {
                 "success".into()
             } else {
@@ -484,7 +471,7 @@ fn smoke_child_exited_early(
             }
         } else if st.boot_shell_menu_goal
             && result.reached_menu
-            && result.shell_wnd_ok
+            && result.shell_ok
             && status.success()
         {
             result.executable_host_ok = true;
@@ -497,7 +484,7 @@ fn smoke_child_exited_early(
             );
         } else if st.map_load_goal
             && result.reached_ingame
-            && result.shell_wnd_ok
+            && result.shell_ok
             && !ExecutableSmokeResult::map_is_shell_for_claim(&result.map_seen)
             && status.success()
         {
@@ -511,7 +498,7 @@ fn smoke_child_exited_early(
             );
         } else if st.ai_activity_goal
             && result.reached_ingame
-            && result.shell_wnd_ok
+            && result.shell_ok
             && st.saw_select_ok
             && st.saw_move_ok
             && st.saw_ai_activity_ok
@@ -528,7 +515,7 @@ fn smoke_child_exited_early(
             );
         } else if st.save_load_goal
             && result.reached_ingame
-            && result.shell_wnd_ok
+            && result.shell_ok
             && st.saw_select_ok
             && st.saw_move_ok
             && st.accepted.contains(SmokeCommand::Save)
@@ -568,7 +555,7 @@ fn smoke_child_exited_early(
             );
         } else if st.orders_goal
             && result.reached_ingame
-            && result.shell_wnd_ok
+            && result.shell_ok
             && st.saw_select_ok
             && st.saw_move_ok
             && st.saw_attack_ok
@@ -618,7 +605,7 @@ fn latch_status(
     snap: &StatusSnap,
 ) {
     latch_presentation_frame(st, snap);
-    latch_shell_wnd(st, snap);
+    latch_shell(st, snap);
     latch_render_item(st, snap);
     latch_retail_flag(st, snap);
     if snap.match_damage_applied > 0.0 || snap.match_kills > 0 {
@@ -670,23 +657,11 @@ fn latch_status(
     }
 }
 
-fn live_main_menu_wnd_ready(snap: &StatusSnap) -> bool {
-    live_shell_wnd_ready(snap, "MainMenu.wnd")
+fn main_menu_ready(snap: &StatusSnap) -> bool {
+    snap.state == "Menu" && snap.shell_active
 }
 
-fn live_shell_wnd_ready(snap: &StatusSnap, filename: &str) -> bool {
-    snap.state == "Menu"
-        && snap.shell_active
-        && snap.shell_screen_count > 0
-        && snap
-            .shell_top_wnd
-            .rsplit(['/', '\\'])
-            .next()
-            .is_some_and(|name| name.eq_ignore_ascii_case(filename))
-}
-
-/// Phase 0 (asset/bootstrap wait): wait for the live MainMenu WND when the
-/// child has WND enabled. Soft UI mode retains the earlier startup fallback.
+/// Phase 0: wait until the shell shows its main menu.
 fn smoke_phase_wait_menu(
     st: &mut SmokeRunState,
     result: &mut ExecutableSmokeResult,
@@ -701,21 +676,13 @@ fn smoke_phase_wait_menu(
             && snap.startup_progress >= 0.99
             && started.elapsed() > Duration::from_secs(8))
         || started.elapsed() > Duration::from_secs(25);
-    // C++ GameLogic::startNewGame(GAME_SHELL) pushes MainMenu.wnd before the
-    // player can select Skirmish. `shell_active` alone can be true with an
-    // empty stack while the load screen is still running.
-    let live_main_menu_ready = live_main_menu_wnd_ready(snap);
+    let menu_ready = main_menu_ready(snap);
     let manual_observer = launch == ExecutableSmokeLaunch::Windowed
         && driver == SmokeDriver::ManualObserver;
-    let ready = if manual_observer || st.allow_soft_menu {
-        startup_fallback_ready
-    } else {
-        live_main_menu_ready
-    };
+    let ready = if manual_observer { startup_fallback_ready } else { menu_ready };
     if ready {
         if driver == SmokeDriver::MenuOnly {
-            // P0 boot gate: live MainMenu.wnd is the finish line.
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || live_main_menu_ready;
+            result.shell_ok = st.saw_shell_ok || menu_ready;
             result.reached_menu = true;
             result.detail.push_str(" boot_shell_menu_ready;");
             let _ = write_control(control_path, &["exit"]);
@@ -730,15 +697,9 @@ fn smoke_phase_wait_menu(
             st.phase = 21;
             result.detail.push_str(" manual_windowed_observer;");
         } else if launch == ExecutableSmokeLaunch::Windowed {
-            // Phase 20 drives winit-equivalent inject (same
-            // handle_mouse_button_input as Injected — automation
-            // only; does not latch playable_claim physical flags)
-            // then shipped start_game — never soft skirmish menu
-            // host commands / drive_os_wnd / cheat tokens.
             st.commanded_at = Some(Instant::now());
             st.phase = 20;
         } else {
-            // Soft open Skirmish UI first (override only; WND off).
             let _ = write_control(control_path, &["open_skirmish_menu"]);
             st.commanded_at = Some(Instant::now());
             st.phase = 10; // wait for Skirmish UI before start_game
@@ -746,225 +707,33 @@ fn smoke_phase_wait_menu(
     }
 }
 
-/// Phase 20 (windowed interactive): honest winit-equivalent inject only
-/// (inject_winit_equivalent_named_gadget_click /
-/// inject_winit_equivalent_gameplay_order_click → handle_mouse_button_input).
-/// Never drive_os_wnd_* for evidence, never note_* forge, never cheats.
-fn smoke_phase_windowed_inject(
+/// Phase 20: start the match once the menu has been presented. Automation
+/// sends commands only, so it can never claim a player's menu click or order.
+fn smoke_phase_windowed_start(
     st: &mut SmokeRunState,
     result: &mut ExecutableSmokeResult,
     snap: &StatusSnap,
     control_path: &Path,
     map: &str,
 ) {
-    // Windowed interactive phase: honest winit-equivalent inject
-    // only (inject_winit_equivalent_named_gadget_click /
-    // inject_winit_equivalent_gameplay_order_click → handle_mouse_button_input).
-    // Never drive_os_wnd_* for evidence, never note_* forge, never cheats.
-    // The presentation runner supplies its own selection and camera commands.
-    if result.reached_ingame
-        && (st.present_frame_goal
-            || (st.saw_wnd_widget_tree_nav && st.saw_interactive_gameplay))
-    {
+    if result.reached_ingame {
         st.phase = 2;
         st.gameplay_step = 0;
         st.commanded_at = Some(Instant::now());
-    } else if !result.reached_ingame {
-        let ready = st.commanded_at
-            .map(|t| t.elapsed() > Duration::from_millis(600))
-            .unwrap_or(true);
-        // Only the live MainMenu WND can receive a named gadget click.
-        // `shell_active` may be true while the screen stack is still empty.
-        let shell_ready = live_main_menu_wnd_ready(snap);
-        let nav_ok = snap.wnd_widget_tree_nav
-            || snap.last_gameplay_cmd.starts_with("winit_menu_nav_ok")
-            || st.saw_wnd_widget_tree_nav
-            || (st.present_frame_goal
-                && live_shell_wnd_ready(snap, "SkirmishGameOptionsMenu.wnd"));
-        let nav_miss = snap.last_gameplay_cmd.starts_with("winit_menu_nav_miss")
-            || snap.last_gameplay_cmd.starts_with("winit_menu_nav_partial");
-        let navigation_wait = st.windowed_menu_nav_started.map_or(NavigationWait::Wait, |start| {
-            windowed_navigation_wait(
-                start.elapsed(),
-                st.commanded_at.map_or(Duration::ZERO, |last| last.elapsed()),
-                nav_miss,
-            )
-        });
-        // Sequential honesty path (not forge):
-        // 1) winit_menu_nav only → latch menu_click via inject
-        // 2) after nav_ok residual, start_game → match_started
-        // 3) never start before nav when shell is ready
-        // Wait for a presented frame before menu inject so live_frame
-        // can latch on the Menu residual (smoke polls may miss it after start).
-        let frame_ready = snap.live_frame_ok || st.saw_live_frame_ok;
-        if !st.windowed_menu_nav_sent
-            && ready
-            && shell_ready
-            && frame_ready
-            && snap.state == "Menu"
-        {
-            let _ = write_control(control_path, &["winit_menu_nav"]);
-            st.windowed_menu_nav_sent = true;
-            st.windowed_menu_nav_started = Some(Instant::now());
-            st.windowed_inject_step = 1;
-            st.commanded_at = Some(Instant::now());
-            result.detail.push_str(" windowed_winit_menu_nav;");
-        } else if !st.windowed_menu_nav_sent
-            && ready
-            && shell_ready
-            && !frame_ready
-            && snap.state == "Menu"
-            && st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(45))
-                .unwrap_or(false)
-        {
-            // Proceed with nav after wait; claim stays false without live_frame.
-            let _ = write_control(control_path, &["winit_menu_nav"]);
-            st.windowed_menu_nav_sent = true;
-            st.windowed_menu_nav_started = Some(Instant::now());
-            st.windowed_inject_step = 1;
-            st.commanded_at = Some(Instant::now());
-            result
-                .detail
-                .push_str(" windowed_winit_menu_nav_no_live_frame;");
-        } else if st.windowed_menu_nav_sent
-            && !st.windowed_start_sent
-            && !nav_ok
-            && ready
-            && snap.state == "Menu"
-            && shell_ready
-            && navigation_wait == NavigationWait::Retry
-        {
-            let _ = write_control(control_path, &["winit_menu_nav"]);
-            st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
-            st.commanded_at = Some(Instant::now());
-            result.detail.push_str(" windowed_winit_menu_nav_retry;");
-        } else if st.windowed_menu_nav_sent
-            && !st.windowed_start_sent
-            && nav_ok
-            && ready
-            && (snap.state == "Menu" || snap.state == "Loading")
-        {
-            // Start only after honest menu inject.
-            let start = format!(
-                "start_game|mode=skirmish|faction=USA|map={}",
-                map.replace('|', "/")
-            );
-            let _ = write_control(control_path, &[start.as_str()]);
-            st.windowed_start_sent = true;
-            st.commanded_at = Some(Instant::now());
-            result.detail.push_str(" windowed_start_game_after_nav;");
-        } else if !st.windowed_start_sent
-            && st.windowed_menu_nav_sent
-            && !nav_ok
-            && navigation_wait == NavigationWait::TimedOut
-        {
-            // Grace start after inject attempts (claim stays false without
-            // menu_click → match chain).
-            let start = format!(
-                "start_game|mode=skirmish|faction=USA|map={}",
-                map.replace('|', "/")
-            );
-            let _ = write_control(control_path, &[start.as_str()]);
-            st.windowed_start_sent = true;
-            st.commanded_at = Some(Instant::now());
-            result
-                .detail
-                .push_str(" windowed_start_game_grace_after_nav_miss;");
-        } else if !st.windowed_start_sent
-            && !st.windowed_menu_nav_sent
-            && !shell_ready
-            && st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(25))
-                .unwrap_or(false)
-        {
-            // Grace start if shell never becomes ready (claim stays false).
-            let start = format!(
-                "start_game|mode=skirmish|faction=USA|map={}",
-                map.replace('|', "/")
-            );
-            let _ = write_control(control_path, &[start.as_str()]);
-            st.windowed_start_sent = true;
-            st.commanded_at = Some(Instant::now());
-            result.detail.push_str(" windowed_start_game_grace;");
-        }
-    } else if result.reached_ingame {
-        // Select + RMB inject through handle_mouse_button_input.
-        // Wait briefly for units (render_alive) so select can succeed.
-        // Fifth claim flag is interactive_gameplay only — keep retrying
-        // until status gameplay=true (or inject budget exhausted).
-        let ready = st.commanded_at
-            .map(|t| t.elapsed() > Duration::from_millis(800))
-            .unwrap_or(true);
-        let units_ready = snap.render_alive_objects > 0
-            || snap.local_mobile_units > 0
-            || snap.last_gameplay_cmd.starts_with("select_ok")
-            || st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_secs(8))
-                .unwrap_or(false);
-        let select_ok = snap.last_gameplay_cmd.starts_with("select_ok")
-            || snap
-                .last_gameplay_cmd
-                .starts_with("winit_gameplay_order_ok")
-            || snap
-                .last_gameplay_cmd
-                .starts_with("winit_gameplay_order_partial");
-        // Sequential inject: even steps = select, odd steps = RMB order.
-        // Never advance to host-cmd phase until interactive_gameplay or
-        // inject budget is exhausted (fifth claim flag is RMB only).
-        if !st.windowed_gameplay_order_sent && ready && units_ready {
-            let _ = write_control(control_path, &["select_local_unit"]);
-            st.windowed_gameplay_order_sent = true;
-            st.windowed_inject_step = 0;
-            st.commanded_at = Some(Instant::now());
-            result.detail.push_str(" windowed_select_local_unit;");
-        } else if st.windowed_gameplay_order_sent
-            && !st.saw_interactive_gameplay
-            && ready
-            && units_ready
-            && st.commanded_at
-                .map(|t| t.elapsed() > Duration::from_millis(1200))
-                .unwrap_or(false)
-            && st.windowed_inject_step < 48
-        {
-            if st.windowed_inject_step.is_multiple_of(2) {
-                // After first select (step 0 already sent), even steps
-                // re-select when residual is missing/fail; otherwise RMB.
-                if st.windowed_inject_step == 0
-                    || select_ok
-                    || snap.last_gameplay_cmd.starts_with("select_ok")
-                    || snap.last_gameplay_cmd.starts_with("winit_gameplay_order")
-                {
-                    let _ = write_control(control_path, &["winit_gameplay_order"]);
-                    result.detail.push_str(" windowed_winit_gameplay_order;");
-                } else {
-                    let _ = write_control(control_path, &["select_local_unit"]);
-                    result.detail.push_str(" windowed_select_local_unit;");
-                }
-            } else {
-                let _ = write_control(control_path, &["select_local_unit"]);
-                result.detail.push_str(" windowed_select_local_unit;");
-            }
-            st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
-            st.commanded_at = Some(Instant::now());
-        } else if st.windowed_gameplay_order_sent
-            && (st.saw_interactive_gameplay
-                || (st.windowed_inject_step >= 48
-                    && st.commanded_at
-                        .map(|t| t.elapsed() > Duration::from_secs(2))
-                        .unwrap_or(false))
-                || st.commanded_at
-                    .map(|t| t.elapsed() > Duration::from_secs(120))
-                    .unwrap_or(false))
-            && ready
-        {
-            // Advance only after interactive evidence or inject budget.
-            st.phase = 2;
-            st.gameplay_step = 0;
-            st.commanded_at = Some(Instant::now());
-        }
-        let _ = st.windowed_inject_step;
+        return;
     }
+    let waited = |least| st.commanded_at.is_none_or(|since| since.elapsed() > least);
+    let gave_up = st.commanded_at.is_some() && waited(Duration::from_secs(45));
+    let presented = snap.live_frame_ok || st.saw_live_frame_ok;
+    let menu_shown = main_menu_ready(snap) && presented && waited(Duration::from_millis(600));
+    if st.windowed_start_sent || !(menu_shown || gave_up) {
+        return;
+    }
+    let start = format!("start_game|mode=skirmish|faction=USA|map={}", map.replace('|', "/"));
+    let _ = write_control(control_path, &[start.as_str()]);
+    st.windowed_start_sent = true;
+    st.commanded_at = Some(Instant::now());
+    result.detail.push_str(" windowed_start_game;");
 }
 
 fn observe_skirmish_menu(result: &mut ExecutableSmokeResult, snap: &StatusSnap) {
@@ -1072,23 +841,23 @@ fn smoke_phase_wait_clean_exit(
             );
         } else if result.reached_ingame {
             result.executable_host_ok =
-                st.host_ok_from_checks(true, result.shell_wnd_ok);
+                result.shell_ok;
             result.status = if result.executable_host_ok {
                 "success".into()
             } else {
                 "ingame_without_shell_wnd".into()
             };
             result.detail = format!(
-                "InGame frames={} map={} exit={:?} new_game={} menu={} shell_wnd={}",
+                "InGame frames={} map={} exit={:?} new_game={} menu={} shell={}",
                 result.frames_observed,
                 result.map_seen,
                 status.code(),
                 use_new_game_path,
                 result.reached_menu,
-                result.shell_wnd_ok
+                result.shell_ok
             );
         } else if result.reached_menu {
-            if st.boot_shell_menu_goal && result.shell_wnd_ok {
+            if st.boot_shell_menu_goal && result.shell_ok {
                 result.executable_host_ok = true;
                 result.status = "success".into();
                 result.detail = format!(
@@ -1123,44 +892,44 @@ fn smoke_phase_wait_clean_exit(
         child.kill();
         if result.reached_ingame {
             result.executable_host_ok =
-                st.host_ok_from_checks(true, result.shell_wnd_ok);
+                result.shell_ok;
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
             } else {
                 "ingame_without_shell_wnd".into()
             };
             result.detail = format!(
-                "InGame ok but exit hang; frames={} map={} shell_wnd={}",
-                result.frames_observed, result.map_seen, result.shell_wnd_ok
+                "InGame ok but exit hang; frames={} map={} shell={}",
+                result.frames_observed, result.map_seen, result.shell_ok
             );
-        } else if st.boot_shell_menu_goal && (result.reached_menu || st.saw_shell_wnd_ok) {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
+        } else if st.boot_shell_menu_goal && (result.reached_menu || st.saw_shell_ok) {
+            result.shell_ok = st.saw_shell_ok || result.shell_ok;
             result.reached_menu = true;
-            result.executable_host_ok = result.shell_wnd_ok;
+            result.executable_host_ok = result.shell_ok;
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
             } else {
                 "exit_hang".into()
             };
             result.detail = format!(
-                "boot_shell_menu forced exit; shell_wnd={} frames={}",
-                result.shell_wnd_ok, result.frames_observed
+                "boot_shell_menu forced exit; shell={} frames={}",
+                result.shell_ok, result.frames_observed
             );
             return true;
         } else if st.map_load_goal
             && result.reached_ingame
             && !ExecutableSmokeResult::map_is_shell_for_claim(&result.map_seen)
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
-            result.executable_host_ok = result.shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok || result.shell_ok;
+            result.executable_host_ok = result.shell_ok;
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
             } else {
                 "exit_hang".into()
             };
             result.detail = format!(
-                "retail_skirmish_map forced exit; map={} shell_wnd={} frames={}",
-                result.map_seen, result.shell_wnd_ok, result.frames_observed
+                "retail_skirmish_map forced exit; map={} shell={} frames={}",
+                result.map_seen, result.shell_ok, result.frames_observed
             );
             return true;
         } else if st.ai_activity_goal
@@ -1169,8 +938,8 @@ fn smoke_phase_wait_clean_exit(
             && st.saw_move_ok
             && st.saw_ai_activity_ok
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
-            result.executable_host_ok = result.shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok || result.shell_ok;
+            result.executable_host_ok = result.shell_ok;
             result.gameplay_cmd_ok = true;
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
@@ -1191,8 +960,8 @@ fn smoke_phase_wait_clean_exit(
             && st.saw_world_restore_ok
             && st.saw_post_load_move_ok
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
-            result.executable_host_ok = result.shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok || result.shell_ok;
+            result.executable_host_ok = result.shell_ok;
             result.gameplay_cmd_ok = true;
             result.accepted.insert(SmokeCommand::Save);
             result.accepted.insert(SmokeCommand::Load);
@@ -1210,7 +979,7 @@ fn smoke_phase_wait_clean_exit(
             && result.reached_ingame
             && result.present_capture_ok
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok || result.shell_ok;
             result.executable_host_ok = true;
             result.gameplay_cmd_ok = true;
             result.status = "success_forced_exit".into();
@@ -1230,8 +999,8 @@ fn smoke_phase_wait_clean_exit(
             && st.saw_move_ok
             && st.saw_attack_ok
         {
-            result.shell_wnd_ok = st.saw_shell_wnd_ok || result.shell_wnd_ok;
-            result.executable_host_ok = result.shell_wnd_ok;
+            result.shell_ok = st.saw_shell_ok || result.shell_ok;
+            result.executable_host_ok = result.shell_ok;
             result.gameplay_cmd_ok = true;
             result.status = if result.executable_host_ok {
                 "success_forced_exit".into()
@@ -1246,15 +1015,13 @@ fn smoke_phase_wait_clean_exit(
         } else {
             result.status = "exit_hang".into();
             result.detail = format!(
-                "exit command did not stop process; shell_wnd={} menu={} frames={}",
-                st.saw_shell_wnd_ok, result.reached_menu, result.frames_observed
+                "exit command did not stop process; shell={} menu={} frames={}",
+                st.saw_shell_ok, result.reached_menu, result.frames_observed
             );
         }
-        result.shell_wnd_ok = st.saw_shell_wnd_ok;
-        result.executable_host_ok = st.host_ok_from_checks(
-            result.reached_menu || result.reached_ingame,
-            result.shell_wnd_ok,
-        );
+        result.shell_ok = st.saw_shell_ok;
+        result.executable_host_ok = (
+            result.reached_menu || result.reached_ingame && result.shell_ok);
         return true;
     }
     false

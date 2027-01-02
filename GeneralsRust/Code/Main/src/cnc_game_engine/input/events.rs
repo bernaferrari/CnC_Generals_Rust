@@ -59,24 +59,7 @@ fn escape_cancels_one_formation_and_never_rearms_on_repeat() {
 }
 
 impl CnCGameEngine {
-    /// Both HUDs must follow the same player and the same simulation frame.
-    #[cfg(feature = "game_client")]
-    pub(super) fn receiving_power_observation(
-        &self,
-    ) -> Option<game_client::gui::window_draw_context::ReceivingPowerObservation> {
-        if let Some(display) = self.game_logic.displayed() {
-            return display.power;
-        }
-        let id = self.receiving_observer_look_at_player()
-            .and_then(|index| u32::try_from(index).ok())
-            .or_else(|| self.game_logic.local_player_id())?;
-        let player = self.game_logic.get_player(id)?;
-        Some(game_client::gui::window_draw_context::ReceivingPowerObservation {
-            production: player.energy_production_at(self.game_logic.timing.frame),
-            consumption: player.power_consumed,
-            rules: self.game_logic.power_bar_rules(),
-        })
-    }
+
 
     /// The UI manager owns the host's only mutable gameplay HUD.
     pub(super) fn game_hud(&self) -> &GameHUD {
@@ -173,9 +156,7 @@ impl CnCGameEngine {
             warn!("Tactical view resize rejected: {error}");
         }
         #[cfg(gpui_menu_native)]
-        if self.control.control_bar.native_hud()
-            && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
-        {
+        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             self.control.control_bar.sync_native_viewport(camera);
         }
         self.render.render_pipeline.set_tactical_3d_viewport(camera.viewport);
@@ -422,12 +403,7 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        let x = self.pointer.mouse_position.0 as i32;
-        let y = self.pointer.mouse_position.1 as i32;
-        let wnd_used = self.dispatch_os_mouse_wheel(delta, x, y)?;
-        // C++ WindowXlat.cpp:254-274: windows first, then DISABLE_INPUT eats zoom.
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
-            && !wnd_used
             && self.lookat_input_enabled()
         {
             self.handle_mouse_wheel(delta);
@@ -463,13 +439,6 @@ impl CnCGameEngine {
         };
         #[cfg(feature = "game_client")]
         self.inject_game_client_key(physical_key, pressed);
-        #[cfg(feature = "game_client")]
-        if pressed && self.transition.current_state == GameState::Menu && !self.host.headless {
-            let _ = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
-            });
-        }
-        let wnd_used = self.dispatch_os_key_to_window_manager(physical_key, pressed)?;
         let chat_open = self.control.chat_panel.is_open();
         let input_enabled = self.lookat_input_enabled();
         if !pressed {
@@ -486,7 +455,7 @@ impl CnCGameEngine {
                 self.set_held_action(action, false);
                 return Ok(());
             }
-            if wnd_used || chat_open || os_repeat {
+            if chat_open || os_repeat {
                 return Ok(());
             }
             match press.release {
@@ -517,7 +486,7 @@ impl CnCGameEngine {
         }
         self.camera.look_at_modes.lookat_note_raw_key_activity();
         if repeat {
-            if chat_open && !wnd_used {
+            if chat_open {
                 self.route_key_to_chat_panel(key);
             }
             return Ok(());
@@ -531,22 +500,11 @@ impl CnCGameEngine {
                 release: KeyRelease::None,
             },
         );
-        #[cfg(feature = "game_client")]
-        let quit_escape = matches!(
-            physical_key,
-            winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Escape)
-        ) && self.control.game_client.quit_menu_visible();
-        #[cfg(not(feature = "game_client"))]
-        let quit_escape = false;
-        if wnd_used && !quit_escape {
-            return Ok(());
-        }
         if chat_open {
             self.route_key_to_chat_panel(key);
             return Ok(());
         }
-        if !wnd_used
-            && matches!(
+        if matches!(
                 self.transition.current_state,
                 GameState::InGame | GameState::Paused | GameState::Menu
             )
@@ -670,7 +628,9 @@ impl CnCGameEngine {
         self.inject_game_client_mouse_move(logical_x, logical_y);
         let mx = logical_x as i32;
         let my = logical_y as i32;
-        let _ = self.dispatch_os_mouse_move(mx, my)?;
+        if let Some(mouse) = self.control.game_client.input_mouse_mut() {
+            mouse.set_cursor_tooltip(String::new(), None, None, None);
+        }
         self.control.ui_manager.handle_mouse_move(mx, my);
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             // LookAt uses the screen pixel while panning. Picking against the
@@ -692,15 +652,8 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Shared mouse-button path for physical winit `MouseInput` and host inject.
-    ///
-    /// Both origins run real WM dispatch + under-cursor hit + (InGame) world
-    /// orders. Playability evidence (`note_menu_wnd_click` /
-    /// `note_skirmish_path_gadget` / `note_gameplay_order`) latches only when
-    /// `origin == Physical` and the runtime is not headless. Injected
-    /// `winit_menu_nav` / `winit_gameplay_order` drive the same handler so
-    /// automation can click, but they do **not** prove a human mouse
-    /// playthrough.
+    /// Mouse buttons over the world and Main's own screens. GPUI pages take
+    /// their clicks before this.
     pub(super) fn handle_mouse_button_input(
         &mut self,
         button: MouseButton,
@@ -716,43 +669,6 @@ impl CnCGameEngine {
         {
             self.inject_game_client_mouse_button(button, pressed);
         }
-        #[cfg(feature = "game_client")]
-        if pressed && self.transition.current_state == GameState::Menu && !self.host.headless {
-            // C++ first-run reveal on first real mouse (CHAR path).
-            let _ = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
-            });
-        }
-        // C++ WindowXlat.cpp:147-172 (Kris Aug-15-2003): while mouse-locked,
-        // KEEP the stream message except LMB down/up when InGameUI is scrolling
-        // so ControlBar still receives clicks during keyboard/RMB scroll.
-        let lookat_locked = self.camera.look_at_modes.look_at_host_mouse_locked();
-        let scrolling_lmb =
-            self.camera.look_at_modes.look_at_host_is_scrolling() && matches!(button, MouseButton::Left);
-        #[cfg(gpui_menu_native)]
-        if button == MouseButton::Left && (!pressed || !lookat_locked)
-            && self.squad_hud_press(x, y, pressed)
-        {
-            return Ok(());
-        }
-        let wnd_used_raw = if lookat_locked && !scrolling_lmb {
-            false
-        } else {
-            self.dispatch_os_mouse_to_window_manager(button, pressed, x, y, origin)?
-        };
-        #[cfg(feature = "game_client")]
-        let receiving_window_manager = self.control.game_client.window_manager_owner();
-        #[cfg(feature = "game_client")]
-        let live_hit_observation = game_client::gui::note_os_wnd_widget_tree_hit_for_owner(
-            &receiving_window_manager,
-            x,
-            y,
-        );
-        #[cfg(not(feature = "game_client"))]
-        let live_hit_observation: Option<bool> = None;
-        let live_hit_available = live_hit_observation.is_some();
-        let live_hit = live_hit_observation == Some(true);
-        let hit_wnd_widget = live_hit;
         let in_world = matches!(self.transition.current_state, GameState::InGame | GameState::Paused);
         // A click may arrive after the camera moved without a new CursorMoved
         // event (keyboard/edge scroll, rotation, script camera).  Refresh the
@@ -761,153 +677,38 @@ impl CnCGameEngine {
         if in_world {
             self.update_mouse_world_position();
         }
-        // InGame: leftover shell layouts (Skirmish/MainMenu) must not steal
-        // world select/order. C++ hideShell removes them; we ignore those hits.
-        #[cfg(feature = "game_client")]
-        let shell_hit = game_client::gui::os_wnd_widget_under_cursor_name_for_owner(
-            &receiving_window_manager,
-            x,
-            y,
-        )
-        .map(|name| {
-            name.is_some_and(|n| {
-                n.contains("MainMenu.wnd")
-                    || n.contains("SkirmishGameOptionsMenu")
-                    || n.contains("CreditsMenu")
-                    || n.contains("MultiplayerLoadScreen")
-            })
-        })
-        .unwrap_or(true);
-        #[cfg(not(feature = "game_client"))]
-        let shell_hit = false;
-        let wnd_used = if in_world {
-            wnd_used_raw && (!live_hit_available || live_hit) && !shell_hit
-        } else {
-            wnd_used_raw
-        };
-        if matches!(button, MouseButton::Right) && in_world {
-            log::info!(
-                "RMB input pressed={pressed} wnd_used_raw={wnd_used_raw} live_hit={live_hit} wnd_used={wnd_used} pos=({x},{y})"
-            );
-        }
-
-        // Shell marks every click as Used while active, so require an enabled
-        // gadget hit as well before counting menu navigation.
-        if pressed && matches!(button, MouseButton::Left) && self.transition.current_state == GameState::Menu {
-            // Physical OS mouse only. Injected control-file clicks must not
-            // latch wnd_widget_tree_nav / playable_claim.
-            let physical =
-                matches!(origin, MouseInputOrigin::Physical) && !self.host.headless;
-            self.host.interactive_playability
-                .note_menu_wnd_click(physical, wnd_used, hit_wnd_widget);
-            #[cfg(feature = "game_client")]
-            {
-                if physical
-                    && wnd_used
-                    && hit_wnd_widget
-                    && let Some(Some(name)) =
-                        game_client::gui::os_wnd_widget_under_cursor_name_for_owner(
-                            &receiving_window_manager,
-                            x,
-                            y,
-                        )
-                {
-                    self.host
-                        .interactive_playability
-                        .note_skirmish_path_gadget(true, &name);
-                }
-            }
-        }
-        // One input path:
-        // - Shell/modal WND: WindowManager only (do not also soft UI).
-        // - InGame world: handle_left/right_click + presentation picks.
-        //   GameHUD cameo fallback only when WND did not consume.
-        #[cfg(feature = "game_client")]
-        let shell_active = self
-            .control.game_client
-            .window_manager_owner()
-            .with_shell_ref(|shell| shell.is_shell_active())
-            .unwrap_or(false);
-        #[cfg(not(feature = "game_client"))]
-        let shell_active = self.shell.shell_menu_active;
-        let mut hud_cameo_consumed = false;
-        #[cfg(not(feature = "game_client"))]
-        let mut terrain_lod = |_reduction| {};
-        let world_input_enabled = self.lookat_input_enabled();
-        // WindowXlat still lets pause/menu windows receive clicks while input
-        // is disabled, but gameplay HUD/control-bar clicks must not become
-        // direct Rust UI events (C++ destroys their downstream commands in
-        // CommandXlat). Keep non-HUD pause/system screens clickable.
-        let legacy_ui_click_allowed = world_input_enabled
+        let mut hud_consumed = false;
+        // While a script has disabled input, pause and system screens stay
+        // clickable but the gameplay HUD doesn't.
+        let ui_click_allowed = !in_world
+            || self.lookat_input_enabled()
             || self.control.ui_manager.current_screen() != Some(Screen::GameHUD);
-        if let Some(ui_button) = Self::to_ui_mouse_button(button) {
-            if shell_active {
-                // Exclusive WND while shell is up.
-            } else if in_world && !wnd_used {
-                if pressed && legacy_ui_click_allowed {
-                    #[cfg(feature = "game_client")]
-                    {
-                        hud_cameo_consumed = self.with_receiving_menu_effects_and_ui(
-                            |ui_manager, terrain_lod, effects| {
-                                ui_manager.handle_mouse_click_with_terrain_lod_and_effects(
-                                    x,
-                                    y,
-                                    ui_button,
-                                    Some(terrain_lod),
-                                    Some(effects),
-                                )
-                            },
-                        )?;
-                    }
-                    #[cfg(not(feature = "game_client"))]
-                    {
-                        hud_cameo_consumed = self.control.ui_manager.handle_mouse_click_with_terrain_lod(
-                            x,
-                            y,
-                            ui_button,
-                            Some(&mut terrain_lod),
-                        );
-                    }
-                }
-                self.control.ui_manager.handle_mouse_move(x, y);
-            } else if !in_world && !wnd_used {
-                if pressed {
-                    #[cfg(feature = "game_client")]
-                    {
-                        let _ = self.with_receiving_menu_effects_and_ui(
-                            |ui_manager, terrain_lod, effects| {
-                                ui_manager.handle_mouse_click_with_terrain_lod_and_effects(
-                                    x,
-                                    y,
-                                    ui_button,
-                                    Some(terrain_lod),
-                                    Some(effects),
-                                )
-                            },
-                        );
-                    }
-                    #[cfg(not(feature = "game_client"))]
-                    {
-                        let _ = self.control.ui_manager.handle_mouse_click_with_terrain_lod(
-                            x,
-                            y,
-                            ui_button,
-                            Some(&mut terrain_lod),
-                        );
-                    }
-                }
-                self.control.ui_manager.handle_mouse_move(x, y);
+        // The shell takes every click while it is up (C++ WindowXlat).
+        if let Some(ui_button) = Self::to_ui_mouse_button(button)
+            && !self.control.game_client.ui_owner().shell_is_active()
+        {
+            if pressed && ui_click_allowed {
+                let used = self.with_receiving_menu_effects_and_ui(|ui, terrain_lod, effects| {
+                    ui.handle_mouse_click_with_terrain_lod_and_effects(
+                        x,
+                        y,
+                        ui_button,
+                        Some(terrain_lod),
+                        Some(effects),
+                    )
+                });
+                hud_consumed = in_world && used?;
             }
+            self.control.ui_manager.handle_mouse_move(x, y);
         }
         // C++ GameWinBlockInput GWM_LEFT_UP: drag released on the control bar
-        // is a clean cancel. Do this even when WND/cameo consume the release
-        // so `is_dragging` / the yellow marquee cannot stay latched.
+        // is a clean cancel, so the marquee cannot stay latched.
         // C++ WindowXlat.cpp:186-192: if placement is already anchored, force
         // KEEP the raw LMB-up so PlaceEventTranslator can still confirm.
         if in_world
             && matches!(button, MouseButton::Left)
             && !pressed
-            && (wnd_used || hud_cameo_consumed)
+            && hud_consumed
         {
             let placement_anchored = self.orders.pending_structure_placement.as_ref()
                 .is_some_and(|pending| pending.anchor.is_some());
@@ -921,7 +722,7 @@ impl CnCGameEngine {
             }
         }
 
-        // Re-read after WND/HUD callbacks: a pause-owning callback may have
+        // Re-read after HUD callbacks: a pause-owning callback may have
         // changed input enablement during this very button event.
         let world_input_enabled = self.lookat_input_enabled();
         // WindowXlat marks raw mouse input used while input is disabled, so
@@ -930,7 +731,7 @@ impl CnCGameEngine {
         // A world pan can end over a HUD button. Unlock the camera even
         // when that button consumed the release, without issuing an order.
         let pan_ended_on_hud = button == MouseButton::Right
-            && (wnd_used || hud_cameo_consumed)
+            && hud_consumed
             && self.has_world_right_press();
         if in_world && !pressed && (!world_input_enabled || pan_ended_on_hud) {
             match button {
@@ -948,7 +749,7 @@ impl CnCGameEngine {
             }
         }
 
-        if in_world && !wnd_used && !hud_cameo_consumed && world_input_enabled {
+        if in_world && !hud_consumed && world_input_enabled {
             let targeting_active =
                 self.orders.pending_map_command.is_some() || self.orders.pending_structure_placement.is_some();
             let world_action =
@@ -1001,7 +802,7 @@ impl CnCGameEngine {
                                             log::info!(
                                                 "RMB context command: had_sel={had_selection} match={} headless={}",
                                                 self.host.interactive_playability
-                                                    .match_started_from_menu_wnd,
+                                                    .match_started_from_menu,
                                                 self.host.headless
                                             );
                                             let issued = self
@@ -1048,209 +849,15 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Move the logical cursor as if a physical winit `CursorMoved` arrived.
-    /// Used by windowed sit-through inject only — not by `drive_os_wnd_*`.
-    ///
-    /// Sets engine cursor residual + GameClient soft mouse. Does **not** send
-    /// `MousePos` through `process_mouse_event` (op-drain hang class on shell).
-    /// Delivered cursor camera setters still run synchronously, including equal X.
-    /// Button inject still hits WM at these coordinates with full LeftDown/Up
-    /// dispatch + under-cursor residual.
-    pub(super) fn inject_winit_equivalent_cursor_at(&mut self, x: f32, y: f32) {
-        self.pointer.mouse_position = (x, y);
-        self.pointer.mouse_cursor_seen = true;
-        self.admit_delivered_camera_cursor();
 
-        #[cfg(feature = "game_client")]
-        self.inject_game_client_mouse_move(x, y);
-        self.control.ui_manager.handle_mouse_move(x as i32, y as i32);
-        if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
-            self.update_area_selection_from_cursor();
-        }
-    }
 
-    /// Press/release a mouse button through the shared WM path as **injected**
-    /// (control-file) input. Same dispatch as physical; does **not** latch
-    /// playable_claim evidence.
-    pub(super) fn inject_winit_equivalent_mouse_button(
-        &mut self,
-        button: MouseButton,
-        pressed: bool,
-    ) {
-        let _ = self.handle_mouse_button_input(button, pressed, MouseInputOrigin::Injected);
-    }
 
-    /// Resolve screen center of a live named WND gadget that is **under-cursor
-    /// hit-tested** at that center (enabled, not hidden, positive size).
-    ///
-    /// Returns `None` when the gadget is missing, hidden, disabled, zero-sized,
-    /// or `get_window_under_cursor` does not hit the named window (or a
-    /// descendant). Geometry-only residual is **not** enough.
-    #[cfg(feature = "game_client")]
-    pub(super) fn named_gadget_center_if_hittable(&self, name: &str) -> Option<(i32, i32)> {
-        use std::rc::Rc;
 
-        self.control.game_client
-            .window_manager_owner()
-            .with_manager_ref(|manager| {
-                let window = manager.find_window_by_name(name)?;
-                let (hidden, enabled, sx, sy, w, h) = {
-                    let guard = window.try_borrow().ok()?;
-                    let (sx, sy) = guard.get_screen_position();
-                    let (w, h) = guard.get_size();
-                    (guard.is_hidden(), guard.is_enabled(), sx, sy, w, h)
-                };
-                let sized = w > 0 && h > 0;
-                let x = sx + w / 2;
-                let y = sy + h / 2;
-                let geometric_gate = !hidden && enabled && sized;
-                if !geometric_gate {
-                    return None;
-                }
-                let hit = manager.get_window_under_cursor(x, y, false);
-                // Named gadget or a descendant under its own center (C++ hit residual).
-                let is_named_or_desc = hit.as_ref().is_some_and(|hit| {
-                    if Rc::ptr_eq(&window, hit) {
-                        true
-                    } else {
-                        let mut current = hit.try_borrow().ok().and_then(|g| g.get_parent());
-                        let mut found = false;
-                        while let Some(parent) = current {
-                            if Rc::ptr_eq(&parent, &window) {
-                                found = true;
-                                break;
-                            }
-                            current = parent.try_borrow().ok().and_then(|g| g.get_parent());
-                        }
-                        found
-                    }
-                });
-                if !geometric_gate || !is_named_or_desc {
-                    return None;
-                }
-                Some((x, y))
-            })
-    }
 
-    #[cfg(not(feature = "game_client"))]
-    pub(super) fn named_gadget_center_if_hittable(&self, _name: &str) -> Option<(i32, i32)> {
-        None
-    }
 
-    /// Left-click a live named WND gadget center through the winit-equivalent path.
-    ///
-    /// Returns true only when:
-    /// 1. the named window is found, enabled, and under-cursor hit-tested at center, and
-    /// 2. the click went through [`Self::handle_mouse_button_input`] as
-    ///    [`MouseInputOrigin::Injected`] (real WM dispatch).
-    ///
-    /// Does **not** use `drive_os_wnd_*`, does **not** call `note_*` directly,
-    /// and does **not** latch `menu_wnd_click` / playable_claim (inject ≠ physical).
-    pub(super) fn inject_winit_equivalent_named_gadget_click(&mut self, name: &str) -> bool {
-        let Some((x, y)) = self.named_gadget_center_if_hittable(name) else {
-            return false;
-        };
-        self.inject_winit_equivalent_cursor_at(x as f32, y as f32);
-        self.inject_winit_equivalent_mouse_button(MouseButton::Left, true);
-        self.inject_winit_equivalent_mouse_button(MouseButton::Left, false);
-        log::info!(
-            "inject_named_gadget_click({name}): state={:?} dispatched=true (inject, not physical)",
-            self.transition.current_state
-        );
-        true
-    }
 
-    /// Right-click (press+release, no drag) through the **same** path as physical
-    /// RMB: world branch requires `!wnd_used`, calls `handle_right_click()`, then
-    /// may latch `note_gameplay_order` when selection is present and menu→match
-    /// already completed.
-    pub(super) fn inject_winit_equivalent_gameplay_order_click(&mut self) {
-        // Ensure shell layouts are marked hidden before RMB (match start already
-        // called hide, but ticks can leave residual MainMenu hit-testable).
-        #[cfg(feature = "game_client")]
-        {
-            if let Err(error) = self.with_receiving_menu_shell(|shell, effects| {
-                shell.hide_with_effects(true, effects);
-                shell.set_shell_active(false);
-            }) {
-                log::warn!("receiving Shell hide failed: {error}");
-            }
-            self.shell.shell_menu_active = false;
-        }
-        // Aim at a world point the shell/HUD does not own. Fullscreen residual
-        // often reports Used + live hit at center; probe several view points and
-        // pick the first without a live under-cursor gadget so RMB reaches
-        // handle_right_click + note_gameplay_order (fifth claim flag).
-        let (display_w, display_h) = super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
-        let w = display_w.max(2) as f32;
-        let h = display_h.max(2) as f32;
-        // Prefer mid-world / lower thirds (away from top menu chrome and bottom HUD).
-        let candidates: [(f32, f32); 8] = [
-            (0.50, 0.42),
-            (0.55, 0.35),
-            (0.45, 0.38),
-            (0.60, 0.45),
-            (0.40, 0.48),
-            (0.50, 0.55),
-            (0.70, 0.40),
-            (0.30, 0.40),
-        ];
-        let mut cx = w * candidates[0].0;
-        let mut cy = h * candidates[0].1;
-        #[cfg(feature = "game_client")]
-        let receiving_window_manager = self.control.game_client.window_manager_owner();
-        #[cfg(feature = "game_client")]
-        {
-            let mut found_clear = false;
-            for (fx, fy) in candidates {
-                let x = w * fx;
-                let y = h * fy;
-                if game_client::gui::note_os_wnd_widget_tree_hit_for_owner(
-                    &receiving_window_manager,
-                    x as i32,
-                    y as i32,
-                ) == Some(false)
-                {
-                    cx = x;
-                    cy = y;
-                    found_clear = true;
-                    break;
-                }
-            }
-            if !found_clear {
-                // Last resort: deep into lower-right world residual.
-                cx = w * 0.72;
-                cy = h * 0.58;
-                log::info!(
-                    "inject_gameplay_order_click: no clear gadget-free point; last-resort ({cx:.0},{cy:.0})"
-                );
-            } else {
-                log::info!("inject_gameplay_order_click: clear world cursor=({cx:.0},{cy:.0})");
-            }
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            log::info!("inject_gameplay_order_click: cursor=({cx:.0},{cy:.0})");
-        }
-        self.inject_winit_equivalent_cursor_at(cx, cy);
-        // If still gadget-owned after probe, force a second nudge (honest live residual).
-        #[cfg(feature = "game_client")]
-        {
-            if game_client::gui::note_os_wnd_widget_tree_hit_for_owner(
-                &receiving_window_manager,
-                cx as i32,
-                cy as i32,
-            ) != Some(false)
-            {
-                cx = w * 0.78;
-                cy = h * 0.62;
-                log::info!("inject_gameplay_order_click: still hit, force nudge ({cx:.0},{cy:.0})");
-                self.inject_winit_equivalent_cursor_at(cx, cy);
-            }
-        }
-        self.inject_winit_equivalent_mouse_button(MouseButton::Right, true);
-        self.inject_winit_equivalent_mouse_button(MouseButton::Right, false);
-    }
+
+
 
     pub(super) fn to_ui_mouse_button(button: MouseButton) -> Option<crate::ui::MouseButton> {
         match button {

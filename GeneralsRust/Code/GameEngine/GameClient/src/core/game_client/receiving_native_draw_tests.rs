@@ -156,11 +156,7 @@ fn receiving_native_draw_admits_authored_emitter_before_next_client_bone_update(
         // client's own render bridge (there is no process bridge).
         *client.render_bridge_mut().asset_manager_mut() = static_asset();
         client.drawables.particles = Some(emitter_manager());
-        client
-            .window_manager_owner()
-            .shell_handle()
-            .init()
-            .map_err(|e| e.to_string())?;
+        client.ui_owner().set_shell_active(true);
         client.initialized = true;
         let id = client
             .create_drawable_from_template(&authored_template())

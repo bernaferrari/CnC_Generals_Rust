@@ -111,12 +111,6 @@ fn bootstrap_smoke_child(
         .arg(format!("-gpui_frame={}", frame_path.display()))
         .arg("-nologo")
         .arg("-nointro")
-        // Default WND=1: retail ButtonStart residual is headless-safe after shell
-        // re-borrow + map resolve + InGame world-draw fixes. Override with =0 for soft UI.
-        .env(
-            "GENERALS_RUNTIME_HOST_WND",
-            std::env::var("GENERALS_RUNTIME_HOST_WND").unwrap_or_else(|_| "1".into()),
-        )
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         // CRITICAL: do not pipe stderr without a drain thread — Roads.ini warn

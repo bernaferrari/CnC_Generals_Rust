@@ -571,8 +571,6 @@ pub(in crate::cnc_game_engine) enum RecordedUiOp {
     FlushWindowCallbacks,
     Letterbox {
         enabled: bool,
-        replay: bool,
-        game_ending: bool,
     },
 }
 
@@ -742,17 +740,8 @@ impl ScriptUiEffects for RecordedUiEffects {
         &mut self,
         _camera: &mut crate::presentation_frame::camera::SessionCamera,
         enabled: bool,
-        replay: bool,
-        _upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<
-            '_,
-        >,
-        game_ending: bool,
     ) {
-        self.ops.push(RecordedUiOp::Letterbox {
-            enabled,
-            replay,
-            game_ending,
-        });
+        self.ops.push(RecordedUiOp::Letterbox { enabled });
     }
 }
 
@@ -910,8 +899,7 @@ impl CnCGameEngine {
         // 3. UI mutations strictly in order through `NativeScriptUi`.
         #[cfg(feature = "game_client")]
         if !batch.ui_ops.is_empty() {
-            let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-            let window_manager_owner = self.control.game_client.window_manager_owner();
+            let ui_owner = self.control.game_client.ui_owner();
             let mut script_window_messages = Vec::new();
             let (
                 client_frame,
@@ -927,13 +915,12 @@ impl CnCGameEngine {
             let mut ui = super::control_bar_viewport::NativeScriptUi::new(
                 snow,
                 &mut self.control.control_bar,
-                window_manager_owner,
+                ui_owner,
             )
             .with_game_text(script_game_text)
             .with_window_effects(
                 {
                     let mut effects = script_window_effects;
-                    effects.admit_control_bar_callback_observation(receiving_callback_observation);
                     effects
                 },
                 script_window_stream,
@@ -1001,16 +988,11 @@ impl CnCGameEngine {
                             log::warn!("Recorded flush_window_callbacks replay failed: {error}");
                         }
                     }
-                    RecordedUiOp::Letterbox {
-                        enabled,
-                        replay,
-                        game_ending,
-                    } => {
-                        let mut dummy_cam = crate::presentation_frame::camera::SessionCamera::default();
-                        let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
-                        let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
-                        ui.letterbox(&mut dummy_cam, enabled, replay, upgrade_source, game_ending);
+                    RecordedUiOp::Letterbox { enabled } => {
+                        let mut camera = crate::presentation_frame::camera::SessionCamera::default();
+                        ui.letterbox(&mut camera, enabled);
                     }
+
                 }
             }
         }

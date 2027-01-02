@@ -29,28 +29,10 @@ fn latch_presentation_frame(st: &mut SmokeRunState, snap: &StatusSnap) {
     }
 }
 
-/// Retail shell WND: active shell with MainMenu/Skirmish layout.
-fn latch_shell_wnd(st: &mut SmokeRunState, snap: &StatusSnap) {
-    // Retail shell WND: active shell with MainMenu/Skirmish layout.
-    let top = snap.shell_top_wnd.to_ascii_lowercase();
-    let wnd_layout =
-        top.contains("mainmenu.wnd") || top.contains("skirmish") || top.contains("menus/");
-    if snap.shell_active && snap.shell_screen_count > 0 && wnd_layout {
-        st.saw_shell_wnd_ok = true;
-        st.shell_wnd_detail = format!(
-            "active={} count={} top={}",
-            snap.shell_active, snap.shell_screen_count, snap.shell_top_wnd
-        );
-    } else if snap.shell_screen_count > 0
-        || snap.shell_active
-        || !snap.shell_top_wnd.is_empty()
-    {
-        st.shell_wnd_detail = format!(
-            "active={} count={} top={}",
-            snap.shell_active, snap.shell_screen_count, snap.shell_top_wnd
-        );
-    }
+fn latch_shell(st: &mut SmokeRunState, snap: &StatusSnap) {
+    st.saw_shell_ok |= main_menu_ready(snap);
 }
+
 
 /// InGame world-draw: peak + stability of mesh pass item count.
 fn latch_render_item(st: &mut SmokeRunState, snap: &StatusSnap) {
@@ -76,8 +58,8 @@ fn latch_retail_flag(st: &mut SmokeRunState, snap: &StatusSnap) {
     if snap.window_visible {
         st.saw_window_visible = true;
     }
-    if snap.wnd_widget_tree_nav {
-        st.saw_wnd_widget_tree_nav = true;
+    if snap.menu_navigation {
+        st.saw_menu_navigation = true;
     }
     if snap.interactive_gameplay {
         st.saw_interactive_gameplay = true;

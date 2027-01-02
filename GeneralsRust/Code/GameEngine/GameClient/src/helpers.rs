@@ -5,10 +5,7 @@
 
 use crate::gui::control_bar::{CommandOption, HostControlBarInputProvenance};
 
-use crate::gui::load_screen::{LoadScreenGameMode, LoadScreenInitContext, LoadScreenKind, LoadScreenRequest, reset_load_screen, select_load_screen, update_load_screen_with_pump};
-use crate::gui::{
-    HintData, HintType, MouseCursor, MouseMode, WindowLayout, WindowStatus, hide_control_bar,
-};
+use crate::gui::{HintData, HintType, MouseCursor, MouseMode};
 use crate::message_stream::game_message::{Coord3D, ICoord2D};
 use gamelogic::helpers::ClientVisualHandle;
 
@@ -17,51 +14,12 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
-/// A WND click awaiting the live Control Bar tick.
-///
-/// The actual command request is published during the bar replay phase, not inside
-/// the WND callback.  Capture the callback's input provenance here so that a
-/// runtime-host injected click cannot be mistaken for an OS mouse event.
-#[derive(Clone)]
-pub struct LiveControlBarClick {
-    pub control_id: u32,
-    pub msg: u32,
-    pub input_provenance: HostControlBarInputProvenance,
-    pub target: Option<std::rc::Weak<RefCell<crate::gui::GameWindow>>>,
-}
-
-impl LiveControlBarClick {
-    /// Copy this receiving WND operation's explicit input origin for deferred replay.
-    ///
-    /// This must happen while the WindowManager callback is still executing;
-    /// the receiving ControlBar publishes the eventual host request at its original phase.
-    pub fn from_input(
-        control_id: u32,
-        msg: u32,
-        input_provenance: HostControlBarInputProvenance,
-    ) -> Self {
-        Self {
-            control_id,
-            msg,
-            input_provenance,
-            target: None,
-        }
-    }
-}
-
-/// Pending non-click UI notifications for the live `ControlBar` (not Send).
+/// UI notifications waiting for the next `ControlBar` update.
 #[derive(Debug, Default)]
 pub struct LiveControlBarEvents {
     pub ui_dirty: bool,
-    pub transitions: Vec<(u32, bool)>,
     pub hide_purchase_science: bool,
     pub toggle_purchase_science: bool,
-    pub show_special_power_shortcut: bool,
-    pub hide_special_power_shortcut: bool,
-    pub animate_special_power_shortcut: Option<bool>,
-    pub toggle_control_bar_stage: bool,
-    pub init_special_power_shortcut_for_player: Option<String>,
-    pub set_scheme_by_player: Option<String>,
 }
 
 #[derive(Debug)]
@@ -130,6 +88,12 @@ pub(crate) fn set_legacy_core_control_bar_observer_look_at(index: Option<i32>) {
     });
 }
 
+/// Standalone Core audio only. A hosted UI reads `control_bar_observer_look_at`.
+pub(crate) fn legacy_core_control_bar_observer_look_at() -> Option<i32> {
+    let index = with_legacy_core_ingress_mut(|pending| pending.observer_look_at);
+    (index >= 0).then_some(index)
+}
+
 struct LiveControlBarUiHooks;
 
 impl generals_presentation::hooks::ControlBarUiHooks for LiveControlBarUiHooks {
@@ -153,44 +117,7 @@ pub fn register_legacy_core_control_bar_ui_ingress(world: &gamelogic::system::en
     gamelogic::control_bar::register_control_bar_ui_hooks_in(world, Arc::new(LiveControlBarUiHooks));
 }
 
-#[cfg(test)]
-mod live_control_bar_click_provenance_tests {
-    use super::LiveControlBarClick;
-    use crate::gui::control_bar::HostControlBarInputProvenance;
 
-    #[test]
-    fn deferred_click_snapshots_physical_origin_and_fails_closed_otherwise() {
-        crate::test_support::ensure_ambient_host();
-        let unscoped = LiveControlBarClick::from_input(
-            10,
-            20,
-            HostControlBarInputProvenance::InjectedOrUnknown,
-        );
-        let injected = LiveControlBarClick::from_input(
-            11,
-            21,
-            HostControlBarInputProvenance::InjectedOrUnknown,
-        );
-        let physical = LiveControlBarClick::from_input(
-            12,
-            22,
-            HostControlBarInputProvenance::PhysicalWindowMouseInput,
-        );
-
-        assert_eq!(
-            unscoped.input_provenance,
-            HostControlBarInputProvenance::InjectedOrUnknown
-        );
-        assert_eq!(
-            injected.input_provenance,
-            HostControlBarInputProvenance::InjectedOrUnknown
-        );
-        assert_eq!(
-            physical.input_provenance,
-            HostControlBarInputProvenance::PhysicalWindowMouseInput
-        );
-    }
-}
 
 struct GameClientObserverAudioLocalityHooks {
     world: Weak<gamelogic::system::engine_stores::WorldServices>,
@@ -298,43 +225,10 @@ pub struct PendingCommand {
 #[derive(Debug, Clone)]
 pub struct PopupMessageData {
     pub message: String,
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub text_color: u32,
     pub pause: bool,
     pub pause_music: bool,
-    /// Opaque Main-owned identity for a mission-script popup. Standalone C++
-    /// callers leave this `None` and retain their legacy dismissal route.
-    pub host_popup_generation: Option<usize>,
-    pub layout: Option<Rc<RefCell<WindowLayout>>>,
-}
-
-#[derive(Debug, Clone, Copy)]
-enum CursorType {
-    Arrow,
-    Cross,
-    Selecting,
-    MoveTo,
-    AttackMoveTo,
-    Waypoint,
-    AttackObject,
-    OutRange,
-    ForceAttackObject,
-    ForceAttackGround,
-    GetRepaired,
-    Dock,
-    GetHealed,
-    DoRepair,
-    ResumeConstruction,
-    EnterFriendly,
-    EnterAggressively,
-    Defector,
-    CaptureBuilding,
-    Hack,
-    GenericInvalid,
-    SetRallyPoint,
-    ParticleUplinkCannon,
+    /// Identity the host uses to reject a stale acknowledgement.
+    pub generation: usize,
 }
 
 #[derive(Debug)]
@@ -346,7 +240,6 @@ pub(crate) struct InGameUIStatusState {
     scrolling: bool,
     scroll_amount_x: f32,
     scroll_amount_y: f32,
-    cursor: CursorType,
     mouse_cursor: MouseCursor,
     mouse_mode: MouseMode,
     mouse_mode_cursor: MouseCursor,
@@ -365,7 +258,6 @@ impl Default for InGameUIStatusState {
             scrolling: false,
             scroll_amount_x: 0.0,
             scroll_amount_y: 0.0,
-            cursor: CursorType::Arrow,
             mouse_cursor: MouseCursor::Arrow,
             mouse_mode: MouseMode::Default,
             mouse_mode_cursor: MouseCursor::Arrow,
@@ -378,6 +270,10 @@ impl Default for InGameUIStatusState {
 
 /// Operations on the receiving client's canonical UI state.
 impl crate::core::subsystems::InGameUISubsystem {
+    /// Open or close the general's promotion panel at the next bar update.
+    pub fn toggle_purchase_science(&mut self) {
+        self.control_bar_events.toggle_purchase_science = true;
+    }
     pub fn admit_radar_draw(
         &mut self,
         radar: &game_engine::common::system::radar::RadarPresentation,
@@ -436,37 +332,6 @@ impl crate::core::subsystems::InGameUISubsystem {
         }
         self.radar_presentation = Some(radar);
     }
-    fn set_cursor(&mut self, cursor: CursorType) {
-        self.status.cursor = cursor;
-    }
-    fn cursor_from_name(name: &str) -> CursorType {
-        match name {
-            "ARROW" => CursorType::Arrow,
-            "CROSS" => CursorType::Cross,
-            "SELECTING" => CursorType::Selecting,
-            "MOVETO" => CursorType::MoveTo,
-            "ATTACKMOVETO" => CursorType::AttackMoveTo,
-            "WAYPOINT" => CursorType::Waypoint,
-            "ATTACK_OBJECT" => CursorType::AttackObject,
-            "OUTRANGE" => CursorType::OutRange,
-            "FORCE_ATTACK_OBJECT" => CursorType::ForceAttackObject,
-            "FORCE_ATTACK_GROUND" => CursorType::ForceAttackGround,
-            "GET_REPAIRED" => CursorType::GetRepaired,
-            "DOCK" => CursorType::Dock,
-            "GET_HEALED" => CursorType::GetHealed,
-            "DO_REPAIR" => CursorType::DoRepair,
-            "RESUME_CONSTRUCTION" => CursorType::ResumeConstruction,
-            "ENTER_FRIENDLY" => CursorType::EnterFriendly,
-            "ENTER_AGGRESSIVELY" => CursorType::EnterAggressively,
-            "DEFECTOR" => CursorType::Defector,
-            "CAPTUREBUILDING" => CursorType::CaptureBuilding,
-            "HACK" => CursorType::Hack,
-            "GENERIC_INVALID" => CursorType::GenericInvalid,
-            "SET_RALLY_POINT" => CursorType::SetRallyPoint,
-            "PARTICLE_UPLINK_CANNON" => CursorType::ParticleUplinkCannon,
-            _ => CursorType::Arrow,
-        }
-    }
     pub fn set_quit_menu_visible(&mut self, visible: bool) {
         self.status.quit_menu_visible = visible;
     }
@@ -515,12 +380,6 @@ impl crate::core::subsystems::InGameUISubsystem {
     }
     pub fn is_client_quiet(&self) -> bool {
         self.status.client_quiet
-    }
-    pub fn set_cursor_arrow(&mut self) {
-        self.set_cursor(CursorType::Arrow);
-    }
-    pub fn set_cursor_by_name(&mut self, cursor: &str) {
-        self.set_cursor(Self::cursor_from_name(cursor));
     }
     pub fn set_radius_cursor_active_with_type(&mut self, radius_cursor_type: &str) {
         self.set_radius_cursor_active_state(Some(radius_cursor_type.to_owned()));
@@ -571,30 +430,6 @@ impl crate::core::subsystems::InGameUISubsystem {
         self.set_mouse_cursor(MouseCursor::Arrow);
         self.set_radius_cursor_none();
     }
-    pub fn set_pending_command(
-        &mut self,
-        command_type: game_engine::common::message_stream::CommandType,
-        options: u32,
-        source_object_id: u32,
-    ) {
-        if self.recorder_playback_active() {
-            return;
-        }
-        let pending = PendingCommand {
-            command_type,
-            options,
-            source_object_id,
-            cursor_name: String::new(),
-            invalid_cursor_name: String::new(),
-            radius_cursor_type: String::new(),
-        };
-        if !Self::command_option_need_target(pending.options) {
-            self.restore_default_mouse_mode_after_gui_command();
-            return;
-        }
-        self.set_pending_command_state(Some(pending.clone()));
-        self.arm_gui_command_mouse_mode(&pending);
-    }
     pub fn set_pending_command_with_visual(
         &mut self,
         command_type: game_engine::common::message_stream::CommandType,
@@ -631,19 +466,7 @@ impl crate::core::subsystems::InGameUISubsystem {
         // Full implementation would clear the selection list in InGameUI
         info!("InGameUI::deselect_all() called");
     }
-    pub fn military_subtitle(
-        &mut self,
-        label: &str,
-        duration_ms: i32,
-        frame: u32,
-        manager: &mut crate::gui::window_manager::WindowManager,
-        diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
-    ) {
-        crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-            label, false, manager, diplomacy,
-        );
-        self.push_military_subtitle(label, duration_ms, frame, manager);
-    }
+
     pub fn set_mouse_cursor(&mut self, cursor: MouseCursor) {
         self.status.mouse_cursor = cursor;
     }
@@ -719,75 +542,6 @@ impl crate::core::subsystems::InGameUISubsystem {
         self.status.guard_hint_stashed_position
     }
 }
-pub fn popup_message(
-    identifier: &str,
-    x: i32,
-    y: i32,
-    width: i32,
-    pause: bool,
-    pause_music: bool,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    crate::gui::callbacks::in_game_popup_message::show_receiving_popup_message(
-        identifier,
-        x,
-        y,
-        width,
-        0xffffffff,
-        pause,
-        pause_music,
-        None,
-        effects,
-    );
-}
-
-/// Minimal stand-in for classic `TheControlBar` singleton.
-pub struct TheControlBar;
-
-impl TheControlBar {
-    pub fn hide_purchase_science(ui: &mut crate::core::subsystems::InGameUISubsystem) {
-        ui.control_bar_events.hide_purchase_science = true;
-    }
-    pub fn toggle_purchase_science(ui: &mut crate::core::subsystems::InGameUISubsystem) {
-        ui.control_bar_events.toggle_purchase_science = true;
-    }
-    pub fn show_special_power_shortcut(ui: &mut crate::core::subsystems::InGameUISubsystem) {
-        ui.control_bar_events.show_special_power_shortcut = true;
-    }
-    pub fn hide_special_power_shortcut(ui: &mut crate::core::subsystems::InGameUISubsystem) {
-        ui.control_bar_events.hide_special_power_shortcut = true;
-    }
-    pub fn animate_special_power_shortcut(
-        enabled: bool,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-    ) {
-        ui.control_bar_events.animate_special_power_shortcut = Some(enabled);
-    }
-    pub fn set_control_bar_scheme_by_player(
-        player_side: &str,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-    ) {
-        ui.control_bar_events.set_scheme_by_player = Some(player_side.to_owned());
-    }
-    pub fn toggle_control_bar_stage(ui: &mut crate::core::subsystems::InGameUISubsystem) {
-        ui.control_bar_events.toggle_control_bar_stage = true;
-    }
-    pub fn process_context_sensitive_button_transition(
-        control_id: u32,
-        entering: bool,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
-    ) {
-        ui.control_bar_events
-            .transitions
-            .push((control_id, entering));
-    }
-    /// Standalone Core audio compatibility only; actual receiving UI users
-    /// read their control_bar_observer_look_at field instead.
-    pub fn get_observer_look_at_player_index() -> Option<i32> {
-        let index = with_legacy_core_ingress_mut(|pending| pending.observer_look_at);
-        (index >= 0).then_some(index)
-    }
-}
 
 
 #[cfg(test)]
@@ -801,19 +555,14 @@ mod receiving_control_bar_events_tests {
         let mut b = crate::core::subsystems::InGameUISubsystem::default();
         a.admit_native_control_bar_transport();
         b.admit_native_control_bar_transport();
-        TheControlBar::process_context_sensitive_button_transition(41, true, &mut a);
-        TheControlBar::toggle_purchase_science(&mut a);
-        TheControlBar::set_control_bar_scheme_by_player("America", &mut a);
-        TheControlBar::process_context_sensitive_button_transition(41, false, &mut b);
-        TheControlBar::set_control_bar_scheme_by_player("China", &mut b);
+        a.toggle_purchase_science();
+        b.toggle_purchase_science();
         b.clear_runtime_state();
-        assert!(drain_live_control_bar_events(&mut b).transitions.is_empty());
+        assert!(!drain_live_control_bar_events(&mut b).toggle_purchase_science);
         drop(b);
         let events = drain_live_control_bar_events(&mut a);
-        assert_eq!(events.transitions, vec![(41, true)]);
         assert!(events.toggle_purchase_science);
-        assert_eq!(events.set_scheme_by_player.as_deref(), Some("America"));
-        assert!(drain_live_control_bar_events(&mut a).transitions.is_empty());
+        assert!(!drain_live_control_bar_events(&mut a).toggle_purchase_science);
     }
     #[test]
     fn native_ui_never_consumes_standalone_dirty_or_observer_ingress() {
@@ -827,7 +576,7 @@ mod receiving_control_bar_events_tests {
         assert!(!drain_live_control_bar_events(&mut a).ui_dirty);
         set_live_control_bar_observer_look_at(Some(2), &mut a);
         assert_eq!(a.control_bar_observer_look_at, Some(2));
-        assert_eq!(TheControlBar::get_observer_look_at_player_index(), Some(7));
+        assert_eq!(legacy_core_control_bar_observer_look_at(), Some(7));
         with_legacy_core_ingress_mut(|state| *state = Default::default());
     }
 

@@ -17,7 +17,7 @@ use crate::display::cinematic_camera::{
 };
 use crate::drawable::drawable_manager::{with_drawable_manager, with_drawable_manager_ref};
 use crate::drawable::{DrawableType, Vector3 as DrawVec3};
-use crate::gui::{HintType, WindowStatus};
+use crate::gui::HintType;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use gamelogic::helpers::{TheGameLogic, TheTerrainLogic};
 use gamelogic::scripting::engine::get_named_object_tracker;

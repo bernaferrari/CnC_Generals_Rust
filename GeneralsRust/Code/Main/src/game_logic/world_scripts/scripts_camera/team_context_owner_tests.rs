@@ -120,9 +120,6 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
             &mut self,
             _: &mut crate::presentation_frame::camera::SessionCamera,
             _: bool,
-            _: bool,
-            _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-            _: bool,
         ) {}
         fn mark_control_bar_dirty(&mut self) {
             self.0.borrow_mut().push("selection");

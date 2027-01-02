@@ -20,12 +20,12 @@ fn production_host_boots_to_main_menu_wnd() {
         return;
     }
     assert!(
-        r.executable_host_ok && r.reached_menu && r.shell_wnd_ok,
+        r.executable_host_ok && r.reached_menu && r.shell_ok,
         "expected boot to MainMenu.wnd; status={} host_ok={} menu={} shell={} detail={}",
         r.status,
         r.executable_host_ok,
         r.reached_menu,
-        r.shell_wnd_ok,
+        r.shell_ok,
         r.detail
     );
     assert!(

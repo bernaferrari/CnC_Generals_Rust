@@ -504,9 +504,6 @@ fn queue_upgrade_refuses_when_production_queue_full() {
             &mut self,
             _: &mut crate::presentation_frame::camera::SessionCamera,
             _: bool,
-            _: bool,
-            _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-            _: bool,
         ) {}
         fn hud_message(&mut self, text: &str, frame: u32) {
             self.0.push((text.to_owned(), frame));

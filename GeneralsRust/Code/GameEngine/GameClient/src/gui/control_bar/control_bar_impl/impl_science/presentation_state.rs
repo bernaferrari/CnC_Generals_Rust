@@ -3,65 +3,19 @@
 use super::*;
 
 impl ControlBar {
-    // ---------------------------------------------------------------------------
-    // Command bar border colors
-    // C++ ControlBar.cpp:2361-2397, 2887-2893
-    // ---------------------------------------------------------------------------
 
-    pub fn set_command_bar_border_colors(
-        &mut self,
-        build: Option<u32>,
-        action: Option<u32>,
-        upgrade: Option<u32>,
-        system: Option<u32>,
-    ) {
-        self.border_colors.build = build;
-        self.border_colors.action = action;
-        self.border_colors.upgrade = upgrade;
-        self.border_colors.system = system;
-    }
-
-    pub fn get_border_color_for_type(
-        &self,
-        border_type: CommandButtonMappedBorderType,
-    ) -> Option<u32> {
-        match border_type {
-            CommandButtonMappedBorderType::Build => self.border_colors.build,
-            CommandButtonMappedBorderType::Upgrade => self.border_colors.upgrade,
-            CommandButtonMappedBorderType::Action => self.border_colors.action,
-            CommandButtonMappedBorderType::System => self.border_colors.system,
-            CommandButtonMappedBorderType::None => None,
-        }
-    }
-
-    // ---------------------------------------------------------------------------
-    // Build queue display helpers
-    // C++ ControlBar.cpp:2832-2870
-    // ---------------------------------------------------------------------------
-
-    // ---------------------------------------------------------------------------
-    // Communicator hide
-    // C++ ControlBar.cpp:2897-2902
-    // ---------------------------------------------------------------------------
-
-    // ---------------------------------------------------------------------------
-    // Selection update (external entry point)
-    // ---------------------------------------------------------------------------
 
     pub fn update_for_selection(
         &mut self,
         selected_objects: Vec<u32>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+        effects: &mut UiEffects<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         {
             let mut context = &mut self.context;
             context.selected_objects = selected_objects;
         }
         self.mark_ui_dirty();
-        self.update(Duration::from_millis(33), receiving_manager, effects)?;
-        self.apply_pending_control_bar_stage(receiving_manager, effects);
-        Ok(())
+        self.update(None, false, effects)
     }
 
     /// Install the receiving frame's selection before the next ControlBar update.

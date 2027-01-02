@@ -849,8 +849,7 @@ pub struct NativeFrameParts<'a> {
 
 pub struct NativeUiParts<'a> {
     pub renderer: &'a mut crate::gui::UIRenderer,
-    pub windows: &'a crate::gui::window_manager::WindowManagerOwner,
-    pub ime: &'a crate::gui::ime_manager::ImeManager,
+    pub windows: &'a crate::gui::ui_state::UiOwner,
     pub in_game: Option<&'a mut crate::core::subsystems::InGameUISubsystem>,
     pub mouse: Option<&'a mut crate::input::Mouse>,
     pub overlay: NativeDisplayOverlay<'a>,
@@ -868,8 +867,7 @@ impl GameClient {
             .map(|text| (text, self.captions.cinematic_overlay_font.as_deref()));
         let ui = self.ui.ui_renderer.as_mut().map(|renderer| NativeUiParts {
             renderer,
-            windows: &self.ui.window_manager_owner,
-            ime: &self.ui.ime,
+            windows: &self.ui.ui_owner,
             in_game: self.subsystem_manager.in_game_ui.as_mut(),
             mouse: self.subsystem_manager.input_mouse.as_mut(),
             display,

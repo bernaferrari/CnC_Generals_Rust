@@ -110,11 +110,6 @@ impl ScriptUiEffects for ObserveNext<'_> {
         &mut self,
         _: &mut crate::presentation_frame::camera::SessionCamera,
         enabled: bool,
-        _: bool,
-        _upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<
-            '_,
-        >,
-        _game_ending: bool,
     ) {
         // The real interpreter's following authored operation sees the same
         // live native loan, with no presentation or global reset drain.
@@ -183,7 +178,7 @@ fn actual_authored_input_resets_receiving_native_fields_before_next_action_witho
             peer_ui.set_input_enabled(false);
             let mut cursor = Vec::new();
             let mut cursor_effect = |visible| cursor.push(visible);
-            let window_owner = client.window_manager_owner();
+            let window_owner = client.ui_owner();
             let mut messages = Vec::new();
             let (_, snow, _, _, window_effects, stream, text) =
                 client.split_frame_snow_drawable_script_ui_and_hints(&mut messages);
@@ -271,7 +266,7 @@ fn missing_native_input_capability_rejects_without_ambient_handler_or_owner_writ
     let mut snow = game_client::snow::SnowManager::new();
     let mut bar = ControlBar::new();
     let client = game_client::core::GameClient::new().unwrap();
-    let native = NativeScriptUi::new(&mut snow, &mut bar, client.window_manager_owner());
+    let native = NativeScriptUi::new(&mut snow, &mut bar, client.ui_owner());
     let mut observer = ObserveNext {
         native,
         observed: Vec::new(),

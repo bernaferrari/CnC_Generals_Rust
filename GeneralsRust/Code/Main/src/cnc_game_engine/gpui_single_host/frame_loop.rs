@@ -188,13 +188,13 @@ impl GeneralsGpuiHostView {
 
         if let Some(engine) = self.engine.as_mut() {
             for (action, edits) in pending_actions {
-                // Presses can replace the active WND or open a confirmation
+                // Presses can replace the page or open a confirmation
                 // in-place. Do not replay a double-click into the new controls.
                 let may_navigate = matches!(
                     action,
                     MenuAction::Press(_) | MenuAction::SubmitText(_) | MenuAction::DismissCredits
                 );
-                engine.apply_gpui_menu_action(current_layout, action, edits)?;
+                engine.apply_gpui_menu_action(current_layout, &action, &edits)?;
                 if may_navigate {
                     break;
                 }
@@ -426,12 +426,7 @@ impl GeneralsGpuiHostView {
         if !collecting {
             engine.update_replay_timeline();
         }
-        let hud_world = (engine.transition.current_state == super::super::GameState::InGame
-            && engine
-                .application
-                .gpui_menu
-                .as_ref()
-                .is_some_and(|host| host.hud_enabled))
+        let hud_world = (engine.transition.current_state == super::super::GameState::InGame)
         .then_some(engine.render.host_direct_visual_world_epoch);
         if let Some(renderer) = engine.control.game_client.ui_renderer_mut() {
             renderer.set_screen_hud_projection(hud_world);

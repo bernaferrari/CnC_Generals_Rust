@@ -15,12 +15,6 @@ fn append_smoke_failure_diagnostics(
         return;
     }
 
-    if !st.shell_wnd_detail.is_empty() {
-        result
-            .detail
-            .push_str(&format!("; shell_last={}", st.shell_wnd_detail));
-    }
-
     use std::io::{BufRead as _, Read as _, Seek as _, SeekFrom};
     // Opt-in: keep the whole child stderr for post-mortem before tmp is removed.
     if let Some(keep) = std::env::var_os("GENERALS_SMOKE_KEEP_STDERR") {
@@ -61,7 +55,7 @@ fn append_smoke_failure_diagnostics(
 fn merge_shutdown(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
     result.presentation_frame_ok = result.presentation_frame_ok || st.saw_presentation_frame_ok;
     result.window_visible = result.window_visible || st.saw_window_visible;
-    result.wnd_widget_tree_nav = result.wnd_widget_tree_nav || st.saw_wnd_widget_tree_nav;
+    result.menu_navigation = result.menu_navigation || st.saw_menu_navigation;
     result.interactive_gameplay = result.interactive_gameplay || st.saw_interactive_gameplay;
     result.live_frame_ok = result.live_frame_ok || st.saw_live_frame_ok;
     result.physical_build_and_produce =
@@ -75,7 +69,7 @@ fn merge_shutdown(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
     // vertical-slice / command chain and must NOT OR into playable_claim.
     result.presentation_live_fallback_ok =
         result.presentation_live_fallback_ok || st.saw_presentation_live_fallback_ok;
-    result.shell_wnd_ok = result.shell_wnd_ok || st.saw_shell_wnd_ok;
+    result.shell_ok = result.shell_ok || st.saw_shell_ok;
     result.max_render_item_count = result.max_render_item_count.max(st.max_render_item_count);
     result.max_render_alive_objects = result
         .max_render_alive_objects
@@ -99,22 +93,3 @@ fn merge_shutdown(result: &mut ExecutableSmokeResult, st: &SmokeRunState) {
     result.apply_host_vertical_slice_gate();
 }
 
-fn runtime_host_wnd_enabled() -> bool {
-    !matches!(
-        std::env::var("GENERALS_RUNTIME_HOST_WND")
-            .unwrap_or_else(|_| "1".into())
-            .trim()
-            .to_ascii_lowercase()
-            .as_str(),
-        "0" | "false" | "off" | "no"
-    )
-}
-
-/// When WND push is enabled, limited host_ok also requires shell_wnd residual.
-fn executable_host_ok_from_checks(
-    wnd_enabled: bool,
-    reached_ingame: bool,
-    shell_wnd_ok: bool,
-) -> bool {
-    reached_ingame && (!wnd_enabled || shell_wnd_ok)
-}

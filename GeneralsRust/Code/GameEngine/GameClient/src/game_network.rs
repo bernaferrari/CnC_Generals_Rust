@@ -822,7 +822,7 @@ pub mod gamespy {
 /// Per-client network stub state (download / GameSpy / peer / buddy / ping queues).
 ///
 /// C++ kept these as process singletons; offline (`not(feature = "network")`) Rust
-/// owns them on WindowManagerOwner so multiple GameClients never share TLS slots.
+/// owns them on UiOwner so multiple GameClients never share TLS slots.
 pub struct NetworkCompatState {
     pub facade: Arc<NetworkFacade>,
     download_manager: RefCell<Option<Arc<GuiThreadLock<Option<download_manager::DownloadManager>>>>>,

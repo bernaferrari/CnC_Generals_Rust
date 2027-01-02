@@ -522,9 +522,6 @@ fn resumed_batch_lends_each_client_hint_once_and_only_to_the_current_receiver() 
                     &mut self,
                     _: &mut crate::presentation_frame::camera::SessionCamera,
                     _: bool,
-                    _: bool,
-                    _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-                    _: bool,
                 ) {}
             }
             let (_directory, mut world) = fixture();

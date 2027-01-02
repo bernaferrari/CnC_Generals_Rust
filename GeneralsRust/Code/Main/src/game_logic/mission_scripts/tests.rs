@@ -795,7 +795,7 @@ mod tests {
     }
 
     struct ScriptWindowUi {
-        owner: game_client::gui::window_manager::WindowManagerOwner,
+        owner: game_client::gui::ui_state::UiOwner,
     }
 
     impl crate::game_logic::ScriptUiEffects for ScriptWindowUi {
@@ -805,20 +805,12 @@ mod tests {
             &mut self,
             layout_filename: &str,
         ) -> generals_sim::GameLogicResult<()> {
-            game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-                self.owner.with_manager(|manager| {
-                    manager.create_script_message_window(layout_filename, effects)
-                });
-            });
+            self.owner.update(|ui| ui.show_outcome_banner(layout_filename));
             Ok(())
         }
 
         fn destroy_win_lose_window(&mut self) -> generals_sim::GameLogicResult<()> {
-            game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-                self.owner.with_manager(|manager| {
-                    manager.destroy_script_message_window_with_effects(effects)
-                });
-            });
+            self.owner.update(|ui| ui.clear_outcome_banner());
             Ok(())
         }
 
@@ -826,53 +818,21 @@ mod tests {
             &mut self,
             _camera: &mut crate::presentation_frame::camera::SessionCamera,
             _enabled: bool,
-            _replay: bool,
-            _upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-            _game_ending: bool,
         ) {
         }
     }
 
-    fn win_lose_layout_is_open(
-        owner: &game_client::gui::window_manager::WindowManagerOwner,
-        root_name: &str,
-        child_name: &str,
-    ) -> bool {
-        owner.with_manager(|wm| {
-            wm.find_window_by_name(root_name).is_some()
-                || wm.find_window_by_name(child_name).is_some()
-        })
-    }
-
-    /// The licensed retail WND payloads are not present in this source tree.
-    /// Bind the two authored layout names this action can load as minimal
-    /// virtual fixtures, preserving the real filename-to-window parsing path.
-    fn bind_win_lose_layout_fixtures(
-        owner: &game_client::gui::window_manager::WindowManagerOwner,
-    ) {
-        owner.with_manager(|manager| {
-            manager.bind_layout_source(|path| {
-                let name = match path {
-                    "Window/Menus/Victorious.wnd" => "Victorious.wnd:Victorious",
-                    "Window/Menus/Defeat.wnd" => "Defeat.wnd:Defeat",
-                    _ => return Ok(None),
-                };
-                Ok(Some(format!(
-                    "FILE_VERSION = 2;\nWINDOW\nNAME = \"{name}\";\nWINDOWTYPE = USER;\nEND\n"
-                )))
-            });
-        });
+    fn outcome_artwork(owner: &game_client::gui::ui_state::UiOwner) -> Option<String> {
+        owner.with_manager(|ui| ui.outcome_banner().map(|banner| banner.artwork.to_string()))
     }
 
     #[test]
-    fn host_create_win_lose_window_loads_victorious_and_defeat_layouts() {
+    fn scripted_outcomes_replace_and_clear_the_banner() {
         // C++ ScriptActions.cpp:204/228 TheWindowManager->winCreateFromScript
-        // ("Menus/Victorious.wnd" / "Menus/Defeat.wnd"). Live host handler must
-        // not stay the ScriptActionHandler default no-op.
+        // ("Menus/Victorious.wnd" / "Menus/Defeat.wnd").
         let hooks = MissionScriptHooks::new();
         let handler = MissionScriptActionHandler::new(hooks.clone());
-        let owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        bind_win_lose_layout_fixtures(&owner);
+        let owner = game_client::gui::ui_state::UiOwner::new();
         let mut ui = ScriptWindowUi {
             owner: owner.clone(),
         };
@@ -887,10 +847,7 @@ mod tests {
         hooks
             .deliver_win_lose_window_actions(&mut ui)
             .expect("deliver Victorious.wnd");
-        assert!(
-            win_lose_layout_is_open(&owner, "Victorious.wnd:", "Victorious.wnd:Victorious"),
-            "host MissionScriptActionHandler must load Menus/Victorious.wnd"
-        );
+        assert_eq!(outcome_artwork(&owner).as_deref(), Some("Victorious"));
 
         handler
             .create_win_lose_window("Menus/Defeat.wnd")
@@ -898,14 +855,7 @@ mod tests {
         hooks
             .deliver_win_lose_window_actions(&mut ui)
             .expect("deliver Defeat.wnd");
-        assert!(
-            win_lose_layout_is_open(&owner, "Defeat.wnd:Defeat", "Defeat.wnd:DefeatImage"),
-            "host MissionScriptActionHandler must load Menus/Defeat.wnd"
-        );
-        assert!(
-            !win_lose_layout_is_open(&owner, "Victorious.wnd:", "Victorious.wnd:Victorious"),
-            "creating Defeat.wnd must destroy the prior Victorious.wnd"
-        );
+        assert_eq!(outcome_artwork(&owner).as_deref(), Some("Defeated"));
 
         handler
             .destroy_win_lose_window()
@@ -913,20 +863,15 @@ mod tests {
         hooks
             .deliver_win_lose_window_actions(&mut ui)
             .expect("deliver destroy Defeat.wnd");
-        assert!(
-            !win_lose_layout_is_open(&owner, "Defeat.wnd:Defeat", "Defeat.wnd:DefeatImage"),
-            "destroy_win_lose_window must remove the tracked message window"
-        );
+        assert_eq!(outcome_artwork(&owner), None);
     }
 
     #[test]
-    fn fresh_script_handlers_destroy_only_the_receiving_clients_same_id_window() {
+    fn clearing_an_outcome_keeps_the_banner_of_another_client() {
         let first_hooks = MissionScriptHooks::new();
         let second_hooks = MissionScriptHooks::new();
-        let first_owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        let second_owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        bind_win_lose_layout_fixtures(&first_owner);
-        bind_win_lose_layout_fixtures(&second_owner);
+        let first_owner = game_client::gui::ui_state::UiOwner::new();
+        let second_owner = game_client::gui::ui_state::UiOwner::new();
         let mut first_ui = ScriptWindowUi {
             owner: first_owner.clone(),
         };
@@ -947,47 +892,22 @@ mod tests {
             .deliver_win_lose_window_actions(&mut second_ui)
             .unwrap();
 
-        let first_id = first_owner.with_manager(|manager| {
-            manager
-                .find_window_by_name("Victorious.wnd:Victorious")
-                .expect("first Victorious window")
-                .borrow()
-                .get_id()
-        });
-        let second_id = second_owner.with_manager(|manager| {
-            manager
-                .find_window_by_name("Victorious.wnd:Victorious")
-                .expect("second Victorious window")
-                .borrow()
-                .get_id()
-        });
-        assert_eq!(first_id, second_id, "separate clients can reuse a WindowId");
-
         MissionScriptActionHandler::new(first_hooks.clone())
             .destroy_win_lose_window()
             .unwrap();
         first_hooks
             .deliver_win_lose_window_actions(&mut first_ui)
             .unwrap();
-        assert!(!win_lose_layout_is_open(
-            &first_owner,
-            "Victorious.wnd:",
-            "Victorious.wnd:Victorious"
-        ));
-        assert!(win_lose_layout_is_open(
-            &second_owner,
-            "Victorious.wnd:",
-            "Victorious.wnd:Victorious"
-        ));
+        assert_eq!(outcome_artwork(&first_owner), None);
+        assert_eq!(outcome_artwork(&second_owner).as_deref(), Some("Victorious"));
     }
 
     #[test]
-    fn live_script_engine_victory_opens_victorious_wnd_via_host_handler() {
+    fn script_engine_victory_shows_the_banner() {
         // C++ ScriptActions::doVictory ScriptActions.cpp:191-209.
         initialize_script_engine().expect("script engine should initialize");
         let hooks = MissionScriptHooks::new();
-        let owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        bind_win_lose_layout_fixtures(&owner);
+        let owner = game_client::gui::ui_state::UiOwner::new();
         let mut ui = ScriptWindowUi {
             owner: owner.clone(),
         };
@@ -1007,10 +927,7 @@ mod tests {
         hooks
             .deliver_win_lose_window_actions(&mut ui)
             .expect("deliver live ScriptEngine window callbacks");
-        assert!(
-            win_lose_layout_is_open(&owner, "Victorious.wnd:", "Victorious.wnd:Victorious"),
-            "live ScriptEngine + host handler must materialise Victorious.wnd"
-        );
+        assert_eq!(outcome_artwork(&owner).as_deref(), Some("Victorious"));
         handler.destroy_win_lose_window().unwrap();
         hooks
             .deliver_win_lose_window_actions(&mut ui)

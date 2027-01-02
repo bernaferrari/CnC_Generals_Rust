@@ -92,13 +92,10 @@ impl CnCGameEngine {
         // Neither the shell map nor a pending deployment has an interactive
         // HUD. Binding the faction during loading would leave its shortcut
         // windows behind when a peer times out before the first playable frame.
-        if self.control.game_client.host_presents_startup()
-            && (frame.match_info.game_mode == GameMode::Shell
-                || self.transition.current_state == crate::cnc_game_engine::GameState::Loading)
-        {
+        if (frame.match_info.game_mode == GameMode::Shell
+                || self.transition.current_state == crate::cnc_game_engine::GameState::Loading) {
             return;
         }
-        self.update_owned_control_bar_animations();
         // InGameUI.cpp:1821 updates the ControlBar once, with selection,
         // observer roster, and video state all delivered to the same bar.
         if let Err(error) = self.apply_receiving_control_bar_frame(frame, selection) {

@@ -135,7 +135,7 @@ impl InGameUI {
         &mut self,
         title: &str,
         duration_ms: i32,
-        manager: &mut crate::gui::window_manager::WindowManager,
+        manager: &crate::gui::ui_state::UiState,
     ) {
         // C++ InGameUI.cpp:4042 — drop any existing caption first.
         self.remove_military_subtitle();
@@ -175,7 +175,7 @@ impl InGameUI {
 
     fn military_caption_text(
         label: &str,
-        manager: &crate::gui::window_manager::WindowManager,
+        manager: &crate::gui::ui_state::UiState,
     ) -> String {
         manager.fetch_game_text(label)
     }

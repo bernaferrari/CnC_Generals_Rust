@@ -87,7 +87,7 @@ impl CnCGameEngine {
         // C++ GameEngine::init / HideControlBar — hide the live WND parent.
         #[cfg(feature = "game_client")]
         {
-            self.hide_owned_control_bar(true);
+            self.hide_owned_control_bar();
         }
         // Soft GameHUD visibility stays paired for construction-ghost.
         if self.game_hud_mut().hud_visible() {

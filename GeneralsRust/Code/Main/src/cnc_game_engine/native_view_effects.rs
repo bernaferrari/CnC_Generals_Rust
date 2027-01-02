@@ -1036,7 +1036,7 @@ impl CnCGameEngine {
         {
             let policy = receiving_native_drawable_policy_for(&self.game_logic);
             let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-            let owner = self.control.game_client.window_manager_owner();
+            let owner = self.control.game_client.ui_owner();
             let mut messages = Vec::new();
             let (frame, snow, drawables, _, window_effects, stream, text) = self.control.game_client
                 .split_frame_snow_drawable_script_ui_and_hints(&mut messages);

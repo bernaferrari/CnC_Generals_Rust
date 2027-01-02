@@ -68,17 +68,12 @@ pub struct CommandLineArgs {
     /// Last explicit startup window mode flag from command line order.
     /// `Some(true)` => windowed, `Some(false)` => fullscreen.
     window_mode_override: Option<bool>,
-    runtime_host_soft_ui: bool,
 }
 
 impl CommandLineArgs {
-    pub(crate) fn use_runtime_host_wnd(&self) -> bool {
-        !self.runtime_host_soft_ui
-    }
 
-    pub(crate) fn enable_runtime_host_wnd(&mut self) {
-        self.runtime_host_soft_ui = false;
-    }
+
+
 
     /// Only the explicit diagnostic flag can select the virtual compositor.
     pub fn virtual_host(&self) -> bool {
@@ -91,11 +86,6 @@ impl CommandLineArgs {
             || self
                 .get_option_value("runtime_host")
                 .is_some_and(|mode| mode.trim().eq_ignore_ascii_case("headless"))
-    }
-
-    /// The original bottom bar, drawn from its authored layout.
-    pub fn classic_hud(&self) -> bool {
-        self.get_option_value("hud").map(String::as_str) == Some("classic")
     }
 
     /// Parse command line arguments from environment
@@ -127,8 +117,6 @@ impl CommandLineArgs {
     pub fn parse_from_args(args: Vec<String>) -> Result<Self> {
         let mut parsed = Self {
             raw_args: args.clone(),
-            runtime_host_soft_ui: env::var("GENERALS_RUNTIME_HOST_WND")
-                .is_ok_and(|v| v == "0" || v.eq_ignore_ascii_case("false")),
             ..Default::default()
         };
 
@@ -584,13 +572,6 @@ impl CommandLineArgs {
             }
         }
 
-        if let Some(hud) = self.options.get("hud") {
-            anyhow::ensure!(
-                matches!(hud.as_deref(), Some("classic" | "modern")),
-                "-hud requires classic or modern"
-            );
-        }
-
         if self.server_mode && self.client_mode {
             return Err(anyhow::anyhow!("Cannot specify both -server and -client"));
         }
@@ -725,7 +706,6 @@ impl CommandLineArgs {
         println!("    -player <NAME>         Set player name");
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
-        println!("    -hud <modern|classic>  Select the match HUD (Ctrl+Shift+H switches while playing)");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");
@@ -785,17 +765,6 @@ mod tests {
 
     fn parse(args: &str) -> Result<CommandLineArgs> {
         CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
-    }
-
-    #[test]
-    fn hud_choice_accepts_only_the_two_designs() {
-        assert!(!parse("generals -win").unwrap().classic_hud());
-        assert!(!parse("generals --hud=modern").unwrap().classic_hud());
-        let args = parse("generals --hud classic -win").unwrap();
-        assert!(args.positional_args.is_empty());
-        assert!(args.classic_hud());
-        assert!(parse("generals -hud").is_err());
-        assert!(parse("generals -hud=other").is_err());
     }
 
     #[test]

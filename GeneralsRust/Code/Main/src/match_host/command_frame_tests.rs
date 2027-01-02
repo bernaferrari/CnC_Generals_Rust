@@ -22,17 +22,14 @@ fn check_quote(capture: &CommandFrame, expected: u32) {
     assert_eq!(quote.available, expected == CANMAKE_OK);
     #[cfg(feature = "game_client")]
     {
-        let owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| {
-                let mut bar = game_client::gui::control_bar::ControlBar::new();
-                frame.apply_to_control_bar(&mut bar, manager, effects);
-                assert!(
-                    bar.presentation_can_make()
-                        .iter()
-                        .any(|(name, status)| name == PLANT && *status == expected)
-                );
-            });
+        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
+            let mut bar = game_client::gui::control_bar::ControlBar::new();
+            frame.apply_to_control_bar(&mut bar, effects);
+            assert!(
+                bar.presentation_can_make()
+                    .iter()
+                    .any(|(name, status)| name == PLANT && *status == expected)
+            );
         });
     }
 }

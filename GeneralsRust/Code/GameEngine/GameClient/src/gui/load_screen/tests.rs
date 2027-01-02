@@ -1,415 +1,260 @@
-#[cfg(test)]
-#[path = "fixture_owner.rs"]
-mod fixture_owner;
-// Split from `gui/load_screen.rs` dump. Included by `load_screen/mod.rs`.
+use super::mission::{Commander, Prelude, campaign_background};
+use super::multiplayer::multiplayer_slot_contexts;
+use super::*;
+use crate::gui::load_movies::{LoadMovieLayer, tests::insert};
+use crate::gui::menu_audio::{MenuAudioHandle, MenuAudioLifetime, MenuAudioStop};
+use crate::gui::skirmish_setup::{LobbySlot, SkirmishLobby, SlotState};
 
-#[cfg(test)]
-mod tests {
-    include!("tests/selection_and_metadata.rs");
-    include!("tests/multiplayer_layout.rs");
-    include!("tests/progress_and_input.rs");
-    include!("tests/single_player_prelude.rs");
-    include!("tests/challenge_prelude.rs");
-    include!("tests/shell_legal_hold.rs");
+#[derive(Default)]
+struct Audio {
+    lifetime: MenuAudioLifetime,
+    log: Vec<String>,
+}
 
-    use super::fixture_owner::{AudioTrace, LoadScreenFixture, accepted_handle};
-    use super::*;
-    use crate::gui::skirmish_setup::{LobbySlot, SkirmishLobby, SlotState};
-    use crate::gui::gadgets::progressbar::ProgressBar;
-    use crate::gui::game_window::WindowWidget;
-    use game_engine::common::ini::ini_map_cache::{Coord3D, Region3D};
-    use game_engine::common::language::Language;
-    use std::cell::Cell;
-    use std::rc::Rc;
-    use std::sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-    };
-
-    fn with_fixture_mouse<R>(
-        runtime: &mut LoadScreenOperation<'_>,
-        operation: impl FnOnce(&mut crate::input::Mouse) -> R,
-    ) -> R {
-        operation(
-            runtime
-                .effects
-                .cursor_mouse_mut()
-                .expect("fixture has actual receiving Mouse"),
-        )
+impl MenuAudioEffects for Audio {
+    fn is_bound(&self) -> bool {
+        true
     }
-
-    fn named_test_window(
-        wm: &mut WindowManager,
-        name: &str,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        let window = wm
-            .create_window(None, 0, 0, 100, 20, effects)
-            .expect("window");
-        let mut window = window.borrow_mut();
-        window.set_name(name);
-        let _ = window.hide(true, wm);
+    fn play(&mut self, name: &str) -> Option<MenuAudioHandle> {
+        self.log.push(name.into());
+        Some(self.lifetime.handle(self.log.len() as u32))
     }
-
-    fn named_progress_test_window(
-        wm: &mut WindowManager,
-        name: &str,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        let window = wm
-            .create_window(None, 0, 0, 100, 20, effects)
-            .expect("window");
-        let mut window = window.borrow_mut();
-        window.set_name(name);
-        window.set_widget(WindowWidget::ProgressBar(ProgressBar::new(
-            0, 0, 0, 100, 20,
-        )));
-        let _ = window.hide(true, wm);
+    fn play_fading(&mut self, name: &str) -> Option<MenuAudioHandle> {
+        self.log.push(format!("fade in {name}"));
+        None
     }
-
-    fn create_multiplayer_slot_windows(
-        wm: &mut WindowManager,
-        prefix: &str,
-        count: usize,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        for slot in 0..count {
-            named_progress_test_window(wm, &format!("{prefix}:ProgressLoad{slot}"), effects);
-            let suffixes = if load_screen_has_team_windows(prefix) {
-                &["StaticTextPlayer", "StaticTextSide", "StaticTextTeam"][..]
-            } else {
-                &["StaticTextPlayer", "StaticTextSide"][..]
-            };
-            for suffix in suffixes {
-                named_test_window(wm, &format!("{prefix}:{suffix}{slot}"), effects);
-            }
-        }
+    fn stop(&mut self, _: MenuAudioHandle) -> MenuAudioStop {
+        self.log.push("stop".into());
+        MenuAudioStop::Stopped
     }
-
-    fn create_multiplayer_start_position_windows(
-        wm: &mut WindowManager,
-        prefix: &str,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        for slot in 0..MAX_LOAD_SCREEN_SLOTS {
-            let name = format!("{prefix}:ButtonMapStartPosition{slot}");
-            named_test_window(wm, &name, effects);
-            wm.find_window_by_name(&name)
-                .expect("start position button")
-                .borrow_mut()
-                .set_size(10, 10, effects)
-                .expect("button size");
-        }
+    fn pump(&mut self) {}
+    fn stop_the_music_fade(&mut self) {
+        self.log.push("fade out".into());
     }
+    fn set_system_volume(&mut self, _: f32, _: generals_game_domain::audio::AudioAffect) {}
+}
 
-    fn create_gamespy_slot_windows(
-        wm: &mut WindowManager,
-        count: usize,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        for slot in 0..count {
-            named_test_window(
-                wm,
-                &format!("GameSpyLoadScreen.wnd:WinPlayer{slot}"),
-                effects,
-            );
-            for suffix in gamespy_stats_suffixes() {
-                named_test_window(
-                    wm,
-                    &format!("GameSpyLoadScreen.wnd:{suffix}{slot}"),
-                    effects,
-                );
-            }
-        }
-    }
+fn with_load<R>(operation: impl FnOnce(&mut LoadScreen<'_>) -> R) -> (R, Vec<String>) {
+    crate::test_support::ensure_ambient_host();
+    let mut audio = Audio::default();
+    let mut state = LoadScreenState::default();
+    let result = operation(&mut LoadScreen {
+        state: &mut state,
+        campaign: &CampaignManager::new(),
+        generals: &ChallengeGenerals::default(),
+        audio: &mut audio,
+    });
+    (result, audio.log)
+}
 
-    fn create_map_transfer_slot_windows(
-        wm: &mut WindowManager,
-        count: usize,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        named_test_window(wm, "MapTransferScreen.wnd:StaticTextCurrentFile", effects);
-        named_test_window(wm, "MapTransferScreen.wnd:StaticTextTimeout", effects);
-        for slot in 0..count {
-            named_progress_test_window(
-                wm,
-                &format!("MapTransferScreen.wnd:ProgressLoad{slot}"),
-                effects,
-            );
-            named_test_window(
-                wm,
-                &format!("MapTransferScreen.wnd:StaticTextPlayer{slot}"),
-                effects,
-            );
-            named_test_window(
-                wm,
-                &format!("MapTransferScreen.wnd:StaticTextProgress{slot}"),
-                effects,
-            );
-        }
-    }
+fn commanders() -> [Commander; 2] {
+    ["Player", "Opponent"].map(|name| Commander {
+        shown: MissionCommander { name: name.into(), ..Default::default() },
+        name_sound: format!("{name}Name"),
+        taunts: [1, 2, 3].map(|n| format!("{name}Taunt{n}")),
+        ..Default::default()
+    })
+}
 
-    pub(super) fn load_screen_slot(
-        player_name: &str,
-        side_name: &str,
-        team_number: i32,
-        is_ai: bool,
-        visible: bool,
-    ) -> LoadScreenSlotInitContext {
-        load_screen_slot_with_color(player_name, side_name, team_number, None, is_ai, visible)
-    }
-
-    fn load_screen_slot_with_color(
-        player_name: &str,
-        side_name: &str,
-        team_number: i32,
-        apparent_color: Option<i32>,
-        is_ai: bool,
-        visible: bool,
-    ) -> LoadScreenSlotInitContext {
-        load_screen_slot_with_text_color(
-            player_name,
-            side_name,
-            team_number,
-            apparent_color,
-            None,
-            is_ai,
-            visible,
-        )
-    }
-
-    fn load_screen_slot_with_text_color(
-        player_name: &str,
-        side_name: &str,
-        team_number: i32,
-        apparent_color: Option<i32>,
-        apparent_text_color: Option<u32>,
-        is_ai: bool,
-        visible: bool,
-    ) -> LoadScreenSlotInitContext {
-        LoadScreenSlotInitContext {
-            player_id: team_number,
-            player_name: player_name.to_string(),
-            side_name: side_name.to_string(),
-            team_number,
-            apparent_color,
-            apparent_text_color,
-            is_ai,
-            has_map: true,
-            visible,
-        }
-    }
-
-    fn load_screen_slot_with_map(
-        player_id: i32,
-        player_name: &str,
-        apparent_text_color: Option<u32>,
-        has_map: bool,
-        is_ai: bool,
-        visible: bool,
-    ) -> LoadScreenSlotInitContext {
-        let mut slot = load_screen_slot_with_text_color(
-            player_name,
-            "USA",
-            player_id,
-            None,
-            apparent_text_color,
-            is_ai,
-            visible,
-        );
-        slot.player_id = player_id;
-        slot.has_map = has_map;
-        slot
-    }
-
-    fn window_text(wm: &WindowManager, name: &str) -> String {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .get_text()
-            .to_string()
-    }
-
-    fn window_text_color(wm: &WindowManager, name: &str) -> u32 {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .get_enabled_text_color()
-    }
-
-    fn window_enabled_image_name(wm: &WindowManager, name: &str, index: usize) -> Option<String> {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .get_enabled_draw_data(index)
-            .and_then(|draw| draw.image)
-            .map(|image| image.name)
-    }
-
-    fn window_hidden(wm: &WindowManager, name: &str) -> bool {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .is_hidden()
-    }
-
-    fn window_position(wm: &WindowManager, name: &str) -> (i32, i32) {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .get_position()
-    }
-
-    fn window_image_name(wm: &WindowManager, name: &str, index: usize) -> Option<String> {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .get_enabled_draw_data(index)?
-            .image
-            .map(|image| image.name)
-    }
-
-    fn window_status(wm: &WindowManager, name: &str) -> WindowStatus {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow()
-            .get_status()
-    }
-
-    fn progress_value(name: &str, runtime: &mut LoadScreenOperation<'_>) -> Option<f32> {
-        runtime.windows.with_manager(|wm| {
-            let window = wm.find_window_by_name(name)?;
-            let mut window = window.borrow_mut();
-            Some(window.progress_bar_mut()?.value())
-        })
-    }
-
-    fn progress_fill_color(wm: &WindowManager, name: &str) -> crate::gui::gadgets::Color {
-        wm.find_window_by_name(name)
-            .expect(name)
-            .borrow_mut()
-            .progress_bar_mut()
-            .expect("progress widget")
-            .fill_color()
-    }
-
-    /// Invoke the actual source preparation and legal-hold phases around
-    /// the canonical client's window owner; no manager is moved or selected.
-    fn initialize_shell_fixture(
-        mem_pass: bool,
-        runtime: &mut LoadScreenOperation<'_>,
-        pump: &mut LoadScreenPresentationPump<'_>,
-    ) {
-        let windows = runtime.windows;
-        let hold =
-            windows.with_manager(|wm| prepare_shell_game_windows(wm, mem_pass, runtime.first_load));
-        if hold {
-            run_shell_game_legal_hold_with_pump(Some(pump), runtime).unwrap();
-            *runtime.first_load = false;
-            windows
-                .with_manager(|wm| hide_window(wm, "ShellGameLoadScreen.wnd:ProgressLoad", false));
-        }
-    }
-    fn shell_fixture_windows(runtime: &mut LoadScreenOperation<'_>) {
-        let windows = runtime.windows;
-        windows.with_manager(|wm| {
-            wm.destroy_all_windows(&mut runtime.effects);
-            let root = wm
-                .create_window(None, 0, 0, 800, 600, &mut runtime.effects)
-                .expect("root");
-            root.borrow_mut()
-                .set_name("ShellGameLoadScreen.wnd:ParentShellGameLoadScreen");
-            named_test_window(
-                wm,
-                "ShellGameLoadScreen.wnd:StaticTextLegal",
-                &mut runtime.effects,
-            );
-            named_test_window(
-                wm,
-                "ShellGameLoadScreen.wnd:ProgressLoad",
-                &mut runtime.effects,
-            );
-        });
-    }
-
-    fn challenge_test_windows(
-        wm: &mut WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        named_test_window(
-            wm,
-            "ChallengeLoadScreen.wnd:ParentChallengeLoadScreen",
-            effects,
-        );
-        for name in CHALLENGE_BIO_LABEL_WINDOWS
-            .iter()
-            .chain(CHALLENGE_BIO_ENTRY_WINDOWS.iter())
-            .copied()
-            .chain(
-                [
-                    "ChallengeLoadScreen.wnd:PortraitLeft",
-                    "ChallengeLoadScreen.wnd:PortraitRight",
-                    "ChallengeLoadScreen.wnd:PortraitMovieLeft",
-                    "ChallengeLoadScreen.wnd:PortraitMovieRight",
-                    "ChallengeLoadScreen.wnd:CircleAlphaOuter",
-                    "ChallengeLoadScreen.wnd:CircleAlphaInner",
-                    "ChallengeLoadScreen.wnd:VersusBackdrop",
-                    "ChallengeLoadScreen.wnd:OverlayVs",
-                ]
-                .into_iter(),
-            )
-        {
-            named_test_window(wm, name, effects);
-        }
-    }
-
-    fn cache_challenge_test_personas(runtime: &mut LoadScreenOperation<'_>) {
-        with_challenge_load_screen_state(
-            |state| {
-                *state = ChallengeLoadScreenState {
-                    player: Some(ChallengePersonaText {
-                        big_name: "General Player".to_string(),
-                        name: "General Player".to_string(),
-                        rank: "General".to_string(),
-                        strategy: "Air superiority".to_string(),
-                        portrait_large: Some("PlayerPortrait".to_string()),
-                        portrait_movie_left: "PlayerMovieLeft".to_string(),
-                        portrait_movie_right: "PlayerMovieRight".to_string(),
-                        name_sound: "PlayerNameSound".to_string(),
-                        taunt_sounds: [
-                            "PlayerTaunt1".to_string(),
-                            "PlayerTaunt2".to_string(),
-                            "PlayerTaunt3".to_string(),
-                        ],
-                    }),
-                    opponent: Some(ChallengePersonaText {
-                        big_name: "General Opponent".to_string(),
-                        name: "General Opponent".to_string(),
-                        rank: "Prince".to_string(),
-                        strategy: "Ambush".to_string(),
-                        portrait_large: Some("OpponentPortrait".to_string()),
-                        portrait_movie_left: "OpponentMovieLeft".to_string(),
-                        portrait_movie_right: "OpponentMovieRight".to_string(),
-                        name_sound: "OpponentNameSound".to_string(),
-                        taunt_sounds: [
-                            "OpponentTaunt1".to_string(),
-                            "OpponentTaunt2".to_string(),
-                            "OpponentTaunt3".to_string(),
-                        ],
-                    }),
-                    ..ChallengeLoadScreenState::default()
-                };
-            },
-            runtime,
-        );
+fn slot(name: &str, player_id: i32, is_ai: bool, visible: bool) -> LoadScreenSlotInitContext {
+    LoadScreenSlotInitContext {
+        player_id,
+        player_name: name.into(),
+        side_name: "USA".into(),
+        team_number: player_id,
+        apparent_color: None,
+        apparent_text_color: None,
+        is_ai,
+        has_map: true,
+        visible,
     }
 }
 
-#[cfg(test)]
-mod runtime_owner_tests {
-    use super::tests::load_screen_slot;
-    include!("tests/owner.rs");
+#[test]
+fn selection_follows_mode_campaign_and_save() {
+    use LoadScreenGameMode as Mode;
+    let select = |mode, loading_save_game, has_current_campaign, current_campaign_is_challenge| {
+        select_load_screen(LoadScreenRequest {
+            mode,
+            loading_save_game,
+            has_current_campaign,
+            current_campaign_is_challenge,
+        })
+    };
+    for mode in [Mode::Shell, Mode::Replay] {
+        assert_eq!(select(mode, false, false, false), Some(LoadScreenKind::ShellGame));
+    }
+    for mode in [Mode::Skirmish, Mode::Lan, Mode::Multiplayer, Mode::Internet] {
+        assert_eq!(select(mode, false, false, false), Some(LoadScreenKind::Multiplayer));
+    }
+    assert_eq!(select(Mode::None, false, true, false), None);
+    let single = Mode::SinglePlayer;
+    assert_eq!(select(single, false, true, false), Some(LoadScreenKind::SinglePlayer));
+    assert_eq!(select(single, false, true, true), Some(LoadScreenKind::Challenge));
+    assert_eq!(select(single, true, true, false), Some(LoadScreenKind::ShellGame));
+    assert_eq!(select(single, false, false, false), Some(LoadScreenKind::ShellGame));
+}
 
-    use super::fixture_owner::{AudioTrace, LoadScreenFixture, accepted_handle};
-    use super::*;
+#[test]
+fn campaign_backgrounds_follow_the_side() {
+    assert_eq!(campaign_background("usa"), Some("MissionLoad_USA"));
+    assert_eq!(campaign_background("GLA"), Some("MissionLoad_GLA"));
+    assert_eq!(campaign_background("china"), Some("MissionLoad_China"));
+    assert_eq!(campaign_background("Challenge"), None);
+}
+
+#[test]
+fn campaign_movie_plays_to_its_end_before_the_ambient_sound() {
+    let (_, log) = with_load(|load| {
+        let (_, trace) = insert(&mut load.state.movies, LoadMovieLayer::Background);
+        load.state.mission.prelude = Prelude::Movie;
+        assert_eq!(load.advance_prelude(true), PreludeStep::Pending { frame_changed: true });
+        assert!(load.movie_frame().is_some());
+        assert_eq!(load.advance_prelude(true), PreludeStep::Finished);
+        assert!(load.movie_frame().is_none());
+        assert_eq!(trace.lock().unwrap().last(), Some(&("close", 2)));
+        assert_eq!(load.advance_prelude(true), PreludeStep::Finished);
+        load.end_mission();
+    });
+    assert_eq!(log, ["LoadScreenAmbient", "stop"]);
+}
+
+#[test]
+fn campaign_movie_is_skipped_without_focus() {
+    let (_, log) = with_load(|load| {
+        insert(&mut load.state.movies, LoadMovieLayer::Background);
+        load.state.mission.prelude = Prelude::Movie;
+        assert_eq!(load.advance_prelude(false), PreludeStep::Finished);
+    });
+    assert_eq!(log, ["LoadScreenAmbient"]);
+}
+
+#[test]
+fn challenge_cues_follow_the_movie_frames() {
+    let (_, log) = with_load(|load| {
+        insert(&mut load.state.movies, LoadMovieLayer::Background);
+        load.state.mission.prelude = Prelude::Movie;
+        load.state.mission.commanders = Some(commanders());
+        load.show_challenge_frames(23);
+        assert_eq!(load.movie_frame().unwrap().labels[1][1], "");
+        load.show_challenge_frames(28);
+        assert_eq!(load.movie_frame().unwrap().labels[1][1], "Op");
+        load.show_challenge_frames(34);
+        load.show_challenge_frames(150);
+    });
+    assert_eq!(log, ["PlayerName", "Taunts_GCAnnouncer12", "OpponentName"]);
+}
+
+#[test]
+fn a_challenge_taunts_once_unless_its_movie_failed() {
+    let (_, log) = with_load(|load| {
+        load.state.mission.commanders = Some(commanders());
+        load.state.mission.prelude = Prelude::Failed;
+        load.finish_loading();
+        load.state.mission.prelude = Prelude::Done;
+        load.finish_loading();
+        load.finish_loading();
+    });
+    assert_eq!(log.len(), 2);
+    assert!(log[0].starts_with("OpponentTaunt"));
+    assert_eq!(log[1], "LoadScreenAmbient");
+}
+
+#[test]
+fn multiplayer_shows_occupied_slots_and_faction_fallbacks() {
+    let (view, log) = with_load(|load| {
+        let view = load.begin_multiplayer(&LoadScreenInitContext {
+            local_template_name: "FactionChina".into(),
+            local_general_name: String::new(),
+            local_side_name: "China".into(),
+            local_load_screen_music: "Load_China".into(),
+            slots: vec![
+                slot("CPU", 0, true, true),
+                slot("Empty", 1, false, false),
+                slot("Guest", 3, false, true),
+            ],
+            ..Default::default()
+        });
+        load.end_multiplayer();
+        view
+    });
+    let names: Vec<_> = view.slots.iter().map(|slot| slot.player_name.as_str()).collect();
+    assert_eq!(names, ["CPU", "Guest"]);
+    assert_eq!(view.local_general_portrait.as_deref(), Some("SNFactionLogoLg_China"));
+    assert_eq!(view.local_general_name, "China");
+    assert_eq!(log, ["fade out", "fade in Load_China", "fade out"]);
+}
+
+#[test]
+fn a_match_without_slots_still_lists_the_local_player() {
+    let slots = multiplayer_slot_contexts(&LoadScreenInitContext {
+        local_player_name: "Fallback".into(),
+        local_side_name: "GLA".into(),
+        local_team_number: 4,
+        ..Default::default()
+    });
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots[0].player_name, "Fallback");
+    assert_eq!(slots[0].side_name, "GLA");
+    assert_eq!(slots[0].team_number, 4);
+}
+
+fn lobby_slot(state: SlotState, name: &str, ip: u32, start: i32) -> LobbySlot {
+    let mut slot = LobbySlot::default();
+    slot.set_state(state, name.into(), ip);
+    slot.set_player_template(-1);
+    slot.set_start_pos(start);
+    slot
+}
+
+fn lobby(map: &str, local_ip: u32) -> SkirmishLobby {
+    crate::test_support::ensure_ambient_host();
+    let mut lobby = SkirmishLobby::default();
+    lobby.set_in_game();
+    lobby.set_local_ip(local_ip);
+    lobby.set_map(map.into());
+    lobby
+}
+
+#[test]
+fn lobby_context_keeps_slot_numbers_and_colors() {
+    let mut lobby = lobby("Maps/Test/Test.map", 1);
+    let mut alice = lobby_slot(SlotState::Player, "Alice", 1, 1);
+    alice.set_color(2);
+    let mut cpu = lobby_slot(SlotState::BrutalAI, "", 0, 0);
+    cpu.set_team_number(-1);
+    cpu.set_color(5);
+    *lobby.get_slot_mut(0).unwrap() = alice;
+    *lobby.get_slot_mut(2).unwrap() = cpu;
+    let context = load_screen_init_context_from_lobby(&lobby, &ChallengeGenerals::default());
+    assert_eq!(context.map_name.as_deref(), Some("Maps/Test/Test.map"));
+    assert_eq!(context.start_positions[..3], [Some(1), None, Some(0)]);
+    assert_eq!(context.local_player_name, "Alice");
+    assert_eq!(context.slots.len(), 2);
+    assert_eq!(context.slots[1].player_id, 2);
+    assert_eq!(context.slots[1].team_number, -1);
+    assert_eq!(context.slots[1].apparent_color, Some(5));
+    assert!(context.slots[1].is_ai);
+}
+
+#[test]
+fn lobby_context_hides_the_map_until_the_local_player_has_it() {
+    let map = "Maps/Missing/Missing.map";
+    let mut lobby = lobby(map, 2);
+    *lobby.get_slot_mut(0).unwrap() = lobby_slot(SlotState::Player, "Host", 1, 0);
+    let generals = ChallengeGenerals::default();
+    let context = load_screen_init_context_from_lobby(&lobby, &generals);
+    assert_eq!(context.local_player_name, "Host");
+    assert_eq!(context.map_name, None);
+
+    let mut local = lobby_slot(SlotState::Player, "Local", 2, 1);
+    local.set_map_availability(false);
+    *lobby.get_slot_mut(1).unwrap() = local;
+    let context = load_screen_init_context_from_lobby(&lobby, &generals);
+    assert_eq!(context.local_player_name, "Local");
+    assert_eq!(context.map_name, None);
+
+    lobby.start_game(0);
+    let context = load_screen_init_context_from_lobby(&lobby, &generals);
+    assert_eq!(context.map_name.as_deref(), Some(map));
 }

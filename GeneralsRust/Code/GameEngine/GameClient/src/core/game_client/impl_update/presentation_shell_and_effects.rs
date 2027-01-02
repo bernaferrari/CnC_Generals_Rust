@@ -354,8 +354,6 @@ impl GameClient {
         // Wave 980: weapon/UI residual peels companion.
         // Wave 978/980: presentation selection residual HUD (host empty dual-world InGameUI).
         self.draw_presentation_selection_residual();
-        // C++ TheInGameUI->update message/superweapon drains before postDraw.
-        self.drain_logic_hud_messages(prepared.frames.logic_frame);
         self.sync_superweapon_strip_from_logic();
         // C++ InGameUI::preDraw/postDraw + Drawable::drawIconUI submit.
         let _ = self.draw_live_ingame_hud(prepared.frames.logic_frame);
@@ -366,7 +364,7 @@ impl GameClient {
         // C++ DisplayStringManager after drawable/effects residual.
         self.update_display_string_manager()?;
 
-        self.update_post_draw_ui(menu_world, None, None)?;
+        self.update_post_draw_ui(None)?;
         self.process_beacon_notifications(prepared.frames.logic_frame)?;
         if let Some((recorder, receive)) = receive {
             self.pump_message_stream_to_receiving_owner(recorder, receive)?;

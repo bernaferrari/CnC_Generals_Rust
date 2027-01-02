@@ -75,7 +75,7 @@ impl GeneralsGpuiHostView {
             if let Some(engine) = self.engine.as_mut() {
                 let (w, h) =
                     crate::cnc_game_engine::types::logical_surface_extent(metrics.size, scale);
-                self.layout_scale.resize(engine, (w as i32, h as i32));
+                engine.control.game_client.ui_owner().update(|ui| ui.set_screen_size(w as i32, h as i32));
                 engine.resize_with_surface(metrics.size, surface_changed.then_some(target.surface));
             }
         }

@@ -70,13 +70,10 @@ impl Hud {
             let width = (max.x - min.x) * w;
             return (min.x * w + width * 0.1, width * 0.8, h * (1. - max.y).max(self.panel_share));
         }
-        let bottom = self.cash.as_ref().map_or(h * 0.28, |(bounds, _, _)| {
-            h * (1. - bounds.1 as f32 / self.size.1.max(1) as f32)
-        });
-        (w * 0.1, w * 0.8, bottom)
+        (w * 0.1, w * 0.8, h * 0.28)
     }
 
-    pub(in crate::cnc_game_engine::gpui_menu_host) fn paint_placement(
+    pub(super) fn paint_placement(
         &self,
         layer: Div,
         window: &Window,

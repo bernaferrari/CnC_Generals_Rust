@@ -26,7 +26,6 @@ pub(crate) use labels::*;
 use loading::*;
 use widgets::*;
 
-use game_client::gui::gadgets::text::ValidationMode;
 use gpui_kit::base::{ColorTokens, Theme, actions::Cancel};
 use gpui_kit::component::{
     Disableable, Selectable, Sizable, Size, Theme as KitTheme, ThemeMode,
@@ -111,7 +110,6 @@ pub(crate) struct MenuText {
     pub placeholder: String,
     pub enabled: bool,
     pub max_bytes: usize,
-    pub validation: ValidationMode,
 }
 
 impl MenuText {
@@ -122,7 +120,7 @@ impl MenuText {
             && edit
                 .value
                 .chars()
-                .all(|ch| !ch.is_control() && self.validation.accepts(ch))
+                .all(|ch| !ch.is_control())
     }
 }
 
@@ -817,7 +815,6 @@ impl Render for MenuView {
                     value: String::new(),
                     enabled: true,
                     max_bytes: 96,
-                    validation: ValidationMode::None,
                 };
                 let input = cx.new(|cx| text_input::TextInput::new(&field, 0, cx.focus_handle()));
                 cx.observe(&input, |view, _, cx| {

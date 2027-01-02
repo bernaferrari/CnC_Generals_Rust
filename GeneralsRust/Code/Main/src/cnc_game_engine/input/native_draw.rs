@@ -55,7 +55,6 @@ impl CnCGameEngine {
                         .map(|state| state.binding_key)
                 });
             let snow = self.control.game_client.snow_render_state();
-            let receiving_power = self.receiving_power_observation();
             #[cfg(not(target_arch = "wasm32"))]
             let capture_preview = self.saves.save_capture.prepare(
                 self.render.host_direct_visual_world_epoch,
@@ -89,13 +88,10 @@ impl CnCGameEngine {
                     self.application.is_windowed,
                     text_scale,
                     caption_scale,
-                    receiving_power,
                 );
                 #[cfg(gpui_menu_native)]
                 let draw = match self.application.gpui_menu.as_mut() {
-                    Some(host) if host.hud_enabled && !menu_projected => {
-                        draw.with_gpui_surface(&mut host.surface, &host.hud.delegated)
-                    }
+                    Some(host) if !menu_projected => draw.with_gpui_surface(&mut host.surface),
                     _ => draw,
                 };
                 draw

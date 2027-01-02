@@ -24,7 +24,7 @@ pub struct NetworkBridgeHandle;
 
 #[cfg(not(feature = "network"))]
 impl NetworkBridgeHandle {
-    pub fn install(_runtime: &mut crate::gui::load_screen::LoadScreenRuntime) -> Option<Self> {
+    pub fn install() -> Option<Self> {
         None
     }
 

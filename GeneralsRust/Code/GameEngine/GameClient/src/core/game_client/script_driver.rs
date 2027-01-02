@@ -1,28 +1,24 @@
 //! Receiving script UI helpers and the standalone Core test driver.
 use super::*;
-use crate::gui::game_window::WindowEventEffects;
+use crate::gui::ui_effects::UiEffects;
 #[cfg(test)]
 use gamelogic::scripting::engine::ScriptEngine;
 #[cfg(test)]
 use generals_sim::scripting::driver::ScriptExecutionDriver;
 
-/// C++ GameLogic::closeWindows order, applied to the same receiving tree/bar.
+/// C++ GameLogic::closeWindows.
 pub fn close_receiving_game_windows(
-    manager: &mut crate::gui::window_manager::WindowManager,
     bar: &mut crate::gui::control_bar::ControlBar,
-    effects: &mut WindowEventEffects<'_>,
+    effects: &mut UiEffects<'_>,
 ) {
-    let _ = crate::gui::callbacks::diplomacy::hide_diplomacy(false, manager, effects);
-    let _ = crate::gui::callbacks::diplomacy::reset_diplomacy(manager, effects);
-    let _ = crate::gui::callbacks::ingame_callbacks::hide_in_game_chat(false, manager, effects);
-    let _ = crate::gui::callbacks::ingame_callbacks::reset_in_game_chat(manager, effects);
-    bar.hide_purchase_science(manager);
-    bar.hide_special_power_shortcut(manager);
-    crate::gui::callbacks::quit_menu::hide_quit_menu(manager, None, effects);
+    crate::gui::callbacks::diplomacy::hide_diplomacy(effects);
+    effects.with_diplomacy(|owner| owner.update_briefing_text("", true));
+    bar.hide_purchase_science();
+    crate::gui::callbacks::quit_menu::hide_quit_menu(effects);
 }
 #[cfg(test)]
 struct ReceivingClientScriptDriver<'a, 'effects> {
-    effects: WindowEventEffects<'effects>,
+    effects: UiEffects<'effects>,
     world: &'a mut gamelogic::system::game_logic::GameLogic,
     bar: &'a mut crate::gui::control_bar::ControlBar,
     stream: &'a mut crate::message_stream::message_stream::MessageStream,
@@ -57,9 +53,7 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
                         "military caption requires receiving InGameUI".into(),
                     )));
                 };
-                self.effects.with_manager(|manager, effects| {
-                    effects.military_subtitle(text, duration_ms, manager)
-                });
+                self.effects.military_subtitle(text, duration_ms);
                 Some(Ok(()))
             }
         }
@@ -83,15 +77,13 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
     fn popup_message(
         &mut self,
         message: &str,
-        x: i32,
-        y: i32,
-        width: i32,
+        _x: i32,
+        _y: i32,
+        _width: i32,
         pause: bool,
         pause_music: bool,
     ) -> Option<generals_sim::GameLogicResult<()>> {
-        let old = crate::gui::callbacks::in_game_popup_message::clear_receiving_popup_message(
-            &mut self.effects,
-        );
+        let old = crate::gui::callbacks::in_game_popup_message::clear_popup_message(&mut self.effects);
         // clearPopupMessageData destroys the prior WND before resuming logic.
         if let Err(error) = self.after_action() {
             return Some(Err(error));
@@ -104,16 +96,12 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
             self.world.set_game_paused(true, pause_music);
         }
         let mut text = write_or_recover(self.text);
-        crate::gui::callbacks::in_game_popup_message::show_receiving_popup_message_owned(
+        crate::gui::callbacks::in_game_popup_message::show_popup_message(
             &mut text,
             message,
-            x,
-            y,
-            width,
-            0xffffffff,
             pause,
             pause_music,
-            None,
+            0,
             &mut self.effects,
         );
         drop(text);
@@ -121,21 +109,20 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
     }
 
     fn create_win_lose_window(&mut self, layout: &str) -> Option<generals_sim::GameLogicResult<()>> {
-        self.effects.with_manager(|manager, effects| {
-            manager.create_script_message_window_with_effects(layout, effects)
-        });
+        if let Some(owner) = self.effects.ui_owner {
+            owner.update(|ui| ui.show_outcome_banner(layout));
+        }
         Some(Ok(()))
     }
     fn destroy_win_lose_window(&mut self) -> Option<generals_sim::GameLogicResult<()>> {
-        self.effects.with_manager(|manager, effects| {
-            manager.destroy_script_message_window_with_effects(effects)
-        });
+        if let Some(owner) = self.effects.ui_owner {
+            owner.update(|ui| ui.clear_outcome_banner());
+        }
         Some(Ok(()))
     }
     fn close_game_windows(&mut self) -> Option<generals_sim::GameLogicResult<()>> {
         let bar = &mut *self.bar;
-        self.effects
-            .with_manager(|manager, effects| close_receiving_game_windows(manager, bar, effects));
+        close_receiving_game_windows(bar, &mut self.effects);
         Some(Ok(()))
     }
     fn set_campaign_victorious(
@@ -153,31 +140,18 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
         })
     }
     fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
-        if let Some(owner) = self.effects.window_manager_owner {
-            owner.complete_event_callbacks(&mut self.effects);
-        }
-        for message in self.effects.emitted_messages.drain(..) {
-            self.stream.append_message_value(message);
-        }
+        self.effects.complete_into(self.stream);
         Ok(())
     }
 }
 impl GameClient {
     pub fn native_popup_message(&self) -> Option<(usize, &str)> {
-        self.shell.menu_manager.native_popup_message()
+        let popup = self.shell.menu_manager.popup_message()?;
+        Some((popup.generation, popup.message.as_str()))
     }
 
     pub fn quit_menu_visible(&self) -> bool {
         self.shell.menu_manager.quit_menu_visible()
-    }
-
-    /// Route incoming `DisconnectChat` lines to the disconnect screen
-    /// (`C++ ConnectionManager.cpp:599-612` -> `TheDisconnectMenu->showChat`).
-    pub fn show_disconnect_chat(&mut self, text: &str) {
-        self.shell
-            .menu_manager
-            .disconnect_menu_mut()
-            .show_chat(text);
     }
 
     /// Retire this client's popup before resetting a standalone Core session.
@@ -200,7 +174,7 @@ impl GameClient {
         world: &mut gamelogic::system::game_logic::GameLogic,
     ) {
         let old = self.clear_owned_popup_message();
-        // with_window_event_effects completes the receiving owner's callbacks
+        // with_ui_effects completes the receiving owner's callbacks
         // before returning. Never resume through a global GameLogic adapter.
         if let Some((true, pause_music)) = old {
             world.set_game_paused(false, pause_music);
@@ -218,38 +192,21 @@ impl GameClient {
         let text = &*self.localization.game_text_store;
         let mut driver = ReceivingClientScriptDriver {
             world,
-            effects: WindowEventEffects {
+            effects: UiEffects {
                 cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
-                control_bar_observation: None,
-                menu_audio: None,
-                input_provenance:
-                    crate::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-                standalone_view: None,
                 client_frame: Some(self.frame),
                 logic_frame: Some(logic_frame),
                 ui: self.subsystem_manager.in_game_ui.as_mut(),
-                payloads: Default::default(),
-                pending_window_callbacks: Default::default(),
-                diplomacy_world: None,
                 menus: Some(
                     self.shell
                         .menu_manager
-                        .receiving_menus(self.input.authority),
+                        .receiving_menus(),
                 ),
-                manager: None,
-                ime: Some(&mut self.ui.ime),
-                window_manager_owner: Some(&self.ui.window_manager_owner),
-                selected_window: None,
-                lent_windows: Vec::new(),
-                emitted_messages: &mut messages,
-                pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.shell.campaign_manager),
-                main_menu: Some(&mut self.shell.main_menu),
-                menu_world: None,
+                ui_owner: Some(&self.ui.ui_owner),
+                                campaign_manager: Some(&mut self.shell.campaign_manager),
                 menu_host: Some(&mut self.shell.menu_host),
                 script_display: Some(&mut self.scripts.display),
-                window_videos: Some(&mut self.media.window_videos.challenge),
-                pending_main_menu_actions: Vec::new(),
+                ..crate::gui::ui_effects::UiEffects::new(&mut messages)
             },
             bar,
             stream: &mut self.input.message_stream,
@@ -273,25 +230,21 @@ mod popup_owner_tests {
     use generals_sim::scripting::presentation::ScriptActionHandler as _;
 
     fn popup(client: &mut GameClient, pause: bool) {
-        client.with_window_event_effects(None, |effects| {
-            crate::gui::callbacks::in_game_popup_message::show_receiving_popup_message(
+        let mut text = crate::game_text::GameText::default();
+        client.with_ui_effects(None, |effects| {
+            crate::gui::callbacks::in_game_popup_message::show_popup_message(
+                &mut text,
                 "OwnershipPopup",
-                0,
-                0,
-                50,
-                0xffffffff,
                 pause,
                 false,
-                None,
+                1,
                 effects,
             );
         });
     }
 
     fn has_popup(client: &mut GameClient) -> bool {
-        client.with_window_event_effects(None, |effects| {
-            crate::gui::callbacks::in_game_popup_message::receiving_popup_message(effects).is_some()
-        })
+        client.with_ui_effects(None, |effects| effects.popup_mut().is_some())
     }
 
     #[test]

@@ -122,7 +122,7 @@ impl TextInput {
         let mut accepted = String::new();
         for ch in text
             .chars()
-            .filter(|&ch| !ch.is_control() && self.field.validation.accepts(ch))
+            .filter(|&ch| !ch.is_control())
         {
             if accepted.len() + ch.len_utf8() > available {
                 break;

@@ -122,8 +122,6 @@ impl CnCGameEngine {
             "save_game" | "quicksave" => self.runtime_host_cmd_save_game(&args),
             "quickload" => self.runtime_host_cmd_quickload(&args),
             "load_game" => self.runtime_host_cmd_load_game(&args),
-            "pause_save" => self.runtime_host_cmd_pause_save(&args)?,
-            "pause_load" => self.runtime_host_cmd_pause_load(&args)?,
             "replay" => self.runtime_host_cmd_replay(&args)?,
             "enqueue_production" | "train_unit" => self.runtime_host_cmd_enqueue_production(&args),
             "select_local_unit" => self.runtime_host_cmd_select_local_unit(&args),
@@ -215,10 +213,6 @@ impl CnCGameEngine {
             // Windowed sit-through inject: shared WM path, Injected origin
             // (does not latch playable_claim evidence).
             // Headless always fails closed; drive_os_wnd_* is deliberately NOT used.
-            "winit_click_named" => self.runtime_host_cmd_winit_click_named(&args)?,
-            "winit_menu_nav" => self.runtime_host_cmd_winit_menu_nav(&args)?,
-            "winit_gameplay_order" => self.runtime_host_cmd_winit_gameplay_order(&args),
-            "winit_click_at" => self.runtime_host_cmd_winit_click_at(&args),
             "press_key" => self.runtime_host_cmd_press_key(&args)?,
             "window_move" | "move_window" => self.runtime_host_cmd_window_move(&args),
             // Physical drive aids: advance Menu FLASH/BUTTONFLASH transitions

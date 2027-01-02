@@ -478,14 +478,7 @@ pub(super) fn deliver_map_rank_ui(
         ReceivingRankScienceUi::ScienceAdded => bar.mark_ui_dirty(),
         ReceivingRankScienceUi::RankChanged { purchase_points }
         | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
-            let mut client = client.try_borrow_mut()
-                .map_err(|_| "receiving Client is already borrowed during rank callback")?;
-            let owner = client.window_manager_owner();
-            if let Some(ui) = client.in_game_ui_subsystem_mut() {
-                owner.with_manager(|manager| {
-                    bar.on_receiving_player_rank_or_points_changed(manager, ui, purchase_points);
-                });
-            }
+            bar.on_rank_or_points_changed(purchase_points);
         }
     }
     Ok(())

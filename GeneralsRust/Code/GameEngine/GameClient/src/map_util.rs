@@ -6,8 +6,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::display::image::{Image, get_mapped_image_collection};
 use crate::game_text::GameText;
-use crate::gui::gadgets::{ListBox, ListBoxItemData};
-use crate::gui::shell::Color as WindowColor;
 use crate::message_stream::game_message::ICoord2D;
 
 use game_engine::common::ascii_string::AsciiString;
@@ -31,7 +29,6 @@ use game_engine::map_preview::{MapPreview, PreviewMarker};
 
 const MAP_CACHE_NAME: &str = "MapCache.ini";
 pub(crate) const MAP_EXTENSION: &str = "map";
-const MAP_PREVIEW_DIR_SUFFIX: &str = "MapPreviews/";
 
 
 /// Frozen file/policy admission for one MapCache owner.
@@ -739,194 +736,30 @@ fn map_list_display_name(path: &str, meta: &MapMetaData) -> String {
     }
 }
 
-pub fn populate_map_listbox(
-    listbox: &mut ListBox,
+/// This cache's maps of one category as (path, display name), smallest first.
+pub(crate) fn cached_maps(
+    cache: &MapCache,
     use_system_maps: bool,
     is_multiplayer: bool,
-    map_to_select: Option<&str>,
-) -> i32 {
-    listbox.clear();
-    populate_map_listbox_no_reset(listbox, use_system_maps, is_multiplayer, map_to_select)
-}
-
-pub fn populate_map_listbox_no_reset(
-    listbox: &mut ListBox,
-    use_system_maps: bool,
-    is_multiplayer: bool,
-    map_to_select: Option<&str>,
-) -> i32 {
-    let cache = get_map_cache_manager();
-    let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    cache_guard.update_cache();
-    append_cached_maps(&cache_guard, listbox, use_system_maps, is_multiplayer, map_to_select)
-}
-
-/// Append one category from the receiving menu's already updated map catalog.
-pub(crate) fn append_cached_maps(
-    cache_guard: &MapCache,
-    listbox: &mut ListBox,
-    use_system_maps: bool,
-    is_multiplayer: bool,
-    map_to_select: Option<&str>,
-) -> i32 {
-    const EASY_AI: i32 = 2;
-    const MED_AI: i32 = 3;
-    const BRUTAL_AI: i32 = 4;
-
-    let map_dir = if use_system_maps {
-        cache_guard.get_map_dir().to_owned()
+) -> Vec<(String, String)> {
+    let map_dir = normalize_path(if use_system_maps {
+        cache.get_map_dir()
     } else {
-        cache_guard.get_user_map_dir().to_owned()
-    };
-    let map_dir_norm = normalize_path(&map_dir);
-
-    let mut entries = Vec::new();
-    for (name, meta) in cache_guard.iter_maps() {
-        let name_norm = normalize_path(&name);
-        if !name_norm.starts_with(&map_dir_norm) {
-            continue;
-        }
-        if meta.is_multiplayer != is_multiplayer {
-            continue;
-        }
-        if is_banned_map(&name_norm) {
-            continue;
-        }
-        entries.push((
-            meta.num_players,
-            map_list_display_name(&name, &meta),
-            name,
-        ));
-    }
-
-    entries.sort_by(|a, b| {
-        let players = a.0.cmp(&b.0);
-        if players != std::cmp::Ordering::Equal {
-            return players;
-        }
-        a.1.to_lowercase().cmp(&b.1.to_lowercase())
+        cache.get_user_map_dir()
     });
-
-    let num_columns = listbox.columns().max(1) as usize;
-    let mut honors = if num_columns > 1 && is_multiplayer {
-        Some(SkirmishBattleHonors::new())
-    } else {
-        None
-    };
-    let mut easy_image: Option<String> = None;
-    let mut medium_image: Option<String> = None;
-    let mut brutal_image: Option<String> = None;
-    let mut max_brutal_image: Option<String> = None;
-    let mut image_width: u32 = 10;
-    let mut image_height: u32 = 10;
-    if honors.is_some() {
-        if let Some(collection) = get_mapped_image_collection().try_read() {
-            if let Some(image) = collection.find_image_by_name("Star-Bronze") {
-                easy_image = Some(image.get_name().to_string());
-            }
-            if let Some(image) = collection.find_image_by_name("Star-Silver") {
-                medium_image = Some(image.get_name().to_string());
-            }
-            if let Some(image) = collection.find_image_by_name("Star-Gold") {
-                brutal_image = Some(image.get_name().to_string());
-                image_width = image.get_image_width().max(1) as u32;
-                image_height = image_width;
-            }
-            if let Some(image) = collection.find_image_by_name("RedYell_Star") {
-                max_brutal_image = Some(image.get_name().to_string());
-            }
-        }
-        let column_widths = listbox.column_widths();
-        if let Some(first_width) = column_widths.first() {
-            image_width = image_width.min(*first_width);
-            image_height = image_width;
-        }
-    }
-
-    let mut selection_index: i32 = 0;
-    let map_to_select = map_to_select.map(normalize_path);
-    for (index, entry) in entries.iter().enumerate() {
-        let id = index as i32;
-        let row = listbox.add_item_with_data_and_color(
-            id,
-            &entry.1,
-            Some(ListBoxItemData::Text(entry.2.clone())),
-            Some(WindowColor::new(255, 255, 255, 255)),
-        );
-        if num_columns > 1 {
-            let (image_name, item_data) = if let Some(honors) = honors.as_ref() {
-                let num_easy = honors.get_endurance_medal(&entry.2, EASY_AI);
-                let num_med = honors.get_endurance_medal(&entry.2, MED_AI);
-                let num_brutal = honors.get_endurance_medal(&entry.2, BRUTAL_AI);
-                let max_brutal_slots = entries[index].0.saturating_sub(1);
-                if num_brutal > 0 {
-                    if num_brutal == max_brutal_slots {
-                        (max_brutal_image.clone(), 4)
-                    } else {
-                        (brutal_image.clone(), 3)
-                    }
-                } else if num_med > 0 {
-                    (medium_image.clone(), 2)
-                } else if num_easy > 0 {
-                    (easy_image.clone(), 1)
-                } else {
-                    (None, 0)
-                }
-            } else {
-                (None, 0)
-            };
-
-            let image_name = image_name.unwrap_or_default();
-            let _ = listbox.set_item_column_data(
-                row,
-                0,
-                ListBoxItemData::Image {
-                    name: image_name,
-                    width: image_width,
-                    height: image_height,
-                    text: None,
-                },
-            );
-            let text_column = num_columns.saturating_sub(1);
-            if text_column != 0 {
-                let _ = listbox.set_item_column_data(
-                    row,
-                    text_column,
-                    ListBoxItemData::Text(entry.1.clone()),
-                );
-                let _ = listbox.set_item_column_color(
-                    row,
-                    text_column,
-                    Some(WindowColor::new(255, 255, 255, 255)),
-                );
-            }
-            let _ = listbox.set_item_column_user_data(
-                row,
-                1,
-                Some(ListBoxItemData::Integer(item_data)),
-            );
-        }
-        if map_to_select
-            .as_ref()
-            .map(|s| s == &normalize_path(&entry.2))
-            == Some(true)
-        {
-            selection_index = index as i32;
-        }
-    }
-
-    if !entries.is_empty() {
-        listbox.set_selected_indices(&[selection_index as usize]);
-        let top = listbox.get_top_visible_entry();
-        let bottom = listbox.get_bottom_visible_entry();
-        if selection_index >= bottom {
-            let rows = bottom.saturating_sub(top).max(1);
-            let new_top = selection_index.saturating_sub(rows / 2).max(0);
-            listbox.set_top_visible_entry(new_top);
-        }
-    }
-
-    selection_index
+    let mut maps: Vec<_> = cache
+        .iter_maps()
+        .into_iter()
+        .filter(|(name, meta)| {
+            let path = normalize_path(name);
+            meta.is_multiplayer == is_multiplayer
+                && path.starts_with(&map_dir)
+                && !is_banned_map(&path)
+        })
+        .map(|(name, meta)| (meta.num_players, map_list_display_name(&name, &meta), name))
+        .collect();
+    maps.sort_by_cached_key(|(players, display, _)| (*players, display.to_lowercase()));
+    maps.into_iter().map(|(_, display, path)| (path, display)).collect()
 }
 
 pub fn is_valid_map(map_name: &str, is_multiplayer: bool) -> bool {
@@ -963,49 +796,6 @@ pub fn is_official_map(map_name: &str) -> bool {
         .find_map(&map_name)
         .map(|meta| meta.is_official)
         .unwrap_or(false)
-}
-
-pub fn get_map_preview_image(map_name: &str) -> Option<String> {
-    let map_name = map_name.trim().replace('\\', "/");
-    if map_name.is_empty() {
-        return None;
-    }
-
-    // C++ getMapPreviewImage (MapUtil.cpp:1121-1163) queries
-    // `TheFileSystem->doesFileExist(tgaName)` on the map name with the .map
-    // extension swapped for .tga; Win32 accepts '\' and '/' interchangeably.
-    // The POSIX LocalFileSystem treats '\' as a plain filename byte, so the
-    // canonical forward-slash form is required for the search-path walk
-    // (extracted roots register `.../MapsZH`, i.e. `Maps/<Map>/<Map>.tga`).
-    let tga_path = replace_extension(&map_name, "tga");
-    if !file_exists(&tga_path) {
-        return None;
-    }
-
-    let portable_name = sanitize_preview_name(&map_name);
-    let preview_filename = format!("{}.tga", portable_name);
-    let preview_dir = build_map_preview_dir();
-    let preview_path = PathBuf::from(&preview_dir).join(&preview_filename);
-
-    let preview_file_path = preview_path.to_string_lossy();
-    if !file_exists(&preview_file_path) {
-        copy_from_file_system(&tga_path, preview_file_path.as_ref()).ok()?;
-    }
-
-    let collection = get_mapped_image_collection();
-    let mut collection_guard = collection.write();
-    if collection_guard
-        .find_image_by_name(&portable_name)
-        .is_none()
-    {
-        // C++ MapUtil.cpp:1196-1205 leaves the image NULL when the copy fails;
-        // returning Some here would hand the caller a named but never-hydrated
-        // image (the slate missing-art fill) instead of the UnknownMap fallback.
-        let image = Image::load_from_file(&preview_path, Some(portable_name.clone())).ok()?;
-        collection_guard.add_image(image);
-    }
-
-    Some(portable_name)
 }
 
 pub fn find_draw_positions(
@@ -1061,32 +851,8 @@ fn build_user_map_dir() -> String {
     base
 }
 
-fn build_map_preview_dir() -> String {
-    let user_dir = global_data_arc().read().get_user_data_dir().to_string();
-    let mut base = if user_dir.is_empty() {
-        "UserData/".to_string()
-    } else {
-        user_dir
-    };
-    if !base.ends_with('/') && !base.ends_with('\\') {
-        base.push('/');
-    }
-    base.push_str(MAP_PREVIEW_DIR_SUFFIX);
-    base
-}
-
 fn normalize_path(path: &str) -> String {
     path.replace('\\', "/").to_lowercase()
-}
-
-fn replace_extension(path: &str, new_ext: &str) -> String {
-    let mut path = path.to_string();
-    if let Some(pos) = path.rfind('.') {
-        path.truncate(pos + 1);
-        path.push_str(new_ext);
-        return path;
-    }
-    format!("{}.{}", path, new_ext)
 }
 
 fn is_map_in_expected_folder(path: &str) -> bool {
@@ -1214,41 +980,10 @@ fn read_file_bytes(filename: &str) -> Result<Vec<u8>, std::io::Error> {
     file.read_entire_and_close()
 }
 
-fn copy_from_file_system(source: &str, dest: &str) -> Result<(), std::io::Error> {
-    let data = read_file_bytes(source)?;
-    // C++ copyFromBigToDir (MapUtil.cpp:1107-1113) opens the destination with
-    // WRITE|CREATE on the real local disk, after createDirectory made the
-    // preview dir (MapUtil.cpp:1166). The FileSystem open path here resolves
-    // EXISTING files only, so a not-yet-existing preview could never be
-    // created through it — create the parent dir and write locally.
-    if let Some(parent) = std::path::Path::new(dest).parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)?;
-        }
-    }
-    std::fs::write(dest, data)
-}
-
 fn file_exists(path: &str) -> bool {
     let file_system_ref = get_file_system();
     let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
     file_system.does_file_exist(path)
-}
-
-fn sanitize_preview_name(map_name: &str) -> String {
-    let mut name = map_name.to_string();
-    if let Some(pos) = name.rfind('.') {
-        name.truncate(pos);
-    }
-    name.chars()
-        .map(|c| {
-            if c == '\\' || c == '/' || c == ':' {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
 }
 
 fn is_banned_map(map_name: &str) -> bool {

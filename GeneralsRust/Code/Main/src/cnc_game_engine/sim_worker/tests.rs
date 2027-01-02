@@ -51,7 +51,7 @@ fn stalled_display(case: Stall) {
     let mut owner = super::super::match_owner::MatchOwner::new(GameLogic::new());
     let original = std::ptr::from_ref(owner.host());
     let mut payload = SimPublishPayload {
-        game_logic: owner.start_tick(17, None, None),
+        game_logic: owner.start_tick(17, None),
         visuals: TickVisuals::default(),
     };
     if strike {

@@ -70,9 +70,7 @@ impl GameClient {
             named_timer_flash: self
                 .in_game_ui_subsystem()
                 .map(|ui| ui.live_hud.named_timer_flash),
-            briefing_history: crate::gui::callbacks::diplomacy::get_briefing_text_list(
-                self.shell.menu_manager.diplomacy_mut(),
-            ),
+            briefing_history: self.diplomacy().briefing_text_list().to_vec(),
         };
         archive.validate()?;
         Ok(archive)
@@ -145,17 +143,9 @@ impl GameClient {
 
         // GameClient::xfer clears and replays briefing history after Drawable admission.
         let diplomacy = self.shell.menu_manager.diplomacy_mut();
-        self.ui.window_manager_owner.with_manager(|manager| {
-            crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                "", true, manager, diplomacy,
-            )
-        });
+        diplomacy.update_briefing_text("", true);
         for entry in &archive.briefing_history {
-            self.ui.window_manager_owner.with_manager(|manager| {
-                crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-                    entry, false, manager, diplomacy,
-                )
-            });
+            diplomacy.update_briefing_text(entry, false);
         }
         self.load_post_process_with_registry(!native_receiving)?;
         if let Some(ui) = self.in_game_ui_subsystem_mut()

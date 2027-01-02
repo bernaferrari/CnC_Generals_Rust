@@ -252,7 +252,7 @@ impl CnCGameEngine {
             }
             return;
         }
-        if !host.hud_enabled || self.transition.current_state != GameState::InGame {
+        if self.transition.current_state != GameState::InGame {
             return;
         }
         let duration = replay.recorder_owned().current_replay_frame_count();
@@ -414,7 +414,7 @@ impl GeneralsGpuiHostView {
     ) -> Option<gpui::AnyElement> {
         let e = self.engine.as_ref()?;
         let host = e.application.gpui_menu.as_ref()?;
-        if e.transition.current_state != GameState::InGame || !host.hud_enabled {
+        if e.transition.current_state != GameState::InGame {
             return None;
         }
         let replay = e.presentation_or_boot_in_replay_game();

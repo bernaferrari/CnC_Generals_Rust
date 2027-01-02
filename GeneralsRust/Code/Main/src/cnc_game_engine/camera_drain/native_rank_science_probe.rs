@@ -114,7 +114,7 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
         dict.set_ascii_string(key_team_production_condition(), "AdmissionRankDown");
         dict
     });
-    let owner = engine.control.game_client.window_manager_owner();
+    let owner = engine.control.game_client.ui_owner();
     owner.with_manager(|manager| engine.control.control_bar.reset(manager))
         .map_err(|error| anyhow::anyhow!("control bar reset: {error}"))?;
     let mut candidate = super::super::map_native_admission::NativeMapCandidate::with_epoch(417);
@@ -210,7 +210,7 @@ pub(super) fn run() -> anyhow::Result<()> {
     let foreign_services = Arc::clone(&foreign.services.world_services);
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || -> anyhow::Result<()> {
         for engine in [&mut a, &mut b] {
-            let owner = engine.control.game_client.window_manager_owner();
+            let owner = engine.control.game_client.ui_owner();
             owner.with_manager(|manager| engine.control.control_bar.reset(manager))
                 .map_err(|error| anyhow::anyhow!("control bar reset: {error}"))?;
             assert!(!engine.control.control_bar.is_ui_dirty());

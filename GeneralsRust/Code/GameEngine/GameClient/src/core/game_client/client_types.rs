@@ -28,10 +28,8 @@ impl Default for ClientStoreDefs {
 
 pub(crate) struct ClientUi {
     ui_renderer: Option<crate::gui::UIRenderer>,
-    /// Composition, target and candidate state belong to this client only.
-    pub(crate) ime: crate::gui::ime_manager::ImeManager,
-    /// The single native WND tree owned for this client's lifetime.
-    window_manager_owner: crate::gui::window_manager::WindowManagerOwner,
+    /// Text, shell, lobby and screen state of this client.
+    ui_owner: crate::gui::ui_state::UiOwner,
     receiving_ui_images: Option<crate::display::image::ImageCollection>,
     draw_group_info:
         Option<std::sync::Arc<std::sync::RwLock<crate::draw_group_info::DrawGroupInfo>>>,
@@ -40,7 +38,6 @@ pub(crate) struct ClientUi {
 pub(crate) struct ClientShell {
     pub(crate) campaign_manager: crate::gui::campaign_manager::CampaignManager,
     pub(crate) menu_host: crate::gui::campaign_launch_host_bridge::MenuHostMailbox,
-    pub(crate) main_menu: crate::gui::shell::main_menu::MainMenu,
     pub(crate) menu_manager: crate::gui::callbacks::menu_callbacks::MenuManager,
     /// C++ shell-game load-screen first-load latch for this receiving client.
     shell_game_first_load: bool,
@@ -56,7 +53,6 @@ impl Default for ClientShell {
         Self {
             campaign_manager: crate::gui::campaign_manager::CampaignManager::new(),
             menu_host: crate::gui::campaign_launch_host_bridge::MenuHostMailbox::default(),
-            main_menu: crate::gui::shell::main_menu::MainMenu::new(),
             menu_manager: crate::gui::callbacks::menu_callbacks::MenuManager::new(),
             shell_game_first_load: true,
             host_startup_notice: None,
@@ -84,8 +80,7 @@ struct ClientInput {
 
 #[derive(Default)]
 struct ClientLoading {
-    load_screen_runtime: crate::gui::load_screen::LoadScreenRuntime,
-    load_screen_messages: Vec<crate::message_stream::game_message::GameMessage>,
+    load_screen: crate::gui::load_screen::LoadScreenState,
     map_cache_manager: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>>,
 }
 
@@ -162,15 +157,7 @@ impl Default for ClientRendering {
 }
 
 #[derive(Default)]
-struct UiDrawCounts {
-    win_draw_image_commands: std::sync::atomic::AtomicUsize,
-    shipped_ui_draw_commands: std::sync::atomic::AtomicUsize,
-    text_entry_draw_cnt: std::sync::atomic::AtomicU8,
-}
-
-#[derive(Default)]
 struct ClientMedia {
-    window_videos: crate::gui::window_video_manager::ClientWindowVideos,
     movie_install_root: Option<std::path::PathBuf>,
     video_player_slot: Option<crate::video_player::VideoPlayerHandle>,
 }
@@ -247,7 +234,6 @@ pub struct GameClient {
     /// C++ `TheTacticalView` — owned per receiving client.
     pub(crate) tactical_view: crate::display::view::View,
     pub(crate) render: ClientRendering,
-    draw_counts: UiDrawCounts,
     local_player_id: i32,
     pub(crate) audio: ClientAudio,
     /// Presentation companion for the driving GameLogic instance. Bound by

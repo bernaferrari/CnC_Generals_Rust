@@ -187,9 +187,6 @@ mod tests {
             &mut self,
             _: &mut crate::presentation_frame::camera::SessionCamera,
             enabled: bool,
-            _: bool,
-            _upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-            _game_ending: bool,
         ) {
             self.0.push(enabled);
         }

@@ -2,15 +2,15 @@
 //! Camera/radar facts are immutable; draw admission borrows the receiving UI.
 use super::radar_view::RadarCamera;
 #[cfg(feature = "game_client")]
-use game_client::{
-    core::subsystems::InGameUISubsystem,
-    gui::{
-        w3d_gadget_draw::{RadarDrawContext, RadarViewCorners},
-        window_manager::WindowManager,
-    },
-};
+use game_client::core::subsystems::InGameUISubsystem;
 use game_engine::common::system::radar::{Coord3D, RadarPresentation, RadarSystem};
 use std::sync::Arc;
+
+/// The ground visible on screen, in the radar's Z-up coordinates.
+pub(crate) struct RadarViewCorners {
+    pub(crate) origin_world: Coord3D,
+    pub(crate) corners: [Coord3D; 4],
+}
 
 #[derive(Clone)]
 pub struct NativeRadarFrame {
@@ -74,23 +74,7 @@ impl NativeRadarFrame {
         }
     }
 
-    #[cfg(feature = "game_client")]
-    pub(crate) fn draw_windows(
-        &self,
-        windows: &mut WindowManager,
-        draw: &mut game_client::gui::window_draw_context::WindowDrawContext<'_>,
-        mut ui: Option<&mut InGameUISubsystem>,
-    ) {
-        let mut admit = |radar: &RadarPresentation| Self::admit(radar, ui.as_deref_mut());
-        windows.draw_all_with_radar(
-            &mut RadarDrawContext {
-                radar: self.radar.as_deref(),
-                view_box: self.view_box(),
-                admit: &mut admit,
-            },
-            draw,
-        );
-    }
+
 }
 
 #[cfg(all(test, feature = "game_client"))]

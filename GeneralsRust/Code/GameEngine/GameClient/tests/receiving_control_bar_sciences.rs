@@ -114,13 +114,10 @@ fn check_receiving_science_catalogs() {
     let mut client = game_client_rust::core::GameClient::new().unwrap();
     client
         .set_in_game_ui_subsystem(game_client_rust::core::subsystems::InGameUISubsystem::default());
-    client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            first.admit_presentation_selection(0, vec![730]);
-            first
-                .update_owned(Duration::from_millis(33), manager, effects)
-                .unwrap();
-        });
+    client.with_ui_effects(None, |effects| {
+        first.admit_presentation_selection(0, vec![730]);
+        first.update(None, false, effects)
+            .unwrap();
     });
     let exit = &first.get_context().available_commands[1];
     assert_eq!(exit.exit_object_id, Some(731));
@@ -186,21 +183,15 @@ fn check_receiving_upgrade_commands() {
     let mut peer_client = game_client_rust::core::GameClient::new().unwrap();
     owner_client.set_in_game_ui_subsystem(Default::default());
     peer_client.set_in_game_ui_subsystem(Default::default());
-    owner_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            owner.admit_presentation_selection(0, vec![41]);
-            owner
-                .update_owned(Duration::from_millis(33), manager, effects)
-                .expect("update owner control bar");
-        });
+    owner_client.with_ui_effects(None, |effects| {
+        owner.admit_presentation_selection(0, vec![41]);
+        owner.update(None, false, effects)
+            .expect("update owner control bar");
     });
-    peer_client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            peer.admit_presentation_selection(0, vec![41]);
-            peer
-                .update_owned(Duration::from_millis(33), manager, effects)
-                .expect("update peer control bar");
-        });
+    peer_client.with_ui_effects(None, |effects| {
+        peer.admit_presentation_selection(0, vec![41]);
+        peer.update(None, false, effects)
+            .expect("update peer control bar");
     });
     let queue_manager = gamelogic::commands::get_command_queue_manager();
     {

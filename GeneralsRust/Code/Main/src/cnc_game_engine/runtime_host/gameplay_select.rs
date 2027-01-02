@@ -490,28 +490,18 @@ impl CnCGameEngine {
     }
 
     pub(super) fn runtime_host_cmd_open_diplomacy(&mut self, _args: &HashMap<String, String>) {
-        // C++ in-match diplomacy is the Diplomacy.wnd overlay (Diplomacy.cpp
-        // TheDiplomacy toggle), NOT a shell screen. Only Menu-state drives use
-        // the shell push; mid-match must not strand the shell stack over the
-        // live world (the old enter_shell_menu call wedged state=Menu).
+        // In a match, diplomacy is an overlay and never leaves the world for
+        // the shell.
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             #[cfg(feature = "game_client")]
             {
                 let shown = self
                     .with_receiving_menu_effects(|effects| {
-                        effects.with_manager(|manager, effects| {
-                            game_client::gui::callbacks::toggle_diplomacy(
-                                false, manager, effects, None,
-                            )
-                            .is_ok()
-                        })
+                        game_client::gui::callbacks::toggle_diplomacy(effects).is_ok()
                     })
                     .unwrap_or(false);
-                self.host.last_gameplay_cmd = if shown {
-                    "diplomacy_ok_wnd".into()
-                } else {
-                    "diplomacy_fail_wnd".into()
-                };
+                self.host.last_gameplay_cmd =
+                    if shown { "diplomacy_ok" } else { "diplomacy_fail" }.into();
                 return;
             }
         }

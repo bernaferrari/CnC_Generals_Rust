@@ -1,8 +1,7 @@
-//! W3DLeftHUDDraw / W3DRadar::draw for the GPUI host. WND and native HUD share one projection.
-//! Use the final render camera and the receiving UI's event receipt sink.
+//! W3DRadar::draw for the GPUI host, with the final render camera and the
+//! receiving UI's event receipts.
 use crate::graphics::ui_radar::NativeRadarFrame;
 use crate::game_logic::GameMode;
-use game_client::gui::{WindowStatus, window_manager::WindowManager};
 use game_engine::common::system::radar::{
     ICoord2D, RADAR_CELL_HEIGHT, RADAR_CELL_WIDTH, RGBAColorInt, RadarEventMarkerKind,
     RadarEventType, RadarHeroReticleRect, RadarViewBoxLine, Region3D, clip_line_to_rect,
@@ -31,19 +30,11 @@ impl Rect {
 }
 
 /// The radar stores its southern row first. GPUI stores its northern row first
-/// and consumes BGRA. Do both conversions only when a texture changes.
-#[cfg(test)]
-fn texture(bytes: &[u8]) -> Option<Image> {
-    texture_owned(bytes.to_vec(), false)
-}
-
-fn texture_owned(bytes: Vec<u8>, mirror_x: bool) -> Option<Image> {
+/// and consumes BGRA. The camera looks toward +Z with +Y up, so screen right
+/// is -X. Convert only when a texture changes.
+fn texture(bytes: Vec<u8>) -> Option<Image> {
     let mut pixels = image::RgbaImage::from_raw(RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT, bytes)?;
-    if mirror_x {
-        image::imageops::rotate180_in_place(&mut pixels);
-    } else {
-        image::imageops::flip_vertical_in_place(&mut pixels);
-    }
+    image::imageops::rotate180_in_place(&mut pixels);
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
@@ -89,14 +80,11 @@ fn paint_chart(mask: &mut [u8], chart: &[[u8; 4]], light: &[u8]) {
 
 #[derive(Default)]
 pub(crate) struct Radar {
-    pub(crate) hero_reticle: Option<Image>,
+    hero_reticle: Option<Image>,
     owner: Option<Arc<()>>,
     extent: Region3D,
     bounds: Rect,
     map: Rect,
-    // Native camera looks toward +Z with +Y up, so screen right is -X.
-    // Keep the legacy window-backed radar in its original coordinates.
-    mirror_x: bool,
     layers: [Option<Image>; 3],
     terrain_generation: u64,
     shroud_revision: u64,
@@ -118,17 +106,17 @@ impl Radar {
         self.owner.is_none()
     }
 
-    pub(crate) fn take_dirty(&mut self) -> bool {
+    fn take_dirty(&mut self) -> bool {
         std::mem::take(&mut self.dirty)
     }
 
-    pub(crate) fn release_retired(&mut self, window: &mut Window) {
+    fn release_retired(&mut self, window: &mut Window) {
         for image in self.retired.drain(..) {
             let _ = window.drop_image(image);
         }
     }
 
-    pub(crate) fn clear(&mut self) {
+    fn clear(&mut self) {
         self.pan_button = None;
         self.chart.clear();
         self.dirty |= self.owner.take().is_some();
@@ -140,65 +128,17 @@ impl Radar {
         self.lines.clear();
     }
 
-    /// A hidden radar can reuse the hero artwork. A detached host cannot.
-    pub(crate) fn reset(&mut self) {
-        self.clear();
-        if let Some(icon) = self.hero_reticle.take() {
-            self.retired.push(icon);
-        }
-    }
-
-    pub(crate) fn update(
-        &mut self,
-        frame: &NativeRadarFrame,
-        windows: &WindowManager,
-    ) -> Option<i32> {
-        let result = self.capture(frame, windows);
-        if result.is_none() {
-            self.clear();
-        }
-        result
-    }
-
     fn replace(&mut self, index: usize, data: &[u8]) -> Option<()> {
         self.replace_owned(index, data.to_vec())
     }
 
     fn replace_owned(&mut self, index: usize, data: Vec<u8>) -> Option<()> {
-        let next = texture_owned(data, self.mirror_x)?;
+        let next = texture(data)?;
         if let Some(previous) = self.layers[index].replace(next) {
             self.retired.push(previous);
         }
         self.dirty = true;
         Some(())
-    }
-
-    fn capture(&mut self, frame: &NativeRadarFrame, windows: &WindowManager) -> Option<i32> {
-        frame.presentation().filter(|r| r.is_radar_shown())?;
-        let left = windows.find_window_by_name("ControlBar.wnd:LeftHUD")?;
-        let left = left.borrow();
-        // The LeftHUD draw callback checks for a readable movie before
-        // emitting the radar marker. A handle can exist between decoded frames.
-        // A replaced callback still owns its draw. Visible children are
-        // independent and keep their usual positions above the radar.
-        if !left.has_radar_draw_callback()
-            || left.is_hidden()
-            || left.get_status().contains(WindowStatus::SEE_THRU)
-        {
-            return None;
-        }
-        let mut parent = left.get_parent();
-        while let Some(node) = parent {
-            let node = node.borrow();
-            if node.is_hidden() {
-                return None;
-            }
-            parent = node.get_parent();
-        }
-        let (x, y) = left.get_screen_position();
-        let (w, h) = left.get_size();
-        self.capture_rect(frame, Rect(x, y, w, h), false)?;
-        Some(left.get_id())
     }
 
     fn capture_rect(
@@ -312,10 +252,8 @@ impl Radar {
         } else {
             Vec::new()
         };
-        if self.mirror_x {
-            for rect in &mut reticles {
-                (rect.x1, rect.x2) = (ul.x + lr.x - rect.x2, ul.x + lr.x - rect.x1);
-            }
+        for rect in &mut reticles {
+            (rect.x1, rect.x2) = (ul.x + lr.x - rect.x2, ul.x + lr.x - rect.x1);
         }
         self.dirty |= self.reticles != reticles;
         self.reticles = reticles;
@@ -354,11 +292,9 @@ impl Radar {
                 h,
             ));
         }
-        if self.mirror_x {
-            for line in &mut lines {
-                line.start.x = ul.x + lr.x - line.start.x;
-                line.end.x = ul.x + lr.x - line.end.x;
-            }
+        for line in &mut lines {
+            line.start.x = ul.x + lr.x - line.start.x;
+            line.end.x = ul.x + lr.x - line.end.x;
         }
         lines.retain(|line| line.start != line.end);
         self.dirty |= self.lines != lines;
@@ -373,7 +309,6 @@ impl Radar {
         window: &mut Window,
     ) -> bool {
         use crate::graphics::radar_view::RadarCamera;
-        self.mirror_x = true;
         if visible && engine.native_bar_visible() {
             let camera = RadarCamera::capture(
                 &engine.game_logic.view.session_view,
@@ -388,7 +323,7 @@ impl Radar {
                 engine.control.game_client.in_game_ui_subsystem(),
             );
             self.hero_reticle = engine.application.gpui_menu.as_ref()
-                .and_then(|host| host.surface.radar.hero_reticle.clone());
+                .and_then(|host| host.hud_art.resident(super::hud::HERO_RETICLE));
             let [_, _, w, h] = engine.native_radar_rect(window).map(|v| v as i32);
             let observer = engine.native_radar_observer();
             if let Some(radar) = frame.presentation()
@@ -423,7 +358,7 @@ impl Radar {
             return None;
         }
         let scale = w / (dx.max(dz) * 0.26).clamp(180., 800.);
-        let x = if self.mirror_x { hi.x - position.x } else { position.x - lo.x };
+        let x = hi.x - position.x;
         Some(Rect(
             (w * 0.5 - x * scale).round() as i32,
             (h * 0.5 - (hi.y - position.z) * scale).round() as i32,
@@ -529,9 +464,6 @@ mod tests {
     use super::*;
     use crate::graphics::radar_view::RadarCamera;
     use game_client::core::subsystems::InGameUISubsystem;
-    use game_client::gui::{
-        game_window::WindowEventEffects, window_draw_context::WindowDrawContext,
-    };
     use game_engine::common::system::radar::{
         Coord3D, RadarObject, RadarPriorityType, RadarSystem,
     };
@@ -570,7 +502,6 @@ mod tests {
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
         let mut radar = Radar::default();
-        radar.mirror_x = true;
         radar.capture_rect(&frame, Rect(0, 0, 130, 130), true).unwrap();
         // North is up. Ground coordinates use X/Z, altitude has no influence.
         let pos = glam::Vec3::new(64., 91., 96.);
@@ -590,35 +521,14 @@ mod tests {
     }
 
     #[test]
-    fn map_bottom_is_first_source_row_and_channels_keep_alpha() {
+    fn the_first_source_cell_is_drawn_last_and_channels_keep_alpha() {
         let mut rgba = vec![0; (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT * 4) as usize];
         rgba[..4].copy_from_slice(&[255, 192, 16, 123]);
-        let image = texture(&rgba).unwrap();
-        let offset = ((RADAR_CELL_HEIGHT - 1) * RADAR_CELL_WIDTH * 4) as usize;
-        assert_eq!(
-            &image.as_bytes(0).unwrap()[offset..offset + 4],
-            &[16, 192, 255, 123]
-        );
-        assert_eq!(&image.as_bytes(0).unwrap()[..4], &[0; 4]);
-        let native = texture_owned(rgba, true).unwrap();
-        let bytes = native.as_bytes(0).unwrap();
+        let image = texture(rgba).unwrap();
+        let bytes = image.as_bytes(0).unwrap();
         assert_eq!(&bytes[bytes.len() - 4..], &[16, 192, 255, 123]);
-        assert!(texture(&[]).is_none());
-    }
-
-    #[test]
-    fn only_teardown_retires_the_shared_hero_icon_once() {
-        let mut radar = Radar::default();
-        radar.hero_reticle = texture(&vec![
-            0;
-            (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT * 4) as usize
-        ]);
-        radar.clear();
-        assert!(radar.hero_reticle.is_some());
-        radar.reset();
-        radar.reset();
-        assert!(radar.hero_reticle.is_none());
-        assert_eq!(radar.retired.len(), 1);
+        assert_eq!(&bytes[..4], &[0; 4]);
+        assert!(texture(Vec::new()).is_none());
     }
 
     #[test]
@@ -633,19 +543,14 @@ mod tests {
             1.,
         );
         let mut ui = InGameUISubsystem::default();
-        let mut windows = WindowManager::new();
-        let left = WindowEventEffects::with_standalone(|effects| {
-            windows.create_window(None, 0, 0, 130, 130, effects).unwrap()
-        });
-        left.borrow_mut().set_name("ControlBar.wnd:LeftHUD");
-        left.borrow_mut().set_radar_draw_callback();
+        let area = Rect(0, 0, 130, 130);
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let mut radar = Radar::default();
         let mut show = |radar: &mut Radar, owner: &mut RadarSystem, tick| {
             owner.update_owned(tick);
             ui.set_radar_presentation(Arc::new(owner.presentation()));
             let frame = NativeRadarFrame::capture(camera, owner, Some(&ui));
-            assert_eq!(radar.update(&frame, &windows), Some(left.borrow().get_id()));
+            radar.capture_rect(&frame, area, false).unwrap();
             assert!(radar.take_dirty());
             ui.admit_radar_draw(frame.presentation().unwrap())
         };
@@ -676,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn only_visible_owned_radar_admits_events_and_reuses_unchanged_textures() {
+    fn owned_radar_admits_events_once_and_reuses_unchanged_textures() {
         let mut owner = RadarSystem::new();
         owner.new_map_owned(Coord3D::new(0., 0., 0.), Coord3D::new(256., 128., 0.), &[]);
         owner.force_on(true);
@@ -695,59 +600,17 @@ mod tests {
         ui.set_radar_presentation(Arc::new(owner.presentation()));
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
-        let mut windows = WindowManager::new();
-        let (parent, left) = WindowEventEffects::with_standalone(|effects| {
-            let parent = windows
-                .create_window(None, 0, 0, 200, 200, effects)
-                .unwrap();
-            let left = windows
-                .create_window(Some(&parent), 0, 0, 130, 130, effects)
-                .unwrap();
-            (parent, left)
-        });
-        parent.borrow_mut().set_status(WindowStatus::HIDDEN);
-        left.borrow_mut().set_name("ControlBar.wnd:LeftHUD");
-        left.borrow_mut().set_radar_draw_callback();
+        let area = Rect(0, 0, 130, 130);
         let mut radar = Radar::default();
-        assert_eq!(radar.update(&frame, &windows), None);
-        assert!(ui.take_radar_acknowledgments().is_empty());
-        parent.borrow_mut().clear_status(WindowStatus::HIDDEN);
-        let id = left.borrow().get_id();
-        // A child overlay cannot replace the GPUI radar, suppress a movie
-        // or get swallowed by the native marker.
-        let child_draws = std::rc::Rc::new(std::cell::Cell::new(0));
-        let count = child_draws.clone();
-        WindowEventEffects::with_standalone(|effects| {
-            let child = windows.create_window(Some(&left), 5, 6, 10, 10, effects).unwrap();
-            child.borrow_mut().set_draw_callback(move |_, _, _| count.set(count.get() + 1));
-        });
-        assert_eq!(radar.update(&frame, &windows), Some(id));
-        assert_eq!(radar.map.2, 128);
-        assert_eq!(radar.map.3, 64);
+        radar.capture_rect(&frame, area, false).unwrap();
+        assert_eq!((radar.map.2, radar.map.3), (128, 64));
         assert!(radar.take_dirty());
         assert!(ui.take_radar_acknowledgments().is_empty());
-        let ids = [id];
-        let mut draw = WindowDrawContext {
-            delegated_windows: &ids,
-            ..Default::default()
-        };
-        use game_client::video_buffer::{SoftwareVideoBuffer, VideoBufferHandle, VideoBufferType};
-        let movie = VideoBufferHandle::new(SoftwareVideoBuffer::new(VideoBufferType::X8R8G8B8));
-        left.borrow_mut().set_video_buffer(Some(movie.clone()));
-        assert!(movie.lock().allocate(2, 2));
-        assert_eq!(radar.update(&frame, &windows), Some(id));
-        frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
-        assert!(ui.take_radar_acknowledgments().is_empty());
-        assert_eq!(child_draws.get(), 1);
-        movie.lock().free();
-        assert_eq!(radar.update(&frame, &windows), Some(id));
-        frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
-        assert_eq!(ui.take_radar_acknowledgments().len(), 1);
-        assert_eq!(child_draws.get(), 2);
-        left.borrow_mut().set_video_buffer(None);
-        assert_eq!(radar.update(&frame, &windows), Some(id));
-        frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
-        assert!(ui.take_radar_acknowledgments().is_empty());
+        for admitted in [1, 0] {
+            NativeRadarFrame::admit(frame.presentation().unwrap(), Some(&mut ui));
+            assert_eq!(ui.take_radar_acknowledgments().len(), admitted);
+        }
+        radar.capture_rect(&frame, area, false).unwrap();
         assert!(!radar.take_dirty());
         assert!(radar.retired.is_empty());
         let original = radar.layers.clone();
@@ -756,20 +619,19 @@ mod tests {
         radar.hero_reticle = Some(Arc::new(RenderImage::new([image::Frame::new(
             image::RgbaImage::new(20, 10),
         )])));
-        assert_eq!(radar.update(&frame, &windows), Some(id));
+        radar.capture_rect(&frame, area, false).unwrap();
         assert_eq!(radar.reticles.len(), 1);
         assert!(radar.take_dirty());
         assert!(radar.layers == original);
         owner.clear_terrain_texture_rgba();
         ui.set_radar_presentation(Arc::new(owner.presentation()));
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
-        assert_eq!(radar.update(&frame, &windows), Some(id));
+        radar.capture_rect(&frame, area, false).unwrap();
         assert!(radar.take_dirty());
         assert!(radar.layers[0] != original[0]);
         assert!(radar.layers[1..] == original[1..]);
         assert_eq!(radar.retired.len(), 1);
-        left.borrow_mut().set_draw_callback(|_, _, _| {});
-        assert_eq!(radar.update(&frame, &windows), None);
+        radar.clear();
         assert!(radar.is_empty());
         assert_eq!(radar.retired.len(), 4);
         assert!(radar.take_dirty());

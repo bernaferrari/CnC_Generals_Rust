@@ -102,11 +102,9 @@ fn row_geometry(
 impl CnCGameEngine {
     pub(super) fn row_gesture_available(&self) -> bool {
         #[cfg(gpui_menu_native)]
-        if self.control.control_bar.native_hud()
-            && self.modern_production_enabled()
+        if self.modern_production_enabled()
             && let Some(p) = &self.orders.pending_structure_placement
-            && let Some(builder) = p.source
-        {
+            && let Some(builder) = p.source {
             return self.ui_object_is_dozer(builder)
                 && !self.is_wall_structure_template(&p.template)
                 && self

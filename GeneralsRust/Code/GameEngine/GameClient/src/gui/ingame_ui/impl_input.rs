@@ -768,33 +768,11 @@ impl InGameUI {
         !recorder_playback_active || look_at_mouse_moved_recently
     }
 
-    fn is_left_hud_window_name(name: &str) -> bool {
-        name.eq_ignore_ascii_case("ControlBar.wnd:LeftHUD")
-            || name.eq_ignore_ascii_case("LeftHUD")
-            || name.ends_with(":LeftHUD")
-    }
 
-    fn window_chain_blocks_world_input(mut window: Option<Rc<RefCell<GameWindow>>>) -> bool {
-        while let Some(current) = window {
-            let guard = current.borrow();
-            if Self::is_left_hud_window_name(guard.get_name()) {
-                return false;
-            }
 
-            if !guard.get_status().contains(WindowStatus::SEE_THRU) {
-                return true;
-            }
 
-            window = guard.get_parent();
-        }
 
-        false
-    }
 
-    fn cursor_is_under_opaque_window(input: &InGameUiInputContext<'_>) -> bool {
-        let (x, y) = input.mouse_position;
-        Self::window_chain_blocks_world_input(input.manager.get_window_under_cursor(x, y, false))
-    }
 
     /// Port of C++ InGameUI::createMouseoverHint() (InGameUI.cpp:2217-2494).
     ///
@@ -816,11 +794,6 @@ impl InGameUI {
         if self.pointer.is_scrolling || self.pointer.is_selecting {
             return;
         }
-        if Self::cursor_is_under_opaque_window(input) {
-            self.set_mouse_cursor(MouseCursor::Arrow);
-            return;
-        }
-
         self.pointer.moused_over_drawable_id = Self::apply_catalog_mouseover_tooltip(
             &self.selection.presentation_unit_catalog,
             drawable_id,
@@ -1047,11 +1020,6 @@ impl InGameUI {
         // Phase 1: Early exit guards
         // C++: if (m_isScrolling || m_isSelecting) return;
         if self.pointer.is_scrolling || self.pointer.is_selecting {
-            return;
-        }
-
-        if Self::cursor_is_under_opaque_window(input) {
-            self.set_mouse_cursor(MouseCursor::Arrow);
             return;
         }
 

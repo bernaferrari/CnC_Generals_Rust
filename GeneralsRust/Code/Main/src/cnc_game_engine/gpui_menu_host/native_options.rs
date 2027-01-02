@@ -2,11 +2,13 @@
 //! same OptionsMenu.cpp preferences and publish through the same Apply path.
 use super::{
     CnCGameEngine, GameState, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen,
-    MenuSlider, OptionsArea, OptionsLayout, OptionsRow, OptionsSection, PlayOptions, WindowManager,
+    MenuSlider, OptionsArea, OptionsLayout, OptionsRow, OptionsSection, PlayOptions, UiState,
 };
 use game_client::gui::{
-    callbacks::{NativeOptionsValues, OptionsMenu, ProjectedWindowSize, right_click_orders},
-    window_manager::CameraOptionsInputContext,
+    callbacks::{
+        NativeOptionsValues, OptionsCameraInputObservation, ProjectedWindowSize, accept_options,
+        open_options, recommended_detail, right_click_orders,
+    },
 };
 
 const LAYOUT: &str = "optionsmenu.wnd";
@@ -52,7 +54,7 @@ impl Draft {
         v.building_occlusion = true;
         v.show_props = true;
         if self.window.is_some() || !self.in_match {
-            v.base.detail_index = OptionsMenu::recommended_detail();
+            v.base.detail_index = recommended_detail();
             let default = if self.window.is_some() {
                 (1280, 800)
             } else {
@@ -130,7 +132,7 @@ impl Draft {
         *checked = !*checked;
     }
 
-    fn screen(&self, manager: &WindowManager) -> MenuScreen {
+    fn screen(&self, manager: &UiState) -> MenuScreen {
         let local = |key: &str, fallback: &str| {
             let text = manager.fetch_game_text(key);
             if text.is_empty() || text.starts_with("MISSING:") || text == key {
@@ -453,15 +455,17 @@ impl CnCGameEngine {
         host.pending_modern_camera = host.modern_camera;
         host.draft = host.play.clone();
         let window = host.projected_window;
-        let mut input = CameraOptionsInputContext::new(
-            self.control.ui_manager.options_preferences_mut(),
+        let preferences = self.control.ui_manager.options_preferences_mut();
+        if let Some(path) = preferences.configured_path().and_then(|p| p.to_str()).map(str::to_owned) {
+            let _ = preferences.load(&path);
+        }
+        let observation = OptionsCameraInputObservation::observe(
             self.game_logic.camera_input_rules(),
+            preferences,
+            window,
         );
-        input.modern_camera = Some(host.modern_camera);
-        input.projected_window = window;
-        let observation = input.open_observation();
         let (values, modes) = self.with_receiving_menu_effects_and_ui(|ui, _, effects| {
-            OptionsMenu::open_native(&observation, ui.options_preferences_mut(), effects)
+            open_options(&observation, ui.options_preferences_mut(), effects)
         })?;
         let in_match = self.get_state() != GameState::Menu;
         if let Some(host) = self.application.gpui_menu.as_mut() {
@@ -484,8 +488,8 @@ impl CnCGameEngine {
         let draft = self.application.gpui_menu.as_ref()?.native_options.as_ref()?;
         Some(
             self.control.game_client
-                .window_manager_owner_ref()
-                .with_manager_ref(|m| draft.screen(m)),
+                .ui_owner()
+                .with_manager(|m| draft.screen(m)),
         )
     }
 
@@ -568,7 +572,7 @@ impl CnCGameEngine {
                         let values = draft.values.clone();
                         let window = draft.window;
                         self.with_receiving_menu_effects_and_ui(move |ui, terrain, effects| {
-                            OptionsMenu::accept_native(
+                            accept_options(
                                 values,
                                 window,
                                 modern,
@@ -630,7 +634,7 @@ mod tests {
     use super::*;
     #[test]
     fn native_settings_keep_custom_changes_local_and_limit_input_to_the_active_page() {
-        let manager = WindowManager::new();
+        let manager = UiState::new();
         let mut draft = Draft {
             window: Some(ProjectedWindowSize {
                 current: (960, 600),
@@ -677,6 +681,5 @@ mod tests {
             screen.options.unwrap().sections[0].area,
             OptionsArea::Advanced
         );
-        assert!(manager.get_window_list().is_empty());
     }
 }

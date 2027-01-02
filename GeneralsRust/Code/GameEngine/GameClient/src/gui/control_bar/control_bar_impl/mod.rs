@@ -8,7 +8,7 @@
 //!   GameClient/GUI/ControlBar/ControlBarCommand.cpp
 //! Original Author: Colin Day, March 2002
 
-use game_engine::common::ini::ini_control_bar_scheme::DEFAULT_BUILD_UP_CLOCK_COLOR;
+use crate::gui::control_bar::ControlBarViewport;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::error::Error;
@@ -23,7 +23,7 @@ use super::{
     QueueProductionType,
 };
 use crate::game_text::GameText;
-use crate::gui::{GameWindow, WindowManager};
+use crate::gui::ui_effects::UiEffects;
 
 use crate::helpers::{drain_live_control_bar_events, set_live_control_bar_observer_look_at};
 use crate::message_stream::game_message::GameMessageType;

@@ -224,19 +224,5 @@ impl UIRenderer {
         view
     }
 
-    pub(crate) fn native_widget_services(
-        &mut self,
-    ) -> (
-        &mut crate::gui::w3d_gadget_draw::NativeWidgetDrawState,
-        UiTextureUpload<'_>,
-    ) {
-        (
-            &mut self.native_widget_state,
-            UiTextureUpload {
-                device: &self.device,
-                queue: &self.queue,
-                default_texture: &self.default_texture,
-            },
-        )
-    }
+
 }

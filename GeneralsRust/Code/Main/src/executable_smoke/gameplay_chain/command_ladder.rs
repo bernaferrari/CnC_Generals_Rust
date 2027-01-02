@@ -337,7 +337,7 @@ pub(super) fn smoke_drive_gameplay_chain(
     }
     match index {
         0..=4 => drive_unit_production(st, snap, control_path, launch),
-        5..=7 => drive_upgrade_and_save(st, snap, control_path, launch),
+        5..=7 => drive_upgrade_and_save(st, snap, control_path),
         34..=58 => drive_special_orders(st, snap, control_path),
         59.. => finish_gameplay_chain(st, result, snap, control_path, launch),
         _ => debug_assert!(false, "missing command step {index}"),
@@ -562,7 +562,6 @@ fn drive_upgrade_and_save(
     st: &mut SmokeRunState,
     snap: &StatusSnap,
     control_path: &Path,
-    launch: ExecutableSmokeLaunch,
 ) {
     if st.gameplay_step == 5
         && (snap.last_gameplay_cmd.starts_with("upgrade_ok")
@@ -578,37 +577,9 @@ fn drive_upgrade_and_save(
         if snap.last_gameplay_cmd.starts_with("upgrade_") {
             st.detail_mut(SmokeCommand::Upgrade).clone_from(&snap.last_gameplay_cmd);
         }
-        // Step 8: windowed drives Pause → PopupSaveLoad.wnd (or quit-menu
-        // SaveLoad gadget) so save_cmd_ok / load_cmd_ok come from the WND
-        // path. Headless keeps host quicksave. Do not fake a pass if the
-        // layout is missing (`save_fail_wnd_missing`).
-        if launch == ExecutableSmokeLaunch::Windowed {
-            send_smoke_control(
-                control_path,
-                &["pause_save|slot=wnd_pause|via=PopupSaveLoad.wnd"],
-            );
-        } else {
-            send_smoke_control(control_path, &["quicksave"]);
-        }
+        send_smoke_control(control_path, &["quicksave"]);
         st.gameplay_step = 6;
         st.commanded_at = Some(Instant::now());
-    } else if st.gameplay_step == 6
-        && launch == ExecutableSmokeLaunch::Windowed
-        && snap.last_gameplay_cmd.starts_with("save_wait_wnd_quit")
-        && st
-            .save_retry_started
-            .map(|start| start.elapsed() < Duration::from_secs(30))
-            .unwrap_or(true)
-    {
-        st.save_retry_started.get_or_insert_with(Instant::now);
-        if st
-            .commanded_at
-            .map(|sent| sent.elapsed() >= Duration::from_secs(1))
-            .unwrap_or(true)
-        {
-            send_smoke_control(control_path, &["pause_save|slot=wnd_pause|via=PopupSaveLoad.wnd"]);
-            st.commanded_at = Some(Instant::now());
-        }
     } else if st.gameplay_step == 6
         && (snap.last_gameplay_cmd.starts_with("save_ok")
             || snap.last_gameplay_cmd.starts_with("save_fail")
@@ -623,21 +594,12 @@ fn drive_upgrade_and_save(
         if snap.last_gameplay_cmd.starts_with("save_") {
             st.detail_mut(SmokeCommand::Save).clone_from(&snap.last_gameplay_cmd);
         }
-        // Round-trip: windowed Pause/PopupSaveLoad load; headless quickload.
-        if launch == ExecutableSmokeLaunch::Windowed {
-            send_smoke_control(
-                control_path,
-                &["pause_load|slot=wnd_pause|via=PopupSaveLoad.wnd"],
-            );
-        } else {
-            send_smoke_control(control_path, &["quickload"]);
-        }
+        send_smoke_control(control_path, &["quickload"]);
         st.gameplay_step = 7;
         st.commanded_at = Some(Instant::now());
     } else if st.gameplay_step == 7
         && (snap.last_gameplay_cmd.starts_with("load_ok")
             || snap.last_gameplay_cmd.starts_with("load_fail")
-            || snap.last_gameplay_cmd.starts_with("load_wait_wnd_quit")
             || st
                 .commanded_at
                 .map(|t| t.elapsed() > Duration::from_secs(20))
@@ -649,38 +611,9 @@ fn drive_upgrade_and_save(
         if snap.last_gameplay_cmd.starts_with("load_") {
             st.detail_mut(SmokeCommand::Load).clone_from(&snap.last_gameplay_cmd);
         }
-        if launch == ExecutableSmokeLaunch::Windowed && !st.accepted.contains(SmokeCommand::Load) && st.accepted.contains(SmokeCommand::Save) {
-            if st.load_retry_started.is_none() {
-                st.load_retry_started = Some(Instant::now());
-            }
-            let retry_budget = st
-                .load_retry_started
-                .map(|t| t.elapsed() < Duration::from_secs(18))
-                .unwrap_or(false);
-            if retry_budget
-                && (snap.last_gameplay_cmd.starts_with("load_fail")
-                    || snap.last_gameplay_cmd.starts_with("load_wait_wnd_quit"))
-                && st
-                    .commanded_at
-                    .map(|t| t.elapsed() >= Duration::from_secs(2))
-                    .unwrap_or(false)
-            {
-                send_smoke_control(
-                    control_path,
-                    &["pause_load|slot=wnd_pause|via=PopupSaveLoad.wnd"],
-                );
-                st.commanded_at = Some(Instant::now());
-            } else if !retry_budget {
-                send_smoke_control(control_path, &["stop_all"]);
-                st.gameplay_step = 8;
-                st.commanded_at = Some(Instant::now());
-            }
-            // stay on step 7 until load_ok or retry budget
-        } else {
-            send_smoke_control(control_path, &["stop_all"]);
-            st.gameplay_step = 8;
-            st.commanded_at = Some(Instant::now());
-        }
+        send_smoke_control(control_path, &["stop_all"]);
+        st.gameplay_step = 8;
+        st.commanded_at = Some(Instant::now());
     }
 }
 
@@ -1025,14 +958,14 @@ fn finish_gameplay_chain(
     result.presentation_frame_ok = st.saw_presentation_frame_ok;
     result.presentation_live_fallback_ok = st.saw_presentation_live_fallback_ok;
     result.max_shared_presentation_objects = st.max_shared_presentation_objects;
-    result.shell_wnd_ok = st.saw_shell_wnd_ok;
+    result.shell_ok = st.saw_shell_ok;
     result.max_render_item_count = st.max_render_item_count;
     result.max_render_alive_objects = st.max_render_alive_objects;
     // Stable = at least 3 InGame polls with items (not a one-frame flash).
     result.render_items_stable_ok = st.render_items_nonzero_polls >= 3 && st.max_render_item_count > 0;
     result.live_frame_ok = st.saw_live_frame_ok;
     result.window_visible = st.saw_window_visible;
-    result.wnd_widget_tree_nav = st.saw_wnd_widget_tree_nav;
+    result.menu_navigation = st.saw_menu_navigation;
     result.interactive_gameplay = st.saw_interactive_gameplay;
     for (key, value) in [
         ("presentation", st.presentation_detail.as_str()),
@@ -1060,25 +993,6 @@ fn finish_gameplay_chain(
         // Let the runtime consume the train request before replacing it.
         return;
     }
-    if launch == ExecutableSmokeLaunch::Windowed
-        && !st.saw_interactive_gameplay
-        && result.reached_ingame
-        && st.windowed_inject_step < 90
-        && st
-            .commanded_at
-            .map(|t| t.elapsed() > Duration::from_secs(2))
-            .unwrap_or(true)
-    {
-        if st.windowed_inject_step.is_multiple_of(2) {
-            send_smoke_control(control_path, &["select_local_unit"]);
-        } else {
-            send_smoke_control(control_path, &["winit_gameplay_order"]);
-            result.detail.push_str(" windowed_late_winit_gameplay_order;");
-        }
-        st.windowed_inject_step = st.windowed_inject_step.saturating_add(1);
-        st.commanded_at = Some(Instant::now());
-    } else {
-        send_smoke_control(control_path, &["exit"]);
-        st.phase = 3;
-    }
+    send_smoke_control(control_path, &["exit"]);
+    st.phase = 3;
 }

@@ -1,24 +1,9 @@
-//! Shell screen ownership + ControlBar.wnd residual honesty.
+//! Screen transitions of the fallback menus.
 
-#![allow(unused_imports)]
+use crate::ui::{Screen, UIManager};
 
-use super::imports::*;
-
-pub(super) struct ShellUi {
-    pub screen_skirmish_ok: bool,
-    pub control_bar_layout_ok: bool,
-    pub control_bar_path_resolved: bool,
-    pub control_bar_wnd_validated: bool,
-    pub control_bar_window_loaded: bool,
-    pub control_bar_window_count: usize,
-    pub layout_report: String,
-}
-
-pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUi {
-    // Shell → InGame residual: production StartGame transitions Skirmish→Loading→GameHUD
-    // and ensure_gameplay_layouts (ControlBar.wnd) on InGame enter.
-    #[cfg(not(feature = "game_client"))]
-    let _ = logic;
+/// Walk the fallback menus from the main menu into a match and back out of pause.
+pub(super) fn menu_navigation_works() -> bool {
     let mut ui_mgr = UIManager::new(1024, 768);
     // Drive the host menu at its original 1024x768 layout. A transition
     // injected directly at Skirmish would miss broken button hit testing.
@@ -38,57 +23,6 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUi {
     ui_mgr.transition_to_screen(Screen::Loading);
     let at_loading = ui_mgr.current_screen() == Some(Screen::Loading)
         && !Screen::Loading.is_shell_owned_pregame();
-    // Attempt headless WindowManager load when game_client is enabled (ShowControlBar
-    // residual). AssetsUnavailable remains honest when WindowZH is not checked out.
-    // This is **not** windowed W3D retail — only layout script → window tree.
-    #[cfg(feature = "game_client")]
-    let layout_checks = {
-        let mut client = game_client::core::GameClient::new_with_input_authority(
-            game_client::core::game_client::ClientInputAuthority::NativeHosted,
-        )
-        .expect("construct receiving shell smoke client");
-        // Bind the same loose + BIG layout source as the host. Without this
-        // binding WindowManager can only open extracted .wnd files.
-        let files = logic
-            .services.world_services
-            .common()
-            .application
-            .file_system
-            .clone();
-        client.window_manager_owner().with_manager(|manager| {
-            manager.bind_layout_source(move |path| {
-                super::retail::read_asset(&files, path)?
-                    .map(|bytes| String::from_utf8(bytes).map_err(|error| error.to_string()))
-                    .transpose()
-            });
-        });
-        client.with_window_event_effects(None, |effects| {
-            crate::gameplay_layout::control_bar_layout_report_with_owner(true, effects)
-        })
-    };
-    #[cfg(not(feature = "game_client"))]
-    let layout_checks = control_bar_layout_report(false);
-    let layout_status = layout_checks.status.clone();
-    let layout_report = format_control_bar_report(&layout_checks);
-    let control_bar_path_resolved = layout_checks.path_resolved;
-    let control_bar_wnd_validated = layout_checks.wnd_validated;
-    let control_bar_window_loaded = layout_checks.window_loaded;
-    let control_bar_window_count = layout_checks.window_count;
-    let control_bar_layout_ok = match &layout_status {
-        GameplayLayoutStatus::Ready { path, loaded } => {
-            // Ready after structural validate. Prefer WindowManager load when assets
-            // present (`loaded=true`); validated-only (`loaded=false`) is still ok.
-            path.contains("ControlBar")
-                && control_bar_wnd_validated
-                && (*loaded == control_bar_window_loaded)
-                && (!*loaded || control_bar_window_count > 0)
-        }
-        // Honest residual when WindowZH assets are not checked out.
-        GameplayLayoutStatus::AssetsUnavailable { searched } => {
-            !searched.is_empty() && layout_checks.assets_unavailable && !control_bar_window_loaded
-        }
-        GameplayLayoutStatus::LoadFailed { .. } => false,
-    };
     ui_mgr.transition_to_screen(Screen::GameHUD);
     let at_ingame = ui_mgr.current_screen() == Some(Screen::GameHUD)
         && !Screen::GameHUD.is_shell_owned_pregame();
@@ -96,21 +30,11 @@ pub(super) fn evaluate_shell_ui(logic: &GameLogic) -> ShellUi {
         && ui_mgr.current_screen() == Some(Screen::PauseMenu);
     let resumed = ui_mgr.handle_key_press(KeyCode::Escape)
         && ui_mgr.current_screen() == Some(Screen::GameHUD);
-    let screen_skirmish_ok = at_skirmish
+    at_skirmish
         && paused
         && resumed
         && at_loading
         && at_ingame
         && Screen::MainMenu.is_shell_owned_pregame()
-        && Screen::startup_entry_screen(true) == Screen::MainMenu;
-
-    ShellUi {
-        screen_skirmish_ok,
-        control_bar_layout_ok,
-        control_bar_path_resolved,
-        control_bar_wnd_validated,
-        control_bar_window_loaded,
-        control_bar_window_count,
-        layout_report,
-    }
+        && Screen::startup_entry_screen(true) == Screen::MainMenu
 }

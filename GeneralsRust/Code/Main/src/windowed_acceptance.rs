@@ -54,7 +54,7 @@
 //!
 //! 1. `visible_window` — real OS window (`window_visible`)
 //! 2. `physical_main_menu_skirmish_nav` — physical winit menu→match
-//!    (`wnd_widget_tree_nav`).
+//!    (`menu_navigation`).
 //! 3. `wgpu_presented_frame` — real WGPU-presented frame (`live_frame_ok`)
 //! 4. `non_shell_map` — `reached_ingame` and map is not shellmap / empty / `-`
 //! 5. `select_move_attack` — physical winit command evidence
@@ -363,7 +363,7 @@ pub fn evaluate_windowed_acceptance_with_assets(
 ) -> WindowedAcceptanceReport {
     let windowed_launch = r.windowed_launch;
     let visible_window = r.window_visible;
-    let physical_main_menu_skirmish_nav = r.wnd_widget_tree_nav;
+    let physical_main_menu_skirmish_nav = r.menu_navigation;
     let wgpu_presented_frame = r.live_frame_ok;
     let non_shell_map = r.reached_ingame && is_non_shell_map(&r.map_seen);
     let select_move_attack = r.interactive_gameplay;
@@ -527,7 +527,7 @@ mod tests {
         r.status = "success".into();
         r.detail = "sit-through fixture".into();
         r.window_visible = true;
-        r.wnd_widget_tree_nav = true;
+        r.menu_navigation = true;
         r.live_frame_ok = true;
         r.reached_ingame = true;
         r.map_seen = "Lone Eagle".into();
@@ -594,7 +594,7 @@ mod tests {
             let mut r = passing_smoke();
             match idx {
                 0 => r.window_visible = false,
-                1 => r.wnd_widget_tree_nav = false,
+                1 => r.menu_navigation = false,
                 2 => r.live_frame_ok = false,
                 3 => r.reached_ingame = false,
                 4 => r.interactive_gameplay = false,
@@ -619,9 +619,9 @@ mod tests {
     }
 
     #[test]
-    fn nav_step_is_physical_wnd_widget_tree_nav() {
+    fn nav_step_is_menu_navigation() {
         let mut r = passing_smoke();
-        r.wnd_widget_tree_nav = false;
+        r.menu_navigation = false;
         let report = evaluate_windowed_acceptance_with_assets(&r, true);
         assert_eq!(
             report.missing,

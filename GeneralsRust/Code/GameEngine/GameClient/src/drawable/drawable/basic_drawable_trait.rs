@@ -298,7 +298,7 @@ impl Drawable for BasicDrawable {
 
     fn draw_ui_text(
         &self,
-        draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
+        renderer: &mut crate::gui::UIRenderer,
         info: &crate::draw_group_info::DrawGroupInfo,
         _view: &crate::display::view::View,
         group: Option<Option<u8>>,
@@ -329,7 +329,7 @@ impl Drawable for BasicDrawable {
             Self::draw_caption_string(
                 handle, origin.x, origin.y, color, info.color_for_text_drop_shadow,
                 &info.font_name, info.font_size, info.font_is_bold,
-                info.drop_shadow_offset_x, info.drop_shadow_offset_y, draw_context,
+                info.drop_shadow_offset_x, info.drop_shadow_offset_y, renderer,
             );
         };
         if let Some(number) = overlay.group_numeral

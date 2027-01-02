@@ -102,7 +102,6 @@ pub(crate) fn run() -> anyhow::Result<()> {
     assert_eq!(during.camera, before.camera);
     assert_eq!(during.world.local_base, before.world.local_base);
     assert_eq!(during.world.radar_pixels, before.world.radar_pixels);
-    assert_eq!(during.world.radar_reference, before.world.radar_reference);
     assert_eq!(during.world.construction, before.world.construction);
     assert!(engine.host_save_game_from_ui(missing, "unavailable").is_err());
     assert!(engine.host_load_game_from_ui(missing).is_err());
@@ -362,8 +361,8 @@ pub(crate) fn run() -> anyhow::Result<()> {
         .map_err(anyhow::Error::msg)?;
     let windows = engine
         .control.game_client
-        .window_manager_owner()
-        .with_manager_ref(|manager| manager.window_count());
+        .ui_owner()
+        .with_manager(|manager| manager.window_count());
     let verify = |engine: &CnCGameEngine| {
         assert_eq!(engine.transition.current_state, GameState::Exiting);
         assert_eq!(engine.game_logic.get_frame(), 89);
@@ -403,8 +402,8 @@ pub(crate) fn run() -> anyhow::Result<()> {
         assert_eq!(
             engine
                 .control.game_client
-                .window_manager_owner()
-                .with_manager_ref(|manager| manager.window_count()),
+                .ui_owner()
+                .with_manager(|manager| manager.window_count()),
             windows,
             "no score/menu/loading layout admission on rejected InGame boundary"
         );

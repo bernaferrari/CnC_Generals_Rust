@@ -4,91 +4,10 @@ use std::sync::RwLock;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gui::callbacks::control_bar_callbacks::ControlBarViewport;
-
-    struct OwnedViewport {
-        display: (u32, u32),
-        height: i32,
-    }
-    impl ControlBarViewport for OwnedViewport {
-        fn display_size(&self) -> (u32, u32) {
-            self.display
-        }
-        fn set_height_px(&mut self, height: i32) {
-            self.height = height;
-        }
-    }
 
     include!("presentation_input_owner_tests.rs");
-    include!("shortcut_upgrade_population_tests.rs");
-
-    fn named_window(name: &str) -> Rc<RefCell<GameWindow>> {
-        let window = Rc::new(RefCell::new(GameWindow::new()));
-        window.borrow_mut().set_name(name);
-        window
-    }
 
     #[test]
-    fn replay_observer_controls_restore_for_active_offline_player() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        owner.with_manager(|wm| {
-            let general = wm.test_create_window(None, 0, 0, 16, 16).unwrap();
-            general.borrow_mut().set_name(BUTTON_GENERAL);
-            let worker = wm.test_create_window(None, 0, 0, 16, 16).unwrap();
-            worker.borrow_mut().set_name("ControlBar.wnd:ButtonIdleWorker");
-            let beacon = wm.test_create_window(None, 0, 0, 16, 16).unwrap();
-            beacon.borrow_mut().set_name("ControlBar.wnd:ButtonPlaceBeacon");
-            let mut bar = ControlBar::new();
-            bar.set_observer_mode(true);
-            bar.apply_player_scheme_controls(wm);
-            bar.gen_star_flash = true;
-            bar.science_state.live_science_purchase_points = Some(2);
-            bar.update_star_image(wm);
-            assert!(!bar.gen_star_flash);
-            assert!(!general.borrow().is_enabled());
-            assert!(worker.borrow().is_hidden());
-            assert!(beacon.borrow().is_hidden());
-
-            bar.set_observer_mode(false);
-            bar.apply_player_scheme_controls(wm);
-            assert!(general.borrow().is_enabled());
-            assert!(!worker.borrow().is_hidden());
-            assert!(beacon.borrow().is_hidden());
-        });
-    }
-
-    #[test]
-    fn replay_captures_both_frame_origins_without_moving_the_bar() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let manager = game_engine::common::ini::ensure_control_bar_scheme_manager();
-        manager.write().clear();
-        owner.with_manager(|wm| {
-            wm.set_screen_size(640, 480);
-            let parent = wm.test_create_window(None, 0, 332, 640, 148).unwrap();
-            parent.borrow_mut().set_name(CONTROL_BAR_PARENT);
-            let marker = wm.test_create_window(Some(&parent), 6, 144, 4, 4).unwrap();
-            marker.borrow_mut().set_name("ControlBar.wnd:BackgroundMarker");
-            let mut bar = ControlBar::new();
-            let mut viewport = OwnedViewport { display: (640, 480), height: 480 };
-            for stage in [ControlBarStage::Default, ControlBarStage::Low] {
-                bar.switch_control_bar_stage_on_window_owned(
-                    stage, &mut viewport, true, Some(parent.clone()), wm,
-                );
-                let scheme = manager.read();
-                assert!(scheme.marker_base_captured());
-                let background = scheme.get_background_marker_pos();
-                let foreground = scheme.get_foreground_marker_pos();
-                assert_eq!((background.x, background.y), (6, 476));
-                assert_eq!((foreground.x, foreground.y), (6, 476));
-                assert_eq!(parent.borrow().get_position(), (0, 332));
-                assert_eq!(viewport.height, 480);
-            }
-        });
-        manager.write().clear();
-    }
-
     fn first_multi_selection_enables_shared_order_when_one_unit_can_act() {
         crate::test_support::ensure_ambient_host();
         let mut control_bar = ControlBar::new();
@@ -140,70 +59,6 @@ mod tests {
     }
 
     #[test]
-    fn local_beacon_windows_show_editor_and_caption_text() {
-        crate::test_support::ensure_ambient_host();
-        let text_entry = Some(named_window("ControlBar.wnd:EditBeaconText"));
-        let static_text = Some(named_window("ControlBar.wnd:StaticTextBeaconLabel"));
-        let clear_button = Some(named_window("ControlBar.wnd:ButtonClearBeaconText"));
-        for window in [&text_entry, &static_text, &clear_button]
-            .into_iter()
-            .flatten()
-        {
-            window.borrow_mut().hide_without_manager_side_effects(true).unwrap();
-        }
-
-        let mut wm = crate::gui::window_manager::WindowManager::new();
-        ControlBar::apply_beacon_window_state(
-            &text_entry,
-            &static_text,
-            &clear_button,
-            true,
-            "Beacon Alpha",
-            &mut wm,
-        );
-
-        let edit = text_entry.unwrap();
-        assert!(!edit.borrow().is_hidden());
-        assert_eq!(edit.borrow().get_text(), "Beacon Alpha");
-        assert!(!static_text.unwrap().borrow().is_hidden());
-        assert!(!clear_button.unwrap().borrow().is_hidden());
-    }
-
-    #[test]
-    fn nonlocal_beacon_windows_hide_editor_label_and_clear() {
-        crate::test_support::ensure_ambient_host();
-        let text_entry = Some(named_window("ControlBar.wnd:EditBeaconText"));
-        let static_text = Some(named_window("ControlBar.wnd:StaticTextBeaconLabel"));
-        let clear_button = Some(named_window("ControlBar.wnd:ButtonClearBeaconText"));
-
-        let mut wm = crate::gui::window_manager::WindowManager::new();
-        ControlBar::apply_beacon_window_state(
-            &text_entry,
-            &static_text,
-            &clear_button,
-            false,
-            "Enemy Beacon",
-            &mut wm,
-        );
-
-        assert!(text_entry.unwrap().borrow().is_hidden());
-        assert!(static_text.unwrap().borrow().is_hidden());
-        assert!(clear_button.unwrap().borrow().is_hidden());
-    }
-
-    #[test]
-    fn place_beacon_button_enabled_state_tracks_limit() {
-        crate::test_support::ensure_ambient_host();
-        let place_button = Some(named_window("ControlBar.wnd:ButtonPlaceBeacon"));
-
-        ControlBar::apply_place_beacon_button_enabled(&place_button, false);
-        assert!(!place_button.as_ref().unwrap().borrow().is_enabled());
-
-        ControlBar::apply_place_beacon_button_enabled(&place_button, true);
-        assert!(place_button.unwrap().borrow().is_enabled());
-    }
-
-    #[test]
     fn two_bars_resolve_logic_buttons_only_from_their_own_world_bridge() {
         // C++ each engine's TheControlBar resolves its own CommandButtons; a
         // bar reads the bridge of the world it was bound to, never a peer's.
@@ -234,233 +89,6 @@ mod tests {
             unbound.leftover_command_button_by_name(NAME).is_none(),
             "an unbound bar must not read a published peer bridge"
         );
-    }
-
-    #[test]
-    fn upgrade_cameo_uses_upgrade_template_button_image() {
-        crate::test_support::ensure_ambient_host();
-        const UPGRADE: &str = "Upgrade_TestTemplateCameoImage";
-        const IMAGE: &str = "SSTestTemplateCameo";
-
-        // C++ path: Upgrade.ini block -> TheUpgradeCenter (one canonical
-        // store) -> findUpgrade()->getButtonImage().
-        {
-            use game_engine::common::ini::INI;
-            let source = format!("Upgrade {UPGRADE}\n  ButtonImage = {IMAGE}\nEnd\n");
-            let mut ini = INI::new();
-            ini.with_inline_source(&source, |ini| ini.parse_current_file())
-                .expect("register upgrade ButtonImage");
-        }
-
-        let mut control_bar = ControlBar::new();
-        let catalog = with_upgrade_center(Clone::clone);
-        control_bar.set_receiving_upgrade_definitions(&catalog, None);
-        control_bar.sync_upgrade_cameos_from_presentation(
-            &[UPGRADE.to_string()],
-            &[UPGRADE.to_string()],
-            None,
-            false,
-            0.0,
-            0.0,
-        );
-
-        let cameos = &control_bar.get_portrait_state().upgrade_cameos;
-        assert_eq!(cameos.len(), 1);
-        assert_eq!(cameos[0].upgrade_name, UPGRADE);
-        assert_eq!(cameos[0].button_image, IMAGE);
-        assert_ne!(cameos[0].button_image, UPGRADE);
-    }
-
-    #[test]
-    fn update_for_selection_runs_real_update_and_clears_dirty() {
-        crate::test_support::ensure_ambient_host();
-        crate::helpers::register_legacy_core_control_bar_ui_ingress(&gamelogic::system::engine_stores::active_services());
-        let mut control_bar = ControlBar::new();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            control_bar
-                .update_for_selection(Vec::new(), &mut wm, effects)
-                .expect("update_for_selection");
-        });
-        assert!(
-            !control_bar.is_ui_dirty(),
-            "live update_for_selection must call update() and clear ui_dirty"
-        );
-    }
-
-    #[test]
-    fn unknown_upgrade_cameo_is_hidden() {
-        crate::test_support::ensure_ambient_host();
-        const UPGRADE: &str = "Upgrade_UnknownCameoNoArtRegistered";
-        let mut control_bar = ControlBar::new();
-        control_bar.sync_upgrade_cameos_from_presentation(
-            &[UPGRADE.to_string()],
-            &[UPGRADE.to_string()],
-            None,
-            false,
-            0.0,
-            0.0,
-        );
-        let cameos = &control_bar.get_portrait_state().upgrade_cameos;
-        assert_eq!(cameos.len(), 1);
-        assert_eq!(cameos[0].upgrade_name, UPGRADE);
-        assert!(!cameos[0].is_visible);
-        assert!(cameos[0].button_image.is_empty());
-    }
-
-    #[test]
-    fn control_bar_money_display_formats_like_cpp_ingame_ui() {
-        crate::test_support::ensure_ambient_host();
-        // C++ InGameUI.cpp:1803 buffer.format(TheGameText->fetch("GUI:ControlBarMoneyDisplay"), currentMoney)
-        let formatted = ControlBar::format_control_bar_money_display(1250);
-        assert!(
-            formatted.contains("1250"),
-            "MoneyDisplay text must include the player cash amount, got {formatted}"
-        );
-        assert_ne!(
-            formatted, "1250",
-            "must wrap amount in GUI:ControlBarMoneyDisplay or $ prefix"
-        );
-    }
-
-    #[test]
-    fn control_bar_update_writes_money_display_window_text() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was owner.with_scope
-
-                // Live path: ControlBar::update → update_money_and_power_windows writes
-                // ControlBar.wnd:MoneyDisplay via TheWindowManager (C++ InGameUI.cpp:1776-1815).
-                owner.with_manager(|manager| {
-                    let win = manager
-                        .test_create_window(None, 0, 0, 80, 24)
-                        .expect("MoneyDisplay");
-                    win.borrow_mut().set_name("ControlBar.wnd:MoneyDisplay");
-                    let _ = win.borrow_mut().set_text("PLACEHOLDER");
-                });
-                let mut bar = ControlBar::new();
-                owner.with_manager(|wm| bar.update_money_and_power_windows(wm));
-                let text = owner.with_manager_ref(|manager| {
-                    manager
-                        .find_window_by_name("ControlBar.wnd:MoneyDisplay")
-                        .map(|w| w.borrow().get_text().to_string())
-                });
-                // No local player → hide; placeholder must not remain visible as live money.
-                let hidden = owner.with_manager_ref(|manager| {
-                    manager
-                        .find_window_by_name("ControlBar.wnd:MoneyDisplay")
-                        .map(|w| w.borrow().is_hidden())
-                        .unwrap_or(false)
-                });
-                assert!(
-                    hidden || text.as_deref() != Some("PLACEHOLDER"),
-                    "MoneyDisplay must be hidden without a player or rewritten from ThePlayerList, got text={text:?} hidden={hidden}"
-                );
-
-        }
-    }
-
-    #[test]
-    fn default_and_none_context_window_matrix_matches_cpp() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was owner.with_scope
-            // C++ switchToContext hide matrix (ControlBar.cpp:2128-2137): every
-            // non-observer context hides CP_OBSERVER_INFO, and CB_CONTEXT_NONE
-            // additionally hides CP_COMMAND. ControlBar.wnd authors
-            // ObserverPlayerInfoWindow visible (no HIDDEN flag), so only the
-            // context/stage application keeps the observer tab labels off the
-            // command grid in normal play.
-            for (name, hidden) in [
-                ("ControlBar.wnd:ControlBarParent", false),
-                ("ControlBar.wnd:CommandWindow", true),
-                ("ControlBar.wnd:ProductionQueueWindow", true),
-                ("ControlBar.wnd:ObserverPlayerInfoWindow", false),
-            ] {
-                let _ = owner.with_manager(|manager| {
-                    let win = manager.test_create_window(None, 0, 0, 10, 10).expect("window");
-                    win.borrow_mut().set_name(name);
-                    let _ = win.borrow_mut().hide_without_manager_side_effects(hidden);
-                });
-            }
-            let read_hidden = |name: &str| {
-                owner.with_manager_ref(|manager| {
-                    manager
-                        .find_window_by_name(name)
-                        .map(|w| w.borrow().is_hidden())
-                })
-            };
-            owner.with_manager(|wm| {
-                let mut bar = ControlBar::new();
-                let mut viewport = OwnedViewport {
-                    display: (wm.screen_size().0.max(0) as u32, wm.screen_size().1.max(0) as u32),
-                    height: wm.screen_size().1,
-                };
-                let parent = leftover_find_window(CONTROL_BAR_PARENT, wm);
-                bar.switch_control_bar_stage_on_window_owned(
-                    ControlBarStage::Default,
-                    &mut viewport,
-                    false,
-                    parent,
-                    wm,
-                );
-            });
-            assert_eq!(
-                read_hidden("ControlBar.wnd:ObserverPlayerInfoWindow"),
-                Some(true),
-                "ObserverPlayerInfoWindow must never leak over the command grid"
-            );
-            assert_eq!(read_hidden("ControlBar.wnd:CommandWindow"), Some(false));
-            // CB_CONTEXT_NONE parity: no selection means no command grid.
-            owner.with_manager(|wm| apply_none_context_hide(wm));
-            assert_eq!(read_hidden("ControlBar.wnd:CommandWindow"), Some(true));
-            assert_eq!(
-                read_hidden("ControlBar.wnd:ProductionQueueWindow"),
-                Some(true)
-            );
-            assert_eq!(
-                read_hidden("ControlBar.wnd:ObserverPlayerInfoWindow"),
-                Some(true)
-            );
-        }
-    }
-
-    #[test]
-    fn bind_command_windows_hides_unpopulated_slots_in_every_state() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was owner.with_scope
-            // C++ populateCommand (ControlBarCommand.cpp:262-306): every slot
-            // without a populated CommandButton is winHide(TRUE) at population
-            // time, in every context; repopulation re-shows populated slots.
-            for i in 1..=3 {
-                let _ = owner.with_manager(|manager| {
-                    let win = manager
-                        .test_create_window(None, 0, 0, 50, 44)
-                        .expect("command slot");
-                    win.borrow_mut()
-                        .set_name(&format!("ControlBar.wnd:ButtonCommand{i:02}"));
-                });
-            }
-            let mut command = CommandButton::default();
-            command.command_name = "Command_TestPopulateHide".to_string();
-            let context = ControlBarContext {
-                current_state: ControlBarState::Command,
-                available_commands: vec![command],
-                ..ControlBarContext::default()
-            };
-            owner.with_manager(|wm| ControlBar::new().bind_command_windows(&context, wm));
-            let states = owner.with_manager_ref(|manager| {
-                (1..=3)
-                    .map(|i| {
-                        manager
-                            .find_window_by_name(&format!("ControlBar.wnd:ButtonCommand{i:02}"))
-                            .map(|w| w.borrow().is_hidden())
-                    })
-                    .collect::<Vec<_>>()
-            });
-            assert_eq!(states, vec![Some(false), Some(true), Some(true)]);
-        }
     }
 
     #[test]
@@ -495,167 +123,53 @@ mod tests {
     }
 
     #[test]
-    fn receiving_exit_markers_follow_the_bar_and_preserve_passenger_identity() {
-        use crate::display::image::{Image, get_mapped_image_collection};
+    fn exit_slots_follow_the_passengers_of_the_presented_container() {
         use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
         use generals_presentation::hud::StructureInventoryOccupant;
 
         crate::test_support::ensure_ambient_host();
-        let images = get_mapped_image_collection();
-        let schemes = game_engine::common::ini::get_control_bar_scheme_manager().unwrap();
-        let original = schemes.read().clone();
-        for name in ["TestEmptyA", "TestEmptyB", "TestPassenger", "TestCatalogExit"] {
-            images.write().add_image(Image::with_name(name));
-        }
-        let mut manager = WindowManager::new();
-        let mut first = ControlBar::new();
-        let mut second = ControlBar::new();
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            for (bar, side, image) in [
-                (&mut first, "TestExitA", "TestEmptyA"),
-                (&mut second, "TestExitB", "TestEmptyB"),
-            ] {
-                schemes.write().new_control_bar_scheme(format!("{side}8x6"))
-                    .indicators.command_marker_image = image.into();
-                bar.apply_control_bar_scheme_for_side(side, &mut manager, effects);
-            }
-        });
-        let names = [
-            "Command_TransportExit", "Command_StructureExit", "Command_BunkerExit",
-            "Command_FireBaseExit", "Command_CustomExit",
-        ];
         let mut actions = ReceivingActionDefinitions::default();
         let set = actions.sets.new_command_set("TestExitSet".into());
-        let mut windows = Vec::new();
-        for (i, name) in names.iter().enumerate() {
-            let button = actions.buttons.new_command_button((*name).into());
-            button.command = "EXIT_CONTAINER".into();
-            button.button_image = "TestCatalogExit".into();
-            set.set_button_at_position(i, (*name).into()).unwrap();
-            let win = manager.test_create_window(None, 0, 0, 32, 32).unwrap();
-            win.borrow_mut().set_name(&format!("ControlBar.wnd:ButtonCommand{:02}", i + 1));
-            windows.push(win);
+        for (slot, name) in ["Command_TransportExit", "Command_StructureExit"]
+            .into_iter()
+            .enumerate()
+        {
+            actions.buttons.new_command_button(name.into()).command = "EXIT_CONTAINER".into();
+            set.set_button_at_position(slot, name.into()).unwrap();
         }
-        first.receiving_upgrade_actions = Some(Arc::new(actions));
-        first.presentation_primary_command_set = "TestExitSet".into();
-        first.presentation_max_garrison = names.len();
+        let mut bar = ControlBar::new();
+        bar.receiving_upgrade_actions = Some(Arc::new(actions));
+        bar.presentation_primary_command_set = "TestExitSet".into();
+        bar.presentation_max_garrison = 2;
         let mut context = ControlBarContext {
             current_state: ControlBarState::Command,
             selected_objects: vec![11],
             ..Default::default()
         };
-        let check = |i: usize, image: &str, passenger: Option<u32>| {
-            let window = windows[i].borrow();
-            let command = window.get_user_data::<CommandButton>().unwrap();
-            assert_eq!(command.command_name, names[i]);
-            assert_eq!(command.exit_object_id, passenger);
-            assert_eq!(command.button_image, image);
-            assert_eq!(command.overlay_image.as_deref(), passenger.map(|_| "TestChevron"));
-            assert_eq!(window.is_enabled(), passenger.is_some());
-            assert_eq!(window.get_enabled_draw_data(0).unwrap().image.unwrap().name, image);
+        let passengers = |bar: &ControlBar, context: &mut ControlBarContext| {
+            bar.add_object_commands(context).unwrap();
+            context
+                .available_commands
+                .iter()
+                .take(2)
+                .map(|button| button.exit_object_id)
+                .collect::<Vec<_>>()
         };
-        first.add_object_commands(&mut context).unwrap();
-        first.bind_command_windows(&context, &mut manager);
-        for i in 0..4 {
-            check(i, "TestEmptyA", None);
-        }
-        check(4, "TestCatalogExit", None);
-        first.presentation_occupants.push(StructureInventoryOccupant {
+        assert_eq!(passengers(&bar, &mut context), [None, None]);
+
+        bar.presentation_occupants.push(StructureInventoryOccupant {
             object_id: 37,
             button_image: "TestPassenger".into(),
             overlay_image: Some("TestChevron".into()),
         });
-        first.add_object_commands(&mut context).unwrap();
-        first.bind_command_windows(&context, &mut manager);
-        check(0, "TestPassenger", Some(37));
+        assert_eq!(passengers(&bar, &mut context), [Some(37), None]);
         assert_eq!(context.contain_data[0], Some(37));
-        check(1, "TestEmptyA", None);
-        first.presentation_occupants.clear();
-        first.add_object_commands(&mut context).unwrap();
-        second.bind_command_windows(&context, &mut manager);
-        check(0, "TestEmptyB", None);
-        assert_eq!(context.contain_data[0], None);
-        ControlBar::new().bind_command_windows(&context, &mut manager);
-        check(0, "TestCatalogExit", None);
-        *schemes.write() = original;
-        for name in ["TestEmptyA", "TestEmptyB", "TestPassenger", "TestCatalogExit"] {
-            images.write().remove_image(name);
-        }
-    }
+        let button = &context.available_commands[0];
+        assert_eq!(button.button_image, "TestPassenger");
+        assert_eq!(button.overlay_image.as_deref(), Some("TestChevron"));
 
-    #[test]
-    fn scheme_apply_gives_right_hud_image_status() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was owner.with_scope
-            // C++ ControlBarScheme.cpp:407 -> updateRightHUDImage
-            // (winSetEnabledImage raises WIN_STATUS_IMAGE; W3DControlBar.cpp:74-81
-            // paints only under that bit).
-            const IMAGE: &str = "SNTestRightHudArt";
-            crate::display::image::get_mapped_image_collection()
-                .write()
-                .add_image(crate::display::image::Image::with_name(IMAGE));
-            let _ = owner.with_manager(|manager| {
-                let win = manager
-                    .test_create_window(None, 0, 0, 139, 109)
-                    .expect("RightHUD");
-                win.borrow_mut().set_name("ControlBar.wnd:RightHUD");
-            });
-            owner.with_manager(|wm| apply_scheme_right_hud_image(IMAGE, wm));
-            let (has_image_status, bound_image) = owner.with_manager_ref(|manager| {
-                manager
-                    .find_window_by_name("ControlBar.wnd:RightHUD")
-                    .map(|w| {
-                        let guard = w.borrow();
-                        (
-                            guard
-                                .get_status()
-                                .contains(crate::gui::game_window::WindowStatus::IMAGE),
-                            guard
-                                .instance_data()
-                                .enabled_draw_data
-                                .first()
-                                .and_then(|data| data.image.as_ref())
-                                .map(|image| image.name.clone()),
-                        )
-                    })
-                    .unwrap_or((false, None))
-            });
-            assert!(has_image_status, "RightHUD must gain WIN_STATUS_IMAGE");
-            assert_eq!(bound_image.as_deref(), Some(IMAGE));
-        }
-    }
-
-    #[test]
-    fn scheme_slot_size_applies_command_bar_size_offset() {
-        crate::test_support::ensure_ambient_host();
-        // Zero Hour authors COMMAND_BAR_SIZE_OFFSET = 0 (ControlBarScheme.cpp:51)
-        // and adds it on every scheme winSetSize (432-620).
-        assert_eq!(COMMAND_BAR_SIZE_OFFSET, 0);
-        let (width, height) = scheme_slot_size(100, 200, 180, 236, 1.0, 1.0);
-        assert_eq!((width, height), (80, 36));
-        let (half, _) = scheme_slot_size(0, 0, 360, 19, 0.5, 1.0);
-        assert_eq!(half, 180);
-        assert_eq!(scheme_slot_size(2, 5, 5, 7, 1.6, 0.8), (4, 1));
-    }
-
-    #[test]
-    fn control_bar_fallback_keeps_its_authored_inset_at_widescreen_scale() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-        manager.set_screen_size(1280, 720);
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            for (name, expected_position, expected_size) in [
-                ("ControlBar.wnd:WinUnitSelected", (993, 579), (226, 131)),
-                ("ControlBar.wnd:CameoWindow", (995, 580), (145, 83)),
-            ] {
-                leftover_ensure_named_window(name, &mut manager, effects);
-                let window = manager.find_window_by_name(name).unwrap();
-                let window = window.borrow();
-                assert_eq!(window.get_screen_position(), expected_position);
-                assert_eq!(window.get_size(), expected_size);
-            }
-        });
+        bar.presentation_occupants.clear();
+        assert_eq!(passengers(&bar, &mut context), [None, None]);
     }
 
     #[test]
@@ -667,9 +181,7 @@ mod tests {
         command.command = "SPECIAL_POWER_FROM_SHORTCUT".into();
         command.special_power_template = Some("SpecialPowerSpySatellite".into());
         let mut bar = ControlBar::new();
-        bar.set_native_hud(true);
         bar.receiving_upgrade_actions = Some(Arc::new(actions));
-        let mut manager = WindowManager::new();
         let mut snapshot = ReceivingShortcutSnapshot {
             player_active: true,
             has_any_power: true,
@@ -696,181 +208,31 @@ mod tests {
             button_hidden: false,
             ..Default::default()
         }];
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            for (selected, clock) in [(false, None), (true, None), (true, Some(4)), (false, Some(51)), (false, None)] {
-                bar.context.selected_objects = if selected { vec![12] } else { vec![] };
-                snapshot.entries[0].inverse_clock_percent = clock;
-                snapshot.entries[0].availability = if clock.is_some() {
-                    CommandAvailability::NotReady
-                } else {
-                    CommandAvailability::Available
-                };
-                bar.apply_receiving_shortcuts(snapshot.clone(), &mut manager, effects);
-                bar.ui_dirty = false;
-                for _ in 0..3 {
-                    bar.apply_receiving_shortcuts(snapshot.clone(), &mut manager, effects);
-                    assert!(!bar.ui_dirty);
-                    let buttons = bar.native_commands().collect::<Vec<_>>();
-                    assert_eq!(buttons.len(), 1 + usize::from(selected));
-                    let tray = buttons.last().unwrap();
-                    assert_eq!(tray.slot, NativeCommandSlot::Shortcut(0));
-                    assert_eq!(tray.button.special_power, "SpecialPowerSpySatellite");
-                    assert_eq!(tray.ready_percent, clock);
-                    assert_eq!(tray.enabled, clock.is_none());
-                }
+        for (selected, clock) in [(false, None), (true, None), (true, Some(4)), (false, Some(51)), (false, None)] {
+            bar.context.selected_objects = if selected { vec![12] } else { vec![] };
+            snapshot.entries[0].inverse_clock_percent = clock;
+            snapshot.entries[0].availability = if clock.is_some() {
+                CommandAvailability::NotReady
+            } else {
+                CommandAvailability::Available
+            };
+            bar.apply_receiving_shortcuts(snapshot.clone());
+            bar.ui_dirty = false;
+            for _ in 0..3 {
+                bar.apply_receiving_shortcuts(snapshot.clone());
+                assert!(!bar.ui_dirty);
+                let buttons = bar.native_commands().collect::<Vec<_>>();
+                assert_eq!(buttons.len(), 1 + usize::from(selected));
+                let tray = buttons.last().unwrap();
+                assert_eq!(tray.slot, NativeCommandSlot::Shortcut(0));
+                assert_eq!(tray.button.special_power, "SpecialPowerSpySatellite");
+                assert_eq!(tray.ready_percent, clock);
+                assert_eq!(tray.enabled, clock.is_none());
             }
-            snapshot.entries.clear();
-            bar.apply_receiving_shortcuts(snapshot, &mut manager, effects);
-            assert!(bar.native_commands().next().is_none());
-        });
-    }
-
-    #[test]
-    fn shortcut_slide_uses_receiving_width_and_hides_only_after_reverse() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = WindowManager::new();
-        manager.set_screen_size(1024, 720);
-        let mut bar = ControlBar::new();
-        bar.special_power_shortcut_layout = "Shortcut.wnd".into();
-        bar.special_power_shortcut_count = 1;
-        let tray = manager.test_create_window(None, 976, 37, 48, 426).unwrap();
-        tray.borrow_mut().set_name(&bar.leftover_shortcut_bar_parent_name());
-        manager.hide_window(&tray, false).unwrap();
-        bar.special_power_shortcuts.push(SpecialPowerShortcutState {
-            command_name: "Command_Test".into(),
-            availability: CommandAvailability::Available,
-            multiplier_count: 1,
-            is_hidden: false,
-        });
-
-        bar.animate_special_power_shortcut(true, &mut manager);
-        assert_eq!(tray.borrow().get_position(), (2000, 37));
-        bar.update_shortcut_animation(&mut manager);
-        assert_eq!(tray.borrow().get_position(), (1960, 37));
-        bar.animate_special_power_shortcut(true, &mut manager);
-        assert_eq!(tray.borrow().get_position(), (1960, 37), "repeated reveal restarted the slide");
-        for _ in 0..100 {
-            bar.update_shortcut_animation(&mut manager);
         }
-        assert!(bar.shortcut_animation.is_finished());
-        assert!(!tray.borrow().is_hidden());
-        let rest = tray.borrow().get_position().0;
-
-        bar.animate_special_power_shortcut(true, &mut manager);
-        assert_eq!(tray.borrow().get_position().0, rest, "a visible tray jumped offscreen");
-
-        // The new snapshot can remove the final button before reversing.
-        bar.receiving_shortcuts = Some(ReceivingShortcutSnapshot {
-            player_active: true,
-            ..Default::default()
-        });
-        bar.update_special_power_shortcut_availability(&mut manager);
-        assert!(bar.shortcut_animation.is_reversed());
-        bar.update_shortcut_animation(&mut manager);
-        assert!(tray.borrow().get_position().0 > rest);
-        assert!(!tray.borrow().is_hidden());
-        for _ in 0..100 {
-            bar.update_special_power_shortcut_availability(&mut manager);
-            bar.update_shortcut_animation(&mut manager);
-        }
-        assert!(tray.borrow().is_hidden());
-        assert_eq!(tray.borrow().get_position(), (976, 37));
-        assert!(bar.shortcut_animation.is_empty());
-    }
-
-    #[test]
-    fn shortcut_slide_skips_empty_commands_and_reset_restores_authored_position() {
-        crate::test_support::ensure_ambient_host();
-        let mut manager = WindowManager::new();
-        let mut bar = ControlBar::new();
-        let tray = manager.test_create_window(None, 752, 0, 48, 426).unwrap();
-        tray.borrow_mut().set_name(&bar.leftover_shortcut_bar_parent_name());
-        bar.special_power_shortcut_count = 1;
-        bar.special_power_shortcuts.push(SpecialPowerShortcutState {
-            command_name: String::new(),
-            availability: CommandAvailability::Hidden,
-            multiplier_count: 1,
-            is_hidden: true,
-        });
-        bar.animate_special_power_shortcut(true, &mut manager);
-        assert!(bar.shortcut_animation.is_empty());
-        assert_eq!(tray.borrow().get_position(), (752, 0));
-
-        bar.special_power_shortcuts[0].command_name = "Command_Test".into();
-        bar.animate_special_power_shortcut(true, &mut manager);
-        bar.update_shortcut_animation(&mut manager);
-        assert!(tray.borrow().get_position().0 > 752);
-        bar.reset(&mut manager).unwrap();
-        bar.update_shortcut_animation(&mut manager);
-        assert_eq!(tray.borrow().get_position(), (752, 0));
-        assert!(bar.shortcut_animation.is_empty());
-        assert!(tray.borrow().is_hidden());
-    }
-
-    #[test]
-    fn shortcut_bar_stays_hidden_before_first_purchased_power() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        { // was owner.with_scope
-            // C++ showSpecialPowerShortcut (ControlBar.cpp:3719-3738): without an
-            // owned shortcut special power or a populated shortcut selection
-            // button, the GenPowersShortcutBar column is never revealed.
-            let _ = owner.with_manager(|manager| {
-                let win = manager
-                    .test_create_window(None, 0, 0, 48, 426)
-                    .expect("shortcut tray");
-                win.borrow_mut()
-                    .set_name("ControlBar.wnd:GenPowersShortcutBarParent");
-                let _ = win.borrow_mut().hide_without_manager_side_effects(true);
-            });
-            owner.with_manager(|wm| {
-                crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-                    ControlBar::new().show_special_power_shortcut(wm, effects);
-                });
-            });
-            let hidden = owner.with_manager_ref(|manager| {
-                manager
-                    .find_window_by_name("ControlBar.wnd:GenPowersShortcutBarParent")
-                    .map(|w| w.borrow().is_hidden())
-            });
-            assert_eq!(
-                hidden,
-                Some(true),
-                "shortcut tray must stay closed until a general's power is purchased"
-            );
-        }
-    }
-
-    #[test]
-    fn radar_glow_reaches_only_the_bar_of_its_own_world() {
-        use std::sync::atomic::Ordering;
-        crate::test_support::ensure_ambient_host();
-        let a = gamelogic::system::engine_stores::new_world_services();
-        let b = gamelogic::system::engine_stores::new_world_services();
-        let pending = |w: &gamelogic::system::engine_stores::WorldServices| {
-            w.session_flags().radar_attack_glow.load(Ordering::SeqCst)
-        };
-        gamelogic::helpers::TheControlBar::trigger_radar_attack_glow_in(&a);
-        let mut wm = crate::gui::window_manager::WindowManager::new();
-        let mut bar_b = ControlBar::new();
-        bar_b.bind_logic_world(Some(&b));
-        let mut unbound = ControlBar::new();
-        // Even with `a` published, neither b's bar nor an unbound bar takes it.
-        gamelogic::system::engine_stores::with_world_services(&a, || {
-            bar_b.update_radar_attack_glow(&mut wm);
-            unbound.update_radar_attack_glow(&mut wm);
-        });
-        assert!(!bar_b.radar_attack_glow_on);
-        assert!(!unbound.radar_attack_glow_on);
-        assert!(pending(&a));
-        let mut bar_a = ControlBar::new();
-        bar_a.bind_logic_world(Some(&a));
-        gamelogic::system::engine_stores::with_world_services(&b, || {
-            bar_a.update_radar_attack_glow(&mut wm);
-        });
-        assert!(bar_a.radar_attack_glow_on);
-        assert!(!pending(&a));
-        assert!(!pending(&b));
+        snapshot.entries.clear();
+        bar.apply_receiving_shortcuts(snapshot);
+        assert!(bar.native_commands().next().is_none());
     }
 
     /// Two-world wiring regression for the exact command-availability port:
@@ -1148,82 +510,6 @@ mod tests {
             .write()
             .unwrap()
             .add_player(std::sync::Arc::new(std::sync::RwLock::new(player)));
-    }
-
-    fn observer_test_windows() -> crate::gui::window_manager::WindowManager {
-        let mut wm = crate::gui::window_manager::WindowManager::new();
-        for name in [
-            "ControlBar.wnd:ObserverPlayerInfoWindow",
-            "ControlBar.wnd:ObserverPlayerListWindow",
-            "ControlBar.wnd:ButtonPlayer0",
-            "ControlBar.wnd:StaticTextPlayer0",
-        ] {
-            let win = wm.test_create_window(None, 0, 0, 32, 16).expect("observer test window");
-            win.borrow_mut().set_name(name);
-            let _ = win.borrow_mut().hide(false, &mut wm);
-        }
-        wm
-    }
-
-    /// Two-world observer wiring: owner-bound control-bar observer refresh uses
-    /// the owner roster even when a foreign world is process-active.
-    #[test]
-    fn control_bar_observer_roster_reads_the_bound_world_players() {
-        crate::test_support::ensure_ambient_host();
-        let owner = gamelogic::system::engine_stores::new_world_services();
-        let foreign = gamelogic::system::engine_stores::new_world_services();
-        observer_test_player(&owner, "OwnerObserver");
-        observer_test_player(&foreign, "ForeignObserver");
-        owner
-            .session_flags()
-            .in_update_frame_plus_one
-            .store(31, std::sync::atomic::Ordering::Relaxed);
-
-        let mut bar = ControlBar::new();
-        bar.bind_logic_world(Some(&owner));
-        let mut wm = observer_test_windows();
-        gamelogic::system::engine_stores::with_world_services(&foreign, || {
-            bar.update_context_observer_preserving_target(None, &mut wm).unwrap();
-        });
-        let text = wm
-            .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
-            .unwrap()
-            .borrow()
-            .get_text()
-            .to_string();
-        assert_eq!(text, "OwnerObserver");
-    }
-
-    /// Empty-owner observer fail-closed wiring: foreign players never populate
-    /// a bar bound to an owner world with no roster rows.
-    #[test]
-    fn control_bar_observer_roster_empty_owner_never_uses_foreign_players() {
-        crate::test_support::ensure_ambient_host();
-        let owner = gamelogic::system::engine_stores::new_world_services();
-        let foreign = gamelogic::system::engine_stores::new_world_services();
-        observer_test_player(&foreign, "ForeignObserver");
-        owner
-            .session_flags()
-            .in_update_frame_plus_one
-            .store(31, std::sync::atomic::Ordering::Relaxed);
-
-        let mut bar = ControlBar::new();
-        bar.bind_logic_world(Some(&owner));
-        let mut wm = observer_test_windows();
-        {
-            let text = wm
-                .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
-                .unwrap();
-            text.borrow_mut().set_text("STALE").unwrap();
-        }
-        gamelogic::system::engine_stores::with_world_services(&foreign, || {
-            bar.update_context_observer_preserving_target(None, &mut wm).unwrap();
-        });
-        let text = wm
-            .find_window_by_name("ControlBar.wnd:StaticTextPlayer0")
-            .unwrap();
-        assert!(text.borrow().is_hidden());
-        assert_ne!(text.borrow().get_text(), "ForeignObserver");
     }
 
 }

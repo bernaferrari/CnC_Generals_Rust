@@ -12,7 +12,6 @@ pub(super) struct DisplayedMatch {
     pub(super) view: super::native_frame_receiver::DrawView,
     #[cfg(gpui_menu_native)]
     grab_origin: Option<GrabOrigin>,
-    pub(super) power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
     pub(super) status: Option<super::dispatch::RuntimeWorldStatus>,
     pub(super) input_enabled: bool,
     pub(super) visual_speed: f32,
@@ -146,7 +145,6 @@ impl MatchOwner {
     pub(super) fn start_tick(
         &mut self,
         epoch: u64,
-        power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
         status: Option<super::dispatch::RuntimeWorldStatus>,
     ) -> Box<GameLogic> {
         let world = self.host();
@@ -158,7 +156,6 @@ impl MatchOwner {
             ),
             #[cfg(gpui_menu_native)]
             grab_origin: None,
-            power,
             status,
             input_enabled: world.script_input_enabled(),
             visual_speed: world.visual_speed_multiplier(),
@@ -226,7 +223,7 @@ mod tests {
         let mut owner = fixture(23);
         let peer = fixture(42);
         assert!(owner.can_dispatch_retained_draws());
-        let mut world = owner.start_tick(1, None, None);
+        let mut world = owner.start_tick(1, None);
         assert!(!owner.can_dispatch_retained_draws());
         // A script may start a fade during the outstanding tick. Admission
         // must consult the returned owner, even if its preceding view was clear.
@@ -287,7 +284,7 @@ mod tests {
         view.camera.constraints.recalculate(bounds.0, bounds.1, 30.).unwrap();
         view.set_camera_transform(bounds, &mut |_| unreachable!()).unwrap();
         let original = view.camera.camera_position;
-        let mut world = owner.start_tick(3, None, None);
+        let mut world = owner.start_tick(3, None);
         let drag = |x| Some(TerrainGrab { from: (320., 240.), to: (x, 240.), plane: 0. });
         let first = owner.preview_terrain_grab(drag(360.)).unwrap();
         assert_ne!(first, original);
@@ -317,8 +314,8 @@ mod tests {
             peer.host().timing.logic_random.seed_words(),
         ];
         assert_ne!(seeds[0], seeds[1]);
-        let mut a = first.start_tick(1, None, None);
-        let b = peer.start_tick(1, None, None);
+        let mut a = first.start_tick(1, None);
+        let b = peer.start_tick(1, None);
         assert!(first.try_host().is_none() && peer.try_host().is_none());
         a.view.session_view.camera.camera_position = Vec3::Y;
         assert_eq!(first.displayed().unwrap().view.camera.camera_position.x, 7.);
@@ -348,12 +345,12 @@ mod tests {
     fn same_epoch_cannot_admit_another_instances_result() {
         let mut owner = fixture(7);
         let mut peer = fixture(7);
-        let actual = owner.start_tick(42, None, None);
-        let wrong = peer.start_tick(42, None, None);
+        let actual = owner.start_tick(42, None);
+        let wrong = peer.start_tick(42, None);
         assert!(owner.finish_tick(42, wrong).is_err());
         assert!(owner.is_simulating());
         owner.finish_tick(42, actual).unwrap();
-        let stale = owner.start_tick(43, None, None);
+        let stale = owner.start_tick(43, None);
         assert!(owner.finish_tick(42, stale).is_err());
         assert!(owner.try_host().is_none());
     }

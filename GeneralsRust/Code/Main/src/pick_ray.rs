@@ -323,11 +323,6 @@ pub(crate) fn pick_with_hits(
     .map(|(id, _, _)| id)
 }
 
-/// Opaque GUI walk: any non-`SEE_THRU` ancestor refuses the pick.
-pub fn opaque_window_chain_blocks_pick(see_thru_from_leaf_to_root: &[bool]) -> bool {
-    see_thru_from_leaf_to_root.iter().any(|see_thru| !see_thru)
-}
-
 /// Win32 `SM_CXDOUBLECLK` / `SM_CYDOUBLECLK` default — a 4px rectangle.
 pub const OS_DOUBLE_CLICK_SLOP_PX: f32 = 4.0;
 
@@ -565,14 +560,6 @@ mod tests {
             Some(id),
             "velocity lead must move the pick volume onto the unit"
         );
-    }
-
-    #[test]
-    fn opaque_hud_ancestor_refuses_the_pick() {
-        assert!(!opaque_window_chain_blocks_pick(&[true, true]));
-        assert!(opaque_window_chain_blocks_pick(&[true, false]));
-        assert!(opaque_window_chain_blocks_pick(&[false]));
-        assert!(!opaque_window_chain_blocks_pick(&[]));
     }
 
     #[test]

@@ -45,18 +45,18 @@ impl SkirmishSetup {
 
 /// This client's `TheSkirmishGameInfo` lobby.
 ///
-/// Callers holding their UI tree pass its `WindowManagerOwner` (window
-/// handlers: `effects.window_manager_owner`; hosts: the owning
-/// `GameClient::window_manager_owner_ref()`). A missing owner is a lifecycle
+/// Callers holding their UI tree pass its `UiOwner` (window
+/// handlers: `effects.ui_owner`; hosts: the owning
+/// `GameClient::ui_owner()`). A missing owner is a lifecycle
 /// bug and fails loudly instead of handing
 /// out a scratch lobby whose writes would be silently discarded.
 pub fn get_skirmish_setup(
-    owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
+    owner: Option<&crate::gui::ui_state::UiOwner>,
 ) -> Arc<Mutex<SkirmishSetup>> {
     if let Some(owner) = owner {
         return owner.skirmish_setup();
     }
-    panic!("skirmish setup requires a WindowManagerOwner; no process scratch");
+    panic!("skirmish setup requires a UiOwner; no process scratch");
 }
 
 /// Live lobby → C++ `SkirmishGameInfo::xfer` v4 fields (GameInfo.cpp:1488).

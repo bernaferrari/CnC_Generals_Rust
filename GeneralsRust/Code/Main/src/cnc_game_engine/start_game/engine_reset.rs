@@ -84,7 +84,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_game_engine_reset(
         &mut self,
     ) -> Result<(), NativeBoundaryFailure> {
-        self.host_game_engine_reset_with_recorder(true, true)
+        self.host_game_engine_reset_with_recorder(true)
     }
 
     /// The admitted file was opened after the old world's actual clear. The
@@ -92,7 +92,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_reset_for_admitted_replay_start(
         &mut self,
     ) -> Result<(), NativeBoundaryFailure> {
-        self.host_game_engine_reset_with_recorder(false, true)
+        self.host_game_engine_reset_with_recorder(false)
     }
 
     /// ClearGameData pushes its score layout before reset. C++ GameClient::reset
@@ -100,13 +100,12 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_reset_for_clear_game_data(
         &mut self,
     ) -> Result<(), NativeBoundaryFailure> {
-        self.host_game_engine_reset_with_recorder(true, false)
+        self.host_game_engine_reset_with_recorder(true)
     }
 
     fn host_game_engine_reset_with_recorder(
         &mut self,
         reset_recorder: bool,
-        reset_shell: bool,
     ) -> Result<(), NativeBoundaryFailure> {
         self.require_native_world_boundary("Engine reset")?;
         self.orders.planned_orders = Default::default();
@@ -117,26 +116,6 @@ impl CnCGameEngine {
         info!("GameEngine::reset — resetting subsystems and retiring the previous match");
 
         #[cfg(feature = "game_client")]
-        let blank_layout = if self.control.game_client.host_presents_startup() {
-            None
-        } else {
-            use game_client::gui::game_window::WindowStatus;
-            self.control.game_client.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| {
-                    manager
-                        .create_layout_with_windows("Menus/BlankWindow.wnd", effects)
-                        .ok()
-                        .map(|(layout, _)| {
-                            layout.borrow().hide_with_manager(manager, false);
-                            manager.bring_layout_forward(&layout.borrow());
-                            if let Some(window) = layout.borrow().get_first_window() {
-                                window.borrow_mut().clear_status(WindowStatus::IMAGE);
-                            }
-                            layout
-                        })
-                })
-            })
-        };
 
         let delete_network = self.host_is_in_multiplayer_game();
         if let Some(mut session) = self.live_multiplayer.take() {
@@ -145,14 +124,6 @@ impl CnCGameEngine {
         if reset_recorder {
             // Reverse source subsystem reset reaches Recorder before GameLogic.
             self.reset_receiving_recorder_at_engine_boundary();
-            #[cfg(feature = "game_client")]
-            self.control.game_client
-                .window_manager_owner()
-                .with_manager(|manager| {
-                    game_client::gui::callbacks::replay_controls::hide_replay_controls_owned(
-                        manager, false,
-                    );
-                });
         }
 
         // Retire this world's popup while its UI and pause owner still exist.
@@ -173,8 +144,6 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         self.reset_native_filter_selection();
-        #[cfg(feature = "game_client")]
-        self.control.control_bar.discard_pending_command_clicks();
         #[cfg(feature = "game_client")]
         {
             if let Err(error) = self.control.game_client.reset() {
@@ -205,33 +174,12 @@ impl CnCGameEngine {
         ))
         .clear_visual_state_for_reset();
 
-        #[cfg(not(feature = "game_client"))]
-        let _ = reset_shell;
-        // Tear the shell stack down with the engine on match start so stale
-        // menu windows cannot draw over InGame or swallow world clicks.
-        #[cfg(feature = "game_client")]
-        if reset_shell {
-            match self.with_receiving_menu_shell(|shell, effects| shell.reset_receiving(effects)) {
-                Ok(Some(Ok(()))) => {}
-                Ok(Some(Err(error))) => {
-                    warn!("GameEngine::reset receiving Shell reset failed: {error}")
-                }
-                Ok(None) => warn!("GameEngine::reset has no receiving Shell loan"),
-                Err(error) => warn!("GameEngine::reset receiving Shell callback failed: {error}"),
-            }
-        }
-
         if delete_network {
             // C++ GameEngine.cpp:699-704 `delete TheNetwork`.
             crate::network::clear_active_network_interface();
         }
 
         #[cfg(feature = "game_client")]
-        if let Some(layout) = blank_layout {
-            self.control.game_client.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| manager.destroy_layout(&layout, effects))
-            });
-        }
         Ok(())
     }
 
@@ -248,7 +196,6 @@ impl CnCGameEngine {
     ) -> Result<(), NativeBoundaryFailure> {
         self.require_native_world_boundary("match reset suffix")?;
         self.transition.pending_match_start = None;
-        self.destroy_source_new_game_background();
         self.drain_renderer_attachments();
 
         self.host_reset_game_logic()?;

@@ -1301,7 +1301,7 @@ double-stepping after `GameLogic::update`. Engine may still hold a
 |------|--------|
 | `playability_audit` | File mapping only — **not** playability |
 | `map_frame_gate` | Logic frames advance (map optional unless assets present) |
-| `shell_smoke_gate` | Headless skirmish setup, map admission, frame publication after each step, HUD selection, minimap, and ControlBar WND loading |
+| `shell_smoke_gate` | Headless skirmish setup, map admission, frame publication after each step, HUD selection and minimap |
 | `golden_skirmish_gate` | Host vertical slice via AttackObject/update_combat only — no take_damage fallback, no HP caps after spawn |
 | `breadth_gate` | Category API smokes |
 | `release_candidate_gate` | Soak + presentation smoke + campaign hooks |
@@ -1511,10 +1511,7 @@ Gate honesty labels:
 |------------|---------|
 | `playable_claim=false` | Must not be read as “retail match is playable end-to-end” |
 | shell `playable_claim` | **Always false** — headless APIs ≠ retail W3D/windowed playthrough (fail-closed pending GPU/WND) |
-| shell `shell_host_playable_ok` | Limited claim: headless shell→config→map→dual-tick presentation→HUD selection/minimap→ControlBar.wnd ensure→InGame screen is operational. **Not** full retail play |
-| shell `control_bar_layout_ok` | ControlBar.wnd resolve/validate ran (Ready, or honest AssetsUnavailable when WindowZH missing) |
-| shell `control_bar_path_resolved` / `control_bar_wnd_validated` | Path found + structural FILE_VERSION/WINDOW/ControlBar sniff |
-| shell `control_bar_window_loaded` / `control_bar_window_count` | Headless WindowManager parse of ControlBar.wnd when assets present (not windowed W3D) |
+| shell `shell_host_playable_ok` | Limited claim: headless shell→config→map→dual-tick presentation→HUD selection/minimap→InGame screen is operational. **Not** full retail play |
 | shell `selection_consumers_ok` | Dual-tick selection panel applied to HUD + UIState + RTS + unit command panel |
 | shell `dual_tick_presentation_ok` | Seed + logic update + multi-consumer presentation apply order after StartGame |
 | shell `minimap_fow_presentation_ok` | Presentation FOW grid residual usable for minimap texture path |
@@ -1530,16 +1527,14 @@ Closed toward shell_smoke honesty without overclaiming retail W3D:
 1. **Dual-tick after StartGame** — map load seeds PresentationFrame; each smoke frame does logic update then `build_and_apply_for_hud` (parity with `start_game_from_ui` / engine dual-tick order). Host-testable flag: `dual_tick_presentation_ok`.
 2. **HUD selection + minimap from presentation** — selection panel health and minimap unit identity come from the snapshot, not live object re-read in the HUD apply path.
 3. **Minimap FOW from presentation** — `PresentationFrame.fow_grid` residual usable for minimap R8 path (`minimap_fow_presentation_ok`); production minimap prefers presentation grid over live shroud lock.
-4. **ControlBar.wnd ensure + headless WindowManager load** — shell_smoke calls `control_bar_layout_honesty(true)` (with `game_client`) on shell→Loading→GameHUD: structural validate (FILE_VERSION / WINDOW / ControlBar) and headless `WindowManager::load_window` when WindowZH is present. Flags: `control_bar_layout_ok`, `control_bar_path_resolved`, `control_bar_wnd_validated`, `control_bar_window_loaded`, `control_bar_window_count`. AssetsUnavailable remains honest without WindowZH.
-5. **WGPU laser segment upload residual (CPU pack)** — presentation freezes assist laser Line3D segments; `LaserSegmentUpload` packs interleaved vertex bytes + honesty; synthetic assist-pair exercises non-empty geometry. Flag: `laser_segment_upload_ok`. Fail-closed: not live `Queue::write_buffer` / texture sample.
-6. **Screen ownership** — UIManager exercises Skirmish → Loading → GameHUD; pregame shell ownership flags are checked for real screen values.
-7. **Multi-consumer selection panel** — dual-tick `build_and_apply_for_shell_consumers` feeds GameHUD + GameUIState + RTSInterface + UnitCommandPanel (+ ControlBar when game_client). Flag: `selection_consumers_ok`.
-8. **`shell_host_playable_ok` vs `playable_claim`** — success sets the limited host flag; `playable_claim` stays false so gates cannot be misread as “windowed retail match is playable.”
+4. **WGPU laser segment upload residual (CPU pack)** — presentation freezes assist laser Line3D segments; `LaserSegmentUpload` packs interleaved vertex bytes + honesty; synthetic assist-pair exercises non-empty geometry. Flag: `laser_segment_upload_ok`. Fail-closed: not live `Queue::write_buffer` / texture sample.
+5. **Screen ownership** — UIManager exercises Skirmish → Loading → GameHUD; pregame shell ownership flags are checked for real screen values.
+6. **Multi-consumer selection panel** — dual-tick `build_and_apply_for_shell_consumers` feeds GameHUD + GameUIState + RTSInterface + UnitCommandPanel (+ ControlBar when game_client). Flag: `selection_consumers_ok`.
+7. **`shell_host_playable_ok` vs `playable_claim`** — success sets the limited host flag; `playable_claim` stays false so gates cannot be misread as “windowed retail match is playable.”
 
 Still residual (not claimed by shell_smoke):
 
 - Windowed shell/WND navigation and GPU match playthrough
-- Live ControlBar.wnd draw callbacks / image assets / gadget interaction (headless tree only)
 - Live WGPU SegLineRenderer buffer write + EXBinaryStream32.tga sample for assist lasers
 - Full W3D retail match playthrough (GPU present, mesh assets, drawables)
 
@@ -1710,7 +1705,7 @@ Still residual (not claimed by shell_smoke):
 
 With a presentation frame, GameClient uses `update_drawables_local` (no OBJECT_REGISTRY shroud bind).
 
-- Client: `update_presentation_shell` for presentation path; soft WND via GENERALS_RUNTIME_HOST_WND.
+- Client: `update_presentation_shell` for presentation path.
 
 - Presentation freezes pending radar texts as `PresentationEvent::RadarMessage` (UI drain remains authoritative).
 
@@ -1837,14 +1832,6 @@ patterns (`address += 1` over `for _ in range`). Keeps O(1) cell walk semantics.
 `host_construction_log` is drained in the shadow session and applied via
 `apply_host_construction_events` so completed structures are mapped (spawn-like
 residual). Fail-closed: not full GameWorld construction-module authority.
-
-### Skirmish WND ButtonStart residual (2026-07-14)
-
-`click_skirmish_start` prefers retail `SkirmishGameOptionsMenu.wnd:ButtonStart`
-via `GadgetSelected` when `GENERALS_RUNTIME_HOST_WND` allows shell push, then
-drains NewGame immediately. Falls back to Main SkirmishMenu mouse residual.
-Executable smoke enables WND when `DISPLAY` is set (xvfb). `playable_claim`
-still false (not full interactive retail navigation).
 
 ### GameClient presentation shell display residual (2026-07-14)
 
@@ -2776,11 +2763,11 @@ these stubs cannot do).
 - Flagged stubs (reviewed as deviations, not ports): `Water/wthree_d_water.rs` (123 lines), `W3DDevice/GameClient/wthree_d_water.rs` (72 lines), `Water/wthree_d_water_tracks.rs` (122 lines) — their `process(Vec<u8>)` API corresponds to no C++ `W3DWater` method; not wired to the live water path.
 - Parity: **renderer real (wgpu, in-charter); the literal `W3DWater` class scaffold is placeholder-only** and stays uncredited.
 
-### W3DControlBar — stub; live ControlBar is the WND surface
+### W3DControlBar — stub; GPUI draws the live control bar
 
 - C++ original: `GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/GUI/GUICallbacks/W3DControlBar.cpp` (1004 lines) — GameWindow draw callbacks (`W3DCameoMovieDraw`, `W3DLeftHUDDraw`, `W3DRightHUDDraw`, `W3DPowerDraw`, `W3DCommandBar*Draw`).
 - Rust replacement: `GameEngineDevice/src/W3DDevice/GameClient/GUI/GUICallbacks/wthree_d_control_bar.rs` (121 lines). Its own `PARITY_NOTE` (`:36-45`) states the stub `process()` API corresponds to no C++ method and lists full-port requirements (GameWindow callback system, Display primitives, InGameUI integration).
-- Parity: **placeholder**. Live control-bar presentation flows through the WND window-manager / GameClient GUI surface (gate honesty: `control_bar_layout_ok`, `control_bar_window_loaded`), not this file.
+- Parity: **placeholder**. The live control bar is drawn by GPUI in Main, not by this file.
 
 Fail-closed summary: Bink movies and W3DControlBar draw callbacks are placeholder
 surfaces; water has a real wgpu renderer with the `W3DWater` class scaffold

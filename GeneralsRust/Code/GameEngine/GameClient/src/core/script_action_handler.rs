@@ -5,7 +5,6 @@ use crate::display::view::{
     with_tactical_view_ref,
 };
 use crate::game_text::GameText;
-use crate::gui::callbacks::control_bar_callbacks::{hide_control_bar, show_control_bar};
 use crate::terrain::TerrainVisual;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use game_engine::common::system::radar::get_radar_system;
@@ -344,7 +343,7 @@ impl GameClientScriptActionHandler {
         name: &str,
         ui: &mut crate::core::subsystems::InGameUISubsystem,
         logic_frame: u32,
-        manager: &mut crate::gui::window_manager::WindowManager,
+        manager: &crate::gui::ui_state::UiState,
         diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
     ) {
         let subtitle_label = format!("DIALOGEVENT:{name}Subtitle");
@@ -353,12 +352,7 @@ impl GameClientScriptActionHandler {
         if subtitle.is_empty() || subtitle.starts_with('*') || subtitle == fallback {
             return;
         }
-        crate::gui::callbacks::diplomacy::update_diplomacy_briefing_text(
-            &subtitle_label,
-            false,
-            manager,
-            diplomacy,
-        );
+        diplomacy.update_briefing_text(&subtitle_label, false);
         ui.push_military_subtitle(&subtitle_label, SUBTITLE_DURATION_MS, logic_frame, manager);
     }
     #[cfg(test)]
@@ -367,7 +361,7 @@ impl GameClientScriptActionHandler {
         allow_overlap: bool,
         ui: &mut crate::core::subsystems::InGameUISubsystem,
         logic_frame: u32,
-        manager: &mut crate::gui::window_manager::WindowManager,
+        manager: &crate::gui::ui_state::UiState,
         diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
     ) -> GameLogicResult<()> {
         let player_index = script_action_port_with_harness_fallback(ui.logic_world())
@@ -1267,26 +1261,6 @@ mod tests {
         assert!(!TheGameLogic::is_intro_movie_playing());
     }
 
-
-    #[test]
-    fn create_win_lose_window_loads_victorious_layout_when_present() {
-        crate::test_support::ensure_ambient_host();
-        // C++ ScriptActions.cpp:204 TheWindowManager->winCreateFromScript("Menus/Victorious.wnd")
-        // Window create/destroy is owned by the receiving synchronous script driver /
-        // WindowManager — not the ambient GameClientScriptActionHandler stub.
-        let mut manager = crate::gui::window_manager::WindowManager::new();
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            manager.create_script_message_window("Menus/Victorious.wnd", effects);
-            if let Some(window_id) = manager.script_message_window_id_for_test() {
-                assert!(
-                    manager.get_window_by_id(window_id).is_some(),
-                    "winCreateFromScript must keep the loaded Victorious window"
-                );
-            }
-            manager.destroy_script_message_window(effects);
-            assert_eq!(manager.script_message_window_id_for_test(), None);
-        });
-    }
 
     #[test]
     fn music_set_track_fade_does_not_hard_stop_before_ahsv_fade() {

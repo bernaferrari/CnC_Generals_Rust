@@ -353,6 +353,26 @@ impl GameLogic {
         self.player_template_identity(player_id)
             .and_then(|identity| self.resolve_player_template_identity(identity))
     }
+    /// Resolve the C++ PlayerTemplate side for the receiving match's local player.
+    /// Team labels are not scheme names (the USA team uses the America scheme).
+    pub fn local_player_side(&self) -> String {
+        let Some(player_id) = self.local_player_id() else {
+            return "Observer".into();
+        };
+        let Some(player) = self.get_player(player_id) else {
+            return "Observer".into();
+        };
+        self.resolved_player_template(player_id)
+            .map(|template| template.get_side().to_owned())
+            .filter(|side| !side.is_empty())
+            .unwrap_or_else(|| match player.team {
+                crate::game_logic::Team::USA => "America".into(),
+                crate::game_logic::Team::China => "China".into(),
+                crate::game_logic::Team::GLA => "GLA".into(),
+                crate::game_logic::Team::Neutral => "Observer".into(),
+            })
+    }
+
 
     /// Borrow the immutable Common PlayerTemplate directly from the session
     /// store when available, avoiding full `PlayerTemplate` clones on hot queries.

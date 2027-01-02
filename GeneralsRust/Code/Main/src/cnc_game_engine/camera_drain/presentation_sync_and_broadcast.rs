@@ -332,11 +332,7 @@ impl CnCGameEngine {
                 self.host_game_logic_mut().set_radar_forced(true);
                 #[cfg(feature = "game_client")]
                 {
-                    self.control.game_client.set_in_game_chat_type_owned(
-                        game_client::gui::callbacks::ingame_callbacks::InGameChatType::Everyone,
-                        false, // This exact local player was just eliminated.
-                    );
-                    self.set_owned_control_bar_scheme("Observer");
+                    self.reset_control_bar_for_local_player();
                 }
             }
         }
@@ -723,9 +719,9 @@ impl CnCGameEngine {
 
     fn set_letterbox_bar_hidden(&mut self, hidden: bool) {
         if hidden {
-            self.hide_owned_control_bar(true);
+            self.hide_owned_control_bar();
         } else {
-            self.show_owned_control_bar(false);
+            self.show_owned_control_bar();
         }
     }
 }

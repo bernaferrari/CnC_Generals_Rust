@@ -108,7 +108,7 @@ pub enum UIEvent {
 /// Main UI manager that coordinates all UI systems
 #[cfg(feature = "game_client")]
 type HostWindowEventEffects<'borrow, 'receiver> =
-    Option<&'borrow mut game_client::gui::game_window::WindowEventEffects<'receiver>>;
+    Option<&'borrow mut game_client::gui::ui_effects::UiEffects<'receiver>>;
 #[cfg(not(feature = "game_client"))]
 type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
@@ -1265,7 +1265,7 @@ mod tests {
         let foreign_before = foreign.lock().unwrap().pending_play_request_count_for("GUIClick");
         for i in 0..2 {
             let mut audio = services[i].lend(&mut random[i], &policy, AudioSubmissionLocality::from_resolver(-1, &Locality), View);
-            clients[i].with_window_event_effects_and_menu_audio(None, &mut audio, |effects| {
+            clients[i].with_ui_effects_and_menu_audio(None, &mut audio, |effects| {
                 assert!(uis[i].handle_mouse_click_with_terrain_lod_and_effects(100, 100, MouseButton::Left, None, Some(effects)));
             });
             assert_eq!(devices[i].lock().unwrap().pending_play_request_count_for("GUIClick"), 1);
@@ -1275,7 +1275,7 @@ mod tests {
         uis[0].transition_to_screen(Screen::Title);
         while uis[0].pop_event().is_some() {}
         let mut audio = services[0].lend(&mut random[0], &policy, AudioSubmissionLocality::from_resolver(-1, &Locality), View);
-        clients[0].with_window_event_effects_and_menu_audio(None, &mut audio, |effects| {
+        clients[0].with_ui_effects_and_menu_audio(None, &mut audio, |effects| {
             assert!(uis[0].handle_mouse_click_with_terrain_lod_and_effects(512, 384, MouseButton::Left, None, Some(effects)));
             assert!(uis[0].event_queue.iter().any(|event| matches!(event, UIEvent::PlayGuiClick)));
             assert!(!uis[0].handle_mouse_click_with_terrain_lod_and_effects(-100, -100, MouseButton::Left, None, Some(effects)));

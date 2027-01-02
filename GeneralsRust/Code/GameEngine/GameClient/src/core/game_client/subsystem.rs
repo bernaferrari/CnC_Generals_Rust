@@ -14,7 +14,6 @@ pub struct SubsystemManager {
     terrain_visual: Option<Arc<Mutex<TerrainVisualStub>>>,
     window_manager_initialized: bool,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
-    header_templates: Option<Arc<parking_lot::Mutex<HeaderTemplateManagerSubsystem>>>,
     display_strings: Option<Arc<Mutex<DisplayStringManagerSubsystem>>>,
     in_game_ui: Option<InGameUISubsystem>,
     video_player: Option<Arc<Mutex<VideoPlayerSubsystem>>>,
@@ -32,7 +31,6 @@ impl SubsystemManager {
             terrain_visual: None,
             window_manager_initialized: false,
             font_library: None,
-            header_templates: None,
             display_strings: None,
             in_game_ui: None,
             video_player: None,
@@ -74,9 +72,6 @@ impl SubsystemManager {
             font_library.lock().reset()?;
         }
 
-        if let Some(ref header_templates) = self.header_templates {
-            header_templates.lock().reset()?;
-        }
 
         if let Some(ref display_strings) = self.display_strings {
             lock_or_recover(display_strings).reset()?;

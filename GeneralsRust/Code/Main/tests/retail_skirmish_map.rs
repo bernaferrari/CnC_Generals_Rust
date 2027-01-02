@@ -25,14 +25,14 @@ fn production_host_loads_retail_map_into_skirmish() {
     assert!(
         r.executable_host_ok
             && r.reached_menu
-            && r.shell_wnd_ok
+            && r.shell_ok
             && r.reached_ingame
             && !ExecutableSmokeResult::map_is_shell_for_claim(&r.map_seen),
         "expected retail skirmish map InGame; status={} host_ok={} menu={} shell={} ingame={} map={} detail={}",
         r.status,
         r.executable_host_ok,
         r.reached_menu,
-        r.shell_wnd_ok,
+        r.shell_ok,
         r.reached_ingame,
         r.map_seen,
         r.detail

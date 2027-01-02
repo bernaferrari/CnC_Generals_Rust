@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use game_client_rust::gui::control_bar::{CommandAvailability, ControlBar, SelectedContextFacts};
-use game_client_rust::gui::game_window::WindowEventEffects;
+use game_client_rust::gui::ui_effects::UiEffects;
 use game_engine::common::ini::{INI, INILoadType};
 use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
 use game_engine::common::system::upgrade::UpgradeCenter;
@@ -103,11 +103,9 @@ fn bar_for(
 
 /// Run one owned update and read back the evaluated availability of `command`.
 fn availability(bar: &mut ControlBar, command: &str) -> Option<CommandAvailability> {
-    WindowEventEffects::with_standalone(|effects| {
-        effects.with_manager(|manager, effects| {
-            bar.update_owned(Duration::from_millis(33), manager, effects)
-                .expect("update owned control bar");
-        });
+    UiEffects::with_standalone(|effects| {
+        bar.update(None, false, effects)
+            .expect("update owned control bar");
     });
     bar.command_availability(command)
 }

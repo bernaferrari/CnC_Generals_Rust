@@ -20,8 +20,6 @@ pub fn run_retail_presentation_smoke(
         let audio = decode_menu_sounds(logic);
         let particles = particle_vertices();
         let retail = result.map_loaded
-            && result.control_bar_window_loaded
-            && result.control_bar_window_count > 0
             && audio.is_ok()
             && particles.is_ok();
         result.presentation_ok &= retail;
@@ -30,8 +28,8 @@ pub fn run_retail_presentation_smoke(
             result.status = "partial";
         }
         result.detail.push_str(&format!(
-            " retail_presentation={} control_bar_windows={} decoded_samples={audio:?} particle_vertices={particles:?}",
-            result.presentation_ok, result.control_bar_window_count,
+            " retail_presentation={} decoded_samples={audio:?} particle_vertices={particles:?}",
+            result.presentation_ok,
         ));
         Ok(result)
     })

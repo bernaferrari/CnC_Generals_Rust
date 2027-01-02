@@ -2,12 +2,7 @@
 #[cfg(feature = "game_client")]
 use game_client::core::game_client::NativeDisplayOverlay;
 #[cfg(feature = "game_client")]
-use game_client::display::display_fx::DisplayDrawFacts;
-#[cfg(feature = "game_client")]
-use game_client::gui::{
-    ui_renderer::UIRenderer, window_draw_context::WindowDrawContext,
-    window_manager::WindowManagerOwner,
-};
+use game_client::gui::{ui_renderer::UIRenderer, ui_state::UiOwner};
 use ww3d_renderer_3d::RendererResult;
 
 pub(crate) type NativeUiOverlay<'a> = dyn FnMut(
@@ -20,69 +15,36 @@ pub(crate) type NativeUiOverlay<'a> = dyn FnMut(
 #[cfg(feature = "game_client")]
 pub(crate) struct NativeUiDraw<'a> {
     #[cfg(gpui_menu_native)]
-    surface: Option<(&'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface, &'a [i32])>,
+    surface: Option<&'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface>,
     renderer: &'a mut UIRenderer,
-    windows: &'a WindowManagerOwner,
-    display: DisplayDrawFacts,
+    ui: &'a UiOwner,
     mouse: Option<&'a mut game_client::input::Mouse>,
-    ime: &'a game_client::gui::ime_manager::ImeManager,
     hints: Vec<game_client::gui::command_hints::CommandHint>,
     client_frame: u32,
-    loading: bool,
-    display_overlay: Option<(NativeDisplayOverlay<'a>, bool, Option<f32>)>,
-    ui: Option<&'a mut game_client::core::subsystems::InGameUISubsystem>,
-    receiving_power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
+    overlay: NativeDisplayOverlay<'a>,
+    windowed: bool,
+    caption_scale: Option<f32>,
 }
 #[cfg(feature = "game_client")]
 impl<'a> NativeUiDraw<'a> {
-    pub(crate) fn for_load_screen(
-        services: game_client::gui::load_screen::LoadScreenDrawServices<'a>,
-        logical_size: Option<(u32, u32)>,
-    ) -> Result<Self, String> {
-        let renderer = services.renderer
-            .ok_or_else(|| "native load screen has no receiving UI renderer".to_owned())?;
-        if let Some((width, height)) = logical_size {
-            renderer.set_screen_size(width, height);
-        }
-        Ok(Self {
-            #[cfg(gpui_menu_native)]
-            surface: None,
-            renderer,
-            windows: services.windows,
-            display: services.display.fx().draw_facts(),
-            mouse: services.mouse,
-            ime: services.ime,
-            hints: Vec::new(),
-            client_frame: services.client_frame,
-            loading: true,
-            display_overlay: None,
-            ui: None,
-            receiving_power: None,
-        })
-    }
-
     pub(crate) fn for_scene(
         parts: game_client::core::game_client::NativeUiParts<'a>,
         windowed: bool,
         text_scale: f32,
         caption_scale: Option<f32>,
-        receiving_power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
     ) -> Self {
         parts.renderer.set_construction_text_scale(text_scale);
         Self {
             #[cfg(gpui_menu_native)]
             surface: None,
             renderer: parts.renderer,
-            windows: parts.windows,
-            display: parts.display,
+            ui: parts.windows,
             mouse: parts.mouse,
-            ime: parts.ime,
             hints: parts.hints,
             client_frame: parts.frame,
-            loading: false,
-            display_overlay: Some((parts.overlay, windowed, caption_scale)),
-            ui: parts.in_game,
-            receiving_power,
+            overlay: parts.overlay,
+            windowed,
+            caption_scale,
         }
     }
 
@@ -90,9 +52,8 @@ impl<'a> NativeUiDraw<'a> {
     pub(crate) fn with_gpui_surface(
         mut self,
         surface: &'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface,
-        ids: &'a [i32],
     ) -> Self {
-        self.surface = Some((surface, ids));
+        self.surface = Some(surface);
         self
     }
     pub(crate) fn flush(
@@ -100,31 +61,21 @@ impl<'a> NativeUiDraw<'a> {
         frame: &mut ww3d_engine::RenderFrame,
         radar: Option<&super::ui_radar::NativeRadarFrame>,
     ) -> RendererResult<()> {
-        let shell_active = if self.loading {
-            true
-        } else {
-            self.windows.shell_is_active().ok_or_else(|| {
-                ww3d_renderer_3d::Error::InvalidOperation("native UI has no receiving Shell".into())
-            })?
-        };
-        if self.loading {
-            self.renderer.begin_overlay_frame();
-        } else {
-            self.renderer.begin_presentation_overlay_frame();
-        }
+        self.renderer.begin_presentation_overlay_frame();
         let mut cleanup = UiFrameCleanup::new(&mut *self.renderer);
         let renderer = &mut *cleanup.renderer;
-        // C++ creates the ControlBar during gameplay UI initialization. A
-        // repaint uses the draw callbacks installed when that tree was loaded.
         let (width, height) = renderer.screen_size();
-        let target_size = frame.size();
-        // Project the animated screen-space order markers with the HUD. The
-        // scene, world labels and selection geometry have already been queued.
-        #[cfg(gpui_menu_native)]
-        if self.surface.is_some() {
-            renderer.begin_window_projection();
+        if width > 0 && height > 0 {
+            self.ui.update(|ui| ui.set_screen_size(width as i32, height as i32));
         }
-        // W3DInGameUI.cpp:388-391: issued-order hints precede winRepaint.
+        let target_size = frame.size();
+        // The scene, world labels and selection geometry are already queued.
+        #[cfg(gpui_menu_native)]
+        if let Some(surface) = self.surface.as_mut() {
+            renderer.begin_window_projection();
+            surface.prepare();
+        }
+        // W3DInGameUI.cpp:388-391: issued-order hints are drawn first.
         if let Some(camera) = radar {
             for hint in &self.hints {
                 let elapsed = self.client_frame.wrapping_sub(hint.creation_frame);
@@ -166,56 +117,16 @@ impl<'a> NativeUiDraw<'a> {
                 );
             }
         }
-        self.windows
-            .with_shell_ref(|shell| {
-                let mut context =
-                    WindowDrawContext::new(Some(&mut *renderer), self.display.clone());
-
-                context.ime = Some(self.ime);
-                context.receiving_power = Some(self.receiving_power);
-                context.shell_scheme = shell
-                    .is_shell_active()
-                    .then(|| shell.shell_menu_scheme_manager());
-                self.windows.with_manager(|windows| {
-                    if width > 0 && height > 0 {
-                        windows.set_screen_size(width as i32, height as i32);
-                    }
-                    #[cfg(gpui_menu_native)]
-                    if let Some((surface, ids)) = self.surface.as_mut() {
-                        surface.prepare(ids);
-                        context.delegated_windows = surface.begin(
-                            radar, windows, self.ui.as_deref_mut(),
-                        );
-                    }
-                    if let Some(radar) = radar {
-                        radar.draw_windows(windows, &mut context, self.ui.as_deref_mut());
-                    } else {
-                        windows.draw_all(&mut context);
-                    }
-                });
-            })
-            .ok_or_else(|| {
-                ww3d_renderer_3d::Error::InvalidOperation(
-                    "native UI has no receiving Shell scheme owner".into(),
-                )
-            })?;
-        // W3DMouse.cpp:565-567: draw the receiving mouse tooltip after windows.
+        // W3DMouse.cpp:565-567: draw the receiving mouse tooltip last.
         if let Some(mouse) = self.mouse.as_deref_mut() {
-            if self.loading {
-                mouse.set_cursor_tooltip(String::new(), None, None, None);
-            }
             if !game_client::gui::ui_globals::cursor_tooltip_already_submitted_from_mouse(mouse) {
                 game_client::gui::ui_globals::tick_cursor_tooltip_from_mouse(mouse);
             }
             game_client::gui::ui_globals::submit_cursor_tooltip_from_mouse(renderer, mouse);
         }
-        // Keep the final layers inside the same projection as the HUD so
-        // full-screen video and captions cover delegated controls too.
-        if let Some((overlay, windowed, caption_scale)) = self.display_overlay.as_mut() {
-            overlay.draw_with_caption_scale(renderer, *windowed, *caption_scale);
-        }
+        self.overlay.draw_with_caption_scale(renderer, self.windowed, self.caption_scale);
         #[cfg(gpui_menu_native)]
-        if let Some((surface, _)) = self.surface.as_mut() {
+        if let Some(surface) = self.surface.as_mut() {
             surface.collect(renderer);
         }
         if renderer.queued_draw_command_count() > 0 {
@@ -310,7 +221,7 @@ mod tests {
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _cleanup = UiFrameCleanup::new(&mut frame);
-            panic!("WND callback unwind");
+            panic!("draw unwind");
         }));
         assert!(result.is_err());
         assert!(!frame.open);

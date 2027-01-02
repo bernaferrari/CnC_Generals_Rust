@@ -57,7 +57,7 @@ impl CnCGameEngine {
         let Some(host) = self
             .application.gpui_menu
             .as_mut()
-            .filter(|h| h.hud_enabled && h.tips_seen & bit == 0)
+            .filter(|h| h.tips_seen & bit == 0)
         else {
             return;
         };

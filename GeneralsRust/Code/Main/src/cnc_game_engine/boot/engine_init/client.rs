@@ -132,20 +132,6 @@ impl CnCGameEngine {
             game_client::core::game_client::ClientInputAuthority::NativeHosted,
         )
         .map_err(|e| anyhow::anyhow!("Failed to create GameClient: {e}"))?;
-        #[cfg(gpui_menu_native)]
-        client.set_host_presents_startup(
-            window.as_gpui().is_some(),
-        );
-        #[cfg(gpui_menu_native)]
-        if client.host_presents_startup() {
-            let native = !command_line.classic_hud();
-            client
-                .window_manager_owner_ref()
-                .with_manager(|wm| wm.set_native_layouts_only(native));
-        }
-        client
-            .bind_options_preferences_path(camera_options_path)
-            .map_err(anyhow::Error::msg)?;
         client.bind_native_audio_instance(native_audio_device, audio_instance);
         game_client_create_timer.finish();
         Ok(client)
@@ -204,16 +190,12 @@ impl CnCGameEngine {
                 },
             );
         }
-        let replay_menu_inputs = self.receiving_replay_menu_inputs();
-        let wnd_assets = Arc::clone(&self.application.application_assets);
-        self.control
-            .game_client
-            .window_manager_owner()
-            .with_manager(|manager| {
-                manager.bind_layout_source(move |path| {
-                    engine::startup_definition_source::read_optional_text(&wnd_assets, path)
-                });
+        let assets = Arc::clone(&self.application.application_assets);
+        self.control.game_client.ui_owner().update(|ui| {
+            ui.bind_definition_source(move |path| {
+                engine::startup_definition_source::read_optional_text(&assets, path)
             });
+        });
         let game_client_display_timer = BootStageTimer::start("boot.game_client_display_init");
         // Retail movies are loose siblings of the mounted archives. The
         // standalone client already handles explicit asset overrides.
@@ -255,7 +237,6 @@ impl CnCGameEngine {
             .control
             .game_client
             .init_display_subsystems_with_startup_content(
-                Some(replay_menu_inputs),
                 &video_catalog,
                 movie_root,
             )
@@ -365,11 +346,6 @@ impl CnCGameEngine {
         )
         .map_err(anyhow::Error::msg)?;
         presentation_definitions_timer.finish();
-        #[cfg(gpui_menu_native)]
-        self.control.control_bar.set_native_hud(
-            self.control.game_client.host_presents_startup()
-                && !self.application.command_line.classic_hud(),
-        );
         #[cfg(feature = "game_client")]
         self.control
             .control_bar
@@ -394,16 +370,16 @@ impl CnCGameEngine {
             .window
             .set_title("Command & Conquer Generals Zero Hour - Loading...");
         #[cfg(gpui_menu_native)]
-        if self.control.game_client.host_presents_startup() {
+        {
             // During construction the GPUI view has no engine yet. Preserve
             // logical sizing and progress without constructing a hidden WND.
             let (width, height) =
                 engine::types::logical_window_extent_for_mode(&self.application.window, false);
             self.control
                 .game_client
-                .window_manager_owner_ref()
-                .with_manager(|manager| {
-                    manager.set_screen_size(width as i32, height as i32);
+                .ui_owner()
+                .update(|ui| {
+                    ui.set_screen_size(width as i32, height as i32);
                 });
             let play_intro = {
                 let global = game_engine::common::global_data::read();

@@ -270,10 +270,6 @@ fn run_mode(
         .arg("-nologo")
         .arg("-nointro")
         .env(
-            "GENERALS_RUNTIME_HOST_WND",
-            std::env::var("GENERALS_RUNTIME_HOST_WND").unwrap_or_else(|_| "1".into()),
-        )
-        .env(
             "RUST_LOG",
             std::env::var("RUST_LOG").unwrap_or_else(|_| "info".into()),
         )

@@ -12,9 +12,6 @@ impl crate::game_logic::ScriptUiEffects for ControlBarRefreshes {
         &mut self,
         _: &mut crate::presentation_frame::camera::SessionCamera,
         _: bool,
-        _: bool,
-        _: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<'_>,
-        _: bool,
     ) {
     }
 

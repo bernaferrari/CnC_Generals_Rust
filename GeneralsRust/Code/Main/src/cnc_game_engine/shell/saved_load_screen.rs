@@ -1,5 +1,7 @@
 //! New and restored skirmishes present their admitted GameInfo and definitions.
 use super::*;
+#[cfg(gpui_menu_native)]
+use crate::gpui_menu::{LoadSlot, LoadingBriefing, MenuControl, MenuScreen, StartPosition};
 use crate::skirmish_config::saved_admission::SavedSkirmishAdmission;
 use crate::skirmish_config::{SkirmishPlayerTemplateSelection, SkirmishSlotConfig};
 use game_client::gui::challenge_generals::ChallengeGenerals;
@@ -186,137 +188,167 @@ fn skirmish_load_screen_context(
     context
 }
 
+#[cfg(feature = "game_client")]
+impl CnCGameEngine {
+    /// Start a loading screen: its movie, music and, with a menu host, the
+    /// picture GPUI draws until `end_deployment`.
+    pub(super) fn begin_deployment(&mut self, kind: LoadScreenKind, context: &LoadScreenInitContext) {
+        self.end_deployment();
+        self.startup.active_load_screen = Some(kind);
+        self.startup.loading_overlay_active = true;
+        match kind {
+            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge => {
+                let mission = self.with_load_screen(|load| load.begin_mission(kind));
+                #[cfg(gpui_menu_native)]
+                self.show_mission_deployment(mission);
+                #[cfg(not(gpui_menu_native))]
+                drop(mission);
+            }
+            LoadScreenKind::Multiplayer => {
+                let view = self.with_load_screen(|load| load.begin_multiplayer(context));
+                #[cfg(gpui_menu_native)]
+                self.show_multiplayer_deployment(view);
+                #[cfg(not(gpui_menu_native))]
+                drop(view);
+            }
+            // The host presents the startup legal notice itself.
+            LoadScreenKind::ShellGame => {
+                #[cfg(gpui_menu_native)]
+                self.show_deployment_screen(kind, Default::default(), Vec::new());
+            }
+        }
+    }
+
+    pub(super) fn end_deployment(&mut self) {
+        self.startup.loading_overlay_active = false;
+        let Some(kind) = self.startup.active_load_screen.take() else {
+            return;
+        };
+        #[cfg(gpui_menu_native)]
+        if let Some(host) = self.application.gpui_menu.as_mut() {
+            host.native_loading = None;
+        }
+        match kind {
+            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge => {
+                self.with_load_screen(|load| load.end_mission());
+                self.show_loading_movie(None);
+            }
+            LoadScreenKind::Multiplayer => self.with_load_screen(|load| load.end_multiplayer()),
+            LoadScreenKind::ShellGame => {}
+        }
+    }
+
+    pub(super) fn show_loading_movie(
+        &mut self,
+        frame: Option<game_client::gui::load_screen::MissionMovieFrame>,
+    ) {
+        #[cfg(gpui_menu_native)]
+        if let Some(host) = self.application.gpui_menu.as_mut() {
+            host.loading_video.capture(self.startup.active_load_screen, frame);
+        }
+        #[cfg(not(gpui_menu_native))]
+        drop(frame);
+    }
+}
+
 #[cfg(gpui_menu_native)]
 impl CnCGameEngine {
-    pub(super) fn begin_native_deployment(
+    fn show_mission_deployment(
+        &mut self,
+        mission: game_client::gui::load_screen::MissionDeployment,
+    ) {
+        let Some(kind) = self.startup.active_load_screen else {
+            return;
+        };
+        let mut briefing = LoadingBriefing::default();
+        briefing.background.name = mission.background;
+        for (target, commander) in briefing.commanders.iter_mut().zip(mission.commanders) {
+            target.name = commander.name;
+            target.rank = commander.rank;
+            target.strategy = commander.strategy;
+            target.portrait.name = commander.portrait;
+        }
+        let mut controls: Vec<_> = mission.lines.into_iter().map(MenuControl::Label).collect();
+        controls.push(MenuControl::Progress { label: String::new(), percent: 0 });
+        self.show_deployment_screen(kind, briefing, controls);
+    }
+
+    fn show_multiplayer_deployment(&mut self, context: LoadScreenInitContext) {
+        let mut briefing = LoadingBriefing::default();
+        let local = &mut briefing.commanders[0];
+        local.name = context.local_general_name;
+        local.strategy = context.local_general_features;
+        local.portrait.name = context.local_general_portrait;
+        let store = self.control.game_client.ensure_game_text_store();
+        {
+            let mut text = write_or_recover(&store);
+            for (index, slot) in context.slots.into_iter().enumerate() {
+                briefing.slots.insert(
+                    index as u8,
+                    LoadSlot {
+                        name: slot.player_name,
+                        side: slot.side_name,
+                        team: text.fetch_csf_owned(&format!("Team:{}", slot.team_number + 1)).0,
+                        percent: (!slot.is_ai).then_some(0),
+                    },
+                );
+            }
+        }
+        if let Some(name) = context.map_name.as_deref() {
+            let cache = self.ensure_receiving_map_cache();
+            let metadata = {
+                let mut cache = lock_or_recover(&cache);
+                cache.update_cache();
+                cache.find_map(name)
+            };
+            if let Some(map) = metadata.filter(|map| map.is_multiplayer) {
+                let extent = map.extent;
+                let width = (extent.hi.x - extent.lo.x).max(1.);
+                let height = (extent.hi.y - extent.lo.y).max(1.);
+                briefing.map.width = width as u32;
+                briefing.map.height = height as u32;
+                // Use the public start positions (already masked for random
+                // opponents), never the resolved simulation spawn points.
+                for index in 0..map.num_players.clamp(0, 8) as usize {
+                    let name = format!("Player_{}_Start", index + 1);
+                    let Some(point) = map.get_waypoint(&name) else {
+                        continue;
+                    };
+                    let occupant = context
+                        .start_positions
+                        .iter()
+                        .rposition(|start| *start == Some(index));
+                    briefing.map.positions.push(StartPosition {
+                        name,
+                        text: occupant
+                            .map(|slot| (slot + 1).to_string())
+                            .unwrap_or_default(),
+                        x_thousandths: (((point.x - extent.lo.x) / width).clamp(0., 1.) * 1000.)
+                            .round() as u16,
+                        y_thousandths: (((extent.hi.y - point.y) / height).clamp(0., 1.)
+                            * 1000.)
+                            .round() as u16,
+                        enabled: false,
+                        occupied: occupant.is_some(),
+                    });
+                }
+            }
+        }
+        self.show_deployment_screen(LoadScreenKind::Multiplayer, briefing, Vec::new());
+    }
+
+    fn show_deployment_screen(
         &mut self,
         kind: LoadScreenKind,
-        context: &LoadScreenInitContext,
-    ) -> bool {
-        use crate::gpui_menu::{LoadSlot, LoadingBriefing, MenuControl, MenuScreen, StartPosition};
-
-        if !matches!(
-            kind,
-            LoadScreenKind::Multiplayer
-                | LoadScreenKind::ShellGame
-                | LoadScreenKind::SinglePlayer
-                | LoadScreenKind::Challenge
-        ) || !self
-            .application.gpui_menu
-            .as_ref()
-            .is_some()
-        {
-            return false;
-        }
-
-        // Startup's legal notice is presented by the host before a map can
-        // load. Replays and restores don't need a second ShellGame layout.
-        let mut briefing = LoadingBriefing::default();
-        let mut controls = Vec::new();
-        let layout = if matches!(
-            kind,
-            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge
-        ) {
-            let mission = self.with_receiving_load_screen_audio(|runtime| {
-                game_client::gui::load_screen::begin_windowless_mission_load(kind, context, runtime)
-            });
-            briefing.background.name = mission.background;
-            for (target, commander) in briefing.commanders.iter_mut().zip(mission.commanders) {
-                target.name = commander.name;
-                target.rank = commander.rank;
-                target.strategy = commander.strategy;
-                target.portrait.name = commander.portrait;
-            }
-            controls.extend(mission.lines.into_iter().map(MenuControl::Label));
-            if kind == LoadScreenKind::Challenge {
-                "challengeloadscreen.wnd"
-            } else {
-                "singleplayerloadscreen.wnd"
-            }
-        } else if kind == LoadScreenKind::Multiplayer {
-            let context = self.with_receiving_load_screen_audio(|runtime| {
-                game_client::gui::load_screen::begin_windowless_multiplayer_load(context, runtime)
-            });
-            let local = &mut briefing.commanders[0];
-            local.name = context.local_general_name;
-            local.strategy = context.local_general_features;
-            local.portrait.name = context.local_general_portrait;
-            let store = self.control.game_client.ensure_game_text_store();
-            {
-                let mut text = write_or_recover(&store);
-                for (index, slot) in context.slots.into_iter().enumerate() {
-                    briefing.slots.insert(
-                        index as u8,
-                        LoadSlot {
-                            name: slot.player_name,
-                            side: slot.side_name,
-                            team: text
-                                .fetch_csf_owned(&format!("Team:{}", slot.team_number + 1))
-                                .0,
-                            percent: (!slot.is_ai).then_some(0),
-                        },
-                    );
-                }
-            }
-            if let Some(name) = context.map_name.as_deref() {
-                let cache = self.ensure_receiving_map_cache();
-                let metadata = {
-                    let mut cache = lock_or_recover(&cache);
-                    cache.update_cache();
-                    cache.find_map(name)
-                };
-                if let Some(map) = metadata.filter(|map| map.is_multiplayer) {
-                    let extent = map.extent;
-                    let width = (extent.hi.x - extent.lo.x).max(1.);
-                    let height = (extent.hi.y - extent.lo.y).max(1.);
-                    briefing.map.width = width as u32;
-                    briefing.map.height = height as u32;
-                    // Use the public start positions (already masked for random
-                    // opponents), never the resolved simulation spawn points.
-                    for index in 0..map.num_players.clamp(0, 8) as usize {
-                        let name = format!("Player_{}_Start", index + 1);
-                        let Some(point) = map.get_waypoint(&name) else {
-                            continue;
-                        };
-                        let occupant = context
-                            .start_positions
-                            .iter()
-                            .rposition(|start| *start == Some(index));
-                        briefing.map.positions.push(StartPosition {
-                            name,
-                            text: occupant
-                                .map(|slot| (slot + 1).to_string())
-                                .unwrap_or_default(),
-                            x_thousandths: (((point.x - extent.lo.x) / width).clamp(0., 1.) * 1000.)
-                                .round() as u16,
-                            y_thousandths: (((extent.hi.y - point.y) / height).clamp(0., 1.)
-                                * 1000.)
-                                .round() as u16,
-                            enabled: false,
-                            occupied: occupant.is_some(),
-                        });
-                    }
-                }
-            }
-            "multiplayerloadscreen.wnd"
-        } else {
-            "shellgameloadscreen.wnd"
+        briefing: LoadingBriefing,
+        mut controls: Vec<MenuControl>,
+    ) {
+        let Some(host) = self.application.gpui_menu.as_mut() else {
+            return;
         };
         controls.insert(0, MenuControl::LoadingBriefing(Box::new(briefing)));
-        if matches!(
-            kind,
-            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge
-        ) {
-            controls.push(MenuControl::Progress {
-                label: String::new(),
-                percent: 0,
-            });
-        }
-        let Some(host) = self.application.gpui_menu.as_mut() else {
-            return false;
-        };
         host.native_loading = Some(MenuScreen {
-            layout: layout.to_owned(),
+            layout: loading_layout(kind).to_owned(),
             controls,
             shell_backdrop: None,
             shell_logo: None,
@@ -330,34 +362,17 @@ impl CnCGameEngine {
             save_error: None,
             capacity_warning: None,
         });
-        true
     }
+}
 
-    pub(super) fn end_native_deployment(&mut self) -> bool {
-        let Some(screen) = self
-            .application.gpui_menu
-            .as_mut()
-            .and_then(|host| host.native_loading.take())
-        else {
-            return false;
-        };
-        if let Some(kind) = match screen.layout.as_str() {
-            "singleplayerloadscreen.wnd" => Some(LoadScreenKind::SinglePlayer),
-            "challengeloadscreen.wnd" => Some(LoadScreenKind::Challenge),
-            _ => None,
-        } {
-            self.with_receiving_load_screen_audio(|runtime| {
-                game_client::gui::load_screen::end_windowless_mission_load(kind, runtime)
-            });
-            if let Some(host) = self.application.gpui_menu.as_mut() {
-                host.loading_video.capture_native(kind, None);
-            }
-        } else if screen.layout == "multiplayerloadscreen.wnd" {
-            self.with_receiving_load_screen_audio(|runtime| {
-                game_client::gui::load_screen::end_windowless_multiplayer_load(runtime)
-            });
-        }
-        true
+/// The name GPUI's loading screens are styled by.
+#[cfg(gpui_menu_native)]
+pub(in crate::cnc_game_engine) fn loading_layout(kind: LoadScreenKind) -> &'static str {
+    match kind {
+        LoadScreenKind::SinglePlayer => "singleplayerloadscreen.wnd",
+        LoadScreenKind::Challenge => "challengeloadscreen.wnd",
+        LoadScreenKind::Multiplayer => "multiplayerloadscreen.wnd",
+        LoadScreenKind::ShellGame => "shellgameloadscreen.wnd",
     }
 }
 
@@ -383,7 +398,7 @@ impl CnCGameEngine {
             .admitted_skirmish_load_screen_context()
             .ok_or("Skirmish loading screen has no admitted GameInfo")?;
         context.map_name = Some(map_name.to_owned());
-        self.initialize_shell_loading_overlay(LoadScreenKind::Multiplayer, &context)?;
+        self.begin_deployment(LoadScreenKind::Multiplayer, &context);
         self.update_shell_loading_progress(0.0, None)
     }
 
@@ -401,7 +416,7 @@ impl CnCGameEngine {
         } else {
             LoadScreenInitContext::default()
         };
-        self.initialize_shell_loading_overlay(kind, &context)?;
+        self.begin_deployment(kind, &context);
         let result = self.update_shell_loading_progress(1.0, Some("Restoring saved game"));
         #[cfg(gpui_menu_native)]
         if result.is_ok()

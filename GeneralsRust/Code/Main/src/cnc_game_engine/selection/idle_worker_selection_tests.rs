@@ -263,14 +263,11 @@ fn modern_selection_prefers_nearest_visible_local_unit_only_on_a_structure_hit()
     frame.objects[2].drawable_hidden = true;
     frame.objects.reverse();
     let ray = |o: &crate::presentation_frame::RenderableObject| Some(o.id.0 as f32);
-    let pick = |base, blocked| {
-        prefer_mobile_over_structure(&frame, ObjectId(base), ray, |id| id == ObjectId(blocked))
-    };
-    assert_eq!(pick(1, 0), ObjectId(4));
-    assert_eq!(pick(1, 4), ObjectId(5));
-    assert_eq!(pick(6, 0), ObjectId(6));
+    let pick = |base| prefer_mobile_over_structure(&frame, ObjectId(base), ray);
+    assert_eq!(pick(1), ObjectId(4));
+    assert_eq!(pick(6), ObjectId(6));
     assert_eq!(
-        prefer_mobile_over_structure(&frame, ObjectId(1), |_| None, |_| false),
+        prefer_mobile_over_structure(&frame, ObjectId(1), |_| None),
         ObjectId(1)
     );
 }

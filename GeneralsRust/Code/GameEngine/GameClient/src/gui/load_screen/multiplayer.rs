@@ -1,362 +1,258 @@
-// Split from `gui/load_screen.rs` dump. Included by `load_screen/mod.rs`.
+//! Skirmish and multiplayer loading: the player rows and the local general.
 
-// LoadScreen.cpp:1300-1410. The same GameInfo drives the legacy widgets
-// and a windowless host. Report progress by the original (possibly sparse)
-// player number, even though the rows displayed by either host are compact.
-fn initialize_multiplayer_progress(
-    context: &LoadScreenInitContext,
-    runtime: &mut LoadScreenOperation<'_>,
-) -> Vec<LoadScreenSlotInitContext> {
-    let slots = multiplayer_slot_contexts(context);
-    with_multiplayer_load_screen_state(
-        |state| {
-            *state = MultiplayerLoadScreenState::default();
-            state.local_player_id = context.local_team_number;
-            for (compact_slot, slot_context) in slots.iter().enumerate() {
-                if slot_context.player_id >= 0
-                    && (slot_context.player_id as usize) < MAX_LOAD_SCREEN_SLOTS
-                {
-                    state.player_lookup[slot_context.player_id as usize] = compact_slot as i32;
-                }
+use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
+use game_engine::common::rts::player_template::{PlayerTemplate, get_player_template_store};
+
+use super::{LoadScreen, LoadScreenInitContext, LoadScreenSlotInitContext, MAX_LOAD_SCREEN_SLOTS};
+use crate::game_text::GameText;
+use crate::gui::challenge_generals::ChallengeGenerals;
+
+impl LoadScreen<'_> {
+    /// Start the faction music and fill in what the screen shows. Only
+    /// occupied slots get a row, and a general without a portrait or text
+    /// falls back to its faction's.
+    pub fn begin_multiplayer(&mut self, context: &LoadScreenInitContext) -> LoadScreenInitContext {
+        if !context.local_load_screen_music.is_empty() {
+            // LoadScreen.cpp:1351: fade the old music out, the new one in.
+            self.audio.stop_the_music_fade();
+            self.audio.play_fading(&context.local_load_screen_music);
+            self.audio.pump();
+        }
+        let mut view = context.clone();
+        view.slots = multiplayer_slot_contexts(context);
+        if view.local_general_portrait.is_none() {
+            view.local_general_portrait = faction_logo(&context.local_template_name)
+                .or_else(|| faction_logo(&context.local_side_name))
+                .map(str::to_owned);
+        }
+        for text in [&mut view.local_general_name, &mut view.local_general_features] {
+            if text.is_empty() {
+                text.clone_from(&context.local_side_name);
             }
-        },
-        runtime,
-    );
-    slots
+        }
+        view
+    }
+
+    pub fn end_multiplayer(&mut self) {
+        self.audio.stop_the_music_fade();
+    }
 }
 
-pub fn begin_windowless_multiplayer_load(
-    context: &LoadScreenInitContext,
-    runtime: &mut LoadScreenOperation<'_>,
+pub fn load_screen_init_context_from_lobby(
+    lobby: &crate::gui::skirmish_setup::SkirmishLobby,
+    generals: &ChallengeGenerals,
 ) -> LoadScreenInitContext {
-    play_multiplayer_load_screen_music(&context.local_load_screen_music, runtime);
-    let mut view = context.clone();
-    view.slots = initialize_multiplayer_progress(context, runtime);
-    let prefix = "MultiplayerLoadScreen.wnd";
-    view.local_general_portrait = context.local_general_portrait.clone().or_else(|| {
-        multiplayer_local_general_faction_logo(&context.local_template_name, prefix)
-            .or_else(|| multiplayer_local_general_faction_logo(&context.local_side_name, prefix))
-            .map(str::to_owned)
-    });
-    view.local_general_name = multiplayer_local_general_text_fallback(
-        &context.local_general_name,
-        &context.local_side_name,
-    ).to_owned();
-    view.local_general_features = multiplayer_local_general_text_fallback(
-        &context.local_general_features,
-        &context.local_side_name,
-    ).to_owned();
-    runtime.complete_callbacks();
-    view
-}
-
-pub fn end_windowless_multiplayer_load(runtime: &mut LoadScreenOperation<'_>) {
-    // The WND destructor sends this once before teardown. There is no root
-    // window for reset_load_screen to discover in this presentation mode.
-    runtime.effects.stop_the_music_fade();
-    runtime.complete_callbacks();
-    reset_multiplayer_load_screen_state(runtime);
-}
-
-fn initialize_multiplayer_windows(
-    wm: &mut WindowManager,
-    prefix: &str,
-    context: &LoadScreenInitContext,
-    runtime: &mut LoadScreenOperation<'_>,
-) {
-    let has_team_windows = load_screen_has_team_windows(prefix);
-    if let Some(portrait_image) = context
-        .local_general_portrait
-        .as_deref()
-        .or_else(|| multiplayer_local_general_faction_logo(&context.local_template_name, prefix))
-        .or_else(|| multiplayer_local_general_faction_logo(&context.local_side_name, prefix))
-    {
-        set_window_image(
-            wm,
-            &format!("{prefix}:LocalGeneralPortrait"),
-            0,
-            portrait_image,
-            false,
-        );
-    }
-    set_window_text(
-        wm,
-        &format!("{prefix}:LocalGeneralFeatures"),
-        multiplayer_local_general_text_fallback(
-            &context.local_general_features,
-            &context.local_side_name,
-        ),
-    );
-    set_window_text(
-        wm,
-        &format!("{prefix}:LocalGeneralName"),
-        multiplayer_local_general_text_fallback(
-            &context.local_general_name,
-            &context.local_side_name,
-        ),
-    );
-    if prefix == "MultiplayerLoadScreen.wnd" {
-        play_multiplayer_load_screen_music(&context.local_load_screen_music, runtime);
-    }
-    initialize_multiplayer_map_preview(
-        wm,
-        prefix,
-        context.map_name.as_deref(),
-        &context.start_positions,
-    );
-
-    let slots = initialize_multiplayer_progress(context, runtime);
-    for slot in 0..MAX_LOAD_SCREEN_SLOTS {
-        set_progress_window(
-            wm,
-            &format!("{prefix}:ProgressLoad{slot}"),
-            0.0,
-            &mut runtime.effects,
-        );
-        if let Some(slot_context) = slots.get(slot) {
-            if let Some(progress_image) = multiplayer_progress_bar_image(slot_context) {
-                set_window_image(
-                    wm,
-                    &format!("{prefix}:ProgressLoad{slot}"),
-                    6,
-                    &progress_image,
-                    false,
-                );
-            }
-            set_window_text(
-                wm,
-                &format!("{prefix}:StaticTextPlayer{slot}"),
-                &slot_context.player_name,
-            );
-            set_window_text(
-                wm,
-                &format!("{prefix}:StaticTextSide{slot}"),
-                &slot_context.side_name,
-            );
-            if has_team_windows {
-                set_window_text(
-                    wm,
-                    &format!("{prefix}:StaticTextTeam{slot}"),
-                    &GameText::fetch(&multiplayer_team_text(slot_context)),
-                );
-            }
-            if let Some(text_color) = slot_context.apparent_text_color {
-                let suffixes = if has_team_windows {
-                    &["StaticTextPlayer", "StaticTextSide", "StaticTextTeam"][..]
+    use crate::gui::skirmish_setup::PLAYERTEMPLATE_MIN;
+    let slots = (0..MAX_LOAD_SCREEN_SLOTS)
+        .filter_map(|player_id| {
+            let slot = lobby.get_slot(player_id)?;
+            slot.is_occupied().then(|| {
+                let template_id = slot.get_player_template();
+                let store = get_player_template_store();
+                let side_name = if template_id == PLAYERTEMPLATE_MIN {
+                    GameText::fetch("GUI:Observer")
                 } else {
-                    &["StaticTextPlayer", "StaticTextSide"][..]
+                    usize::try_from(template_id)
+                        .ok()
+                        .and_then(|index| store.get_nth_player_template(index))
+                        .map(|template| multiplayer_template_display_name(template, GameText::fetch))
+                        .unwrap_or_else(|| GameText::fetch("GUI:Random"))
                 };
-                for suffix in suffixes {
-                    set_window_enabled_text_color(
-                        wm,
-                        &format!("{prefix}:{suffix}{slot}"),
-                        text_color,
-                    );
+                let color = slot.get_color();
+                LoadScreenSlotInitContext {
+                    player_id: player_id as i32,
+                    player_name: slot.get_name().to_string(),
+                    side_name,
+                    team_number: slot.get_team_number(),
+                    apparent_color: (color >= 0).then_some(color),
+                    apparent_text_color: multiplayer_apparent_text_color(color),
+                    is_ai: slot.is_ai(),
+                    has_map: slot.has_map(),
+                    visible: true,
                 }
-            }
-
-            let suffixes = if has_team_windows {
-                &["StaticTextPlayer", "StaticTextSide", "StaticTextTeam"][..]
-            } else {
-                &["StaticTextPlayer", "StaticTextSide"][..]
-            };
-            for suffix in suffixes {
-                hide_window(wm, &format!("{prefix}:{suffix}{slot}"), false);
-            }
-            hide_window(
-                wm,
-                &format!("{prefix}:ProgressLoad{slot}"),
-                slot_context.is_ai,
-            );
-            continue;
-        }
-
-        let suffixes = if has_team_windows {
-            &[
-                "ProgressLoad",
-                "StaticTextPlayer",
-                "StaticTextSide",
-                "StaticTextTeam",
-            ][..]
-        } else {
-            &["ProgressLoad", "StaticTextPlayer", "StaticTextSide"][..]
-        };
-        for suffix in suffixes {
-            hide_window(wm, &format!("{prefix}:{suffix}{slot}"), true);
-        }
-    }
+            })
+        })
+        .collect();
+    let start_positions = (0..MAX_LOAD_SCREEN_SLOTS)
+        .map(|index| {
+            let slot = lobby.get_slot(index)?;
+            let start = slot.get_start_pos();
+            (start >= 0 && slot.get_player_template() > PLAYERTEMPLATE_MIN)
+                .then_some(start as usize)
+        })
+        .collect();
+    let local_player_id = lobby.get_local_slot_num();
+    let local_slot_has_map = usize::try_from(local_player_id)
+        .ok()
+        .and_then(|index| lobby.get_slot(index))
+        .is_some_and(|slot| slot.has_map());
+    let map_name = (!lobby.get_map().is_empty()
+        && (lobby.is_game_in_progress() || local_slot_has_map))
+        .then(|| lobby.get_map().to_string());
+    load_screen_context_from_slots(
+        slots,
+        start_positions,
+        local_player_id,
+        map_name,
+        generals,
+        |index| lobby.get_slot(index).map(|slot| slot.get_player_template()),
+    )
 }
 
-fn load_screen_has_team_windows(prefix: &str) -> bool {
-    !prefix.eq_ignore_ascii_case("GameSpyLoadScreen.wnd")
-}
-
-fn initialize_multiplayer_map_preview(
-    wm: &mut WindowManager,
-    prefix: &str,
-    map_name: Option<&str>,
-    start_positions: &[Option<usize>],
-) {
-    let preview_window_name = format!("{prefix}:WinMapPreview");
-    let Some(preview) = wm.find_window_by_name(&preview_window_name) else {
-        return;
-    };
-
-    let preview_image = map_name.and_then(get_map_preview_image);
-    let metadata = map_name.and_then(multiplayer_map_metadata);
-    let images = preview_image
-        .as_ref()
-        .map(|_| get_mapped_image_collection());
-    if let Some(image) = preview_image {
-        set_window_image(wm, &preview_window_name, 0, &image, true);
+fn load_screen_context_from_slots(
+    slots: Vec<LoadScreenSlotInitContext>,
+    start_positions: Vec<Option<usize>>,
+    local_player_id: i32,
+    map_name: Option<String>,
+    generals: &ChallengeGenerals,
+    local_player_template: impl FnOnce(usize) -> Option<i32>,
+) -> LoadScreenInitContext {
+    let local_slot = if local_player_id >= 0 {
+        slots.iter().find(|slot| slot.player_id == local_player_id)
     } else {
-        preview.borrow_mut().clear_status(WindowStatus::IMAGE);
+        slots.first()
+    };
+
+    let Some(local_slot) = local_slot else {
+        return LoadScreenInitContext::default();
+    };
+    let local_template = if local_slot.player_id >= 0 {
+        let template_index = local_player_template(local_slot.player_id as usize)
+            .and_then(|index| usize::try_from(index).ok());
+        let store = get_player_template_store();
+        template_index
+            .and_then(|index| store.get_nth_player_template(index).cloned())
+            .or_else(|| store.find_template("FactionObserver").cloned())
+    } else {
+        None
+    };
+    let mut context = LoadScreenInitContext {
+        local_player_name: local_slot.player_name.clone(),
+        local_side_name: local_slot.side_name.clone(),
+        local_team_number: local_slot.player_id,
+        map_name,
+        start_positions,
+        slots,
+        ..LoadScreenInitContext::default()
+    };
+    set_multiplayer_load_screen_general(&mut context, local_template.as_ref(), generals, GameText::fetch);
+    context
+}
+
+/// The Rust template retains the authored label that C++ translates on parse.
+pub fn multiplayer_template_display_name(
+    template: &PlayerTemplate,
+    mut text: impl FnMut(&str) -> String,
+) -> String {
+    let display_name = template.get_display_name();
+    if display_name.contains(':') {
+        text(display_name)
+    } else {
+        display_name.to_string()
     }
-
-    update_multiplayer_start_position_buttons(wm, prefix, metadata.as_ref(), start_positions);
-    preview
-        .borrow_mut()
-        .set_user_data(crate::gui::w3d_gadget_draw::LoadScreenMapPreview { metadata, images });
 }
 
-fn multiplayer_map_metadata(map_name: &str) -> Option<MapMetaData> {
-    let cache = get_map_cache_manager();
-    let mut cache = match cache.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => poisoned.into_inner(),
-    };
-    cache.update_cache();
-    cache.find_map(map_name)
-}
-
-fn map_start_waypoint_name(index: usize) -> String {
-    format!("Player_{}_Start", index + 1)
-}
-
-fn update_multiplayer_start_position_buttons(
-    wm: &mut WindowManager,
-    prefix: &str,
-    metadata: Option<&MapMetaData>,
-    start_positions: &[Option<usize>],
+/// Populate the local portrait, feature text and faction cue from the
+/// receiving PlayerTemplate chosen by the lobby or accepted save.
+pub fn set_multiplayer_load_screen_general(
+    context: &mut LoadScreenInitContext,
+    template: Option<&PlayerTemplate>,
+    generals: &ChallengeGenerals,
+    text: impl FnMut(&str) -> String,
 ) {
-    let preview_window_name = format!("{prefix}:WinMapPreview");
-    let Some(preview) = wm.find_window_by_name(&preview_window_name) else {
-        return;
-    };
-
-    let Some(metadata) = metadata.filter(|metadata| metadata.is_multiplayer) else {
-        for slot in 0..MAX_LOAD_SCREEN_SLOTS {
-            hide_window(wm, &format!("{prefix}:ButtonMapStartPosition{slot}"), true);
-        }
-        return;
-    };
-
-    position_multiplayer_start_position_buttons(wm, prefix, &preview, metadata);
-    apply_multiplayer_start_position_labels(wm, prefix, metadata, start_positions);
+    let presentation =
+        multiplayer_local_general_presentation(template, &context.local_side_name, generals, text);
+    context.local_template_name = presentation.template_name;
+    context.local_general_name = presentation.name;
+    context.local_general_features = presentation.features;
+    context.local_general_portrait = presentation.portrait;
+    context.local_load_screen_music = presentation.load_screen_music;
 }
 
-fn position_multiplayer_start_position_buttons(
-    wm: &mut WindowManager,
-    prefix: &str,
-    preview: &Rc<RefCell<GameWindow>>,
-    metadata: &MapMetaData,
-) {
-    let preview = preview.borrow();
-    let (map_x, map_y) = preview.get_screen_position();
-    let (map_w, map_h) = preview.get_size();
-    let extent = metadata.extent;
-    let (ul, lr) = find_draw_positions(map_x, map_y, map_w, map_h, extent);
-    let extent_width = (extent.hi.x - extent.lo.x).max(1.0);
-    let extent_height = (extent.hi.y - extent.lo.y).max(1.0);
-    drop(preview);
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct MultiplayerLocalGeneralPresentation {
+    template_name: String,
+    name: String,
+    features: String,
+    portrait: Option<String>,
+    load_screen_music: String,
+}
 
-    let mut placed_buttons: Vec<(i32, i32, i32, i32)> = Vec::new();
-    for slot in 0..MAX_LOAD_SCREEN_SLOTS {
-        let button_name = format!("{prefix}:ButtonMapStartPosition{slot}");
-        let Some(button) = wm.find_window_by_name(&button_name) else {
-            continue;
+fn multiplayer_local_general_presentation(
+    template: Option<&PlayerTemplate>,
+    fallback_side_name: &str,
+    generals: &ChallengeGenerals,
+    mut text: impl FnMut(&str) -> String,
+) -> MultiplayerLocalGeneralPresentation {
+    let Some(template) = template else {
+        return MultiplayerLocalGeneralPresentation {
+            template_name: fallback_side_name.to_string(),
+            name: fallback_side_name.to_string(),
+            features: fallback_side_name.to_string(),
+            portrait: None,
+            load_screen_music: String::new(),
         };
-        let waypoint = if (slot as i32) < metadata.num_players {
-            metadata.get_waypoint(&map_start_waypoint_name(slot))
+    };
+
+    let mut presentation = MultiplayerLocalGeneralPresentation {
+        template_name: template.name.clone(),
+        name: multiplayer_template_display_name(template, &mut text),
+        features: if template.features.is_empty() {
+            text("GUI:PlayerObserver")
         } else {
-            None
-        };
-        let mut button = button.borrow_mut();
-        if let Some(coord) = waypoint {
-            let ratio_x = (coord.x - extent.lo.x) / extent_width;
-            let ratio_y = (extent.hi.y - coord.y) / extent_height;
-            let draw_x = ul.x as f32 + (lr.x - ul.x) as f32 * ratio_x;
-            let draw_y = ul.y as f32 + (lr.y - ul.y) as f32 * ratio_y;
-            let (btn_w, btn_h) = button.get_size();
-            let mut new_x = draw_x.round() as i32 - btn_w / 2 - map_x;
-            let mut new_y = draw_y.round() as i32 - btn_h / 2 - map_y;
-            let gadget_size = btn_w.max(btn_h);
-            for (x, y, w, h) in &placed_buttons {
-                if new_x >= *x && new_x < *x + *w && new_y >= *y && new_y < *y + *h {
-                    if new_y + gadget_size + 1 < map_h {
-                        new_y += gadget_size + 1;
-                    } else {
-                        new_x += gadget_size + 1;
-                    }
-                }
-            }
-            let _ = button.set_position(new_x, new_y);
-            let _ = button.hide(false, wm);
-            let _ = button.enable(true);
-            placed_buttons.push((new_x, new_y, btn_w, btn_h));
-        } else {
-            let _ = button.hide(true, wm);
-        }
+            text(&template.features)
+        },
+        portrait: None,
+        load_screen_music: template.load_screen_music.clone(),
+    };
+
+    if let Some(general) = generals.general_by_template_name(&template.name) {
+        presentation.name = text(general.bio_name());
+        presentation.portrait = general.bio_portrait_large().map(str::to_string);
+    }
+
+    presentation
+}
+
+pub(super) fn multiplayer_slot_contexts(context: &LoadScreenInitContext) -> Vec<LoadScreenSlotInitContext> {
+    let slots: Vec<_> = context
+        .slots
+        .iter()
+        .filter(|slot| slot.visible)
+        .take(MAX_LOAD_SCREEN_SLOTS)
+        .cloned()
+        .collect();
+
+    if slots.is_empty() {
+        vec![LoadScreenSlotInitContext {
+            player_id: context.local_team_number,
+            player_name: context.local_player_name.clone(),
+            side_name: context.local_side_name.clone(),
+            team_number: context.local_team_number,
+            apparent_color: None,
+            apparent_text_color: None,
+            is_ai: false,
+            has_map: true,
+            visible: true,
+        }]
+    } else {
+        slots
     }
 }
 
-fn apply_multiplayer_start_position_labels(
-    wm: &mut WindowManager,
-    prefix: &str,
-    metadata: &MapMetaData,
-    start_positions: &[Option<usize>],
-) {
-    for slot in 0..MAX_LOAD_SCREEN_SLOTS {
-        set_window_text(wm, &format!("{prefix}:ButtonMapStartPosition{slot}"), "");
-    }
-
-    let max_players = metadata.num_players.max(0) as usize;
-    for (player_index, start_pos) in start_positions.iter().enumerate() {
-        let Some(start_pos) = start_pos else {
-            continue;
-        };
-        if *start_pos < max_players {
-            set_window_text(
-                wm,
-                &format!("{prefix}:ButtonMapStartPosition{start_pos}"),
-                &GameText::fetch(&format!("NUMBER:{}", player_index + 1)),
-            );
-        }
-    }
+fn multiplayer_apparent_text_color(apparent_color: i32) -> Option<u32> {
+    with_multiplayer_settings(|settings| settings.get_color_value(apparent_color))
 }
 
-fn initialize_gamespy_windows(
-    wm: &mut WindowManager,
-    context: &LoadScreenInitContext,
-    runtime: &mut LoadScreenOperation<'_>,
-) {
-    initialize_multiplayer_windows(wm, "GameSpyLoadScreen.wnd", context, runtime);
-
-    let slots = multiplayer_slot_contexts(context);
-    for slot in 0..MAX_LOAD_SCREEN_SLOTS {
-        let slot_context = slots.get(slot);
-        hide_window(
-            wm,
-            &format!("GameSpyLoadScreen.wnd:WinPlayer{slot}"),
-            slot_context.is_none(),
-        );
-        let hide_stats = slot_context.map(|slot| slot.is_ai).unwrap_or(true);
-        for suffix in gamespy_stats_suffixes() {
-            hide_window(
-                wm,
-                &format!("GameSpyLoadScreen.wnd:{suffix}{slot}"),
-                hide_stats,
-            );
-        }
-    }
+fn faction_logo(side: &str) -> Option<&'static str> {
+    let side = side.trim();
+    [
+        (["USA", "America", "FactionAmerica"].as_slice(), "SAFactionLogoLg_US"),
+        (&["GLA", "FactionGLA"], "SUFactionLogoLg_GLA"),
+        (&["China", "FactionChina"], "SNFactionLogoLg_China"),
+    ]
+    .into_iter()
+    .find_map(|(names, logo)| {
+        names.iter().any(|name| side.eq_ignore_ascii_case(name)).then_some(logo)
+    })
 }

@@ -56,49 +56,6 @@ fn branches<T>(items: Vec<T>, follows: impl Fn(&T, &T) -> bool) -> Vec<Vec<T>> {
 }
 
 impl CnCGameEngine {
-    pub(super) fn switch_native_hud(&mut self, enabled: bool) {
-        if self.control.control_bar.native_hud() == enabled {
-            return;
-        }
-        if self.control.game_client.diplomacy().is_active() {
-            self.dismiss_communicator();
-        }
-        // The WND layout changes height only. Return its full horizontal
-        // viewport before handing it a camera previously docked to a side.
-        if !enabled && self.control.control_bar.native_side() {
-            self.control.control_bar.set_native_position(
-                game_client::gui::control_bar::control_bar::NativeHudPosition::Bottom,
-            );
-            self.control.control_bar
-                .sync_native_viewport(&mut self.game_logic.view.session_view.camera);
-        }
-        let open = self.control.control_bar.get_science_state().is_visible;
-        self.control.game_client.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                manager.set_native_layouts_only(enabled);
-                if open {
-                    self.control.control_bar.hide_purchase_science(manager);
-                }
-                if enabled {
-                    self.control.control_bar.retire_hud_windows(manager, effects);
-                }
-                self.control.control_bar.set_native_hud(enabled);
-            });
-        });
-        // Loading the legacy layouts borrows the same client. Release the
-        // callback context first, then restore the previous panel visibility.
-        if !enabled && self.presentation_or_boot_in_replay_game() {
-            self.control.game_client.admit_replay_control_visibility(false);
-        }
-        self.ensure_gameplay_layouts();
-        if open {
-            self.control.game_client.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| {
-                    self.control.control_bar.show_purchase_science(manager, effects);
-                });
-            });
-        }
-    }
 
     pub(super) fn native_hud_text(&self, key: &str) -> String {
         if key.is_empty() {
@@ -106,8 +63,8 @@ impl CnCGameEngine {
         }
         let value = self
             .control.game_client
-            .window_manager_owner_ref()
-            .with_manager_ref(|manager| manager.fetch_game_text(key));
+            .ui_owner()
+            .with_manager(|manager| manager.fetch_game_text(key));
         if value.starts_with("MISSING:") || value == key {
             return String::new();
         }
@@ -124,10 +81,8 @@ impl GeneralsGpuiHostView {
         let engine = self.engine.as_mut()?;
         let bar = &engine.control.control_bar;
         let state = bar.get_science_state();
-        if !bar.native_hud()
-            || !state.is_visible
-            || engine.transition.current_state != super::super::GameState::InGame
-        {
+        if !state.is_visible
+            || engine.transition.current_state != super::super::GameState::InGame {
             return None;
         }
         let sciences = engine.last_presentation_frame.as_ref()?.hud.hud_definitions.sciences.clone();
@@ -451,12 +406,7 @@ impl GeneralsGpuiHostView {
         let close =
             console::action("close-promotions", "Close").on_click(cx.listener(|view, _, _, cx| {
                 if let Some(engine) = view.engine.as_mut() {
-                    engine
-                        .control.game_client
-                        .window_manager_owner_ref()
-                        .with_manager(|manager| {
-                            engine.control.control_bar.hide_purchase_science(manager);
-                        });
+                    engine.control.control_bar.hide_purchase_science();
                 }
                 cx.notify();
             }));

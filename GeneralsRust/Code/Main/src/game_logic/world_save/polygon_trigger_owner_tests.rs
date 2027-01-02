@@ -81,7 +81,7 @@ fn admit(world: &mut GameLogic, path: &Path, rows: &[(&str, i32, i32)]) {
             |_, phase| {
                 if phase == "Fast sync roads" {
                     // This is a real native callback boundary: load progress can run
-                    // authored WindowManager.update before canonical terrain admission.
+                    // authored UiState.update before canonical terrain admission.
                     assert_eq!(observed(&owner.read().unwrap()), expected(rows));
                     saw_early = true;
                 }

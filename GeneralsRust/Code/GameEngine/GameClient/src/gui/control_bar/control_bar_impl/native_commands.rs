@@ -25,7 +25,7 @@ impl ControlBar {
 
     /// Logical height shared by command buttons, radar, overlays and camera.
     pub fn native_panel_height(&self, width: f32) -> f32 {
-        if self.native_hud && self.control_bar_stage == ControlBarStage::Low {
+        if self.control_bar_stage == ControlBarStage::Low {
             (width * 0.09).clamp(84., 112.).round()
         } else {
             Self::native_grid_height(width)
@@ -42,9 +42,9 @@ impl ControlBar {
     /// Compact GPUI layout keeps every command, including the two queue rows.
     pub fn toggle_native_density(
         &mut self,
-        viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
+        viewport: &mut dyn ControlBarViewport,
     ) {
-        if !self.native_hud || self.control_bar_stage == ControlBarStage::Hidden {
+        if self.control_bar_stage == ControlBarStage::Hidden {
             return;
         }
         self.control_bar_stage = if self.control_bar_stage == ControlBarStage::Low {
@@ -58,11 +58,8 @@ impl ControlBar {
 
     pub fn sync_native_viewport(
         &self,
-        viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
+        viewport: &mut dyn ControlBarViewport,
     ) {
-        if !self.native_hud {
-            return;
-        }
         // Every GPUI dock floats over a full-window tactical view, as the
         // retail control bar overlays the battlefield. The bottom dock's
         // pods leave open battlefield between them; reserving the strip
@@ -71,82 +68,34 @@ impl ControlBar {
         viewport.set_native_rect(0, (width as i32).max(1), (height as i32).max(1));
     }
 
-    pub(crate) fn set_native_bar_visible(
-        &mut self,
-        visible: bool,
-        viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
-    ) {
-        self.control_bar_stage = if visible {
-            ControlBarStage::Default
-        } else {
-            ControlBarStage::Hidden
-        };
-        self.sync_native_viewport(viewport);
-        self.mark_ui_dirty();
+    pub fn show(&mut self, viewport: &mut dyn ControlBarViewport) {
+        self.set_stage(ControlBarStage::Default, viewport);
     }
 
-    /// Release only the authored HUD layouts. Retain unrelated modal,
-    /// mission and shell windows owned by this client.
-    pub fn retire_hud_windows(
-        &mut self,
-        manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.discard_pending_command_clicks();
-        self.delete_build_tooltip_layout_owned(manager);
-        self.hide_special_power_shortcut(manager);
-        self.shortcut_animation.reset();
-        let hud_root = |name: &str| {
-            let layout = name.split(':').next().unwrap_or_default();
-            !layout.is_empty()
-                && [
-                    "ControlBar.wnd",
-                    "ReplayControl.wnd",
-                    "GeneralsExpPoints.wnd",
-                    self.special_power_shortcut_layout.as_str(),
-                ]
-                .iter()
-                .any(|known| layout.eq_ignore_ascii_case(known))
-        };
-        let roots: Vec<_> = manager
-            .get_window_list()
-            .iter()
-            .filter(|window| hud_root(window.borrow().get_name()))
-            .cloned()
-            .collect();
-        let mut layouts = Vec::new();
-        for root in roots {
-            let layout = root.borrow().get_layout();
-            if let Some(layout) = layout {
-                if !layouts
-                    .iter()
-                    .any(|other| std::rc::Rc::ptr_eq(other, &layout))
-                {
-                    layouts.push(layout);
-                }
-            } else {
-                // Standalone fallback gadgets have no owning WindowLayout.
-                let _ = manager.destroy_window(root);
-            }
+    pub fn hide(&mut self, viewport: &mut dyn ControlBarViewport) {
+        self.hide_purchase_science();
+        self.set_stage(ControlBarStage::Hidden, viewport);
+    }
+
+    pub fn toggle(&mut self, viewport: &mut dyn ControlBarViewport) {
+        if self.control_bar_stage == ControlBarStage::Hidden {
+            self.show(viewport);
+        } else {
+            self.hide(viewport);
         }
-        for layout in layouts {
-            manager.destroy_layout(&layout, effects);
-        }
-        manager.flush_destroy_queue(effects);
-        self.special_power_shortcut_count = 0;
-        self.special_power_shortcuts.clear();
-        self.special_power_shortcut_layout.clear();
-        self.science_layout_loaded = false;
+    }
+
+    fn set_stage(&mut self, stage: ControlBarStage, viewport: &mut dyn ControlBarViewport) {
+        self.control_bar_stage = stage;
+        self.sync_native_viewport(viewport);
         self.mark_ui_dirty();
     }
 
     /// Resolve against the same receiving definitions and evaluated states as
     /// the command callbacks. Gaps in the authored command set are intentional.
     pub fn native_command(&self, slot: NativeCommandSlot) -> Option<NativeCommand> {
-        if !self.native_hud
-            || self.observer_mode
-            || self.get_control_bar_stage() == ControlBarStage::Hidden
-        {
+        if self.observer_mode
+            || self.get_control_bar_stage() == ControlBarStage::Hidden {
             return None;
         }
         match slot {
@@ -309,37 +258,9 @@ mod native_grid_tests {
     use super::*;
 
     #[test]
-    fn switching_hud_retires_only_bar_promotion_and_shortcut_roots() {
-        crate::test_support::ensure_ambient_host();
-        let owner = crate::gui::window_manager::WindowManagerOwner::new();
-        let mut bar = ControlBar::new();
-        bar.special_power_shortcut_layout = "MyPowers.wnd".into();
-        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| {
-                for name in [
-                    "ControlBar.wnd:ControlBarParent",
-                    "GeneralsExpPoints.wnd:GenExpParent",
-                    "MyPowers.wnd:GenPowersShortcutBarParent",
-                    "ReplayControl.wnd:ParentReplayControl",
-                    "Mission.wnd:Notice",
-                ] {
-                    let root = manager.create_window(None, 0, 0, 64, 64, effects).unwrap();
-                    root.borrow_mut().set_name(name);
-                }
-                bar.retire_hud_windows(manager, effects);
-                assert_eq!(manager.window_count(), 1);
-                assert!(manager.find_window_by_name("Mission.wnd:Notice").is_some());
-                bar.set_native_hud(true);
-                bar.init(manager, effects).unwrap();
-                assert_eq!(manager.window_count(), 1);
-            });
-        });
-    }
-
-    #[test]
     fn native_grid_side_panels_preserve_the_whole_playable_viewport() {
         struct View;
-        impl crate::gui::callbacks::control_bar_callbacks::ControlBarViewport for View {
+        impl ControlBarViewport for View {
             fn display_size(&self) -> (u32, u32) { (1280, 800) }
             fn set_height_px(&mut self, _: i32) { panic!("missing viewport origin"); }
             fn set_native_rect(&mut self, x: i32, width: i32, height: i32) {
@@ -348,10 +269,9 @@ mod native_grid_tests {
         }
         crate::test_support::ensure_ambient_host();
         let mut bar = ControlBar::new();
-        bar.set_native_hud(true);
         for side in [NativeHudPosition::Left, NativeHudPosition::Right] {
             bar.set_native_position(side);
-            bar.set_native_bar_visible(true, &mut View);
+            bar.show(&mut View);
             bar.sync_native_viewport(&mut View);
             bar.toggle_native_density(&mut View);
         }
@@ -360,7 +280,7 @@ mod native_grid_tests {
     #[test]
     fn native_grid_compact_density_keeps_the_camera_and_bar_in_sync_on_resize() {
         struct View(u32, u32, i32);
-        impl crate::gui::callbacks::control_bar_callbacks::ControlBarViewport for View {
+        impl ControlBarViewport for View {
             fn display_size(&self) -> (u32, u32) {
                 (self.0, self.1)
             }
@@ -373,8 +293,7 @@ mod native_grid_tests {
         let mut viewport = View(1280, 720, 720);
         bar.toggle_native_density(&mut viewport);
         assert_eq!(viewport.2, 720);
-        bar.set_native_hud(true);
-        bar.set_native_bar_visible(true, &mut viewport);
+        bar.show(&mut viewport);
         assert_eq!(viewport.2, 720);
         bar.toggle_native_density(&mut viewport);
         for (width, height) in [(640, 480), (1280, 720), (3840, 2160)] {
@@ -386,7 +305,7 @@ mod native_grid_tests {
         }
         bar.toggle_native_density(&mut viewport);
         assert_eq!(viewport.2, 2160);
-        bar.set_native_bar_visible(false, &mut viewport);
+        bar.hide(&mut viewport);
         bar.toggle_native_density(&mut viewport);
         assert_eq!(viewport.2, 2160);
     }
@@ -398,7 +317,6 @@ mod native_grid_tests {
         let mut ui = crate::core::subsystems::InGameUISubsystem::default();
         ui.admit_native_control_bar_transport();
         let mut bar = ControlBar::new();
-        bar.set_native_hud(true);
         bar.context.player_id = 7;
         bar.context.selected_objects = vec![41, 42];
         bar.context.available_commands.push(CommandButton {
@@ -435,7 +353,6 @@ mod native_grid_tests {
     fn native_grid_preserves_authored_holes_disables_and_cooldowns() {
         crate::test_support::ensure_ambient_host();
         let mut bar = ControlBar::new();
-        bar.set_native_hud(true);
         bar.context.selected_objects.push(24);
         bar.context.available_commands = vec![
             ControlBar::hidden_slot_button(),
@@ -461,7 +378,6 @@ mod native_grid_tests {
             .unwrap()
             .availability = CommandAvailability::Hidden;
         assert!(bar.native_commands().next().is_none());
-        bar.set_native_hud(false);
         assert!(bar.native_commands().next().is_none());
     }
 }

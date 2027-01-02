@@ -12,7 +12,6 @@ mod host_input;
 mod host_view;
 #[cfg(not(target_arch = "wasm32"))]
 mod last_moments;
-mod layout_scale;
 mod native_bar;
 mod native_briefing;
 mod native_commands;
@@ -84,7 +83,6 @@ struct GeneralsGpuiHostView {
     portable: Option<portable::Frames>,
     #[cfg(target_os = "macos")]
     icon_dark: Option<bool>,
-    layout_scale: layout_scale::WindowLayoutScale,
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
     engine: Option<Box<CnCGameEngine>>,
     services: Option<crate::subsystem_manager::ApplicationServices>,
@@ -219,7 +217,6 @@ impl GeneralsGpuiHostView {
             portable: (portable && !cmd_args.virtual_host()).then(portable::Frames::default),
             #[cfg(target_os = "macos")]
             icon_dark: None,
-            layout_scale: layout_scale::WindowLayoutScale::default(),
             crowd_probe_4k: false,
             crowd_probe: cmd_args
                 .get_option_value("gpui_status")
@@ -268,17 +265,14 @@ impl GeneralsGpuiHostView {
     ) {
         let mut engine = Box::new(engine);
         self.startup_art = engine.startup_art();
-        engine.application.gpui_menu = Some(GpuiMenuHost::new(
-            services.user_data_root(),
-            cmd_args.classic_hud(),
-        ));
+        engine.application.gpui_menu = Some(GpuiMenuHost::new(services.user_data_root()));
 
         if let Some(host) = engine.application.gpui_menu.as_mut() {
             host.modern_camera = engine.control.ui_manager.options_preferences_mut()
                 .get_bool_or("ModernCamera", true);
             host.pending_modern_camera = host.modern_camera;
             host.read_play_options(engine.control.ui_manager.options_preferences_mut());
-            engine.pointer.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
+            engine.pointer.use_alternate_mouse = game_client::gui::callbacks::right_click_orders(
                 engine.control.ui_manager.options_preferences_mut(), host.modern_camera,
             );
         }
@@ -334,7 +328,6 @@ impl GeneralsGpuiHostView {
             portable: None,
             #[cfg(target_os = "macos")]
             icon_dark: None,
-            layout_scale: layout_scale::WindowLayoutScale::default(),
             crowd_probe_4k: false,
             crowd_probe: None,
             inspector: Default::default(),

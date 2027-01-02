@@ -1,6 +1,5 @@
 //! Native replay notifications finish synchronously on their receiving engine.
 use super::*;
-use game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver;
 
 // QuitMenu.cpp:175-226 captures the mission before clearGameData(false).
 // Continue and Load can replace the world without a matching shell NewGame.
@@ -111,7 +110,7 @@ fn with_restart_dispatch(
 impl CnCGameEngine {
     pub(super) fn receiving_replay_menu_inputs(
         &mut self,
-    ) -> game_client::gui::shell::replay_menu::ReplayMenuInputs {
+    ) -> game_client::gui::replay_menu::ReplayMenuInputs {
         let (inputs, replay_extension, last_replay_filename) = {
             let recorder = self.game_logic.timing.replay_pending.recorder_owned();
             (
@@ -125,7 +124,7 @@ impl CnCGameEngine {
         };
         let version = game_engine::common::version::get_version();
         let map_cache = self.ensure_receiving_map_cache();
-        game_client::gui::shell::replay_menu::ReplayMenuInputs {
+        game_client::gui::replay_menu::ReplayMenuInputs {
             replay_directory: inputs.replay_directory.clone(),
             replay_extension,
             last_replay_filename,
@@ -133,7 +132,7 @@ impl CnCGameEngine {
             current_version_number: version.get_version_number(),
             current_exe_crc: inputs.exe_crc,
             current_ini_crc: inputs.ini_crc,
-            metadata: self.shell.replay_menu_metadata.clone(),
+            limits: self.shell.replay_metadata_limits,
             map_cache,
         }
     }
@@ -142,24 +141,13 @@ impl CnCGameEngine {
     /// reset/save replacement retains this snapshot because definitions/text
     /// have not changed. Any future runtime reload must use this same boundary.
     pub(super) fn admit_replay_menu_application_metadata(&mut self) {
-        self.shell.replay_menu_metadata =
-            game_client::gui::shell::replay_menu::ReplayMenuMetadataPolicy::capture_application();
-        self.configure_receiving_replay_menu();
-    }
-
-    pub(super) fn configure_receiving_replay_menu(&mut self) {
-        let inputs = self.receiving_replay_menu_inputs();
-        self.control.game_client
-            .window_manager_owner()
-            .with_manager(|manager| manager.configure_replay_menu_owned(inputs));
+        self.shell.replay_metadata_limits = game_client::gui::replay_menu::replay_metadata_limits();
     }
 
     pub(super) fn initialize_receiving_replay_controls(&mut self) {
-        let hidden = self
-            .game_logic
+        self.game_logic
             .timing.replay_pending
             .initialize_replay_controls_owned();
-        self.control.game_client.admit_replay_control_visibility(hidden);
     }
 
     /// Same source message-stream phase used by EOF/stop, not an end-frame effect queue.
@@ -214,51 +202,19 @@ impl CnCGameEngine {
     }
 }
 
-impl ReplayMenuReceiver for CnCGameEngine {
-    fn confirm_older(
-        &mut self,
-        playback: game_client::gui::callbacks::replay_menu::ingress::ReplayPlayback,
-    ) -> Result<(), String> {
-        self.with_receiving_menu_effects(|effects| {
-            effects.with_manager(|manager, effects| {
-                game_client::gui::callbacks::message_box::message_box_replay_confirmation(
-                    playback, manager, effects,
-                )
-            })
-        })?;
-        Ok(())
-    }
-    fn no_selection(&mut self) -> Result<(), String> {
-        let title = self.receiving_game_text("GUI:NoFileSelected").0;
-        let body = self.receiving_game_text("GUI:PleaseSelectAFile").0;
-        self.with_receiving_menu_effects(|effects| {
-            effects.with_manager(|manager, effects| {
-                let _ = game_client::gui::callbacks::message_box::message_box_ok(
-                    &title, &body, None, manager, effects,
-                );
-            })
-        })?;
-        Ok(())
-    }
-    fn confirm_restart(&mut self) -> Result<(), String> {
-        self.with_receiving_menu_effects(|effects| {
-            effects.with_manager(|manager, effects| {
-                game_client::gui::callbacks::message_box::message_box_restart_confirmation(
-                    manager, effects,
-                )
-            })
-        })?;
-        Ok(())
-    }
+impl CnCGameEngine {
 
-    fn version_differs(&mut self, filename: &str) -> bool {
+
+
+
+    pub(super) fn version_differs(&mut self, filename: &str) -> bool {
         self.game_logic
             .timing.replay_pending
             .replay_version_differs_owned(filename.to_owned())
             .unwrap_or(false)
     }
 
-    fn playback_file(&mut self, filename: String) -> Result<(), String> {
+    pub(super) fn playback_file(&mut self, filename: String) -> Result<(), String> {
         self.require_native_world_boundary("Recorder playback")
             .map_err(|error| error.to_string())?;
         // Filename survives actual clear/reset; no Recorder/world borrow crosses it.
@@ -284,24 +240,23 @@ impl ReplayMenuReceiver for CnCGameEngine {
             }
             // The native library remains open on failure. The authored WND
             // continuation still hides its source parent in either case.
-            Ok((false, _)) if self.control.game_client.host_presents_startup() && self.transition.current_state == GameState::Menu => {
+            Ok((false, _)) if self.transition.current_state == GameState::Menu => {
                 return Err("This replay could not be opened. The recording may be incomplete.".into());
             }
-            Err(error) if self.control.game_client.host_presents_startup() && self.transition.current_state == GameState::Menu => {
+            Err(error) if self.transition.current_state == GameState::Menu => {
                 return Err(format!("Could not open replay: {error}"));
             }
             Ok((false, _)) => warn!("Replay header rejected after receiving clear"),
             Err(error) => warn!("Replay admission failed after receiving clear: {error}"),
         }
-        // WND continuation hides the captured source parent after both success/error.
         Ok(())
     }
 
-    fn restart(&mut self) -> Result<(), String> {
+    pub(super) fn restart(&mut self) -> Result<(), String> {
         self.require_native_world_boundary("Recorder restart")
             .map_err(|error| error.to_string())?;
         self.with_receiving_menu_effects(|effects| {
-            game_client::gui::callbacks::quit_menu::destroy_quit_menu(effects)
+            game_client::gui::callbacks::quit_menu::hide_quit_menu(effects)
         })?;
         let filename = self
             .game_logic

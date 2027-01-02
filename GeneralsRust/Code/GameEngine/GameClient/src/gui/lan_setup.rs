@@ -38,30 +38,30 @@ impl LanSetup {
 
 /// This client's `TheLANGameInfo` lobby.
 ///
-/// Callers holding their UI tree pass its `WindowManagerOwner` (window
-/// handlers: `effects.window_manager_owner`; hosts: the owning
+/// Callers holding their UI tree pass its `UiOwner` (window
+/// handlers: `effects.ui_owner`; hosts: the owning
 /// `GameClient::lan_setup()`). A missing owner is a lifecycle bug and fails loudly instead of handing out a scratch
 /// lobby whose writes would be silently discarded.
 pub fn get_lan_setup(
-    owner: Option<&crate::gui::window_manager::WindowManagerOwner>,
+    owner: Option<&crate::gui::ui_state::UiOwner>,
 ) -> Arc<Mutex<LanSetup>> {
     if let Some(owner) = owner {
         return owner.lan_setup();
     }
-    panic!("LAN setup requires a WindowManagerOwner; no process scratch");
+    panic!("LAN setup requires a UiOwner; no process scratch");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::gui::skirmish_setup::SlotState;
-    use crate::gui::window_manager::WindowManagerOwner;
+    use crate::gui::ui_state::UiOwner;
 
     #[test]
     fn each_owner_has_its_own_lobby() {
         crate::test_support::ensure_ambient_host();
-        let a = WindowManagerOwner::new();
-        let b = WindowManagerOwner::new();
+        let a = UiOwner::new();
+        let b = UiOwner::new();
         {
             let handle = a.lan_setup();
             let mut setup = handle.lock().unwrap();

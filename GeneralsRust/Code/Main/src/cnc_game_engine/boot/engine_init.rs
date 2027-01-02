@@ -97,8 +97,6 @@ impl MatchTransition {
             application_map_fallback,
             last_new_game_identity: None,
             pending_match_start: None,
-            #[cfg(feature = "game_client")]
-            source_new_game_background: None,
         }
     }
 }

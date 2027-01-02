@@ -58,7 +58,6 @@ impl CnCGameEngine {
         frame: &crate::presentation_frame::PresentationFrame,
         selection: &[crate::ui::UnitDisplayInfo],
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
         self.control.control_bar.set_shared_unit_production(self.modern_production_enabled());
         crate::presentation_frame::bind_control_bar_definitions(
@@ -73,9 +72,6 @@ impl CnCGameEngine {
         }
         self.control.control_bar
             .bind_logic_world(Some(&self.game_logic.services.world_services));
-        let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
-        let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
-        let window_manager_owner = self.control.game_client.window_manager_owner();
         let roster = if receiving_local_player_is_observer(&self.game_logic) {
             Some(self.receiving_observer_roster()
                 .ok_or("receiving Recorder metadata unavailable for native observer")?)
@@ -83,25 +79,13 @@ impl CnCGameEngine {
             None
         };
         let menu_world = self.receiving_menu_world_facts();
-        let result = self.control.game_client.with_window_and_control_bar_effects(Some(menu_world), |effects, videos| {
-            effects.admit_control_bar_callback_observation(receiving_callback_observation);
-            effects.with_manager(|manager, effects| {
-                frame.apply_to_control_bar_with_selection(
-                    &mut self.control.control_bar, manager, effects, selection,
-                    |bar, manager, effects| {
-                        bar.update_owned_receiving(
-                            std::time::Duration::from_millis(33),
-                            roster.as_ref(),
-                            upgrade_source,
-                            game_ending,
-                            &window_manager_owner,
-                            videos,
-                            manager,
-                            effects,
-                        )
-                    },
-                )
-            })
+        let result = self.control.game_client.with_ui_effects(Some(menu_world), |effects| {
+            frame.apply_to_control_bar_with_selection(
+                &mut self.control.control_bar,
+                effects,
+                selection,
+                |bar, effects| bar.update(roster.as_ref(), game_ending, effects),
+            )
         });
         #[cfg(gpui_menu_native)]
         if let Some(host) = self.application.gpui_menu.as_mut() {
@@ -109,255 +93,50 @@ impl CnCGameEngine {
         }
         result
     }
-    fn control_bar_parent_handle(
-        &self,
-    ) -> Option<std::rc::Rc<std::cell::RefCell<game_client::gui::GameWindow>>> {
-        self.control.game_client
-            .window_manager_owner()
-            .with_manager_ref(|manager| {
-                manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
-            })
-    }
 
-    pub(super) fn update_owned_control_bar_animations(&mut self) {
-        // Source Mouse/WindowXlat observes stationary hover each admitted UI
-        // frame before ControlBar consumes and clears its show-layout flag.
-        let replay = matches!(
-            self.game_logic.game_mode(),
-            crate::game_logic::GameMode::Replay
-        );
-        let game_ending = self.game_logic.owned_script_game_ending();
-        let tooltips_disabled = self.receiving_tooltips_disabled();
-        let (x, y) = self.pointer.mouse_position;
-        let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
-        let menu_world = self.receiving_menu_world_facts();
-        let control_bar_observation = self.receiving_control_bar_callback_observation();
-        if let Err(error) = self.sound.menu_audio.require_bound() {
-            log::warn!(
-                "Skipping control bar animation update without initialized menu audio: {error}"
-            );
-            return;
-        }
-        let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
-        let menu_audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
-        let world = self.game_logic.host_mut();
-        let mut menu_audio = self.sound.menu_audio.lend(
-            &mut world.view.session_view.audio_random,
-            world.queued_audio_events.policy(),
-            menu_audio_locality,
-            menu_audio_view,
-        );
-        let (
-            receiving_window_manager,
-            campaign_manager,
-            main_menu,
-            menu_host,
-            display,
-            videos,
-            ime,
-            mut menus,
-            ui,
-            cursor_mouse,
-        ) = self.control.game_client.window_owner_campaign_menu_and_host_mut();
-        let mut emitted_messages = Vec::new();
-        let mut context = game_client::gui::window_manager::ControlBarInputContext {
-            control_bar_observation:Some(control_bar_observation),
-            diplomacy_world: None,
-            menu_audio: Some(&mut menu_audio),
-            input_provenance: game_client::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-            ui, logic_frame: Some(menu_world.logic_frame), client_frame: Some(menu_world.client_frame),
-            menus: Some(menus.reborrow()),
-            ime:Some(ime),
-            upgrade_tooltip: game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_tooltip),
-            replay_menu: None,
-            replay_version: None,
-            // Tooltip refresh and animation do not dispatch observer button actions.
-            observer_roster: None,
-            camera_options: None,
-            control_bar: &mut self.control.control_bar,
-            viewport: &mut world.view.session_view.camera,
-            replay,
-            game_ending,
-            tooltips_disabled,
-            cursor_mouse,
-            emitted_messages: Some(&mut emitted_messages),
-            campaign_manager: Some(campaign_manager),
-            main_menu: Some(main_menu),
-            window_manager_owner: Some(receiving_window_manager),
-            menu_world: Some(menu_world),
-            menu_host: Some(menu_host),
-            script_display: Some(display),
-            window_videos: Some(&mut videos.challenge),
-            in_game_movies: Some(&mut videos.in_game),
-        };
-        receiving_window_manager.with_manager(|manager| {
-            manager.refresh_control_bar_tooltip(x as i32, y as i32, &mut context);
-            context
-                .control_bar
-                .update_build_tooltip_layout_owned(game_ending, manager);
-            let parent =
-                manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME);
-            context.update_control_bar_animations(parent, manager);
-        });
-        if let Err(error) = self.complete_receiving_menu_event_messages(emitted_messages) {
-            log::error!("Control bar callback completion failed: {error}");
-        }
-    }
 
-    pub(super) fn set_owned_control_bar_scheme(&mut self, side: &str) {
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-        let parent = self.control_bar_parent_handle();
-        let replay = matches!(
-            self.game_logic.game_mode(),
-            crate::game_logic::GameMode::Replay
-        );
-        let side = if replay { "Observer" } else { side };
+
+    /// The bar starts over for the match's local player.
+    pub(super) fn reset_control_bar_for_local_player(&mut self) {
         let observer = receiving_local_player_is_observer(&self.game_logic);
-        self.control.game_client.with_window_event_effects(None, |effects| {
-            effects.admit_control_bar_callback_observation(receiving_callback_observation);
-            effects.with_manager(|manager, effects| {
-                self.control.control_bar
-                    .set_control_bar_scheme_by_player_side_owned(
-                        side,
-                        &mut self.game_logic.view.session_view.camera,
-                        replay,
-                        observer,
-                        parent,
-                        manager,
-                        effects,
-                    )
-            })
+        self.control.game_client.with_ui_effects(None, |effects| {
+            self.control.control_bar.reset_for_local_player(observer, effects);
         });
     }
 
-    pub(super) fn show_owned_control_bar(&mut self, immediate: bool) {
-        // C++ ControlBar::init/reset end in switchToContext(CB_CONTEXT_NONE):
-        // with nothing selected every right-HUD context parent (command grid,
-        // production queue, beacon, ...) starts hidden. Re-evaluate the
-        // context so a freshly shown bar does not paint empty queue slots.
+    fn bind_control_bar_to_match(&mut self) {
+        crate::presentation_frame::bind_control_bar_definitions(
+            &self.game_logic,
+            &mut self.control.control_bar,
+        );
+        self.control.control_bar.bind_logic_owner(
+            Some(self.game_logic.command_definitions()),
+            self.game_logic.control_bar_bridge(),
+        );
+        self.control
+            .control_bar
+            .bind_logic_world(Some(&self.game_logic.services.world_services));
+    }
+
+    pub(super) fn show_owned_control_bar(&mut self) {
         self.control.control_bar.mark_ui_dirty();
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-        let game_ending = self.game_logic.owned_script_game_ending();
-        crate::presentation_frame::bind_control_bar_definitions(
-            &self.game_logic,
-            &mut self.control.control_bar,
-        );
-        self.control.control_bar
-            .bind_logic_owner(
-                Some(self.game_logic.command_definitions()),
-                self.game_logic.control_bar_bridge(),
-            );
-        self.control.control_bar
-            .bind_logic_world(Some(&self.game_logic.services.world_services));
-        let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
-        let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
-        let replay = matches!(
-            self.game_logic.game_mode(),
-            crate::game_logic::GameMode::Replay
-        );
-        let parent = self
-            .control.game_client
-            .window_manager_owner()
-            .with_manager(|manager| {
-                game_client::gui::callbacks::replay_controls::show_replay_controls_owned(
-                    manager, replay,
-                );
-                manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
-            });
-        self.control.game_client.with_window_event_effects(None, |effects| {
-            effects.admit_control_bar_callback_observation(receiving_callback_observation);
-            effects.with_manager(|manager, effects| {
-                game_client::gui::callbacks::control_bar_callbacks::show_control_bar_receiving(
-                    &mut self.control.control_bar,
-                    &mut self.game_logic.view.session_view.camera,
-                    parent,
-                    replay,
-                    immediate,
-                    upgrade_source,
-                    game_ending,
-                    manager,
-                    effects,
-                )
-            })
-        });
+        self.bind_control_bar_to_match();
+        self.control
+            .control_bar
+            .show(&mut self.game_logic.view.session_view.camera);
     }
 
-    pub(super) fn hide_owned_control_bar(&mut self, immediate: bool) {
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-        let replay = matches!(
-            self.game_logic.game_mode(),
-            crate::game_logic::GameMode::Replay
-        );
-        let parent = self
-            .control.game_client
-            .window_manager_owner()
-            .with_manager(|manager| {
-                game_client::gui::callbacks::replay_controls::hide_replay_controls_owned(
-                    manager, replay,
-                );
-                manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
-            });
-        self.control.game_client.with_window_event_effects(None, |effects| {
-            effects.admit_control_bar_callback_observation(receiving_callback_observation);
-            effects.with_manager(|manager, effects| {
-                game_client::gui::callbacks::control_bar_callbacks::hide_control_bar_owned(
-                    &mut self.control.control_bar,
-                    &mut self.game_logic.view.session_view.camera,
-                    parent,
-                    true,
-                    immediate,
-                    manager,
-                    effects,
-                )
-            })
-        });
+    pub(super) fn hide_owned_control_bar(&mut self) {
+        self.control
+            .control_bar
+            .hide(&mut self.game_logic.view.session_view.camera);
     }
 
-    pub(super) fn toggle_owned_control_bar(&mut self, immediate: bool) {
-        let receiving_callback_observation = self.receiving_control_bar_callback_observation();
-        let game_ending = self.game_logic.owned_script_game_ending();
-        crate::presentation_frame::bind_control_bar_definitions(
-            &self.game_logic,
-            &mut self.control.control_bar,
-        );
-        self.control.control_bar
-            .bind_logic_owner(
-                Some(self.game_logic.command_definitions()),
-                self.game_logic.control_bar_bridge(),
-            );
-        self.control.control_bar
-            .bind_logic_world(Some(&self.game_logic.services.world_services));
-        let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
-        let upgrade_source = game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer);
-        let replay = matches!(
-            self.game_logic.game_mode(),
-            crate::game_logic::GameMode::Replay
-        );
-        let parent = self
-            .control.game_client
-            .window_manager_owner()
-            .with_manager(|manager| {
-                game_client::gui::callbacks::replay_controls::toggle_replay_controls_owned(
-                    manager, replay,
-                );
-                manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
-            });
-        self.control.game_client.with_window_event_effects(None, |effects| {
-            effects.admit_control_bar_callback_observation(receiving_callback_observation);
-            effects.with_manager(|manager, effects| {
-                game_client::gui::callbacks::control_bar_callbacks::toggle_control_bar_receiving(
-                    &mut self.control.control_bar,
-                    &mut self.game_logic.view.session_view.camera,
-                    parent,
-                    replay,
-                    immediate,
-                    upgrade_source,
-                    game_ending,
-                    manager,
-                    effects,
-                )
-            })
-        });
+    pub(super) fn toggle_owned_control_bar(&mut self) {
+        self.bind_control_bar_to_match();
+        self.control
+            .control_bar
+            .toggle(&mut self.game_logic.view.session_view.camera);
     }
 }
 
@@ -367,13 +146,13 @@ impl CnCGameEngine {
 pub(super) struct NativeScriptUi<'a> {
     menu_audio_receipts: Option<&'a super::menu_audio::NativeMenuAudioService>,
     pub(super) input: Option<super::mouse::CinematicInputLoan<'a>>,
-    window_manager_owner: game_client::gui::window_manager::WindowManagerOwner,
+    ui_owner: game_client::gui::ui_state::UiOwner,
     snow: &'a mut game_client::snow::SnowManager,
     bar: &'a mut game_client::gui::control_bar::ControlBar,
     campaign_manager: Option<&'a mut game_client::gui::campaign_manager::CampaignManager>,
     command_hints: Option<&'a mut game_client::gui::command_hints::CommandHintState>,
     command_hint_frame: Option<u32>,
-    window_effects: Option<game_client::gui::game_window::WindowEventEffects<'a>>,
+    window_effects: Option<game_client::gui::ui_effects::UiEffects<'a>>,
     message_stream: Option<&'a mut game_client::message_stream::message_stream::MessageStream>,
     game_text: Option<&'a std::sync::RwLock<game_client::game_text::GameText>>,
 }
@@ -391,12 +170,12 @@ impl<'a> NativeScriptUi<'a> {
     pub(super) fn new(
         snow: &'a mut game_client::snow::SnowManager,
         bar: &'a mut game_client::gui::control_bar::ControlBar,
-        window_manager_owner: game_client::gui::window_manager::WindowManagerOwner,
+        ui_owner: game_client::gui::ui_state::UiOwner,
     ) -> Self {
         Self {
             input: None,
             menu_audio_receipts: None,
-            window_manager_owner,
+            ui_owner,
             snow,
             bar,
             campaign_manager: None,
@@ -410,7 +189,7 @@ impl<'a> NativeScriptUi<'a> {
 
     pub(super) fn with_window_effects(
         mut self,
-        effects: game_client::gui::game_window::WindowEventEffects<'a>,
+        effects: game_client::gui::ui_effects::UiEffects<'a>,
         stream: &'a mut game_client::message_stream::message_stream::MessageStream,
     ) -> Self {
         self.window_effects = Some(effects);
@@ -465,16 +244,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             ReceivingRankScienceUi::ScienceAdded => self.bar.mark_ui_dirty(),
             ReceivingRankScienceUi::RankChanged { purchase_points }
             | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
-                let Some(effects) = self.window_effects.as_mut() else {
-                    log::warn!("rank callback skipped: missing receiving client UI");
-                    return;
-                };
-                let bar = &mut *self.bar;
-                self.window_manager_owner.with_manager(|manager| {
-                    bar.on_receiving_player_rank_or_points_changed(
-                        manager, effects.ui_mut(), purchase_points,
-                    );
-                });
+                self.bar.on_rank_or_points_changed(purchase_points);
             }
         }
     }
@@ -608,76 +378,25 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
         &mut self,
         camera: &mut crate::presentation_frame::camera::SessionCamera,
         enabled: bool,
-        replay: bool,
-        upgrade_source: game_engine::common::thing::receiving_module_content::UpgradeTooltipSource<
-            '_,
-        >,
-        game_ending: bool,
     ) {
-        let Some(effects) = self.window_effects.as_mut() else {
-            log::warn!("native letterbox skipped: missing receiving callback services");
-            return;
-        };
-        let parent = self.window_manager_owner.with_manager(|manager| {
-            if enabled {
-                game_client::gui::callbacks::replay_controls::hide_replay_controls_owned(
-                    manager, replay,
-                );
-            } else {
-                game_client::gui::callbacks::replay_controls::show_replay_controls_owned(
-                    manager, replay,
-                );
-            }
-            manager.find_window_by_name(crate::gameplay_layout::CONTROL_BAR_PARENT_NAME)
-        });
-        if let Some(mut observation) = effects.control_bar_callback_observation() {
-            observation.game_ending = game_ending;
-            effects.admit_control_bar_callback_observation(observation);
+        if enabled {
+            self.bar.hide(camera);
+        } else {
+            self.bar.show(camera);
         }
-        let bar = &mut *self.bar;
-        effects.with_manager(|manager, effects| {
-            if enabled {
-                game_client::gui::callbacks::control_bar_callbacks::hide_control_bar_owned(
-                    bar, camera, parent, true, true, manager, effects,
-                );
-            } else {
-                game_client::gui::callbacks::control_bar_callbacks::show_control_bar_receiving(
-                    bar,
-                    camera,
-                    parent,
-                    replay,
-                    false,
-                    upgrade_source,
-                    game_ending,
-                    manager,
-                    effects,
-                );
-            }
-        });
     }
 
+
     fn create_win_lose_window(&mut self, layout_filename: &str) -> generals_sim::GameLogicResult<()> {
-        let effects = self.window_effects.as_mut().ok_or_else(|| {
-            generals_sim::GameLogicError::Configuration(
-                "native script window creation requires receiving callback services".into(),
-            )
-        })?;
-        effects.with_manager(|manager, effects| {
-            manager.create_script_message_window_with_effects(layout_filename, effects)
-        });
-        self.flush_window_callbacks()
+        self.ui_owner.update(|ui| ui.show_outcome_banner(layout_filename));
+        Ok(())
     }
+
     fn destroy_win_lose_window(&mut self) -> generals_sim::GameLogicResult<()> {
-        let effects = self.window_effects.as_mut().ok_or_else(|| {
-            generals_sim::GameLogicError::Configuration(
-                "native script window destruction requires receiving callback services".into(),
-            )
-        })?;
-        effects.with_manager(|manager, effects| {
-            manager.destroy_script_message_window_with_effects(effects)
-        });
-        self.flush_window_callbacks()
+        self.ui_owner.update(|ui| ui.clear_outcome_banner());
+        Ok(())
     }
+
     fn close_game_windows(&mut self) -> generals_sim::GameLogicResult<()> {
         let effects = self.window_effects.as_mut().ok_or_else(|| {
             generals_sim::GameLogicError::Configuration(
@@ -685,9 +404,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             )
         })?;
         let bar = &mut *self.bar;
-        effects.with_manager(|manager, effects| {
-            game_client::core::game_client::close_receiving_game_windows(manager, bar, effects)
-        });
+        game_client::core::game_client::close_receiving_game_windows(bar, effects);
         self.flush_window_callbacks()
     }
     fn popup_message(
@@ -705,16 +422,12 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             )
         })?;
         let mut text = write_or_recover(text);
-        game_client::gui::callbacks::in_game_popup_message::show_receiving_popup_message_owned(
+        game_client::gui::callbacks::in_game_popup_message::show_popup_message(
             &mut text,
             &popup.message,
-            popup.x_percent,
-            popup.y_percent,
-            popup.width,
-            0xffffffff,
             popup.pause,
             popup.pause_music,
-            Some(popup.popup_generation),
+            popup.popup_generation,
             effects,
         );
         drop(text);
@@ -729,8 +442,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
                 "native script callbacks require their receiving message stream".into(),
             )
         })?;
-        effects.complete_callbacks_into(stream);
-
+        effects.complete_into(stream);
         Ok(())
     }
 }
@@ -942,17 +654,8 @@ mod receiving_observer_roster_tests {
             Some(&mut receiving_ui),
             Some(999),
         );
-        let wm_owner = game_client::gui::window_manager::WindowManagerOwner::new();
-        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
-            wm_owner.with_manager(|manager| {
-                bar.update_owned_with_observers(
-                    std::time::Duration::from_millis(33),
-                    &roster,
-                    manager,
-                    effects,
-                )
-                .unwrap();
-            });
+        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
+            bar.update(Some(&roster), false, effects).unwrap();
         });
         assert_eq!(bar.observer_target_owned(&roster), Some(2));
         assert_eq!(

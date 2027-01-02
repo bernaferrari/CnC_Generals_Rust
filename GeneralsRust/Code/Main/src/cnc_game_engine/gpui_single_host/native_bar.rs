@@ -81,8 +81,7 @@ impl CnCGameEngine {
         if self.rewind.showing() {
             return false;
         }
-        self.control.control_bar.native_hud()
-            && self.transition.current_state == super::super::GameState::InGame
+        self.transition.current_state == super::super::GameState::InGame
             && !self.last_presentation_frame.as_ref().map_or_else(
                 || self.game_logic.cinematic_letterbox(), |frame| frame.captions.cinematic_letterbox,
             )

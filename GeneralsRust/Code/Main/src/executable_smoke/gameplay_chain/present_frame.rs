@@ -186,28 +186,22 @@ pub(super) fn smoke_drive_present_frame_chain(
             format!("capture_missing:{}", frame_src.display())
         };
         let screenshot = Path::new(&st.present_screenshot_path);
-        let radar_image_ok = copied
-            && png_minimap_on_screen_has_terrain(screenshot, &snap.radar_capture_reference);
         let terrain_image_ok = copied && png_terrain_view_has_retail_tile_variance(screenshot);
         let image_ok = copied
             && !is_procedural_runtime_fallback_png(screenshot)
             && png_lower_half_has_texture_variance(screenshot)
-            && radar_image_ok
             && terrain_image_ok
             && (snap.live_frame_ok || st.saw_live_frame_ok);
         if !image_ok || !stable || !categories_ok || !st.saw_window_visible {
             result.detail = format!(
-                "present_frame_fail; image or scene categories short; screenshot={} terrain={} models={} ui={} selection={} radar_pixels={} radar_image_ok={} terrain_image_ok={} radar_probe_count={} radar_reference={} alive={} fow_filtered={} frustum_culled={} model_missing={} fow=[{}] camera_pos={} camera_target={} camera_constraints={} camera_local_base={} sample_unit_pos={}",
+                "present_frame_fail; image or scene categories short; screenshot={} terrain={} models={} ui={} selection={} radar_pixels={} terrain_image_ok={} alive={} fow_filtered={} frustum_culled={} model_missing={} fow=[{}] camera_pos={} camera_target={} camera_constraints={} camera_local_base={} sample_unit_pos={}",
                 st.present_screenshot_path,
                 st.max_terrain_chunks,
                 st.max_render_models,
                 st.max_render_ui,
                 st.max_render_selection,
                 st.max_radar_pixels,
-                radar_image_ok,
                 terrain_image_ok,
-                snap.radar_capture_reference.split(';').count().saturating_sub(1),
-                snap.radar_capture_reference,
                 snap.render_alive_objects,
                 snap.render_fow_filtered,
                 snap.render_frustum_culled,

@@ -140,18 +140,8 @@ impl CnCGameEngine {
                 } else {
                     format!("{template} {filepath}")
                 };
-                if self.control.game_client.host_presents_startup() {
-                    self.control.game_client.push_hud_message_at(body, self.game_logic.get_frame());
-                    return;
-                }
-                let title = self.receiving_game_text("GUI:Error").0;
-                let facts = self.receiving_menu_world_facts();
-                self.control.game_client
-                    .with_window_event_effects(Some(facts), |effects| {
-                        effects.with_manager(|manager, effects| {
-                            game_client::gui::message_box_ok(&title, &body, None, manager, effects)
-                        });
-                    });
+                self.control.game_client.push_hud_message_at(body, self.game_logic.get_frame());
+                return;
             }
         }
         #[cfg(not(feature = "game_client"))]
@@ -328,10 +318,7 @@ impl CnCGameEngine {
             });
             let facts = self.receiving_menu_world_facts();
             self.control.game_client
-                .with_window_event_effects(Some(facts), |effects| {
-                    effects.with_manager(|manager, effects| {
-                        game_client::gui::message_box_ok(&title, &body, None, manager, effects)
-                    });
+                .with_ui_effects(Some(facts), |effects| {
                 });
         }
         #[cfg(not(feature = "game_client"))]
@@ -520,7 +507,7 @@ impl CnCGameEngine {
 
         info!("{} requested quick load from slot 'quicksave'", source);
         #[cfg(gpui_menu_native)]
-        if self.queue_gpui_restore("quicksave", None) {
+        if self.queue_gpui_restore("quicksave", false) {
             return;
         }
         let _ = self.load_game_from_ui("quicksave");

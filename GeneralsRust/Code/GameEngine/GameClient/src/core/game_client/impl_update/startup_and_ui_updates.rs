@@ -8,92 +8,7 @@ impl GameClient {
         Ok(())
     }
 
-    fn should_activate_shell_after_startup(&self) -> bool {
-        !self.host_presents_startup() && self.shell.menu_host.shell_map_settings().initial_file.is_empty()
-    }
-
-    pub fn ensure_shell_visible(
-        &mut self,
-        menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
-    ) -> GameClientResult<()> {
-        if !self.should_activate_shell_after_startup() {
-            return Ok(());
-        }
-        // Standalone/Core update and unit tests call with None; admit authored
-        // GlobalData shell-map settings (same as init_display_subsystems) and
-        // synthesize MenuWorldFacts from ambient GameLogic so request_shell_map
-        // can queue NewGame the way C++ Shell::showShellMap does.
-        // Refresh when the caller omitted MenuWorldFacts so flipped test/global
-        // shell_map_on bits are visible (C++ rereads TheGlobalData each show).
-        if !self.shell.menu_host.shell_map_is_configured() || menu_world.is_none() {
-            if let Some(global) = get_global_data() {
-                let definitions = global.read();
-                self.shell.menu_host.configure_shell_map(
-                    crate::gui::campaign_launch_host_bridge::ShellMapSettings {
-                        initial_file: definitions.files.initial_file.clone(),
-                        enabled: definitions.media.shell_map_on,
-                        map: definitions.media.shell_map_name.clone(),
-                    },
-                );
-            }
-        }
-        let menu_world = Some(menu_world.unwrap_or_else(|| {
-            // C++ GameLogic::isInGame(): any mode other than GAME_NONE.
-            let (in_game, in_shell_game, game_mode, logic_frame) =
-                if let Ok(logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-                    let mode = logic.get_game_mode();
-                    (
-                        mode != generals_game_domain::primitives::GAME_NONE,
-                        mode == generals_game_domain::primitives::GAME_SHELL,
-                        mode,
-                        logic.get_frame(),
-                    )
-                } else {
-                    (false, false, generals_game_domain::primitives::GAME_NONE, 0)
-                };
-            crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
-                script_engine_available: false,
-                chat: None,
-                game_mode,
-                client_frame: self.frame,
-                logic_frame,
-                in_game,
-                in_shell_game,
-            }
-        }));
-        self.with_receiving_shell(menu_world, |shell, effects| {
-            let needs_screen = shell.get_screen_count() == 0 && !shell.is_shell_map_on();
-            if needs_screen || !shell.is_shell_active() {
-                shell.show_shell_map(true, effects);
-                shell.show_shell(true, effects)?;
-            }
-            Ok::<(), crate::gui::shell::base::ShellError>(())
-        })
-        .ok_or_else(|| {
-            GameClientError::SubsystemError("receiving Shell is already borrowed".into())
-        })?
-        .map_err(|error| {
-            GameClientError::SubsystemError(format!(
-                "Failed to ensure receiving Shell visibility: {error}"
-            ))
-        })
-    }
-
     pub fn update_pre_draw_ui(&mut self) -> GameClientResult<()> {
-        self.update_pre_draw_ui_with_menu_audio(None)
-    }
-
-    pub fn update_pre_draw_ui_with_menu_audio(
-        &mut self,
-        audio: Option<&mut dyn crate::gui::menu_audio::MenuAudioEffects>,
-    ) -> GameClientResult<()> {
-        if self.subsystem_manager.window_manager_initialized {
-            // C++ WindowManager::update dispatches transition sounds before the video tick.
-            self.with_window_and_control_bar_effects_and_audio(None, audio, |effects, _| {
-                effects.with_manager(|manager, effects| manager.update(effects))
-            });
-        }
-
         if let Some(ref video_player) = self.subsystem_manager.video_player {
             lock_or_recover(video_player).update()?;
         }
@@ -103,62 +18,8 @@ impl GameClient {
 
     pub fn update_post_draw_ui(
         &mut self,
-        menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
         eva_logic_frame: Option<u32>,
-        mut audio: Option<&mut dyn crate::gui::menu_audio::MenuAudioEffects>,
     ) -> GameClientResult<()> {
-        {
-            let mut shell = self.ui.window_manager_owner.shell_handle();
-            let mut messages = Vec::new();
-            let mut effects = crate::gui::game_window::WindowEventEffects {
-                cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
-                control_bar_observation: None,
-                menu_audio: audio
-                    .as_mut()
-                    .map(|audio| &mut **audio as &mut dyn crate::gui::menu_audio::MenuAudioEffects),
-                input_provenance:
-                    crate::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-                standalone_view: None,
-                client_frame: Some(self.frame),
-                logic_frame: menu_world.map(|facts| facts.logic_frame),
-                ui: self.subsystem_manager.in_game_ui.as_mut(),
-                payloads: Default::default(),
-                pending_window_callbacks: Default::default(),
-                diplomacy_world: None,
-                menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
-                ime: Some(&mut self.ui.ime),
-                manager: None,
-                script_display: Some(&mut self.scripts.display),
-                window_videos: Some(&mut self.media.window_videos.challenge),
-                window_manager_owner: Some(&self.ui.window_manager_owner),
-                selected_window: None,
-                lent_windows: Vec::new(),
-                emitted_messages: &mut messages,
-                pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.shell.campaign_manager),
-                main_menu: Some(&mut self.shell.main_menu),
-                menu_world,
-                menu_host: Some(&mut self.shell.menu_host),
-                pending_main_menu_actions: Vec::new(),
-            };
-            shell.update(&mut effects).map_err(|err| {
-                GameClientError::SubsystemError(format!("Shell update failed: {err}"))
-            })?;
-            // Shell update callbacks may enqueue owned continuations. Complete
-            // them with this same world's effects after the Shell loan ends.
-            self.ui.window_manager_owner.complete_event_callbacks(&mut effects);
-            for message in messages {
-                self.input.message_stream.append_message_value(message);
-            }
-        }
-
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            self.media.window_videos.in_game.update_in_game_movies();
-            self.ui.window_manager_owner.with_manager(|manager| {
-                ui.update_receiving(manager, self.shell.menu_manager.diplomacy_mut())
-            })?;
-        }
-
         if self.input.authority == ClientInputAuthority::StandaloneCore {
             // C++ Eva belongs to this client; it reads its own world's logic
             // EVA queue and roster (Eva.cpp:265-300).

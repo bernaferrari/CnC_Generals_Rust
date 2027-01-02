@@ -29,7 +29,7 @@ fn world() -> GameLogic {
 }
 
 #[test]
-fn native_beacon_button_uses_each_worlds_owned_template_and_team_members() {
+fn beacon_button_state_uses_each_worlds_owned_template_and_team_members() {
     let mut first = world();
     let mut peer = world();
     let beacon = first
@@ -62,26 +62,4 @@ fn native_beacon_button_uses_each_worlds_owned_template_and_team_members() {
     let next = PresentationFrame::try_build_from_logic(&mut first, 0).unwrap();
     assert_eq!(next.local.beacon_button_enabled, Some(true));
     assert_eq!(peer_frame.local.beacon_button_enabled, Some(true));
-
-    let mut client = game_client::core::GameClient::new().unwrap();
-    client.set_in_game_ui_subsystem(
-        game_client::core::subsystems::InGameUISubsystem::default(),
-    );
-    let mut bar = game_client::gui::control_bar::ControlBar::new();
-    client.with_window_event_effects(None, |effects| {
-        effects.with_manager(|manager, effects| {
-            let button = manager.create_window(None, 0, 0, 20, 20, effects).unwrap();
-            button
-                .borrow_mut()
-                .set_name("ControlBar.wnd:ButtonPlaceBeacon");
-            first_frame.apply_to_control_bar(&mut bar, manager, effects);
-            bar.update_owned(std::time::Duration::ZERO, manager, effects)
-                .unwrap();
-            assert!(!button.borrow().is_enabled());
-            next.apply_to_control_bar(&mut bar, manager, effects);
-            bar.update_owned(std::time::Duration::ZERO, manager, effects)
-                .unwrap();
-            assert!(button.borrow().is_enabled());
-        });
-    });
 }

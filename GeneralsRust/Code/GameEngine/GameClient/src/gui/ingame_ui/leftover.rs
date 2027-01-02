@@ -482,19 +482,7 @@ impl InGameUI {
     // C++: InGameUI.cpp:3333 (isAnySelectedKindOf)
     // C++: InGameUI.cpp:3357 (isAllSelectedKindOf)
 
-    pub fn popup_message(
-        &mut self,
-        identifier: &str,
-        x: i32,
-        y: i32,
-        width: i32,
-        pause: bool,
-        pause_music: bool,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        // C++ InGameUI::popupMessage always UpdateDiplomacyBriefingText first.
-        crate::helpers::popup_message(identifier, x, y, width, pause, pause_music, effects);
-    }
+
 
     // ── World animations ──────────────────────────────────────────────
     // C++: InGameUI.cpp:5257 (addWorldAnimation), 5292 (clearWorldAnimations),

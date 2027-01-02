@@ -12,54 +12,11 @@ pub use generals_presentation::hud::{
 };
 use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 
-/// State tracked between frames to avoid redundant UI redraws.
-#[derive(Debug, Clone, Default)]
-pub struct OCLTimerDisplayState {
-    /// The last number of seconds shown to the user.
-    pub displayed_seconds: u32,
-}
 
-/// Compute remaining seconds and countdown percentage from raw frame counts.
-///
-/// `remaining_frames` comes from `OCLUpdate::get_remaining_frames()`.
-/// `total_frames` is `next_creation_frame - timer_started_frame`.
-pub fn ocl_frames_to_display(remaining_frames: u32, total_frames: u32) -> (u32, f32) {
-    let seconds = remaining_frames / LOGICFRAMES_PER_SECOND;
-    let percent = if total_frames == 0 {
-        0.0
-    } else {
-        1.0 - (remaining_frames as f32 / total_frames as f32)
-    };
-    (seconds, percent.clamp(0.0, 1.0))
-}
 
-/// Returns `true` when the OCL timer text needs to be refreshed.
-///
-/// Mirrors the C++ guard `m_displayedOCLTimerSeconds != seconds`.
-pub fn should_update_timer_text(state: &OCLTimerDisplayState, current_seconds: u32) -> bool {
-    state.displayed_seconds != current_seconds
-}
 
-/// Per-frame update for the OCL timer context.
-///
-/// Returns updated `(text, progress_percent, current_seconds)` when the display should change,
-/// or `None` when no refresh is needed.
-pub fn update_context_ocl_timer(
-    state: &mut OCLTimerDisplayState,
-    remaining_frames: u32,
-    total_frames: u32,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) -> Option<(String, f32, u32)> {
-    let (seconds, percent) = ocl_frames_to_display(remaining_frames, total_frames);
 
-    if !should_update_timer_text(state, seconds) {
-        return None;
-    }
 
-    state.displayed_seconds = seconds;
-    let (text, progress) = format_ocl_timer_display(seconds, percent);
-    Some((text, progress, seconds))
-}
 
 pub fn ocl_timer_kind_for_object(obj_id: u32) -> OclTimerButtonKind {
     if let Some(obj_arc) = gamelogic::object::registry::OBJECT_REGISTRY.get_object(obj_id) {
@@ -125,51 +82,7 @@ pub fn populate_ocl_timer_commands(
     Ok(())
 }
 
-/// C++ ControlBarOCLTimer.cpp:23-49 updateOCLTimerTextDisplay + reveal CP_OCL_TIMER.
-pub fn apply_ocl_timer_windows(
-    text: &str,
-    progress_percent: f32,
-    button_kind: OclTimerButtonKind,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-) {
-    (|receiving_manager: &mut crate::gui::window_manager::WindowManager| {
-        if let Some(win) = receiving_manager.find_window_by_name("ControlBar.wnd:OCLTimerWindow") {
-            let _ = win.borrow_mut().hide(false, receiving_manager);
-        }
-        if let Some(win) =
-            receiving_manager.find_window_by_name("ControlBar.wnd:OCLTimerStaticText")
-        {
-            let _ = win.borrow_mut().set_text(text);
-        }
-        if let Some(win) =
-            receiving_manager.find_window_by_name("ControlBar.wnd:OCLTimerProgressBar")
-        {
-            if let Some(bar) = win.borrow_mut().progress_bar_mut() {
-                bar.set_progress(progress_percent.clamp(0.0, 100.0));
-            }
-        }
-        if let Some(win) =
-            receiving_manager.find_window_by_name("ControlBar.wnd:OCLTimerSellButton")
-        {
-            match button_kind {
-                OclTimerButtonKind::Hidden => {
-                    let _ = win.borrow_mut().hide(true, receiving_manager);
-                }
-                OclTimerButtonKind::Sell => {
-                    win.borrow_mut().set_user_data("Command_Sell".to_string());
-                    let _ = win.borrow_mut().hide(false, receiving_manager);
-                    let _ = win.borrow_mut().enable(true);
-                }
-                OclTimerButtonKind::RallyPoint => {
-                    win.borrow_mut()
-                        .set_user_data("Command_SetRallyPoint".to_string());
-                    let _ = win.borrow_mut().hide(false, receiving_manager);
-                    let _ = win.borrow_mut().enable(true);
-                }
-            }
-        }
-    })(receiving_manager);
-}
+
 
 #[cfg(test)]
 mod tests {
@@ -191,60 +104,11 @@ mod tests {
         assert!((progress - 0.0).abs() < 0.01);
     }
 
-    #[test]
-    fn test_ocl_frames_to_display() {
-        crate::test_support::ensure_ambient_host();
-        // 900 frames = 30 seconds at 30 fps
-        let (secs, pct) = ocl_frames_to_display(900, 900);
-        assert_eq!(secs, 30);
-        assert!((pct - 0.0).abs() < 0.01);
 
-        // Halfway through
-        let (secs, pct) = ocl_frames_to_display(450, 900);
-        assert_eq!(secs, 15);
-        assert!((pct - 0.5).abs() < 0.01);
 
-        // Done
-        let (secs, pct) = ocl_frames_to_display(0, 900);
-        assert_eq!(secs, 0);
-        assert!((pct - 1.0).abs() < 0.01);
-    }
 
-    #[test]
-    fn test_should_update_timer_text() {
-        crate::test_support::ensure_ambient_host();
-        let state = OCLTimerDisplayState {
-            displayed_seconds: 10,
-        };
-        assert!(should_update_timer_text(&state, 9));
-        assert!(!should_update_timer_text(&state, 10));
-        assert!(should_update_timer_text(&state, 11));
-    }
 
-    #[test]
-    fn test_update_context_ocl_timer() {
-        crate::test_support::ensure_ambient_host();
-        let mut state = OCLTimerDisplayState::default();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
 
-        // First call should always return
-        let result = update_context_ocl_timer(&mut state, 900, 900, &mut wm);
-        assert!(result.is_some());
-        let (text, progress, secs) = result.unwrap();
-        assert_eq!(text, "0:30");
-        assert_eq!(secs, 30);
-
-        // Same seconds should return None
-        let result = update_context_ocl_timer(&mut state, 900, 900, &mut wm);
-        assert!(result.is_none());
-
-        // Different seconds should return Some
-        let result = update_context_ocl_timer(&mut state, 870, 900, &mut wm);
-        assert!(result.is_some());
-        let (text, _progress, secs) = result.unwrap();
-        assert_eq!(text, "0:29");
-        assert_eq!(secs, 29);
-    }
 
     #[test]
     fn test_ocl_timer_button_kind_matches_cpp() {

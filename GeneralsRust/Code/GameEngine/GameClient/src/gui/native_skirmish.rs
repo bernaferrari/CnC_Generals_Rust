@@ -2,13 +2,12 @@
 //! remain the receiving client's so NewGame can use the normal callback path.
 use super::{
     SkirmishPreferences,
-    gadgets::{ListBox, ListBoxItemData},
-    game_window::WindowEventEffects,
     skirmish_setup::{SkirmishSetup, SlotState, snapshot_skirmish_lobby},
-    window_manager::WindowManagerOwner,
+    ui_effects::UiEffects,
+    ui_state::UiOwner,
 };
 use crate::game_text::GameText;
-use crate::map_util::{MapCache, append_cached_maps};
+use crate::map_util::{MapCache, cached_maps};
 use crate::message_stream::{GameMessage, GameMessageType};
 use game_engine::common::{
     ini::ini_multiplayer::with_multiplayer_settings, message_stream::ClientSkirmishLaunch,
@@ -27,7 +26,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// SkirmishGameOptionsMenu.cpp's entry path, without a layout or widget tree.
-pub fn open(owner: &WindowManagerOwner, cache: &Arc<Mutex<MapCache>>) {
+pub fn open(owner: &UiOwner, cache: &Arc<Mutex<MapCache>>) {
     let prefs = SkirmishPreferences::new();
     let (path, meta) = {
         let mut cache = lock(cache);
@@ -90,24 +89,17 @@ pub fn open(owner: &WindowManagerOwner, cache: &Arc<Mutex<MapCache>>) {
     );
 }
 
-/// MapUtil owns name formatting, banned maps, directory matching and order.
-/// Its standalone data model needs no GameWindow or layout registration.
+/// The maps of one list as (path, display name). Custom maps include
+/// single-player ones.
 pub fn maps(cache: &MapCache, system: bool) -> Vec<(String, String)> {
-    let mut rows = ListBox::new(0, 0, 0, 1, 1);
+    let mut maps = Vec::new();
     if !system {
-        append_cached_maps(cache, &mut rows, false, false, None);
+        maps = cached_maps(cache, false, false);
     }
-    append_cached_maps(cache, &mut rows, system, true, None);
-    rows.items()
-        .iter()
-        .filter_map(|row| {
-            let ListBoxItemData::Text(path) = row.data.as_ref()? else {
-                return None;
-            };
-            Some((path.clone(), row.text.clone()))
-        })
-        .collect()
+    maps.extend(cached_maps(cache, system, true));
+    maps
 }
+
 
 /// The map both the page and the match use.
 pub fn select_map(setup: &Mutex<SkirmishSetup>, map: &str) {
@@ -144,10 +136,10 @@ impl fmt::Display for StartError {
 /// player's choices and queue NewGame with a frozen copy of the lobby.
 pub fn start(
     cache: &Mutex<MapCache>,
-    effects: &mut WindowEventEffects<'_>,
+    effects: &mut UiEffects<'_>,
 ) -> Result<(), StartError> {
     let handle = effects
-        .window_manager_owner
+        .ui_owner
         .expect("skirmish start requires its receiving client")
         .skirmish_setup();
     let mut setup = lock(&handle);
@@ -164,7 +156,7 @@ pub fn start(
     if setup.lobby().get_num_players() > limit {
         return Err(StartError::TooManyPlayers { limit });
     }
-    if !crate::cd_check::is_first_cd_present() {
+    if !super::campaign_launch::game_data_present() {
         return Err(StartError::GameDataUnavailable);
     }
 
@@ -279,13 +271,13 @@ mod tests {
     }
 
     fn press_start(
-        owner: &WindowManagerOwner,
+        owner: &UiOwner,
         cache: &Mutex<MapCache>,
     ) -> (Result<(), StartError>, Vec<GameMessage>) {
         let mut messages = Vec::new();
         let result = {
-            let mut effects = WindowEventEffects::new(&mut messages);
-            effects.window_manager_owner = Some(owner);
+            let mut effects = UiEffects::new(&mut messages);
+            effects.ui_owner = Some(owner);
             effects.menu_world = Some(Default::default());
             start(cache, &mut effects)
         };
@@ -295,7 +287,7 @@ mod tests {
     #[test]
     fn start_queues_the_receiving_clients_lobby() {
         crate::test_support::ensure_ambient_host();
-        let (owner, peer) = (WindowManagerOwner::new(), WindowManagerOwner::new());
+        let (owner, peer) = (UiOwner::new(), UiOwner::new());
         let cache = maps_for(&[("maps/a.map", 4), ("maps/b.map", 4)]);
         select_map(&owner.skirmish_setup(), "maps/b.map");
         select_map(&peer.skirmish_setup(), "maps/a.map");
@@ -315,7 +307,7 @@ mod tests {
     #[test]
     fn a_crowded_or_missing_map_is_refused_without_changing_the_lobby() {
         crate::test_support::ensure_ambient_host();
-        let owner = WindowManagerOwner::new();
+        let owner = UiOwner::new();
         let cache = maps_for(&[("maps/small.map", 2)]);
         let handle = owner.skirmish_setup();
         for index in 0..3 {
@@ -339,7 +331,7 @@ mod tests {
     #[test]
     fn the_background_battle_is_never_launched() {
         crate::test_support::ensure_ambient_host();
-        let owner = WindowManagerOwner::new();
+        let owner = UiOwner::new();
         let cache = maps_for(&[("maps/b.map", 4), ("maps/a.map", 4)]);
         select_map(&owner.skirmish_setup(), "Maps/ShellMapMD/ShellMapMD.map");
         let (result, messages) = press_start(&owner, &cache);

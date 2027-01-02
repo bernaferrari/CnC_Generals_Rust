@@ -44,53 +44,17 @@ impl GameClient {
         ));
     }
 
-    pub fn load_screen_runtime_mut<'a>(
+    /// This client's loading screen with the services it uses.
+    pub fn load_screen<'a>(
         &'a mut self,
-        menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
-    ) -> crate::gui::load_screen::LoadScreenOperation<'a> {
-        crate::gui::load_screen::LoadScreenOperation {
-            state: &mut self.loading.load_screen_runtime,
-            windows: &self.ui.window_manager_owner,
-            first_load: &mut self.shell.shell_game_first_load,
-            renderer: self.ui.ui_renderer.as_mut(),
-            message_stream: &mut self.input.message_stream,
-            effects: crate::gui::game_window::WindowEventEffects {
-                cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
-                control_bar_observation: None,
-                menu_audio: Some(menu_audio),
-                input_provenance:
-                    crate::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-                standalone_view: None,
-                client_frame: Some(self.frame),
-                logic_frame: None,
-                ui: self.subsystem_manager.in_game_ui.as_mut(),
-                payloads: Default::default(),
-                pending_window_callbacks: Default::default(),
-                diplomacy_world: None,
-                manager: None,
-                menus: Some(self.shell.menu_manager.receiving_menus(self.input.authority)),
-                ime: Some(&mut self.ui.ime),
-                window_manager_owner: Some(&self.ui.window_manager_owner),
-                selected_window: None,
-                lent_windows: Vec::new(),
-                emitted_messages: &mut self.loading.load_screen_messages,
-                pending_control_bar_clicks: None,
-                campaign_manager: Some(&mut self.shell.campaign_manager),
-                main_menu: Some(&mut self.shell.main_menu),
-                menu_world: None,
-                menu_host: Some(&mut self.shell.menu_host),
-                script_display: Some(&mut self.scripts.display),
-                window_videos: Some(&mut self.media.window_videos.loading),
-                pending_main_menu_actions: Vec::new(),
-            },
+        audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
+    ) -> crate::gui::load_screen::LoadScreen<'a> {
+        crate::gui::load_screen::LoadScreen {
+            state: &mut self.loading.load_screen,
+            campaign: &self.shell.campaign_manager,
+            generals: self.shell.menu_manager.challenge_generals(),
+            audio,
         }
-    }
-    pub fn play_radar_movie(&mut self, name: &str) -> bool {
-        crate::gui::window_video_manager::play_radar_movie_for_owner(
-            &self.ui.window_manager_owner,
-            &mut self.media.window_videos.in_game,
-            name,
-        )
     }
 
     fn draw_drawable_icon_ui(&mut self) {
@@ -503,34 +467,17 @@ impl GameClient {
                         // anchored at the health-box right edge + (1,1).
                         // SCALE_ICONS_WITH_ZOOM_ML is off in retail ZH, so
                         // objScale is 1.0 (native mapped-image size).
-                        let _ = self.ui.window_manager_owner.with_manager(|manager| {
-                            let mut draw_context =
-                                crate::gui::window_draw_context::WindowDrawContext {
-                                    shell_scheme: None,
-                                    renderer: Some(&mut *renderer),
-                                    display: display_facts.clone(),
-                                    ime: Some(&self.ui.ime),
-                                    manager: Some(manager),
-                                    receiving_power: None,
-                                    receiving_images: None,
-                                    ..Default::default()
-                                };
-                            if let Some(image) = manager.win_find_image(name) {
-                                let w = image.width.max(1);
-                                let h = image.height.max(1);
-                                let x1 = (bar_x + bar_w).round() as i32 + 1;
-                                let y1 = bar_y.round() as i32 + 1;
-                                manager.win_draw_image(
-                                    &image,
-                                    x1,
-                                    y1,
-                                    x1 + w,
-                                    y1 + h,
-                                    crate::gui::WIN_COLOR_UNDEFINED,
-                                    &mut draw_context,
-                                );
-                            }
-                        });
+                        crate::display::image::draw_mapped_image(
+                            renderer,
+                            &display_facts,
+                            name,
+                            [1.0; 4],
+                            |(width, height)| {
+                                let x = (bar_x + bar_w).round() as i32 + 1;
+                                let y = bar_y.round() as i32 + 1;
+                                [x, y, x + width.max(1), y + height.max(1)]
+                            },
+                        );
                     }
                 }
 
@@ -545,33 +492,13 @@ impl GameClient {
                             "SCPAmmoEmpty"
                         };
                         let x = bar_x + (i as f32) * (pip + 1.0);
-                        let drew = self.ui.window_manager_owner.with_manager(|manager| {
-                            let mut draw_context =
-                                crate::gui::window_draw_context::WindowDrawContext {
-                                    shell_scheme: None,
-                                    renderer: Some(&mut *renderer),
-                                    display: display_facts.clone(),
-                                    ime: Some(&self.ui.ime),
-                                    manager: Some(manager),
-                                    receiving_power: None,
-                                    receiving_images: None,
-                                    ..Default::default()
-                                };
-                            if let Some(image) = manager.win_find_image(name) {
-                                manager.win_draw_image(
-                                    &image,
-                                    x as i32,
-                                    pip_y as i32,
-                                    (x + pip) as i32,
-                                    (pip_y + pip) as i32,
-                                    crate::gui::WIN_COLOR_UNDEFINED,
-                                    &mut draw_context,
-                                );
-                                true
-                            } else {
-                                false
-                            }
-                        });
+                        let drew = crate::display::image::draw_mapped_image(
+                            renderer,
+                            &display_facts,
+                            name,
+                            [1.0; 4],
+                            |_| [x as i32, pip_y as i32, (x + pip) as i32, (pip_y + pip) as i32],
+                        );
                         if !drew {
                             let color = if filled {
                                 [0.95, 0.85, 0.2, 1.0]
@@ -596,39 +523,19 @@ impl GameClient {
                         let name = if filled { "SCPPipFull" } else { "SCPPipEmpty" };
                         let x = bar_x + (i as f32) * (pip + 1.0);
                         let tint = if !filled {
-                            crate::gui::WIN_COLOR_UNDEFINED
+                            [1.0; 4]
                         } else if infantry {
-                            0xFF00_FF00 // C++ INFANTRY_COLOR GameMakeColor(0,255,0,255)
+                            [0.0, 1.0, 0.0, 1.0] // C++ INFANTRY_COLOR GameMakeColor(0,255,0,255)
                         } else {
-                            0xFF00_00FF // C++ NON_INFANTRY_COLOR GameMakeColor(0,0,255,255)
+                            [0.0, 0.0, 1.0, 1.0] // C++ NON_INFANTRY_COLOR GameMakeColor(0,0,255,255)
                         };
-                        let drew = self.ui.window_manager_owner.with_manager(|manager| {
-                            let mut draw_context =
-                                crate::gui::window_draw_context::WindowDrawContext {
-                                    shell_scheme: None,
-                                    renderer: Some(&mut *renderer),
-                                    display: display_facts.clone(),
-                                    ime: Some(&self.ui.ime),
-                                    manager: Some(manager),
-                                    receiving_power: None,
-                                    receiving_images: None,
-                                    ..Default::default()
-                                };
-                            if let Some(image) = manager.win_find_image(name) {
-                                manager.win_draw_image(
-                                    &image,
-                                    x as i32,
-                                    pip_y as i32,
-                                    (x + pip) as i32,
-                                    (pip_y + pip) as i32,
-                                    tint,
-                                    &mut draw_context,
-                                );
-                                true
-                            } else {
-                                false
-                            }
-                        });
+                        let drew = crate::display::image::draw_mapped_image(
+                            renderer,
+                            &display_facts,
+                            name,
+                            tint,
+                            |_| [x as i32, pip_y as i32, (x + pip) as i32, (pip_y + pip) as i32],
+                        );
                         if !drew {
                             let color = if !filled {
                                 [0.25, 0.25, 0.25, 0.8]
