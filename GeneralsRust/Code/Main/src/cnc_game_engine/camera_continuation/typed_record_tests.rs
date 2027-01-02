@@ -192,7 +192,7 @@ mod tests {
         let peer_before = peer.capture_camera_continuation().unwrap();
         let (mut modes, mut rotating, mut anchor) = (LookAtHostModes::default(), false, None);
         {
-            let (frame, _, _) = client.split_frame_snow_and_drawable_presence();
+            let (frame, _, _) = client.split_frame_snow_and_drawable_owner();
             CameraInputLoan::new(&mut modes, &mut rotating, &mut anchor, frame)
                 .begin_mmb((100., 100.), &world);
         }
@@ -209,7 +209,7 @@ mod tests {
         let (mut restored_rotating, mut restored_anchor) =
             (decoded.0.input.is_mmb_rotating, decoded.0.input.mmb_anchor);
         let mut recent = |world: &crate::game_logic::GameLogic| {
-            let (frame, _, _) = client.split_frame_snow_and_drawable_presence();
+            let (frame, _, _) = client.split_frame_snow_and_drawable_owner();
             CameraInputLoan::new(
                 &mut restored,
                 &mut restored_rotating,
@@ -228,7 +228,7 @@ mod tests {
         let owner_before = world.capture_camera_continuation().unwrap();
         client.set_frame(42);
         peer_client.set_frame(38);
-        let (frame, _, _) = client.split_frame_snow_and_drawable_presence();
+        let (frame, _, _) = client.split_frame_snow_and_drawable_owner();
         assert!(
             !CameraInputLoan::new(
                 &mut restored,

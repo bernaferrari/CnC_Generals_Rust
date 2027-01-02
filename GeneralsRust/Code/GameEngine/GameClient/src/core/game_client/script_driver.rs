@@ -213,9 +213,6 @@ impl GameClient {
         world: &mut gamelogic::system::game_logic::GameLogic,
         operation: impl FnOnce(&mut dyn ScriptExecutionDriver) -> generals_sim::GameLogicResult<R>,
     ) -> generals_sim::GameLogicResult<R> {
-        self.scripts
-            .display
-            .bind(self.subsystem_manager.display.as_ref());
         let mut messages = Vec::new();
         let logic_frame = world.get_frame();
         let text = &*self.localization.game_text_store;

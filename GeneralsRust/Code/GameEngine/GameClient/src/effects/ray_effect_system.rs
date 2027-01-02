@@ -406,90 +406,6 @@ pub fn reset_ray_effects() {
     })
 }
 
-fn update_ray_store_in_world(
-    store: &mut RayEffectStore,
-    world: &std::sync::Arc<WorldServices>,
-    current_frame: u32,
-) {
-    if store.frame == 0 && current_frame > 0 {
-        for slot in &mut store.slots {
-            if let Some(ray) = slot.as_mut() {
-                if ray.created_frame == 0 && ray.expire_frame != 0 {
-                    let life = ray.expire_frame;
-                    let fade = ray.expire_frame.saturating_sub(ray.fade_start_frame);
-                    let max_i = life.saturating_sub(fade);
-                    ray.created_frame = current_frame;
-                    ray.fade_start_frame = current_frame.saturating_add(max_i);
-                    ray.expire_frame = ray.fade_start_frame.saturating_add(fade.max(1));
-                }
-            }
-        }
-    }
-    store.frame = current_frame;
-    for slot in &mut store.slots {
-        let Some(ray) = slot.as_mut() else {
-            continue;
-        };
-        if ray.expire_frame == 0 {
-            ray.width_scalar = 1.0;
-            continue;
-        }
-        if current_frame >= ray.expire_frame {
-            let id = ray.drawable_id;
-            let from_template = ray.from_template_drawable;
-            *slot = None;
-            if from_template {
-                gamelogic::helpers::TheGameClient::destroy_drawable_in(world, id);
-                return update_ray_store_in_world(store, world, current_frame);
-            }
-            continue;
-        }
-        if current_frame < ray.fade_start_frame {
-            ray.width_scalar = 1.0;
-        } else {
-            let fade_len = ray.expire_frame.saturating_sub(ray.fade_start_frame).max(1);
-            let elapsed = current_frame.saturating_sub(ray.fade_start_frame);
-            ray.width_scalar = (1.0 - elapsed as f32 / fade_len as f32).clamp(0.0, 1.0);
-        }
-    }
-}
-
-/// Receiving-world form of [`update_ray_effects`]. Expiration destruction uses
-/// the same world that created the template drawable.
-pub fn update_ray_effects_in_world(
-    world: &std::sync::Arc<WorldServices>,
-    current_frame: u32,
-) {
-    let Some(effect_stores) = tracer_ray_effect_stores_in(world) else {
-        return;
-    };
-    let mut ray_state = effect_stores.lock_rays();
-    update_ray_store_in_world(&mut ray_state, world, current_frame);
-}
-
-/// GPU line endpoints for the registered ray (start → end).
-pub fn bake_ray_effect_gpu_endpoints(effect: &LiveRayEffect) -> ([f32; 3], [f32; 3], [f32; 3]) {
-    (effect.start, effect.midpoint, effect.end)
-}
-
-/// wgpu line-list for `W3DGameClient::createRayEffectByTemplate`:
-/// drawable at C++ midpoint, beam from registered start → end.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RayEffectGpuMesh {
-    pub vertices: Vec<[f32; 3]>,
-    pub indices: Vec<u16>,
-    pub midpoint: [f32; 3],
-}
-
-pub fn bake_ray_effect_gpu_mesh(effect: &LiveRayEffect) -> RayEffectGpuMesh {
-    let (start, midpoint, end) = bake_ray_effect_gpu_endpoints(effect);
-    RayEffectGpuMesh {
-        vertices: vec![start, end],
-        indices: vec![0, 1],
-        midpoint,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -611,11 +527,6 @@ mod tests {
         assert_eq!(rays[0].end, exp_end);
         assert_eq!(rays[0].midpoint, exp_mid);
         assert_eq!(rays[0].midpoint, ray_effect_midpoint(exp_start, exp_end));
-
-        let mesh = bake_ray_effect_gpu_mesh(&rays[0]);
-        assert_eq!(mesh.vertices, vec![exp_start, exp_end]);
-        assert_eq!(mesh.indices, vec![0, 1]);
-        assert_eq!(mesh.midpoint, exp_mid);
 
         assert!(get_ray_effect_data_in_state(&effect_stores.lock_rays(), rays[0].drawable_id).is_some());
         assert!(delete_ray_effect_in_state(&mut effect_stores.lock_rays(), rays[0].drawable_id));

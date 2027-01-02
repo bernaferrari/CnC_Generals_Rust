@@ -354,10 +354,10 @@ impl CnCGameEngine {
         );
         let logical_size =
             logical_window_extent_for_mode(&self.application.window, self.host.headless);
-        let (mut load, _default_pump) = self
+        let mut load = self
             .control
             .game_client
-            .split_load_screen_services(&mut audio);
+            .load_screen_runtime_mut(&mut audio);
         if !load.has_renderer() {
             return Err("native load screen has no receiving UI renderer".into());
         }

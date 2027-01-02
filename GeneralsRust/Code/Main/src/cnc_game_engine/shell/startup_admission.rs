@@ -133,8 +133,8 @@ impl CnCGameEngine {
                                     audio_view,
                                 );
                                 let mut client = game_client.borrow_mut();
-                                let (mut load_owner, _default_pump) =
-                                    client.split_load_screen_services(&mut audio);
+                                let mut load_owner =
+                                    client.load_screen_runtime_mut(&mut audio);
                                 Self::pump_cpp_load_screen_progress(
                                     &mut pump,
                                     kind,

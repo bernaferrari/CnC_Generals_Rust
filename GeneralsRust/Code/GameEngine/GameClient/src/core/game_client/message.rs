@@ -26,11 +26,3 @@ pub trait VideoPlayerInterface: SubsystemInterface + Send + Sync {
     // For now it's just a marker trait
 }
 
-fn map_client_time_of_day_to_ini(time_of_day: TimeOfDay) -> IniTimeOfDay {
-    match time_of_day {
-        TimeOfDay::Morning => IniTimeOfDay::Morning,
-        TimeOfDay::Afternoon => IniTimeOfDay::Afternoon,
-        TimeOfDay::Evening => IniTimeOfDay::Evening,
-        TimeOfDay::Night => IniTimeOfDay::Night,
-    }
-}

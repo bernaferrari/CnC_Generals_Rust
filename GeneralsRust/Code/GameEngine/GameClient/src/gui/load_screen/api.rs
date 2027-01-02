@@ -1,7 +1,5 @@
 // Split from `gui/load_screen.rs` dump. Included by `load_screen/mod.rs`.
 
-use crate::display::DisplayInterface;
-
 pub fn select_load_screen(request: LoadScreenRequest) -> Option<LoadScreenKind> {
     match request.mode {
         LoadScreenGameMode::Shell | LoadScreenGameMode::Replay => Some(LoadScreenKind::ShellGame),

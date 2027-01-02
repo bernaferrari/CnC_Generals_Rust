@@ -1,7 +1,7 @@
 //! Grow-only frame geometry ring and auxiliary effect passes (weather, tracers/rays, heat haze).
 
 use super::draw::begin_load_pass;
-use super::{FieldShader, ParticleRenderer, ParticleShaderType, ParticleUniforms, ParticleVertex, TracerRayFxRenderInput};
+use super::{FieldShader, ParticleRenderer, ParticleShaderType, ParticleUniforms, ParticleVertex};
 
 /// Bound texture reads, not just writes. Ordinary fans have a displaced
 /// centre UV. Rising air carries animation phase there instead. The scene
@@ -144,104 +144,6 @@ impl FrameGeometryRing {
 }
 
 impl ParticleRenderer {
-
-    /// Submit FXList tracer streaks and ray beams into the live wgpu pass.
-    pub fn render_tracer_and_ray_fx(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        depth_view: &wgpu::TextureView,
-        uniforms: &ParticleUniforms,
-        input: &TracerRayFxRenderInput<'_>,
-    ) {
-        let mut vertices = Vec::new();
-        for mesh in input.tracer_meshes {
-            if mesh.vertices.len() < 4 {
-                continue;
-            }
-            let start = mesh.vertices[0].position;
-            let end = mesh.vertices[2].position;
-            let dx = end[0] - start[0];
-            let dy = end[1] - start[1];
-            let dz = end[2] - start[2];
-            let length = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
-            let p0 = mesh.vertices[0].position;
-            let p1 = mesh.vertices[1].position;
-            let wx = p1[0] - p0[0];
-            let wy = p1[1] - p0[1];
-            let wz = p1[2] - p0[2];
-            let width = (wx * wx + wy * wy + wz * wz).sqrt().max(0.05);
-            let color = mesh.vertices[0].color;
-            vertices.push(ParticleVertex {
-                position: [
-                    (start[0] + end[0]) * 0.5,
-                    (start[1] + end[1]) * 0.5,
-                    (start[2] + end[2]) * 0.5,
-                ],
-                size: [length, width],
-                color,
-                uv_rect: [0.0, 0.0, 1.0, 1.0],
-                rotation: dy.atan2(dx),
-                alpha: color[3],
-                billboard: 1.0,
-                contact_plane: [0., 0., 0., 1.],
-                ceiling_plane: [0., 0., 0., 1.],
-            });
-        }
-        for ray in input.rays {
-            let dx = ray.end[0] - ray.start[0];
-            let dy = ray.end[1] - ray.start[1];
-            let dz = ray.end[2] - ray.start[2];
-            let length = (dx * dx + dy * dy + dz * dz).sqrt().max(0.001);
-            let alpha = ray.width_scalar.clamp(0.0, 1.0);
-            let width = (ray.outer_beam_width * alpha.max(0.05)).max(0.05);
-            let mut color = ray.color;
-            color[3] *= alpha;
-            if !ray.texture_name.is_empty() {
-                self.ensure_authored_texture_loaded(&ray.texture_name);
-            }
-            vertices.push(ParticleVertex {
-                position: ray.midpoint,
-                size: [length, width],
-                color,
-                uv_rect: [0.0, 0.0, 1.0, 1.0],
-                rotation: dy.atan2(dx),
-                alpha,
-                billboard: 1.0,
-                contact_plane: [0., 0., 0., 1.],
-                ceiling_plane: [0., 0., 0., 1.],
-            });
-        }
-        if vertices.is_empty() {
-            return;
-        }
-        self.scene_view.write_raw_uniforms(&self.queue, uniforms);
-        let vertex_buffer =
-            self.geometry_ring
-                .alloc(&self.device, &self.queue, bytemuck::cast_slice(&vertices));
-        {
-            let mut render_pass =
-                begin_load_pass(encoder, "Tracer Ray FX Render Pass", view, depth_view);
-            let pipeline = self
-                .pipelines
-                .select_full_res(
-                    ParticleShaderType::Additive,
-                    FieldShader::Classic,
-                    false,
-                    false,
-                    false,
-                )
-                .expect("additive pipeline exists");
-            render_pass.set_pipeline(pipeline);
-            render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
-            render_pass.set_bind_group(1, &self.default_bind_group, &[]);
-            render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
-            render_pass.set_vertex_buffer(1, vertex_buffer.slice(..));
-            render_pass.draw(0..4, 0..vertices.len() as u32);
-        }
-        self.stats.draw_calls += 1;
-        self.stats.particles_rendered += vertices.len();
-    }
 
     pub fn render_heat_haze_with_detail(
         &mut self,

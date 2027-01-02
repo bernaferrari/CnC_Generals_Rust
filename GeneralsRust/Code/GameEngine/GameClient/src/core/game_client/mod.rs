@@ -24,20 +24,15 @@ use crate::ClientInstant as Instant;
 
 use glam;
 
-use crate::assets::{AssetConfig, AssetHandle, AssetManager, AssetPriority};
-use crate::audio::GameAudio;
-use crate::audio::{AudioEngine, AudioEventQueue, MusicSystem, SpeechSystem};
 use crate::core::Region3D;
 use crate::core::script_action_handler::{
-    GameClientScriptActionHandler, apply_pending_script_display_state, reset_script_action_runtime_state,
+    GameClientScriptActionHandler, reset_script_action_runtime_state,
 };
 use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
     HeaderTemplateManagerSubsystem, InGameUISubsystem, TerrainVisualStub, VideoPlayerSubsystem,
     create_keyboard, create_mouse,
 };
-use crate::display::DisplayInterface;
-use crate::display::display::Display as GraphicsDisplay;
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
 use crate::display::view::with_tactical_view_ref;
 use crate::drawable::*;
@@ -53,7 +48,6 @@ use crate::message_stream::command_router::route_commands_to_gamelogic;
 use crate::message_stream::game_message::GameMessageType;
 use crate::message_stream::GameMessage;
 use crate::network::{NetworkBridgeHandle, is_network_command_message};
-use crate::platform::PlatformContext;
 use crate::system::beacon_display;
 use crate::system::{
     BeaconNotification, Coord3D, GameMessageResult, SubsystemInterface, TimeOfDay,
@@ -76,7 +70,7 @@ use generals_game_domain::primitives::{INVALID_ID, ObjectID, Real};
 use generals_presentation::client_dto::{TerrainUnitMovedInfo, TruckDrawLivePhysics};
 use gamelogic::helpers::{
     TerrainTreeEvent, TheGameClient, TheGameLogic, TheScriptEngine,
-    register_animation_metadata_hook, register_scorch_hook, register_terrain_tree_hook,
+    register_scorch_hook, register_terrain_tree_hook,
     register_terrain_unit_moved_hook,
 };
 use gamelogic::object::Object as GameLogicObject;
@@ -142,7 +136,6 @@ include!("presentation_specialized_draw.rs");
 
 include!("live_slot.rs");
 include!("errors.rs");
-include!("animation.rs");
 include!("shadows.rs");
 include!("client_types.rs");
 include!("subsystem.rs");

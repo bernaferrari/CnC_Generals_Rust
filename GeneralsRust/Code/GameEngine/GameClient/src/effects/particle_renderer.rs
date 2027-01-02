@@ -360,22 +360,6 @@ fn particle_streak_segment(
     vertex
 }
 
-/// Explicit receiving-client tracer/ray inputs for the legacy compatibility
-/// beam pass. Empty slices are the correct ownerless/no-client input.
-pub struct TracerRayFxRenderInput<'a> {
-    pub tracer_meshes: &'a [crate::effects::tracer_fx::TracerGpuMesh],
-    pub rays: &'a [crate::effects::ray_effect_system::LiveRayEffect],
-}
-
-impl TracerRayFxRenderInput<'_> {
-    pub fn empty() -> Self {
-        Self {
-            tracer_meshes: &[],
-            rays: &[],
-        }
-    }
-}
-
 /// Particle rendering statistics.
 #[derive(Debug, Default)]
 pub struct ParticleRenderStats {

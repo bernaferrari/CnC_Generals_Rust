@@ -1,12 +1,5 @@
 // Client state and loaded-map handle.
 
-/// Tracks the currently loaded map asset
-#[derive(Debug, Clone)]
-struct LoadedMap {
-    name: String,
-    handle: AssetHandle,
-}
-
 /// Which receiving runtime owns player-camera input. Main handles native raw
 /// events and held-key steps directly; attaching Core LookAt as well would
 /// execute the same camera action twice against the native world.
@@ -94,7 +87,6 @@ struct ClientLoading {
     load_screen_runtime: crate::gui::load_screen::LoadScreenRuntime,
     load_screen_messages: Vec<crate::message_stream::game_message::GameMessage>,
     map_cache_manager: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>>,
-    loaded_map: Option<LoadedMap>,
 }
 
 pub(crate) struct ClientEnvironment {
@@ -123,7 +115,6 @@ impl Default for ClientEnvironment {
 struct ClientEffects {
     command_hints: crate::gui::command_hints::CommandHintState,
     owned_world_animations: OwnedWorldAnimations,
-    smudge_manager: Option<std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>>>,
     snow: crate::snow::SnowManager,
     snow_definition: crate::snow::WeatherSetting,
     snow_base_definition: crate::snow::WeatherSetting,
@@ -191,47 +182,6 @@ pub(crate) struct ClientAudio {
         Option<std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>>,
     /// Cue admission identity shared by the engine's receiving audio producers.
     pub(crate) native_audio_instance: game_engine::common::audio::AudioInstance,
-    /// C++ GameAudio random stream (`GameAudioRandomValue`) for this instance.
-    pub(crate) random: game_engine::common::random_value::RandomState,
-    standalone: Option<StandalonePlayback>,
-}
-
-/// A hosted client uses the host's device. A standalone client has one playback
-/// stack only when the platform audio device could be opened.
-struct StandalonePlayback {
-    event_queue: AudioEventQueue,
-    music: MusicSystem,
-    speech: SpeechSystem,
-    engine: AudioEngine,
-}
-
-impl StandalonePlayback {
-    fn open() -> Option<Self> {
-        let engine = AudioEngine::new().ok()?;
-        Some(Self {
-            event_queue: AudioEventQueue::new(256),
-            music: MusicSystem::new(),
-            speech: SpeechSystem::new(),
-            engine,
-        })
-    }
-
-    fn update(&mut self) {
-        for request in self.event_queue.drain() {
-            use crate::audio::AudioRequest;
-            match request {
-                AudioRequest::Play { event, .. } => {
-                    let _ = self.engine.play_event(&event.event_name, event.position);
-                }
-                // The standalone backend currently implements pause as stop.
-                AudioRequest::Pause { handle } | AudioRequest::Stop { handle } => {
-                    self.engine.stop_event(handle);
-                }
-            }
-        }
-        self.music.update(&mut self.engine);
-        self.speech.update(&mut self.engine);
-    }
 }
 
 #[derive(Default)]
@@ -286,7 +236,6 @@ pub struct GameClient {
     pub(crate) ui: ClientUi,
     pub(crate) shell: ClientShell,
     pub(crate) scripts: ClientScripts,
-    pub(crate) draw_schedule: crate::display::client_draw_schedule::ClientDrawScheduleState,
     input: ClientInput,
     media: ClientMedia,
     loading: ClientLoading,

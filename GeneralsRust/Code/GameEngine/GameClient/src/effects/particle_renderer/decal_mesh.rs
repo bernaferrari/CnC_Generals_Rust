@@ -198,23 +198,6 @@ fn build_decal_batches(
 
 impl ParticleRenderer {
 
-    /// Draw `decals` using the receiving world's terrain observation.
-    pub fn render_decals_with_ground_height(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        view: &wgpu::TextureView,
-        depth_view: &wgpu::TextureView,
-        decals: &[DecalRenderItem],
-        uniforms: &ParticleUniforms,
-        ground_height: Option<&ParticleGroundHeight<'_>>,
-    ) {
-        if decals.is_empty() {
-            return;
-        }
-        let mut render_pass = begin_load_pass(encoder, "Decal Render Pass", view, depth_view);
-        self.record_decals_with_ground_height(&mut render_pass, decals, uniforms, ground_height);
-    }
-
     /// Draw `decals` into an open scene pass (C++ `flushDecals`).
     pub fn record_decals(
         &mut self,

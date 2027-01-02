@@ -34,7 +34,6 @@ use crate::message_stream::game_message::GameMessageType;
 
     #[test]
     fn direct_and_menu_cues_share_one_client_scope_on_a_shared_device() {
-        use crate::audio::GameAudio;
         use crate::gui::menu_audio::{CommonMenuAudioService, MenuAudioEffects, MenuAudioView};
         use crate::system::SubsystemInterface;
         use game_engine::common::audio::game_audio::{
@@ -560,112 +559,14 @@ use crate::message_stream::game_message::GameMessageType;
             return;
         }
         let global_data = game_engine::common::ini::ini_game_data::ensure_global_data();
-        let saved_no_draw = global_data.read().diagnostics.no_draw;
-        let saved_logic_frame = gamelogic::system::game_logic::get_game_logic()
-            .lock()
-            .map(|logic| logic.get_current_frame())
-            .unwrap_or(0);
+        let mut no_draw_until = |frame| global_data.write().diagnostics.no_draw = frame;
 
-        {
-            global_data.write().diagnostics.no_draw = 10;
-            if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-                logic.set_current_frame(1);
-            }
-            let client = GameClient::new().expect("GameClient::new should succeed");
-            assert!(client.should_skip_visual_updates_for_no_draw());
-        }
-
-        {
-            global_data.write().diagnostics.no_draw = 1;
-            if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-                logic.set_current_frame(1);
-            }
-            let client = GameClient::new().expect("GameClient::new should succeed");
-            assert!(!client.should_skip_visual_updates_for_no_draw());
-        }
-
-        {
-            global_data.write().diagnostics.no_draw = u32::MAX;
-            if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-                logic.set_current_frame(0);
-            }
-            let client = GameClient::new().expect("GameClient::new should succeed");
-            assert!(!client.should_skip_visual_updates_for_no_draw());
-        }
-
-        global_data.write().diagnostics.no_draw = saved_no_draw;
-        if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-            logic.set_current_frame(saved_logic_frame);
-        }
-    }
-
-    #[test]
-    fn test_freeze_visual_time_same_frame_guard_uses_logic_frame() {
-        crate::test_support::ensure_ambient_host();
-        let saved_logic_frame = gamelogic::system::game_logic::get_game_logic()
-            .lock()
-            .map(|logic| logic.get_current_frame())
-            .unwrap_or(0);
-        let saved_paused = TheGameLogic::is_game_paused();
-        let (saved_script_frozen, saved_debug_frozen) =
-            if let Ok(engine_guard) = gamelogic::get_script_engine().read() {
-                if let Some(engine) = engine_guard.as_ref() {
-                    (
-                        engine.is_time_frozen_script(),
-                        engine.is_time_frozen_debug(),
-                    )
-                } else {
-                    (false, false)
-                }
-            } else {
-                (false, false)
-            };
-
-        TheGameLogic::set_game_paused(false, false);
-        if let Ok(mut engine_guard) = gamelogic::get_script_engine().write() {
-            if let Some(engine) = engine_guard.as_mut() {
-                engine.do_unfreeze_time();
-                engine.set_time_frozen_debug(false);
-            }
-        }
-
-        let mut client = GameClient::new().expect("GameClient::new should succeed");
-        client.set_frame(100);
-        assert!(
-            !client.should_freeze_visual_time(),
-            "first pass at a logic frame should not freeze when no freeze flags are set"
-        );
-        assert!(
-            client.should_freeze_visual_time(),
-            "second pass in the same logic frame should freeze (C++ lastFrame == m_frame guard)"
-        );
-
-        client.set_frame(100);
-        assert!(
-            client.should_freeze_visual_time(),
-            "same host logic frame must remain frozen"
-        );
-
-        client.set_frame(101);
-        assert!(
-            !client.should_freeze_visual_time(),
-            "advancing simulation frame should clear same-frame freeze guard"
-        );
-
-        TheGameLogic::set_game_paused(saved_paused, false);
-        if let Ok(mut engine_guard) = gamelogic::get_script_engine().write() {
-            if let Some(engine) = engine_guard.as_mut() {
-                if saved_script_frozen {
-                    engine.do_freeze_time();
-                } else {
-                    engine.do_unfreeze_time();
-                }
-                engine.set_time_frozen_debug(saved_debug_frozen);
-            }
-        }
-        if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-            logic.set_current_frame(saved_logic_frame);
-        }
+        no_draw_until(10);
+        assert!(GameClient::no_draw_active(1));
+        no_draw_until(1);
+        assert!(!GameClient::no_draw_active(1));
+        no_draw_until(u32::MAX);
+        assert!(!GameClient::no_draw_active(0));
     }
 
     #[test]
@@ -688,66 +589,6 @@ use crate::message_stream::game_message::GameMessageType;
         let client = client.unwrap();
         assert_eq!(client.get_frame(), 0);
         assert!(!client.initialized);
-    }
-
-    #[test]
-    fn test_startup_movie_action_prefers_logo_before_after_intro() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            startup_movie_action(true, true, true, true),
-            Some(StartupMovieAction::PlayLogo("EALogoMovie"))
-        );
-    }
-
-    #[test]
-    fn test_startup_movie_action_only_plays_sizzle_when_pending() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            startup_movie_action(false, true, true, true),
-            Some(StartupMovieAction::PlaySizzle("Sizzle"))
-        );
-        assert_eq!(
-            startup_movie_action(false, true, true, false),
-            Some(StartupMovieAction::FinalizeStartup)
-        );
-    }
-
-    #[test]
-    fn test_startup_movie_action_ignores_sizzle_when_after_intro_is_clear() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(startup_movie_action(false, false, true, true), None);
-    }
-
-    #[test]
-    fn update_startup_movies_without_display_finishes_movie_state() {
-        crate::test_support::ensure_ambient_host();
-        init_global_data();
-        let global_data = get_global_data().expect("global data should be initialized");
-        {
-            let mut global = global_data.write();
-            global.files.initial_file = "Maps\\TestMap\\TestMap.map".to_string();
-            global.media.play_intro = true;
-            global.media.after_intro = false;
-            global.media.play_sizzle = true;
-            global.media.break_the_movie = false;
-            global.media.allow_exit_out_of_movies = false;
-        }
-
-        let mut client = GameClient::new().expect("GameClient::new should succeed");
-        client.shell.startup_sizzle_pending = true;
-        assert!(client.subsystem_manager.display.is_none());
-
-        client
-            .update_startup_movies()
-            .expect("movie fallback should finish without display");
-
-        let global = global_data.read();
-        assert!(!global.media.play_intro);
-        assert!(!global.media.after_intro);
-        assert!(global.media.break_the_movie);
-        assert!(global.media.allow_exit_out_of_movies);
-        assert!(!client.shell.startup_sizzle_pending);
-        assert!(!client.startup_movies_active());
     }
 
     #[test]

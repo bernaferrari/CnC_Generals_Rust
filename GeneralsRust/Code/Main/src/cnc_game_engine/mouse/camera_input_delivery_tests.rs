@@ -40,7 +40,7 @@ fn loan<'a>(
     rotating: &'a mut bool,
     anchor: &'a mut Option<(f32, f32)>,
 ) -> CameraInputLoan<'a> {
-    let (frame, _snow, _presence) = client.split_frame_snow_and_drawable_presence();
+    let (frame, _snow, _presence) = client.split_frame_snow_and_drawable_owner();
     CameraInputLoan::new(modes, rotating, anchor, frame)
 }
 #[test]

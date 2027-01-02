@@ -267,24 +267,6 @@ impl PresentationProjectileStream {
         .segments(geometry.lines)
     }
 
-    #[cfg(feature = "game_client")]
-    pub fn from_bridge_submission(
-        submission: game_client::render_bridge::ProjectileStreamSubmission,
-    ) -> Vec<Self> {
-        Self {
-            shooter_id: ObjectId(submission.drawable_id),
-            stream_name: String::new(),
-            points: Vec::new(),
-            target_id: None,
-            texture_name: submission.texture_name,
-            width: Some(submission.width),
-            tile_factor: Some(submission.tile_factor),
-            scroll_rate: Some(submission.scroll_rate),
-        }
-        .segments(submission.lines)
-        .collect()
-    }
-
     /// A retarget or dead projectile splits the W3D polyline. Convert each
     /// continuous run from C++ Z-up without reconnecting the gaps.
     fn segments(self, lines: Vec<Vec<Vec3>>) -> impl Iterator<Item = Self> {

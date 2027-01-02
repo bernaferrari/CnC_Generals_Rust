@@ -173,6 +173,4 @@ struct UiCameraControls {
     zooming_in: bool,
     /// C++: m_cameraZoomingOut (InGameUI.h:822) — KP2
     zooming_out: bool,
-    /// C++: m_cameraTrackingDrawable (InGameUI.h:821)
-    tracking_drawable: bool,
 }

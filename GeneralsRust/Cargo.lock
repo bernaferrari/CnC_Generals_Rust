@@ -2005,19 +2005,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "crossbeam"
-version = "0.8.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e71406cd8807725f7ac2f999a4cdd32e98f829fdf65f528343cebf945e41df1e"
-dependencies = [
- "crossbeam-channel",
- "crossbeam-deque",
- "crossbeam-epoch",
- "crossbeam-queue",
- "crossbeam-utils",
-]
-
-[[package]]
 name = "crossbeam-channel"
 version = "0.5.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3223,20 +3210,12 @@ dependencies = [
 name = "game-client-rust"
 version = "0.1.0"
 dependencies = [
- "async-io",
- "async-lock",
  "bitflags 2.13.2",
  "bytemuck",
  "chrono",
  "cosmic-text",
  "crc32fast",
- "crossbeam",
- "dashmap",
  "dispatch2",
- "env_logger",
- "event-listener",
- "flate2",
- "futures",
  "game_engine",
  "game_network",
  "gamelogic",
@@ -3248,12 +3227,9 @@ dependencies = [
  "generals_ui",
  "gilrs",
  "glam",
- "gloo-timers",
  "image",
  "log",
- "lz4",
  "naga",
- "notify 8.2.0",
  "objc2 0.6.4",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
@@ -3262,19 +3238,14 @@ dependencies = [
  "rand 0.10.2",
  "rayon",
  "realfft",
- "regex",
  "reqwest",
  "rodio",
  "serde",
  "serde_json",
- "sha2 0.11.0",
  "sys-locale",
  "tempfile",
  "thiserror 2.0.20",
  "tokio",
- "url",
- "walkdir",
- "wasm-bindgen-futures",
  "wgpu",
  "winit",
  "ww3d-assets",
@@ -6396,25 +6367,6 @@ checksum = "5c463f9c428b7fc5ec885dcd39ce4aa61e29111d0e33483f6f98c74e89d8621e"
 dependencies = [
  "lyon_geom",
  "num-traits",
-]
-
-[[package]]
-name = "lz4"
-version = "1.28.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a20b523e860d03443e98350ceaac5e71c6ba89aea7d960769ec3ce37f4de5af4"
-dependencies = [
- "lz4-sys",
-]
-
-[[package]]
-name = "lz4-sys"
-version = "1.11.1+lz4-1.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bd8c0d6c6ed0cd30b3652886bb8711dc4bb01d637a68105a3d5158039b418e6"
-dependencies = [
- "cc",
- "libc",
 ]
 
 [[package]]

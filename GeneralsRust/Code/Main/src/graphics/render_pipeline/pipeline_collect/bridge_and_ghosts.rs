@@ -214,20 +214,7 @@ impl RenderPipeline {
             .as_ref()
             .and_then(|frame| frame.scene.w3d_ghost_scene.clone());
 
-        // Live host never calls RenderBridge::begin_frame, so flush() has no
-        // camera and would drain+drop pending. Pull them first so placement
-        // ghosts (C++ InGameUI place-icons) reach graphics_system.
-        let extra_pending = bridge.take_pending();
-        bridge.flush_for_host_scene();
-        let mut submissions = bridge.drain_scene_submissions();
-        for submission in extra_pending {
-            let is_transparent = submission.transparent || submission.render_state.opacity < 1.0;
-            submissions.push(game_client::render_bridge::DrainedDrawSubmission {
-                submission,
-                is_transparent,
-                model_resolution: None,
-            });
-        }
+        let submissions = bridge.take_pending();
         if submissions.is_empty() {
             return;
         }
@@ -236,9 +223,8 @@ impl RenderPipeline {
         let mut bridge_items_added = 0usize;
         let items_start = self.render_items.len();
 
-        for drained in submissions {
-            let submission = drained.submission;
-            let is_transparent = drained.is_transparent;
+        for submission in submissions {
+            let is_transparent = submission.transparent || submission.render_state.opacity < 1.0;
             let model_name = &submission.model_name;
             if model_name.is_empty() {
                 continue;

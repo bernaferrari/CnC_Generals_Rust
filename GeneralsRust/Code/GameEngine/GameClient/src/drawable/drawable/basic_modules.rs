@@ -71,37 +71,6 @@ impl BasicDrawable {
         loco.acceleration_roll_rate += recoil_amount * adjusted_angle.sin();
     }
 
-    /// One recoil spring step. Does not run wheels, treads, or hover.
-    pub fn integrate_recoil_visual(&mut self) {
-        let Some(loco) = self.loco_info.as_mut() else {
-            self.pose.recoil_visual = Matrix4::identity();
-            return;
-        };
-        // Settle the impulse without locomotor velocity. Stiffness and damping
-        // are the hover-test pair, not a guessed vehicle appearance.
-        const STIFFNESS: f32 = 0.2;
-        const DAMPING: f32 = 0.5;
-        crate::physics_visual::integrate_accel_axis(
-            &mut loco.acceleration_pitch,
-            &mut loco.acceleration_pitch_rate,
-            STIFFNESS,
-            DAMPING,
-        );
-        crate::physics_visual::integrate_accel_axis(
-            &mut loco.acceleration_roll,
-            &mut loco.acceleration_roll_rate,
-            STIFFNESS,
-            DAMPING,
-        );
-        let xform = crate::physics_visual::PhysicsVisualXform {
-            total_pitch: loco.acceleration_pitch,
-            total_roll: loco.acceleration_roll,
-            ..Default::default()
-        };
-        self.pose.recoil_visual =
-            crate::physics_visual::post_multiply_physics_visual_xform(Matrix4::identity(), xform);
-    }
-
     pub fn recoil_visual(&self) -> Matrix4 {
         self.pose.recoil_visual
     }

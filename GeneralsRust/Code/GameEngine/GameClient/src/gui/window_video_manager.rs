@@ -385,12 +385,6 @@ impl WindowVideoManager {
         Some((frame.width, frame.height, frame.data))
     }
 
-    pub fn stop_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
-        if let Some(win_video) = self.playing_videos.get_mut(&window_key(window)) {
-            win_video.set_window_state(WindowVideoState::Stop);
-        }
-    }
-
     pub fn stop_and_remove_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
         if let Some(mut win_video) = self.playing_videos.remove(&window_key(window)) {
             win_video.set_window_state(WindowVideoState::Stop);

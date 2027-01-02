@@ -152,40 +152,6 @@ impl CnCGameEngine {
         Ok(frame)
     }
 
-    /// Attach client-owned dynamic lights, scene lines, and drained projectile
-    /// streams onto a frozen presentation frame before rendering.
-    #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) fn host_attach_client_bridge_state(
-        &mut self,
-        frame: &mut crate::presentation_frame::PresentationFrame,
-        include_dynamic_lights: bool,
-        drain_projectile_streams: bool,
-    ) {
-        if include_dynamic_lights {
-            frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
-        }
-        frame.effects.scene_lines.extend(
-            self.control.game_client
-                .render_bridge()
-                .snapshot_visible_scene_lines()
-                .into_iter()
-                .map(crate::presentation_frame::PresentationSceneLine::from),
-        );
-        if drain_projectile_streams {
-            let bridge_streams = self
-                .control.game_client
-                .render_bridge_mut()
-                .drain_projectile_stream_submissions();
-            for submission in bridge_streams {
-                frame.effects.projectile_streams.extend(
-                    crate::presentation_frame::PresentationProjectileStream::from_bridge_submission(
-                        submission,
-                    ),
-                );
-            }
-        }
-    }
-
     /// Consumer-side attachment of `game_client`, `render_pipeline.native_terrain`,
     /// and `application_assets` presentation artifacts onto a completed sim snapshot.
     pub(in crate::cnc_game_engine) fn host_attach_client_presentation_state(
@@ -214,7 +180,6 @@ impl CnCGameEngine {
                     .into_iter()
                     .filter_map(crate::presentation_frame::PresentationSceneLine::from_cpp_desc),
             );
-            self.host_attach_client_bridge_state(frame, false, true);
             // The asset cache is a native service shared with loader workers;
             // only immutable authored texture dimensions cross this boundary.
             let texture_store = self.application.application_assets.as_ref();
@@ -271,7 +236,6 @@ impl CnCGameEngine {
                 false,
             )?;
         #[cfg(feature = "game_client")]
-        self.host_attach_client_bridge_state(&mut pres, false, false);
         // Seed the same instance HUD used by input and ordinary frame updates.
         let selection = pres.selection_rows();
         self.apply_presentation_to_huds(&pres, selection.clone());

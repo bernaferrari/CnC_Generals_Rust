@@ -239,7 +239,9 @@ impl CnCGameEngine {
                 self.current_player_id,
             )?;
         #[cfg(feature = "game_client")]
-        self.host_attach_client_bridge_state(&mut env_frame, true, false);
+        {
+            env_frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
+        }
         self.render.render_pipeline
             .set_presentation_frame(Some(env_frame.into()));
         Ok(())

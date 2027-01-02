@@ -7,7 +7,7 @@ use crate::effects::particle_system::{Particle, ParticleInfo};
 
 fn region(lo: [f32; 3], hi: [f32; 3]) -> NativeDrawView {
     NativeDrawView {
-        region: crate::display::client_draw_schedule::ViewAabb { lo, hi },
+        region: crate::display::view_aabb::ViewAabb { lo, hi },
     }
 }
 fn receiver(client: &mut GameClient, id: DrawableId) -> &mut BasicDrawable {

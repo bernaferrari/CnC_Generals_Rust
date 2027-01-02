@@ -99,8 +99,6 @@ fn native_receiving_movie_is_client_owned_and_advances_through_main_fx() {
     let decode_b = Arc::new(AtomicUsize::new(0));
     let mut a = GameClient::new().unwrap();
     let mut b = GameClient::new().unwrap();
-    assert!(a.subsystem_manager.display.is_none());
-    assert!(b.subsystem_manager.display.is_none());
     a.scripts
         .display
         .bind_video_player_slot(player_slot(&root, close_a.clone(), decode_a.clone()));

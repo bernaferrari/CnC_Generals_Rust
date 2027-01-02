@@ -418,7 +418,7 @@ impl GameClient {
         // by material and installed Draw callbacks, never a second predicate.
         let selected = if let Some(region) = region {
             self.native_roster_for_view(&NativeDrawView {
-                region: crate::display::client_draw_schedule::ViewAabb {
+                region: crate::display::view_aabb::ViewAabb {
                     lo: [region.lo.x, region.lo.y, region.lo.z],
                     hi: [region.hi.x, region.hi.y, region.hi.z],
                 },
@@ -486,121 +486,6 @@ impl GameClient {
             let _ = drawable.set_time_of_day(tod);
         })?;
 
-        if let Some(display) = self.subsystem_manager.display.as_ref().map(Arc::clone) {
-            let mut display = display.lock().map_err(|_| {
-                GameClientError::SubsystemError("Display lock poisoned".to_string())
-            })?;
-            display.set_time_of_day(map_client_time_of_day_to_ini(tod), &self.environment.lighting);
-        }
-        Ok(())
-    }
-
-    /// Loads a map
-    pub fn load_map(&mut self, map_name: &str) -> GameClientResult<bool> {
-        if map_name.is_empty() {
-            return Ok(false);
-        }
-
-        if self
-            .loading.loaded_map
-            .as_ref()
-            .map(|map| map.name == map_name)
-            .unwrap_or(false)
-        {
-            log::debug!("Map '{}' already loaded", map_name);
-            return Ok(true);
-        }
-
-        let asset_manager = self
-            .subsystem_manager
-            .asset_manager
-            .as_ref()
-            .ok_or_else(|| {
-                GameClientError::InitializationFailed(
-                    "Asset manager not initialized before map load".to_string(),
-                )
-            })?;
-
-        let normalized_name = map_name.replace('\\', "/");
-        let candidates = [
-            format!("Maps/{0}/{0}.map", normalized_name),
-            format!("Maps/{0}.map", normalized_name),
-            format!("{0}.map", normalized_name),
-        ];
-
-        let mut last_error = None;
-        for candidate in candidates.iter() {
-            let path = PathBuf::from(candidate);
-            match pollster::block_on(
-                asset_manager.load_asset(path.clone(), AssetPriority::Critical),
-            ) {
-                Ok(handle) => {
-                    log::info!("Loaded map asset: {}", candidate);
-
-                    if let Some(previous) = self.loading.loaded_map.take() {
-                        asset_manager.release_asset(previous.handle);
-                    }
-
-                    self.loading.loaded_map = Some(LoadedMap {
-                        name: map_name.to_string(),
-                        handle,
-                    });
-
-                    return Ok(true);
-                }
-                Err(err) => {
-                    last_error = Some(err);
-                }
-            }
-        }
-
-        if let Some(err) = last_error {
-            log::error!("Failed to load map '{}': {}", map_name, err);
-            return Err(GameClientError::ResourceLoadingFailed(err.to_string()));
-        }
-
-        Ok(false)
-    }
-
-    /// Preloads assets for performance optimization
-    pub fn preload_assets(&mut self, time_of_day: TimeOfDay) -> GameClientResult<()> {
-        log::info!("Preloading assets for time of day: {:?}", time_of_day);
-
-        // Preload assets for existing drawables
-        self.iterate_drawables_in_region(None, |drawable| {
-            let _ = drawable.preload_assets(time_of_day);
-        })?;
-
-        // Preload common assets from thing factory
-        self.preload_template_assets_from_factory(time_of_day)?;
-
-        // Preload UI assets
-        if let Some(ref display) = self.subsystem_manager.display {
-            lock_or_recover(display).preload_common_textures()?;
-        }
-
-        // C++ `GameClient::preloadAssets` finishes the client preloading pass
-        // with `TheParticleSystemManager->preloadAssets(timeOfDay)`.  Gather
-        // the exact authored texture names while holding the simulation-side
-        // manager, then release it before touching WGPU resources.
-        self.drawables
-            .particles
-            .as_mut()
-            .expect("particle manager")
-            .admit_effective_definitions()
-            .map_err(|error| GameClientError::SubsystemError(error.to_string()))?;
-        self.particle_systems_mut().preload_assets();
-        // Authored names stay on this particle owner. Its next receiving CPU
-        // render frame carries them to the exact native GPU renderer, even if
-        // no particles are alive; preload never chooses a process renderer.
-
-        if let Some(ref asset_manager) = self.subsystem_manager.asset_manager {
-            pollster::block_on(asset_manager.preload_configured_assets()).map_err(|e| {
-                GameClientError::SubsystemError(format!("Asset preloading failed: {e}"))
-            })?;
-        }
-
-        log::info!("Asset preloading completed");
         Ok(())
     }
 
@@ -1099,12 +984,7 @@ impl Drop for GameClient {
 
         // Only this client's stream is stopped. The native decoder pool belongs
         // to application services and may still serve a peer GameClient.
-        if let Some(display) = self.subsystem_manager.display.as_ref() {
-            if let Ok(mut display) = display.lock() {
-                display.clear_owned_draw_state();
-                display.stop_movie(self.scripts.display.fx_mut());
-            }
-        }
+        self.scripts.display.stop_native_movie();
 
         // Subsystems will be dropped automatically through Arc
 

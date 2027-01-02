@@ -257,16 +257,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameClient"
 note = "BeaconDisplayState on GameClient::drawables.beacons; TLS+residual atomics removed; peels use live-client loan."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/display/client_draw_schedule_state.rs"
-cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp"
-note = "ClientDrawScheduleState admits each client frame once and owns its wrapping sync clock."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/display/client_draw_schedule.rs"
-cpp = "GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/W3DDisplay.cpp"
-note = "GameClient::draw_schedule samples freeze state once per draw. Tests observe the receiving client and verify thaw and duplicate draws."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/effects/ray_effect_system.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/RayEffect.cpp"
 note = "RayFxState on GameClient::drawables.rays; removed process OnceLock Mutex store; peels use live-client loan."
@@ -394,7 +384,7 @@ note = "Mouse state is owned by GameClient; no TLS, live-client peel, or the_mou
 [[module]]
 path = "Code/GameEngine/GameClient/src/render_bridge.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient"
-note = "Render-bridge line ids on GameClient atomic; the GameLogic scene-submission sink and W3D ghost-capture hook (per-world services) reach the receiving client's own RenderBridge; no process bridge."
+note = "Queue of model draws the host submits and takes back in the same frame, owned by each GameClient; no process bridge."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/gui/game_window_global.rs"

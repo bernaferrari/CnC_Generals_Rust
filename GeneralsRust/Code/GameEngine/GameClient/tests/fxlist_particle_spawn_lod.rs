@@ -299,7 +299,7 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
     use game_client_rust::effects::TracerRayEffectStores;
     use game_client_rust::effects::fxlist_integration::{FXContext, FXNugget, RayEffectFXNugget};
     use game_client_rust::effects::ray_effect_system::{
-        MAX_RAY_EFFECTS, bake_ray_effect_gpu_endpoints, create_ray_effect_by_template_in_state,
+        MAX_RAY_EFFECTS, create_ray_effect_by_template_in_state,
         ray_effect_midpoint,
     };
 
@@ -338,10 +338,6 @@ fn fxlist_ray_effect_nugget_creates_midpoint_template_entry() {
     assert_eq!(rays[0].start, start);
     assert_eq!(rays[0].end, end);
     assert_eq!(rays[0].midpoint, ray_effect_midpoint(start, end));
-    let (b_start, b_mid, b_end) = bake_ray_effect_gpu_endpoints(&rays[0]);
-    assert_eq!(b_start, start);
-    assert_eq!(b_end, end);
-    assert_eq!(b_mid, rays[0].midpoint);
 
     assert!(
         create_ray_effect_by_template_in_state(&mut effect_stores.lock_rays(), start, end, "")

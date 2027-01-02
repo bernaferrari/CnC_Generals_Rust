@@ -35,7 +35,6 @@ mod projection;
 #[cfg(test)]
 mod tests;
 use camera_math::{ease_ratios, frames_to_ms, ms_to_frames, normalize_angle, travel_camera_angle};
-use command_markers::draw_move_hint_and_locater_models_with_owner;
 
 /// Unique identifier for view instances
 pub type ViewId = u32;
@@ -1289,33 +1288,6 @@ impl View {
         self.fov = DEFAULT_FOV_RADIANS * capped * capped;
     }
 
-    /// CPU fade + type used by Display to composite viewport filters.
-    pub fn filter_composite(&self) -> ViewFilterComposite {
-        self.filter_state.composite(self.scroll_amount)
-    }
-
-    pub fn filter_post_render(&mut self, logic_frame: u32) -> super::view_filter::FilterPostRender {
-        self.filter_state
-            .post_render(logic_frame, self.scroll_amount)
-    }
-
-    /// Get the four corner points of the view projected into world space at given Z
-    pub fn get_screen_corner_world_points_at_z(&self, z: f32) -> Result<[Point3; 4], ViewError> {
-        let (origin_x, origin_y) = self.origin();
-
-        let top_left = IPoint2::new(origin_x, origin_y);
-        let top_right = IPoint2::new(origin_x + self.width, origin_y);
-        let bottom_left = IPoint2::new(origin_x, origin_y + self.height);
-        let bottom_right = IPoint2::new(origin_x + self.width, origin_y + self.height);
-
-        Ok([
-            self.screen_to_world_at_z(&top_left, z)?,
-            self.screen_to_world_at_z(&top_right, z)?,
-            self.screen_to_world_at_z(&bottom_left, z)?,
-            self.screen_to_world_at_z(&bottom_right, z)?,
-        ])
-    }
-
     pub fn guard_band_bias(&self) -> Vector2 {
         self.guard_band_bias
     }
@@ -1369,9 +1341,6 @@ impl View {
     }
     pub fn set_fade_parameters(&mut self, frames: i32, direction: i32) {
         self.filter_state.set_fade_parameters(frames, direction);
-    }
-    pub fn tick_filter_fade(&mut self) {
-        self.filter_state.tick_fade();
     }
 
     /// Mirrors `W3DView::set3DWireFrameMode`.
@@ -1548,21 +1517,6 @@ impl View {
     }
 }
 
-#[derive(Default)]
-pub struct HintModelCache {
-    move_hints: Vec<Option<crate::drawable::DrawableId>>,
-    locater_anchor: Option<crate::drawable::DrawableId>,
-    locater_arrow: Option<crate::drawable::DrawableId>,
-}
-
-impl HintModelCache {
-    pub(super) fn clear(&mut self) {
-        self.move_hints.clear();
-        self.locater_anchor = None;
-        self.locater_arrow = None;
-    }
-}
-
 /// Access the receiving client's tactical view (legacy `TheTacticalView`).
 pub fn with_tactical_view<R>(f: impl FnOnce(&mut View) -> R) -> R {
     // Ownerless free API: unit tests keep the historical TLS; production has no
@@ -1598,121 +1552,6 @@ impl Default for View {
     fn default() -> Self {
         Self::new()
     }
-}
-
-/// Trait for objects that can be rendered by the Display system
-/// This allows the concrete View struct to work with the Display's generic view management
-pub trait ViewTrait: Send + Sync {
-    /// Get the unique ID of this view
-    fn id(&self) -> ViewId;
-
-    /// Get the dimensions of this view
-    fn dimensions(&self) -> (i32, i32);
-
-    /// Get the origin position on the display
-    fn origin(&self) -> (i32, i32);
-
-    /// Draw this view (called by the Display system)
-    fn draw_view(
-        &self,
-        ui: Option<&crate::core::subsystems::InGameUISubsystem>,
-        client_frame: u32,
-    ) -> Result<(), ViewError>;
-
-    fn draw_view_owned(
-        &self,
-        ui: Option<&crate::core::subsystems::InGameUISubsystem>,
-        client_frame: u32,
-        manager: &mut crate::drawable::DrawableManager,
-        hint_models: &mut HintModelCache,
-    ) -> Result<(), ViewError> {
-        let _ = (manager, hint_models);
-        self.draw_view(ui, client_frame)
-    }
-
-    /// Update view state (called once per frame)
-    fn update_view(&mut self) -> Result<(), ViewError>;
-
-    /// Reset view state to defaults
-    fn reset_view(&mut self);
-
-    /// Force a redraw of this view
-    fn force_redraw(&self);
-
-    /// Get the world position this view is looking at
-    fn position(&self) -> Point3;
-
-    /// Set the world position this view should look at
-    fn set_position(&mut self, pos: Point3);
-}
-
-/// Implementation of ViewTrait for the concrete View struct
-impl ViewTrait for View {
-    fn id(&self) -> ViewId {
-        self.id()
-    }
-
-    fn dimensions(&self) -> (i32, i32) {
-        (self.width(), self.height())
-    }
-
-    fn origin(&self) -> (i32, i32) {
-        self.origin()
-    }
-
-    fn draw_view(
-        &self,
-        ui: Option<&crate::core::subsystems::InGameUISubsystem>,
-        client_frame: u32,
-    ) -> Result<(), ViewError> {
-        // Hint models live in the receiving DrawableManager; `draw_view_owned`
-        // draws them. Without a manager there is nothing to spawn into.
-        let _ = (ui, client_frame);
-        View::force_redraw(self);
-        Ok(())
-    }
-
-    fn draw_view_owned(
-        &self,
-        ui: Option<&crate::core::subsystems::InGameUISubsystem>,
-        client_frame: u32,
-        manager: &mut crate::drawable::DrawableManager,
-        hint_models: &mut HintModelCache,
-    ) -> Result<(), ViewError> {
-        if let Some(ui) = ui {
-            draw_move_hint_and_locater_models_with_owner(
-                self,
-                ui,
-                client_frame,
-                manager,
-                hint_models,
-            );
-        }
-        View::force_redraw(self);
-        Ok(())
-    }
-
-    fn update_view(&mut self) -> Result<(), ViewError> {
-        View::update_view(self);
-        Ok(())
-    }
-
-    fn reset_view(&mut self) {
-        self.reset();
-    }
-
-    fn force_redraw(&self) {
-        View::force_redraw(self)
-    }
-
-    fn position(&self) -> Point3 {
-        *self.position()
-    }
-
-    fn set_position(&mut self, pos: Point3) {
-        self.set_position(&pos);
-    }
-
 }
 
 #[cfg(test)]

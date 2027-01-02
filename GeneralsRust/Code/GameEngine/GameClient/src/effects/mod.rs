@@ -118,7 +118,7 @@ pub use particle_renderer::{ParticleRenderStats, ParticleRenderer, ParticleUnifo
 pub use particle_system::{Particle, ParticleInfo, ParticleSystem};
 
 pub use ray_effect_system::{
-    LiveRayEffect, MAX_RAY_EFFECTS, RayEffectGpuMesh, bake_ray_effect_gpu_endpoints, bake_ray_effect_gpu_mesh, RayFxState, create_ray_effect_by_template_in_state, live_ray_effects_in_state, ray_effect_midpoint,
+    LiveRayEffect, MAX_RAY_EFFECTS, RayFxState, create_ray_effect_by_template_in_state, live_ray_effects_in_state, ray_effect_midpoint,
     reset_ray_effects, update_ray_effects_in_state,
 };
 pub use ray_effects::{RayEffect, RayEffectConfig, RayEffectId, RayEffectManager, RayType};

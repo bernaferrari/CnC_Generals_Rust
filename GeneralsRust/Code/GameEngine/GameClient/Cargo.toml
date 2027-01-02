@@ -11,15 +11,11 @@ repository = "https://github.com/CnC-Generals-Zero-Hour/CnC_Generals_Zero_Hour"
 keywords = ["game", "graphics", "rts", "cnc", "generals"]
 categories = ["games", "graphics", "multimedia"]
 
-
 [lints]
 workspace = true
 
 [dependencies]
 tempfile.workspace = true
-async-lock.workspace = true
-event-listener = "5.4"
-futures.workspace = true
 generals_particles = { path = "../Particles" }
 generals_ui = { path = "../UI" }
 # Error handling
@@ -38,14 +34,12 @@ game_engine = { path = "../Common", features = ["audio"] }
 
 # Logging
 log = {workspace = true}
-env_logger = {workspace = true}
 
 # Utilities
 bitflags = {workspace = true}
 parking_lot = { workspace = true, features = ["send_guard"] }
 rand = { workspace = true }
 reqwest = { workspace = true, optional = true }
-url.workspace = true
 
 # Serialization
 serde = { workspace = true }
@@ -61,21 +55,11 @@ winit = {workspace = true}
 pollster = {workspace = true}
 bytemuck = {workspace = true, features = ["derive"]}
 
-# Advanced 3D formats and processing
-# rend3 = { version = "0.3", optional = true }  # Removed due to wgpu version conflicts
-
-# Modern shader compilation
-naga = {workspace = true, features = ["wgsl-in", "spv-out", "hlsl-out"]}
-# wgsl-analyzer = { version = "0.5", optional = true }  # Removed - package not found
-
 # Image loading and processing
 image = {workspace = true, features = ["png", "tga", "jpeg", "bmp", "dds"]}
 
 # Audio support
 realfft = { workspace = true }
-
-# Video playback - using simpler alternatives for now
-# ffmpeg-next = { version = "6.0", optional = true }  # Removed due to compilation issues
 
 # UI and text rendering
 cosmic-text = {workspace = true}
@@ -84,21 +68,9 @@ sys-locale = {workspace = true}
 # Input handling
 gilrs = {workspace = true}
 
-# File system and compression
-walkdir = {workspace = true}
-lz4 = {workspace = true}
-flate2 = {workspace = true}
-
-# Asset system dependencies
-notify = {workspace = true}
-sha2 = {workspace = true}
 crc32fast = {workspace = true}
-regex = {workspace = true}
 
-# Memory management and performance
 rayon = {workspace = true}
-crossbeam = {workspace = true}
-dashmap = {workspace = true}
 
 [target.'cfg(target_os = "macos")'.dependencies]
 dispatch2 = { workspace = true, features = ["std", "objc2"] }
@@ -111,6 +83,8 @@ objc2-foundation = { workspace = true, features = ["NSDate", "NSRunLoop"] }
 
 [dev-dependencies]
 generals_save = { path = "../Save" }
+naga = { workspace = true, features = ["wgsl-in"] }
+rodio = { workspace = true }
 
 [features]
 # Multiplayer/network remains deferred. Keep the ordinary client build native,
@@ -133,20 +107,13 @@ cocoa = []
 name = "game_client_rust"
 path = "src/lib.rs"
 
-
 [[test]]
-name = "platform_context_main_thread"
-path = "tests/platform_context_main_thread.rs"
+name = "appkit_view_lifetime"
+path = "tests/appkit_view_lifetime.rs"
 harness = false
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-async-io = "2.6"
-futures = { workspace = true, features = ["thread-pool"] }
-rodio = { workspace = true }
 tokio = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-wasm-bindgen-futures = "0.4"
-gloo-timers = { version = "0.3", features = ["futures"] }
-rodio = { workspace = true, features = ["wasm-bindgen"] }
 tokio = { version = "1.53.1", optional = true, default-features = false, features = ["rt", "sync", "time", "macros", "io-util"] }

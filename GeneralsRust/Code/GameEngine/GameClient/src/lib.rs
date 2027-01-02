@@ -33,7 +33,6 @@ pub mod test_support;
 pub(crate) use game_engine::common::clock::Instant as ClientInstant;
 
 // Core modules
-pub mod audio;
 pub mod core;
 pub mod display;
 pub mod drawable;
@@ -68,7 +67,6 @@ pub mod water;
 
 // Complete asset loading system
 mod asset_file_system;
-pub mod assets;
 pub mod bink;
 pub mod bink_audio;
 pub mod color;

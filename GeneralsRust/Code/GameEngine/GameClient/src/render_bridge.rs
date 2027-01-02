@@ -1,254 +1,212 @@
-//! Render Bridge — Connects GameLogic draw modules to the WWVegas W3D renderer.
-//!
-//! Port of the C++ W3DGameClient rendering pipeline that lives between
-//! GameLogic's DrawModule hierarchy and WW3D2's scene/rendering layer.
-//!
-//! ## Responsibilities
-//!
-//! 1. **Collect** visible draw-module data each frame (model name, transform,
-//!    condition flags, animation state, bone overrides).
-//! 2. **Map** GameLogic `ModelConditionFlags` to WWVegas shader / render states
-//!    (opacity, emissive tint, night-map blend, damage overlay, etc.).
-//! 3. **Sort** collected submissions by render order (opaque front-to-back,
-//!    transparent back-to-front) before submitting to the scene.
-//! 4. **Submit** draw calls into a `ww3d_core::Scene` so the WWVegas renderer
-//!    can pick them up during its own render loop.
-//!
-//! Reference C++ entry-points:
-//!   - `W3DGameClient::update()` / `W3DGameClient::draw()`
-//!   - `Drawable::friend_DrawModule()`
-//!   - `DrawableManager::render()`
+//! Model draws the host queues for its own render pipeline, such as building
+//! placement previews.
 
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, Weak};
-
-use crate::drawable::drawable_draw_pipeline::{DrawableDrawPipeline, MeshVertex};
-use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawState, ModelDrawWeaponBoneBindings};
-use gamelogic::object::w3d_ghost_object::W3DGhostSnapshotCaptureSource;
-use generals_sim::w3d_ghost::{
-    FrozenW3DGhostSceneEvent, FrozenW3DGhostSnapshot, W3DRenderObjectSnapshot,
-};
-use generals_sim::w3d_ghost::{
-    INVALID_DRAWABLE_ID, INVALID_OBJECT_ID, RenderObjectClass, RenderObjectState,
-    RenderSubObjectSnapshot, W3DGhostSceneId, W3DGhostSnapshotCapture, W3DGhostSnapshotKey,
-};
+use generals_presentation::draw::{ModelDrawSourceIdentity, ModelDrawWeaponBoneBindings};
+use generals_sim::w3d_ghost::FrozenW3DGhostSnapshot;
 use ww3d_assets::AssetManager;
-use ww3d_assets::assets::RenderObj as _;
-use ww3d_assets::prototypes::MeshPrototype;
-use ww3d_core::animation::{ AnimationMode, Hierarchy, Pivot};
-use ww3d_core::lighting::{Light,  LightType};
-use ww3d_core::material::{BlendMode, MaterialInfo, Shader, ShaderType, VertexMaterial};
-use ww3d_core::mesh::{Mesh,  Vertex};
-use ww3d_core::texture::{TextureData, TextureManager};
-use ww3d_core::{
-    AABox, BoundingSphere, Camera, Layer, RenderInfo, RenderObject, Scene, SceneBuilder,
-};
-use game_engine::common::system::scene_submission::{
-    SceneModelDesc, SceneProjectileStreamDesc, SceneSubmission as SceneSubmissionTrait,
-};
+use ww3d_core::animation::AnimationMode;
+use ww3d_core::material::BlendMode;
+use ww3d_core::{AABox, BoundingSphere};
 
-mod ghost_capture;
-mod scene_adapters;
-mod scene_flush;
-mod submission_types;
-#[cfg(test)]
-mod tests;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DrawableId(pub u32);
 
-pub use scene_adapters::{
-    LiveClientSceneSubmission,  
-      
-    
-};
-pub use submission_types::{
-    BoneOverride, DrainedDrawSubmission, DrawSubmission, DrawableId, FrozenGhostSceneFrame,
-    MeshUvOverride, MeshUvOverrideStateSummary, ModelResolution, ProjectileStreamStateSummary,
-    ProjectileStreamSubmission, RenderBridgeStats, RenderConditionFlags, RenderFrameStateSummary,
-    RenderObjectStateSummary, RenderStateOverrides, SubObjectVisibility,
-    SubObjectVisibilityStateSummary,
-};
+bitflags::bitflags! {
+    /// Rendering-relevant model condition flags.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct RenderConditionFlags: u64 {
+        const PRISTINE             = 1 <<  0;
+        const DAMAGED              = 1 <<  1;
+        const REALLY_DAMAGED       = 1 <<  2;
+        const RUBBLE               = 1 <<  3;
+        const MOVING               = 1 <<  4;
+        const FIRING_PRIMARY       = 1 <<  5;
+        const FIRING_SECONDARY     = 1 <<  6;
+        const SELECTED             = 1 <<  8;
+        const NIGHT                = 1 << 15;
+        const SNOW                 = 1 << 16;
+        const ACTIVELY_CONSTRUCTED = 1 << 11;
+        const PARTIALLY_CONSTRUCTED = 1 << 12;
+        const AWAITING_CONSTRUCTION = 1 << 13;
+        const CONSTRUCTION_COMPLETE = 1 << 14;
+        const DOOR_1_OPENING       = 1 << 20;
+        const DOOR_1_CLOSING       = 1 << 22;
+        const DOOR_2_OPENING       = 1 << 23;
+        const DOOR_2_CLOSING       = 1 << 25;
+        const DISGUISED            = 1 << 60;
+        const TOPPLED              = 1 << 61;
+        const FLOODED              = 1 << 62;
+        const AFLAME               = 1 << 52;
+        const SMOLDERING           = 1 << 53;
+    }
+}
 
-use ghost_capture::WrapRenderObj;
-use scene_adapters::{
-    distance_sq_to_camera, game_to_ww_vec3, glam_to_ww_mat4, stable_render_fingerprint,
-    ww_to_game_vec3, ww_to_glam_mat4,
-};
-#[cfg(test)]
-use scene_flush::{drawable_mesh_data_from_prototypes, drawable_mesh_keys};
+/// Per-object render-state overrides that the bridge computes from
+/// `RenderConditionFlags` and applies to WWVegas render objects.
+#[derive(Debug, Clone)]
+pub struct RenderStateOverrides {
+    pub opacity: f32,
+    pub emissive_tint: [f32; 3],
+    pub apply_night_map: bool,
+    pub apply_snow_map: bool,
+    pub construction_tint: Option<[f32; 3]>,
+    pub damage_overlay: f32,
+    pub selected: bool,
+    pub hidden: bool,
+    pub blend_override: Option<BlendMode>,
+    pub wireframe: bool,
+}
 
+impl Default for RenderStateOverrides {
+    fn default() -> Self {
+        Self {
+            opacity: 1.0,
+            emissive_tint: [0.0; 3],
+            apply_night_map: false,
+            apply_snow_map: false,
+            construction_tint: None,
+            damage_overlay: 0.0,
+            selected: false,
+            hidden: false,
+            blend_override: None,
+            wireframe: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct BoneOverride {
+    pub bone_index: i32,
+    pub bone_name: Option<String>,
+    pub transform: glam::Mat4,
+}
+
+#[derive(Debug, Clone)]
+pub struct MeshUvOverride {
+    pub mesh_name_prefix: String,
+    pub u_offset: f32,
+    pub v_offset: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubObjectVisibility {
+    pub sub_object_name: String,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct DrawSubmission {
+    /// Client DrawableID allocated by the GameClient.  It is not a gameplay
+    /// ObjectID and must never be cast to one by a renderer.
+    pub drawable_id: DrawableId,
+    /// Renderer-owned generation assigned when this exact submission is
+    /// accepted by `RenderBridge::flush`.  It is intentionally absent while
+    /// the DrawModule result is merely pending, so ghost capture cannot use a
+    /// stale or guessed frame identity.
+    pub capture_window_generation: Option<u64>,
+    /// Explicit gameplay ownership for Main/FOW/render-item association.  An
+    /// unbound legacy submission is intentionally left as `None` so consumers
+    /// can fail closed instead of guessing from independent ID counters.
+    pub owner_object_id: Option<u32>,
+    /// C++ `DrawableInfo::m_shroudStatusObjectID` for an objectless
+    /// drawable. This is a controller lookup only; it is deliberately not
+    /// converted into a gameplay owner or a FOW alpha value by the bridge.
+    pub shroud_status_object_id: Option<u32>,
+    /// C++ draw-module execution identity carried from the logic bridge.
+    /// `None` denotes the BasicDrawable template fallback rather than a W3D
+    /// DrawModule result.
+    pub legacy_model_draw_source: Option<ModelDrawSourceIdentity>,
+    /// Selected-state authored weapon bases, kept as names rather than local
+    /// W3D pivot indices so a downstream renderer can revalidate topology.
+    pub legacy_weapon_bone_bindings: Option<ModelDrawWeaponBoneBindings>,
+    /// The transform set on the live W3D render object by the committed
+    /// W3DModelDraw path.  This is separate from the presentation transform
+    /// used by generic scene submissions; `None` is intentionally fail-closed.
+    pub legacy_render_object_transform: Option<glam::Mat4>,
+    /// The exact object scale passed to the live W3D render object.
+    pub legacy_render_object_scale: Option<f32>,
+    /// The exact object ARGB color passed to the live W3D render object.
+    pub legacy_render_object_color: Option<u32>,
+    pub model_name: String,
+    pub world_transform: glam::Mat4,
+    pub condition_flags: RenderConditionFlags,
+    pub render_state: RenderStateOverrides,
+    pub bone_overrides: Vec<BoneOverride>,
+    pub mesh_uv_overrides: Vec<MeshUvOverride>,
+    pub sub_object_visibility: Vec<SubObjectVisibility>,
+    pub animation_name: Option<String>,
+    pub animation_mode: Option<AnimationMode>,
+    pub animation_time: f32,
+    pub bounding_sphere: BoundingSphere,
+    pub bounding_box: AABox,
+    pub sort_level: i32,
+    pub opaque: bool,
+    pub transparent: bool,
+    pub cast_shadow: bool,
+}
+
+impl Default for DrawSubmission {
+    fn default() -> Self {
+        Self {
+            drawable_id: DrawableId(0),
+            capture_window_generation: None,
+            owner_object_id: None,
+            shroud_status_object_id: None,
+            legacy_model_draw_source: None,
+            legacy_weapon_bone_bindings: None,
+            legacy_render_object_transform: None,
+            legacy_render_object_scale: None,
+            legacy_render_object_color: None,
+            model_name: String::new(),
+            world_transform: glam::Mat4::IDENTITY,
+            condition_flags: RenderConditionFlags::empty(),
+            render_state: RenderStateOverrides::default(),
+            bone_overrides: Vec::new(),
+            mesh_uv_overrides: Vec::new(),
+            sub_object_visibility: Vec::new(),
+            animation_name: None,
+            animation_mode: None,
+            animation_time: 0.0,
+            bounding_sphere: BoundingSphere::zero(),
+            bounding_box: AABox::zero(),
+            sort_level: 0,
+            opaque: true,
+            transparent: false,
+            cast_shadow: true,
+        }
+    }
+}
+
+/// Immutable, fully-owned W3D ghost scene at one Main render boundary.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrozenGhostSceneFrame {
+    pub revision: u64,
+    pub snapshots: Vec<FrozenW3DGhostSnapshot>,
+    pub hidden_parent_object_ids: Vec<u32>,
+}
+
+#[derive(Default)]
 pub struct RenderBridge {
-    scene: Scene,
     pending: Vec<DrawSubmission>,
-    pending_projectile_streams: Vec<ProjectileStreamSubmission>,
-    scene_lines:
-        HashMap<game_engine::common::system::scene_submission::SceneLineId, SceneLineEntry>,
-    camera: Option<Camera>,
-    model_cache: HashMap<String, Arc<dyn RenderObject>>,
-    model_resolution: HashMap<String, ModelResolution>,
     asset_manager: AssetManager,
-    /// Display selected by the owning GameClient after display initialization.
-    drawable_pipeline: Option<Weak<Mutex<DrawableDrawPipeline>>>,
-    drawable_mesh_registrations: Vec<DrawableMeshRegistration>,
-    asset_search_paths: Vec<PathBuf>,
-    stats: RenderBridgeStats,
-    last_frame_objects: Vec<RenderObjectStateSummary>,
-    render_info: RenderInfo,
-    elapsed_time: f32,
-    ghost_scene_revision: u64,
-    /// Monotonic identity for one renderer-owned flushed W3D handoff.  This
-    /// is deliberately independent from Main/GameClient logic frames and from
-    /// the ghost scene revision.
-    next_capture_window_generation: u64,
-    last_flushed_capture_submissions: Vec<DrawSubmission>,
-    ghost_snapshots: HashMap<W3DGhostSnapshotKey, FrozenW3DGhostSnapshot>,
-    ghost_hidden_parents: HashMap<W3DGhostSceneId, u32>,
-}
-
-#[derive(Clone)]
-struct DrawableMeshRegistration {
-    key: String,
-    vertices: Vec<MeshVertex>,
-    indices: Vec<u32>,
-    texture: Option<String>,
-}
-
-struct SceneLineEntry {
-    start: glam::Vec3,
-    end: glam::Vec3,
-    width: f32,
-    color: [f32; 4],
-    texture_name: String,
-    tile_factor: f32,
-    scroll_rate: f32,
-    visible: bool,
 }
 
 impl RenderBridge {
     pub fn new() -> Self {
-        let scene = SceneBuilder::new("GameLogic Bridge Scene".to_string()).build();
-
-        Self {
-            scene,
-            pending: Vec::with_capacity(2048),
-            pending_projectile_streams: Vec::with_capacity(64),
-            scene_lines: HashMap::new(),
-            camera: None,
-            model_cache: HashMap::new(),
-            model_resolution: HashMap::new(),
-            asset_manager: AssetManager::new(),
-            drawable_pipeline: None,
-            drawable_mesh_registrations: Vec::new(),
-            asset_search_paths: Vec::new(),
-            stats: RenderBridgeStats::default(),
-            last_frame_objects: Vec::new(),
-            render_info: RenderInfo::new(),
-            elapsed_time: 0.0,
-            ghost_scene_revision: 0,
-            next_capture_window_generation: 1,
-            last_flushed_capture_submissions: Vec::new(),
-            ghost_snapshots: HashMap::new(),
-            ghost_hidden_parents: HashMap::new(),
-        }
+        Self::default()
     }
 
-    pub fn begin_frame(&mut self, camera: &Camera, delta_time: f32) {
-        self.pending.clear();
-        self.pending_projectile_streams.clear();
-        self.last_frame_objects.clear();
-        let mut frame_camera = camera.clone();
-        self.elapsed_time += delta_time;
-
-        self.render_info = RenderInfo {
-            view_projection: frame_camera.view_projection_matrix(),
-            view: frame_camera.view_matrix(),
-            projection: frame_camera.projection_matrix(),
-            camera_position: frame_camera.position(),
-            delta_time,
-            elapsed_time: self.elapsed_time,
-        };
-
-        self.camera = Some(frame_camera);
-    }
-
-    /// Clear only this renderer's retired world after its Drawables are gone.
-    /// Asset definitions/search paths and monotonically increasing capture
-    /// identities survive, so a saved/late receipt cannot alias a new world.
+    /// Drop draws queued by a world whose drawables are gone.
     pub fn reset_world_after_drawable_retirement(&mut self) {
         self.pending.clear();
-        self.pending_projectile_streams.clear();
-        self.scene_lines.clear();
-        self.scene.clear();
-        self.last_frame_objects.clear();
-        self.last_flushed_capture_submissions.clear();
-        self.ghost_snapshots.clear();
-        self.ghost_hidden_parents.clear();
-        self.ghost_scene_revision = self.ghost_scene_revision.wrapping_add(1).max(1);
-        self.stats = RenderBridgeStats::default();
     }
 
     pub fn submit(&mut self, submission: DrawSubmission) {
         self.pending.push(submission);
     }
 
-    /// Live host never calls `begin_frame`, so `flush` would drop these.
-    /// Main drains them into wgpu via graphics_system instead.
     pub fn take_pending(&mut self) -> Vec<DrawSubmission> {
         std::mem::take(&mut self.pending)
-    }
-
-    pub fn submit_projectile_stream(&mut self, submission: ProjectileStreamSubmission) {
-        self.pending_projectile_streams.push(submission);
-    }
-
-    pub fn drain_projectile_stream_submissions(&mut self) -> Vec<ProjectileStreamSubmission> {
-        std::mem::take(&mut self.pending_projectile_streams)
-    }
-
-    pub fn render_state_summary(&self) -> RenderFrameStateSummary {
-        let objects = self.last_frame_objects.clone();
-        let projectile_streams = self
-            .pending_projectile_streams
-            .iter()
-            .map(ProjectileStreamStateSummary::from_submission)
-            .collect::<Vec<_>>();
-
-        let fingerprint = stable_render_fingerprint(&self.stats, &objects, &projectile_streams);
-
-        RenderFrameStateSummary {
-            stats: self.stats.clone(),
-            objects,
-            projectile_streams,
-            fingerprint,
-        }
-    }
-
-    pub fn end_frame(&mut self) {
-        if !self.pending.is_empty() {
-            self.flush();
-        }
-
-        if self.camera.is_some() {
-            for i in 0..self.scene.layer_count() {
-                if let Some(layer) = self.scene.get_layer_mut(i) {
-                    let _ = layer.render(&self.render_info);
-                }
-            }
-        }
-
-        self.pending.clear();
-        self.pending_projectile_streams.clear();
-    }
-
-    pub fn scene(&self) -> &Scene {
-        &self.scene
-    }
-
-    pub fn render_info(&self) -> &RenderInfo {
-        &self.render_info
-    }
-
-    pub fn stats(&self) -> &RenderBridgeStats {
-        &self.stats
     }
 
     pub fn asset_manager(&self) -> &AssetManager {
@@ -257,73 +215,5 @@ impl RenderBridge {
 
     pub fn asset_manager_mut(&mut self) -> &mut AssetManager {
         &mut self.asset_manager
-    }
-
-    pub fn is_model_loaded(&self, model_name: &str) -> bool {
-        self.model_cache.contains_key(&model_name.to_lowercase())
-    }
-
-    pub fn pending_count(&self) -> usize {
-        self.pending.len()
-    }
-
-    pub fn clear_model_cache(&mut self) {
-        self.model_cache.clear();
-        self.model_resolution.clear();
-    }
-
-    /// Get a snapshot of all visible scene lines for rendering.
-    ///
-    /// Lines persist across frames until explicitly removed via `remove_line`.
-    /// Only lines with `visible == true` are returned.
-    pub fn visible_scene_lines(
-        &self,
-    ) -> Vec<(
-        game_engine::common::system::scene_submission::SceneLineId,
-        &SceneLineEntry,
-    )> {
-        self.scene_lines
-            .iter()
-            .filter(|(_, entry)| entry.visible)
-            .map(|(id, entry)| (*id, entry))
-            .collect()
-    }
-}
-
-/// Owned scene-line snapshot for presentation freeze / GPU pack.
-#[derive(Debug, Clone, PartialEq)]
-pub struct FrozenSceneLine {
-    pub id: game_engine::common::system::scene_submission::SceneLineId,
-    pub start: [f32; 3],
-    pub end: [f32; 3],
-    pub width: f32,
-    pub color: [f32; 4],
-    pub texture_name: String,
-    pub tile_factor: f32,
-    pub scroll_rate: f32,
-}
-
-impl RenderBridge {
-    /// Freeze this receiving renderer's visible lines at the presentation boundary.
-    pub fn snapshot_visible_scene_lines(&self) -> Vec<FrozenSceneLine> {
-        self.visible_scene_lines()
-            .into_iter()
-            .map(|(id, entry)| FrozenSceneLine {
-                id,
-                start: [entry.start.x, entry.start.y, entry.start.z],
-                end: [entry.end.x, entry.end.y, entry.end.z],
-                width: entry.width,
-                color: entry.color,
-                scroll_rate: entry.scroll_rate,
-                texture_name: entry.texture_name.clone(),
-                tile_factor: entry.tile_factor,
-            })
-            .collect()
-    }
-}
-
-impl Default for RenderBridge {
-    fn default() -> Self {
-        Self::new()
     }
 }

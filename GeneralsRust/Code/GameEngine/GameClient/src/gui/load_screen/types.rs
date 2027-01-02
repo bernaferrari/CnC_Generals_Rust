@@ -202,16 +202,10 @@ thread_local! {
 pub(crate) type MapTransferLiteupdateHook =
     Arc<dyn Fn(Option<&mut crate::input::Mouse>) + Send + Sync + 'static>;
 pub(crate) type MultiplayerLoadProgressHook = Arc<dyn Fn(i32, i32) + Send + Sync + 'static>;
-/// Explicit bridge from one load-screen operation to its receiving display.
-/// The weak handle keeps the GameClient as the display owner while retaining
-/// the display mutex required by native draw/update callers.
-/// Device/presentation capability only. All mutable UI lives in the operation.
+/// The host's presentation callback for one load-screen operation. All mutable
+/// UI lives in the operation.
 pub struct LoadScreenPresentationPump<'a> {
-    recipient: LoadScreenPresentationRecipient<'a>,
-}
-enum LoadScreenPresentationRecipient<'a> {
-    Display(Option<std::sync::Weak<std::sync::Mutex<crate::display::display::Display>>>),
-    Native(&'a mut dyn for<'draw> FnMut(LoadScreenDrawServices<'draw>) -> Result<(), String>),
+    present: &'a mut dyn for<'draw> FnMut(LoadScreenDrawServices<'draw>) -> Result<(), String>,
 }
 pub struct LoadScreenDrawServices<'a> {
     pub mouse: Option<&'a mut crate::input::Mouse>,
@@ -221,65 +215,16 @@ pub struct LoadScreenDrawServices<'a> {
     pub renderer: Option<&'a mut crate::gui::UIRenderer>,
     pub windows: &'a crate::gui::window_manager::WindowManagerOwner,
     pub ime: &'a crate::gui::ime_manager::ImeManager,
-    pub client_fx: &'a crate::fx_list::FxClientState,
-    pub projected_decals: &'a crate::radius_decal::ProjectedShadowManager,
-    pub client_random: &'a mut game_engine::common::random_value::RandomState,
 }
 impl<'a> LoadScreenPresentationPump<'a> {
-    pub fn for_display(
-        display: Option<&std::sync::Arc<std::sync::Mutex<crate::display::display::Display>>>,
-    ) -> Self {
-        Self {
-            recipient: LoadScreenPresentationRecipient::Display(
-                display.map(std::sync::Arc::downgrade),
-            ),
-        }
-    }
     pub fn for_native(
         present: &'a mut dyn for<'draw> FnMut(LoadScreenDrawServices<'draw>) -> Result<(), String>,
     ) -> Self {
-        Self {
-            recipient: LoadScreenPresentationRecipient::Native(present),
-        }
+        Self { present }
     }
     pub fn pump(&mut self, operation: &mut LoadScreenOperation<'_>) -> Result<(), String> {
         operation.complete_callbacks();
-        match &mut self.recipient {
-            LoadScreenPresentationRecipient::Native(present) => {
-                operation.with_draw_services(|services| present(services))
-            }
-            LoadScreenPresentationRecipient::Display(display) => {
-                let Some(display) = display.as_ref().and_then(std::sync::Weak::upgrade) else {
-                    #[cfg(test)]
-                    {
-                        pump_load_screen_presentation_test_hook();
-                        return Ok(());
-                    }
-                    #[cfg(not(test))]
-                    return Err("load screen has no receiving display presentation service".into());
-                };
-                operation.with_draw_services(|services| {
-                    let mut display = display
-                        .lock()
-                        .map_err(|_| "load-screen display poisoned".to_owned())?;
-                    display
-                        .update_receiving(services.display.fx_mut())
-                        .map_err(|error| error.to_string())?;
-                    display
-                        .draw(
-                            services.display.fx_mut(),
-                            services.renderer,
-                            Some(services.windows),
-                            services.ui,
-                            services.client_frame,
-                            services.client_fx,
-                            services.projected_decals,
-                            services.client_random,
-                        )
-                        .map_err(|error| error.to_string())
-                })
-            }
-        }
+        operation.with_draw_services(|services| (self.present)(services))
     }
 }
 /// Historical API name now denotes the same single mutable operation.
@@ -415,9 +360,6 @@ pub struct LoadScreenOperation<'a> {
     pub(crate) effects: crate::gui::game_window::WindowEventEffects<'a>,
     pub(crate) renderer: Option<&'a mut crate::gui::UIRenderer>,
     pub(crate) message_stream: &'a mut crate::message_stream::message_stream::MessageStream,
-    pub(crate) client_fx: &'a crate::fx_list::FxClientState,
-    pub(crate) projected_decals: &'a crate::radius_decal::ProjectedShadowManager,
-    pub(crate) client_random: &'a mut game_engine::common::random_value::RandomState,
 }
 impl LoadScreenOperation<'_> {
     pub fn runtime_mut(&mut self) -> &mut Self {
@@ -478,9 +420,6 @@ impl LoadScreenOperation<'_> {
                 .ime
                 .as_deref()
                 .expect("load operation requires receiving IME"),
-            client_fx: self.client_fx,
-            projected_decals: self.projected_decals,
-            client_random: &mut *self.client_random,
         })
     }
 }

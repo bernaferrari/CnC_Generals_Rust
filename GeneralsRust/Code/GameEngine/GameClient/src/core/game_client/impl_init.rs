@@ -87,10 +87,6 @@ impl GameClient {
         let game_text_store =
             std::sync::Arc::new(std::sync::RwLock::new(crate::game_text::GameText::default()));
         window_manager_owner.with_manager(|wm| wm.admit_game_text(std::sync::Arc::clone(&game_text_store)));
-        let standalone = match input_authority {
-            ClientInputAuthority::StandaloneCore => StandalonePlayback::open(),
-            ClientInputAuthority::NativeHosted => None,
-        };
         Ok(Self {
             ui: ClientUi {
                 ui_renderer: None,
@@ -101,7 +97,6 @@ impl GameClient {
             },
             shell: ClientShell::default(),
             scripts: ClientScripts::default(),
-            draw_schedule: crate::display::client_draw_schedule::ClientDrawScheduleState::default(),
             input: ClientInput {
                 message_stream: crate::message_stream::message_stream::MessageStream::new(),
                 authority: input_authority,
@@ -128,8 +123,6 @@ impl GameClient {
             audio: ClientAudio {
                 native_audio_device: None,
                 native_audio_instance: Default::default(),
-                random: game_engine::common::random_value::RandomState::default(),
-                standalone,
             },
             visual_world: None,
             captions: ClientCaptions::default(),
@@ -251,7 +244,6 @@ impl GameClient {
         // C++ GameClient.cpp:395-398: initialize LanguageFilter during GameClient::init.
         let _ = self.ensure_language_filter();
         self.init_core_subsystems()?;
-        self.init_asset_systems()?;
         self.init_input_subsystems()?;
         self.init_display_subsystems()?;
         self.init_audio_subsystems()?;
@@ -374,9 +366,6 @@ impl GameClient {
         self.timing.rendered_object_count = 0;
         self.render.render_bridge.reset_world_after_drawable_retirement();
         self.drawable_manager.clear_drawables();
-        if let Some(display) = self.subsystem_manager.display.as_ref() {
-            lock_or_recover(display).clear_owned_draw_state();
-        }
         // Particle/native retirement has succeeded; clear both playback and
         // transport now, before another world can be installed or rendered.
         self.clear_world_animation_runtime_after_retirement()?;
@@ -505,16 +494,8 @@ impl GameClient {
 
         self.try_invalidate_presentation_drawable_world()?;
 
-        if let Some(loaded) = self.loading.loaded_map.take() {
-            if let Some(ref asset_manager) = self.subsystem_manager.asset_manager {
-                asset_manager.release_asset(loaded.handle);
-            }
-        }
-
         // Reset subsystems
-        if self.subsystem_manager.display.is_none() {
-            self.scripts.display.stop_native_movie();
-        }
+        self.scripts.display.stop_native_movie();
         self.subsystem_manager
             .reset_all(self.scripts.display.fx_mut(), &self.environment.lighting)?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
@@ -601,58 +582,6 @@ impl GameClient {
         Ok(())
     }
 
-    pub fn init_asset_systems(&mut self) -> GameClientResult<()> {
-        log::debug!("Initializing asset management systems");
-        let mut asset_config = AssetConfig::default();
-
-        let configured_root = std::env::var_os("GENERALS_ASSETS_DIR")
-            .or_else(|| std::env::var_os("GENERALS_RETAIL_DIR"))
-            .map(PathBuf::from);
-        let root = configured_root.clone()
-            .or_else(|| std::env::current_dir().ok())
-            .unwrap_or_else(|| PathBuf::from("."));
-        let data_path = root.join("Data");
-        asset_config.base_path = if configured_root.is_none() && data_path.is_dir() {
-            data_path.clone()
-        } else {
-            root.clone()
-        };
-
-        for directory in [&root, &data_path] {
-            let Ok(entries) = std::fs::read_dir(directory) else {
-                continue;
-            };
-            let mut archives = entries.flatten().map(|entry| entry.path()).filter(|path| {
-                path.is_file() && path.extension()
-                    .and_then(|ext| ext.to_str())
-                    .is_some_and(|ext| ext.eq_ignore_ascii_case("big"))
-            }).collect::<Vec<_>>();
-            archives.sort_by_cached_key(|path| path.to_string_lossy().to_ascii_lowercase());
-            asset_config.archive_paths.extend(archives);
-        }
-
-        asset_config.cache_size_mb = 512;
-        asset_config.enable_hot_reload = cfg!(debug_assertions);
-        asset_config.enable_validation = cfg!(debug_assertions);
-
-        if self.subsystem_manager.asset_manager.is_none() {
-            let asset_manager = AssetManager::new(asset_config).map_err(|e| {
-                GameClientError::SubsystemError(format!("Asset manager initialization failed: {e}"))
-            })?;
-            asset_manager.load_archives().map_err(|e| {
-                GameClientError::SubsystemError(format!("Asset archive initialization failed: {e}"))
-            })?;
-
-            let asset_manager = Arc::new(asset_manager);
-            asset_manager.register_hot_reload_callbacks();
-            asset_manager.register_streaming_callbacks();
-            self.subsystem_manager.asset_manager = Some(asset_manager);
-        }
-
-        log::info!("Asset management systems initialized");
-        Ok(())
-    }
-
     pub fn init_input_subsystems(&mut self) -> GameClientResult<()> {
         log::debug!("Initializing input subsystems");
 
@@ -698,22 +627,14 @@ impl GameClient {
         self.init_display_subsystems_with_startup_content(None, &video_catalog, None)
     }
 
-    /// Bind a host-owned texture resolver to this client's actual Display
-    /// drawable pipeline. A client without a Display simply has no legacy
-    /// drawable lane to configure.
-    pub fn set_drawable_texture_provider(
-        &mut self,
-        provider: Option<crate::drawable::drawable_draw_pipeline::DrawableTextureProvider>,
-    ) {
-        if let Some(display) = self.subsystem_manager.display.as_ref() {
-            lock_or_recover(display).set_drawable_texture_provider(provider);
-        }
-    }
-
     fn video_search_paths(&self) -> crate::video_player::VideoSearchPaths {
         let game_root = self.media.movie_install_root.clone()
-            .or_else(|| self.subsystem_manager.asset_manager.as_ref()
-                .map(|assets| assets.base_path().to_path_buf()))
+            .or_else(|| {
+                ["GENERALS_ASSETS_DIR", "GENERALS_RETAIL_DIR"]
+                    .into_iter()
+                    .find_map(std::env::var_os)
+                    .map(PathBuf::from)
+            })
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         let game_root = if game_root.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Data")) {
             game_root.parent().map(PathBuf::from).unwrap_or(game_root)
@@ -771,57 +692,6 @@ impl GameClient {
 
         self.init_localized_ui_resources()?;
 
-        // C++ parity: TheDisplay is created here, but we only need PlatformContext
-        // if we're NOT already running inside a winit event loop.  When the engine
-        // is created inside the Main event loop (the normal path on macOS), creating
-        // a second EventLoop via PlatformContext::new() deadlocks.  In that case the
-        // GraphicsDisplay is provided later via set_external_graphics_display().
-        if self.subsystem_manager.display.is_none()
-            && self.subsystem_manager.platform_context.is_some()
-        {
-            // We have a PlatformContext (standalone/test mode) — create GraphicsDisplay normally.
-            let graphics_context =
-                if let Some(context) = self.subsystem_manager.platform_context.as_ref() {
-                    let size = context.window.inner_size();
-                    log::info!(
-                        "Platform context initialised (window {}x{})",
-                        size.width,
-                        size.height
-                    );
-                    context.graphics.clone()
-                } else {
-                    return Err(GameClientError::InitializationFailed(
-                        "Platform context missing during display initialisation".to_string(),
-                    ));
-                };
-
-            let mut display = GraphicsDisplay::new(graphics_context);
-            display.bind_video_player_slot(self.ensure_video_player_slot());
-            display.init()?;
-            if let Some(data) = get_global_data() {
-                self.scripts.display
-                    .fx_mut()
-                    .set_gamma_state(data.read().display.display_gamma, 0.0, 1.0);
-            }
-            let display = Arc::new(Mutex::new(display));
-
-            self.subsystem_manager.display = Some(display);
-        } else if let Some(display) = self.subsystem_manager.display.as_ref() {
-        }
-        if let (Some(display), Some(asset_manager)) = (
-            self.subsystem_manager.display.as_ref(),
-            self.subsystem_manager.asset_manager.as_ref(),
-        ) {
-            let pipeline = lock_or_recover(display).drawable_pipeline_handle();
-            if let Some(pipeline) = pipeline {
-                asset_manager.bind_drawable_pipeline(Arc::clone(&pipeline));
-                self.render.render_bridge.bind_drawable_pipeline(pipeline);
-            }
-        }
-        // If neither PlatformContext nor display exists, we skip GraphicsDisplay
-        // creation — the engine's own wgpu pipeline handles rendering.  All logical
-        // UI subsystems below still initialise normally.
-
         if self.subsystem_manager.font_library.is_none() {
             log::info!("init_display_subsystems: initializing FontLibrary");
             let mut font_library = FontLibrarySubsystem::new();
@@ -874,28 +744,11 @@ impl GameClient {
 
         log::info!("init_display_subsystems: continuing after Shell init");
 
-        if let Some(context) = self.subsystem_manager.platform_context.as_ref() {
-            let config = context.graphics.config();
-            let renderer = UIRenderer::new(
-                context.graphics.device_arc(),
-                context.graphics.queue_arc(),
-                config.format,
-            )
-            .map_err(|err| {
-                GameClientError::SubsystemError(format!("UI renderer initialization failed: {err}"))
-            })?;
-            self.set_ui_renderer(renderer);
-        }
-
         if self.subsystem_manager.display_strings.is_none() {
             let mut display_strings = DisplayStringManagerSubsystem::new();
             display_strings.init()?;
             self.subsystem_manager.display_strings = Some(Arc::new(Mutex::new(display_strings)));
         }
-
-        let _ = gamelogic::helpers::register_scene_submission(Arc::new(
-            crate::render_bridge::LiveClientSceneSubmission,
-        ));
 
         log::debug!("init_display_subsystems done");
         Ok(())
@@ -920,15 +773,9 @@ impl GameClient {
             .map_or(self.local_player_id, |ui| ui.local_player_id())
     }
 
-    /// This presentation instance's client random stream.
-    pub fn client_random_mut(&mut self) -> &mut game_engine::common::random_value::RandomState {
-        &mut self.client_random
-    }
-
     /// C++ `InitRandom(seed)` presentation half: reseed this instance's
-    /// client and audio streams only.
+    /// client stream only.
     pub fn seed_presentation_random(&mut self, seed: u32) {
-        self.audio.random.seed_random(seed);
         self.client_random.seed_random(seed);
     }
 
@@ -978,10 +825,6 @@ impl GameClient {
                     }
                 }));
             self.subsystem_manager.audio = Some(audio_arc);
-        }
-
-        if let Some(asset_manager) = self.subsystem_manager.asset_manager.as_ref() {
-            crate::assets::register_audio_playback_bridge(Arc::clone(asset_manager));
         }
 
         Ok(())
@@ -1039,13 +882,6 @@ impl GameClient {
                 info.frame,
             );
         }));
-
-        if let Some(asset_manager) = self.subsystem_manager.asset_manager.as_ref() {
-            let resolver = Arc::new(AnimationDurationResolver::new(Arc::clone(asset_manager)));
-            let _ = register_animation_metadata_hook(Arc::new(move |animation_name| {
-                resolver.get_metadata(animation_name)
-            }));
-        }
 
         init_fx_list_store()
             .map_err(|e| GameClientError::SubsystemError(format!("FXList init failed: {e}")))?;
@@ -1227,8 +1063,6 @@ impl GameClient {
         Option<&mut crate::core::subsystems::InGameUISubsystem>,
         Option<&mut crate::input::Mouse>,
     ) {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         (
             &self.ui.window_manager_owner,
             &mut self.shell.campaign_manager,
@@ -1298,8 +1132,6 @@ impl GameClient {
     pub fn script_display_receiver(
         &mut self,
     ) -> &mut crate::core::script_action_handler::ScriptDisplayReceiver {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         &mut self.scripts.display
     }
 
@@ -1392,8 +1224,6 @@ impl GameClient {
             &mut crate::gui::window_video_manager::WindowVideoManager,
         ) -> R,
     ) -> R {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         // WND callbacks can run before full subsystem initialization.
         self.ensure_receiving_in_game_ui();
         let owner = &self.ui.window_manager_owner;
@@ -1469,8 +1299,6 @@ impl GameClient {
             &mut crate::gui::game_window::WindowEventEffects<'_>,
         ) -> R,
     ) -> Option<R> {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         let owner = &self.ui.window_manager_owner;
         let mut messages = Vec::new();
         let mut effects = crate::gui::game_window::WindowEventEffects {

@@ -150,25 +150,6 @@ fn archive_texture_rgba8(
     }
 }
 
-/// Build the archive-backed resolver for a specific GameClient drawable
-/// pipeline. The pipeline owns this callback; no active-thread provider slot
-/// is needed.
-#[cfg(feature = "game_client")]
-pub(crate) fn drawable_pipeline_texture_provider(
-    asset_manager: Arc<Mutex<crate::assets::AssetManager>>,
-) -> game_client::drawable::drawable_draw_pipeline::DrawableTextureProvider {
-    Arc::new(move |name| {
-        let (rgba, width, height) = archive_texture_rgba8(&asset_manager, name)?;
-        Some(
-            game_client::drawable::drawable_draw_pipeline::DecodedTexturePixels {
-                rgba,
-                width,
-                height,
-            },
-        )
-    })
-}
-
 /// Install the archive-backed pass-texture resolver on the ww3d scene
 /// renderer. Called once from pipeline lifecycle after the forward pass (and
 /// its renderer) exists; the mesh manager consults it lazily per texture name

@@ -8,7 +8,7 @@ impl GameClient {
     /// client audio subsystem drain, local drawable modules, FX/weather residual,
     /// post-draw UI, beacon notifications, and message pump.
     /// Main still owns OS WindowEvent→commands, GameLogic audio event requests, and
-    /// sole RenderPipeline 3D draw (`draw_display` stays off). Shroud still comes from
+    /// sole RenderPipeline 3D draw. Shroud still comes from
     /// PresentationFrame at render time — not live OBJECT_REGISTRY.
     pub fn update_presentation_shell(
         &mut self,
@@ -217,7 +217,7 @@ impl GameClient {
                 self.update_drawables_local(visual_delta, particle_frames)?;
             }
         }
-        if self.should_skip_visual_updates_for_no_draw() {
+        if Self::no_draw_active(particle_frames.logic_frame) {
             self.timing.rendered_object_count = 0;
             // Wave 876: Main owns frame pacing — no shell dual-sleep.
             return Ok(PreparedPresentationShell {
@@ -230,11 +230,10 @@ impl GameClient {
         }
 
         self.update_native_effects(visual_delta)?;
-        self.apply_core_script_display_state();
         // C++ GameClient.cpp:719-722 — TheTerrainVisual->UPDATE().
         self.update_terrain_visual();
         // C++ line 726: display UPDATE (not DRAW). Main RenderPipeline remains sole
-        // 3D present path; skip draw_display to avoid dual surface present.
+        // 3D present path.
         self.update_display_only()?;
         Ok(PreparedPresentationShell {
             owner: std::sync::Arc::clone(&self.shell.shell_owner),
@@ -458,14 +457,6 @@ impl GameClient {
         Ok(())
     }
 
-    fn update_effects(&mut self, delta_time: f32) -> GameClientResult<()> {
-        self.update_scene_lights(delta_time);
-        if delta_time > 0.0 {
-            crate::display::view::with_tactical_view(|view| view.tick_impulse_shake());
-        }
-        self.update_effect_decals(delta_time)
-    }
-
     // Main advances its receiving SessionView impulse at the admitted view phase.
     // Native scene effects must not advance an unrelated standalone Core View.
     fn update_native_effects(&mut self, delta_time: f32) -> GameClientResult<()> {
@@ -505,11 +496,6 @@ impl GameClient {
         Ok(())
     }
 
-    fn should_freeze_visual_time(&mut self) -> bool {
-        // Full standalone update samples speed later at its original point.
-        self.consume_visual_frame(self.legacy_visual_time_observation().frozen)
-    }
-
     fn consume_visual_frame(&mut self, frozen: bool) -> bool {
         let frozen = frozen || self.render.last_visual_time_frame == self.frame;
         self.render.last_visual_time_frame = self.frame;
@@ -531,22 +517,11 @@ impl GameClient {
         ))
     }
 
-    #[inline]
-    fn should_skip_visual_updates_for_no_draw(&self) -> bool {
-        #[cfg(any(debug_assertions, feature = "internal"))]
-        {
-            let logic_frame = self.draw_logic_frame_snapshot();
-            if logic_frame == 0 {
-                return false;
-            }
-            get_global_data()
-                .map(|global| global.read().diagnostics.no_draw > logic_frame)
-                .unwrap_or(false)
-        }
-
-        #[cfg(not(any(debug_assertions, feature = "internal")))]
-        {
-            false
-        }
+    /// C++ `-noDraw <frame>`: internal builds skip drawing until that frame.
+    fn no_draw_active(logic_frame: u32) -> bool {
+        cfg!(any(debug_assertions, feature = "internal"))
+            && logic_frame != 0
+            && get_global_data()
+                .is_some_and(|global| global.read().diagnostics.no_draw > logic_frame)
     }
 }

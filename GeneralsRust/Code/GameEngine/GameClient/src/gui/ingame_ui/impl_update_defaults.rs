@@ -161,7 +161,6 @@ impl Default for UiCameraControls {
             rotating_right: false,
             zooming_in: false,
             zooming_out: false,
-            tracking_drawable: false,
         }
     }
 }

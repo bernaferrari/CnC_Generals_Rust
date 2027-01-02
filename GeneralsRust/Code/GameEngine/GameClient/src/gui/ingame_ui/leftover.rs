@@ -477,14 +477,6 @@ impl InGameUI {
         self.camera.zooming_out = set;
     }
 
-    pub fn set_camera_tracking_drawable(&mut self, set: bool) {
-        self.camera.tracking_drawable = set;
-    }
-
-    pub fn is_camera_tracking_drawable(&self) -> bool {
-        self.camera.tracking_drawable
-    }
-
     // ── Selection query methods ────────────────────────────────────────
     // C++: InGameUI.cpp:4116 (areSelectedObjectsControllable)
     // C++: InGameUI.cpp:3333 (isAnySelectedKindOf)

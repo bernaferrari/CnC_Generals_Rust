@@ -8,7 +8,6 @@ use game_engine::common::system::critical_section::{
 
 /// Manages subsystem lifecycle and dependencies
 pub struct SubsystemManager {
-    display: Option<Arc<Mutex<GraphicsDisplay>>>,
     audio: Option<Arc<Mutex<AudioSubsystem>>>,
     input_keyboard: Option<crate::input::Keyboard>,
     input_mouse: Option<crate::input::Mouse>,
@@ -20,8 +19,6 @@ pub struct SubsystemManager {
     in_game_ui: Option<InGameUISubsystem>,
     video_player: Option<Arc<Mutex<VideoPlayerSubsystem>>>,
     decal_manager: Option<Arc<Mutex<DecalManager>>>,
-    asset_manager: Option<Arc<AssetManager>>,
-    platform_context: Option<PlatformContext>,
 }
 
 // Subsystem manager implementation
@@ -29,7 +26,6 @@ pub struct SubsystemManager {
 impl SubsystemManager {
     fn new() -> Self {
         Self {
-            display: None,
             audio: None,
             input_keyboard: None,
             input_mouse: None,
@@ -41,8 +37,6 @@ impl SubsystemManager {
             in_game_ui: None,
             video_player: None,
             decal_manager: None,
-            asset_manager: None,
-            platform_context: None,
         }
     }
 
@@ -58,10 +52,6 @@ impl SubsystemManager {
         fx: &mut crate::display::display_fx::DisplayFxState,
         lighting: &game_engine::common::ini::ini_game_data::LightingContentRules,
     ) -> GameClientResult<()> {
-        if let Some(ref display) = self.display {
-            lock_or_recover(display).reset_receiving(fx, lighting)?;
-        }
-
         if let Some(ref audio) = self.audio {
             lock_or_recover(audio).reset()?;
         }

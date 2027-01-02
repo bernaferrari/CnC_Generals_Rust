@@ -176,12 +176,9 @@ impl CnCGameEngine {
         // The host owns the window and GPU. Starting another event loop for
         // the Client here would deadlock on macOS.
         let game_client_early_timer =
-            BootStageTimer::start("boot.game_client_core_asset_input_init");
+            BootStageTimer::start("boot.game_client_core_input_init");
         if let Err(e) = self.control.game_client.init_core_subsystems() {
             warn!("GameClient core subsystems init failed: {}", e);
-        }
-        if let Err(e) = self.control.game_client.init_asset_systems() {
-            warn!("GameClient asset systems init failed: {}", e);
         }
         if let Err(e) = self.control.game_client.reset_message_stream() {
             warn!("GameClient message stream reset failed: {}", e);
@@ -273,11 +270,6 @@ impl CnCGameEngine {
         let map_cache_timer = BootStageTimer::start("boot.map_cache_update");
         lock_or_recover(&self.ensure_receiving_map_cache()).update_cache();
         map_cache_timer.finish();
-        self.control.game_client.set_drawable_texture_provider(Some(
-            crate::graphics::render_pipeline::drawable_pipeline_texture_provider(Arc::clone(
-                &self.application.application_assets,
-            )),
-        ));
 
         // Share the host device. A second native event loop deadlocks on macOS.
         let timer = BootStageTimer::start("boot.ui_renderer_create");

@@ -34,23 +34,6 @@ impl PresentationSceneLine {
     }
 }
 
-#[cfg(feature = "game_client")]
-impl From<game_client::render_bridge::FrozenSceneLine> for PresentationSceneLine {
-    fn from(line: game_client::render_bridge::FrozenSceneLine) -> Self {
-        // The bridge's remaining producers are W3DLaserDraw, W3DTracerDraw
-        // and W3DRopeDraw. Their descriptors all use original C++ Z-up.
-        Self {
-            start: (line.start[0], line.start[2], line.start[1]),
-            end: (line.end[0], line.end[2], line.end[1]),
-            width: line.width,
-            color: (line.color[0], line.color[1], line.color[2], line.color[3]),
-            texture_name: line.texture_name,
-            tile_factor: line.tile_factor,
-            scroll_rate: line.scroll_rate,
-        }
-    }
-}
-
 /// Freeze actual installed LaserUpdate/W3DLaserDraw geometry from the
 /// receiving client. Texture definitions and terrain are supplied by their
 /// owners; geometry never discovers a global drawable or advances simulation.

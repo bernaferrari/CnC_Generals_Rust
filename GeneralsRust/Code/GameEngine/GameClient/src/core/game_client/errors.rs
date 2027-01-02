@@ -30,34 +30,6 @@ pub enum GameClientError {
     GenericError(#[from] Box<dyn std::error::Error + Send + Sync>),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StartupMovieAction {
-    PlayLogo(&'static str),
-    PlaySizzle(&'static str),
-    FinalizeStartup,
-}
-
-fn startup_movie_action(
-    play_intro: bool,
-    after_intro: bool,
-    play_sizzle: bool,
-    startup_sizzle_pending: bool,
-) -> Option<StartupMovieAction> {
-    if play_intro {
-        return Some(StartupMovieAction::PlayLogo("EALogoMovie"));
-    }
-
-    if !after_intro {
-        return None;
-    }
-
-    if startup_sizzle_pending && play_sizzle {
-        return Some(StartupMovieAction::PlaySizzle("Sizzle"));
-    }
-
-    Some(StartupMovieAction::FinalizeStartup)
-}
-
 impl From<Box<dyn std::error::Error>> for GameClientError {
     fn from(error: Box<dyn std::error::Error>) -> Self {
         // Convert the error to a string and create a Send + Sync box

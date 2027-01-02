@@ -450,19 +450,6 @@ impl GameClient {
             .clone()
     }
 
-    pub fn ensure_smudge_manager(
-        &mut self,
-    ) -> std::sync::Arc<std::sync::Mutex<crate::system::smudge::SmudgeManager>> {
-        self.effects
-            .smudge_manager
-            .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::Mutex::new(
-                    crate::system::smudge::SmudgeManager::new(),
-                ))
-            })
-            .clone()
-    }
-
     /// This client's LAN lobby (`TheLANGameInfo`, owned by its UI tree).
     pub fn lan_setup(
         &self,

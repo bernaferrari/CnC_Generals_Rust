@@ -1,5 +1,5 @@
 // W3DView's CPU Drawable region, independent of GPU visibility.
-use crate::display::client_draw_schedule::ViewAabb;
+use crate::display::view_aabb::ViewAabb;
 
 /// One driving view in original C++ Z-up coordinates.
 #[derive(Debug, Clone, Copy)]

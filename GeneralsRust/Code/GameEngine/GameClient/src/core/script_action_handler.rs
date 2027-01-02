@@ -1,4 +1,3 @@
-use crate::display::display::{DebugDisplayCallback, Display as GraphicsDisplay};
 use crate::display::fullscreen_movie::FullscreenMovie;
 use crate::video_player::{VideoPlayerHandle, VideoPlayerInterface};
 use crate::display::view::{
@@ -23,15 +22,11 @@ use std::sync::{Arc, Mutex, Weak};
 /// this same receiver until the driving engine admits them.
 #[derive(Default)]
 pub struct ScriptDisplayReceiver {
-    display: Option<Weak<Mutex<GraphicsDisplay>>>,
     video_player_slot: Option<VideoPlayerHandle>,
     native_movie: FullscreenMovie,
     fx: crate::display::display_fx::DisplayFxState,
 }
 impl ScriptDisplayReceiver {
-    pub fn bind(&mut self, display: Option<&Arc<Mutex<GraphicsDisplay>>>) {
-        self.display = display.map(Arc::downgrade);
-    }
     pub(crate) fn bind_video_player_slot(&mut self, slot: VideoPlayerHandle) {
         self.video_player_slot = Some(slot);
     }
@@ -51,17 +46,6 @@ impl ScriptDisplayReceiver {
     pub(crate) fn stop_native_movie(&mut self) {
         self.native_movie.stop(&mut self.fx);
     }
-    fn with_display<R>(
-        &mut self,
-        operation: impl FnOnce(
-            &mut GraphicsDisplay,
-            &mut crate::display::display_fx::DisplayFxState,
-        ) -> R,
-    ) -> Option<R> {
-        let display = self.display.as_ref()?.upgrade()?;
-        let mut display = display.lock().ok()?;
-        Some(operation(&mut display, &mut self.fx))
-    }
     pub fn fx(&self) -> &crate::display::display_fx::DisplayFxState {
         &self.fx
     }
@@ -76,19 +60,12 @@ impl ScriptDisplayReceiver {
 }
 
 pub fn play_script_display_movie(receiver: &mut ScriptDisplayReceiver, movie_name: &str) -> bool {
-    receiver
-        .with_display(|display, fx| display.play_movie(fx, movie_name.to_owned()))
-        .unwrap_or_else(|| receiver.play_native_movie(movie_name))
+    receiver.play_native_movie(movie_name)
 }
 pub fn is_script_display_movie_playing(receiver: &mut ScriptDisplayReceiver) -> bool {
-    receiver
-        .with_display(|display, _fx| display.is_movie_playing())
-        .unwrap_or_else(|| receiver.native_movie.is_playing())
+    receiver.native_movie.is_playing()
 }
 pub fn stop_script_display_movie(receiver: &mut ScriptDisplayReceiver) -> bool {
-    if receiver.with_display(|display, fx| display.stop_movie(fx)).is_some() {
-        return true;
-    }
     let is_bound = receiver.video_player_slot.is_some();
     receiver.stop_native_movie();
     is_bound
@@ -101,13 +78,8 @@ pub fn apply_script_display_mode(
     yres: u32,
     bit_depth: u32,
     windowed: bool,
-    mut mouse: Option<&mut crate::input::Mouse>,
+    mouse: Option<&mut crate::input::Mouse>,
 ) -> bool {
-    if let Some(ok) = receiver.with_display(|display, fx| {
-        display.set_display_mode(fx, xres, yres, bit_depth, windowed, mouse.as_deref_mut())
-    }) {
-        return ok;
-    }
     if !crate::display::display_fx::is_valid_device_mode(xres, yres, bit_depth) {
         return false;
     }
@@ -194,53 +166,6 @@ pub fn reset_script_action_runtime_state() {
     game_engine::common::global_data::write().writable.wireframe = false;
     with_tactical_view(|view| view.reset_3d_wireframe_mode());
     gamelogic::helpers::TheGameLogic::set_intro_movie_playing(false);
-}
-
-pub fn apply_pending_script_display_state(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-    mouse: Option<&mut crate::input::Mouse>,
-) {
-    let wireframe = game_engine::common::global_data::read().writable.wireframe;
-    with_tactical_view(|view| {
-        if view.pending_3d_wireframe_mode() != wireframe {
-            view.set_3d_wireframe_mode(wireframe);
-        }
-    });
-
-    let world = ui.logic_world();
-    if let Some(disable) = gamelogic::helpers::TheInGameUI::take_cinematic_input_lock(world.as_deref()) {
-        apply_cinematic_input_lock(ui, disable, mouse);
-    }
-}
-
-/// C++ ScriptActions::doDisableInput / doEnableInput cinematic teardown.
-fn apply_cinematic_input_lock(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-    disable: bool,
-    mouse: Option<&mut crate::input::Mouse>,
-) {
-    ui.set_input_enabled(!disable);
-    if let Some(mouse) = mouse {
-        mouse.set_visibility(!disable);
-    }
-    if !disable {
-        return;
-    }
-    ui.deselect_all();
-    if let Some(port) = script_action_port_with_harness_fallback(ui.logic_world()) {
-        if let Some(local_index) = port.local_player_index() {
-            if local_index != generals_game_domain::primitives::PLAYER_INDEX_INVALID {
-                port.clear_player_selection(local_index);
-            }
-        }
-    }
-    ui.clear_attack_move_to_mode();
-    ui.set_waypoint_mode(false);
-    request_look_at_reset_modes();
-}
-
-fn request_look_at_reset_modes() {
-    with_script_runtime(|state| state.request_look_at_reset_modes());
 }
 
 pub use super::script_action_runtime::{ScriptActionRuntime, ScriptUiState};

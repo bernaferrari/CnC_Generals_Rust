@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -23,27 +23,10 @@ pub struct NetworkProgressState {
     pub last_command: NetCommandType,
 }
 
-/// One chat line received from the network, queued for the GUI thread (the
-/// in-game chat lives on the window manager owner, which the network frame
-/// listener cannot reach from its own thread).
-#[derive(Debug, Clone)]
-pub struct IncomingChat {
-    pub sender_id: u8,
-    pub message: String,
-    pub target_mask: i32,
-    pub is_disconnect: bool,
-}
-
-/// Bound on undelivered chat lines (oldest dropped first).
-const MAX_PENDING_CHAT: usize = 256;
-
-type ChatInbox = Arc<Mutex<VecDeque<IncomingChat>>>;
-
 /// Progress map owned by the installed bridge (shared with the frame listener).
 fn empty_progress() -> Arc<Mutex<HashMap<u8, NetworkProgressState>>> {
     Arc::new(Mutex::new(HashMap::new()))
 }
-
 
 /// Handle returned when the bridge is installed.  Dropping this handle will
 /// automatically unregister the frame listener from the networking layer.
@@ -52,19 +35,9 @@ pub struct NetworkBridgeHandle {
     listener_id: game_network::FrameListenerId,
     progress: Arc<Mutex<HashMap<u8, NetworkProgressState>>>,
     timeout_game_start: Arc<AtomicBool>,
-    chat: ChatInbox,
 }
 
 impl NetworkBridgeHandle {
-    /// Chat lines received since the last call, oldest first. The GUI thread
-    /// owns delivery into the in-game chat.
-    pub fn take_incoming_chat(&self) -> Vec<IncomingChat> {
-        self.chat
-            .lock()
-            .map(|mut inbox| inbox.drain(..).collect())
-            .unwrap_or_default()
-    }
-
     /// Snapshot of per-player loading progress (C++ GameLogic::processProgress).
     pub fn player_load_progress(&self) -> HashMap<u8, NetworkProgressState> {
         self.progress
@@ -97,16 +70,9 @@ impl NetworkBridgeHandle {
         let progress_for_listener = Arc::clone(&progress);
         let timeout_game_start = Arc::new(AtomicBool::new(false));
         let timeout_for_listener = Arc::clone(&timeout_game_start);
-        let chat = ChatInbox::default();
-        let chat_for_listener = Arc::clone(&chat);
 
         let listener: FrameListener = Arc::new(move |frame: &ExecutedFrame| {
-            handle_executed_frame(
-                frame,
-                &progress_for_listener,
-                &timeout_for_listener,
-                &chat_for_listener,
-            );
+            handle_executed_frame(frame, &progress_for_listener, &timeout_for_listener);
         });
 
         let listener_id = network.register_frame_listener(listener);
@@ -125,10 +91,8 @@ impl NetworkBridgeHandle {
             listener_id,
             progress,
             timeout_game_start,
-            chat,
         })
     }
-
 }
 
 impl Drop for NetworkBridgeHandle {
@@ -151,7 +115,6 @@ fn handle_executed_frame(
     frame: &ExecutedFrame,
     progress_map: &Arc<Mutex<HashMap<u8, NetworkProgressState>>>,
     timeout_game_start: &Arc<AtomicBool>,
-    chat_inbox: &ChatInbox,
 ) {
     for command in &frame.commands {
         match command.command_type {
@@ -170,21 +133,6 @@ fn handle_executed_frame(
                     let mut msg = GameMessage::new(GameMessageType::SelfDestruct(data.player_index));
                     msg.set_player_index(data.player_index as i32);
                     append_to_command_list(msg);
-                }
-            }
-            NetCommandType::Chat | NetCommandType::DisconnectChat => {
-                if let CommandPayload::Chat(chat) = &command.payload {
-                    if let Ok(mut inbox) = chat_inbox.lock() {
-                        if inbox.len() >= MAX_PENDING_CHAT {
-                            inbox.pop_front();
-                        }
-                        inbox.push_back(IncomingChat {
-                            sender_id: command.player_id,
-                            message: chat.message.clone(),
-                            target_mask: chat.target_mask,
-                            is_disconnect: command.command_type == NetCommandType::DisconnectChat,
-                        });
-                    }
                 }
             }
             NetCommandType::Progress => {

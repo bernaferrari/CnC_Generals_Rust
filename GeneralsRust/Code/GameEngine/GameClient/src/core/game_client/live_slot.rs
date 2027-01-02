@@ -52,32 +52,6 @@ impl GameClient {
 }
 
 impl GameClient {
-    /// Apply queued logic-fire recoil on this client's presentation drawables.
-    /// `update` already owns `&mut self`, so routing back through the live
-    /// pointer would create an overlapping mutable borrow of this same value.
-    fn apply_queued_weapon_recoils(&mut self) {
-        let Some(visual_world) = self.visual_world.as_ref() else {
-            return;
-        };
-        let queued = visual_world.take_weapon_recoils();
-        for (object_id, amount, aim_angle) in queued {
-            let Some(drawable_id) = self.get_drawable_for_object(object_id) else {
-                continue;
-            };
-            let Some(drawable) = self.find_drawable_by_id_mut(drawable_id) else {
-                continue;
-            };
-            if let Some(basic) = drawable
-                .as_any_mut()
-                .downcast_mut::<crate::drawable::BasicDrawable>()
-            {
-                basic.apply_recoil_impulse(amount, aim_angle);
-            }
-        }
-    }
-}
-
-impl GameClient {
     /// Apply the bound world's latest logic-authored dynamic-light states to
     /// this client's presentation drawables. The world keeps the state because
     /// C++ writes a persistent Drawable property at draw-module bind time; a
@@ -170,40 +144,7 @@ impl ClientFrameWriter<'_> {
         *self.frame = frame;
     }
 }
-/// Read-only loan of this client's actual admitted Drawable associations.
-/// No registry copy or presentation snapshot can substitute for this owner.
-pub struct NativeDrawablePresence<'a> {
-    drawables: &'a drawable_world::DrawableWorld,
-}
-impl NativeDrawablePresence<'_> {
-    pub fn binding_key(
-        &self,
-        host_epoch: u64,
-        object_id: ObjectID,
-    ) -> Option<PresentationDirectDrawableBindingKey> {
-        self.drawables
-            .presentation_direct_drawable_state(host_epoch, object_id)
-            .map(|state| state.binding_key)
-    }
-}
 impl GameClient {
-    pub fn split_frame_snow_and_drawable_presence(
-        &mut self,
-    ) -> (
-        ClientFrameWriter<'_>,
-        &mut crate::snow::SnowManager,
-        NativeDrawablePresence<'_>,
-    ) {
-        (
-            ClientFrameWriter {
-                frame: &mut self.frame,
-            },
-            &mut self.effects.snow,
-            NativeDrawablePresence {
-                drawables: &self.drawables,
-            },
-        )
-    }
     pub fn split_frame_snow_and_drawable_owner(
         &mut self,
     ) -> (
@@ -243,9 +184,6 @@ impl GameClient {
             self.audio.native_audio_device.as_ref(),
             Some(&self.audio.native_audio_instance),
         );
-        self.scripts
-            .display
-            .bind(self.subsystem_manager.display.as_ref());
         let text = &*self.localization.game_text_store;
         (
             ClientFrameWriter {

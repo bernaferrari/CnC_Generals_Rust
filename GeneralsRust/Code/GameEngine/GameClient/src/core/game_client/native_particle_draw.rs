@@ -42,20 +42,6 @@ impl GameClient {
         Ok(())
     }
 
-    fn update_native_draw_particle_phase(
-        &mut self,
-        frozen: bool,
-        frames: NativeParticleFrames,
-        advance_particles: bool,
-    ) -> GameClientResult<()> {
-        self.update_native_draw_particle_phase_with_materials(
-            frozen,
-            frames,
-            advance_particles,
-            &[],
-        )
-    }
-
     fn update_native_draw_particle_phase_with_materials(
         &mut self,
         frozen: bool,
@@ -71,7 +57,7 @@ impl GameClient {
         let draw_models = self.admit_native_draw_frame(frozen);
         // Native Main owns this CPU Draw plus the particle update. The
         // retained Core driver instead performs its actual Drawable::render
-        // during draw_display below; preparation must not advance it twice.
+        // during the draw below; preparation must not advance it twice.
         if draw_models && advance_particles {
             self.advance_native_material_draw(materials)?;
         }

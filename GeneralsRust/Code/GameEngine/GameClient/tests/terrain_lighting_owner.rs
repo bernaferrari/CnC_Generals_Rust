@@ -1,4 +1,3 @@
-use game_client_rust::display::display::DisplayLightingState;
 use game_client_rust::fx_list::{DisplayLightPulse, DisplayLightScene};
 use game_client_rust::system::SubsystemInterface;
 use game_client_rust::terrain::HeightMap;
@@ -104,18 +103,7 @@ fn interleaved_terrain_owners_keep_their_own_baked_lighting() {
 }
 
 #[test]
-fn client_display_lighting_and_skybox_use_the_receiving_owner() {
-    let mut first_rules = LightingContentRules::default();
-    let mut peer_rules = LightingContentRules::default();
-    first_rules.time_of_day = TimeOfDay::Night;
-    peer_rules.time_of_day = TimeOfDay::Night;
-    first_rules.objects[TimeOfDay::Night as usize][0].ambient = RGBColor::new(0.8, 0.1, 0.1);
-    peer_rules.objects[TimeOfDay::Night as usize][0].ambient = RGBColor::new(0.1, 0.8, 0.1);
-    let first = DisplayLightingState::from_lighting_rules(&first_rules, TimeOfDay::Invalid, true);
-    let peer = DisplayLightingState::from_lighting_rules(&peer_rules, TimeOfDay::Invalid, true);
-    assert_eq!(first.scene_ambient, [0.8, 0.1, 0.1]);
-    assert_eq!(peer.scene_ambient, [0.1, 0.8, 0.1]);
-
+fn skybox_uses_the_receiving_owner() {
     let mut first_terrain = TerrainVisualImpl::new();
     let mut peer_terrain = TerrainVisualImpl::new();
     first_terrain.set_skybox_enabled(true);

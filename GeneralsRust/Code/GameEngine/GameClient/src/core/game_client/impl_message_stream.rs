@@ -7,8 +7,6 @@ impl GameClient {
         mut messages: Vec<GameMessage>,
         menu_world: Option<crate::gui::campaign_launch_host_bridge::MenuWorldFacts>,
     ) {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         let owner = &self.ui.window_manager_owner;
         let mut effects = crate::gui::game_window::WindowEventEffects {
             cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
@@ -49,8 +47,6 @@ impl GameClient {
     /// Drain the queued messages that leave this client, in the order they were queued.
     /// A replay supplies its own commands, so playback keeps only the checksum.
     pub fn take_client_messages(&mut self, playback: bool) -> Vec<GameMessage> {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         // C++ TheInGameUI is already present when the message stream runs.
         self.ensure_receiving_in_game_ui();
         let frame = self.frame;

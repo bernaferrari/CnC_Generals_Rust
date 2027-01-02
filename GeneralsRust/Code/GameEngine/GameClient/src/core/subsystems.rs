@@ -812,14 +812,6 @@ impl InGameUISubsystem {
         self.camera_zooming_out = set;
     }
 
-    pub fn is_camera_tracking_drawable(&self) -> bool {
-        self.camera_tracking_drawable
-    }
-
-    pub fn set_camera_tracking_drawable(&mut self, set: bool) {
-        self.camera_tracking_drawable = set;
-    }
-
     pub fn set_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click(
         &mut self,
         enabled: bool,
@@ -1172,10 +1164,8 @@ pub enum RadarPingKind {
     Ally,
 }
 
-/// Client audio bridge. Playback is delivered through the existing Common
-/// backend; diagnostic state belongs to this subsystem's client.
+/// Plays the client's effect and button cues on the host's audio device.
 pub struct AudioSubsystem {
-    debug_state: AudioDebugState,
     /// Application service belonging to this receiving GameClient.
     common_audio_device: Option<Arc<Mutex<AudioManager>>>,
     instance: AudioInstance,
@@ -1187,7 +1177,6 @@ pub struct AudioSubsystem {
 impl AudioSubsystem {
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
         Ok(Self {
-            debug_state: AudioDebugState::new(),
             common_audio_device: None,
             instance: AudioInstance::default(),
             direct_handles: Vec::new(),
@@ -1221,19 +1210,6 @@ impl AudioSubsystem {
         self.direct_handles.clear();
     }
 
-    fn record_event(&mut self, event: &str, position: Option<Coord3D>) {
-        let state = &mut self.debug_state;
-        state.total_events = state.total_events.saturating_add(1);
-        let timestamp_ms = state.start_time.elapsed().as_millis() as u64;
-        state.recent_events.push_back(AudioDebugRecord {
-            name: event.to_string(),
-            position,
-            timestamp_ms,
-        });
-        if state.recent_events.len() > MAX_AUDIO_DEBUG_EVENTS {
-            state.recent_events.pop_front();
-        }
-    }
 }
 
 impl SubsystemInterface for AudioSubsystem {
@@ -1267,13 +1243,12 @@ impl Drop for AudioSubsystem {
     }
 }
 
-impl crate::audio::GameAudio for AudioSubsystem {
-    fn play_event(
+impl AudioSubsystem {
+    pub(crate) fn play_event(
         &mut self,
         event: &str,
         position: Option<Coord3D>,
     ) -> Result<(), Box<dyn std::error::Error>> {
-        self.record_event(event, position.clone());
         let translated = translate_audio_event(event);
         let Some(device) = self.common_audio_device.as_ref() else {
             log::debug!("AudioSubsystem::play_event: {translated} [no receiving audio manager]");
@@ -1311,31 +1286,6 @@ impl crate::audio::GameAudio for AudioSubsystem {
         }
 
         Ok(())
-    }
-}
-
-const MAX_AUDIO_DEBUG_EVENTS: usize = 32;
-
-#[derive(Clone)]
-pub struct AudioDebugRecord {
-    pub name: String,
-    pub position: Option<Coord3D>,
-    pub timestamp_ms: u64,
-}
-
-struct AudioDebugState {
-    start_time: Instant,
-    total_events: u64,
-    recent_events: VecDeque<AudioDebugRecord>,
-}
-
-impl AudioDebugState {
-    fn new() -> Self {
-        Self {
-            start_time: Instant::now(),
-            total_events: 0,
-            recent_events: VecDeque::new(),
-        }
     }
 }
 
@@ -1831,7 +1781,6 @@ mod radar_presentation_tests {
 #[cfg(test)]
 mod client_audio_diagnostic_owner_tests {
     use super::*;
-    use crate::audio::GameAudio;
     use game_engine::common::audio::{AudioEventInfo, AudioEventRts, AudioManager, SoundPlaybackHook, ST_GLOBAL};
     use std::sync::{Arc, Mutex};
 

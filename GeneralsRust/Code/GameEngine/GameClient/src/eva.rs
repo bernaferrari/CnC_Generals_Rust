@@ -457,18 +457,6 @@ impl EvaPlayback for CoreEvaPlayback {
     }
 }
 
-/// Residual: last EVA action requested by residual peels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum ResidualEvaAction {
-    None = 0,
-    Enable = 1,
-    Disable = 2,
-    ShouldPlay = 3,
-    Reset = 4,
-    Update = 5,
-}
-
 #[derive(Debug)]
 pub struct Eva {
     checks: Vec<EvaCheck>,

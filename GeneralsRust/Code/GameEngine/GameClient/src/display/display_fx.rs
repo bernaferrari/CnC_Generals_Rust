@@ -69,8 +69,6 @@ impl Default for GammaState {
 #[derive(Debug)]
 pub struct DisplayFxState {
     gamma: GammaState,
-    last_fps: f32,
-    last_fps_instant: Option<Instant>,
     last_movie_frame: Option<(u32, u32, Vec<u8>)>,
     pending_screenshot: Option<PathBuf>,
     pending_device_mode: Option<PendingDeviceMode>,
@@ -78,7 +76,6 @@ pub struct DisplayFxState {
     clip_region: Option<[f32; 4]>,
     last_presented_frame: Option<(u32, u32, Vec<u8>)>,
     movie_frame_serial: i32,
-    debug_frames: u32,
     movie_capture_enabled: bool,
     letterbox_enabled: bool,
     clip_enabled: bool,
@@ -88,8 +85,6 @@ impl Default for DisplayFxState {
     fn default() -> Self {
         Self {
             gamma: GammaState::default(),
-            last_fps: 0.0,
-            last_fps_instant: None,
             last_movie_frame: None,
             pending_screenshot: None,
             pending_device_mode: None,
@@ -97,7 +92,6 @@ impl Default for DisplayFxState {
             clip_region: None,
             last_presented_frame: None,
             movie_frame_serial: 0,
-            debug_frames: 0,
             movie_capture_enabled: false,
             letterbox_enabled: false,
             clip_enabled: false,
@@ -204,53 +198,6 @@ impl DisplayFxState {
             );
         }
     }
-    pub fn note_frame_for_fps(&mut self) -> f32 {
-        self.debug_frames = self.debug_frames.wrapping_add(1);
-        let now = Instant::now();
-        match self.last_fps_instant {
-            None => {
-                self.last_fps_instant = Some(now);
-                0.0
-            }
-            Some(prev) => {
-                let elapsed = now.duration_since(prev).as_secs_f32();
-                if elapsed >= 2.0 {
-                    let fps = self.debug_frames as f32 / elapsed.max(0.1);
-                    self.debug_frames = 0;
-                    self.last_fps_instant = Some(now);
-                    self.last_fps = fps;
-                    fps
-                } else {
-                    self.last_fps
-                }
-            }
-        }
-    }
-    /// C++ `W3DDisplay::setGamma` / `DX8Wrapper::Set_Gamma` analog.
-    ///
-    /// Hardware LUT is a wgpu color remap of the last movie/backbuffer sample.
-    /// Called from leftover `Display::draw` and host present.
-    pub fn apply_gamma_pass(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        device: &wgpu::Device,
-        format: wgpu::TextureFormat,
-        target: &wgpu::TextureView,
-        width: u32,
-        height: u32,
-    ) {
-        let _ = (encoder, device, format, target, width, height);
-        let gamma = self.gamma.clone();
-        if gamma_settings_are_identity(&gamma) {
-            return;
-        }
-        if let Some((_, _, rgba)) = self.last_movie_frame.as_mut() {
-            apply_gamma_to_rgba_with_settings(&gamma, rgba);
-        }
-        if let Some((_, _, rgba)) = self.last_presented_frame.as_mut() {
-            apply_gamma_to_rgba_with_settings(&gamma, rgba);
-        }
-    }
     pub fn store_movie_frame(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         self.last_movie_frame = Some((width, height, rgba));
     }
@@ -327,40 +274,6 @@ impl DisplayFxState {
     }
     pub fn letterbox_enabled(&self) -> bool {
         self.letterbox_enabled
-    }
-    /// Queue a W3D `drawImage` textured mesh (clip + rotate + mode).
-    pub fn queue_draw_image_mesh(
-        &self,
-        renderer: &mut crate::gui::ui_renderer::UIRenderer,
-        texture: std::sync::Arc<wgpu::TextureView>,
-        start_x: f32,
-        start_y: f32,
-        end_x: f32,
-        end_y: f32,
-        uv_left: f32,
-        uv_top: f32,
-        uv_right: f32,
-        uv_bottom: f32,
-        color: [f32; 4],
-        mode: DrawImageMode,
-        rotated_90: bool,
-    ) -> bool {
-        queue_draw_image_mesh_on(
-            renderer,
-            &self.draw_facts(),
-            texture,
-            start_x,
-            start_y,
-            end_x,
-            end_y,
-            uv_left,
-            uv_top,
-            uv_right,
-            uv_bottom,
-            color,
-            mode,
-            rotated_90,
-        )
     }
     /// C++ `W3DDisplay::setGamma` windowed early-out analog for host present.
     pub fn present_gamma_if_fullscreen(&mut self, windowed: bool, screen_w: u32, screen_h: u32) {
@@ -550,43 +463,6 @@ pub fn draw_copyright_hint(
             text_h.max(12.0),
             [0.0, 0.0, 0.0, 1.0],
         );
-    }
-}
-
-pub fn draw_debug_overlay(
-    renderer: &mut crate::gui::ui_renderer::UIRenderer,
-    screen_w: u32,
-    fps: f32,
-    frame: u32,
-    particle_count: u32,
-) {
-    let _ = screen_w;
-    {
-        let ms = if fps > 0.1 { 1000.0 / fps } else { 0.0 };
-        let line0 = format!("FPS: {fps:.2}, {ms:.2}ms");
-        let line1 = format!("Frame: {frame}");
-        let line2 = format!("Particles: {particle_count}");
-        let _ = renderer.draw_text_simple(&line0, Vec2::new(3.0, 3.0), 13.0, [1.0, 1.0, 1.0, 1.0]);
-        let _ = renderer.draw_text_simple(&line1, Vec2::new(3.0, 16.0), 13.0, [1.0, 1.0, 1.0, 1.0]);
-        let _ = renderer.draw_text_simple(&line2, Vec2::new(3.0, 29.0), 13.0, [1.0, 1.0, 1.0, 1.0]);
-    }
-}
-
-pub fn draw_framerate_bar(
-    renderer: &mut crate::gui::ui_renderer::UIRenderer,
-    screen_w: u32,
-    fps: f32,
-    fps_limit: f32,
-) {
-    let perc = if fps_limit > 0.0 {
-        (fps / fps_limit).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let width = perc * screen_w as f32;
-    let color = [1.0 - perc, perc, 0.0, 0.5];
-    {
-        renderer.draw_rect(UIRect::new(1.0, 1.0, width, 15.0), color, 9_000.0);
     }
 }
 
@@ -816,14 +692,6 @@ pub fn rotated_90_vertices(
         ([right, top], [uv_right, uv_bottom]),
         ([left, bottom], [uv_left, uv_top]),
     ]
-}
-
-pub fn color_u32_to_rgba(color: u32) -> [f32; 4] {
-    let a = ((color >> 24) & 0xff) as f32 / 255.0;
-    let r = ((color >> 16) & 0xff) as f32 / 255.0;
-    let g = ((color >> 8) & 0xff) as f32 / 255.0;
-    let b = (color & 0xff) as f32 / 255.0;
-    [r, g, b, a]
 }
 
 pub fn apply_draw_image_color(

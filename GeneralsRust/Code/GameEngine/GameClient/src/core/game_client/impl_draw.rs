@@ -44,107 +44,16 @@ impl GameClient {
         ));
     }
 
-    pub fn draw_display(&mut self) -> GameClientResult<()> {
-        self.draw_display_with_window_owner()
-    }
-
-    fn draw_logic_frame_snapshot(&self) -> u32 {
-        self.visual_world
-            .as_ref()
-            .map(generals_presentation::client_ports::ClientSessionStatePort::logic_frame)
-            .unwrap_or_else(|| TheGameLogic::get_frame())
-    }
-
-    /// W3DDisplay freeze/sync/updateViews/particles CPU phases for this client.
-    pub(crate) fn run_dual_world_cpu_phases(&mut self) {
-        let logic_frame = self.draw_logic_frame_snapshot();
-        let object_draws = self
-            .visual_world
-            .as_ref()
-            .map(|visual| visual.object_draw_port());
-        crate::display::client_draw_schedule::run_dual_world_cpu_phases(
-            &mut self.draw_schedule,
-            &self.tactical_view,
-            self.frame,
-            logic_frame,
-            object_draws.as_ref(),
-        );
-    }
-
-    fn draw_display_with_window_owner(&mut self) -> GameClientResult<()> {
-        self.run_dual_world_cpu_phases();
-        let logic_frame = self.draw_logic_frame_snapshot();
-        let smudge_manager = self.ensure_smudge_manager();
-        let snow = self.snow_render_state();
-        let drawables = &mut *self.drawables;
-        if let Some(world) = self
-            .visual_world
-            .as_ref()
-            .map(|visual| std::sync::Arc::clone(visual.world_services()))
-        {
-            drawables.tracer_ray.lock_tracers().update(logic_frame);
-            crate::effects::ray_effect_system::update_ray_effects_in_world(&world, logic_frame);
-        }
-        let tracer_meshes = drawables.tracer_ray.lock_tracers().gpu_meshes();
-        let live_rays = drawables.tracer_ray.lock_rays().live_effects();
-        let tracer_ray_input = crate::effects::particle_renderer::TracerRayFxRenderInput {
-            tracer_meshes: &tracer_meshes,
-            rays: &live_rays,
-        };
-        let terrain = self
-            .visual_world
-            .as_ref()
-            .map(|visual| std::sync::Arc::clone(visual.world_services().terrain()));
-        let particle_ground_height = terrain.as_ref().map(|terrain| {
-            let terrain = std::sync::Arc::clone(terrain);
-            move |x: f32, y: f32| {
-                terrain
-                    .read()
-                    .ok()
-                    .map(|terrain| terrain.get_ground_height(x, y, None))
-            }
-        });
-        let particle_ground_height = particle_ground_height
-            .as_ref()
-            .map(|ground| ground as &crate::effects::particle_renderer::ParticleGroundHeight<'_>);
-        if let Some(display) = &self.subsystem_manager.display {
-            lock_or_recover(display).draw_with_snow_owned(
-                    &snow,
-                    self.scripts.display.fx_mut(),
-                    self.ui.ui_renderer.as_mut(),
-                    Some(&self.ui.window_manager_owner),
-                    self.subsystem_manager.in_game_ui.as_ref(),
-                    self.frame,
-                    logic_frame,
-                    &mut self.drawable_manager,
-                    &mut self.render.render_bridge,
-                    &drawables.state.fx,
-                    &drawables.state.projected_decals.manager,
-                    &mut self.client_random,
-                    Some(&tracer_ray_input),
-                    drawables.particles.as_mut(),
-                    particle_ground_height,
-                    &smudge_manager,
-                )?;
-        }
-        Ok(())
-    }
-
     pub fn load_screen_runtime_mut<'a>(
         &'a mut self,
         menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
     ) -> crate::gui::load_screen::LoadScreenOperation<'a> {
-        self.scripts.display
-            .bind(self.subsystem_manager.display.as_ref());
         crate::gui::load_screen::LoadScreenOperation {
             state: &mut self.loading.load_screen_runtime,
             windows: &self.ui.window_manager_owner,
             first_load: &mut self.shell.shell_game_first_load,
             renderer: self.ui.ui_renderer.as_mut(),
             message_stream: &mut self.input.message_stream,
-            client_fx: &self.drawables.fx,
-            projected_decals: &self.drawables.projected_decals.manager,
-client_random: &mut self.client_random,
             effects: crate::gui::game_window::WindowEventEffects {
                 cursor_mouse: self.subsystem_manager.input_mouse.as_mut(),
                 control_bar_observation: None,
@@ -184,18 +93,6 @@ client_random: &mut self.client_random,
         )
     }
 
-    pub fn split_load_screen_services<'a>(
-        &'a mut self,
-        menu_audio: &'a mut dyn crate::gui::menu_audio::MenuAudioEffects,
-    ) -> (
-        crate::gui::load_screen::LoadScreenOperation<'_>,
-        crate::gui::load_screen::LoadScreenPresentationPump<'_>,
-    ) {
-        let pump = crate::gui::load_screen::LoadScreenPresentationPump::for_display(
-            self.subsystem_manager.display.as_ref(),
-        );
-        (self.load_screen_runtime_mut(menu_audio), pump)
-    }
     fn draw_drawable_icon_ui(&mut self) {
         // This traversal does not dispatch UI input; all nested icon/text
         // gates observe this receiving UI's current hover for the same draw.
@@ -1010,82 +907,3 @@ fn draw_cpp_drawable_caption(
     let _ = renderer.draw_text_simple(caption, Vec2::new(x, y), point_size, rgba);
 }
 
-#[cfg(test)]
-mod owned_display_decal_tests {
-    use super::*;
-    use crate::display::display::collect_decal_items;
-    use crate::effects::decals::{DecalManager, DecalSettings};
-    use std::sync::{Arc, Mutex};
-
-    #[test]
-    fn draw_logic_frame_snapshot_follows_the_bound_visual_world() {
-        crate::test_support::ensure_ambient_host();
-        let owner = gamelogic::system::engine_stores::new_world_services();
-        let foreign = gamelogic::system::engine_stores::new_world_services();
-        owner
-            .session_flags()
-            .in_update_frame_plus_one
-            .store(38, std::sync::atomic::Ordering::Relaxed);
-        foreign
-            .session_flags()
-            .in_update_frame_plus_one
-            .store(99, std::sync::atomic::Ordering::Relaxed);
-
-        let mut client = GameClient::new().unwrap();
-        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
-            std::sync::Arc::clone(&owner),
-        ));
-        assert_eq!(client.draw_logic_frame_snapshot(), 37);
-
-        client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(
-            std::sync::Arc::clone(&foreign),
-        ));
-        assert_eq!(client.draw_logic_frame_snapshot(), 98);
-    }
-
-    #[test]
-    fn decal_collection_uses_receiving_client_not_peer() {
-        crate::test_support::ensure_ambient_host();
-        if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-            module_path!(),
-            "decal_collection_uses_receiving_client_not_peer",
-        ) {
-            return;
-        }
-        let mut owner = GameClient::new().unwrap();
-        let mut peer = GameClient::new().unwrap();
-        let mut owner_decals = DecalManager::new();
-        owner_decals.create_decal(DecalSettings::scorch_mark(glam::Vec3::new(11.0, 0.0, 0.0), 1.0));
-        owner.fx_mut().register_decal_manager(Arc::new(Mutex::new(owner_decals)));
-        let mut peer_decals = DecalManager::new();
-        peer_decals.create_decal(DecalSettings::scorch_mark(glam::Vec3::new(22.0, 0.0, 0.0), 1.0));
-        peer.fx_mut().register_decal_manager(Arc::new(Mutex::new(peer_decals)));
-        let projected = crate::radius_decal::enqueue_delivery_decal_argb_with_owner(
-            &mut owner.drawables.projected_decals.manager,
-            "SCCScudStorm_GLA", 200.0, 33.0, 0.0, 0.0, 0x21ff43, 0.25,
-        ).expect("projected decal");
-        let peer_projected = crate::radius_decal::enqueue_delivery_decal_argb_with_owner(
-            &mut peer.drawables.projected_decals.manager,
-            "SCCScudStorm_GLA", 200.0, 44.0, 0.0, 0.0, 0x21ff43, 0.25,
-        ).expect("peer projected decal");
-
-        let collect_owner = || collect_decal_items(
-            owner.fx(), &owner.drawables.projected_decals.manager,
-        );
-        let items = collect_owner();
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].position.x, 11.0);
-        assert_eq!(items[1].position.x, 33.0);
-        let items = collect_owner();
-        assert_eq!(items.len(), 2);
-        assert_eq!(items[0].position.x, 11.0);
-        assert_eq!(items[1].position.x, 33.0);
-
-        let empty = crate::fx_list::FxClientState::default();
-        let items = collect_decal_items(&empty, &owner.drawables.projected_decals.manager);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].position.x, 33.0);
-        projected.release();
-        peer_projected.release();
-    }
-}

@@ -21,7 +21,6 @@
 //!   - Memory management and lifecycle
 
 pub mod drawable;
-pub mod drawable_draw_pipeline;
 pub mod drawable_manager;
 pub mod logic_visual_hooks;
 pub mod shroud_state;

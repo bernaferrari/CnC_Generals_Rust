@@ -237,19 +237,6 @@ impl TerrainVisualImpl {
         Some(self.vegetation.tree_buffer.begin_timed_cpu_draw(motion.frame, motion.paused))
     }
 
-    /// Receiving standalone Client keeps its historical source-axis inference.
-    pub fn render_client_view(
-        &mut self,
-        view: &Mat4,
-        projection: &Mat4,
-        snow: &crate::snow::SnowRenderState,
-    ) -> Result<(), TerrainError> {
-        self.set_client_skybox_view(view);
-        let min_height = self.snow_min_height();
-        let camera = || snow_camera::SnowCamera::from_client_view(*view, *projection, min_height);
-        self.render_with_snow_camera(view, projection, camera, Some(snow), None, false, None)
-    }
-
     fn snow_min_height(&self) -> f32 {
         self.sources.height_map
             .as_ref()

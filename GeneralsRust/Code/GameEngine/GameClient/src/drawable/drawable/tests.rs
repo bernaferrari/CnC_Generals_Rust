@@ -254,55 +254,6 @@ fn object_binding_notifies_draw_modules() {
 }
 
 #[test]
-fn model_draw_bridge_uses_bound_object_not_client_drawable_id() {
-    crate::test_support::ensure_ambient_host();
-    let client = TheGameClient::get().expect("logic game-client bridge");
-    let object_id = 9_020_001;
-    client.clear_object_model_draws(object_id);
-    client.begin_object_model_draw_frame(object_id);
-    client.begin_active_object_model_draw(
-        object_id,
-        ModelDrawSourceIdentity {
-            runtime_draw_ordinal: 0,
-            module_name: "W3DModelDraw".to_string(),
-            module_tag: "Body".to_string(),
-            module_tag_name_key: 123,
-        },
-    );
-    client.set_active_object_model_draw(
-        object_id,
-        ModelDrawState {
-            source: Default::default(),
-            logic_drawable_id: 0,
-            model_name: "BridgeIdentityTank".to_string(),
-            world_transform: Matrix3D::IDENTITY,
-            render_object_scale: Some(1.0),
-            render_object_color: Some(0),
-            condition_flags_bits: 0,
-            bone_overrides: Vec::new(),
-            animation_name: None,
-            animation_time: 0.0,
-            animation_mode: 0,
-            mesh_uv_overrides: Vec::new(),
-            sub_object_visibility: Vec::new(),
-            weapon_bone_bindings: Default::default(),
-        },
-    );
-    client.commit_active_object_model_draw(object_id, 777);
-
-    let mut drawable = BasicDrawable::new(DrawableId(42));
-    drawable.set_object_id(Some(object_id));
-    let states = drawable.model_draw_states();
-
-    assert_eq!(states.len(), 1);
-    assert_eq!(states[0].model_name, "BridgeIdentityTank");
-    assert_eq!(states[0].logic_drawable_id, 777);
-    assert_eq!(states[0].source.runtime_draw_ordinal, 0);
-
-    client.clear_object_model_draws(object_id);
-}
-
-#[test]
 fn set_object_id_uses_binding_side_effects_once_per_object() {
     crate::test_support::ensure_ambient_host();
     let observed = Arc::new(Mutex::new(IndicatorDispatchObservation::default()));
@@ -489,23 +440,6 @@ fn test_drawable_archive_preserves_ambient_sound_flags() {
 }
 
 #[test]
-fn test_model_condition_flags_flow_into_render_flags() {
-    crate::test_support::ensure_ambient_host();
-    use crate::render_bridge::RenderConditionFlags;
-    let mut drawable = BasicDrawable::new(DrawableId(1));
-    drawable.set_model_condition_state(ModelConditionFlags::DAMAGED);
-    drawable.set_model_condition_state(ModelConditionFlags::SNOW);
-    drawable.set_model_condition_state(ModelConditionFlags::AFLAME);
-    drawable.set_model_condition_state(ModelConditionFlags::TOPPLED);
-
-    let render_flags = drawable.compute_render_condition_flags();
-    assert!(render_flags.contains(RenderConditionFlags::DAMAGED));
-    assert!(render_flags.contains(RenderConditionFlags::SNOW));
-    assert!(render_flags.contains(RenderConditionFlags::AFLAME));
-    assert!(render_flags.contains(RenderConditionFlags::TOPPLED));
-}
-
-#[test]
 fn react_to_body_damage_sets_exclusive_damage_condition_bits() {
     crate::test_support::ensure_ambient_host();
     use generals_sim::object::BodyDamageType;
@@ -675,89 +609,6 @@ fn compute_health_region_falls_back_to_seeded_region_without_object() {
 }
 
 #[test]
-fn test_model_draw_bits_flow_into_render_flags() {
-    crate::test_support::ensure_ambient_host();
-    use crate::render_bridge::RenderConditionFlags;
-    use game_engine::common::model_condition::ModelConditionFlags as LogicModelConditionFlags;
-
-    let bits = (LogicModelConditionFlags::DAMAGED | LogicModelConditionFlags::SNOW).bits();
-    let render_flags = BasicDrawable::render_condition_flags_from_bits(bits);
-
-    assert!(render_flags.contains(RenderConditionFlags::DAMAGED));
-    assert!(render_flags.contains(RenderConditionFlags::SNOW));
-}
-
-#[test]
-fn test_model_draw_animation_mode_mapping_matches_logic_discriminants() {
-    crate::test_support::ensure_ambient_host();
-    assert_eq!(
-        BasicDrawable::animation_mode_from_model_draw(0),
-        Some(ww3d_core::animation::AnimationMode::Manual)
-    );
-    assert_eq!(
-        BasicDrawable::animation_mode_from_model_draw(1),
-        Some(ww3d_core::animation::AnimationMode::Loop)
-    );
-    assert_eq!(
-        BasicDrawable::animation_mode_from_model_draw(2),
-        Some(ww3d_core::animation::AnimationMode::Once)
-    );
-    assert_eq!(
-        BasicDrawable::animation_mode_from_model_draw(3),
-        Some(ww3d_core::animation::AnimationMode::LoopPingPong)
-    );
-    assert_eq!(
-        BasicDrawable::animation_mode_from_model_draw(4),
-        Some(ww3d_core::animation::AnimationMode::LoopBackward)
-    );
-    assert_eq!(
-        BasicDrawable::animation_mode_from_model_draw(5),
-        Some(ww3d_core::animation::AnimationMode::OnceBackward)
-    );
-    assert_eq!(BasicDrawable::animation_mode_from_model_draw(99), None);
-}
-
-#[test]
-fn test_model_draw_bone_override_preserves_index_and_transform() {
-    crate::test_support::ensure_ambient_host();
-    let transform = glam::Mat4::from_translation(glam::Vec3::new(1.0, 2.0, 3.0));
-    let override_state = BoneOverrideState {
-        bone_index: 7,
-        transform,
-    };
-
-    let render_override = BasicDrawable::bone_override_from_model_draw(&override_state);
-
-    assert_eq!(render_override.bone_index, 7);
-    assert_eq!(render_override.transform, transform);
-}
-
-#[test]
-fn test_render_state_from_flags_preserves_condition_overrides() {
-    crate::test_support::ensure_ambient_host();
-    use crate::render_bridge::RenderConditionFlags;
-
-    let flags = RenderConditionFlags::NIGHT
-        | RenderConditionFlags::SNOW
-        | RenderConditionFlags::DAMAGED
-        | RenderConditionFlags::PARTIALLY_CONSTRUCTED
-        | RenderConditionFlags::AFLAME;
-
-    let state =
-        BasicDrawable::render_state_from_flags(flags, 0.75, Vector3::new(0.2, 0.8, 0.1), true);
-
-    assert!(state.apply_night_map);
-    assert!(state.apply_snow_map);
-    assert_eq!(state.construction_tint, Some([0.5, 0.5, 0.5]));
-    assert!((state.damage_overlay - 0.5).abs() < f32::EPSILON);
-    assert!((state.opacity - 0.7).abs() < f32::EPSILON);
-    assert!(state.selected);
-    assert!((state.emissive_tint[0] - 1.2).abs() < f32::EPSILON);
-    assert!((state.emissive_tint[1] - 1.2).abs() < f32::EPSILON);
-    assert!((state.emissive_tint[2] - 0.15).abs() < f32::EPSILON);
-}
-
-#[test]
 fn weapon_fire_dispatch_reports_first_handled_draw_module_index() {
     crate::test_support::ensure_ambient_host();
     let first_calls = Arc::new(std::sync::atomic::AtomicU32::new(0));
@@ -818,47 +669,6 @@ fn weapon_fire_dispatch_without_handler_visits_all_modules_in_order() {
     assert_eq!(handled_by, None);
     assert_eq!(first_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(second_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-}
-
-#[test]
-fn render_does_not_apply_persisted_loco_info_without_exact_frozen_source() {
-    crate::test_support::ensure_ambient_host();
-    #[derive(Debug)]
-    struct TransformCaptureModule {
-        observed: Arc<Mutex<Option<Matrix4>>>,
-    }
-
-    impl DrawModule for TransformCaptureModule {
-        fn do_draw(&mut self, transform: &Matrix4, _view: &Matrix4, _projection: &Matrix4) {
-            *self.observed.lock() = Some(*transform);
-        }
-    }
-
-    let observed = Arc::new(Mutex::new(None));
-    let mut drawable = BasicDrawable::new(DrawableId(900_002));
-    drawable.set_position(Vector3::new(12.0, -4.0, 7.0));
-    drawable.set_instance_transform(Matrix4::rotation_z(0.25));
-    drawable.loco_info = Some(LocoInfo {
-        pitch: 0.4,
-        roll: -0.3,
-        yaw: 0.2,
-        acceleration_pitch: 0.15,
-        acceleration_roll: -0.1,
-        overlap_z: 5.0,
-        ..LocoInfo::default()
-    });
-    drawable.add_draw_module(Box::new(TransformCaptureModule {
-        observed: observed.clone(),
-    }));
-
-    let expected = drawable.get_transform();
-    drawable.render(&Matrix4::identity(), &Matrix4::identity());
-
-    assert_eq!(
-        *observed.lock(),
-        Some(expected),
-        "persisted LocoInfo is client history, not a complete frozen calcPhysicsXform input"
-    );
 }
 
 #[test]
@@ -1123,16 +933,6 @@ fn signed_disabled_tint_fades_in_instead_of_snapping() {
     assert!(color.x < 0.0);
     assert!(color.x > DARK_GRAY_DISABLED_COLOR.x);
     assert!(envelope.is_effective);
-
-    let state = BasicDrawable::render_state_from_flags(
-        crate::render_bridge::RenderConditionFlags::empty(),
-        1.0,
-        DARK_GRAY_DISABLED_COLOR,
-        false,
-    );
-    assert!((state.emissive_tint[0] + 0.5).abs() < f32::EPSILON);
-    assert!((state.emissive_tint[1] + 0.5).abs() < f32::EPSILON);
-    assert!((state.emissive_tint[2] + 0.5).abs() < f32::EPSILON);
 }
 
 #[test]

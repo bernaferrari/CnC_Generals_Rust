@@ -445,34 +445,6 @@ impl ShaderFilterResources {
             })
     }
 
-    /// The receiving Display renders its complete scene into this target before
-    /// finishing the filter phase. The returned view is a clone of that owner's
-    /// texture view; it never selects another Display's allocations.
-    pub(crate) fn scene_view(&self) -> Option<wgpu::TextureView> {
-        self.gpu.as_ref().map(|gpu| gpu.scene_view.clone())
-    }
-
-    /// Finish the direct RTT path used by `Display::draw_with_snow_state`.
-    pub(crate) fn finish_render_to_texture(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
-        dest: &wgpu::TextureView,
-        composite: &ViewFilterComposite,
-        post: &FilterPostRender,
-    ) -> bool {
-        if !needs_rtt(composite) {
-            return false;
-        }
-        let Some(gpu) = self.gpu.as_mut() else {
-            return false;
-        };
-        draw_filter_gpu(gpu, device, queue, encoder, dest, composite, post);
-        self.has_scene_capture = true;
-        true
-    }
-
     /// Native caller invokes this before advancing its CPU postRender owner.
     pub fn prepare(
         &mut self,
