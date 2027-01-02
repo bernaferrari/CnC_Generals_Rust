@@ -30,7 +30,7 @@ pub use self::manager::{SubsystemHandle, SubsystemManager, SubsystemStats};
 pub(crate) use self::manager::ApplicationServices;
 #[cfg(feature = "game_client")]
 pub(crate) use self::manager::{
-    ReceivingClientPhaseDriver, ReceivingClientUpdateCursor, ReceivingClientUpdateProgress,
+    ReceivingClientPhases, ReceivingClientUpdateCursor, ReceivingClientUpdateProgress,
 };
 
 /// Subsystem interface trait - matches C++ SubsystemInterface
@@ -760,24 +760,6 @@ impl MessageStreamSubsystem {
         Self { initialized: false }
     }
 
-    /// Propagate messages through all translators
-    /// This is the critical function that matches C++ MessageStream::propagateMessages()
-    pub fn propagate_messages(&mut self) -> Result<()> {
-        use game_engine::common::message_stream::get_message_stream;
-
-        let stream = get_message_stream();
-        let mut stream_guard = stream
-            .write()
-            .map_err(|e| anyhow!("Failed to lock MessageStream: {}", e))?;
-
-        // Call propagate_messages which processes all messages through translators
-        // and transfers them to TheCommandList (matching C++ behavior)
-        let _completed = stream_guard
-            .propagate_messages()
-            .map_err(|e| anyhow!("Message propagation failed: {:?}", e))?;
-
-        Ok(())
-    }
 }
 
 /// Native update-order marker. The receiving GameClient owns its MessageStream;
@@ -844,8 +826,12 @@ impl SubsystemInterface for MessageStreamSubsystem {
     }
 
     fn update(&mut self, _dt: f32) -> Result<()> {
-        // This is the critical update - matches C++ TheMessageStream->propagateMessages()
-        self.propagate_messages()
+        // The receiving GameClient drains its own stream; nothing consumes this one.
+        game_engine::common::message_stream::get_message_stream()
+            .write()
+            .map_err(|e| anyhow!("Failed to lock MessageStream: {}", e))?
+            .clear_messages();
+        Ok(())
     }
 
     fn update_with_timing(&mut self, _timing: &FrameTiming) -> Result<()> {
@@ -868,8 +854,7 @@ impl SubsystemInterface for MessageStreamSubsystem {
 }
 
 impl_bootstrap_subsystem!(MetaMapSubsystem, "MetaMap", {
-    #[cfg(feature = "game_client")]
-    let _ = game_client::message_stream::meta_event::get_command_map_entries();
+    // Each GameClient loads its own CommandMap.ini table.
     Ok(())
 });
 

@@ -1,13 +1,10 @@
-////////////////////////////////////////////////////////////////////////////////
 //                                                                            //
 //  (c) 2001-2003 Electronic Arts Inc.                                       //
 //                                                                            //
-////////////////////////////////////////////////////////////////////////////////
 
 // FILE: game_engine.rs ///////////////////////////////////////////////////
 // Main game engine implementation based on C++ GameEngine
 // Author: Converted from Michael S. Booth's C++ implementation, April 2001
-/////////////////////////////////////////////////////////////////////////
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -182,8 +179,6 @@ pub trait NetworkInterface: Send + Sync {
     fn is_multiplayer_session(&self) -> bool;
     fn is_frame_data_ready(&self) -> bool;
 }
-
-/// Adapter that wraps the async `game_network` crate behind the legacy synchronous interface.
 
 /// Game state management for main game flow.
 ///
@@ -651,9 +646,8 @@ impl GameEngine {
 
         let stream_arc = get_message_stream();
         if let Ok(mut stream) = stream_arc.write() {
-            if let Err(err) = stream.propagate_messages() {
-                warn!("Message propagation failed: {}", err);
-            }
+            // No client is attached to this loop, so nothing consumes the frame's messages.
+            stream.clear_messages();
         }
 
         if let Some(network) = &mut self.network_interface {

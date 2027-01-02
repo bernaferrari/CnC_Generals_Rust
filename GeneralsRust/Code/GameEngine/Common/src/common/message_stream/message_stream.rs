@@ -2,58 +2,16 @@
 
 //! Message Stream Implementation
 //!
-//! The MessageStream contains an ordered list of messages which can have one or more
-//! prioritized message handler functions ("translators") attached to it.
+//! An ordered queue of messages. Producers append; the owner drains it once per frame.
 
 use super::game_message::*;
 use log::{debug, error, info, warn};
 use std::collections::LinkedList;
 use std::sync::{Arc, RwLock};
 
-/// Immutable, receiving-world facts used by point and marquee selection.
-/// Main builds this view in HostObjectStore registration order; GameClient
-/// never resolves gameplay objects through a process-wide registry.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TranslatorPickObjectFact {
-    pub object_id: u32,
-    pub position: [f32; 3],
-    pub locally_controlled: bool,
-    pub selectable: bool,
-    pub force_attackable: bool,
-    pub mine: bool,
-    pub shrubbery: bool,
-    pub destroyed: bool,
-    pub effectively_dead: bool,
-    pub unselectable: bool,
-    pub masked: bool,
-    pub hidden_for_local_player: bool,
-    pub structure: bool,
-    pub garrisonable: bool,
-    pub crate_object: bool,
-    pub always_selectable: bool,
-    pub infantry: bool,
-    pub vehicle: bool,
-    pub aircraft: bool,
-    /// Object template name for C++ `similarUnitSelection` template matching.
-    pub template_name: String,
-    /// C++ `object->isContained()` — contained riders never mass-select.
-    pub contained: bool,
-    /// C++ `object->isOffMap()` — off-map objects never mass-select.
-    pub off_map: bool,
-    /// C++ `OBJECT_STATUS_IS_CARBOMB` for the car-bomb matching override.
-    pub car_bomb: bool,
-}
-
+/// Display camera values used to project world positions onto the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TranslatorPickDrawableFact {
-    pub object_id: u32,
-    pub center: [f32; 3],
-    pub radius: f32,
-}
-
-/// Receiving display camera values needed by pick and marquee queries.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct TranslatorPickCamera {
+pub struct ScreenProjectionCamera {
     pub view_matrix: [f32; 16],
     pub projection_matrix: [f32; 16],
     pub camera_position: [f32; 3],
@@ -61,117 +19,11 @@ pub struct TranslatorPickCamera {
     pub viewport_size: [i32; 2],
 }
 
-/// Ordered immutable snapshot of the receiving world's selectable objects.
-/// `Some(empty)` is authoritative and must not fall back to any ambient source.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TranslatorPickObjectView {
-    pub local_player_index: i32,
-    pub objects: Vec<TranslatorPickObjectFact>,
-    pub native_drawables: Vec<TranslatorPickDrawableFact>,
-    pub camera: Option<TranslatorPickCamera>,
-}
-
-impl TranslatorPickObjectView {
-    pub fn get(&self, object_id: u32) -> Option<&TranslatorPickObjectFact> {
-        self.objects
-            .iter()
-            .find(|object| object.object_id == object_id)
-    }
-}
-
-/// What to do with a GameMessage after a translator has handled it
-#[derive(Debug, Clone, PartialEq)]
-pub enum GameMessageDisposition {
-    /// Continue processing this message through other translators
-    KeepMessage,
-    /// Destroy this message immediately and don't hand it to any other translators
-    DestroyMessage,
-}
-
-/// Append sink for survivors of `propagateMessages` (was process COMMAND_LIST_APPEND_FN).
-pub type CommandListAppendFn = dyn Fn(Vec<GameMessage>) + Send + Sync + 'static;
-
-use crate::common::system::critical_section::read_or_recover;
-
-fn deliver_surviving_messages_to_command_list(messages: &[GameMessage]) {
-    if messages.is_empty() {
-        return;
-    }
-    let services = crate::common::common_services::common_services();
-    let slot = services.command_list_append.lock();
-    if let Some(append_fn) = slot.as_ref() {
-        append_fn(messages.to_vec());
-    }
-}
-
-/// A source translator's synchronous operation on its receiving presentation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisplayInputAction {
-    IsMoviePlaying,
-    StopMovie,
-    StopRadarMovie,
-    NextObjectiveMovie,
-    PlayObjectiveMovie(u8),
-    ToggleCameoMovie,
-    ToggleLetterbox,
-    ToggleMovieCapture,
-    ToggleDebug(DisplayDebugKind),
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DisplayDebugKind {
-    Statistics,
-    Particles,
-    Audio,
-}
-
 /// CommandXlat graphics commands whose marker flag belongs to GameLogic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicsMetaAction {
     ToggleBehindBuildings,
     ToggleLowerDetails,
-}
-
-/// Synchronous UI operations execute with the receiving manager and callback
-/// effects before the translator advances; they are never end-of-frame queues.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UiInputAction {
-    GraphicsMeta(GraphicsMetaAction),
-    DemoMilitarySubtitle,
-    ToggleDiplomacy { immediate: bool },
-    ToggleControlBar,
-    ToggleQuitMenu,
-    ToggleShellTopVisibility,
-    ActivateHotKey(u32),
-}
-
-/// Original camera values observed at a synchronous input boundary.
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CameraLocation {
-    pub position: [f32; 3],
-    pub angle: f32,
-    pub pitch: f32,
-    pub zoom: f32,
-    pub valid: bool,
-}
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct CameraInputObservation {
-    pub width: i32,
-    pub height: i32,
-    pub location: CameraLocation,
-    pub movement_finished: bool,
-}
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CameraInputAction {
-    Observe,
-    SetMouseLock(bool),
-    ClearTracking,
-    Scroll { x: f32, y: f32 },
-    Rotate(f32),
-    Pitch(f32),
-    ZoomIn,
-    ZoomOut,
-    ResetPose,
-    SetLocation(CameraLocation),
 }
 
 /// Rank/science operations that must run on the world receiving this input.
@@ -191,197 +43,6 @@ pub enum ReceivingRankScienceUi {
     ScienceAdded,
     RankChanged { purchase_points: i32 },
     PurchasePointsChanged { purchase_points: i32 },
-}
-
-/// One native window input operation requested by the WindowTranslator.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum WindowInputDispatch {
-    RankScience(ReceivingRankScienceAction),
-    Camera(CameraInputAction),
-    OpaqueWindowAtScreen {
-        x: i32,
-        y: i32,
-    },
-    Display(DisplayInputAction),
-    Ui(UiInputAction),
-    Mouse {
-        message: u32,
-        x: i32,
-        y: i32,
-        data: u32,
-        delta: Option<(i32, i32)>,
-    },
-    Key {
-        key: u8,
-        state: u8,
-    },
-}
-
-/// Result returned by the receiving WindowManager for one input operation.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum WindowInputDispatchResult {
-    RankScienceAccepted,
-    Camera(CameraInputObservation),
-    OpaqueWindow(bool),
-    Display(bool),
-    Ui(bool),
-    NotUsed,
-    Used,
-}
-
-/// Position in the translator-major source pass. It owns no message/window/world loan.
-#[derive(Debug)]
-pub struct PropagationCursor {
-    translator_index: usize,
-    message_index: usize,
-}
-impl PropagationCursor {
-    /// Source clearGameData removed the old queue, but the translator pass remains active.
-    pub fn after_world_reset(mut self) -> Self {
-        self.message_index = 0;
-        self
-    }
-}
-pub enum PropagationProgress {
-    Complete(Vec<GameMessage>),
-    HostBoundary(PropagationCursor),
-}
-
-/// Borrowed receiver context supplied by the driving GameClient for one stream pass.
-pub type WindowInputDispatchFn<'a> = dyn FnMut(
-        WindowInputDispatch,
-        &mut Vec<GameMessage>,
-        &mut dyn std::any::Any,
-    ) -> Option<WindowInputDispatchResult>
-    + 'a;
-
-/// Read-only facts from the client driving this input operation.
-/// A fresh standalone stream starts at frame zero with an inactive Shell.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct TranslatorClientObservation {
-    pub frame: u32,
-    pub logic_frame: u32,
-    pub game_mode: i32,
-    pub shell_active: bool,
-    /// Hosted Main uses the supplied mode, not the active Core world.
-    pub native_hosted: bool,
-    /// Session lighting values supplied by the receiving client owner.
-    /// Integer encoding is the Common INI TimeOfDay discriminant.
-    pub time_of_day: i32,
-    pub weather_is_snowy: bool,
-    pub force_models_to_follow_time_of_day: bool,
-    pub force_models_to_follow_weather: bool,
-}
-
-/// Trait for game message translators
-pub trait GameMessageTranslator: Send + Sync {
-    /// Observe the receiving selection translator's control group, if present.
-    fn control_group_for_object(&self, _object_id: u32) -> Option<Option<u8>> {
-        None
-    }
-
-    fn requires_receiving_camera_context(&self) -> bool {
-        false
-    }
-    /// Stateful GUI translators require an explicit synchronous receiving driver.
-    fn requires_receiving_window_context(&self) -> bool {
-        false
-    }
-    /// Translate a game message and return what to do with it
-    fn translate_game_message(&mut self, msg: &GameMessage) -> GameMessageDisposition;
-
-    /// Translate with a receiving window operation and the translator-pass-local emission sink.
-    fn translate_game_message_with_context(
-        &mut self,
-        msg: &GameMessage,
-        _client: TranslatorClientObservation,
-        _dispatch_window_input: &mut WindowInputDispatchFn<'_>,
-        _emitted_messages: &mut Vec<GameMessage>,
-        _pick_view: Option<&TranslatorPickObjectView>,
-        _client_ui: &mut dyn std::any::Any,
-        _drawable_owner: Option<&mut dyn std::any::Any>,
-    ) -> GameMessageDisposition {
-        self.translate_game_message(msg)
-    }
-
-    /// Optional synchronous receiving speaker loan for callbacks that need to
-    /// enqueue EVA feedback on the driving match's advisor.
-    fn translate_game_message_with_receiving_eva(
-        &mut self,
-        msg: &GameMessage,
-        client: TranslatorClientObservation,
-        dispatch_window_input: &mut WindowInputDispatchFn<'_>,
-        emitted_messages: &mut Vec<GameMessage>,
-        pick_view: Option<&TranslatorPickObjectView>,
-        client_ui: &mut dyn std::any::Any,
-        drawable_owner: Option<&mut dyn std::any::Any>,
-        _eva: Option<&mut dyn ReceivingEvaFeedback>,
-    ) -> GameMessageDisposition {
-        self.translate_game_message_with_context(
-            msg,
-            client,
-            dispatch_window_input,
-            emitted_messages,
-            pick_view,
-            client_ui,
-            drawable_owner,
-        )
-    }
-
-    /// Translate with the driving world's optional game-specific recipient.
-    fn translate_game_message_with_receiving_world(
-        &mut self,
-        msg: &GameMessage,
-        client: TranslatorClientObservation,
-        dispatch: &mut WindowInputDispatchFn<'_>,
-        emitted: &mut Vec<GameMessage>,
-        pick_view: Option<&TranslatorPickObjectView>,
-        client_ui: &mut dyn std::any::Any,
-        drawable_owner: Option<&mut dyn std::any::Any>,
-        eva: Option<&mut dyn ReceivingEvaFeedback>,
-        _world: Option<&dyn std::any::Any>,
-        _command_map: Option<&dyn std::any::Any>,
-    ) -> GameMessageDisposition {
-        self.translate_game_message_with_receiving_eva(
-            msg, client, dispatch, emitted, pick_view, client_ui, drawable_owner, eva,
-        )
-    }
-}
-
-/// Narrow synchronous feedback requested by native placement confirmation.
-pub trait ReceivingEvaFeedback {
-    fn request_insufficient_funds(&mut self);
-}
-
-/// Internal translator data structure
-struct TranslatorData {
-    id: TranslatorID,
-    translator: Arc<RwLock<dyn GameMessageTranslator>>,
-    priority: u32,
-}
-
-impl std::fmt::Debug for TranslatorData {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TranslatorData")
-            .field("id", &self.id)
-            .field("priority", &self.priority)
-            .field("translator_type", &"GameMessageTranslator")
-            .finish()
-    }
-}
-
-impl TranslatorData {
-    fn new(
-        id: TranslatorID,
-        translator: Arc<RwLock<dyn GameMessageTranslator>>,
-        priority: u32,
-    ) -> Self {
-        Self {
-            id,
-            translator,
-            priority,
-        }
-    }
 }
 
 /// Base functionality for message lists
@@ -412,43 +73,6 @@ impl GameMessageList {
     pub fn append_message(&mut self, msg: GameMessage) {
         debug!("Appending message: {}", msg.get_command_as_string());
         self.messages.push_back(msg);
-    }
-
-    /// Insert a message at `index` (0-based), shifting later messages back.
-    /// C++ GameMessageList::insertMessage (MessageStream.cpp:721-740) splices
-    /// the message into the linked list immediately after its anchor.
-    pub fn insert_message_at(&mut self, msg: GameMessage, index: usize) {
-        debug!("Inserting message: {}", msg.get_command_as_string());
-        if index >= self.messages.len() {
-            self.messages.push_back(msg);
-            return;
-        }
-        let mut msg = Some(msg);
-        let mut new_list = LinkedList::new();
-        for (i, existing) in self.messages.split_off(0).into_iter().enumerate() {
-            if i == index {
-                if let Some(msg) = msg.take() {
-                    new_list.push_back(msg);
-                }
-            }
-            new_list.push_back(existing);
-        }
-        self.messages = new_list;
-    }
-
-    /// Remove the message at `index` (0-based). Returns true if a message was removed.
-    pub fn remove_message_at(&mut self, index: usize) -> bool {
-        if index >= self.messages.len() {
-            return false;
-        }
-        let mut new_list = LinkedList::new();
-        for (i, msg) in self.messages.split_off(0).into_iter().enumerate() {
-            if i != index {
-                new_list.push_back(msg);
-            }
-        }
-        self.messages = new_list;
-        true
     }
 
     /// Check if the list contains a message of the specified type
@@ -510,27 +134,16 @@ impl SubsystemInterface for GameMessageList {
     }
 }
 
-/// The main MessageStream that processes messages through translators
+/// Messages waiting for their owner to drain them, oldest first.
 pub struct MessageStream {
     base: GameMessageList,
-    translators: Vec<TranslatorData>,
-    next_translator_id: TranslatorID,
 }
 
 impl MessageStream {
     pub fn new() -> Self {
         Self {
             base: GameMessageList::new(),
-            translators: Vec::new(),
-            next_translator_id: 1,
         }
-    }
-    /// Query translator-owned group membership without publishing another registry.
-    pub fn control_group_for_object(&self, object_id: u32) -> Option<Option<u8>> {
-        self.translators.iter().find_map(|entry| {
-            read_or_recover(&entry.translator)
-                .control_group_for_object(object_id)
-        })
     }
 
     /// Append a message of the specified type to the end of the stream
@@ -549,251 +162,6 @@ impl MessageStream {
         self.base.append_message(message);
     }
 
-    /// Propagate messages through all attached translators.
-    ///
-    /// C++ `MessageStream::propagateMessages` (MessageStream.cpp:1054-1092):
-    /// outer loop over translators, inner loop over the live message list.
-    /// A message appended during a translator's pass is seen by later iterations
-    /// of that same pass. Survivors transfer to TheCommandList and the stream
-    /// is then cleared.
-    pub fn propagate_messages(&mut self) -> Result<Vec<GameMessage>, Box<dyn std::error::Error>> {
-        for entry in &self.translators {
-            let translator = entry.translator.read().map_err(|error| {
-                std::io::Error::other(format!("translator lock poisoned: {error}"))
-            })?;
-            if translator.requires_receiving_window_context() {
-                return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,
-                    "GUI message propagation requires the receiving window dispatcher; use propagate_messages_with_context").into());
-            }
-        }
-
-        let mut no_window_dispatch =
-            |_: WindowInputDispatch, _: &mut Vec<GameMessage>, _: &mut dyn std::any::Any| None;
-        self.propagate_messages_with_context(&mut no_window_dispatch, &mut ())
-    }
-
-    /// Propagate using the driving client's synchronous window dispatcher.
-    pub fn propagate_messages_with_context(
-        &mut self,
-        dispatch_window_input: &mut WindowInputDispatchFn<'_>,
-        client_ui: &mut dyn std::any::Any,
-    ) -> Result<Vec<GameMessage>, Box<dyn std::error::Error>> {
-        match self.propagate_messages_until_host_boundary(
-            dispatch_window_input,
-            None,
-            &mut || false,
-            &mut || Some(TranslatorClientObservation::default()),
-            client_ui,
-            None,
-            None,
-        )? {
-            PropagationProgress::Complete(messages) => Ok(messages),
-            PropagationProgress::HostBoundary(_) => {
-                unreachable!("generic propagation does not request a host boundary")
-            }
-        }
-    }
-
-    pub fn propagate_messages_until_host_boundary(
-        &mut self,
-        dispatch_window_input: &mut WindowInputDispatchFn<'_>,
-        cursor: Option<PropagationCursor>,
-        should_yield: &mut dyn FnMut() -> bool,
-        observe_client: &mut dyn FnMut() -> Option<TranslatorClientObservation>,
-        client_ui: &mut dyn std::any::Any,
-        mut drawable_owner: Option<&mut dyn std::any::Any>,
-        pick_view: Option<&TranslatorPickObjectView>,
-    ) -> Result<PropagationProgress, Box<dyn std::error::Error>> {
-        self.propagate_messages_until_host_boundary_with_receiving_eva(
-            dispatch_window_input,
-            cursor,
-            should_yield,
-            observe_client,
-            client_ui,
-            drawable_owner,
-            pick_view,
-            None,
-            None,
-            None,
-        )
-    }
-
-    pub fn propagate_messages_until_host_boundary_with_receiving_eva(
-        &mut self,
-        dispatch_window_input: &mut WindowInputDispatchFn<'_>,
-        cursor: Option<PropagationCursor>,
-        should_yield: &mut dyn FnMut() -> bool,
-        observe_client: &mut dyn FnMut() -> Option<TranslatorClientObservation>,
-        client_ui: &mut dyn std::any::Any,
-        mut drawable_owner: Option<&mut dyn std::any::Any>,
-        pick_view: Option<&TranslatorPickObjectView>,
-        mut eva: Option<&mut dyn ReceivingEvaFeedback>,
-        world: Option<&dyn std::any::Any>,
-        command_map: Option<&dyn std::any::Any>,
-    ) -> Result<PropagationProgress, Box<dyn std::error::Error>> {
-        // A missing standalone camera is a configuration error before any
-        // translator can mutate its UI or consume input. Native-hosted clients
-        // do not register the classic camera translator.
-        for entry in &self.translators {
-            let translator = entry.translator.read().map_err(|error| {
-                std::io::Error::other(format!("translator lock poisoned: {error}"))
-            })?;
-            if translator.requires_receiving_camera_context() {
-                let observed = dispatch_window_input(
-                    WindowInputDispatch::Camera(CameraInputAction::Observe),
-                    &mut Vec::new(),
-                    client_ui,
-                );
-                if !matches!(observed, Some(WindowInputDispatchResult::Camera(_))) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidInput,
-                        "standalone camera translation requires its receiving View",
-                    )
-                    .into());
-                }
-                break;
-            }
-        }
-
-        debug!(
-            "Propagating {} messages through {} translators",
-            self.base.message_count(),
-            self.translators.len()
-        );
-
-        // Sort translators by priority (lower priority = higher precedence)
-        if cursor.is_none() {
-            self.translators.sort_by_key(|t| t.priority);
-        }
-        let mut translator_idx = cursor.as_ref().map_or(0, |cursor| cursor.translator_index);
-        let mut resume_index = cursor.map_or(0, |cursor| cursor.message_index);
-        while translator_idx < self.translators.len() {
-            let translator = self.translators[translator_idx].translator.clone();
-            let translator_id = self.translators[translator_idx].id;
-            let mut idx = std::mem::take(&mut resume_index);
-            while idx < self.base.message_count() {
-                let Some(message) = self.base.messages.iter().nth(idx).cloned() else {
-                    break;
-                };
-                let client = observe_client().ok_or_else(|| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::WouldBlock,
-                        "message translation requires its released receiving Shell",
-                    )
-                })?;
-                let mut emitted = Vec::new();
-                let disposition = match translator.write() {
-                    Ok(mut translator) => translator.translate_game_message_with_receiving_world(
-                        &message,
-                        client,
-                        dispatch_window_input,
-                        &mut emitted,
-                        pick_view,
-                        client_ui,
-                        drawable_owner.as_deref_mut(),
-                        eva.as_mut()
-                            .map(|receiver| &mut **receiver as &mut dyn ReceivingEvaFeedback),
-                        world,
-                        command_map,
-                    ),
-                    Err(e) => {
-                        error!("Failed to acquire translator lock: {}", e);
-                        GameMessageDisposition::KeepMessage
-                    }
-                };
-
-                if !emitted.is_empty() {
-                    // C++ MetaEvent.cpp:578-596 synthesizes mouse clicks with
-                    // insertMessage, splicing them immediately after the raw
-                    // button-up; every other emission uses appendMessage (list
-                    // tail) and later iterations of this pass see them there.
-                    let mut insert_at = idx + 1;
-                    for new_message in emitted {
-                        if matches!(
-                            new_message.get_type(),
-                            GameMessageType::MouseLeftClick(..)
-                                | GameMessageType::MouseLeftDoubleClick(..)
-                                | GameMessageType::MouseMiddleClick(..)
-                                | GameMessageType::MouseMiddleDoubleClick(..)
-                                | GameMessageType::MouseRightClick(..)
-                                | GameMessageType::MouseRightDoubleClick(..)
-                        ) {
-                            self.base.insert_message_at(new_message, insert_at);
-                            insert_at += 1;
-                        } else {
-                            self.base.append_message(new_message);
-                        }
-                    }
-                }
-
-                match disposition {
-                    GameMessageDisposition::KeepMessage => {
-                        debug!(
-                            "Translator {} kept message: {}",
-                            translator_id,
-                            message.get_command_as_string()
-                        );
-                        idx += 1;
-                    }
-                    GameMessageDisposition::DestroyMessage => {
-                        debug!(
-                            "Translator {} destroyed message: {}",
-                            translator_id,
-                            message.get_command_as_string()
-                        );
-                        let _ = self.base.remove_message_at(idx);
-                    }
-                }
-                if should_yield() {
-                    return Ok(PropagationProgress::HostBoundary(PropagationCursor {
-                        translator_index: translator_idx,
-                        message_index: idx,
-                    }));
-                }
-            }
-            translator_idx += 1;
-        }
-
-        let completed_messages: Vec<GameMessage> =
-            self.base.take_all_messages().into_iter().collect();
-        deliver_surviving_messages_to_command_list(&completed_messages);
-
-        debug!(
-            "Propagation complete. {} messages remaining",
-            completed_messages.len()
-        );
-        Ok(PropagationProgress::Complete(completed_messages))
-    }
-
-    /// Attach a translator to the stream at the specified priority
-    /// Lower priority values are executed first
-    pub fn attach_translator(
-        &mut self,
-        translator: Arc<RwLock<dyn GameMessageTranslator>>,
-        priority: u32,
-    ) -> TranslatorID {
-        let id = self.next_translator_id;
-        self.next_translator_id += 1;
-
-        let translator_data = TranslatorData::new(id, translator, priority);
-        self.translators.push(translator_data);
-
-        info!(
-            "Attached translator with ID {} at priority {}",
-            id, priority
-        );
-        id
-    }
-
-    /// Remove one owner's registrations without disturbing independently attached handlers.
-    pub fn detach_translators(&mut self, ids: &[TranslatorID]) {
-        self.translators.retain(|entry| !ids.contains(&entry.id));
-    }
-
-    pub fn translator_count(&self) -> usize {
-        self.translators.len()
-    }
-
     /// Get the number of messages currently in the stream
     pub fn message_count(&self) -> usize {
         self.base.message_count()
@@ -809,6 +177,11 @@ impl MessageStream {
     /// original sender, arguments and launch data. Returns whether any were consumed.
     pub fn consume_messages(&mut self, mut consume: impl FnMut(&GameMessage) -> bool) -> bool {
         self.base.messages.extract_if(|message| consume(message)).count() != 0
+    }
+
+    /// Remove and return every queued message, oldest first.
+    pub fn take_messages(&mut self) -> Vec<GameMessage> {
+        std::mem::take(&mut self.base.messages).into_iter().collect()
     }
 
     /// Clear all messages from the stream
@@ -837,8 +210,6 @@ impl SubsystemInterface for MessageStream {
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         info!("Resetting MessageStream");
         self.base.reset()?;
-        self.translators.clear();
-        // Keep IDs unique for the life of the stream. Owners can retain old IDs across reset.
         Ok(())
     }
 

@@ -195,20 +195,6 @@ use crate::message_stream::game_message::GameMessageType;
         assert_eq!(device.pending_play_request_count_for("SharedMenuMusic"), 0);
     }
 
-    struct StubCommandTranslator;
-
-    impl CommandTranslator for StubCommandTranslator {
-        fn evaluate_context_command(
-            &self,
-            _drawable: &dyn Drawable,
-            _position: &Coord3D,
-            _cmd_type: CommandEvaluateType,
-            _ui: &mut crate::message_stream::ReceivingUi<'_>,
-        ) -> GameMessageResult<GameMessageType> {
-            Ok(GameMessageType::ValidGUICommandHint)
-        }
-    }
-
     fn capture_client(client: &mut GameClient) -> GameClientArchive {
         client.capture_archive().expect("capture GameClient archive")
     }
@@ -562,40 +548,6 @@ use crate::message_stream::game_message::GameMessageType;
             basic.get_draw_modules()[0].drawable_module_type_index(),
             LogicDrawModuleSnapshotAdapter::CLIENT_UPDATE_MODULE_TYPE_INDEX
         );
-    }
-
-    #[test]
-    fn test_context_command_uses_stored_translator() {
-        crate::test_support::ensure_ambient_host();
-        let mut client = GameClient::new().expect("GameClient::new should succeed");
-        client.input.command_translator = Some(Arc::new(StubCommandTranslator));
-
-        insert_basic_drawable_for_test(
-            &mut client,
-            42,
-            "ContextProbe",
-            Vector3::new(3.0, 4.0, 0.0),
-        );
-        let drawable_id = DrawableId(42);
-        let drawable = client
-            .drawables
-            .drawable_map
-            .remove(&drawable_id)
-            .expect("drawable should exist");
-
-        // Ensure receiving UI for context command ownership.
-        client.subsystem_manager.in_game_ui = Some(InGameUISubsystem::default());
-        let result = client
-            .evaluate_context_command(
-                drawable.as_ref(),
-                &Coord3D::new(3.0, 4.0, 0.0),
-                CommandEvaluateType::Context,
-                0,
-            )
-            .expect("context evaluation should succeed");
-        client.drawables.drawable_map.insert(drawable_id, drawable);
-
-        assert_eq!(result, GameMessageType::ValidGUICommandHint);
     }
 
     #[test]
@@ -1249,37 +1201,6 @@ use crate::message_stream::game_message::GameMessageType;
         assert!(!GameClient::drawable_matches_saved_template(
             &drawable, &different, &factory
         ));
-    }
-
-    #[test]
-    fn test_message_dispatcher() {
-        crate::test_support::ensure_ambient_host();
-        let dispatcher = GameClientMessageDispatcher::new();
-        assert_eq!(dispatcher.message_filters.len(), 0);
-
-        let move_cmd = GameMessage::new(GameMessageType::DoMoveTo(Coord3D::default()));
-        assert_eq!(
-            dispatcher.translate_game_message(&move_cmd),
-            GameMessageDisposition::KeepMessage
-        );
-
-        let crc_cmd = GameMessage::new(GameMessageType::LogicCRC(0xABCD1234));
-        assert_eq!(
-            dispatcher.translate_game_message(&crc_cmd),
-            GameMessageDisposition::KeepMessage
-        );
-
-        let new_game = GameMessage::new(GameMessageType::NewGame);
-        assert_eq!(
-            dispatcher.translate_game_message(&new_game),
-            GameMessageDisposition::KeepMessage
-        );
-
-        let meta_toggle = GameMessage::new(GameMessageType::MetaToggleControlBar);
-        assert_eq!(
-            dispatcher.translate_game_message(&meta_toggle),
-            GameMessageDisposition::DestroyMessage
-        );
     }
 
     #[test]

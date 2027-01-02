@@ -17,7 +17,6 @@ impl CnCGameEngine {
         self.rewind_orders();
     }
 
-
     pub fn update_with_timing(&mut self, timing: &FrameTiming) -> Result<(), String> {
         if self.golden_logic_frozen() {
             return Ok(());
@@ -424,8 +423,8 @@ impl CnCGameEngine {
             let mut resume = None;
             loop {
                 let facts = self.receiving_menu_world_facts();
-                let (progress, steps, rank_action) =
-                    self.with_receiving_client_translation(|client, phases, manager| {
+                let progress =
+                    self.with_receiving_client_phases(|client, phases, manager| {
                         manager.update_all_receiving_client(
                             dt,
                             timing.as_ref(),
@@ -435,16 +434,10 @@ impl CnCGameEngine {
                             phases,
                         )
                     })?;
-                if let Some(action) = rank_action {
-                    self.apply_receiving_rank_science_action(action)?;
-                }
                 match progress {
                     Ok(crate::subsystem_manager::ReceivingClientUpdateProgress::HostBoundary(
                         cursor,
                     )) => {
-                        for step in steps {
-                            step.complete(self)?;
-                        }
                         let reset = self.complete_receiving_menu_host_requests()?;
                         if self.is_quitting() {
                             break;
@@ -459,9 +452,6 @@ impl CnCGameEngine {
                         messages,
                     )) => {
                         self.game_logic.timing.replay_pending.receive_client_messages(messages);
-                        for step in steps {
-                            step.complete(self)?;
-                        }
                         break;
                     }
                     Err(error) => return Err(error.to_string()),

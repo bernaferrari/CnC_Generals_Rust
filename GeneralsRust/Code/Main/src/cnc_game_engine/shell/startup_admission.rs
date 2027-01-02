@@ -356,9 +356,9 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         let command_map = {
-            let mut map = game_client::message_stream::meta_event::MetaMap::default();
+            let mut map = game_client::message_stream::command_map::MetaMap::default();
             for source in &result.command_map_sources {
-                game_client::message_stream::meta_event::apply_command_map_source(&mut map, source)
+                game_client::message_stream::command_map::apply_command_map_source(&mut map, source)
                     .map_err(|error| anyhow::anyhow!("Cannot admit CommandMap: {error}"))?;
             }
             map

@@ -609,10 +609,10 @@ fn draw_construct_percent_fail_closed_on_sold_not_dead_health() {
 
 #[test]
 fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() {
-    use game_engine::common::message_stream::TranslatorPickCamera;
+    use game_engine::common::message_stream::ScreenProjectionCamera;
 
     crate::test_support::ensure_ambient_host();
-    let projection = TranslatorPickCamera {
+    let projection = ScreenProjectionCamera {
         view_matrix: glam::Mat4::IDENTITY.to_cols_array(),
         projection_matrix: glam::Mat4::IDENTITY.to_cols_array(),
         camera_position: [0.0; 3],

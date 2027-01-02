@@ -183,8 +183,8 @@ impl CnCGameEngine {
         if let Err(e) = self.control.game_client.init_asset_systems() {
             warn!("GameClient asset systems init failed: {}", e);
         }
-        if let Err(e) = self.control.game_client.init_message_translators() {
-            warn!("GameClient message translators init failed: {}", e);
+        if let Err(e) = self.control.game_client.reset_message_stream() {
+            warn!("GameClient message stream reset failed: {}", e);
         }
         if let Err(e) = self.control.game_client.init_input_subsystems() {
             warn!("GameClient input subsystems init failed: {}", e);

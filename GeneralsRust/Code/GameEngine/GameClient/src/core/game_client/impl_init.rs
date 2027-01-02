@@ -106,9 +106,6 @@ impl GameClient {
                 message_stream: crate::message_stream::message_stream::MessageStream::new(),
                 authority: input_authority,
                 host_command_authority: None,
-                translator_ids: Vec::new(),
-                command_translator: None,
-                message_dispatcher: Arc::new(GameClientMessageDispatcher::new()),
             },
             media: ClientMedia::default(),
             loading: ClientLoading::default(),
@@ -266,7 +263,7 @@ impl GameClient {
         self.init_audio_subsystems()?;
         self.init_game_subsystems()?;
         self.post_process_display_strings()?;
-        self.init_message_translators()?;
+        self.reset_message_stream()?;
         self.init_network_bridge();
         self.init_recorder_bridge();
         // Each receiving GameClient owns its own campaign runtime. Definitions
@@ -953,11 +950,11 @@ impl GameClient {
         &mut self.input.message_stream
     }
     /// Authored CommandMap belonging to this receiving client.
-    pub fn meta_map(&self) -> &crate::message_stream::meta_event::MetaMap {
+    pub fn meta_map(&self) -> &crate::message_stream::command_map::MetaMap {
         &self.shell.menu_manager.command_map
     }
 
-    pub fn meta_map_mut(&mut self) -> &mut crate::message_stream::meta_event::MetaMap {
+    pub fn meta_map_mut(&mut self) -> &mut crate::message_stream::command_map::MetaMap {
         &mut self.shell.menu_manager.command_map
     }
 
@@ -1162,9 +1159,9 @@ impl GameClient {
         }
     }
 
-    pub fn init_message_translators(&mut self) -> GameClientResult<()> {
+    pub fn reset_message_stream(&mut self) -> GameClientResult<()> {
         self.shell.menu_host.clear_pending();
-        self.input.install_translators();
+        self.input.message_stream.clear_messages();
         Ok(())
     }
 
@@ -1741,45 +1738,5 @@ impl GameClient {
 impl GameClient {
     pub fn message_boxes(&self) -> &crate::gui::callbacks::message_box::MessageBoxSystem {
         self.shell.menu_manager.message_boxes()
-    }
-}
-
-impl ClientInput {
-    fn install_translators(&mut self) {
-        let stream = &mut self.message_stream;
-        stream.clear_messages();
-        stream.detach_translators(&self.translator_ids);
-        self.translator_ids.clear();
-        let mut register_translator = |translator, priority| {
-            self.translator_ids.push(stream.attach_translator(translator, priority));
-        };
-
-        register_translator(TranslatorFactory::create_window_translator(), 10);
-        register_translator(TranslatorFactory::create_meta_event_translator(), 20);
-        register_translator(TranslatorFactory::create_hot_key_translator(), 25);
-        register_translator(TranslatorFactory::create_place_event_translator(), 30);
-        register_translator(TranslatorFactory::create_gui_command_translator(), 40);
-        register_translator(TranslatorFactory::create_selection_translator(), 50);
-        // Main's physical/raw input and per-frame camera step already own
-        // the native view. Only standalone Core installs its LookAt state.
-        if self.authority.runs_core_look_at() {
-            register_translator(TranslatorFactory::create_look_at_translator(), 60);
-        }
-
-        let command_translator = TranslatorFactory::create_command_translator();
-        self.command_translator = Some(command_translator.clone());
-        register_translator(
-            Arc::new(RwLock::new(CommandTranslatorMessageAdapter::new(
-                command_translator,
-            ))),
-            70,
-        );
-
-        register_translator(TranslatorFactory::create_hint_spy(), 100);
-
-        let dispatcher_translator = Arc::new(RwLock::new(DispatcherTranslator::new(Arc::clone(
-            &self.message_dispatcher,
-        ))));
-        register_translator(dispatcher_translator, 999_999_999);
     }
 }

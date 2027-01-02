@@ -690,7 +690,7 @@ impl MenuCallbacks for CreditsMenu {
 
 /// Menu state belongs to one receiving GameClient; construction is inert.
 pub struct MenuManager {
-    pub(crate) command_map: crate::message_stream::meta_event::MetaMap,
+    pub(crate) command_map: crate::message_stream::command_map::MetaMap,
     challenge_generals: crate::gui::challenge_generals::ChallengeGenerals,
     control_bar_callbacks: crate::gui::callbacks::control_bar_callbacks::ControlBarCallbacks,
     message_boxes: crate::gui::callbacks::message_box::MessageBoxSystem,
@@ -831,7 +831,7 @@ mod credits_os_wnd_tests {
 /// Disjoint operation-scoped loans of the canonical client menu fields.
 /// Taking a loan never moves, replaces, or publishes the menu object.
 pub struct MenuCallbackRecipients<'a> {
-    pub(crate) command_map: &'a crate::message_stream::meta_event::MetaMap,
+    pub(crate) command_map: &'a crate::message_stream::command_map::MetaMap,
     pub(crate) challenge_generals: &'a crate::gui::challenge_generals::ChallengeGenerals,
     pub(crate) control_bar_callbacks:
         Option<&'a mut crate::gui::callbacks::control_bar_callbacks::ControlBarCallbacks>,

@@ -78,10 +78,10 @@ impl SessionCamera {
 
     pub(crate) fn screen_projection(
         &self,
-    ) -> game_engine::common::message_stream::TranslatorPickCamera {
+    ) -> game_engine::common::message_stream::ScreenProjectionCamera {
         let (width, height) = self.viewport.size();
         let (x, y) = self.viewport.origin();
-        game_engine::common::message_stream::TranslatorPickCamera {
+        game_engine::common::message_stream::ScreenProjectionCamera {
             view_matrix: self.view_matrix.to_cols_array(),
             projection_matrix: self.projection_matrix.to_cols_array(),
             camera_position: self.camera_position.to_array(),

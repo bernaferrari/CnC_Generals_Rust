@@ -73,10 +73,7 @@ use crate::input::*;
 use crate::message_stream::command_list::get_command_list;
 use crate::message_stream::command_router::route_commands_to_gamelogic;
 use crate::message_stream::game_message::GameMessageType;
-use crate::message_stream::translators::{
-    CommandTranslator as CommandTranslatorImpl, TranslatorFactory,
-};
-use crate::message_stream::{GameMessage, GameMessageDisposition, GameMessageTranslator};
+use crate::message_stream::GameMessage;
 use crate::network::{NetworkBridgeHandle, is_network_command_message};
 use crate::platform::PlatformContext;
 use crate::system::beacon_display;
@@ -172,7 +169,6 @@ include!("shadows.rs");
 include!("client_types.rs");
 include!("subsystem.rs");
 include!("message.rs");
-include!("dispatcher.rs");
 include!("impl_init.rs");
 include!("impl_update.rs");
 include!("owned_world_animations.rs");
@@ -231,6 +227,3 @@ mod native_draw_icon_policy_tests;
 
 mod script_driver;
 pub use script_driver::close_receiving_game_windows;
-
-#[cfg(test)]
-mod input_authority_tests;

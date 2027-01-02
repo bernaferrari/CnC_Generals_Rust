@@ -270,8 +270,6 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
             PresentationFrame::presentation_is_squad_live(drawable),
             expected
         );
-        let pick = world.translator_pick_object_view();
-        assert_eq!(pick.get(id.0).unwrap().selectable, expected);
     };
 
     assert_pickability(&mut receiving, false);

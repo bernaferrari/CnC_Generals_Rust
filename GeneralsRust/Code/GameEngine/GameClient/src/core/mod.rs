@@ -17,7 +17,6 @@
 //! ## Key Components
 //!
 //! - [`GameClient`] - Main client singleton struct
-//! - [`GameClientMessageDispatcher`] - Message filtering and dispatch
 //! - Subsystem factories and managers
 //! - Drawable lookup and iteration systems
 //!
@@ -36,7 +35,7 @@ pub mod subsystems;
 pub use game_client::{
     DrawableId, FrozenDirectPresentationPose, FrozenDirectSceneShroudCandidate,
     FrozenDirectSceneShroudDecision, FrozenDirectShroudStatus, GameClient, GameClientError,
-    GameClientMessageDispatcher, GameClientResult, PresentationDirectDrawableBindingKey,
+    GameClientResult, PresentationDirectDrawableBindingKey,
     PresentationDirectDrawableState, PresentationDrawableSync, PresentationSpecializedDrawKind,
     PresentationSpecializedDrawSnapshot, Shadow, ShadowType, ShroudStatus, SubsystemManager,
 };
@@ -44,7 +43,7 @@ pub use game_client::{
 // Re-export commonly used types from the original codebase
 pub use crate::drawable::{Drawable, DrawableStatus};
 pub use crate::system::{
-    GameMessage, GameMessageDisposition, MessageStream, SubsystemInterface, TimeOfDay,
+    GameMessage, MessageStream, SubsystemInterface, TimeOfDay,
 };
 
 /// Default drawable hash table size for performance optimization

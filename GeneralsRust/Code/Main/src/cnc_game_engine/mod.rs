@@ -124,7 +124,7 @@ mod startup_ini_content;
 mod startup_ini_inputs;
 mod startup_worker_owner;
 #[cfg(feature = "game_client")]
-mod translation_audio_phase;
+mod client_phases;
 mod native_display;
 mod native_view_effects;
 #[cfg(feature = "game_client")]

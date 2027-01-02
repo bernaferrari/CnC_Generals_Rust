@@ -1,12 +1,9 @@
-//! The UI and authoritative logic frame borrowed for one translator operation.
-//! No client state or clock is discovered outside the receiving driver.
+//! The in-game UI with the frame numbers of the client and world that drive it.
 use crate::core::subsystems::InGameUISubsystem;
 
 pub struct ReceivingUi<'a> {
-    emitted_messages: Option<&'a mut Vec<super::GameMessage>>,
     pub(crate) state: &'a mut InGameUISubsystem,
     drawable_manager: Option<&'a mut crate::drawable::DrawableManager>,
-    pick_objects: Option<&'a game_engine::common::message_stream::TranslatorPickObjectView>,
     pub logic_frame: u32,
     pub client_frame: u32,
 }
@@ -18,10 +15,8 @@ impl<'a> ReceivingUi<'a> {
     }
     pub fn new(state: &'a mut InGameUISubsystem, logic_frame: u32, client_frame: u32) -> Self {
         Self {
-            emitted_messages: None,
             state,
             drawable_manager: None,
-            pick_objects: None,
             logic_frame,
             client_frame,
         }
@@ -29,53 +24,15 @@ impl<'a> ReceivingUi<'a> {
     pub(crate) fn new_for_owner(
         state: &'a mut InGameUISubsystem,
         drawable_manager: &'a mut crate::drawable::DrawableManager,
-        pick_objects: Option<&'a game_engine::common::message_stream::TranslatorPickObjectView>,
         logic_frame: u32,
         client_frame: u32,
     ) -> Self {
         Self {
-            emitted_messages: None,
             state,
             drawable_manager: Some(drawable_manager),
-            pick_objects,
             logic_frame,
             client_frame,
         }
-    }
-    pub(crate) fn new_with_owner(
-        client_ui: &'a mut dyn std::any::Any,
-        drawable_owner: Option<&'a mut dyn std::any::Any>,
-        pick_objects: Option<&'a game_engine::common::message_stream::TranslatorPickObjectView>,
-        logic_frame: u32,
-        client_frame: u32,
-    ) -> Self {
-        let state = client_ui
-            .downcast_mut::<InGameUISubsystem>()
-            .expect("message translator requires its receiving UI");
-        let drawable_manager = drawable_owner.map(|owner| {
-            owner
-                .downcast_mut::<crate::drawable::DrawableManager>()
-                .expect("receiving drawable owner has the wrong type")
-        });
-        Self {
-            emitted_messages: None,
-            state,
-            drawable_manager,
-            pick_objects,
-            logic_frame,
-            client_frame,
-        }
-    }
-
-    pub(crate) fn for_translation(
-        client: game_engine::common::message_stream::TranslatorClientObservation,
-        client_ui: &'a mut dyn std::any::Any,
-        drawable_owner: Option<&'a mut dyn std::any::Any>,
-        pick_view: Option<&'a game_engine::common::message_stream::TranslatorPickObjectView>,
-        emitted: &'a mut Vec<super::GameMessage>,
-    ) -> Self {
-        Self::new_with_owner(client_ui, drawable_owner, pick_view, client.logic_frame, client.frame)
-            .with_emitter(emitted)
     }
 
     pub fn with_drawable_manager<R>(
@@ -84,55 +41,14 @@ impl<'a> ReceivingUi<'a> {
     ) -> Option<R> {
         let manager = self.drawable_manager.as_deref_mut()?;
         let mut split = ReceivingUi {
-            emitted_messages: self.emitted_messages.as_deref_mut(),
             state: &mut *self.state,
             drawable_manager: None,
-            pick_objects: self.pick_objects,
             logic_frame: self.logic_frame,
             client_frame: self.client_frame,
         };
         Some(f(manager, &mut split))
     }
-    pub fn pick_object_view(
-        &self,
-    ) -> Option<&'a game_engine::common::message_stream::TranslatorPickObjectView> {
-        self.pick_objects
-    }
-    pub fn with_emitter(mut self, emitted: &'a mut Vec<super::GameMessage>) -> Self {
-        self.emitted_messages = Some(emitted);
-        self
-    }
-    pub fn emit(&mut self, message: super::GameMessage) {
-        self.emitted_messages
-            .as_deref_mut()
-            .expect("translator requires its receiving emission sink")
-            .push(message);
-    }
-    /// The two translators must agree whether the pointer is over an opaque window.
-    pub(crate) fn opaque_window_at(
-        &mut self,
-        dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,
-        x: i32,
-        y: i32,
-    ) -> bool {
-        use game_engine::common::message_stream::{WindowInputDispatch, WindowInputDispatchResult};
-        match self.dispatch(dispatch, WindowInputDispatch::OpaqueWindowAtScreen { x, y }) {
-            Some(WindowInputDispatchResult::OpaqueWindow(blocked)) => blocked,
-            _ => panic!("receiving input driver did not supply its opaque-window query"),
-        }
-    }
 
-    pub fn dispatch(
-        &mut self,
-        dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,
-        action: game_engine::common::message_stream::WindowInputDispatch,
-    ) -> Option<game_engine::common::message_stream::WindowInputDispatchResult> {
-        let emitted = self
-            .emitted_messages
-            .as_deref_mut()
-            .expect("translator requires its receiving emission sink");
-        dispatch(action, emitted, self.state)
-    }
     pub fn create_move_hint(
         &mut self,
         start: crate::message_stream::Coord3D,

@@ -37,7 +37,7 @@ pub use smudge::{
 
 pub use crate::message_stream::{
     game_message::{Coord3D, GameMessage, GameMessageType},
-    message_stream::{GameMessageDisposition, MessageStream},
+    message_stream::MessageStream,
 };
 
 /// Time of day enumeration

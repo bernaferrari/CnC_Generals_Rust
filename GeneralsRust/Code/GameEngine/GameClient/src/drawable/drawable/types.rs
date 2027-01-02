@@ -499,7 +499,7 @@ pub(crate) struct DrawableIconCamera {
 
 impl DrawableIconCamera {
     pub(crate) fn new(
-        camera: game_engine::common::message_stream::TranslatorPickCamera,
+        camera: game_engine::common::message_stream::ScreenProjectionCamera,
         zoom: f32,
         fx_pitch: f32,
     ) -> Self {
@@ -537,4 +537,3 @@ impl DrawableIconCamera {
         Some((screen, on_screen))
     }
 }
-

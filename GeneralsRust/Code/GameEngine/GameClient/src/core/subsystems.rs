@@ -601,7 +601,6 @@ impl InGameUISubsystem {
         let mut receiving = crate::message_stream::ReceivingUi::new_for_owner(
             self,
             drawable_manager,
-            None,
             logic_frame,
             client_frame,
         );

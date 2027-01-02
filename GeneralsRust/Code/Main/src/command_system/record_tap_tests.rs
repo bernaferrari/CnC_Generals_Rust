@@ -895,8 +895,6 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                             deliveries += 1;
                             receive(messages)
                         },
-                        0,
-                        0,
                     )
                     .unwrap();
             }
@@ -917,8 +915,6 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                 .pump_message_stream_to_receiving_owner(
                     owner.timing.replay_pending.recorder_owned(),
                     &mut |_| panic!("empty second pump must not redeliver the batch"),
-                    0,
-                    0,
                 )
                 .unwrap();
             owner.timing.replay_pending.clear();
@@ -928,7 +924,7 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
             {
                 let (recorder, mut receive) = owner.timing.replay_pending.client_message_receiver();
                 client
-                    .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
+                    .pump_message_stream_to_receiving_owner(recorder, &mut receive)
                     .unwrap();
             }
             assert_eq!(owner.timing.replay_pending.take_incoming().len(), 1);
@@ -944,8 +940,6 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                             "receiving rejection".into(),
                         ))
                     },
-                    0,
-                    0,
                 )
                 .unwrap_err();
             assert!(error.to_string().contains("receiving rejection"));
@@ -1011,7 +1005,7 @@ fn native_world_reset_preserves_foreign_core_callback_and_explicit_command_owner
             {
                 let (recorder, mut receive) = first.timing.replay_pending.client_message_receiver();
                 client
-                    .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
+                    .pump_message_stream_to_receiving_owner(recorder, &mut receive)
                     .unwrap();
             }
             let first_batch = first.timing.replay_pending.take_incoming();
@@ -1025,7 +1019,7 @@ fn native_world_reset_preserves_foreign_core_callback_and_explicit_command_owner
             {
                 let (recorder, mut receive) = second.timing.replay_pending.client_message_receiver();
                 client
-                    .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
+                    .pump_message_stream_to_receiving_owner(recorder, &mut receive)
                     .unwrap();
             }
             let second_batch = second.timing.replay_pending.take_incoming();
@@ -1036,8 +1030,6 @@ fn native_world_reset_preserves_foreign_core_callback_and_explicit_command_owner
                 .pump_message_stream_to_receiving_owner(
                     second.timing.replay_pending.recorder_owned(),
                     &mut |_| panic!("native batch delivered twice"),
-                    0,
-                    0,
                 )
                 .unwrap();
             assert_eq!(
@@ -1110,8 +1102,6 @@ fn native_client_culls_by_actual_receiving_replay_reader_while_global_recorder_i
                             .count();
                         Ok(())
                     },
-                    0,
-                    0,
                 )
                 .unwrap();
             assert_eq!(

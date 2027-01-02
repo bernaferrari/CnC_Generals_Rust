@@ -1218,7 +1218,7 @@ impl CnCGameEngine {
         action: game_engine::common::message_stream::GraphicsMetaAction,
     ) {
         let logic = self.game_logic.host_mut();
-        let Some(key) = game_client::message_stream::meta_event::apply_receiving_graphics_meta(
+        let Some(key) = game_client::message_stream::command_map::apply_receiving_graphics_meta(
             action,
             logic.services.world_services.common(),
             &mut logic.view.display_options.show_behind_building_markers,
@@ -1255,11 +1255,11 @@ impl CnCGameEngine {
                 mods |= 4;
             }
             let usable = if shell {
-                game_client::message_stream::meta_event::COMMAND_MAP_USABLE_SHELL
+                game_client::message_stream::command_map::COMMAND_MAP_USABLE_SHELL
             } else {
-                game_client::message_stream::meta_event::COMMAND_MAP_USABLE_GAME
+                game_client::message_stream::command_map::COMMAND_MAP_USABLE_GAME
             };
-            game_client::message_stream::meta_event::lookup_receiving_command_map(
+            game_client::message_stream::command_map::lookup_receiving_command_map(
                 self.control.game_client.meta_map(),
                 code,
                 mods,

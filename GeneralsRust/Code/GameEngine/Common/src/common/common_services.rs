@@ -19,7 +19,6 @@ use crate::common::rts::academy_stats::AcademyTemplateContextProvider;
 use crate::common::rts::action_manager::ObjectDataProvider;
 use crate::common::system::build_assistant::BuildAssistantBackend;
 use crate::common::rts::energy::{EnergyObjectLookup, EnergyOwnerCallbacks};
-use crate::common::message_stream::message_stream::CommandListAppendFn;
 use crate::common::damage_fx::DamageFXStore;
 use crate::common::resource_manager::ResourceManager;
 use crate::common::ini::ini_online_chat_colors::OnlineChatColors;
@@ -277,8 +276,6 @@ pub struct CommonServices {
     pub energy_object_lookup: ParkingMutex<Option<Arc<dyn EnergyObjectLookup>>>,
     /// Energy brownout callbacks (was process ENERGY_OWNER_CALLBACKS).
     pub energy_owner_callbacks: ParkingMutex<Option<Arc<dyn EnergyOwnerCallbacks>>>,
-    /// MessageStream → CommandList append sink (was process COMMAND_LIST_APPEND_FN).
-    pub command_list_append: ParkingMutex<Option<Box<CommandListAppendFn>>>,
     /// AudioEventRTS localization language (was process AUDIO_EVENT_LOCALIZATION_LANGUAGE).
     pub audio_event_localization_language: ParkingMutex<String>,
     /// Damage FX definition store (was process DAMAGE_FX_STORE).
@@ -317,7 +314,6 @@ impl Default for CommonServices {
             build_assistant_backend: ParkingMutex::new(None),
             energy_object_lookup: ParkingMutex::new(None),
             energy_owner_callbacks: ParkingMutex::new(None),
-            command_list_append: ParkingMutex::new(None),
             audio_event_localization_language: ParkingMutex::new(String::from("English")),
             damage_fx_store: ParkingMutex::new(DamageFXStore::new()),
             resource_manager: Arc::new(Mutex::new(ResourceManager::new())),

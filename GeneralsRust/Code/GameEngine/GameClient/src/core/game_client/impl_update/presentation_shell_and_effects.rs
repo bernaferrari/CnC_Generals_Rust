@@ -372,14 +372,9 @@ impl GameClient {
         self.update_post_draw_ui(menu_world, None, None)?;
         self.process_beacon_notifications(prepared.frames.logic_frame)?;
         if let Some((recorder, receive)) = receive {
-            self.pump_message_stream_to_receiving_owner(
-                recorder,
-                receive,
-                prepared.frames.logic_frame,
-                prepared.game_mode,
-            )?;
+            self.pump_message_stream_to_receiving_owner(recorder, receive)?;
         } else {
-            self.pump_message_stream(prepared.frames.logic_frame, prepared.game_mode, None)?;
+            self.pump_message_stream()?;
         }
 
         self.timing.rendered_object_count = 0;

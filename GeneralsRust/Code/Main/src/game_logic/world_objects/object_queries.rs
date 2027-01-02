@@ -40,68 +40,6 @@ impl GameLogic {
         })
     }
 
-    /// Build the immutable translator pick view from this world's canonical
-    /// Object-list order. The snapshot carries only facts; HostObjectStore
-    /// remains the sole mutable gameplay-object owner.
-    pub fn translator_pick_object_view(
-        &self,
-    ) -> game_engine::common::message_stream::TranslatorPickObjectView {
-        use game_engine::common::message_stream::{
-            TranslatorPickObjectFact, TranslatorPickObjectView,
-        };
-        use generals_sim::object::ObjectShroudStatus;
-
-        let local_player = self.local_player_id();
-        let camera = &self.view.session_view.camera;
-        let mut facts = Vec::with_capacity(self.objects.registered_len());
-        let shroud = self.services.world_services.shroud().lock().ok();
-        for (id, object) in self.objects.registered() {
-            let position = object.get_position();
-            let locally_controlled = local_player
-                .is_some_and(|player| object.owner_player_id == Some(player));
-            let hidden_for_local_player = !object.get_template().vision.always_visible
-                && local_player
-                    .and_then(|player| shroud.as_ref()?.get_host_object_shroud_status(player, id.0))
-                    .is_some_and(|status| match status {
-                        ObjectShroudStatus::Fogged => !locally_controlled,
-                        ObjectShroudStatus::Shrouded | ObjectShroudStatus::InvalidButPreviousValid => true,
-                        _ => false,
-                    });
-            facts.push(TranslatorPickObjectFact {
-                object_id: id.0,
-                position: [position.x, position.y, position.z],
-                locally_controlled,
-                selectable: object.transit.contained_by.is_none()
-                    && object.is_selectable()
-                    && object.core.selectable,
-                force_attackable: object.is_kind_of(KindOf::ForceAttackable),
-                mine: object.is_kind_of(KindOf::Mine),
-                shrubbery: object.is_kind_of(KindOf::Shrubbery),
-                destroyed: object.status.destroyed,
-                effectively_dead: object.status.effectively_dead,
-                unselectable: object.status.unselectable,
-                masked: object.status.masked,
-                hidden_for_local_player,
-                structure: object.is_kind_of(KindOf::Structure),
-                garrisonable: object.is_garrison_contain(),
-                crate_object: object.is_kind_of(KindOf::Crate),
-                always_selectable: object.is_kind_of(KindOf::AlwaysSelectable),
-                infantry: object.is_kind_of(KindOf::Infantry),
-                vehicle: object.is_kind_of(KindOf::Vehicle),
-                aircraft: object.is_kind_of(KindOf::Aircraft),
-                template_name: object.identity.template_name.clone(),
-                contained: object.transit.contained_by.is_some(),
-                off_map: object.status.off_map,
-                car_bomb: object.status.is_carbomb,
-            });
-        }
-        TranslatorPickObjectView {
-            local_player_index: local_player.map_or(-1, |player| player as i32),
-            objects: facts,
-            native_drawables: Vec::new(),
-            camera: Some(camera.screen_projection()),
-        }
-    }
 }
 
 /// C++ `SpecialPowerStore::canUseSpecialPower` (`SpecialPower.cpp:308`)

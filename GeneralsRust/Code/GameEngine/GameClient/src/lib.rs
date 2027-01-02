@@ -44,7 +44,6 @@ pub mod meta_demo_state;
 pub mod eva;
 pub mod fx_list;
 pub mod game_client;
-pub mod game_client_dispatch;
 pub mod graph_draw;
 pub mod gui;
 pub mod helpers;

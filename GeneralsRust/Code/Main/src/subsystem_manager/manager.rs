@@ -23,12 +23,10 @@ pub(crate) struct ReceivingClientUpdateCursor {
     order: Vec<usize>,
     next: usize,
     messages: Vec<game_engine::common::message_stream::GameMessage>,
-    stream: Option<game_engine::common::message_stream::PropagationCursor>,
 }
 #[cfg(feature = "game_client")]
 impl ReceivingClientUpdateCursor {
     pub(crate) fn after_world_reset(mut self) -> Self {
-        self.stream = self.stream.map(|cursor| cursor.after_world_reset());
         self.messages.clear();
         self
     }
@@ -40,13 +38,9 @@ pub(crate) enum ReceivingClientUpdateProgress {
 }
 
 #[cfg(feature = "game_client")]
-pub(crate) trait ReceivingClientPhaseDriver {
+pub(crate) trait ReceivingClientPhases {
     fn menu_audio(&mut self) -> &mut dyn game_client::gui::menu_audio::MenuAudioEffects;
-    fn propagate(
-        &mut self,
-        client: &mut game_client::core::GameClient,
-        cursor: Option<game_engine::common::message_stream::PropagationCursor>,
-    ) -> Result<game_engine::common::message_stream::PropagationProgress>;
+    fn is_playback(&self) -> bool;
     fn update_audio(
         &mut self,
         audio: &mut AudioManagerSubsystem,
@@ -894,7 +888,7 @@ impl SubsystemManager {
         client: &mut game_client::core::GameClient,
         menu_world: game_client::gui::campaign_launch_host_bridge::MenuWorldFacts,
         resume: Option<ReceivingClientUpdateCursor>,
-        phases: &mut dyn ReceivingClientPhaseDriver,
+        phases: &mut dyn ReceivingClientPhases,
     ) -> Result<ReceivingClientUpdateProgress> {
         let client_index = self
             .indices_by_type
@@ -923,7 +917,6 @@ impl SubsystemManager {
                 order,
                 next: 0,
                 messages: Vec::new(),
-                stream: None,
             }
         });
         while let Some(&index) = cursor.order.get(cursor.next) {
@@ -938,18 +931,7 @@ impl SubsystemManager {
                     .ok_or_else(|| anyhow!("typed Audio registration changed"))?;
                 phases.update_audio(audio, timing)
             } else if Some(index) == stream_index {
-                match phases.propagate(client, cursor.stream.take())? {
-                    game_engine::common::message_stream::PropagationProgress::Complete(
-                        messages,
-                    ) => cursor.messages.extend(messages),
-                    game_engine::common::message_stream::PropagationProgress::HostBoundary(
-                        stream,
-                    ) => {
-                        cursor.next -= 1;
-                        cursor.stream = Some(stream);
-                        return Ok(ReceivingClientUpdateProgress::HostBoundary(cursor));
-                    }
-                }
+                cursor.messages.extend(client.take_client_messages(phases.is_playback()));
                 Ok(())
             } else {
                 if let Some(timing) = timing {

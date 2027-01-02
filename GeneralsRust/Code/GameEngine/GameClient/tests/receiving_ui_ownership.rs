@@ -111,49 +111,6 @@ fn presentation_caption_deadlines_survive_peer_reset_without_rearming_owner() {
 }
 
 #[test]
-fn native_translator_pipeline_does_not_repeat_main_camera_input() {
-    let _common_services = CommonServicesScope::new();
-    let _world_services = support::WorldServicesScope::new();
-    use game_client_rust::core::game_client::{ClientInputAuthority, NativeWindowInputDriver};
-    use game_client_rust::message_stream::{GameMessage, GameMessageType};
-    use game_engine::common::message_stream::{WindowInputDispatch, WindowInputDispatchResult};
-    let mut native =
-        GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
-    native.set_in_game_ui_subsystem(InGameUISubsystem::default());
-    native.init_message_translators().unwrap();
-    for message in [
-        GameMessageType::RawMouseWheel(1),
-        GameMessageType::FrameTick(1),
-    ] {
-        native
-            .message_stream_mut()
-            .append_message_value(GameMessage::new(message));
-    }
-    let mut camera_requests = 0;
-    {
-        let driver: &mut NativeWindowInputDriver<'_> =
-            &mut |_, _, _, _, _, _, _, _, _, _, request, _| {
-                if matches!(request, WindowInputDispatch::Camera(_)) {
-                    camera_requests += 1;
-                }
-                None::<WindowInputDispatchResult>
-            };
-        native
-            .take_message_stream_with_native_input(
-                false,
-                19,
-                gamelogic::system::game_logic::GAME_SKIRMISH,
-                driver,
-            )
-            .unwrap();
-    }
-    assert_eq!(
-        camera_requests, 0,
-        "Main's raw wheel and frame step must have one camera writer"
-    );
-}
-
-#[test]
 fn radar_draw_receipts_only_change_the_supplied_event_owner() {
     let _common_services = CommonServicesScope::new();
     use game_engine::common::system::radar::{Coord3D, RadarEventType, RadarSystem};

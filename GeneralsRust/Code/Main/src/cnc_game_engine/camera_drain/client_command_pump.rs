@@ -98,201 +98,68 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         let (recorder, mut receive) = pending.client_message_receiver();
         client
-            .pump_message_stream_to_receiving_owner(recorder, &mut receive, 0, 0)
+            .pump_message_stream_to_receiving_owner(recorder, &mut receive)
             .map_err(|error| error.to_string())
     }
 
+    /// Lend the client, its menu audio and the subsystems to one update phase.
     #[cfg(feature = "game_client")]
-    pub(in crate::cnc_game_engine) fn with_receiving_client_translation<R>(
+    pub(in crate::cnc_game_engine) fn with_receiving_client_phases<R>(
         &mut self,
         operation: impl FnOnce(
             &mut game_client::core::GameClient,
-            &mut super::translation_audio_phase::NativeTranslationPhases<'_, '_>,
+            &mut super::client_phases::NativeClientPhases<'_>,
             &mut crate::subsystem_manager::SubsystemManager,
         ) -> R,
-    ) -> Result<
-        (
-            R,
-            Vec<game_client::gui::callbacks::replay_menu::ingress::ReplayMenuStep>,
-            Option<game_engine::common::message_stream::ReceivingRankScienceAction>,
-        ),
-        String,
-    > {
+    ) -> Result<R, String> {
         self.sound.menu_audio.require_bound()?;
-        let menu_audio_locality = self.game_logic.receiving_audio_locality_for_player(-1);
-        let menu_audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
-        let menu_world = self.receiving_menu_world_facts();
-        let control_bar_observation = self.receiving_control_bar_callback_observation();
-        let diplomacy_world = self.receiving_diplomacy_world_facts().ok();
-        let playback = self
-            .game_logic
-            .timing.replay_pending
-            .recorder_owned()
-            .is_playback();
-        let replay = matches!(
-            self.game_logic.game_mode(),
-            crate::game_logic::GameMode::Replay
-        );
-        let game_ending = self.game_logic.owned_script_game_ending();
-        let tooltips_disabled = self.receiving_tooltips_disabled();
-        let observer_roster = self.receiving_observer_roster();
-        let camera_rules = self.game_logic.camera_input_rules();
+        let locality = self.game_logic.receiving_audio_locality_for_player(-1);
+        let view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
+        self.bind_receiving_control_bar();
+        let logic = self.game_logic.host_mut();
+        let mut phases = super::client_phases::NativeClientPhases {
+            playback: logic.timing.replay_pending.recorder_owned().is_playback(),
+            audio: self.sound.menu_audio.lend(
+                &mut logic.view.session_view.audio_random,
+                logic.queued_audio_events.policy(),
+                locality,
+                view,
+            ),
+        };
+        Ok(operation(
+            &mut self.control.game_client,
+            &mut phases,
+            &mut self.application.subsystem_manager,
+        ))
+    }
+
+    #[cfg(feature = "game_client")]
+    fn bind_receiving_control_bar(&mut self) {
         crate::presentation_frame::bind_control_bar_definitions(
             &self.game_logic,
             &mut self.control.control_bar,
         );
-        self.control.control_bar
-            .bind_logic_owner(
-                Some(self.game_logic.command_definitions()),
-                self.game_logic.control_bar_bridge(),
-            );
-        let upgrade_observer = self.game_logic.receiving_upgrade_tooltip_observer();
-        let pick_objects = self.game_logic.translator_pick_object_view();
-        let mut replay_operation =
-            game_client::gui::callbacks::replay_menu::ingress::ReplayMenuOperation::new(
-                !self.game_logic.isInNetworkGame(),
-                self.control.game_client.window_manager_owner().downgrade(),
-            );
-        let mut steps = Vec::new();
-        let rank_action = std::cell::Cell::new(None);
-        let result = {
-            let logic = self.game_logic.host_mut();
-            let pending = &mut logic.timing.replay_pending;
-            let mut replay_version = |filename: &str| {
-                pending
-                    .replay_version_differs_owned(filename.to_owned())
-                    .unwrap_or(false)
-            };
-            let mut terrain_lod = super::super::options_bridge::receiving_terrain_lod(
-                &mut logic.rules.combat_rules.lighting_definitions,
-                &mut self.render.render_pipeline,
-            );
-            let preferences = self.control.ui_manager.options_preferences_mut();
-            let control_bar = &mut self.control.control_bar;
-            let viewport = &mut logic.view.session_view.camera;
-            let common = logic.services.world_services.common();
-            let show_markers = &mut logic.view.display_options.show_behind_building_markers;
-            let mut driver = |menu_audio: &mut dyn game_client::gui::menu_audio::MenuAudioEffects, owner: &game_client::gui::window_manager::WindowManagerOwner,
-                              campaign: &mut game_client::gui::campaign_manager::CampaignManager,
-                              main_menu: &mut game_client::gui::shell::main_menu::MainMenu,
-                              menu_host: &mut game_client::gui::campaign_launch_host_bridge::MenuHostMailbox,
-                              menus: &mut game_client::gui::callbacks::menu_callbacks::MenuCallbackRecipients<'_>,
-                              display: &mut game_client::core::script_action_handler::ScriptDisplayReceiver,
-                              videos: &mut game_client::gui::window_video_manager::ClientWindowVideos,
-                              ime: &mut game_client::gui::ime_manager::ImeManager,
-                              ui: &mut game_client::core::subsystems::InGameUISubsystem,
-                              cursor_mouse: Option<&mut game_client::input::Mouse>,
-                              request,
-                              messages: &mut Vec<game_engine::common::message_stream::GameMessage>| {
-                use game_engine::common::message_stream::{
-                    UiInputAction, WindowInputDispatch, WindowInputDispatchResult,
-                };
-                if let WindowInputDispatch::Ui(UiInputAction::GraphicsMeta(action)) = request {
-                    if let Some(key) = game_client::message_stream::meta_event::apply_receiving_graphics_meta(
-                        action, common, show_markers,
-                    ) {
-                        let localized = ui.game_text(key).0;
-                        ui.push_hud_message_at(localized, menu_world.logic_frame);
-                    }
-                    return Some(WindowInputDispatchResult::Ui(true));
-                }
-                if let WindowInputDispatch::RankScience(action) = request {
-                    rank_action.set(Some(action));
-                    return Some(WindowInputDispatchResult::RankScienceAccepted);
-                }
-                let mut context = game_client::gui::window_manager::ControlBarInputContext {
-            control_bar_observation:Some(control_bar_observation.clone()),
-            diplomacy_world: diplomacy_world.as_ref(),
-            menu_audio: Some(menu_audio),
-            input_provenance: game_client::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-            ui: Some(ui), logic_frame: Some(menu_world.logic_frame), client_frame: Some(menu_world.client_frame),
-            menus: Some(menus.reborrow()),
-            ime:Some(ime),
-                    upgrade_tooltip: game_client::gui::gui_callbacks::control_bar_popup_description::UpgradeTooltipSource::Receiving(&upgrade_observer),
-                    replay_menu: Some(&mut replay_operation), replay_version: Some(&mut replay_version),
-                    observer_roster: observer_roster.as_ref(),
-                    camera_options: Some(game_client::gui::window_manager::CameraOptionsInputContext::new(&mut *preferences, camera_rules).with_terrain_lod(&mut terrain_lod)),
-                    control_bar: &mut *control_bar, viewport: &mut *viewport,
-                    replay, game_ending, tooltips_disabled, cursor_mouse,
-                    window_manager_owner: Some(owner), campaign_manager: Some(campaign), main_menu: Some(main_menu),
-                    menu_world: Some(menu_world), menu_host: Some(menu_host), script_display: Some(display), window_videos: Some(&mut videos.challenge),
-            in_game_movies: Some(&mut videos.in_game),
-                    emitted_messages: Some(messages),
-                };
-                let result = game_client::gui::window_manager::dispatch_translated_window_input_for_owner(owner, request, &mut context);
-                drop(context);
-                if let Some(step) = replay_operation.take() { steps.push(step); }
-                result
-            };
-            let audio = self.sound.menu_audio.lend(
-                &mut logic.view.session_view.audio_random,
-                logic.queued_audio_events.policy(),
-                menu_audio_locality,
-                menu_audio_view,
-            );
-            let eva_speaker = &mut self.voice.eva_recipient.speaker;
-            let mut phases = super::translation_audio_phase::NativeTranslationPhases {
-                dispatch: &mut driver,
-                audio,
-                facts: menu_world,
-                playback,
-                pick_objects,
-                eva_speaker,
-            };
-            operation(
-                &mut self.control.game_client,
-                &mut phases,
-                &mut self.application.subsystem_manager,
-            )
-        };
-        Ok((result, steps, rank_action.get()))
+        self.control.control_bar.bind_logic_owner(
+            Some(self.game_logic.command_definitions()),
+            self.game_logic.control_bar_bridge(),
+        );
     }
 
+    /// Hand the client's queued orders to the driving world.
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn pump_native_client_commands(&mut self) -> Result<(), String> {
-        use game_engine::common::message_stream::PropagationProgress;
-        let mut cursor = None;
-        loop {
-            let facts = self.receiving_menu_world_facts();
-            let (progress, steps, rank_action) =
-                self.with_receiving_client_translation(|client, phases, _manager| {
-                    crate::subsystem_manager::ReceivingClientPhaseDriver::propagate(
-                        phases,
-                        client,
-                        cursor.take(),
-                    )
-                })?;
-            if let Some(action) = rank_action {
-                self.apply_receiving_rank_science_action(action)?;
-            }
-            match progress.map_err(|error| error.to_string())? {
-                PropagationProgress::Complete(messages) => {
-                    // OptionsMenu WND callbacks can finish without emitting a
-                    // translated message. Drain their typed LOD effect at the
-                    // same completed-client boundary as emitted commands.
-                    self.host_tick_options_bridge();
-                    self.game_logic.timing.replay_pending.receive_client_messages(messages);
-                    for step in steps {
-                        step.complete(self)?;
-                    }
-                    return Ok(());
-                }
-                PropagationProgress::HostBoundary(next) => {
-                    for step in steps {
-                        step.complete(self)?;
-                    }
-                    let reset = self.complete_receiving_menu_host_requests()?;
-                    if self.is_quitting() {
-                        return Ok(());
-                    }
-                    cursor = Some(if reset {
-                        next.after_world_reset()
-                    } else {
-                        next
-                    });
-                }
-            }
-        }
+        self.sound.menu_audio.require_bound()?;
+        self.bind_receiving_control_bar();
+        let pending = &mut self.game_logic.timing.replay_pending;
+        let messages = self
+            .control
+            .game_client
+            .take_client_messages(pending.recorder_owned().is_playback());
+        // OptionsMenu WND callbacks can finish without queueing a message. Drain
+        // their typed LOD effect before the orders are received.
+        self.host_tick_options_bridge();
+        self.game_logic.timing.replay_pending.receive_client_messages(messages);
+        Ok(())
     }
 
     /// Menu GameClient shell tick + NewGame drain.

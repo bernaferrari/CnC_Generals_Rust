@@ -35,7 +35,7 @@ impl GameClient {
     /// Use the completed display camera for this world's drawable post-draw.
     pub fn admit_drawable_icon_camera(
         &mut self,
-        projection: game_engine::common::message_stream::TranslatorPickCamera,
+        projection: game_engine::common::message_stream::ScreenProjectionCamera,
         zoom: f32,
         fx_pitch: f32,
     ) {
@@ -219,11 +219,7 @@ client_random: &mut self.client_random,
             .map(|ui| ui.get_moused_over_drawable_id());
         let mut text_ids = Vec::new();
         for (id, drawable) in self.drawables.drawable_map.iter_mut() {
-            let group = if self.input.authority == ClientInputAuthority::StandaloneCore {
-                Some(drawable.get_object_id().and_then(|id| self.input.message_stream.control_group_for_object(id).flatten()))
-            } else {
-                None
-            };
+            let group = None;
             if let Some(basic) = drawable
                 .as_any_mut()
                 .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
@@ -972,8 +968,6 @@ fn draw_overlay_anim2d_icons(
         try_icon(renderer, "Emoticon", x, y, size, [1.0, 0.75, 0.85, 0.95]);
     }
 }
-
-/// C++ `Anim2D::draw` for InGameUI world animations (`MoneyPickUp` SCPDollar loop).
 
 /// C++ `Drawable::drawCaption` (Drawable.cpp:3737-3768).
 fn draw_cpp_drawable_caption(

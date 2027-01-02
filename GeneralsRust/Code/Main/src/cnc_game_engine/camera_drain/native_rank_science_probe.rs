@@ -169,7 +169,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         pollster::block_on(CnCGameEngine::new(window_b, args, &mut services_b))
     })?;
     for engine in [&mut a, &mut b] {
-        game_client::message_stream::meta_event::apply_command_map_source(
+        game_client::message_stream::command_map::apply_command_map_source(
             engine.control.game_client.meta_map_mut(), COMMANDS,
         ).map_err(|error| anyhow::anyhow!("fixture CommandMap: {error:?}"))?;
         if engine.control.game_client.in_game_ui_subsystem_mut().is_none() {

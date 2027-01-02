@@ -133,7 +133,7 @@ impl GameClient {
             self.update_display_string_manager()?;
             self.update_post_draw_ui(None, Some(frames.logic_frame), None)?;
             self.process_beacon_notifications(frames.logic_frame)?;
-            self.pump_message_stream(frames.logic_frame, game_mode, Some(view))?;
+            self.pump_message_stream()?;
             self.timing.rendered_object_count = 0;
             self.finish_frame_timing(current_time);
             return Ok(());
@@ -178,7 +178,7 @@ impl GameClient {
         self.update_post_draw_ui(None, Some(frames.logic_frame), None)?;
 
         self.process_beacon_notifications(frames.logic_frame)?;
-        self.pump_message_stream(frames.logic_frame, game_mode, Some(view))?;
+        self.pump_message_stream()?;
 
         self.timing.rendered_object_count = 0;
 

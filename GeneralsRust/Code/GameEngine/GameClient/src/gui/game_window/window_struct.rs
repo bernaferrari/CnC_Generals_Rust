@@ -526,11 +526,9 @@ impl<'effects> WindowEventEffects<'effects> {
         crate::message_stream::ReceivingUi::new_for_owner(
             self.ui.as_deref_mut().expect("receiving UI"),
             drawable_manager,
-            None,
             frame,
             client_frame,
         )
-        .with_emitter(self.emitted_messages)
     }
     pub fn military_subtitle(
         &mut self,

@@ -94,12 +94,6 @@ pub trait ControlBarViewport {
     fn set_native_rect(&mut self, _x: i32, _width: i32, height: i32) {
         self.set_height_px(height);
     }
-    fn camera_input(
-        &mut self,
-        _action: game_engine::common::message_stream::CameraInputAction,
-    ) -> Option<game_engine::common::message_stream::CameraInputObservation> {
-        None
-    }
 }
 
 /// Standalone layout dimensions are captured from the receiving manager.
@@ -126,67 +120,6 @@ impl ControlBarViewport for StandaloneControlBarViewport<'_> {
     }
     fn set_height_px(&mut self, height: i32) {
         self.view.set_height(height);
-    }
-    fn camera_input(
-        &mut self,
-        action: game_engine::common::message_stream::CameraInputAction,
-    ) -> Option<game_engine::common::message_stream::CameraInputObservation> {
-        Some(apply_camera_input(self.view, action))
-    }
-}
-
-/// Execute one original camera operation on an explicitly borrowed standalone view.
-pub fn apply_camera_input(
-    view: &mut crate::display::view::View,
-    action: game_engine::common::message_stream::CameraInputAction,
-) -> game_engine::common::message_stream::CameraInputObservation {
-    use game_engine::common::message_stream::{
-        CameraInputAction as Action, CameraInputObservation, CameraLocation,
-    };
-    match action {
-        Action::Observe => {}
-        Action::SetMouseLock(value) => view.set_mouse_lock(value),
-        Action::ClearTracking => {
-            view.set_camera_lock(None);
-            view.set_camera_lock_drawable(None);
-        }
-        Action::Scroll { x, y } => view.scroll_by(&crate::display::view::Vector2::new(x, y)),
-        Action::Rotate(delta) => view.set_angle(view.angle() + delta),
-        Action::Pitch(delta) => view.set_pitch(view.pitch() + delta),
-        Action::ZoomIn => view.zoom_in(),
-        Action::ZoomOut => view.zoom_out(),
-        Action::ResetPose => {
-            view.set_angle_and_pitch_to_default();
-            view.set_zoom_to_default();
-        }
-        Action::SetLocation(location) => {
-            if location.valid {
-                let mut value = crate::display::view::ViewLocation::new();
-                value.init(
-                    location.position[0],
-                    location.position[1],
-                    location.position[2],
-                    location.angle,
-                    location.pitch,
-                    location.zoom,
-                );
-                view.set_location(&value);
-            }
-        }
-    }
-    let location = view.get_location();
-    let position = location.position();
-    CameraInputObservation {
-        width: view.width(),
-        height: view.height(),
-        movement_finished: view.is_camera_movement_finished(),
-        location: CameraLocation {
-            position: [position.x, position.y, position.z],
-            angle: location.angle(),
-            pitch: location.pitch(),
-            zoom: location.zoom(),
-            valid: location.is_valid(),
-        },
     }
 }
 

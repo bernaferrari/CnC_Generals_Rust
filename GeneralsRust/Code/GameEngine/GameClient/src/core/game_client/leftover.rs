@@ -453,32 +453,6 @@ impl GameClient {
         self.frame
     }
 
-    /// Evaluates context commands for a drawable
-    pub fn evaluate_context_command(
-        &mut self,
-        drawable: &dyn Drawable,
-        position: &Coord3D,
-        cmd_type: CommandEvaluateType,
-        logic_frame: u32,
-    ) -> GameClientResult<GameMessageType> {
-        let ui = self.subsystem_manager.in_game_ui.as_mut().ok_or_else(|| {
-            GameClientError::SubsystemError("context command requires receiving InGameUI".into())
-        })?;
-        let mut ui = crate::message_stream::ReceivingUi::new_with_owner(
-            ui,
-            Some(&mut self.drawable_manager as &mut dyn std::any::Any),
-            None,
-            logic_frame,
-            self.frame,
-        );
-        match &self.input.command_translator {
-            Some(translator) => {
-                Ok(translator.evaluate_context_command(drawable, position, cmd_type, &mut ui)?)
-            }
-            None => Ok(GameMessageType::Invalid),
-        }
-    }
-
     /// Adds a drawable to the text-bearing list for UI rendering
     pub fn add_text_bearing_drawable(&mut self, drawable_id: DrawableId) {
         self.drawables.text_bearing_drawables.push(drawable_id);
@@ -496,11 +470,7 @@ impl GameClient {
         self.ui.window_manager_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
             for &drawable_id in &self.drawables.text_bearing_drawables {
                 if let Some(drawable) = self.drawables.drawable_map.get(&drawable_id) {
-                    let group = if self.input.authority == ClientInputAuthority::StandaloneCore {
-                        Some(drawable.get_object_id().and_then(|id| self.input.message_stream.control_group_for_object(id).flatten()))
-                    } else {
-                        None
-                    };
+                    let group = None;
                     drawable.draw_ui_text(&mut draw_context, &draw_group_info, &self.tactical_view, group, strings)?;
                 }
             }
@@ -733,20 +703,6 @@ impl GameClient {
     //   placement preview, crash wreckage, etc.).  Purely visual — no
     //   gameplay logic attached.
     // ==================================================================================
-
-    // ==================================================================================
-    // Message Dispatch
-    // C++ reference: GameClientMessageDispatcher::translateGameMessage
-    // ==================================================================================
-
-    /// Translate a game message through the client's dispatcher pipeline.
-    ///
-    /// C++ parity: `GameClientMessageDispatcher::translateGameMessage` is the
-    /// last translator on the message stream before messages go to the network.
-    /// It gives the client a chance to respond to or create new messages.
-    pub fn translate_game_message(&self, msg: &GameMessage) -> GameMessageDisposition {
-        self.input.message_dispatcher.translate_game_message(msg)
-    }
 
     // ==================================================================================
     // GameLogic Object Iteration Methods

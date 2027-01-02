@@ -501,10 +501,6 @@ mod replay_menu_input_tests;
 #[cfg(test)]
 mod receiving_key_delivery_tests;
 
-pub use reentry::dispatch_translated_window_input_for_owner;
-
-pub(crate) use reentry::opaque_window_at_screen;
-
 impl WindowManager {
     /// Test-only create that owns a temporary WindowEventEffects on the stack.
     pub fn test_create_window(
@@ -519,5 +515,4 @@ impl WindowManager {
             self.create_window(parent, x, y, width, height, effects)
         })
     }
-
 }

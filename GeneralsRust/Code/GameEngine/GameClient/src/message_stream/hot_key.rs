@@ -1,103 +1,10 @@
-//! Hot key translator and manager.
+//! Window hot keys.
 
-use super::game_message::{GameMessage, GameMessageArgumentType, GameMessageType};
-use super::message_stream::{GameMessageDisposition, GameMessageTranslator};
 use crate::game_text::GameText;
 use crate::gui::game_window::{GameWindow, WindowMessage, WindowMsgData};
 use log::warn;
 use std::collections::{HashMap, HashSet};
 use std::rc::Weak;
-
-const KEY_STATE_CONTROL: u32 = 0x0004 | 0x0008;
-const KEY_STATE_SHIFT: u32 = 0x0010 | 0x0020 | 0x0400;
-const KEY_STATE_ALT: u32 = 0x0040 | 0x0080;
-
-fn keycode_to_char(key_code: u32) -> Option<char> {
-    match key_code {
-        0x30..=0x39 => char::from_u32(key_code),
-        0x41..=0x5A => char::from_u32(key_code),
-        0x61..=0x7A => char::from_u32(key_code),
-        _ => None,
-    }
-}
-
-fn extract_key_state(msg: &GameMessage) -> u32 {
-    match msg.get_argument(1) {
-        Some(GameMessageArgumentType::Integer(value)) => *value as u32,
-        _ => 0,
-    }
-}
-
-#[derive(Default)]
-pub struct HotKeyTranslator;
-
-impl HotKeyTranslator {
-    pub fn new() -> Self {
-        Self
-    }
-}
-
-impl GameMessageTranslator for HotKeyTranslator {
-    fn requires_receiving_window_context(&self) -> bool {
-        true
-    }
-    fn translate_game_message(&mut self, _msg: &GameMessage) -> GameMessageDisposition {
-        log::error!("Hotkey translation requires receiving UI context");
-        GameMessageDisposition::KeepMessage
-    }
-    fn translate_game_message_with_context(
-        &mut self,
-        msg: &GameMessage,
-        client: game_engine::common::message_stream::TranslatorClientObservation,
-        dispatch: &mut game_engine::common::message_stream::WindowInputDispatchFn<'_>,
-        emitted: &mut Vec<GameMessage>,
-        pick_view: Option<&game_engine::common::message_stream::TranslatorPickObjectView>,
-        client_ui: &mut dyn std::any::Any,
-        drawable_owner: Option<&mut dyn std::any::Any>,
-    ) -> GameMessageDisposition {
-        let ui = &mut crate::message_stream::ReceivingUi::for_translation(
-            client, client_ui, drawable_owner, pick_view, emitted,
-        );
-
-        let GameMessageType::RawKeyUp(key_code) = msg.get_type() else {
-            return GameMessageDisposition::KeepMessage;
-        };
-
-        let key_state = extract_key_state(msg);
-        let mut modifier_state = 0u32;
-        if (key_state & KEY_STATE_CONTROL) != 0 {
-            modifier_state |= KEY_STATE_CONTROL;
-        }
-        if (key_state & KEY_STATE_SHIFT) != 0 {
-            modifier_state |= KEY_STATE_SHIFT;
-        }
-        if (key_state & KEY_STATE_ALT) != 0 {
-            modifier_state |= KEY_STATE_ALT;
-        }
-        if modifier_state != 0 {
-            return GameMessageDisposition::KeepMessage;
-        }
-
-        let Some(key_char) = keycode_to_char(*key_code) else {
-            return GameMessageDisposition::KeepMessage;
-        };
-        if match ui.dispatch(
-            dispatch,
-            game_engine::common::message_stream::WindowInputDispatch::Ui(
-                game_engine::common::message_stream::UiInputAction::ActivateHotKey(key_char as u32),
-            ),
-        ) {
-            Some(game_engine::common::message_stream::WindowInputDispatchResult::Ui(handled)) => {
-                handled
-            }
-            _ => panic!("hotkey operation requires its receiving UI driver"),
-        } {
-            GameMessageDisposition::DestroyMessage
-        } else {
-            GameMessageDisposition::KeepMessage
-        }
-    }
-}
 
 #[derive(Default)]
 pub struct HotKey {

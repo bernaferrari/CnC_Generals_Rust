@@ -16,11 +16,6 @@ pub enum ClientInputAuthority {
     StandaloneCore,
     NativeHosted,
 }
-impl ClientInputAuthority {
-    const fn runs_core_look_at(self) -> bool {
-        matches!(self, Self::StandaloneCore)
-    }
-}
 
 /// Consolidated per-`GameClient` definition and residual stores whose handles
 /// are not required verbatim as `Arc<std::sync::RwLock<T>>` by sealed modules.
@@ -92,10 +87,6 @@ struct ClientInput {
     host_command_authority: Option<
         std::sync::Arc<dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync>,
     >,
-    /// Only registrations installed here. Hosts can add their own to the same stream.
-    translator_ids: Vec<game_engine::common::message_stream::TranslatorID>,
-    command_translator: Option<Arc<dyn CommandTranslator>>,
-    message_dispatcher: Arc<GameClientMessageDispatcher>,
 }
 
 #[derive(Default)]
@@ -338,20 +329,3 @@ pub struct GameClient {
     timing: ClientTiming,
     initialized: bool,
 }
-
-/// Borrowed native window-input driver. The receiving client supplies its identities.
-pub type NativeWindowInputDriver<'a> = dyn FnMut(
-        &crate::gui::window_manager::WindowManagerOwner,
-        &mut crate::gui::campaign_manager::CampaignManager,
-        &mut crate::gui::shell::main_menu::MainMenu,
-        &mut crate::gui::campaign_launch_host_bridge::MenuHostMailbox,
-        &mut crate::gui::callbacks::menu_callbacks::MenuCallbackRecipients<'_>,
-        &mut crate::core::script_action_handler::ScriptDisplayReceiver,
-        &mut crate::gui::window_video_manager::ClientWindowVideos,
-        &mut crate::gui::ime_manager::ImeManager,
-        &mut crate::core::subsystems::InGameUISubsystem,
-        Option<&mut crate::input::Mouse>,
-        game_engine::common::message_stream::WindowInputDispatch,
-        &mut Vec<crate::message_stream::game_message::GameMessage>,
-    ) -> Option<game_engine::common::message_stream::WindowInputDispatchResult>
-    + 'a;
