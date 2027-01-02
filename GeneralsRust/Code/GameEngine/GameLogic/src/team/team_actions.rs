@@ -1,27 +1,4 @@
 impl Team {
-    fn is_default_team_for_controller(&self) -> bool {
-        let Some(controller_id) = self.controlling_player_id else {
-            return false;
-        };
-        let __player_list_arc = player_list();
-        let Ok(players) = __player_list_arc.read() else {
-            return false;
-        };
-        let Some(player_arc) = players.get_player(controller_id as Int).cloned() else {
-            return false;
-        };
-        let Ok(player) = player_arc.read() else {
-            return false;
-        };
-        let Some(default_team) = player.get_default_team() else {
-            return false;
-        };
-        let Ok(default_team_guard) = default_team.read() else {
-            return false;
-        };
-        default_team_guard.get_id() == self.id
-    }
-
     // Member management
     pub fn add_member(&mut self, object_id: ObjectID) {
         if !self.members.contains(&object_id) {

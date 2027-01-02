@@ -88,7 +88,6 @@ pub struct W3DModelDraw {
     /// Whether animation is paused
     pause_animation: bool,
 
-
     /// HLOD-mirror animation mode currently in force. Scrubbing
     /// (setAnimationFrame) and pausing switch this to MANUAL, exactly like
     /// C++ Set_Animation on the render object.
@@ -141,8 +140,6 @@ pub struct W3DModelDraw {
     /// Last model conditions (for detecting state changes)
     last_model_conditions: ModelConditionFlags,
 
-    /// First pristine attach-bone result. None means not queried yet.
-    attach_offset_cache: std::sync::OnceLock<Coord3D>,
     /// Owning object ID (used for turret aiming).
     owner_id: Option<ObjectID>,
     /// The driving Drawable's admitted visual world. This replaces the
@@ -191,7 +188,6 @@ impl W3DModelDraw {
             particle_systems: Vec::new(),
             animation_override: AnimationOverride::new(),
             last_model_conditions: ModelConditionFlags::empty(),
-            attach_offset_cache: std::sync::OnceLock::new(),
             owner_id: None,
             visual_owner: None,
         }
@@ -227,26 +223,6 @@ impl W3DModelDraw {
     pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = Some(owner_id);
         self.seed_hex_color_from_owner();
-    }
-
-    fn on_bound_with_context(
-        &mut self,
-        binding: &DrawModuleBindingContext,
-        drawable: &ModelDrawContext,
-    ) {
-        self.owner_id = Some(binding.owner_id);
-        self.visual_owner = binding.visual_owner.clone();
-        self.hex_color = packed_indicator_hex(binding.indicator_color);
-        // Preserve the existing bind-owner then bound-callback sequencing.
-        // Both stores use the same driving owner, with no ID lookup.
-        self.hex_color = packed_indicator_hex(binding.indicator_color);
-        let Some(default_state) = self.model_data().map(|data| data.default_state) else { return };
-        if default_state >= 0 {
-            self.set_model_state_for_drawable(default_state as usize, Some(drawable));
-        } else if let Some(state_index) = self.find_best_state_index(&ModelConditionFlags::empty())
-        {
-            self.set_model_state_for_drawable(state_index, Some(drawable));
-        }
     }
 
     pub(crate) fn owner_id(&self) -> Option<ObjectID> {
@@ -335,26 +311,6 @@ impl W3DModelDraw {
     fn current_state(&self) -> Option<parking_lot::MappedRwLockReadGuard<'_, ModelConditionInfo>> {
         self.cur_state
             .and_then(|state_ref| self.resolve_state(state_ref))
-    }
-    pub(crate) fn fx_bone_name_for_shot(
-        &self,
-        weapon_slot: usize,
-        barrel_index: i32,
-    ) -> Option<String> {
-        let state = self.current_state()?;
-        let prefix = state.weapon_fire_fx_bone.get(weapon_slot)?;
-        if prefix.is_empty() {
-            return None;
-        }
-        let barrels = state.weapon_barrels.get(weapon_slot)?;
-        if barrels.is_empty() {
-            return None;
-        }
-        let mut selected = barrel_index;
-        if selected < 0 || selected as usize >= barrels.len() {
-            selected = 0;
-        }
-        Some(format!("{prefix}{:02}", selected as usize + 1))
     }
 
     fn is_current_transition_state(&self) -> bool {
@@ -500,33 +456,6 @@ impl W3DModelDraw {
         cols[1].p_atan2(cols[0])
     }
 
-    /// Show or hide a named sub-object.
-    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
-        let normalized_name = name.to_ascii_lowercase();
-        if normalized_name.is_empty() {
-            return;
-        }
-        let hide = !show;
-        let mut found = false;
-        for entry in &mut self.sub_object_vec {
-            if entry
-                .sub_obj_name
-                .as_str()
-                .eq_ignore_ascii_case(&normalized_name)
-            {
-                entry.hide = hide;
-                found = true;
-            }
-        }
-        if !found {
-            self.sub_object_vec.push(HideShowSubObjInfo {
-                sub_obj_name: AsciiString::from(normalized_name.as_str()),
-                hide,
-            });
-        }
-        self.sub_objects_dirty = true;
-    }
-
     fn normalize_sub_object_entries(&mut self) {
         let mut normalized: Vec<HideShowSubObjInfo> = Vec::new();
 
@@ -632,15 +561,6 @@ impl W3DModelDraw {
             }
     }
 
-    /// Missing attach-cache query needed by the driving Drawable, outside this entry guard.
-    pub(crate) fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
-        if self.attach_offset_cache.get().is_some() {
-            return None;
-        }
-        let data = self.model_data()?;
-        (!data.attach_to_drawable_bone.is_empty()).then(|| data.attach_to_drawable_bone.clone())
-    }
-
     fn apply_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         self.terrain_decal = decal_type;
         let Some(owner_id) = self.owner_id else {
@@ -664,8 +584,6 @@ impl W3DModelDraw {
         let mut position = Coord3D::new(0.0, 0.0, 0.0);
         let mut angle = 0.0;
         let mut shadow_type = crate::common::types::SHADOW_ALPHA_DECAL;
-        let mut layer = crate::common::PathfindLayerEnum::Ground;
-        let layer_height = visual_hooks.projected_decal_layer_height(position.x, position.y, layer);
 
         visual_hooks.set_terrain_decal(&TerrainDecalDesc {
             object_id: owner_id,
@@ -682,22 +600,10 @@ impl W3DModelDraw {
             shadow_enabled: !self.hidden && self.shadow_enabled,
             is_unit_blob: decal_type == TerrainDecalType::ShadowTexture,
             shadow_type,
-            layer_height,
+            layer_height: None,
         });
     }
 
-    fn sync_terrain_decal_pose(&self) {
-        if self.terrain_decal == TerrainDecalType::None && !self.shadow_allocated {
-            return;
-        }
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        return;
-}
 }
 
 /// C++ `replaceIndicatorColor`: zero stays zero, else OR opaque alpha.

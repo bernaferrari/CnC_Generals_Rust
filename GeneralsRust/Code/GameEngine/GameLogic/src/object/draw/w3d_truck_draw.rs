@@ -57,13 +57,6 @@ impl W3DTruckDraw {
             last_live_speed: 0.0,
         }
     }
-    pub(crate) fn fx_bone_name_for_shot(
-        &self,
-        weapon_slot: usize,
-        barrel_index: i32,
-    ) -> Option<String> {
-        self.base.fx_bone_name_for_shot(weapon_slot, barrel_index)
-    }
     pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
     }
@@ -143,18 +136,6 @@ impl W3DTruckDraw {
 
     pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
-    }
-
-    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
-        self.base.set_animation_completion_time(num_frames);
-    }
-
-    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
-        self.base.set_animation_frame(frame);
-    }
-
-    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
-        self.base.show_sub_object(name, show);
     }
 
     pub(crate) fn update_sub_objects(&mut self) {
@@ -436,7 +417,6 @@ impl DrawModule for W3DTruckDraw {
         }
         self.base.retire_native_state_particles(receiver);
     }
-
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         let changed = self.base.fully_obscured_by_shroud() != fully_obscured;

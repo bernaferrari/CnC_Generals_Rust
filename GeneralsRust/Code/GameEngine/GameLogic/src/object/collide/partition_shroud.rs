@@ -3,11 +3,9 @@
 //! Shroud/looker/shrouder circles share the object partition cell size
 //! (`GameData.ini PartitionCellSize = 40`). Missing cells are shrouded.
 
-use super::partition_manager::{PARTITION_CELL_SIZE, PartitionManager};
+use super::partition_manager::{ PartitionManager};
 use std::collections::HashMap;
 use std::collections::VecDeque;
-
-const MAX_PLAYER_COUNT: usize = 16;
 
 /// C++ `PartitionCell::ShroudLevel::m_currentShroud`:
 /// `1` = shrouded, `0` = fogged, `<0` = lookers present (clear).

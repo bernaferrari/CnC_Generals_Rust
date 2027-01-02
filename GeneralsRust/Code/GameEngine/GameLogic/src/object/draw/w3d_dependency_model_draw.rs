@@ -68,7 +68,6 @@ impl DrawModule for W3DDependencyModelDraw {
         W3DDependencyModelDraw::bind_owner_id(self, owner_id);
     }
 
-
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         self.base.set_fully_obscured_by_shroud(fully_obscured);
     }

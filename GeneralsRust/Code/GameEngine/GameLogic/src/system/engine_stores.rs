@@ -8,7 +8,7 @@
 //! asking for Core AI inside a Main service scope is an explicit error.
 //! Unscoped `active` / `active_services` panic: there is no process-wide
 //! fallback bag. Prefer passing `Arc<WorldServices>` / `EngineStores`.
-use crate::helpers::{ClientVisualState, EvaState, InGameUIState};
+use crate::helpers::{ClientVisualState, EvaState,};
 use crate::system::game_logic::RadarUpdate;
 use crate::system::shroud_manager::ShroudManager;
 use crate::system::world_logic_managers::WorldLogicManagers;
@@ -44,26 +44,6 @@ impl Default for SessionLogicFlags {
     }
 }
 
-/// A validated MSG_SET_REPLAY_CAMERA pose awaiting application by the
-/// receiving client. C++ applies it synchronously inside
-/// `GameLogic::logicMessageDispatcher` (GameLogicDispatch.cpp:1801-1825)
-/// because the monolith shares `TheTacticalView`/`TheMouse`; in Rust the view
-/// is receiving-client state, so the logic-side dispatch publishes plain
-/// values here and the owning client applies them on its next update.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct PendingReplayCamera {
-    pub(crate) position: [f32; 3],
-    pub(crate) angle: f32,
-    pub(crate) pitch: f32,
-    pub(crate) zoom: f32,
-    /// C++ `TheMouse->getMouseCursor()` integer recorded with the pose.
-    pub(crate) cursor: i32,
-    /// C++ `LookAtTranslator::m_currentPos` pixel recorded with the pose.
-    pub(crate) pixel: (i32, i32),
-    /// C++ `GameMessage::getPlayerIndex()` — original issuing player.
-    pub(crate) player_index: i32,
-}
-
 /// Per-world renderer/visual hook callbacks consolidated under one lock.
 /// Accessors clone the `Arc` (or swap out the old `Arc`) so the lock guard
 /// is always dropped before any callback executes or drops.
@@ -72,11 +52,6 @@ struct EngineHooks {
     model_obj_bounds: Option<crate::object::draw::w3d_model_draw::ModelBoundsHook>,
     pristine_bone_lookup: Option<crate::object::draw::w3d_model_draw::PristineBoneLookupHook>,
     sub_object_name: Option<crate::object::draw::w3d_model_draw::SubObjectNameHook>,
-}
-
-/// Ghost object managers consolidated under one lock (2 -> 1).
-/// `map_boundary.rs` locks both together via [`WorldServices::ghosts`].
-pub(crate) struct GhostObjectStores {
 }
 
 /// Per-world definition & overlay stores consolidated under one lock (7 -> 1).
@@ -295,9 +270,6 @@ impl WorldServices {
     }
     pub fn common(&self) -> &Arc<CommonServices> {
         &self.common
-    }
-    pub(crate) fn logic_managers(&self) -> &WorldLogicManagers {
-        &self.logic_managers
     }
     pub fn players(&self) -> &Arc<RwLock<crate::player::PlayerList>> {
         &self.players
@@ -772,13 +744,4 @@ mod publication_tests {
             ));
         }
     }
-}
-
-/// Actor creation is also reachable from a firing callback while its GameLogic
-/// guard is held. Share just this world's monotonic C++ object counter.
-#[derive(Debug)]
-pub(super) struct ObjectIds(AtomicU32);
-
-impl Default for ObjectIds {
-    fn default() -> Self { Self(AtomicU32::new(1)) }
 }

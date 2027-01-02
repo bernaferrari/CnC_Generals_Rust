@@ -72,22 +72,9 @@ impl DrawModule for W3DModelDraw {
         W3DModelDraw::bind_owner_id(self, owner_id);
     }
 
-    fn set_animation_loop_duration(&mut self, num_frames: u32) {
-        W3DModelDraw::set_animation_loop_duration(self, num_frames);
-    }
-
-
-
-
     fn update_sub_objects(&mut self) {
         W3DModelDraw::update_sub_objects(self);
     }
-
-
-
-
-
-
 
     fn set_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         self.apply_terrain_decal(decal_type);
@@ -120,7 +107,6 @@ impl DrawModule for W3DModelDraw {
         self.apply_hidden_shadow_and_decal(hidden);
     }
 
-
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if self.fully_obscured_by_shroud != fully_obscured {
             self.fully_obscured_by_shroud = fully_obscured;
@@ -149,9 +135,7 @@ impl DrawModule for W3DModelDraw {
         _old_angle: Real,
     ) {
         self.update_terrain_track();
-        self.sync_terrain_decal_pose();
     }
-
 
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(self)

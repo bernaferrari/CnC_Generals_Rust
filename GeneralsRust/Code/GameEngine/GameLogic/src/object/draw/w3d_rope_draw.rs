@@ -116,11 +116,6 @@ impl DrawModule for W3DRopeDraw {
         _old_angle: Real,
     ) {
     }
-
-
-}
-
-impl RopeDrawInterface for W3DRopeDraw {
 }
 
 use super::drawable_archive::DrawableContinuation;

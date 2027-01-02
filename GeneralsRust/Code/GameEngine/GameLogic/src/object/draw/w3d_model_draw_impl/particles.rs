@@ -337,10 +337,6 @@ impl W3DModelDraw {
         Ok(NativeStateParticlePreparation::Prepared(true))
     }
 
-    pub(crate) fn update_bones_for_client_particle_systems(&mut self) -> bool {
-        return true;
-    }
-
     /// C++ W3DModelDraw::doDrawModule follows only authored bone attachments.
     pub fn follows_draw_particle_bones(&self) -> bool {
         self.particle_systems

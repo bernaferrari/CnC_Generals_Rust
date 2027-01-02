@@ -33,29 +33,5 @@
 //!     .unwrap();
 //! ```
 
-use super::collision_response::{ CollisionResponseHandler};
 use super::partition_manager::PartitionManager;
 use std::sync::{Arc, RwLock};
-
-/// Main collision system coordinating all collision subsystems
-pub(crate) struct CollisionSystem {
-}
-
-impl CollisionSystem {
-    /// Create a new collision system
-    pub(crate) fn new() -> Self {
-        Self::with_partition(Arc::new(RwLock::new(PartitionManager::new())))
-    }
-
-    /// Build over the world's partition manager.
-    pub(crate) fn with_partition(partition: Arc<RwLock<PartitionManager>>) -> Self {
-        Self {
-        }
-    }
-}
-
-impl Default for CollisionSystem {
-    fn default() -> Self {
-        Self::new()
-    }
-}

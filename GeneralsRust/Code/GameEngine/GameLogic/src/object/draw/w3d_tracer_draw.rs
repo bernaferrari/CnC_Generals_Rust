@@ -228,8 +228,6 @@ impl DrawModule for W3DTracerDraw {
         }
     }
 
-
-
     fn get_tracer_draw_interface_mut(&mut self) -> Option<&mut dyn TracerDrawInterface> {
         Some(self)
     }

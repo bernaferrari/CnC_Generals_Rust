@@ -3,7 +3,6 @@
 //! This module provides weapon set management functionality matching the C++ implementation,
 //! including weapon selection, locking, bonus coordination, and multi-weapon targeting logic.
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

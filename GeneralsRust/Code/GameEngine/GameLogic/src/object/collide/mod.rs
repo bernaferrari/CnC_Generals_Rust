@@ -10,7 +10,6 @@
 //!
 //! The collision system matches C++ PartitionManager.cpp functionality
 
-pub mod collision_response;
 pub mod collision_system;
 pub mod fire_weapon_collide;
 pub mod partition_manager;
@@ -20,7 +19,6 @@ pub mod squish_collide;
 pub(crate) use generals_sim::object::collision_geometry;
 
 // Re-export key collision types for convenience
-pub(crate) use collision_system::CollisionSystem;
 
 use crate::common::{ GameError, ObjectId,
 };

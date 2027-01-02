@@ -969,19 +969,10 @@ impl ParticleSystemManager {
                         break;
                     };
                     if emit_above_ground {
-                        let ground = if let Some(owner) = lifecycle.as_deref() {
-                            (owner.terrain.surface)(info.position).map_or(0., |s| s.height)
-                        } else {
-                            gamelogic::helpers::TheTerrainLogic::get()
-                                .map(|terrain| {
-                                    terrain.get_ground_height(
-                                        info.position.x,
-                                        info.position.y,
-                                        None,
-                                    )
-                                })
-                                .unwrap_or(0.0)
-                        };
+                        let ground = lifecycle
+                            .as_deref()
+                            .and_then(|owner| (owner.terrain.surface)(info.position))
+                            .map_or(0., |surface| surface.height);
                         if info.position.z < ground {
                             continue;
                         }

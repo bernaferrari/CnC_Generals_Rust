@@ -42,7 +42,6 @@ pub mod resource;
 pub mod supply_system;
 pub mod waypoint;
 pub mod object_creation_list;
-pub mod state_machine;
 pub mod team;
 pub mod terrain;
 
@@ -71,7 +70,6 @@ pub use weapon::with_weapon_store;
 pub use weapon::with_weapon_store_mut;
 
 pub use player::player_list;
-
 
 // Re-export singleton stubs from helpers for gameplay systems
 

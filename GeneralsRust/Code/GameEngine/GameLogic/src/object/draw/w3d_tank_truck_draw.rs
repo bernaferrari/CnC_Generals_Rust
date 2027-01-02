@@ -30,13 +30,6 @@ impl W3DTankTruckDraw {
             tread_debris_active: false,
         }
     }
-    pub(crate) fn fx_bone_name_for_shot(
-        &self,
-        weapon_slot: usize,
-        barrel_index: i32,
-    ) -> Option<String> {
-        self.base.fx_bone_name_for_shot(weapon_slot, barrel_index)
-    }
     pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
     }
@@ -70,18 +63,6 @@ impl W3DTankTruckDraw {
 
     pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
-    }
-
-    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
-        self.base.set_animation_completion_time(num_frames);
-    }
-
-    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
-        self.base.set_animation_frame(frame);
-    }
-
-    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
-        self.base.show_sub_object(name, show);
     }
 
     pub(crate) fn update_sub_objects(&mut self) {
@@ -205,17 +186,9 @@ impl DrawModule for W3DTankTruckDraw {
         W3DTankTruckDraw::on_created_with_receiving_sounds(self, landing, powerslide);
     }
 
-    fn set_animation_loop_duration(&mut self, num_frames: u32) {
-        W3DTankTruckDraw::set_animation_loop_duration(self, num_frames);
-    }
-
-
-
-
     fn update_sub_objects(&mut self) {
         W3DTankTruckDraw::update_sub_objects(self);
     }
-
 
     fn native_state_particle_count(&self) -> usize {
         DrawModule::native_state_particle_count(&self.base)
@@ -238,7 +211,6 @@ impl DrawModule for W3DTankTruckDraw {
         self.tread_debris_active = false;
         DrawModule::retire_native_state_particles(&mut self.base, receiver);
     }
-
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if self.base.fully_obscured_by_shroud() != fully_obscured {

@@ -29,10 +29,6 @@ impl Player {
         self.player_index
     }
 
-    pub(crate) fn get_player_difficulty(&self) -> GameDifficulty {
-        self.difficulty
-    }
-
     pub fn set_difficulty(&mut self, difficulty: GameDifficulty) {
         self.difficulty = difficulty;
     }

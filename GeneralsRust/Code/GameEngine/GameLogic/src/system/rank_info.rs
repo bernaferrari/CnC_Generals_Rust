@@ -162,20 +162,9 @@ impl RankInfo {
         }
     }
 
-    pub(crate) fn mark_as_override(&mut self) {
-        self.is_override = true;
-    }
-
     pub(crate) fn get_final_override(&self) -> &RankInfo {
         match &self.next_override {
             Some(next) => next.get_final_override(),
-            None => self,
-        }
-    }
-
-    fn get_final_override_mut(&mut self) -> &mut RankInfo {
-        match self.next_override {
-            Some(ref mut next) => next.get_final_override_mut(),
             None => self,
         }
     }
@@ -262,28 +251,6 @@ impl RankInfoStore {
         };
         info.is_override = false;
         self.rank_infos.push(info);
-        Ok(())
-    }
-
-    fn apply_override(&mut self, definition: RankDefinition) -> Result<(), String> {
-        if definition.rank == 0 || definition.rank > self.rank_infos.len() {
-            return Err(format!(
-                "Rank {} not found when applying override",
-                definition.rank
-            ));
-        }
-
-        let index = definition.rank - 1;
-        let mut stacked = self.rank_infos[index].get_final_override().clone();
-        stacked.next_override = None;
-        stacked.rank_name = definition.rank_name;
-        stacked.skill_points_needed = definition.skill_points_needed;
-        stacked.science_purchase_points_granted = definition.science_purchase_points_granted;
-        stacked.sciences_granted = definition.sciences_granted;
-        stacked.mark_as_override();
-        self.rank_infos[index]
-            .get_final_override_mut()
-            .next_override = Some(Box::new(stacked));
         Ok(())
     }
 }

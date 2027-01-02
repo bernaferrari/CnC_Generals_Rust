@@ -19,7 +19,6 @@ pub(in crate::player) use crate::team::{
     Team, TeamPrototype, TeamRelationMap,
 };
 pub(in crate::player) use crate::tunnel_tracker::TunnelTracker;
-pub(in crate::player) use crate::upgrade::{PlayerUpgradeManager, Upgrade};
 pub(in crate::player) use game_engine::common::global_data;
 pub(in crate::player) use game_engine::common::ini::ensure_player_templates_loaded;
 pub(in crate::player) use game_engine::common::name_key_generator::{

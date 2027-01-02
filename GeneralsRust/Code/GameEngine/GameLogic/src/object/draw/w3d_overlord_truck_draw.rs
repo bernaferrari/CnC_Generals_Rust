@@ -112,7 +112,6 @@ impl DrawModule for W3DOverlordTruckDraw {
         DrawModule::retire_native_state_particles(&mut self.base, receiver);
     }
 
-
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         self.base.set_fully_obscured_by_shroud(fully_obscured);
     }

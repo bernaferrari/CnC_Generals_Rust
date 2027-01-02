@@ -21,7 +21,7 @@ pub(crate) use generals_presentation::draw::TerrainTrackClient;
 pub(crate) fn terrain_decal_texture_name(decal_type: TerrainDecalType) -> &'static str {
     match decal_type {
         // `ALLOW_DEMORALIZE` is not defined in this build, so slot 0 is the
-        // obsolete placeholder, 
+        // obsolete placeholder,
         TerrainDecalType::None | TerrainDecalType::ShadowTexture => "",
     }
 }

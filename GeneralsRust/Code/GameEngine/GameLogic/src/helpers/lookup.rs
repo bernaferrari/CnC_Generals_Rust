@@ -20,15 +20,6 @@ impl std::fmt::Debug for EngineThingTemplateAdapter {
 }
 
 impl EngineThingTemplateAdapter {
-    fn convert_module_info(
-        info: &game_engine::common::thing::thing_template::ModuleInfo,
-    ) -> Vec<crate::common::TemplateModuleInfo> {
-        info.iter()
-            .map(|entry| crate::common::TemplateModuleInfo {
-            })
-            .collect()
-    }
-
     fn new(inner: Arc<EngineThingTemplate>) -> Self {
         let name = crate::common::AsciiString::from(inner.get_name().as_str());
         let command_set_string =
@@ -46,10 +37,6 @@ impl EngineThingTemplateAdapter {
 }
 
 impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
-    fn get_name(&self) -> &crate::common::AsciiString {
-        &self.name
-    }
-
     // ThingTemplate.cpp:182–185. The Drawable chooses damaged-state fallback
     // after resolving these separate authored slots.
 }

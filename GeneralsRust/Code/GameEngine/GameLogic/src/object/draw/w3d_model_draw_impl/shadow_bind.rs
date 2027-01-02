@@ -23,40 +23,6 @@ impl W3DModelDraw {
         visual_hooks.set_terrain_blob_render(owner_id, !self.hidden && self.shadow_enabled);
     }
 
-    fn apply_shadows_enabled(&mut self, enable: bool) {
-        // C++ setShadowsEnabled only toggles m_shadow, including while a ring exists.
-        self.shadow_enabled = enable;
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        visual_hooks.set_terrain_blob_render(owner_id, enable && !self.hidden);
-    }
-
-    fn allocate_template_shadow(&mut self) {
-        // C++ allocateShadows addShadow even when m_terrainDecal is a ring.
-        if self.shadow_allocated {
-            return;
-        }
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        // C++ allocateShadows requires m_renderObject. Empty model name is null.
-        if self
-            .current_state()
-            .is_none_or(|state| state.model_name.as_str().is_empty())
-        {
-            return;
-        }
-
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        return;
-}
-
     fn release_template_shadow(&mut self) {
         if let Some(owner_id) = self.owner_id
             && let Some(visual_hooks) = self.visual_hook_port() {

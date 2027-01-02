@@ -8,9 +8,6 @@ struct AnimationOverride {
 
     /// Override for animation completion time (in frames, for ONCE animations)
     completion_frames: Option<u32>,
-
-    /// Manual frame override
-    manual_frame: Option<i32>,
 }
 
 impl AnimationOverride {
@@ -18,7 +15,6 @@ impl AnimationOverride {
         Self {
             duration_frames: None,
             completion_frames: None,
-            manual_frame: None,
         }
     }
 }

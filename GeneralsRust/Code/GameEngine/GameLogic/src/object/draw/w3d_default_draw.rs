@@ -8,7 +8,6 @@ pub(crate) use game_engine::common::thing::draw_module_data::W3DDefaultDrawModul
 pub struct W3DDefaultDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
     owner_id: Option<ObjectID>,
-    shadows_enabled: bool,
     fully_obscured_by_shroud: bool,
 }
 
@@ -17,7 +16,6 @@ impl W3DDefaultDraw {
         Self {
             data,
             owner_id: None,
-            shadows_enabled: true,
             fully_obscured_by_shroud: false,
         }
     }

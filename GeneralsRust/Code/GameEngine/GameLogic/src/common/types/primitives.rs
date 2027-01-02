@@ -7,10 +7,6 @@
 
 pub use generals_game_domain::primitives::*;
 
-#[derive(Clone)]
-pub(crate) struct TemplateModuleInfo {
-}
-
 /// Helper trait to enable downcasting from trait objects.
 pub(crate) trait AsAny {
 }

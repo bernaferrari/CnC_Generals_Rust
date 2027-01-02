@@ -62,18 +62,6 @@ pub(crate) struct ModelDrawContext {
     pub(crate) state_particles: bool,
 }
 
-/// Exact owner facts needed by W3D binding; no Object ID rediscovery.
-/// The visual-owner link is the Drawable's already admitted world, narrowed
-/// to presentation hooks. It is weak for the same reason as the Drawable link:
-/// the world may own presentation drawables and must never be retained by a
-/// module. Legacy ownerless construction leaves it empty.
-#[derive(Debug, Clone)]
-pub(crate) struct DrawModuleBindingContext {
-    pub(crate) owner_id: ObjectID,
-    pub(crate) indicator_color: Color,
-    pub(crate) visual_owner: Option<crate::helpers::DrawableVisualOwner>,
-}
-
 /// Base trait for all Draw Modules
 ///
 /// Draw modules handle the visual representation of game objects.
@@ -81,10 +69,6 @@ pub(crate) struct DrawModuleBindingContext {
 ///
 /// Reference: DrawModule in /GeneralsMD/Code/GameEngine/Include/Common/DrawModule.h
 pub trait DrawModule: Module {
-
-
-
-
     /// Set terrain decal type
     ///
     /// # Arguments
@@ -144,8 +128,6 @@ pub trait DrawModule: Module {
     /// * `old_angle` - Previous rotation angle
     fn react_to_transform_change(&mut self, old_mtx: &Matrix3D, old_pos: &Coord3D, old_angle: Real);
 
-
-
     /// Update against the particle manager and pose of the receiving Drawable.
     /// No object registry or active-world lookup is permitted by this operation.
     fn update_particle_bones_with_receiver(
@@ -187,16 +169,10 @@ pub trait DrawModule: Module {
         None
     }
 
-
-
-
     /// Get mutable TracerDrawInterface if this module supports it
     fn get_tracer_draw_interface_mut(&mut self) -> Option<&mut dyn TracerDrawInterface> {
         None
     }
-
-
-
 
     /// Get mutable LaserDrawInterface if this module supports it
     fn get_laser_draw_interface_mut(&mut self) -> Option<&mut dyn LaserDrawInterface> {
@@ -217,16 +193,8 @@ pub trait DrawModule: Module {
     /// Modules without owner-dependent state keep the no-op default.
     fn bind_owner_id(&mut self, _object_id: ObjectID) {}
 
-    /// Set animation to loop in N frames (C++ Drawable::setAnimationLoopDuration).
-    fn set_animation_loop_duration(&mut self, _num_frames: u32) {}
-
-
-
-
     /// Apply pending sub-object visibility changes (C++ Drawable::updateSubObjects).
     fn update_sub_objects(&mut self) {}
-
-
 }
 
 /// Interface for full object drawing with model conditions
@@ -361,17 +329,10 @@ pub trait TracerDrawInterface {
     }
 }
 
-/// Interface for rope rendering
-///
-/// Reference: RopeDrawInterface in DrawModule.h
-pub(crate) trait RopeDrawInterface {
-}
-
 /// Interface for laser beams
 ///
 /// Reference: LaserDrawInterface in DrawModule.h
 pub trait LaserDrawInterface {
-
     /// Whether the laser geometry cache needs a fresh update input.
     fn is_self_dirty(&self) -> bool {
         false

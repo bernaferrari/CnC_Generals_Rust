@@ -175,11 +175,6 @@ impl TeamFactory {
         self.teams.remove(id, |team| team.get_name().as_str());
     }
 
-    /// Script team prototype names declared on the map (C++ TeamFactory prototypes).
-    pub fn prototype_names(&self) -> Vec<String> {
-        self.catalog.prototype_names()
-    }
-
     /// Find team prototype by ID
     pub fn find_team_prototype_by_id(&self, id: TeamPrototypeID) -> Option<Arc<TeamPrototype>> {
         self.catalog.find_team_prototype_by_id(id)

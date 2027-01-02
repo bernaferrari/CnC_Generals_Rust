@@ -47,10 +47,6 @@ impl PlayerList {
         self.players.get(usize::try_from(index).ok()?)?.as_ref()
     }
 
-    pub(crate) fn get_player_count(&self) -> usize {
-        self.iter().count()
-    }
-
     pub fn set_local_player_index(&mut self, index: PlayerIndex) {
         self.local_player_index = index;
         // C++ MessageStream.cpp:38: new GameMessages are stamped with

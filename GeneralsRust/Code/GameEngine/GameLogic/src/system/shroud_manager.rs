@@ -10,5 +10,4 @@
 //! The driving world owns the manager through EngineStores; the engine-lifetime
 //! owner is used only while no world bundle is active.
 
-
 pub use generals_sim::shroud::*;

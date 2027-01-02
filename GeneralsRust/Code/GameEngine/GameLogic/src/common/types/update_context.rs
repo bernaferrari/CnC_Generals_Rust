@@ -1,15 +1,7 @@
 // Missing types that are referenced in various modules
-pub(crate) type DrawableID = u32;
-
-/// Wide character type (UTF-16)
-pub(crate) type WideChar = u16;
 
 /// Unicode string type
 pub(crate) type UnicodeString = std::string::String;
-
-/// Kind of mask type for object classification (matches C++ `BitFlags<KINDOF_COUNT>`).
-/// 116 retail bits (ALLOW_SURRENDER off) need more than 64 positions.
-pub(crate) type KindOfMaskType = u128;
 
 // Additional missing types found during compilation
 
@@ -106,9 +98,4 @@ pub(crate) trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
 
     /// C++ `ParticleSystem::trigger`.
     fn trigger_particle_system(&self, _system_id: ParticleSystemId) {}
-}
-
-/// Trait for FX list manager interface used by UpdateContext
-/// Manages special effects execution
-pub(crate) trait FXListManagerInterface: std::fmt::Debug + Send + Sync {
 }

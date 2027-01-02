@@ -22,24 +22,6 @@ impl Default for PlayerRelationMap {
     }
 }
 
-/// Special power ready timer (matching C++ SpecialPowerReadyTimerType)
-#[derive(Debug, Clone)]
-pub(crate) struct SpecialPowerReadyTimer {
-}
-
-impl SpecialPowerReadyTimer {
-    pub(crate) fn new() -> Self {
-        Self {
-        }
-    }
-}
-
-impl Default for SpecialPowerReadyTimer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Player template interface
 #[derive(Debug, Clone)]
 pub struct PlayerTemplate {
@@ -262,8 +244,4 @@ impl PlayerTemplate {
     pub(crate) fn get_intrinsic_science_purchase_points(&self) -> Int {
         self.intrinsic_science_purchase_points
     }
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct KindOfPercentProductionChange {
 }

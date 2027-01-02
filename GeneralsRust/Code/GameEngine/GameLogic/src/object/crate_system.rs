@@ -19,48 +19,6 @@ use generals_sim::crate_drop::CrateTemplate;
 // CrateSystem
 // ---------------------------------------------------------------------------
 
-/// Crate System - subsystem responsible for managing crate templates.
-/// Matches C++ `CrateSystem` class (SubsystemInterface).
-///
-/// The C++ CrateSystem is a singleton (`TheCrateSystem`) registered as a
-/// subsystem.  The Rust version exposes the same lookup / registration API
-/// behind a lazy-static global.
-pub(crate) struct CrateSystem {
-    /// Map of template name -> template (fast lookup).
-    templates: HashMap<String, CrateTemplate>,
-
-}
-
-impl CrateSystem {
-    /// Create a new crate system.
-    /// Matches C++ `CrateSystem::CrateSystem()`
-    pub(crate) fn new() -> Self {
-        Self {
-            templates: HashMap::new(),
-        }
-    }
-
-    // ---- Lookup -----------------------------------------------------------
-
-    // ---- Registration ------------------------------------------------------
-
-    // ---- Utilities ---------------------------------------------------------
-}
-
-impl Default for CrateSystem {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl std::fmt::Debug for CrateSystem {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("CrateSystem")
-            .field("template_count", &self.templates.len())
-            .finish()
-    }
-}
-
 // ---------------------------------------------------------------------------
 // Global singleton
 // ---------------------------------------------------------------------------

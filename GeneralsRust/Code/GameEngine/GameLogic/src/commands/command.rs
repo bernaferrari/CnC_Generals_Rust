@@ -13,26 +13,7 @@
 
 // Import common types - these should match C++ exactly
 use crate::common::{
-    AsciiString, Bool, Coord3D, DrawableID, ICoord2D, IRegion2D, Int, ObjectID,
-    Real, UnsignedInt, WideChar,
+    AsciiString, Bool, Coord3D, ICoord2D, IRegion2D, Int, ObjectID,
+    Real, UnsignedInt,
 };
 pub(crate) use game_engine::common::message_stream::CommandType;
-
-/// Command argument type union - matches C++ GameMessageArgumentType exactly
-#[derive(Debug, Clone)]
-pub(crate) enum CommandArgumentType {
-}
-
-/// Base Command class - matches C++ GameMessage exactly
-#[derive(Debug, Clone)]
-pub(crate) struct Command {
-
-
-
-
-
-}
-
-impl Command {
-    // Argument methods - match C++ GameMessage methods exactly
-}

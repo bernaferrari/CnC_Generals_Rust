@@ -5,7 +5,6 @@
 //! parallel instances never share beacon or command-queue state. Cave networks
 //! belong to each driving GameLogic.
 
-use crate::commands::command_queue::CommandQueueManager;
 use crate::common::{Int, MAX_PLAYER_COUNT};
 use crate::system::beacon_manager::BeaconManager;
 use std::sync::{Arc, Mutex, RwLock};

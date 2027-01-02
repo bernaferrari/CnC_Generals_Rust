@@ -20,18 +20,9 @@ use std::any::Any;
 /// C++ `W3DTankDraw.cpp:286` ground-speed gate for TrackDebrisDirt.
 const DEBRIS_THRESHOLD: Real = 0.00001;
 
-/// Tread type classification
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum TreadType {
-    Left,   // Left tread
-    Right,  // Right tread
-    Middle, // Middle tread (for some vehicles)
-}
-
 /// Information about a single tread sub-object
 #[derive(Debug, Clone)]
 struct TreadObjectInfo {
-
     /// Current UV scroll offset
     uv_offset: Real,
 
@@ -45,14 +36,6 @@ pub(super) fn tread_leaf_name(full_name: &str) -> Option<&str> {
         Some(leaf)
     } else {
         None
-    }
-}
-
-fn classify_tread_leaf(leaf: &str) -> TreadType {
-    match leaf.as_bytes().get(6).map(|b| b.to_ascii_uppercase()) {
-        Some(b'L') => TreadType::Left,
-        Some(b'R') => TreadType::Right,
-        _ => TreadType::Middle,
     }
 }
 
@@ -78,15 +61,12 @@ pub struct W3DTankDraw {
     /// Tread sub-objects (up to MAX_TREADS_PER_TANK)
     treads: Vec<TreadObjectInfo>,
 
-
     /// Particle system IDs for tread debris
     tread_debris_left: Option<u32>,
     tread_debris_right: Option<u32>,
 
     /// Whether debris emitters are active
     debris_active: bool,
-
-
 }
 
 impl W3DTankDraw {
@@ -106,13 +86,6 @@ impl W3DTankDraw {
             debris_active: false,
         }
     }
-    pub(crate) fn fx_bone_name_for_shot(
-        &self,
-        weapon_slot: usize,
-        barrel_index: i32,
-    ) -> Option<String> {
-        self.base.fx_bone_name_for_shot(weapon_slot, barrel_index)
-    }
 
     pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
@@ -120,18 +93,6 @@ impl W3DTankDraw {
 
     pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
-    }
-
-    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
-        self.base.set_animation_completion_time(num_frames);
-    }
-
-    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
-        self.base.set_animation_frame(frame);
-    }
-
-    pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
-        self.base.show_sub_object(name, show);
     }
 
     pub(crate) fn update_sub_objects(&mut self) {
@@ -393,17 +354,9 @@ impl DrawModule for W3DTankDraw {
         W3DTankDraw::bind_owner_id(self, owner_id);
     }
 
-    fn set_animation_loop_duration(&mut self, num_frames: u32) {
-        W3DTankDraw::set_animation_loop_duration(self, num_frames);
-    }
-
-
-
-
     fn update_sub_objects(&mut self) {
         W3DTankDraw::update_sub_objects(self);
     }
-
 
     fn native_state_particle_count(&self) -> usize {
         self.base.native_state_particle_count()
@@ -426,10 +379,6 @@ impl DrawModule for W3DTankDraw {
         }
         self.base.retire_native_state_particles(receiver);
     }
-
-
-
-
 
     fn set_fully_obscured_by_shroud(&mut self, fully_obscured: bool) {
         if fully_obscured && self.base.fully_obscured_by_shroud() != fully_obscured {
@@ -458,7 +407,6 @@ impl DrawModule for W3DTankDraw {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
-
 
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         Some(&self.base as &dyn ObjectDrawInterface)

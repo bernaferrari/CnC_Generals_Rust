@@ -64,31 +64,6 @@ pub use generals_sim::shroud::ValueOrThreat;
 // Terrain extreme data for `estimate_terrain_extremes_along_line`
 // ---------------------------------------------------------------------------
 
-/// Size of each partition cell in world units.
-/// Matches C++ `TheGlobalData->m_partitionCellSize` from GameData.ini (`PartitionCellSize = 40.0`).
-pub(crate) const PARTITION_CELL_SIZE: f32 = 40.0;
-
-/// Maximum number of players in the game.
-/// Matches C++ `MAX_PLAYER_COUNT` from GameCommon.h.
-const MAX_PLAYER_COUNT: usize = 16;
-
-/// Partition cell coordinates
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) struct CellCoord {
-    pub(crate) x: i32,
-    pub(crate) y: i32,
-}
-
-/// Partition cell containing objects and per-player threat/cash values.
-/// Matches C++ `PartitionManager::PartitionCell`.
-#[derive(Debug)]
-struct PartitionCell {
-}
-
-/// Object registration in partition system
-struct PartitionObject {
-}
-
 /// Spatial partition manager
 /// Matches C++ PartitionManager in PartitionManager.cpp
 pub(crate) struct PartitionManager {
@@ -175,4 +150,3 @@ impl Default for PartitionManager {
         Self::new()
     }
 }
-

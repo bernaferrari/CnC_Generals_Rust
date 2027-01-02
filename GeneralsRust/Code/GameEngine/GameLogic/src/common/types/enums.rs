@@ -16,62 +16,6 @@ bitflags! {
 
 // Re-export AbleToAttackType helpers from Common (C++ bitmask semantics)
 
-/// Pathfind layer enum (matching C++ PathfindLayerEnum)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub(crate) enum PathfindLayerEnum {
-    Invalid = 0,
-    Ground = 1,
-    Top = 2,
-    Bridge1 = 3,
-    Bridge2 = 4,
-    Bridge3 = 5,
-    Bridge4 = 6,
-    Bridge5 = 7,
-    Bridge6 = 8,
-    Bridge7 = 9,
-    Bridge8 = 10,
-    Bridge9 = 11,
-    Bridge10 = 12,
-    Bridge11 = 13,
-    Bridge12 = 14,
-    /// C++ `LAYER_WALL = 15`.
-    Wall = 15,
-    /// Leftover extras — not present in C++ PathfindLayerEnum.
-    Tunnel = 16,
-    Water = 17,
-    Air = 18,
-    Last = 19,
-}
-
-impl PathfindLayerEnum {
-    pub(crate) fn from_u32(value: u32) -> Self {
-        match value {
-            0 => PathfindLayerEnum::Invalid,
-            1 => PathfindLayerEnum::Ground,
-            2 => PathfindLayerEnum::Top,
-            3 => PathfindLayerEnum::Bridge1,
-            4 => PathfindLayerEnum::Bridge2,
-            5 => PathfindLayerEnum::Bridge3,
-            6 => PathfindLayerEnum::Bridge4,
-            7 => PathfindLayerEnum::Bridge5,
-            8 => PathfindLayerEnum::Bridge6,
-            9 => PathfindLayerEnum::Bridge7,
-            10 => PathfindLayerEnum::Bridge8,
-            11 => PathfindLayerEnum::Bridge9,
-            12 => PathfindLayerEnum::Bridge10,
-            13 => PathfindLayerEnum::Bridge11,
-            14 => PathfindLayerEnum::Bridge12,
-            15 => PathfindLayerEnum::Wall,
-            16 => PathfindLayerEnum::Tunnel,
-            17 => PathfindLayerEnum::Water,
-            18 => PathfindLayerEnum::Air,
-            19 => PathfindLayerEnum::Last,
-            _ => PathfindLayerEnum::Invalid,
-        }
-    }
-}
-
 // FormationID moved to `generals_game_domain::primitives` under hq-z1ahpj.1
 // (re-exported via `pub use` in `primitives.rs`).
 

@@ -153,6 +153,5 @@ impl Player {
                 self.sciences.push(science);
             }
         }
-
     }
 }

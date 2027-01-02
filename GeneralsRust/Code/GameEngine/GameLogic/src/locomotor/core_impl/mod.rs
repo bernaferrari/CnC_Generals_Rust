@@ -6,5 +6,4 @@ use std::sync::{Arc, RwLock};
 
 include!("types.rs");
 include!("template.rs");
-include!("locomotor.rs");
 include!("set_store.rs");

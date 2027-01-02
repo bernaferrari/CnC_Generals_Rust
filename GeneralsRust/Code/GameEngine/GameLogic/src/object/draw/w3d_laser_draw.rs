@@ -54,12 +54,7 @@ impl W3DLaserDraw {
         self.self_dirty = true;
     }
 
-    /// Get the laser template width (outer beam width)
-    pub(crate) fn get_laser_template_width(&self) -> Option<Real> {
-        Some(draw_data::<W3DLaserDrawModuleData>(&self.data)?.outer_beam_width * 0.5)
-    }
-
-    pub fn is_self_dirty(&self) -> bool {
+    pub(crate) fn is_self_dirty(&self) -> bool {
         self.self_dirty
     }
 
@@ -332,14 +327,12 @@ impl DrawModule for W3DLaserDraw {
         true
     }
 
-
     fn get_laser_draw_interface_mut(&mut self) -> Option<&mut dyn LaserDrawInterface> {
         Some(self)
     }
 }
 
 impl LaserDrawInterface for W3DLaserDraw {
-
     fn is_self_dirty(&self) -> bool {
         W3DLaserDraw::is_self_dirty(self)
     }

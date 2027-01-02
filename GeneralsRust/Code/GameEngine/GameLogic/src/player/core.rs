@@ -74,7 +74,6 @@ pub struct Player {
 
     // Special properties
 
-
     // Cheats and debug
 
     // Tunnel network system (for GLA faction)
@@ -167,7 +166,6 @@ impl Player {
             player_relations: PlayerRelationMap::new(),
             team_relations: None,
 
-
             radar_count: 0,
             disable_proof_radar_count: 0,
             radar_disabled: false,
@@ -177,8 +175,6 @@ impl Player {
             search_and_destroy_battle_plans: 0,
             battle_plan_bonuses: None,
 
-
-
             is_observer: false,
             is_player_dead: false,
             attacked_by: [false; MAX_PLAYER_COUNT],
@@ -186,16 +182,12 @@ impl Player {
 
             mp_start_index: 0,
 
-
-
             #[cfg(any(debug_assertions, feature = "internal"))]
             #[cfg(any(debug_assertions, feature = "internal"))]
             #[cfg(any(debug_assertions, feature = "internal", feature = "allow_debug_cheats"))]
 
             tunnel_tracker: None,
             resource_manager: None,
-
-
 
             is_skirmish_ai: false,
         };
@@ -209,15 +201,6 @@ impl Player {
             .insert(player_index, Relationship::Allies);
         player.reset_rank_impl();
         player
-    }
-
-    /// Get the player ID (player index)
-    pub(crate) fn get_id(&self) -> PlayerIndex {
-        self.player_index
-    }
-
-    pub(crate) fn is_skirmish_ai(&self) -> Bool {
-        self.is_skirmish_ai
     }
 
     pub fn set_display_name<S: Into<String>>(&mut self, name: S) {

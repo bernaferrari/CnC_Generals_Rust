@@ -406,59 +406,6 @@ impl W3DModelDraw {
         self.set_cur_anim_duration_in_msec(desired_duration_ms);
     }
 
-    /// Set animation completion time
-    ///
-    /// Similar to setAnimationLoopDuration, but assumes that the current state is a "ONCE",
-    /// and is smart about transition states... if there is a transition state "inbetween",
-    /// it is included in the completion time.
-    ///
-    /// Reference: C++ W3DModelDraw.cpp:3774 - setAnimationCompletionTime
-    pub(crate) fn set_animation_completion_time(&mut self, num_frames: u32) {
-        self.animation_override.completion_frames = Some(num_frames);
-        self.animation_override.duration_frames = None;
-
-        if self.is_current_transition_state() {
-            let Some(cur_state_ref) = self.cur_state else {
-                self.set_animation_loop_duration(num_frames);
-                return;
-            };
-            self.ensure_animation_duration_loaded(cur_state_ref, 0);
-
-            let Some(next_state_index) = self.next_state else {
-                self.set_animation_loop_duration(num_frames);
-                return;
-            };
-            self.ensure_animation_duration_loaded(ActiveModelState::Condition(next_state_index), 0);
-
-            let t1 = self.current_state()
-                .and_then(|state| state.animations.first().map(|anim| anim.natural_duration_ms.max(1.0)));
-            let t2 = {
-                let Some(data) = self.model_data() else { return };
-                data.condition_states.get(next_state_index)
-                    .and_then(|state| state.animations.first())
-                    .map(|anim| anim.natural_duration_ms.max(1.0))
-            };
-            if let (Some(t1), Some(t2)) = (t1, t2) {
-                let numerator = num_frames as Real * t1;
-                let trans_time = (numerator / (t1 + t2)).floor() as u32;
-                self.set_animation_loop_duration(trans_time);
-                self.next_state_anim_loop_duration = num_frames.saturating_sub(trans_time);
-                return;
-            }
-        }
-
-        self.set_animation_loop_duration(num_frames);
-    }
-
-    /// Set animation frame manually
-    ///
-    /// Manually set a drawable's current animation to a specific frame.
-    ///
-    /// Reference: C++ W3DModelDraw.cpp:3797 - setAnimationFrame
-    pub(crate) fn set_animation_frame(&mut self, frame: i32) {
-        self.apply_animation_frame_once(frame);
-    }
-
     /// Set current animation duration in milliseconds
     ///
     /// C++ setCurAnimDurationInMsec sets HLOD frame-rate multiplier

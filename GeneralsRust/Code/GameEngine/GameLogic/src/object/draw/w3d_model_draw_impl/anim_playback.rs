@@ -20,27 +20,6 @@ impl W3DModelDraw {
             .unwrap_or(0.0)
     }
 
-    fn apply_animation_frame_once(&mut self, frame: i32) {
-        // C++ setAnimationFrame returns without writing when whichAnim < 0.
-        if self.which_anim_in_cur_state < 0 {
-            return;
-        }
-        // C++ W3DModelDraw.cpp:3797-3806 calls Set_Animation(animHandle, frame)
-        // with no mode, and rendobj.h defaults anim_mode to ANIM_MODE_MANUAL:
-        // scrubbing pins the clip at that frame until the next state-driven
-        // Set_Animation, and MANUAL never reports complete.
-        self.current_anim_mode = AnimMode::Manual;
-        // One-shot Set_Animation(handle, frame). Do not latch manual_frame.
-        self.animation_override.manual_frame = None;
-        if self.current_anim_num_frames > 0 {
-            self.current_anim_frame = frame.clamp(0, self.current_anim_num_frames - 1);
-        } else {
-            self.current_anim_frame = frame.max(0);
-        }
-        self.anim_frame_accumulator = 0.0;
-        self.current_anim_complete = false;
-    }
-
     fn apply_cur_anim_duration_multiplier(&mut self, desired_ms: Real) {
         let natural = self.current_natural_duration_ms();
         // C++ returns false and leaves the multiplier alone when either

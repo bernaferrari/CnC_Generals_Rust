@@ -1,11 +1,3 @@
-#[derive(Debug, Default)]
-pub(crate) struct InGameUIState {
-}
-
-#[derive(Debug, Clone)]
-struct SuperweaponEntry {
-}
-
 pub(crate) struct TheRadar;
 
 impl TheRadar {
@@ -186,4 +178,3 @@ impl TheEva {
         Ok(std::mem::take(&mut guard.queued))
     }
 }
-

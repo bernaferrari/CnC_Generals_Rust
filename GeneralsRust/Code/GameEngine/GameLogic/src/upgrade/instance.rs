@@ -5,7 +5,3 @@ use crate::common::*;
 use std::sync::Arc;
 
 pub(crate) use generals_game_domain::primitives::UpgradeStatus;
-
-#[derive(Debug, Clone)]
-pub(crate) struct Upgrade {
-}

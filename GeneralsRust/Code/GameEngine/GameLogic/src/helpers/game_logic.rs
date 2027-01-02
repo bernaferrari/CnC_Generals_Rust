@@ -46,9 +46,4 @@ impl TheGameLogic {
             }
         }
     }
-
-    /// Return the paused state of the game.
-    pub fn is_game_paused() -> Bool {
-        session().session_flags().game_paused.load(Ordering::Relaxed)
-    }
 }

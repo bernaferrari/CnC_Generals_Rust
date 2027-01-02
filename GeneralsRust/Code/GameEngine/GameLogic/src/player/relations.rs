@@ -39,16 +39,6 @@ impl Player {
             .insert(that_player_index, relationship);
     }
 
-    /// Remove player-to-team relationship override
-    /// Matches C++ Player.cpp:618 Player::removeTeamRelationship
-    pub(crate) fn remove_team_relationship(&mut self, that_team: &Team) -> Bool {
-        if let Some(ref mut team_relations) = self.team_relations {
-            team_relations.map.remove(&that_team.get_id()).is_some()
-        } else {
-            false
-        }
-    }
-
     /// Persist-facing read of the live battle-plan counters and the
     /// accumulated bonus block (C++ Player::xfer save side, Player.cpp:4481-4507).
     pub fn battle_plan_persist_state(&self) -> (Int, Int, Int, Option<BattlePlanBonuses>) {

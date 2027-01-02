@@ -6,23 +6,10 @@ fn get_particle_system_manager() -> Option<Arc<dyn ParticleSystemManagerInterfac
     lock_or_recover(services.particle_system_manager()).clone()
 }
 
-pub(crate) type ScorchHook = Arc<dyn Fn(&Coord3D, Real, i32) + Send + Sync>;
-
-#[derive(Clone, Debug)]
-pub(crate) struct TerrainTreeRegistration {
-}
-
-#[derive(Clone, Debug)]
-pub(crate) enum TerrainTreeEvent {
-}
-
 /// C++ `W3DGameClient::notifyTerrainObjectMoved` → `unitMoved` payload
 /// (hoisted to `generals_presentation::client_dto`).
 pub(crate) use generals_presentation::client_dto::AnimationMetadata;
 pub(crate) use generals_presentation::client_dto::TerrainUnitMovedInfo;
-
-pub(crate) type TerrainUnitMovedHook = Arc<dyn Fn(TerrainUnitMovedInfo) + Send + Sync>;
-pub(crate) type TerrainTreeHook = Arc<dyn Fn(TerrainTreeEvent) + Send + Sync>;
 
 pub(crate) type AnimationMetadataHook = Arc<dyn Fn(&str) -> Option<AnimationMetadata> + Send + Sync>;
 

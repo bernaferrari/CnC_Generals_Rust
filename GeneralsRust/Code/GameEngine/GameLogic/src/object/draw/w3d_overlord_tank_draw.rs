@@ -108,10 +108,6 @@ impl DrawModule for W3DOverlordTankDraw {
         DrawModule::retire_native_state_particles(&mut self.base, receiver);
     }
 
-
-
-
-
     fn set_hidden(&mut self, hidden: bool) {
         self.base.set_hidden(hidden);
     }
@@ -133,7 +129,6 @@ impl DrawModule for W3DOverlordTankDraw {
         self.base
             .react_to_transform_change(old_mtx, old_pos, old_angle);
     }
-
 
     fn get_object_draw_interface(&self) -> Option<&dyn ObjectDrawInterface> {
         self.base.get_object_draw_interface()

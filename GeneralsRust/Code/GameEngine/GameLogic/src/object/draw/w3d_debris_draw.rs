@@ -6,7 +6,7 @@
 //! Renders flying debris from explosions and destruction
 
 use super::draw_module::{
-    DebrisDrawInterface, DrawModule, DrawModuleBindingContext, ModelDrawContext,
+    DebrisDrawInterface, DrawModule, ModelDrawContext,
     ShadowType,
 };
 use crate::common::*;
@@ -55,8 +55,6 @@ fn color_from_packed_i32(value: i32) -> Color {
 }
 
 fn shadow_type_to_bits(shadow_type: ShadowType) -> u32 {
-    const SHADOW_DECAL: u32 = 0x0000_0001;
-    const SHADOW_VOLUME: u32 = 0x0000_0002;
     match shadow_type {
         ShadowType::None => 0,
     }
@@ -206,13 +204,9 @@ impl Module for W3DDebrisDraw {
 }
 
 impl DrawModule for W3DDebrisDraw {
-
     fn bind_owner_id(&mut self, owner_id: ObjectID) {
         W3DDebrisDraw::bind_owner_id(self, owner_id);
     }
-
-
-
 
     fn set_hidden(&mut self, hidden: bool) {
         self.hidden = hidden;
@@ -244,8 +238,6 @@ impl DrawModule for W3DDebrisDraw {
             return;
         };
     }
-
-
 }
 
 impl DebrisDrawInterface for W3DDebrisDraw {

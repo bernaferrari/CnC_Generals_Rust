@@ -70,12 +70,6 @@ bitflags! {
     }
 }
 
-impl UpgradeMaskType {
-    pub(crate) fn none() -> Self {
-        Self::empty()
-    }
-}
-
 bitflags! {
     /// Player mask (matching C++ PlayerMaskType)
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]

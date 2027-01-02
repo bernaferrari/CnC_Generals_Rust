@@ -73,13 +73,8 @@ fn sample_decal_ground_z(
     fallback: f32,
     ground_height: Option<&ParticleGroundHeight<'_>>,
 ) -> f32 {
-    if let Some(ground_height) = ground_height {
-        return ground_height(x, y)
-            .filter(|height| height.is_finite())
-            .unwrap_or(fallback);
-    }
-    gamelogic::helpers::TheTerrainLogic::get()
-        .map(|terrain| terrain.get_ground_height(x, y, None))
+    ground_height
+        .and_then(|ground_height| ground_height(x, y))
         .filter(|height| height.is_finite())
         .unwrap_or(fallback)
 }

@@ -8,7 +8,7 @@
 use crate::common::Matrix3D;
 use crate::common::types::{ ParticleSystemManagerInterface,
 };
-use crate::common::{ Bool, Coord3D, Int, ObjectID, PathfindLayerEnum, Real, Relationship,
+use crate::common::{ Bool, Coord3D, Int, ObjectID, Real, Relationship,
     UnsignedInt,
 };
 use crate::error::GameLogicError as GameError;
@@ -37,7 +37,6 @@ mod random;
 pub use random::*;
 
 include!("lookup.rs");
-include!("math.rs");
 include!("audio.rs");
 include!("game_logic.rs");
 include!("particles.rs");

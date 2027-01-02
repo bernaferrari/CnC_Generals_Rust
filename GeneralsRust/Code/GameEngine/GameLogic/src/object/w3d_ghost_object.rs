@@ -8,21 +8,3 @@
 use std::sync::Arc;
 
 pub use generals_sim::w3d_ghost::*;
-
-/// Exact logic-owned inputs available before a renderer-side W3D clone exists.
-///
-/// `W3DGhostSnapshotCapture` deliberately remains the only type accepted by
-/// the PartitionData transition.  This source record exists so a device layer
-/// can consume the real Drawable/W3DModelDraw output and materialize the
-/// missing render-object fields later.  Keeping `model_draws` as the original
-/// `ModelDrawState` prevents this seam from silently inventing a class, scale,
-/// color, or sub-object transform from an asset name.
-#[derive(Debug, Clone)]
-pub(crate) struct W3DGhostSnapshotCaptureSource {
-}
-
-pub(crate) type W3DGhostSnapshotCaptureSourceHook =
-    Arc<dyn Fn(u32) -> Option<W3DGhostSnapshotCaptureSource> + Send + Sync>;
-
-pub(crate) type W3DGhostSnapshotCaptureHook =
-    Arc<dyn Fn(u32) -> Option<W3DGhostSnapshotCapture> + Send + Sync>;

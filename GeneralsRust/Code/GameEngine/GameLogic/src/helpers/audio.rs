@@ -46,19 +46,12 @@ pub(crate) trait LogicAudioCatalog {
 /// concrete manager; callers only see this trait.
 pub(crate) trait LogicAudioSink: LogicAudioCatalog {
     fn add_audio_event(&mut self, event: &AudioEventRts) -> AudioHandle;
-    fn add_audio_event_with_locality(
-        &mut self,
-        event: &AudioEventRts,
-        locality: &AudioSubmissionLocality,
-    ) -> AudioHandle;
     fn remove_audio_event(&mut self, handle: AudioHandle);
     fn is_currently_playing(&self, handle: AudioHandle) -> bool;
-    fn get_audio_length_ms(&mut self, event: &AudioEventRts) -> Real;
     fn pause_audio(&mut self, affect: EngineAudioAffect);
     fn resume_audio(&mut self, affect: EngineAudioAffect);
     fn lose_focus(&mut self);
     fn regain_focus(&mut self);
-    fn has_music_track_completed(&self, track_name: &str, number_of_times: Int) -> Bool;
 }
 
 impl LogicAudioCatalog for game_engine::common::audio::game_audio::AudioManager {
@@ -74,27 +67,12 @@ impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
         game_engine::common::audio::game_audio::AudioManager::add_audio_event(self, event)
     }
 
-
-    fn add_audio_event_with_locality(
-        &mut self,
-        event: &AudioEventRts,
-        locality: &AudioSubmissionLocality,
-    ) -> AudioHandle {
-        game_engine::common::audio::game_audio::AudioManager::add_audio_event_with_locality(
-            self, event, locality,
-        )
-    }
-
     fn remove_audio_event(&mut self, handle: AudioHandle) {
         game_engine::common::audio::game_audio::AudioManager::remove_audio_event(self, handle)
     }
 
     fn is_currently_playing(&self, handle: AudioHandle) -> bool {
         game_engine::common::audio::game_audio::AudioManager::is_currently_playing(self, handle)
-    }
-
-    fn get_audio_length_ms(&mut self, event: &AudioEventRts) -> Real {
-        game_engine::common::audio::game_audio::AudioManager::get_audio_length_ms(self, event)
     }
 
     fn pause_audio(&mut self, affect: EngineAudioAffect) {
@@ -111,14 +89,6 @@ impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
 
     fn regain_focus(&mut self) {
         game_engine::common::audio::game_audio::AudioManager::regain_focus(self)
-    }
-
-    fn has_music_track_completed(&self, track_name: &str, number_of_times: Int) -> Bool {
-        game_engine::common::audio::game_audio::AudioManager::has_music_track_completed(
-            self,
-            track_name,
-            number_of_times,
-        )
     }
 }
 
@@ -477,7 +447,7 @@ impl TheAudio {
         })
     }
 
-    pub fn remove_audio_event(&self, handle: u32) {
+    pub(crate) fn remove_audio_event(&self, handle: u32) {
         if handle == 0 {
             return;
         }
@@ -490,19 +460,6 @@ impl TheAudio {
         }
 
         self.with_sink(false, |sink| sink.is_currently_playing(handle))
-    }
-
-    pub(crate) fn get_audio_length_ms(&self, event: &AudioEventRts) -> Real {
-        let mut engine_event = event.clone();
-
-        self.with_sink(0.0, |sink| {
-            if let Some(info) = sink.find_audio_event_info(engine_event.get_event_name()) {
-                engine_event.set_audio_event_info(info);
-                sink.get_audio_length_ms(&engine_event)
-            } else {
-                0.0
-            }
-        })
     }
 
     pub(crate) fn pause_audio(&self, affect: EngineAudioAffect) {
@@ -521,12 +478,5 @@ impl TheAudio {
     /// C++ `TheAudio->regainFocus()` (`GameAudio.cpp:1086-1100`).
     pub fn regain_focus(&self) {
         self.with_sink((), |sink| sink.regain_focus());
-    }
-
-    /// C++ `TheAudio->hasMusicTrackCompleted(track, times)`.
-    pub fn has_music_track_completed(&self, track_name: &str, number_of_times: i32) -> bool {
-        self.with_sink(false, |sink| {
-            sink.has_music_track_completed(track_name, number_of_times)
-        })
     }
 }

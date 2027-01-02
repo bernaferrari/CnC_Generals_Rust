@@ -49,30 +49,3 @@ impl Default for ObjectCreationList {
         Self::new()
     }
 }
-
-/// ObjectCreationListStore - manages all OCL definitions
-/// Matches C++ class ObjectCreationListStore (ObjectCreationList.h:163-194)
-///
-/// The store:
-/// - Holds all OCL definitions loaded from INI
-/// - Owns all nuggets (OCLs just reference them)
-/// - Provides lookup by name
-/// - Is a singleton (TheObjectCreationListStore)
-pub(crate) struct ObjectCreationListStore {
-
-}
-
-impl ObjectCreationListStore {
-    /// Create new empty store
-    /// Matches C++ ObjectCreationListStore::ObjectCreationListStore (ObjectCreationList.cpp:1558-1560)
-    pub(crate) fn new() -> Self {
-        Self {
-        }
-    }
-}
-
-impl Default for ObjectCreationListStore {
-    fn default() -> Self {
-        Self::new()
-    }
-}

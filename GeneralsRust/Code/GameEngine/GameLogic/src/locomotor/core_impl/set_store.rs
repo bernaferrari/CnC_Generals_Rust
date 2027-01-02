@@ -1,20 +1,3 @@
-#[derive(Debug, Clone)]
-pub(crate) struct LocomotorSet {
-}
-
-impl LocomotorSet {
-    pub(crate) fn new() -> Self {
-        Self {
-        }
-    }
-}
-
-impl Default for LocomotorSet {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 pub(crate) type LocomotorDefinitions = game_engine::common::owned_lock::ProjectedRwLock<
     game_engine::common::ini_stores::WorldIniDefs,
     game_engine::common::ini::ini_locomotor::LocomotorStore,
