@@ -295,33 +295,6 @@ fn invalid_receiving_viewport_operations_preserve_owner_pose_projection_and_hag(
     );
 }
 
-#[test]
-fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
-    let mut camera = SessionCamera::default();
-    camera.resize_display(801, 603).unwrap();
-    camera.set_view_height_px(482).unwrap();
-    let before = generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap();
-    let mut observation = game_client::display::view::View::new();
-    camera.viewport.observe_in_core_view(&mut observation);
-    assert_eq!(
-        (
-            observation.width(),
-            observation.height(),
-            observation.origin()
-        ),
-        (801, 482, (0, 0))
-    );
-    observation.set_height(777);
-    observation.set_origin(19, 29);
-    assert_eq!(camera.viewport.size(), (801, 482));
-    assert_eq!(camera.viewport.origin(), (0, 0));
-    assert_eq!(
-        generals_save::codec::encode(&SessionCameraState::capture(&camera)).unwrap(),
-        before
-    );
-    camera.viewport.observe_in_core_view(&mut observation);
-    assert_eq!((observation.height(), observation.origin()), (482, (0, 0)));
-}
 
 #[test]
 fn native_hud_docking_moves_the_view_without_moving_the_camera() {

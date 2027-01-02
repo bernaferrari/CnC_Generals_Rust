@@ -424,12 +424,6 @@ fn authored_fx_observes_canonical_session_target_and_not_foreign_tactical_view()
             status(&peer, 7, id, ObjectShroudStatus::Clear);
             left.view.session_view.target = Vec3::new(10.0, 9000.0, 12.0);
             peer.view.session_view.target = Vec3::new(10.0 + rules.shake.max_shake_range * 2.0, 0.0, 12.0);
-            game_client::display::view::with_tactical_view(|view| {
-                view.set_position(&game_client::display::view::Point3::new(
-                    -100000.0, -100000.0, 0.0,
-                ));
-                view.reset_camera_shake();
-            });
             assert!(left.dispatch_fx_list_at_host_object("FX_SessionViewOwner", id, None));
             assert_eq!(
                 left.view.session_view.impulse.intensity,
@@ -449,12 +443,6 @@ fn authored_fx_observes_canonical_session_target_and_not_foreign_tactical_view()
             assert_eq!(peer.view.session_view.impulse.intensity, 0.0);
             let _inert_candidate = GameLogic::new();
             assert_eq!(left.view.session_view.capture(), saved);
-            assert_eq!(
-                game_client::display::view::with_tactical_view_ref(
-                    |view| view.camera_shake_intensity()
-                ),
-                0.0
-            );
             // A target write immediately changes the SAME owner read by positional FX.
             reveal_fx_positions(&left, 0);
             left.view.session_view.target = Vec3::new(rules.shake.max_shake_range * 2.0 + 10.0, 0.0, 12.0);

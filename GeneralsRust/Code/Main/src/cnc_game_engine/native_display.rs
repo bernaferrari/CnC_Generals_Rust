@@ -412,11 +412,7 @@ impl CnCGameEngine {
         let viewport = self.game_logic.view.session_view.camera.viewport;
         self.render.render_pipeline.set_tactical_3d_viewport(viewport);
         self.rebuild_tactical_projection();
-        // Until FX/radar/audio consume the completed native snapshot directly,
-        // keep their existing presentation observation current. This operation
-        // neither selects nor advances a simulation or its camera/HAG.
         {
-            self.control.game_client.get_view_mut(|view| viewport.observe_in_core_view(view));
             let camera = &self.game_logic.view.session_view.camera;
             self.control.game_client.admit_drawable_icon_camera(
                 camera.screen_projection(),

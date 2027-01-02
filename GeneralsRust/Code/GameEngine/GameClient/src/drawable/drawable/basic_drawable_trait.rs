@@ -281,8 +281,6 @@ impl Drawable for BasicDrawable {
         &self,
         renderer: &mut crate::gui::UIRenderer,
         info: &crate::draw_group_info::DrawGroupInfo,
-        _view: &crate::display::view::View,
-        group: Option<Option<u8>>,
         strings: &mut crate::gui::display_string::DisplayStringManager,
     ) -> Result<(), Box<dyn Error>> {
         let overlay = &self.overlay_data;

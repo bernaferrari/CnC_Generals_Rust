@@ -381,28 +381,11 @@ fn admitted_zoom_matches_executed_cpp_mixed_precision_ease_trace() {
 }
 
 #[test]
-fn receiving_impulse_component_ignores_hostile_core_and_interleaved_peer() {
+fn receiving_impulse_component_ignores_an_interleaved_peer() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
-        "receiving_impulse_component_ignores_hostile_core_and_interleaved_peer",
+        "receiving_impulse_component_ignores_an_interleaved_peer",
         || {
-            use game_client::display::view::{CameraShakeType, Point3, View};
-            let mut rules = game_engine::common::global_data::read().clone();
-            rules.shake.shake_normal_intensity = 2.;
-            rules.shake.max_shake_intensity = 100.;
-            // Another client's own Core view, shaking while this owner advances.
-            let mut hostile = View::new();
-            hostile.init();
-            hostile.set_position(&Point3::origin());
-            hostile.shake_with_services(
-                &Point3::origin(),
-                CameraShakeType::Normal,
-                &rules,
-                &mut |_, _| 0.,
-            );
-            hostile.tick_impulse_shake();
-            let hostile_offset = hostile.impulse_shake_offset();
-            assert!(hostile_offset.x != 0. || hostile_offset.y != 0.);
             let mut owner = LocalView::new().view;
             let mut reference = LocalView::new().view;
             let mut peer = LocalView::new().view;
@@ -414,7 +397,6 @@ fn receiving_impulse_component_ignores_hostile_core_and_interleaved_peer() {
                 assert_eq!(owner.impulse.intensity, reference.impulse.intensity);
                 assert_eq!(owner.impulse.offset, reference.impulse.offset);
             }
-            assert!(hostile.camera_shake_intensity() > 0.);
         },
     );
 }

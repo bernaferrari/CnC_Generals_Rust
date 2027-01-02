@@ -48,12 +48,6 @@ fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
                     0,
                 );
             }
-            game_client::display::view::with_tactical_view(|view| {
-                view.set_position(&game_client::display::view::Point3::new(
-                    -100000., -100000., 0.,
-                ));
-                view.reset_camera_shake();
-            });
             let _ = peer.update_particle_beam_fields();
             assert_eq!(peer.view.session_view.impulse.intensity, 0.);
             let _ = owner.update_particle_beam_fields();
@@ -66,9 +60,6 @@ fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
                 owner.special_ops.special_power_strikes.beam_fields()[0].scorch.scorch_marks_made,
                 1
             );
-            game_client::display::view::with_tactical_view_ref(|view| {
-                assert_eq!(view.camera_shake_intensity(), 0.)
-            });
         },
     );
 }

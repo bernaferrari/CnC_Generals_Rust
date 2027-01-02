@@ -128,38 +128,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn receiving_snow_box_is_independent_of_foreign_core_camera_changes() {
-        crate::test_support::ensure_ambient_host();
-        if let crate::test_process::TestProcess::ParentVerified = crate::test_process::run_bounded(
-            module_path!(),
-            "receiving_snow_box_is_independent_of_foreign_core_camera_changes",
-        ) {
-            return;
-        }
-        let view = Mat4::look_at_rh(
-            Vec3::new(70., 500., -90.),
-            Vec3::new(90., 10., 90.),
-            Vec3::Y,
-        );
-        let projection = Mat4::perspective_rh(0.9, 1.6, 1., 2000.);
-        let expected = SnowCamera::native_y_up(view, projection, 10.).unwrap();
-        for x in [-8000., 15000.] {
-            crate::display::view::with_tactical_view(|foreign| {
-                foreign.sync_pose_from_host(
-                    &crate::display::view::Point3::new(x, x * 0.5, 170.),
-                    0.7,
-                    0.6,
-                    1.,
-                );
-            });
-            let actual = SnowCamera::native_y_up(view, projection, 10.).unwrap();
-            assert_eq!(actual.visible_xy.center_x, expected.visible_xy.center_x);
-            assert_eq!(actual.visible_xy.center_y, expected.visible_xy.center_y);
-            assert_eq!(actual.visible_xy.extent_x, expected.visible_xy.extent_x);
-            assert_eq!(actual.visible_xy.extent_y, expected.visible_xy.extent_y);
-        }
-    }
 
     #[test]
     fn snow_camera_rejects_invalid_frustum_without_a_foreign_view_fallback() {

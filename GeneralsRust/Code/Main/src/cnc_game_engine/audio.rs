@@ -134,7 +134,6 @@ impl CnCGameEngine {
     /// C++ `GameEngine::update` `TheAudio->UPDATE()` (`GameEngine.cpp:736`).
     /// Live Common `AudioManager::update` drains AR_Play / fade / playing lists.
     pub(super) fn host_update_the_audio(&mut self) {
-        self.publish_core_hud_camera_pose();
         // Temporary compatibility for attached sounds that still use Core's
         // spatial resolver. Device updates and EVA playback use
         // this application's explicitly borrowed service below.
@@ -151,46 +150,6 @@ impl CnCGameEngine {
         self.update_owned_eva();
     }
 
-    /// C++ GameAudio.cpp:281-330: mic/listener from TheTacticalView camera.
-    /// Outbound compatibility pose for remaining Core HUD/radar consumers.
-    /// Native audio consumes CompletedAudioView directly and never reads this mirror.
-    pub(super) fn publish_core_hud_camera_pose(&mut self) {
-        use game_client::display::view::Point3;
-
-        // Main camera is Y-up; GameClient View / C++ Coord3D is Z-up (X/Y ground).
-        let target = Point3::new(
-            self.game_logic.view.session_view.target.x,
-            self.game_logic.view.session_view.target.z,
-            self.game_logic.view.session_view.target.y,
-        );
-        // C++ look_to = Rotate_Z(angle) * (0,1,0) = (-sin(a), cos(a)).
-        // Match heading of camera → look-at on the ground plane.
-        let look_x = self.game_logic.view.session_view.target.x
-            - self.game_logic.view.session_view.camera.camera_position.x;
-        let look_y = self.game_logic.view.session_view.target.z
-            - self.game_logic.view.session_view.camera.camera_position.z;
-        let angle = f32::atan2(-look_x, look_y);
-        let zoom = if self.game_logic.view.session_view.camera.camera_zoom.is_finite() {
-            self.game_logic.view.session_view.camera.camera_zoom.max(0.05)
-        } else {
-            1.0
-        };
-
-        let session_view = &self.game_logic.view.session_view;
-        self.control.game_client.get_view_mut(|view| {
-            // Raw host pose write: no player-set scripted-camera cancels,
-            // no per-frame init_height_for_map terrain rescan (ground
-            // level stays with view init / map install). Pitch is
-            // forwarded so HUD projections match the pitched render
-            // camera instead of a flat view.
-            view.sync_pose_from_host(
-                &target,
-                angle,
-                session_view.camera.camera_pitch_radians,
-                zoom,
-            );
-        });
-    }
 
     /// Native update borrows only immutable facts from the completed match frame.
     pub(super) fn update_owned_eva(&mut self) {

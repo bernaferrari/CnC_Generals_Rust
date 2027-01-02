@@ -190,38 +190,6 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
         "movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutation",
         || {
             let (events, catalog) = install();
-            // Keep a real, distinguishable compatibility View installed. Its
-            // target, current impulse and committed offset must all survive
-            // native construction, contact, restore and peer reset untouched.
-            game_client::display::view::with_tactical_view(|view| {
-                use game_client::display::view::{CameraShakeType, Point3};
-                let target = Point3::new(-100000., -200000., 9.);
-                view.set_position(&target);
-                view.reset_camera_shake();
-                let mut rules = game_engine::common::global_data::GlobalData::default();
-                rules.shake.shake_normal_intensity = 1.25;
-                rules.shake.max_shake_intensity = 10.;
-                rules.shake.max_shake_range = 100.;
-                view.shake_with_services(&target, CameraShakeType::Normal, &rules, &mut |_, _| {
-                    0.75
-                });
-                view.tick_impulse_shake();
-            });
-            let foreign_state = || {
-                game_client::display::view::with_tactical_view_ref(|view| {
-                    let position = view.position();
-                    let offset = view.impulse_shake_offset();
-                    (
-                        position.x.to_bits(),
-                        position.y.to_bits(),
-                        position.z.to_bits(),
-                        view.camera_shake_intensity().to_bits(),
-                        offset.x.to_bits(),
-                        offset.y.to_bits(),
-                    )
-                })
-            };
-            let foreign_before = foreign_state();
             let mut owner = world_fx(false, Some(&catalog));
             let mut peer = world_fx(true, Some(&catalog));
             prepare_fall(&mut owner, false, true);
@@ -261,7 +229,6 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
                 restored.objects[&VICTIM].get_position()
             );
             assert!(restored.objects[&VICTIM].status.destroyed);
-            assert_eq!(foreign_state(), foreign_before);
             // Independent contacts consume independent presentation draws;
             // compare exact offsets only after admitting the same POST-contact
             // saved impulse, rather than requiring newly drawn angles to match.
@@ -286,11 +253,6 @@ fn movement_landing_self_fx_survives_reconstruction_without_replay_or_peer_mutat
                     restored.view.session_view.advance_impulse()
                 );
             }
-            assert_eq!(
-                foreign_state(),
-                foreign_before,
-                "actual foreign Core tactical view is not a native physics owner"
-            );
         },
     );
 }

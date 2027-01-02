@@ -93,14 +93,6 @@ impl TacticalViewport {
         self.height = height;
         Ok(())
     }
-    /// Outbound observation for unmigrated presentation consumers. Native
-    /// geometry never reads this copy back; it is not another camera owner.
-    #[cfg(feature = "game_client")]
-    pub(crate) fn observe_in_core_view(self, view: &mut game_client::display::view::View) {
-        view.set_width(self.width);
-        view.set_height(self.height);
-        view.set_origin(self.origin_x, self.origin_y);
-    }
 
     pub(crate) fn size(self) -> (i32, i32) {
         (self.width, self.height)

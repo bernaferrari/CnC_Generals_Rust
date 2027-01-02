@@ -1,6 +1,6 @@
 use super::*;
 use crate::display::image::{ensure_client_mapped_image, get_mapped_image_collection};
-use crate::display::view::{Point3, with_tactical_view_ref};
+
 use crate::drawable_info::DrawableInfo;
 use crate::gui::display_string::get_display_string_manager;
 use crate::gui::font::{FontDesc, get_font_library};
@@ -39,51 +39,8 @@ impl BasicDrawable {
     // ---------------------------------------------------------------------------
 
     /// C++ `computeHealthRegion` (Drawable.cpp:2661-2704): the health box as
-    /// the tactical view sees it. Without a box, the region given earlier.
-    pub fn compute_health_region(&self) -> Option<IRegion2D> {
-        if self.health.health_box.is_some() {
-            return self.compute_health_region_from_presentation_pose();
-        }
-        self.overlay_data.health_region
-    }
-
-    /// Wave 977: host presentation pose → health bar from C++ health box geometry.
-    fn compute_health_region_from_presentation_pose(&self) -> Option<IRegion2D> {
-        if self
-            .presentation.kind_names
-            .iter()
-            .any(|k| k.eq_ignore_ascii_case("IgnoredInGui"))
-        {
-            return None;
-        }
-        let pos = self.pose.position;
-        let (width, z_off) = self.health.health_box?;
-        if width <= 0.0 {
-            return None;
-        }
-        let world_pt = Point3::new(pos.x, pos.y, pos.z + z_off);
-        Self::health_region_from_world_point(world_pt, width)
-    }
-
-    fn health_region_from_world_point(
-        world_pt: Point3,
-        health_box_width: f32,
-    ) -> Option<IRegion2D> {
-        let (screen_center, zoom) = with_tactical_view_ref(|view| {
-            let screen = view.world_to_screen(&world_pt)?;
-            Some((screen, view.zoom()))
-        })?;
-        Some(Self::health_region_from_screen_center(
-            ICoord2D::new(screen_center.x, screen_center.y),
-            health_box_width,
-            zoom,
-        ))
-    }
-
-    fn compute_health_region_from_receiving_camera(
-        &self,
-        camera: &DrawableIconCamera,
-    ) -> Option<IRegion2D> {
+    /// the player's camera sees it.
+    fn compute_health_region(&self, camera: &DrawableIconCamera) -> Option<IRegion2D> {
         let (width, _) = self.health.health_box?;
         if width <= 0.0 {
             return None;
@@ -174,14 +131,8 @@ impl BasicDrawable {
             // Drawable.cpp:3718-3729 projects geometry center, independently
             // of whether the health-box projection produced a screen region.
             let pos = self.pose.position;
-            let screen = if let Some(camera) = camera {
-                let center = glam::Vec3::new(pos.x, pos.y + height, pos.z);
-                camera.project(center).map(|(screen, _)| screen)
-            } else {
-                let center = Point3::new(pos.x, pos.y, pos.z + height);
-                with_tactical_view_ref(|view| view.world_to_screen_tri_return(&center).1)
-                    .map(|screen| ICoord2D::new(screen.x, screen.y))
-            }?;
+            let center = glam::Vec3::new(pos.x, pos.y + height, pos.z);
+            let (screen, _) = camera?.project(center)?;
             (screen.x >= 1).then_some(screen)
         });
         // Nothing to count until work begins; the ghost says it is planned.
@@ -449,10 +400,10 @@ impl BasicDrawable {
         self.overlay_data.queue_ui_text = false;
         self.overlay_data.group_numeral = None;
         self.overlay_data.show_formation = false;
-        let region = if let Some(camera) = camera {
-            self.compute_health_region_from_receiving_camera(camera)
-        } else {
-            self.compute_health_region()
+        let region = match camera {
+            Some(camera) => self.compute_health_region(camera),
+            None if self.health.health_box.is_none() => self.overlay_data.health_region,
+            None => None,
         };
         if region.is_none() && self.health.health_box.is_some() {
             self.overlay_data.health_region = None;

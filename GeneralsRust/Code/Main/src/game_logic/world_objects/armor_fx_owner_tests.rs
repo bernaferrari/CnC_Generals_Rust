@@ -167,20 +167,6 @@ fn one(events: &Receiver<Observed>, expected: &'static str, source: Option<Objec
         "selected list must execute once"
     );
 }
-fn foreign_state() -> (u32, u32, u32, u32, u32, u32) {
-    game_client::display::view::with_tactical_view_ref(|view| {
-        let position = view.position();
-        let offset = view.impulse_shake_offset();
-        (
-            position.x.to_bits(),
-            position.y.to_bits(),
-            position.z.to_bits(),
-            view.camera_shake_intensity().to_bits(),
-            offset.x.to_bits(),
-            offset.y.to_bits(),
-        )
-    })
-}
 
 #[test]
 fn native_armor_fx_uses_receiving_camera_source_rank_and_current_source_pose() {
@@ -189,19 +175,6 @@ fn native_armor_fx_uses_receiving_camera_source_rank_and_current_source_pose() {
         "native_armor_fx_uses_receiving_camera_source_rank_and_current_source_pose",
         || {
             let (events, content) = install();
-            game_client::display::view::with_tactical_view(|view| {
-                use game_client::display::view::{CameraShakeType, Point3};
-                let at = Point3::new(-100000., -200000., 9.);
-                view.set_position(&at);
-                view.reset_camera_shake();
-                let mut rules = game_engine::common::global_data::GlobalData::default();
-                rules.shake.shake_normal_intensity = 1.25;
-                rules.shake.max_shake_intensity = 10.;
-                rules.shake.max_shake_range = 100.;
-                view.shake_with_services(&at, CameraShakeType::Normal, &rules, &mut |_, _| 0.75);
-                view.tick_impulse_shake();
-            });
-            let foreign = foreign_state();
             let mut owner = content.world();
             let mut peer = content.world();
             peer.view.session_view.target = Vec3::splat(100000.);
@@ -215,7 +188,6 @@ fn native_armor_fx_uses_receiving_camera_source_rank_and_current_source_pose() {
                 "ambient ArmorFX leaves receiving owner untouched"
             );
             assert_eq!(peer.view.session_view.impulse.intensity, 0.);
-            assert_eq!(foreign_state(), foreign);
             // Change the source rank, not the victim rank, after the throttle ends.
             owner.timing.frame = 183;
             owner.objects.get_mut(&SOURCE).unwrap().veterancy.experience.level = VeterancyLevel::Rookie;
@@ -226,7 +198,6 @@ fn native_armor_fx_uses_receiving_camera_source_rank_and_current_source_pose() {
             hit(&mut owner, 30., Some(SOURCE), DamageType::Bullet);
             one(&events, MAJOR, Some(SOURCE));
             peer.reset();
-            assert_eq!(foreign_state(), foreign);
         },
     );
 }

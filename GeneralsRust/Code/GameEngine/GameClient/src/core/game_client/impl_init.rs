@@ -55,11 +55,6 @@ impl GameClient {
                 game_text_store,
                 language_filter: None,
             },
-            tactical_view: {
-                let mut view = crate::display::view::View::new();
-                view.init();
-                view
-            },
             render: ClientRendering::default(),
             local_player_id: 0,
             audio: ClientAudio {
@@ -222,12 +217,6 @@ impl GameClient {
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
             visual_world.world_services(),
         );
-        crate::helpers::register_observer_audio_view_hooks_in(visual_world.world_services());
-        visual_world
-            .observer_audio_view_port()
-            .set_observer_audio_view(crate::helpers::observer_audio_view_state(
-                &self.tactical_view,
-            ));
         self.visual_world = Some(visual_world);
     }
 

@@ -532,30 +532,15 @@ impl TerrainVisualImpl {
 
     fn chunk_ids_for_gpu_draw(&self) -> Vec<ChunkId> {
         let draw_bounds = self.draw_area_bounds_world();
-        let scale = self.map_scale().max(f32::EPSILON);
-        let half_x = (self.viewport.draw_width.max(1) as f32) * scale * 0.5;
-        let half_z = (self.viewport.draw_height.max(1) as f32) * scale * 0.5;
-        let (look_x, look_z) = crate::display::view::with_tactical_view_ref(|view| {
-            let look = view.position();
-            // Terrain GPU is Y-up (x,z). Tactical View may still store C++ XY ground.
-            if look.z.abs() > look.y.abs() {
-                (look.x, look.z)
-            } else {
-                (look.x, look.y)
-            }
-        });
-        let camera_bounds = (look_x - half_x, look_z - half_z, look_x + half_x, look_z + half_z);
         // HeightMap.cpp::updateCenter uses calcVis for cinematic views. A
         // horizon-facing camera can see ground well beyond the normal draw
         // window. Keep every chunk admitted by the current view, using the
-        // two windows only as extra coverage during camera transitions.
+        // window only as extra coverage during camera transitions.
         let mut ids: Vec<_> = self
             .sources.chunk_manager
             .iter_chunks()
             .filter(|chunk| {
-                chunk.visible
-                    || Self::chunk_intersects_xz(chunk, draw_bounds)
-                    || Self::chunk_intersects_xz(chunk, camera_bounds)
+                chunk.visible || Self::chunk_intersects_xz(chunk, draw_bounds)
             })
             .map(|chunk| chunk.id)
             .collect();

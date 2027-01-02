@@ -70,12 +70,6 @@ fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
             reveal_object(&peer, id);
             owner.weapons.combat_system.projectiles.insert_fixture(id, missile(id, 2));
             peer.weapons.combat_system.projectiles.insert_fixture(id, missile(id, 2));
-            game_client::display::view::with_tactical_view(|view| {
-                view.set_position(&game_client::display::view::Point3::new(
-                    -100000., -100000., 0.,
-                ));
-                view.reset_camera_shake();
-            });
             owner.update_owned_projectile_impacts(1. / 30.).unwrap();
             assert_eq!(owner.view.session_view.impulse.intensity, 0.);
             assert!(
@@ -155,9 +149,6 @@ fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
                 restored.update_owned_projectile_impacts(0.).unwrap();
                 assert_eq!(owner.view.session_view.impulse.intensity, decayed);
             }
-            game_client::display::view::with_tactical_view(|view| {
-                assert_eq!(view.camera_shake_intensity(), 0.)
-            });
         },
     );
 }

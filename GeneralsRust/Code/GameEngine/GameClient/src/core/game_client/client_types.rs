@@ -210,8 +210,6 @@ pub struct GameClient {
     effects: ClientEffects,
     client_stores: Option<std::sync::Arc<parking_lot::RwLock<ClientStoreDefs>>>,
     localization: ClientLocalization,
-    /// C++ `TheTacticalView` — owned per receiving client.
-    pub(crate) tactical_view: crate::display::view::View,
     pub(crate) render: ClientRendering,
     local_player_id: i32,
     pub(crate) audio: ClientAudio,

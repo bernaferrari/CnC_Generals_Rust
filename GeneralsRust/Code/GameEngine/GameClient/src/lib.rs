@@ -59,7 +59,6 @@ pub mod terrain;
 pub mod video_buffer;
 pub mod video_player;
 pub mod video_stream;
-pub mod view;
 pub mod water;
 
 // Complete asset loading system

@@ -418,8 +418,7 @@ impl GameClient {
         self.ui.ui_owner.with_display_string_manager_mut(|strings| -> GameClientResult<()> {
             for &drawable_id in &self.drawables.text_bearing_drawables {
                 if let Some(drawable) = self.drawables.drawable_map.get(&drawable_id) {
-                    let group = None;
-                    drawable.draw_ui_text(renderer, &draw_group_info, &self.tactical_view, group, strings)?;
+                    drawable.draw_ui_text(renderer, &draw_group_info, strings)?;
                 }
             }
             Ok(())
@@ -464,31 +463,7 @@ impl GameClient {
         self.shadows.enabled = true;
     }
 
-    // ==================================================================================
-    // View Management
-    // C++ reference: GameClient -> TheTacticalView, View::lookAt, W3DView
-    // ==================================================================================
 
-    /// Publish the view inputs gameplay audio observes into this client's
-    /// admitted world. C++ reads the live view inside `AudioManager::update`;
-    /// refreshing this plain-value snapshot immediately before that update
-    /// preserves the same observation point without lending the view.
-    pub(crate) fn publish_observer_audio_view_state(&self) {
-        if let Some(visual_world) = self.visual_world.as_ref() {
-            visual_world
-                .observer_audio_view_port()
-                .set_observer_audio_view(crate::helpers::observer_audio_view_state(
-                    &self.tactical_view,
-                ));
-        }
-    }
-
-    /// Access the current tactical view mutably through a closure.
-    pub fn get_view_mut<R>(&mut self, f: impl FnOnce(&mut crate::display::view::View) -> R) -> R {
-        let result = f(&mut self.tactical_view);
-        self.publish_observer_audio_view_state();
-        result
-    }
 
     // ==================================================================================
     // Shroud Status Queries
