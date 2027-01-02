@@ -472,11 +472,6 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn quick_load_from_hotkey(&mut self, source: &str) {
-        let restore_screen = match self.transition.current_state {
-            GameState::Paused => Some(Screen::PauseMenu),
-            GameState::InGame => Some(Screen::GameHUD),
-            _ => None,
-        };
         // Prefer presentation game_mode residual when installed.
         let mode = self.presentation_or_live_game_mode();
         if !matches!(mode, GameMode::SinglePlayer | GameMode::Skirmish) {
@@ -484,11 +479,6 @@ impl CnCGameEngine {
                 "{} ignored: quick load is only available in single-player or skirmish (mode={:?})",
                 source, mode
             );
-            if self.control.ui_manager.current_screen() == Some(Screen::Loading)
-                && let Some(screen) = restore_screen
-            {
-                self.control.ui_manager.transition_to_screen(screen);
-            }
             return;
         }
 
@@ -497,11 +487,6 @@ impl CnCGameEngine {
                 "{} requested quick load, but no 'quicksave' slot exists",
                 source
             );
-            if self.control.ui_manager.current_screen() == Some(Screen::Loading)
-                && let Some(screen) = restore_screen
-            {
-                self.control.ui_manager.transition_to_screen(screen);
-            }
             return;
         }
 
@@ -687,7 +672,6 @@ impl CnCGameEngine {
                 if !loaded_map_name.trim().is_empty() {
                     self.transition.application_map_fallback = Some(loaded_map_name.clone());
                 }
-                self.control.last_ui_state = None;
 
                 self.host_set_paused(false);
                 self.outcome.match_over = false;

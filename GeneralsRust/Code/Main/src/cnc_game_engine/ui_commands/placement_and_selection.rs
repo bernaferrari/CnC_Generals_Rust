@@ -32,9 +32,6 @@ impl CnCGameEngine {
         {
             self.game_logic.clear_special_power_construction(source);
         }
-        self.game_hud_mut()
-            .construction_panel
-            .clear_structure_placement();
         #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.place_build_available(None, None);
@@ -129,26 +126,15 @@ impl CnCGameEngine {
     }
 
     pub(super) fn arm_radius_cursor_for_pending(&mut self, cursor_type: &str) {
-        use crate::ui::construction_panel::RadiusCursorOverlay;
-        let r = self.resolve_radius_cursor_radius(cursor_type);
-        if r <= 0.0 {
+        let radius = self.resolve_radius_cursor_radius(cursor_type);
+        if radius <= 0.0 {
             return;
         }
         if self.pointer.is_rmb_scrolling {
             self.update_mouse_world_position();
         }
-        let mut ov = RadiusCursorOverlay::new(cursor_type, r);
-        let loc = self.pointer.mouse_world_position;
-        ov.centre = (loc.x, loc.z);
-        self.game_hud_mut()
-            .construction_panel
-            .set_radius_overlay(Some(ov));
-    }
-
-    pub(super) fn clear_radius_cursor_overlays(&mut self) {
-        self.game_hud_mut()
-            .construction_panel
-            .clear_radius_overlay();
+        let center = self.pointer.mouse_world_position;
+        self.orders.radius_cursor = Some(RadiusCursor { center, radius });
     }
 
     pub(super) fn sync_attack_move_mode(&mut self, enabled: bool) {
@@ -168,7 +154,7 @@ impl CnCGameEngine {
             Some(PendingMapCommand::AttackMove)
         ) {
             self.orders.pending_map_command = None;
-            self.clear_radius_cursor_overlays();
+            self.orders.radius_cursor = None;
             self.sync_attack_move_mode(false);
         } else {
             self.cancel_structure_placement_from_ui();
@@ -199,19 +185,10 @@ impl CnCGameEngine {
             PendingMapCommand::Weapon(_) => "ATTACK_DAMAGE_AREA",
             PendingMapCommand::UnitAbility(_) => "OFFENSIVE_SPECIALPOWER",
         };
-        // Ensure overlay exists (re-arm if missing).
-        if self
-            .game_hud()
-            .construction_panel
-            .radius_overlay()
-            .is_none()
-        {
-            self.arm_radius_cursor_for_pending(cursor);
+        match self.orders.radius_cursor.as_mut() {
+            Some(circle) => circle.center = self.pointer.mouse_world_position,
+            None => self.arm_radius_cursor_for_pending(cursor),
         }
-        let loc = self.pointer.mouse_world_position;
-        self.game_hud_mut()
-            .construction_panel
-            .sync_radius_overlay_cursor(loc.x, loc.z);
     }
 
     pub(super) fn sync_pending_structure_placement_cursor(&mut self) {
@@ -226,15 +203,9 @@ impl CnCGameEngine {
         let row = self.preview_build_row(loc, legal);
         if let Some(placement) = self.orders.pending_structure_placement.as_mut() {
             placement.row = row;
+            placement.site = Some(loc);
             placement.preview_code = code;
         }
-        if self.game_hud().construction_panel.pending_structure_placement() != Some(template.as_str()) {
-            let (_, footprint) = self.game_logic.placement_preview_facts(&template);
-            self.game_hud_mut().construction_panel.arm_structure_placement_with_facts(template, facing, footprint);
-        }
-        self.game_hud_mut()
-            .construction_panel
-            .sync_structure_placement_cursor(loc.x, loc.z, legal);
     }
 
     pub(super) fn begin_structure_placement_from_ui(&mut self, template_name: &str) {
@@ -271,12 +242,10 @@ impl CnCGameEngine {
         }
         self.cancel_structure_placement_from_ui();
         self.orders.pending_map_command = None;
-        self.clear_radius_cursor_overlays();
+        self.orders.radius_cursor = None;
         self.sync_attack_move_mode(false);
-        let (facing, footprint) = self.game_logic.placement_preview_facts(template_name);
-        self.game_hud_mut()
-            .construction_panel
-            .arm_structure_placement_with_facts(template_name.to_owned(), facing, footprint);
+        let (facing, footprint_half_extents) =
+            self.game_logic.placement_preview_facts(template_name);
         self.orders.pending_structure_placement = Some(PendingStructurePlacement {
             template: template_name.to_owned(),
             source,
@@ -286,6 +255,8 @@ impl CnCGameEngine {
             row_drag: false,
             row: Default::default(),
             neighborhood: Default::default(),
+            site: None,
+            footprint_half_extents,
             preview_code: crate::game_logic::host_production_buildable_command_residual::LBC_OK,
         });
         #[cfg(feature = "game_client")]
@@ -532,7 +503,7 @@ impl CnCGameEngine {
             return;
         }
         if self.orders.pending_map_command.take().is_some() {
-            self.clear_radius_cursor_overlays();
+            self.orders.radius_cursor = None;
         }
         self.sync_attack_move_mode(false);
     }

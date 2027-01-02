@@ -148,7 +148,7 @@ fn profile_slot_operations_cannot_target_an_external_archive() {
             Err(SaveLoadError::InvalidFormat)
         ));
         assert!(manager.rename_save(name, "outside").is_err());
-        assert!(manager.delete_save(name).is_err());
+        assert!(manager.delete_existing_save(name).is_err());
     }
     assert_eq!(std::fs::read(&external).unwrap(), original);
     let imported = SaveFileManager::get_save_info_from_path(&external).unwrap();

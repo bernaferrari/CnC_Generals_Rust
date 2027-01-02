@@ -2,7 +2,6 @@
 //! facts, and the shell/effects scopes that complete menu host requests.
 //! Split from `input.rs` without behaviour change.
 use super::*;
-use crate::ui::options_menu::TerrainLodEffect;
 
 #[cfg(feature = "game_client")]
 impl CnCGameEngine {
@@ -55,17 +54,17 @@ impl CnCGameEngine {
         self.complete_receiving_menu_host_requests()?;
         Ok(result)
     }
-    pub(super) fn with_receiving_menu_effects_and_ui<R>(
+    pub(super) fn with_receiving_menu_effects_and_preferences<R>(
         &mut self,
         operation: impl FnOnce(
-            &mut crate::ui::UIManager,
-            &mut dyn FnMut(TerrainLodEffect),
+            &mut game_engine::common::user_preferences::UserPreferences,
+            &mut dyn FnMut(game_client::gui::options_host_bridge::TerrainLodEffect),
             &mut game_client::gui::ui_effects::UiEffects<'_>,
         ) -> R,
     ) -> Result<R, String> {
         let facts = self.receiving_menu_world_facts();
         let diplomacy = self.receiving_diplomacy_world_facts().ok();
-        let ui = &mut self.control.ui_manager;
+        let preferences = &mut self.control.preferences;
         self.sound.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let audio_view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
@@ -85,7 +84,7 @@ impl CnCGameEngine {
             &mut menu_audio,
             |effects| {
                 effects.with_diplomacy_facts(diplomacy.as_ref(), |effects| {
-                    operation(ui, &mut terrain_lod, effects)
+                    operation(preferences, &mut terrain_lod, effects)
                 })
             },
         );
@@ -200,7 +199,7 @@ impl CnCGameEngine {
                             )
                         ) {
                             self.orders.pending_map_command = None;
-                            self.clear_radius_cursor_overlays();
+                            self.orders.radius_cursor = None;
                         }
                         self.control.game_client.reset_receiving_menu_placement();
                     }

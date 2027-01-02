@@ -9,7 +9,7 @@ use glam::Mat4;
 use glam::{Vec2, Vec3};
 
 use super::super::{
-    CnCGameEngine, MinimapActionKind, MinimapInteraction, PendingMapCommand,
+    CnCGameEngine, PendingMapCommand, minimap_bridge::RadarAction,
 };
 #[cfg(feature = "game_client")]
 use crate::assets::AssetManager;
@@ -78,19 +78,19 @@ fn structure_placement_model_key(
 impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn handle_minimap_interaction(
         &mut self,
-        interaction: MinimapInteraction,
+        pointer: Vec2,
+        action: RadarAction,
     ) {
-        let pointer = Vec2::new(interaction.screen_position.x, interaction.screen_position.y);
         let Some(world_pos) = self.render.render_pipeline.handle_minimap_click(pointer) else {
             return;
         };
 
-        match interaction.kind {
-            MinimapActionKind::LeftClick | MinimapActionKind::LeftDrag => {
+        match action {
+            RadarAction::Pan => {
                 // C++ ControlBarCallback lookAt — cancel scripted rotate/path/lock.
                 self.host_player_look_at(world_pos);
             }
-            MinimapActionKind::RightClick => {
+            RadarAction::Order => {
                 // C++ ControlBarCallback.cpp:251-292 — a non-pan radar click
                 // handles only a position-targeted special power or an armed
                 // attack-move; every other click is an unconditional move.
@@ -124,19 +124,12 @@ impl CnCGameEngine {
         }
 
         // Special-power / AttackMove / Guard radius cursor.
-        if let Some(ov) = self.game_hud().construction_panel.radius_overlay()
-            && ov.radius > 0.0
-        {
-            let color = if ov.is_legal {
-                [ov.color.0, ov.color.1, ov.color.2, ov.color.3.max(0.35)]
-            } else {
-                [1.0, 0.1, 0.1, 0.5]
-            };
+        if let Some(circle) = self.orders.radius_cursor {
             out.push(GroundCircle {
                 effect: GroundEffect::Radius,
-                position: Vec3::new(ov.centre.0, 0.0, ov.centre.1),
-                radius: ov.radius.max(1.0),
-                color,
+                position: circle.center.with_y(0.0),
+                radius: circle.radius.max(1.0),
+                color: [0.0, 1.0, 0.0, 0.5],
             });
         }
 
@@ -184,8 +177,7 @@ impl CnCGameEngine {
                     {
                         return None;
                     }
-                    let preview = self.game_hud().construction_panel.placement_preview();
-                    let origin = Vec3::new(preview.world_pos.0, 0., preview.world_pos.1);
+                    let origin = pending.site?.with_y(0.);
                     // Snap mode has already resolved the final site, including row
                     // alignment. Only the unsnapped guide needs a lattice origin.
                     let center = if mode == 1 && !dragging {
@@ -198,7 +190,7 @@ impl CnCGameEngine {
                     } else {
                         0.
                     };
-                    let legal = preview.is_legal;
+                    let legal = pending.is_legal();
                     // A freehand row shows the true footprints without enabling grid lines.
                     let style = match mode {
                         0 => 0.,
@@ -206,8 +198,8 @@ impl CnCGameEngine {
                         _ if legal => 2.,
                         _ => -2.,
                     };
-                    let (rx, rz) = preview.footprint_half_extents;
-                    let (sin, cos) = preview.facing_radians.sin_cos();
+                    let (rx, rz) = pending.footprint_half_extents;
+                    let (sin, cos) = pending.facing.sin_cos();
                     Some([
                         center.x,
                         center.z,
@@ -249,29 +241,25 @@ impl CnCGameEngine {
                 self.submit_building_ghost(1 + index as u32, &name, at, facing, major.max(minor), crate::presentation_frame::building_life::PLAN_OPACITY, None);
             }
         }
-        let placement = self.game_hud().construction_panel.placement_preview();
-        if !placement.is_active() {
+        let placement = self.orders.pending_structure_placement.as_ref();
+        let Some((pending, site)) = placement.and_then(|p| Some((p, p.site?))) else {
             self.sync_structure_placement_faction_bibs(None);
             return;
-        }
-
-        let world_x = placement.world_pos.0;
-        let world_z = placement.world_pos.1;
-        let facing = placement.facing_radians;
-        let illegal = !placement.is_legal;
-        let half = placement.footprint_half_extents;
+        };
+        let (facing, half, illegal) =
+            (pending.facing, pending.footprint_half_extents, !pending.is_legal());
 
         #[cfg(feature = "game_client")]
         {
-            let name = placement.template_name.clone();
+            let name = pending.template.clone();
             self.submit_building_ghost(
-                0, &name, Vec3::new(world_x, 0., world_z), facing,
+                0, &name, site.with_y(0.), facing,
                 half.0.max(half.1), STRUCTURE_PLACEMENT_GHOST_OPACITY,
                 structure_placement_ghost_tint(illegal),
             );
         }
 
-        self.sync_structure_placement_faction_bibs(Some((world_x, world_z, facing, half, illegal)));
+        self.sync_structure_placement_faction_bibs(Some((site.x, site.z, facing, half, illegal)));
     }
 
     /// Every building of the player that is ordered and not begun: queued

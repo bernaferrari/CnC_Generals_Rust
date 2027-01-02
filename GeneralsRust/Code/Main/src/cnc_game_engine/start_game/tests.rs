@@ -571,7 +571,7 @@ fn synthesized_skirmish_slots_cycle_sides_and_floor_at_two() {
         ],
         "USA",
     );
-    assert_eq!(wide.len(), crate::ui::skirmish_menu::MAX_SLOTS);
+    assert_eq!(wide.len(), game_engine::common::system::skirmish_game_info::SKIRMISH_MAX_SLOTS);
 }
 
 #[test]

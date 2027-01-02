@@ -1572,7 +1572,6 @@ impl super::CnCGameEngine {
         let (menu_audio_device, menu_audio_receipts) = self.sound.menu_audio.snapshot_receipts();
         let ui_recorder = RecordedUiEffects::new(
             self.control.game_client.game_text_arc(),
-            self.control.game_client.placement_preview_pending(),
             menu_audio_device,
             menu_audio_receipts,
         );

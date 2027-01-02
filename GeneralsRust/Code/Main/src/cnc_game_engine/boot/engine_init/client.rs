@@ -30,7 +30,7 @@ impl PointerInput {
 impl ClientControl {
     pub(super) fn at_startup(
         message_processor: WindowMessageProcessor,
-        ui_manager: UIManager,
+        preferences: UserPreferences,
         #[cfg(feature = "game_client")] game_client: game_client::core::game_client::GameClient,
     ) -> Self {
         Self {
@@ -41,10 +41,17 @@ impl ClientControl {
             game_client,
             #[cfg(feature = "game_client")]
             control_bar: game_client::gui::control_bar::ControlBar::new(),
-            last_ui_state: None,
-            diplomacy_panel: crate::ui::DiplomacyPanel::new(),
-            chat_panel: crate::ui::ChatPanel::new(),
-            ui_manager,
+            chat_entry: Default::default(),
+            message_feed: Default::default(),
+            preferences,
+        }
+    }
+
+    /// Read Options.ini again after a map replaced the game data.
+    pub(in crate::cnc_game_engine) fn reload_preferences(&mut self) {
+        if let Some(path) = self.preferences.configured_path().map(Path::to_owned) {
+            self.preferences = UserPreferences::new();
+            self.preferences.load(&path.to_string_lossy());
         }
     }
 }
@@ -91,31 +98,6 @@ impl CnCGameEngine {
         true
     }
 
-    pub(super) fn initialize_startup_ui(
-        size: winit::dpi::LogicalSize<u32>,
-        save_file_manager: &SaveFileManager,
-        camera_options: UserPreferences,
-        quick_start: bool,
-        game_logic: &GameLogic,
-    ) -> Result<UIManager> {
-        let ui_manager_timer = BootStageTimer::start("boot.ui_manager_initialize");
-        let mut ui_manager = UIManager::new(size.width, size.height);
-        ui_manager.admit_save_directory(save_file_manager.save_directory());
-        ui_manager.admit_options_preferences(camera_options);
-        if quick_start {
-            ui_manager.enable_quick_start();
-        }
-        ui_manager
-            .initialize()
-            .map_err(|err| anyhow::anyhow!("failed to initialize startup UI: {err}"))?;
-        ui_manager.admit_camera_input_defaults(game_logic.camera_input_rules());
-        ui_manager_timer.finish();
-        // C++ parity: loading visuals are GameClient .wnd load screens
-        // (ShellGameLoadScreen/SinglePlayerLoadScreen/etc.), not Main/src/ui.
-        ui_manager.suspend_for_shell_overlay();
-        Ok(ui_manager)
-    }
-
     #[cfg(feature = "game_client")]
     pub(super) fn create_startup_client(
         window: &HostWindow,
@@ -153,8 +135,7 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn initialize_client_content(&mut self, initial_file: String) -> anyhow::Result<()> {
         let game_text_timer = BootStageTimer::start("boot.game_text_store_load");
-        let text = self.control.game_client.ensure_game_text_store();
-        self.control.ui_manager.admit_game_text(text);
+        self.control.game_client.ensure_game_text_store();
         game_text_timer.finish();
 
         // The host owns the window and GPU. Starting another event loop for

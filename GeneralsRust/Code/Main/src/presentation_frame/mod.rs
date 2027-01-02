@@ -27,9 +27,9 @@ pub use command_frame::{
 pub(crate) mod building_life;
 mod shadow;
 pub(crate) use shadow::{ShadowSource, UnitShadow};
-mod apply;
-mod standalone_hud;
-pub use apply::{PreResolvedAudioEvent, PreResolvedPresentationAudio};
+mod frame_audio;
+pub(crate) mod message_feed;
+pub use frame_audio::{PreResolvedAudioEvent, PreResolvedPresentationAudio};
 #[cfg(feature = "game_client")]
 mod beacon_limit;
 #[cfg(test)]

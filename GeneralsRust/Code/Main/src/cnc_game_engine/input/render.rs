@@ -49,11 +49,6 @@ impl CnCGameEngine {
         self.last_presentation_frame.as_deref()
     }
 
-    /// Last presentation-overlaid UI state (selection health / minimap identity).
-    pub fn last_ui_state(&self) -> Option<&GameUIState> {
-        self.control.last_ui_state.as_ref()
-    }
-
     /// After map load / load-game / skirmish StartGame: seed PresentationFrame + HUD so
     /// the first InGame frame has units/minimap/selection identity without waiting for
     /// the next dual-tick. Does not advance logic frames.
@@ -142,7 +137,7 @@ impl CnCGameEngine {
             );
         }
 
-        self.refresh_render_hud()?;
+        self.refresh_render_hud();
 
         let render_time_delta = self.visual_delta_seconds();
         let model_loading = self.frame_model_loading();
@@ -367,18 +362,20 @@ impl CnCGameEngine {
         }
     }
 
-    fn refresh_render_hud(&mut self) -> Result<()> {
-        // Keep the completed HUD and leave queued UI events for the match
-        // owner. Rebinding the control bar requires the live action catalogue.
-        if !self.game_logic.is_simulating()
-            && !matches!(self.transition.current_state, GameState::Loading | GameState::Menu)
+    /// Show the frame that is about to be drawn. Rebinding the control bar
+    /// requires the live action catalogue, so a running simulation keeps its HUD.
+    fn refresh_render_hud(&mut self) {
+        if self.game_logic.is_simulating()
+            || matches!(self.transition.current_state, GameState::Loading | GameState::Menu)
         {
-            let ui_state = self.host_build_render_ui_state_from_presentation();
-            self.process_ui_events().map_err(anyhow::Error::msg)?;
-            self.host_finalize_render_ui_state(ui_state);
+            return;
         }
-
-        Ok(())
+        // Loading can still draw the last HUD before the pipeline has a frame.
+        let drawn = self.render.render_pipeline.presentation_frame_handle();
+        if let Some(frame) = drawn.or_else(|| self.last_presentation_frame.clone()) {
+            self.present_frame(&frame);
+            self.last_presentation_frame = Some(frame);
+        }
     }
 
     #[cfg(feature = "game_client")]

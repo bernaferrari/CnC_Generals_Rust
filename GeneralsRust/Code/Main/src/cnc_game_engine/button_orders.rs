@@ -160,12 +160,12 @@ impl CnCGameEngine {
     /// Press a command button that the HUD drew. Returns whether it still
     /// shows the same command.
     #[cfg(gpui_menu_native)]
-    pub(super) fn press_command_button(&mut self, shown: &NativeCommand) -> bool {
+    pub(super) fn press_command_button(&mut self, shown: &NativeCommand, click: &str) -> bool {
         let player = self.local_player_id_for_ui();
         let Some(press) = self.control.control_bar.press(shown, player) else {
             return false;
         };
-        self.play_receiving_ui_cue("GUICommandBarClick", None);
+        self.play_receiving_ui_cue(click, None);
         // ControlBarCommandProcessing.cpp:183-189
         let voice = press.button.unit_specific_sound.playable_event_name().to_owned();
         if !voice.is_empty() {

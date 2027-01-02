@@ -524,8 +524,8 @@ impl CnCGameEngine {
         physical: Option<winit::keyboard::PhysicalKey>,
         os_repeat: bool,
     ) -> Result<(), String> {
-        if self.control.chat_panel.is_open() {
-            self.route_key_to_chat_panel(key);
+        if self.control.chat_entry.is_open() {
+            self.route_key_to_chat(key);
         } else if !os_repeat {
             self.route_mapped_press(key, physical)?;
         }
@@ -542,7 +542,7 @@ impl CnCGameEngine {
             return self.route_shell_press(key, physical);
         }
         #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-        if !self.control.chat_panel.is_open() && self.rewind_key(key) {
+        if !self.control.chat_entry.is_open() && self.rewind_key(key) {
             return Ok(KeyRelease::None);
         }
         // A visible Diplomacy.wnd can decline focus. Give its Escape handler
@@ -553,6 +553,15 @@ impl CnCGameEngine {
             && self.control.game_client.diplomacy().is_active()
         {
             self.dismiss_communicator();
+            return Ok(KeyRelease::None);
+        }
+
+        // The original cancels a placement only with the right button.
+        if matches!(key, Key::Named(NamedKey::Escape))
+            && self.orders.pending_structure_placement.is_some()
+            && self.lookat_input_enabled()
+        {
+            self.cancel_structure_placement_from_ui();
             return Ok(KeyRelease::None);
         }
 
@@ -724,28 +733,15 @@ impl CnCGameEngine {
         // Placement/pending commands cancel via RMB, not OPTIONS.
         match self.transition.current_state {
             GameState::InGame => {
-                if self.control.chat_panel.is_open() {
-                    self.control.chat_panel.close();
-                    info!("Escape closed chat residual");
-                } else if self.control.diplomacy_panel.is_active() {
-                    self.control.diplomacy_panel.close();
-                    info!("Escape closed diplomacy panel residual");
-                } else {
-                    // Retail CommandMap `OPTIONS` routes Escape to
-                    // MSG_META_OPTIONS -> ToggleQuitMenu().
-                    self.apply_meta_options_interrupt();
-                    #[cfg(feature = "game_client")]
-                    if self.host_toggle_retail_quit_menu()? {
-                        info!("Escape opened/toggled the retail QuitMenu WND");
-                    } else {
-                        info!("Escape QuitMenu WND unavailable - using pause fallback");
-                        self.request_state_change(GameState::Paused);
-                    }
-                    #[cfg(not(feature = "game_client"))]
-                    {
-                        info!("Escape pressed in InGame state - pausing");
-                        self.request_state_change(GameState::Paused);
-                    }
+                // Retail CommandMap `OPTIONS` routes Escape to
+                // MSG_META_OPTIONS -> ToggleQuitMenu().
+                self.apply_meta_options_interrupt();
+                #[cfg(feature = "game_client")]
+                let menu_toggled = self.host_toggle_retail_quit_menu()?;
+                #[cfg(not(feature = "game_client"))]
+                let menu_toggled = false;
+                if !menu_toggled {
+                    self.request_state_change(GameState::Paused);
                 }
             }
             GameState::Paused => {
@@ -846,11 +842,6 @@ impl CnCGameEngine {
                     {
                         self.toggle_owned_control_bar();
                     }
-                    self.game_hud_mut().toggle_visibility();
-                    info!(
-                        "Control bar visibility toggled (visible={})",
-                        self.game_hud().hud_visible()
-                    );
                 }
             }
             NamedKey::Enter => {
@@ -858,7 +849,7 @@ impl CnCGameEngine {
                 if !self.command_map_binds_host("CHAT_EVERYONE")
                     && self.host_command_xlat_multiplayer_meta()
                 {
-                    self.open_chat_hotkey(crate::ui::ChatTarget::All);
+                    self.open_chat_hotkey(ChatTarget::All);
                 }
             }
             NamedKey::Backspace => {
@@ -869,7 +860,7 @@ impl CnCGameEngine {
                 } else if !self.command_map_binds_host("CHAT_ALLIES")
                     && self.host_command_xlat_multiplayer_meta()
                 {
-                    self.open_chat_hotkey(crate::ui::ChatTarget::Allies);
+                    self.open_chat_hotkey(ChatTarget::Allies);
                 }
             }
             NamedKey::F12 => {
@@ -990,8 +981,6 @@ impl CnCGameEngine {
             'i' if ctrl => self.select_group(UnitGroup::IdleCombat),
             '[' | '{' if alt => self.adjust_selected_guard_radius(-15.0),
             ']' | '}' if alt => self.adjust_selected_guard_radius(15.0),
-            '[' | '{' => self.cycle_construction_tab(-1),
-            ']' | '}' => self.cycle_construction_tab(1),
             '.' | '>' if ctrl && shift => self.host_stop_all_friendly_units(),
             '.' | '>' if ctrl && alt => self.cycle_group(UnitGroup::IdleCombat, 1),
             ',' | '<' if ctrl && alt => self.cycle_group(UnitGroup::IdleCombat, -1),
@@ -1110,82 +1099,40 @@ impl CnCGameEngine {
     }
 
     /// Retail CHAT_EVERYONE / CHAT_ALLIES.
-    pub(super) fn open_chat_hotkey(&mut self, target: crate::ui::ChatTarget) {
-        let name = if let Some(frame) = self.last_presentation_frame.as_ref() {
-            frame
-                .players
-                .iter()
-                .find(|p| p.id == self.current_player_id)
-                .map(|p| p.name.clone())
-                .unwrap_or_else(|| format!("Player{}", self.current_player_id))
-        } else {
-            self.ui_player_name(self.current_player_id)
-                .unwrap_or_else(|| format!("Player{}", self.current_player_id))
+    pub(super) fn open_chat_hotkey(&mut self, target: ChatTarget) {
+        self.control.chat_entry.open(target);
+        // The editor can receive releases for gameplay keys held on entry.
+        self.release_gameplay_keys();
+    }
+
+    pub(super) fn route_key_to_chat(&mut self, key: &Key) {
+        let Some((text, target)) = self.control.chat_entry.press(key) else {
+            return;
         };
-        self.control.chat_panel.set_local_player_name(&name);
-        self.control.chat_panel.set_target(target);
-        let _ = self.control.chat_panel.open();
-        if self.control.chat_panel.is_open() {
-            // The editor can receive releases for gameplay keys held on entry.
-            self.release_gameplay_keys();
+        self.host_push_info_message(&format!("{} {text}", target.label()));
+        let receivers = self.chat_receivers(target);
+        if let Some(session) = self.live_multiplayer.as_ref()
+            && let Err(err) = session.send_chat(text, receivers)
+        {
+            warn!("Failed to send live multiplayer chat: {err}");
         }
     }
 
-    pub(super) fn route_key_to_chat_panel(&mut self, key: &Key) -> bool {
-        use crate::ui::KeyCode;
-        // Prefer UI key mapping then character text insert.
-        if let Some(ui_key) = Self::to_ui_key_code(key)
-            && self.control.chat_panel.press_key(ui_key)
-        {
-            // Drain sent messages into HUD log.
-            for ev in self.control.chat_panel.drain_events() {
-                if let crate::ui::ChatEvent::MessageSent { text, target } = ev {
-                    let prefix = match target {
-                        crate::ui::ChatTarget::All => "[All]",
-                        crate::ui::ChatTarget::Allies => "[Allies]",
-                        crate::ui::ChatTarget::Player(_) => "[Whisper]",
-                    };
-                    let msg = format!("{prefix} {text}");
-                    self.host_push_info_message(&msg);
-                    if let Some(session) = self.live_multiplayer.as_ref() {
-                        let mask = match target {
-                            crate::ui::ChatTarget::All => 0xFF,
-                            crate::ui::ChatTarget::Allies => {
-                                let local_id = self.local_player_id_for_ui();
-                                let local_team =
-                                    self.game_logic.get_player(local_id).map(|p| p.team);
-                                let mut allied_mask = 0u8;
-                                for pid in 0u32..8 {
-                                    if let Some(p) = self.game_logic.get_player(pid)
-                                        && Some(p.team) == local_team
-                                    {
-                                        allied_mask |= 1u8 << (pid as u8);
-                                    }
-                                }
-                                if allied_mask == 0 { 0xFF } else { allied_mask }
-                            }
-                            crate::ui::ChatTarget::Player(pid) => {
-                                if pid < 8 {
-                                    1u8 << pid
-                                } else {
-                                    0xFF
-                                }
-                            }
-                        };
-                        if let Err(err) = session.send_chat(text, mask) {
-                            warn!("Failed to send live multiplayer chat: {err}");
-                        }
-                    }
-                }
+    /// One bit per player slot.
+    fn chat_receivers(&self, target: ChatTarget) -> u8 {
+        const EVERYBODY: u8 = 0xff;
+        match target {
+            ChatTarget::All => EVERYBODY,
+            ChatTarget::Player(slot) => 1 << slot,
+            ChatTarget::Allies => {
+                let team = |slot| self.game_logic.get_player(slot).map(|player| player.team);
+                let own = team(self.local_player_id_for_ui());
+                let allies = (0..u8::BITS)
+                    .filter(|&slot| own.is_some() && team(slot) == own)
+                    .fold(0, |mask, slot| mask | 1 << slot);
+                if allies == 0 { EVERYBODY } else { allies }
             }
-            return true;
         }
-        if let Key::Character(s) = key
-            && self.control.chat_panel.type_text(s)
-        {
-            return true;
-        }
-        false
     }
 
     /// Retail TOGGLE_CAMERA_TRACKING_DRAWABLE.
@@ -1295,8 +1242,6 @@ impl CnCGameEngine {
             // The host-only P pause can pause without entering GameState::Paused.
             // OPTIONS still owns resume in that legacy projection.
             self.host_set_paused(false);
-            self.control.ui_manager
-                .queue_event(UIEvent::ChangeScreen(Screen::GameHUD));
             return Ok(true);
         }
         if matches!(self.transition.current_state, GameState::InGame) {
@@ -1448,7 +1393,6 @@ impl CnCGameEngine {
                     {
                         self.toggle_owned_control_bar();
                     }
-                    self.game_hud_mut().toggle_visibility();
                     true
                 }
                 "TAKE_SCREENSHOT" => {
@@ -1457,13 +1401,13 @@ impl CnCGameEngine {
                 }
                 "CHAT_EVERYONE" => {
                     if self.host_command_xlat_multiplayer_meta() {
-                        self.open_chat_hotkey(crate::ui::ChatTarget::All);
+                        self.open_chat_hotkey(ChatTarget::All);
                     }
                     true
                 }
                 "CHAT_ALLIES" => {
                     if self.host_command_xlat_multiplayer_meta() {
-                        self.open_chat_hotkey(crate::ui::ChatTarget::Allies);
+                        self.open_chat_hotkey(ChatTarget::Allies);
                     }
                     true
                 }
@@ -1497,7 +1441,7 @@ impl CnCGameEngine {
                 }
                 "CHAT_PLAYERS" => {
                     if self.host_command_xlat_multiplayer_meta() {
-                        self.open_chat_hotkey(crate::ui::ChatTarget::All);
+                        self.open_chat_hotkey(ChatTarget::All);
                     }
                     true
                 }
@@ -1574,7 +1518,7 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn communicator_accepts_key(&self) -> bool {
         self.transition.current_state == GameState::InGame
-            && !self.control.chat_panel.is_open()
+            && !self.control.chat_entry.is_open()
             && !self.control.control_bar.get_science_state().is_visible
             && !self.control.game_client.quit_menu_visible()
     }
@@ -1601,56 +1545,6 @@ impl CnCGameEngine {
                 log::warn!("Could not toggle the briefing window: {error}");
             }
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            self.sync_diplomacy_panel_from_world();
-            self.control.diplomacy_panel.toggle();
-        }
-    }
-
-    pub(super) fn sync_diplomacy_panel_from_world(&mut self) {
-        use crate::ui::{DiplomacyPlayerEntry, DiplomacyPlayerStatus, DiplomacyRelation};
-        let local_id = self.current_player_id as i32;
-        self.control.diplomacy_panel.set_local_player_id(local_id);
-        let mut rows = Vec::new();
-        // Presentation freeze owns diplomacy roster residual when installed.
-        let players = self.presentation_or_boot_diplomacy_players();
-        let local_team = players
-            .iter()
-            .find(|x| x.id == self.current_player_id)
-            .map(|x| x.team);
-        for p in players {
-            let status = if p.is_alive {
-                DiplomacyPlayerStatus::Active
-            } else {
-                DiplomacyPlayerStatus::Defeated
-            };
-            let relationship = if p.id == self.current_player_id {
-                DiplomacyRelation::Allied
-            } else if local_team == Some(p.team) {
-                DiplomacyRelation::Allied
-            } else {
-                DiplomacyRelation::Enemy
-            };
-            rows.push(DiplomacyPlayerEntry {
-                player_id: p.id as i32,
-                name: p.name.clone(),
-                side: format!("{:?}", p.team),
-                team: match p.team {
-                    crate::game_logic::Team::USA => 0,
-                    crate::game_logic::Team::China => 1,
-                    crate::game_logic::Team::GLA => 2,
-                    _ => -1,
-                },
-                status,
-                relationship,
-                is_muted: false,
-            });
-        }
-        self.control.diplomacy_panel.set_players(rows);
-        // Keep panel layout in sync with window.
-        let (w, h) = super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
-        self.control.diplomacy_panel.resize(w, h);
     }
 
     /// Retail CAMERA_RESET (KEY_KP5).

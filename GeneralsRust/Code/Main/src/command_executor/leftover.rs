@@ -932,16 +932,6 @@ pub fn host_beacon_is_hidden(logic: &GameLogic, id: ObjectId) -> bool {
     logic.mission.beacons.beacon_client.is_hidden(id)
 }
 
-/// C++ hidden drawable has no world or minimap presence.
-/// Position-only replay events match the hidden drawable by pose.
-pub fn host_beacon_position_is_hidden(logic: &GameLogic, pos: Vec3) -> bool {
-    logic.host_objects().registered_values().any(|obj| {
-        host_object_is_beacon(logic, obj.id)
-            && (host_beacon_is_hidden(logic, obj.id) || obj.display.appearance.drawable_hidden)
-            && beacon_positions_match(obj.get_position(), pos)
-    })
-}
-
 fn beacon_positions_match(first: Vec3, second: Vec3) -> bool {
     const MATCH: f32 = 3.0; // beacon_manager BEACON_MATCH_THRESHOLD
     (first - second).length() <= MATCH

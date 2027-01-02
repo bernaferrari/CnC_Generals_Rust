@@ -57,7 +57,6 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         self.set_runtime_host_ui_screen_override(None);
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
-            self.control.ui_manager.transition_to_screen(Screen::Options);
             if self.transition.current_state == GameState::InGame {
                 self.request_state_change(GameState::Paused);
             }

@@ -881,14 +881,6 @@ impl SaveFileManager {
         Ok(())
     }
 
-    /// Delete save file
-    pub fn delete_save(&self, filename: &str) -> SaveLoadResult<()> {
-        match self.delete_existing_save(filename) {
-            Err(SaveLoadError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            result => result,
-        }
-    }
-
     fn checked_slot_path(&self, filename: &str) -> SaveLoadResult<PathBuf> {
         if !is_save_slot_name(filename) {
             return Err(SaveLoadError::InvalidFormat);

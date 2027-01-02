@@ -467,7 +467,7 @@ impl CnCGameEngine {
             .timing.replay_pending
             .recorder_owned()
             .is_playback()
-            && self.control.ui_manager.replay_camera_preferences().1
+            && self.control.preferences.use_camera_in_replays()
             && self.receiving_observer_look_at_player() == Some(player_index)
     }
 }

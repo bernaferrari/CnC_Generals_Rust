@@ -126,7 +126,7 @@ impl CnCGameEngine {
         if !repeat {
             let _ = self.orders.pending_map_command.take();
             self.sync_attack_move_mode(false);
-            self.clear_radius_cursor_overlays();
+            self.orders.radius_cursor = None;
         }
         // C++ GUICommandTranslator.cpp:471-473: keep selection for one
         // alternate-mouse blank LMB after a completed non-context GUI command.

@@ -344,7 +344,6 @@ impl CnCGameEngine {
         self.invalidate_presentation_terrain_cache();
         self.host_clear_match();
         self.selection.selected_objects.clear();
-        self.control.last_ui_state = None;
         Ok(())
     }
 

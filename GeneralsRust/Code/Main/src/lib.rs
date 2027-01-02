@@ -40,7 +40,6 @@ pub mod game_results_queue;
 pub mod graphics;
 pub mod localization;
 pub mod resource;
-pub mod ui;
 pub mod util;
 #[cfg(feature = "renderer")]
 pub mod win_main;
@@ -115,9 +114,6 @@ pub mod visual_dispatch;
 // Playability integration
 pub mod ai_skirmish_activity;
 pub mod authoritative_world;
-// Test-only proof of the host combat path; its fixtures are authored content.
-#[cfg(test)]
-pub mod authority_bridge;
 pub mod breadth_scenarios;
 pub mod executable_smoke;
 
@@ -154,7 +150,6 @@ pub use ::game_engine::common::frame_clock::FrameClock;
 pub use fow_rendering::*;
 pub use localization::*;
 pub use resource::*;
-pub use ui::*;
 #[cfg(feature = "renderer")]
 pub use win_main::*;
 // pub use ui_demo::*; // Temporarily disabled
@@ -192,10 +187,8 @@ pub(crate) fn read_factory_without_flushing<R>(
     unwrap_lock_result(factory.with_read_without_flushing(read))
 }
 
-// Test modules (opt-in so `cargo test` can run lightweight unit tests without heavy UI harness)
-#[cfg(all(test, feature = "integration-tests"))]
-pub mod tests {
-    pub mod command_integration_tests;
-    pub mod fow_integration_tests;
-    pub mod game_loop_integration_tests;
+#[cfg(test)]
+mod tests {
+    mod command_integration_tests;
+    mod fow_integration_tests;
 }

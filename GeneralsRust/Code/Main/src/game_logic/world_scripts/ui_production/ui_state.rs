@@ -1,51 +1,7 @@
-//! Match-owned observations and queues for script, radar, and minimap consumers.
+//! Match-owned observations and queues for script and radar consumers.
 use super::*;
 
 impl GameLogic {
-    /// Preserve selection order and the stored identities even while reset hides
-    /// ordinary ObjectID lookups.
-    pub(crate) fn selected_objects_for_display<'a>(
-        &'a self,
-        ids: &'a [ObjectId],
-    ) -> impl Iterator<Item = (ObjectId, &'a Object)> + 'a {
-        ids.iter()
-            .filter_map(|&id| self.objects.get(&id).map(|object| (id, object)))
-    }
-
-    /// Sample shroud once for the receiving player's entire roster walk.
-    pub(crate) fn minimap_visibility_for_player(
-        &self,
-        player_id: u32,
-    ) -> impl Fn(ObjectId, &Object) -> bool + '_ {
-        let shroud = self.shroud_visibility_snapshot_for_player(player_id);
-        move |id, object| {
-            self.is_object_visible_on_minimap_for_player(id, object, player_id, shroud.as_ref())
-        }
-    }
-
-    pub(crate) fn take_recent_beacons(&mut self) -> Vec<glam::Vec3> {
-        std::mem::take(&mut self.mission.beacons.recent_beacons)
-    }
-
-    /// Deliver in insertion order while retaining the last event for camera focus.
-    /// The standalone consumer breaks timestamp ties by Ally > Attack > Generic.
-    pub(crate) fn drain_standalone_radar(&mut self, mut deliver: impl FnMut(&RadarEntry)) {
-        let mut latest_by_kind: [Option<RadarEntry>; 3] = [None, None, None];
-        for entry in self.take_radar_notifications() {
-            deliver(&entry);
-            let slot = &mut latest_by_kind[entry.kind as usize];
-            if slot.as_ref().is_none_or(|e| entry.timestamp >= e.timestamp) {
-                *slot = Some(entry);
-            }
-        }
-        if let Some(entry) = latest_by_kind.into_iter().flatten().max_by(|a, b| {
-            a.timestamp
-                .partial_cmp(&b.timestamp)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        }) {
-            self.mission.alerts.last_radar_event = Some(entry);
-        }
-    }
 
     /// Active script broadcast texts (presentation freeze).
     pub fn script_broadcast_texts(&self) -> Vec<String> {

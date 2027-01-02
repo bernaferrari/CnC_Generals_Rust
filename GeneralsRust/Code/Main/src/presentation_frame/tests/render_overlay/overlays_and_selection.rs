@@ -125,16 +125,6 @@ fn presentation_freezes_can_make_cameos() {
             .as_deref()
             .is_some_and(|s| s.contains("maximum"))
     );
-
-    // apply_to_ui_state residual feed.
-    let mut ui = crate::ui::GameUIState::default();
-    frame2.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.can_make_producer_id, Some(bid.0));
-    assert!(
-        ui.can_make_cameos
-            .iter()
-            .any(|c| !c.available && c.template_name.contains("Burton"))
-    );
 }
 
 #[test]
@@ -327,46 +317,6 @@ fn presentation_freezes_local_rank_skill() {
 }
 
 #[test]
-fn presentation_applies_superweapon_timers_to_game_hud() {
-    use crate::game_logic::GameLogic;
-    let mut logic = GameLogic::new();
-    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    frame.indicators.superweapon_timers.clear();
-    frame.indicators.superweapon_timers.push(PresentationSuperweaponTimer {
-        name: "Particle Uplink Cannon".into(),
-        template_name: "SPECIAL_PARTICLE_UPLINK_CANNON".into(),
-        icon: "PUC".into(),
-        recharge_time: 300.0,
-        remaining: 12.5,
-        unlocked: true,
-        ready: false,
-        power_key: "ParticleCannon".into(),
-    });
-    frame.indicators.superweapon_timers.push(PresentationSuperweaponTimer {
-        name: "Locked".into(),
-        template_name: "SPECIAL_SCUD_STORM".into(),
-        icon: "SCUD".into(),
-        recharge_time: 360.0,
-        remaining: 360.0,
-        unlocked: false,
-        ready: false,
-        power_key: "ScudStorm".into(),
-    });
-    let mut hud = crate::ui::GameHUD::new();
-    frame.apply_to_game_hud(&mut hud);
-    let timers = hud.presentation_superweapon_timers();
-    assert_eq!(
-        timers.len(),
-        1,
-        "locked PublicTimer must not freeze onto HUD"
-    );
-    assert_eq!(timers[0].name, "Particle Uplink Cannon");
-    assert!((timers[0].remaining - 12.5).abs() < 0.01);
-    assert!(!timers[0].ready);
-    assert!(timers[0].unlocked);
-}
-
-#[test]
 fn restored_command_center_quotes_the_dozer_price_charged_by_production() {
     use crate::game_logic::{BuildingData, BuildingType, GameLogic, KindOf, Player, Team, ThingTemplate};
     use crate::presentation_frame::PresentationFrame;
@@ -420,9 +370,6 @@ fn radar_messages_do_not_chirp_before_the_first_visible_draw() {
         })
         .collect();
     assert!(frame.collect_audio_events().is_empty());
-    let mut hud = crate::ui::GameHUD::new();
-    frame.apply_events_to_game_hud(&mut hud);
-    assert_eq!(hud.message_count_for_test(), 3);
 }
 
 #[test]

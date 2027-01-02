@@ -356,7 +356,7 @@ fn presentation_feeds_media_queue() {
 #[test]
 fn presentation_feeds_mission_objectives() {
     use crate::game_logic::{Player, Team};
-    use crate::ui::objectives::{ObjectiveCategory, ObjectiveDisplay, ObjectiveStatus};
+    use generals_presentation::{ObjectiveCategory, ObjectiveDisplay, ObjectiveStatus};
     let mut logic = crate::game_logic::GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "ObjP", true));
     logic.upsert_mission_objective(ObjectiveDisplay {
@@ -391,18 +391,6 @@ fn presentation_feeds_mission_objectives() {
             .iter()
             .any(|o| o.id.as_deref() == Some("OBJ_SCOUT"))
     );
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.objectives.len(), frame.messages.objectives.len());
-    assert!(
-        ui.objectives
-            .iter()
-            .any(|o| o.title.contains("Hold the ridge"))
-    );
-    assert!(ui.objectives.iter().any(|o| {
-        o.id.as_deref() == Some("OBJ_SCOUT") && o.status == ObjectiveStatus::Completed
-    }));
 }
 
 #[test]
@@ -467,41 +455,10 @@ fn presentation_feeds_script_and_cinematic_ui() {
     );
     assert!(frame.indicators.radar_forced);
     assert!(frame.indicators.radar_ui_enabled);
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert!(
-        ui.script_messages
-            .iter()
-            .any(|m| m.contains("Hold the ridge"))
-    );
-    assert!(ui.cinematic_letterbox);
-    assert_eq!(
-        ui.cinematic_text.as_deref(),
-        Some("Incoming transmission...")
-    );
-    assert_eq!(
-        ui.military_caption.as_deref(),
-        Some("General: Hold the line!")
-    );
-    assert!(ui.radar_forced);
-    assert!(ui.radar_enabled);
-
-    // InGameUI.cpp:4039 removes the previous caption before replacement.
-    // Reusing the UI state must also clear expired messages and cinematic text.
-    logic.set_military_caption(None);
-    logic.set_cinematic_text(None);
-    let mut next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    next.messages.script_messages.clear();
-    next.apply_to_ui_state(&mut ui);
-    assert!(ui.script_messages.is_empty());
-    assert!(ui.cinematic_text.is_none());
-    assert!(ui.military_caption.is_none());
-    assert!(frame.captions.military_caption.is_some());
 }
 
 #[test]
-fn presentation_feeds_radar_into_ui_state() {
+fn radar_messages_become_events_of_the_frame() {
     use glam::Vec3;
     let mut logic = crate::game_logic::GameLogic::new();
     logic.queue_radar_message_at(
@@ -521,46 +478,4 @@ fn presentation_feeds_radar_into_ui_state() {
             } if text.contains("Enemy") && (position.x - 100.0).abs() < 0.1
         )
     }));
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert!(
-        ui.radar_messages.iter().any(|m| m.contains("Enemy")),
-        "radar text: {:?}",
-        ui.radar_messages
-    );
-    assert!(
-        ui.radar_events
-            .iter()
-            .any(|e| e.kind == crate::ui::RadarPingKind::Attack),
-        "radar events: {:?}",
-        ui.radar_events
-    );
-    assert!(
-        ui.radar_pings
-            .iter()
-            .any(|p| (p.position.x - 100.0).abs() < 0.1),
-        "radar pings: {:?}",
-        ui.radar_pings
-    );
-    assert_eq!(ui.last_radar_ping.map(|p| p.x), Some(100.0));
-
-    // Text-only messages still advance the rolling feed, but leave the
-    // previous spatial ping and its history intact.
-    let mut next = frame;
-    next.events = (0..34)
-        .map(|i| PresentationEvent::RadarMessage {
-            team: crate::game_logic::Team::USA,
-            text: format!("message {i}"),
-            args: Vec::new(),
-            position: Vec3::ZERO,
-            kind: 0,
-        })
-        .collect();
-    next.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.radar_messages.len(), 32);
-    assert_eq!(ui.radar_messages[0], "message 2");
-    assert_eq!(ui.radar_events.len(), 35);
-    assert_eq!(ui.radar_pings.len(), 1);
-    assert_eq!(ui.last_radar_ping.map(|p| p.x), Some(100.0));
 }

@@ -315,9 +315,6 @@ impl CnCGameEngine {
         if let Some(pending) = self.orders.pending_structure_placement.as_mut() {
             pending.facing = angle;
         }
-        self.game_hud_mut()
-            .construction_panel
-            .set_structure_placement_facing(angle);
     }
 
     /// C++ `W3DView::screenToTerrain` analog through the live WGPU camera.
@@ -1531,7 +1528,7 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn cancel_world_mouse_targeting(&mut self) -> bool {
         if self.orders.pending_map_command.take().is_some() {
             // C++ SelectionXlat.cpp:1007-1013 — RMB cancel is silent.
-            self.clear_radius_cursor_overlays();
+            self.orders.radius_cursor = None;
             #[cfg(feature = "game_client")]
             if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
                 ui.set_attack_move_to_mode(false);

@@ -144,8 +144,7 @@ impl GameLogic {
             timestamp: self.get_total_play_time(),
             kind,
         };
-        self.mission.alerts.radar_notifications.push(entry.clone());
-        self.mission.alerts.last_radar_event = Some(entry);
+        self.mission.alerts.radar_notifications.push(entry);
         // C++ W3DRadar.cpp:546-576: the `RadarEvent` chirp is not a queue-time
         // cue. It plays exactly once per radar event on the first visible draw
         // (`soundPlayed`, suppressed for beacons) inside `drawEvents`, which the
@@ -167,7 +166,7 @@ impl GameLogic {
     #[cfg(test)]
     /// Last radar message text.
     pub fn last_radar_message_text(&self) -> Option<&str> {
-        self.mission.alerts.last_radar_event.as_ref().map(|e| e.text.as_str())
+        self.mission.alerts.radar_notifications.last().map(|e| e.text.as_str())
     }
 
     /// C++ Object::isLocallyControlled — controlling player is local, not faction Team.

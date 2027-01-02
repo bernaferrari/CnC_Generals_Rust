@@ -574,11 +574,10 @@ pub(in crate::cnc_game_engine) enum RecordedUiOp {
 }
 
 /// Records `ScriptUiEffects` mutations on `SimWorker` using immutable snapshots
-/// for the rare read queries (`game_text`, `placement_preview_pending`, menu audio receipts).
+/// for the rare read queries (`game_text`, menu audio receipts).
 pub(in crate::cnc_game_engine) struct RecordedUiEffects {
     #[cfg(feature = "game_client")]
     game_text: Arc<std::sync::RwLock<game_client::game_text::GameText>>,
-    placement_preview_pending: bool,
     menu_audio_device: Option<Arc<Mutex<AudioManager>>>,
     menu_audio_receipts: Vec<u32>,
     pub(crate) ops: Vec<RecordedUiOp>,
@@ -588,14 +587,12 @@ impl RecordedUiEffects {
     pub(in crate::cnc_game_engine) fn new(
         #[cfg(feature = "game_client")]
         game_text: Arc<std::sync::RwLock<game_client::game_text::GameText>>,
-        placement_preview_pending: bool,
         menu_audio_device: Option<Arc<Mutex<AudioManager>>>,
         menu_audio_receipts: Vec<u32>,
     ) -> Self {
         Self {
             #[cfg(feature = "game_client")]
             game_text,
-            placement_preview_pending,
             menu_audio_device,
             menu_audio_receipts,
             ops: Vec::new(),
@@ -665,10 +662,6 @@ impl ScriptUiEffects for RecordedUiEffects {
             text: text.to_owned(),
             logic_frame,
         });
-    }
-
-    fn placement_preview_pending(&self) -> bool {
-        self.placement_preview_pending
     }
 
     fn popup_message(

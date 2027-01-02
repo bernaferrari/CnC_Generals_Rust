@@ -176,13 +176,7 @@ impl CnCGameEngine {
             build_map_cache || audio_startup_requires_quit,
         )?;
 
-        let ui_manager = Self::initialize_startup_view(
-            &mut game_logic,
-            loaded.size,
-            &saves.save_file_manager,
-            camera_settings.options,
-            command_line.quick_start,
-        )?;
+        Self::initialize_startup_view(&mut game_logic, loaded.size)?;
 
         let transition = MatchTransition::loading(loaded.campaign, map_victory_rules, command_line);
 
@@ -212,7 +206,7 @@ impl CnCGameEngine {
             render,
             control: ClientControl::at_startup(
                 message_processor,
-                ui_manager,
+                camera_settings.options,
                 #[cfg(feature = "game_client")]
                 game_client,
             ),
@@ -236,10 +230,6 @@ impl CnCGameEngine {
             orders: Default::default(),
             pointer,
             voice: EvaPlayback {
-                last_eva_low_power_count: 0,
-                last_eva_insufficient_funds_count: 0,
-                last_eva_base_under_attack_count: 0,
-                last_eva_ally_under_attack_count: 0,
                 eva_recipient: engine::eva_delivery::EvaRecipient::new(
                     #[cfg(feature = "game_client")]
                     audio.speaker,
@@ -413,10 +403,7 @@ impl CnCGameEngine {
     fn initialize_startup_view(
         game_logic: &mut GameLogic,
         size: winit::dpi::LogicalSize<u32>,
-        save_file_manager: &SaveFileManager,
-        options: UserPreferences,
-        quick_start: bool,
-    ) -> Result<UIManager> {
+    ) -> Result<()> {
         let defaults = Self::startup_camera_defaults_for(game_logic);
         let native_camera = engine::camera_height::CameraHeight::new(
             defaults.camera_height,
@@ -431,9 +418,6 @@ impl CnCGameEngine {
             camera.camera_yaw_radians,
         );
         let view_matrix = Mat4::look_at_rh(camera_position, camera_look, Vec3::Y);
-
-        let ui_manager =
-            Self::initialize_startup_ui(size, save_file_manager, options, quick_start, game_logic)?;
 
         // GameLogic created the default camera, then admitted the five application
         // policies above. Only the host viewport, native pose and matrices remain.
@@ -453,7 +437,7 @@ impl CnCGameEngine {
             DEFAULT_VIEW_NEAR_CLIP,
             DEFAULT_VIEW_FAR_CLIP,
         );
-        Ok(ui_manager)
+        Ok(())
     }
 
     fn load_startup_camera(

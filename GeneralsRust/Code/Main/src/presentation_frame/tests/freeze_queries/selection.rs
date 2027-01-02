@@ -846,6 +846,10 @@ fn screen_region_queries_keep_inclusive_frustum_edges_in_both_drag_directions() 
     }
 }
 
+fn selection(frame: &PresentationFrame) -> Vec<ObjectId> {
+    frame.objects.selected_for_ui(&frame.selected).map(|object| object.id).collect()
+}
+
 #[test]
 fn selection_consumers_preserve_player_order_and_fall_back_to_usable_rows() {
     use crate::game_logic::{GameLogic, Object, ObjectId, Team, ThingTemplate};
@@ -870,16 +874,16 @@ fn selection_consumers_preserve_player_order_and_fall_back_to_usable_rows() {
     let other = second.id;
     frame.objects = vec![masked, second, primary].into();
     frame.selected = vec![id, other, id];
-    assert_eq!(frame.selection_ids_for_consumers(), [id, other, id]);
+    assert_eq!(selection(&frame), [id, other, id]);
 
     frame.selected = vec![ObjectId(99)];
-    assert_eq!(frame.selection_ids_for_consumers(), [other, id]);
+    assert_eq!(selection(&frame), [other, id]);
     frame.objects[1].construction.sold = true;
-    assert_eq!(frame.selection_ids_for_consumers(), [id]);
+    assert_eq!(selection(&frame), [id]);
 }
 
 #[test]
-fn buttons_and_panels_read_the_same_row_of_a_repeated_id() {
+fn buttons_read_the_last_row_of_a_repeated_id() {
     use crate::game_logic::{Object, ThingTemplate};
 
     let mut logic = GameLogic::new();
@@ -898,15 +902,11 @@ fn buttons_and_panels_read_the_same_row_of_a_repeated_id() {
     frame.selected = vec![id];
 
     // Cold single lookup, then repeated IDs with the same warmed index.
-    assert_eq!(frame.selected_unit_display_infos()[0].name, "Last");
     assert_eq!(
         frame.unit_command_buttons()[0].command_name,
         "Command_CancelConstruction"
     );
     frame.selected.push(id);
-    let infos = frame.selected_unit_display_infos();
-    assert_eq!(infos.len(), 2);
-    assert!(infos.iter().all(|info| info.name == "Last"));
 
     // A masked last row invalidates the listed ID. Only an explicitly
     // selected fallback can bring the first row back.

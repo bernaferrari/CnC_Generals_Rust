@@ -217,188 +217,6 @@ pub(super) fn should_exit_for_smoke_test(
     smoke_test && matches!(state, GameState::Menu) && startup_progress >= 1.0 && !exiting_pending
 }
 
-#[cfg(feature = "internal")]
-pub mod parity_test_support {
-    use super::GameState;
-    use crate::ui::Screen;
-
-    /// Lightweight state-machine model used by parity tests.
-    ///
-    /// The real engine constructor is too heavy for fast integration tests, so this
-    /// harness mirrors the transition side effects that matter for startup, match
-    /// start, exit-to-menu, and quit deduplication coverage.
-    #[derive(Debug, Clone)]
-    pub struct StateMachineParityHarness {
-        pub(crate) current_state: GameState,
-        pub(crate) pending_state: Option<GameState>,
-        pub(crate) ui_screen: Option<Screen>,
-        pub(crate) game_paused: bool,
-        pub(crate) game_logic_paused: bool,
-        pub(crate) match_over: bool,
-        pub(crate) victory_summary_present: bool,
-        pub(crate) selected_objects: Vec<u32>,
-        pub(crate) quit_requests_emitted: usize,
-        pub(crate) menu_world_frames_rendered: u32,
-    }
-
-    impl Default for StateMachineParityHarness {
-        fn default() -> Self {
-            Self {
-                current_state: GameState::Menu,
-                pending_state: None,
-                ui_screen: Some(Screen::MainMenu),
-                game_paused: false,
-                game_logic_paused: false,
-                match_over: false,
-                victory_summary_present: false,
-                selected_objects: Vec::new(),
-                quit_requests_emitted: 0,
-                menu_world_frames_rendered: 0,
-            }
-        }
-    }
-
-    impl StateMachineParityHarness {
-        pub fn current_state(&self) -> GameState {
-            self.current_state
-        }
-
-        pub fn pending_state(&self) -> Option<GameState> {
-            self.pending_state
-        }
-
-        pub fn ui_screen(&self) -> Option<Screen> {
-            self.ui_screen
-        }
-
-        pub fn game_paused(&self) -> bool {
-            self.game_paused
-        }
-
-        pub fn game_logic_paused(&self) -> bool {
-            self.game_logic_paused
-        }
-
-        pub fn match_over(&self) -> bool {
-            self.match_over
-        }
-
-        pub fn victory_summary_present(&self) -> bool {
-            self.victory_summary_present
-        }
-
-        pub fn selected_objects(&self) -> &[u32] {
-            &self.selected_objects
-        }
-
-        pub fn quit_requests_emitted(&self) -> usize {
-            self.quit_requests_emitted
-        }
-
-        pub fn set_loading_state(&mut self) {
-            self.current_state = GameState::Loading;
-            self.pending_state = None;
-            self.ui_screen = Some(Screen::Loading);
-        }
-
-        pub fn set_dirty_play_state(&mut self) {
-            self.current_state = GameState::InGame;
-            self.pending_state = None;
-            self.ui_screen = Some(Screen::GameHUD);
-            self.game_paused = true;
-            self.game_logic_paused = true;
-            self.match_over = true;
-            self.victory_summary_present = true;
-            self.selected_objects = vec![101, 202, 303];
-        }
-
-        pub fn complete_startup_loading_to_menu(&mut self) {
-            self.transition_to_state(GameState::Menu);
-        }
-
-        pub fn complete_new_game_success(&mut self) {
-            self.selected_objects.clear();
-            self.match_over = false;
-            self.victory_summary_present = false;
-            self.transition_to_state(GameState::InGame);
-        }
-
-        pub fn complete_load_game_success(&mut self) {
-            self.selected_objects.clear();
-            self.match_over = false;
-            self.victory_summary_present = false;
-            self.transition_to_state(GameState::InGame);
-        }
-
-        pub fn return_to_main_menu_after_match(&mut self) {
-            self.selected_objects.clear();
-            self.game_paused = false;
-            self.game_logic_paused = false;
-            self.match_over = false;
-            self.victory_summary_present = false;
-            self.pending_state = None;
-            self.transition_to_state(GameState::Menu);
-        }
-
-        pub fn request_quit(&mut self) -> bool {
-            if self.current_state == GameState::Exiting
-                || self.pending_state == Some(GameState::Exiting)
-            {
-                return false;
-            }
-
-            self.pending_state = Some(GameState::Exiting);
-            self.quit_requests_emitted = self.quit_requests_emitted.saturating_add(1);
-            true
-        }
-
-        pub fn apply_pending_state_change(&mut self) {
-            if let Some(new_state) = self.pending_state.take() {
-                self.transition_to_state(new_state);
-            }
-        }
-
-        fn transition_to_state(&mut self, new_state: GameState) {
-            match new_state {
-                GameState::Initializing => {
-                    self.ui_screen = Some(Screen::Loading);
-                }
-                GameState::Menu => {
-                    self.game_paused = false;
-                    self.game_logic_paused = false;
-                    self.ui_screen = Some(Screen::MainMenu);
-                    self.menu_world_frames_rendered = 0;
-                }
-                GameState::Loading => {
-                    self.ui_screen = Some(Screen::Loading);
-                }
-                GameState::InGame => {
-                    self.game_paused = false;
-                    self.game_logic_paused = false;
-                    self.ui_screen = Some(Screen::GameHUD);
-                }
-                GameState::Paused => {
-                    self.game_paused = true;
-                    self.game_logic_paused = true;
-                    self.ui_screen = Some(Screen::PauseMenu);
-                }
-                GameState::Victory | GameState::Defeat => {
-                    self.game_paused = true;
-                    self.game_logic_paused = true;
-                    self.match_over = true;
-                    self.victory_summary_present = true;
-                    self.ui_screen = Some(Screen::GameHUD);
-                }
-                GameState::Exiting => {
-                    self.ui_screen = None;
-                }
-            }
-
-            self.current_state = new_state;
-        }
-    }
-}
-
 pub(crate) use crate::presentation_frame::camera::ScriptCameraShaker;
 
 /// Owned worker-to-driving-thread request; contains no borrowed native service.
@@ -607,7 +425,26 @@ pub(crate) struct PendingStructurePlacement {
     pub(super) row_drag: bool,
     pub(super) row: super::construction_grid::BuildRow,
     pub(super) neighborhood: super::construction_grid::Neighborhood,
+    /// Where the building would stand, once the cursor has met the ground.
+    pub(super) site: Option<glam::Vec3>,
+    pub(super) footprint_half_extents: (f32, f32),
+    /// Why the building may not stand there, or `LBC_OK`.
     pub(super) preview_code: u32,
+}
+
+impl PendingStructurePlacement {
+    pub(super) fn is_legal(&self) -> bool {
+        self.site.is_some()
+            && self.preview_code
+                == crate::game_logic::host_production_buildable_command_residual::LBC_OK
+    }
+}
+
+/// Circle on the ground that shows the reach of the pending map command.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct RadiusCursor {
+    pub(super) center: glam::Vec3,
+    pub(super) radius: f32,
 }
 
 #[derive(Debug, Clone, Copy)]

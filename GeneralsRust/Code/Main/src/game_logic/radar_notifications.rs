@@ -22,16 +22,6 @@ pub enum RadarKind {
     Ally = 2,
 }
 
-impl RadarKind {
-    pub(crate) fn from_event(code: u8) -> Self {
-        match code {
-            1 => Self::Attack,
-            2 => Self::Ally,
-            _ => Self::Generic,
-        }
-    }
-}
-
 /// Pending UI notifications and their sequence in one match.
 #[derive(Default)]
 pub struct RadarNotifications {
@@ -47,6 +37,11 @@ impl RadarNotifications {
     pub fn push(&mut self, entry: RadarEntry) {
         self.queue.push(entry);
         self.end += 1;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn last(&self) -> Option<&RadarEntry> {
+        self.queue.last()
     }
 
     pub(crate) fn end(&self) -> u64 {

@@ -65,15 +65,6 @@ pub trait SubsystemInterface: Send + Sync + Any {
     }
 }
 
-/// Initialize shell/menu-facing INI scheme managers at the UI handoff point.
-///
-/// This matches the C++ flow more closely than doing it during `GlobalData`
-/// loading: the shell scheme files are read when the shell/UI layer comes up,
-/// not while the core data subsystem is still being initialized.
-pub fn initialize_shell_ui_schemes() {
-    game_engine::common::ini::ini_control_bar_scheme::initialize_control_bar_scheme_manager();
-}
-
 /// One save folder for host list/save/load **and** Popup / Common TheGameState.
 ///
 /// C++ writes `UserData/Save` (GlobalData path + `Save`). Host `SaveFileManager`

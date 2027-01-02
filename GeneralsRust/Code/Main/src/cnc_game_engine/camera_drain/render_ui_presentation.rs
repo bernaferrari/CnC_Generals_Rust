@@ -29,59 +29,6 @@ where
 }
 
 impl CnCGameEngine {
-    /// Attach render-owned minimap and victory data to the HUD before retaining it.
-    pub(in crate::cnc_game_engine) fn host_finalize_render_ui_state(
-        &mut self,
-        mut ui_state: crate::ui::GameUIState,
-    ) {
-        ui_state.minimap_texture_id = self.render.render_pipeline.get_minimap_texture_id();
-        ui_state.minimap_coordinates = self.render.render_pipeline.get_minimap_coordinates().cloned();
-        self.update_minimap_viewport(&mut ui_state);
-        // apply_presentation_to_huds already delivered events. Only update their positions.
-        let (min, max) = self.presentation_world_bounds();
-        self.game_hud_mut()
-            .update_radar_pings(&ui_state.radar_pings, min, max);
-
-        ui_state.match_over = self.outcome.match_over;
-        ui_state
-            .victory_summary
-            .clone_from(&self.outcome.victory_summary);
-        ui_state.player_outcome = ui_state.victory_summary.as_ref().and_then(|summary| {
-            summary
-                .player_results
-                .iter()
-                .find(|result| result.player_id == self.current_player_id)
-                .map(|result| result.outcome)
-        });
-        self.control.last_ui_state = Some(ui_state);
-    }
-
-    pub(in crate::cnc_game_engine) fn host_build_render_ui_state_from_presentation(
-        &mut self,
-    ) -> crate::ui::GameUIState {
-        // Prefer the pipeline frame. Loading can still draw the last HUD before a frame exists.
-        let mut ui = if let Some(pres) = self
-            .render
-            .render_pipeline
-            .presentation_frame_handle()
-            .or_else(|| self.last_presentation_frame.clone())
-        {
-            let mut ui = crate::ui::GameUIState::default();
-            pres.apply_to_ui_state(&mut ui);
-            self.apply_presentation_to_huds(&pres, ui.selected_unit_infos.clone());
-            self.sync_eva_messages_from_presentation(&pres);
-            #[cfg(feature = "game_client")]
-            self.host_apply_presentation_control_bar(&pres);
-            self.last_presentation_frame = Some(pres);
-            ui
-        } else {
-            let mut ui = self.control.last_ui_state.clone().unwrap_or_default();
-            ui.current_game_time = self.match_view.total_play_time.unwrap_or_default();
-            ui
-        };
-        ui.fps = self.clock.fps;
-        ui
-    }
 
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_apply_presentation_control_bar(
@@ -232,15 +179,9 @@ impl CnCGameEngine {
                 None,
                 false,
             )?;
-        #[cfg(feature = "game_client")]
-        // Seed the same instance HUD used by input and ordinary frame updates.
-        let selection = pres.selection_rows();
-        self.apply_presentation_to_huds(&pres, selection.clone());
+        self.show_new_messages(&pres);
         #[cfg(feature = "game_client")]
         self.host_apply_presentation_control_bar(&pres);
-        let mut ui = GameUIState::default();
-        pres.apply_to_ui_state_with_selection(&mut ui, selection);
-        self.control.last_ui_state = Some(ui);
         // C++ does not evaluate victory on the load frame.
         pres.match_info.match_over = false;
         self.last_presentation_frame = Some(pres.into());

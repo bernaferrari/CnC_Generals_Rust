@@ -151,10 +151,10 @@ mod tests {
     }
 
     #[test]
-    fn ordered_multiplayer_admission_initializes_actual_menu_without_duplicate_money() {
+    fn later_multiplayer_files_override_colors_without_repeating_the_money_choices() {
         crate::game_logic::game_logic::pose_owner_tests::isolated_at(
             module_path!(),
-            "ordered_multiplayer_admission_initializes_actual_menu_without_duplicate_money",
+            "later_multiplayer_files_override_colors_without_repeating_the_money_choices",
             || {
                 use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
                 let (first, money_before) = with_multiplayer_settings(|settings| {
@@ -171,13 +171,6 @@ mod tests {
                 with_multiplayer_settings(|settings| {
                     assert_eq!(settings.get_num_colors(), first + 1);
                     assert_eq!(settings.get_color_value(first), Some(0xFF07_0809));
-                    assert_eq!(settings.starting_money_choices.len(), money_before + 1);
-                });
-                let mut menu = crate::ui::skirmish_menu::SkirmishMenu::new();
-                menu.initialize().unwrap();
-                assert!(menu.select_slot_color(0, first));
-                // Menu capture is a read; neither UI nor the map worker parses it again.
-                with_multiplayer_settings(|settings| {
                     assert_eq!(settings.starting_money_choices.len(), money_before + 1);
                 });
             },

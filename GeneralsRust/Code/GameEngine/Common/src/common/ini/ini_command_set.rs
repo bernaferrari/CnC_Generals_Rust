@@ -81,17 +81,6 @@ impl CommandSet {
         self.buttons[position].as_ref()
     }
 
-    /// Add a button to the first available position
-    pub fn add_button(&mut self, button_name: String) -> Result<usize, &'static str> {
-        for (index, slot) in self.buttons.iter_mut().enumerate() {
-            if slot.is_none() {
-                *slot = Some(button_name);
-                return Ok(index);
-            }
-        }
-        Err("No available slots in command set")
-    }
-
     /// Get all non-empty button names
     pub fn get_all_buttons(&self) -> Vec<&String> {
         self.buttons.iter().filter_map(|b| b.as_ref()).collect()

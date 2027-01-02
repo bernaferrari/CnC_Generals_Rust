@@ -375,16 +375,6 @@ impl From<WinitKeyCode> for KeyCode {
     }
 }
 
-fn map_winit_key_code(winit_key: WinitKeyCode, location: KeyLocation) -> KeyCode {
-    match winit_key {
-        WinitKeyCode::Meta => match location {
-            KeyLocation::Right => KeyCode::RightMeta,
-            KeyLocation::Left | KeyLocation::Standard | KeyLocation::Numpad => KeyCode::LeftMeta,
-        },
-        _ => KeyCode::from(winit_key),
-    }
-}
-
 /// Key state information
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyState {
@@ -674,35 +664,6 @@ impl Keyboard {
         self.enabled
     }
 
-    /// Process a winit keyboard event
-    pub fn handle_key_event(&mut self, event: &KeyEvent, timestamp: Instant) -> Vec<KeyCode> {
-        if !self.enabled {
-            return Vec::new();
-        }
-
-        self.stats.keyboard_events += 1;
-        self.stats.events_processed += 1;
-
-        let mut events = Vec::new();
-
-        if let PhysicalKey::Code(winit_key) = event.physical_key {
-            let key = map_winit_key_code(winit_key, event.location);
-            let pressed = event.state == ElementState::Pressed;
-
-            // Update key state
-            let old_state = self.state.key_state(key);
-            self.state.update_key(key, pressed, timestamp);
-            let new_state = self.state.key_state(key);
-
-            // Generate events for state changes
-            if old_state != new_state {
-                events.push(key);
-            }
-        }
-
-        events
-    }
-
     /// Key residual from Main OS without crossing winit KeyEvent version boundaries.
     pub fn handle_key_simple(&mut self, key: KeyCode, pressed: bool) -> bool {
         if !self.enabled {
@@ -713,17 +674,6 @@ impl Keyboard {
         self.state
             .update_key(key, pressed, crate::ClientInstant::now());
         true
-    }
-
-    /// Process text input
-    pub fn handle_text_input(&mut self, text: &str) {
-        if !self.enabled {
-            return;
-        }
-
-        self.text_input.push_str(text);
-        self.stats.keyboard_events += 1;
-        self.stats.events_processed += 1;
     }
 
     /// Get current keyboard state
@@ -921,23 +871,6 @@ mod tests {
         assert_eq!(KeyCode::from(WinitKeyCode::F1), KeyCode::F1);
         assert_eq!(KeyCode::from(WinitKeyCode::Space), KeyCode::Space);
         assert_eq!(KeyCode::from(WinitKeyCode::Escape), KeyCode::Escape);
-    }
-
-    #[test]
-    fn test_meta_key_location_mapping() {
-        crate::test_support::ensure_ambient_host();
-        assert_eq!(
-            map_winit_key_code(WinitKeyCode::Meta, KeyLocation::Left),
-            KeyCode::LeftMeta
-        );
-        assert_eq!(
-            map_winit_key_code(WinitKeyCode::Meta, KeyLocation::Right),
-            KeyCode::RightMeta
-        );
-        assert_eq!(
-            map_winit_key_code(WinitKeyCode::Meta, KeyLocation::Standard),
-            KeyCode::LeftMeta
-        );
     }
 
 }

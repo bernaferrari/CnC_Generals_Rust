@@ -865,26 +865,20 @@ impl GameLogic {
             } else if !self.radar_mut().try_event(event, &loc) {
                 continue;
             }
-            let (key, fallback, kind, audio) = if own {
+            let (label, kind, audio) = if own {
                 (
                     SPOTTER_MESSAGE_STEALTH_NEUTRALIZED,
-                    "Stealth neutralized",
                     radar_notifications::RadarKind::Attack,
                     SPOTTER_AUDIO_STEALTH_NEUTRALIZED,
                 )
             } else {
                 (
                     SPOTTER_MESSAGE_STEALTH_DISCOVERED,
-                    "Stealth discovered",
                     radar_notifications::RadarKind::Generic,
                     SPOTTER_AUDIO_STEALTH_DISCOVERED,
                 )
             };
-            let message = crate::localization::manager_in(&self.services.main_services)
-                .read()
-                .translate(key)
-                .unwrap_or_else(|| fallback.to_owned());
-            self.queue_radar_message_at(message, pos, kind);
+            self.queue_radar_message_at(label, pos, kind);
             self.queue_audio_event(
                 AudioEventRequest::new(audio)
                     .with_object(target_id)

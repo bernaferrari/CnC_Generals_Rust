@@ -250,24 +250,13 @@ impl CnCGameEngine {
     ///
     /// After HUD apply: non-Menu camera + SFX cleanup, InGame UI projection,
     /// script camera residual, and presentation-or-boot popup/music/movies.
-    pub(in crate::cnc_game_engine) fn host_tick_post_presentation_client(
-        &mut self,
-        visual_dt: f32,
-        dt: f32,
-    ) {
+    pub(in crate::cnc_game_engine) fn host_tick_post_presentation_client(&mut self, visual_dt: f32) {
         // Post-presentation client.
         // C++ GameClient.cpp:560-565 — snow + Anim2D every client frame.
         self.host_update_cpp_snow_and_anim2d();
         // Update camera
         if self.transition.current_state != GameState::Menu {
             self.update_camera(visual_dt);
-        }
-
-        if self.transition.current_state == GameState::InGame {
-            self.set_runtime_ui_state_projection(Screen::GameHUD);
-            if let Err(err) = self.control.ui_manager.update(dt) {
-                warn!("UI manager update failed in playing state: {}", err);
-            }
         }
 
         // Commands already drained in the logic-frame block (before shadow).
@@ -291,39 +280,16 @@ impl CnCGameEngine {
         let defeated_players = world.take_defeat_events();
         let alliance_events = world.take_alliance_events();
         for player_id in defeated_players {
-            // Prefer presentation roster when installed (no live get_player dual-read).
-            let roster = self
+            let name = self
                 .last_presentation_frame
                 .as_ref()
-                .and_then(|f| f.player_info(player_id).cloned());
-            if let Some(player) = roster {
-                let message = localization::localize_with_args(
-                    "hud.message.player_defeated",
-                    "{player} has been defeated!",
-                    &[("player", player.name.as_str())],
-                );
-                info!("Player {} ({}) has been defeated", player.name, player_id);
-                self.host_push_info_message(&message);
-                // Presentation freeze → HUD radar + audio (no GameLogic dual-write).
-                self.notify_presentation_ui_message(&message);
-            } else if self.last_presentation_frame.is_some() {
-                // Freeze installed but roster miss — fail-closed id-only
-                // (no GameLogic dual-write mid-frame).
-                info!("Player {} has been defeated", player_id);
-            } else if let Some(player) = self.ui_player_info(player_id) {
-                // Defeat UI prefers presentation roster helper (boot residual only; no presentation freeze).
-                let message = localization::localize_with_args(
-                    "hud.message.player_defeated",
-                    "{player} has been defeated!",
-                    &[("player", player.name.as_str())],
-                );
-                info!("Player {} ({}) has been defeated", player.name, player_id);
-                self.host_push_info_message(&message);
-                // Boot residual via notify_boot_ui_message helper.
-                self.notify_boot_ui_message(&message, Some(player.team));
-            } else {
-                // Fail-closed id-only.
-                info!("Player {} has been defeated", player_id);
+                .and_then(|frame| frame.player_info(player_id).map(|player| player.name.clone()))
+                .or_else(|| self.ui_player_name(player_id));
+            if let Some(name) = name {
+                info!("Player {name} ({player_id}) has been defeated");
+                let name = [generals_presentation::events::TextArg::Literal(name)];
+                let text = self.game_message("GUI:PlayerHasBeenDefeated", &name);
+                self.announce(&text);
             }
             // C++ VictoryConditions.cpp:201-214 — first local defeat
             // TheRadar->forceOn + SetInGameChatType(EVERYONE).
@@ -368,18 +334,7 @@ impl CnCGameEngine {
             };
 
             let message = localization::localize(key, fallback);
-            self.host_push_info_message(&message);
-            // When presentation freeze is installed, route radar/UI SFX
-            // through HUD + audio subsystem (no GameLogic dual-write mid-frame).
-            // Boot/menu residual still uses host queue/play_ui_sound.
-            if self.last_presentation_frame.is_some() {
-                // Shared presentation UI notify.
-                self.notify_presentation_ui_message(&message);
-            } else {
-                // Boot residual via notify_boot_ui_message helper.
-                let team = self.ui_player_team(event.player_id);
-                self.notify_boot_ui_message(&message, team);
-            }
+            self.announce(&message);
             if !is_local {
                 observer_notified = true;
             }
@@ -393,44 +348,35 @@ impl CnCGameEngine {
         // or request_state_change(Victory/Defeat) via presentation_or_boot_victory_winner.
     }
 
-    /// InGame HUD presentation.
-    ///
-    /// Prefers last presentation freeze for HUD/EVA/ControlBar; boot residual
-    /// without freeze uses `ui_local_economy`. Also advances HUD/diplomacy/chat
-    /// panels and placement cursors for the InGame state only.
-    pub(in crate::cnc_game_engine) fn host_apply_ingame_hud_from_presentation(&mut self, dt: f32) {
-        // InGame HUD presentation.
+    /// A message with its sound (`VictoryConditions.cpp:174`).
+    fn announce(&mut self, text: &str) {
+        self.host_push_info_message(text);
+        self.queue_receiving_audio_event(
+            crate::game_logic::AudioEventRequest::new("GUIMessageReceived").with_priority(150),
+        );
+    }
+
+    /// Hand a completed frame to the speaker, the message list and the bar.
+    pub(in crate::cnc_game_engine) fn present_frame(
+        &mut self,
+        frame: &crate::presentation_frame::PresentationFrame,
+    ) {
+        self.show_new_messages(frame);
+        self.voice.eva_recipient.admit(&frame.eva.delivery);
+        #[cfg(feature = "game_client")]
+        self.host_apply_presentation_control_bar(frame);
+    }
+
+    /// Bring the HUD of a running match up to date after its logic step.
+    pub(in crate::cnc_game_engine) fn present_ingame_hud(&mut self) {
         if self.transition.current_state != GameState::InGame {
             return;
         }
-        // Update HUD + ControlBar selection panel from presentation when available
-        // (resources + minimap + selection health). ControlBar health is snapshot-owned.
-        if let Some(pres) = self.last_presentation_frame.clone() {
-            self.apply_presentation_to_huds(&pres, pres.selection_rows());
-            // Presentation audio already dispatched via dispatch_audio_events_direct
-            // (BuildingComplete/UnitReady/UpgradeComplete). Do not dual-play engine SFX.
-            self.sync_eva_messages_from_presentation(&pres);
-            #[cfg(feature = "game_client")]
-            self.host_apply_presentation_control_bar(&pres);
-        } else {
-            // Boot residual via ui_local_economy (no &Player dual-read).
-            let (money, power, max_power) = self.ui_local_economy();
-            self.game_hud_mut()
-                .update_resources(money, power, max_power);
+        if let Some(frame) = self.last_presentation_frame.clone() {
+            self.present_frame(&frame);
         }
-
-        if dt.is_finite() {
-            // UIManager advances this HUD once in the post-presentation pass.
-            self.control.diplomacy_panel.update(dt);
-            self.control.chat_panel.update(dt);
-            self.sync_pending_structure_placement_cursor();
-            self.sync_pending_map_command_radius_cursor();
-        } else {
-            warn!(
-                "Skipping Game HUD update due to non-finite delta time: {}",
-                dt
-            );
-        }
+        self.sync_pending_structure_placement_cursor();
+        self.sync_pending_map_command_radius_cursor();
     }
 
     /// Complete each actual logic step before publishing the outer frame.

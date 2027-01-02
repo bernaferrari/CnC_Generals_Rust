@@ -3,7 +3,7 @@
 use super::*;
 
 #[test]
-fn shared_hud_contract_borrows_frozen_values_and_updates_live_ui() {
+fn the_hud_contract_borrows_the_values_of_the_frame() {
     // C++ authority: InGameUI.cpp PublicTimer / radar residuals and
     // ControlBarCommand.cpp resource/objective-facing HUD updates.
     let mut logic = GameLogic::new();
@@ -29,29 +29,5 @@ fn shared_hud_contract_borrows_frozen_values_and_updates_live_ui() {
     let _ = event_contract;
     let selected_id_contract: &[generals_game_domain::ObjectId] = &frame.selected;
     let _ = selected_id_contract;
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.player_id, frame.local.player_id);
-    assert_eq!(ui.credits, frame.local.supplies as i32);
-    assert_eq!(
-        ui.power_generated,
-        frame.local.power_produced.max(frame.local.power).max(0)
-    );
-    assert_eq!(ui.power_used, frame.local.power_consumed.max(0));
-    assert_eq!(ui.radar_enabled, frame.indicators.radar_ui_enabled);
-    assert_eq!(ui.objectives, frame.messages.objectives);
 }
 
-#[test]
-fn shared_command_contract_is_consumed_by_the_existing_unit_command_panel() {
-    let button = generals_presentation::UnitCommandButton {
-        command_name: "Command_Stop".into(),
-        enabled: true,
-        ..Default::default()
-    };
-    let mut panel = crate::ui::UnitCommandPanel::new();
-    panel.apply_commands(vec![button]);
-    assert_eq!(panel.commands()[0].command_name, "Command_Stop");
-    assert!(panel.commands()[0].enabled);
-}

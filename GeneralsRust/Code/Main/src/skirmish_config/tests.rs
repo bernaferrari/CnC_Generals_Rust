@@ -1,5 +1,4 @@
 use super::*;
-use crate::ui::skirmish_menu::{GameSlot, PlayerType};
 
 fn exact_template(name: &str) -> SkirmishPlayerTemplateSelection {
     let selection = SkirmishPlayerTemplateSelection::exact_template_name(name);
@@ -59,31 +58,6 @@ fn lan_local_faction_uses_the_admitted_slot_not_the_first_human() {
     assert_eq!(local_faction_from_config(&config), "GLA");
     config.source_game_info = None;
     assert_eq!(local_faction_from_config(&config), "USA");
-}
-
-#[test]
-fn menu_config_propagates_slot_difficulties_and_cash() {
-    let rules = GameRules {
-        starting_cash: 12_500,
-        ..GameRules::default()
-    };
-    let mut slots = vec![GameSlot::new(0), GameSlot::new(1)];
-    slots[0].player_type = PlayerType::Human;
-    slots[0].faction = Faction::USA;
-    slots[1].player_type = PlayerType::HardAI;
-    slots[1].faction = Faction::GLA;
-
-    let cfg = config_from_skirmish_menu("Maps/Test/Test.map", &rules, &slots, 0xCAFE_BABE);
-    assert_eq!(cfg.rules.starting_cash, 12_500);
-    assert!(cfg.slots[0].is_human);
-    assert_eq!(cfg.slots[1].ai_difficulty.as_deref(), Some("Hard"));
-    assert_eq!(cfg.slots[1].faction, "GLA");
-    assert_eq!(cfg.random_seed, 0xCAFE_BABE);
-    assert!(!cfg.old_factions_only);
-    assert!(matches!(
-        &cfg.slots[0].player_template,
-        SkirmishPlayerTemplateSelection::Exact { .. }
-    ));
 }
 
 #[test]

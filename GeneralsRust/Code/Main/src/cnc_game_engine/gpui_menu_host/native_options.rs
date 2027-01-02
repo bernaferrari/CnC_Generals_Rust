@@ -455,7 +455,7 @@ impl CnCGameEngine {
         host.pending_modern_camera = host.modern_camera;
         host.draft = host.play.clone();
         let window = host.projected_window;
-        let preferences = self.control.ui_manager.options_preferences_mut();
+        let preferences = &mut self.control.preferences;
         if let Some(path) = preferences.configured_path().and_then(|p| p.to_str()).map(str::to_owned) {
             let _ = preferences.load(&path);
         }
@@ -464,8 +464,8 @@ impl CnCGameEngine {
             preferences,
             window,
         );
-        let (values, modes) = self.with_receiving_menu_effects_and_ui(|ui, _, effects| {
-            open_options(&observation, ui.options_preferences_mut(), effects)
+        let (values, modes) = self.with_receiving_menu_effects_and_preferences(|preferences, _, effects| {
+            open_options(&observation, preferences, effects)
         })?;
         let in_match = self.get_state() != GameState::Menu;
         if let Some(host) = self.application.gpui_menu.as_mut() {
@@ -526,7 +526,7 @@ impl CnCGameEngine {
                     host.select_option(name, *index, &mut self.clock.render_limit.pending);
                     if previous != host.pending_modern_camera {
                         let right = right_click_orders(
-                            self.control.ui_manager.options_preferences_mut(),
+                            &self.control.preferences,
                             host.pending_modern_camera,
                         );
                         if let Some(draft) = host.native_options.as_mut() {
@@ -571,12 +571,12 @@ impl CnCGameEngine {
                         let modern = host.pending_modern_camera;
                         let values = draft.values.clone();
                         let window = draft.window;
-                        self.with_receiving_menu_effects_and_ui(move |ui, terrain, effects| {
+                        self.with_receiving_menu_effects_and_preferences(move |preferences, terrain, effects| {
                             accept_options(
                                 values,
                                 window,
                                 modern,
-                                ui.options_preferences_mut(),
+                                preferences,
                                 terrain,
                                 effects,
                             )
@@ -599,7 +599,7 @@ impl CnCGameEngine {
         if let Some(host) = self.application.gpui_menu.as_mut()
             && let Some(display) = host.projected_window
             && let Some(size) = game_client::gui::callbacks::ProjectedWindowSize::saved(
-                self.control.ui_manager.options_preferences_mut(),
+                &self.control.preferences,
             )
             && size != display.current
         {
@@ -612,7 +612,7 @@ impl CnCGameEngine {
                 host.freeze = false;
                 host.fork_prompt = false;
             }
-            let prefs = self.control.ui_manager.options_preferences_mut();
+            let prefs = &mut self.control.preferences;
             host.draft.save(prefs);
             if !prefs.write() {
                 return Err("Cannot save gameplay settings".to_string());

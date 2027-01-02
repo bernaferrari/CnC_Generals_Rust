@@ -269,7 +269,6 @@ fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
         actor(&unique, id).vision.fow_visibility,
         ObjectVisibility::FULLY_VISIBLE
     );
-    assert!(unique.hud_minimap_units().iter().any(|row| row.0 == id));
 
     world.add_player(Player::new(1, Team::USA, "Rival", false));
     let mut prior = unique;
@@ -291,7 +290,6 @@ fn ownerless_fog_requires_an_unambiguous_local_house_across_publications() {
         assert_eq!(next.objects, fresh.objects);
         assert_eq!(next.poses.direct_host_drawables, fresh.poses.direct_host_drawables);
         assert_eq!(actor(&next, id).vision.fow_visibility, ObjectVisibility::FOGGED);
-        assert!(!next.hud_minimap_units().iter().any(|row| row.0 == id));
         assert_eq!(next.poses.direct_host_drawables.is_empty(), hidden);
         prior = next;
     }
@@ -320,8 +318,6 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
         actor(&fogged, id).vision.drawable_shroud.raw_status,
         super::PresentationObjectShroudStatus::Fogged
     );
-    assert!(!fogged.hud_minimap_units().iter().any(|row| row.0 == id));
-    assert!(owner.hud_minimap_units().iter().any(|row| row.0 == id));
     assert_eq!(
         actor(&owner, id).vision.fow_visibility,
         ObjectVisibility::FULLY_VISIBLE
@@ -335,7 +331,6 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
         .set_host_object_shroud_status(0, id.0, ObjectShroudStatus::Clear);
     let seen = publish(&mut world);
     assert_eq!(actor(&seen, id).vision.fow_visibility, ObjectVisibility::FULLY_VISIBLE);
-    assert!(seen.hud_minimap_units().iter().any(|row| row.0 == id));
     assert_eq!(actor(&fogged, id).vision.fow_visibility, ObjectVisibility::FOGGED);
 }
 

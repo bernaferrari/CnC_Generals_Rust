@@ -166,7 +166,6 @@ impl CnCGameEngine {
         // Do not drain host requests recursively during clearGameData.
         self.control.game_client
             .with_ui_effects(Some(facts), |effects| score_screen::begin(snapshot, effects));
-        self.control.game_client.ui_owner().set_shell_active(true);
         if self.application.gpui_menu.is_none() {
             return Ok(());
         }

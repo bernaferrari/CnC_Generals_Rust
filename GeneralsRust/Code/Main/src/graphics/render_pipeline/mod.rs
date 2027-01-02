@@ -13,7 +13,6 @@ use crate::assets::NativeDrawOwnerId;
 use crate::fow_rendering::ObjectVisibility;
 use crate::game_logic::ObjectId as ObjectID;
 use crate::platform::MonotonicInstant as Instant;
-use crate::ui::UiTextureId;
 use anyhow::Result;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use log::{debug, error, info, trace, warn};

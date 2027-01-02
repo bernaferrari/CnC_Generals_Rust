@@ -91,7 +91,7 @@ impl super::CnCGameEngine {
                 host.play_value(key)
             });
         }
-        SceneOptions::saved(self.control.ui_manager.options_preferences())
+        SceneOptions::saved(&self.control.preferences)
     }
 }
 

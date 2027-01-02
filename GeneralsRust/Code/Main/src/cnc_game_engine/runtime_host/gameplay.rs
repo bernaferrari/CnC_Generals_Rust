@@ -105,9 +105,7 @@ impl CnCGameEngine {
             match self.load_game_from_ui(slot) {
                 Ok(()) => {
                     self.host.last_gameplay_cmd = format!("load_ok:{slot}");
-                    if matches!(self.control.ui_manager.current_screen(), Some(Screen::GameHUD)) {
-                        self.request_state_change(GameState::InGame);
-                    }
+                    self.request_state_change(GameState::InGame);
                 }
                 Err(err) => {
                     warn!("load_game failed for '{slot}': {err}");

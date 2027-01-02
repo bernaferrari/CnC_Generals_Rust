@@ -31,9 +31,8 @@ fn frozen_step_burns_time_advances_nothing_and_still_runs_scripts() {
     assert!(!diag.budget_hit);
     // Scripts evaluated before the freeze return (C++ line 3600): the
     // queued radar-forced action is applied even on the frozen frame.
-    let ui = logic.update_ui_state(0);
     assert!(
-        ui.radar_forced,
+        logic.radar_forced(),
         "scripts must still evaluate on a frozen frame (GameLogic.cpp:3600)"
     );
 }

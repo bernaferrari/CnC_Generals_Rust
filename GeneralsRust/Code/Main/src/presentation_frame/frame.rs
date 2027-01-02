@@ -144,7 +144,7 @@ impl FrameObjects {
     /// Selection lists retain player order and repetitions. Imported duplicate
     /// IDs resolve to the last row *before* eligibility is checked. Only when
     /// no listed row qualifies do the individual selection flags take over.
-    pub(super) fn selected_for_ui<'a>(
+    pub fn selected_for_ui<'a>(
         &'a self,
         ids: &'a [ObjectId],
     ) -> impl Iterator<Item = &'a RenderableObject> {

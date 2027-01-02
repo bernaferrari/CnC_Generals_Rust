@@ -94,7 +94,7 @@ impl CnCGameEngine {
             .input_policy
             .map_parsed_game_data()
         {
-            self.control.ui_manager.reload_options_preferences();
+            self.control.reload_preferences();
         }
         // Do this before replacing GameLogic so the old world's active token,
         // frozen residual, modal WND, and popup-owned pause all disappear as
@@ -118,8 +118,6 @@ impl CnCGameEngine {
             self.current_player_id = local;
             self.match_view.local_player_id = Some(local);
         }
-        self.control.ui_manager
-            .admit_camera_input_defaults(self.game_logic.camera_input_rules());
         self.host_admit_snow_for_world();
         self.commit_native_world_epoch(epoch);
         #[cfg(feature = "game_client")]
@@ -690,10 +688,8 @@ impl CnCGameEngine {
             .input_policy
             .map_parsed_game_data()
         {
-            self.control.ui_manager.reload_options_preferences();
+            self.control.reload_preferences();
         }
-        self.control.ui_manager
-            .admit_camera_input_defaults(self.game_logic.camera_input_rules());
         // Transaction adaptation: only the successful receiving commit may
         // update controls, after its restored/default camera is installed.
         #[cfg(feature = "game_client")]

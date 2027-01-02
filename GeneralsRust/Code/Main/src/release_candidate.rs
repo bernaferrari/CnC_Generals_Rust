@@ -15,8 +15,6 @@ use crate::save_load::campaign::{
     MissionStatus,
 };
 use crate::skirmish_config::apply_skirmish_config;
-use crate::ui::hud_state::{UiColor, color_for_player};
-use crate::ui::main_menu::MainMenuState;
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -234,12 +232,6 @@ pub fn exercise_presentation_paths() -> (bool, String) {
     #[cfg(not(feature = "game_client"))]
     let particles_ok = true;
 
-    // Shell / HUD: main-menu state enum + player color palette used by HUD.
-    let shell_ok = MainMenuState::Main != MainMenuState::Credits
-        && MainMenuState::SinglePlayer != MainMenuState::Multiplayer;
-    let hud_color: UiColor = color_for_player(0);
-    let hud_ok = hud_color.a == 255 && (hud_color.r > 0 || hud_color.g > 0 || hud_color.b > 0);
-
     // Audio: SoundEffects.ini production parser (retail file or embedded sample).
     let audio = SoundEffectsTable::load_default().unwrap_or_else(|| {
         SoundEffectsTable::from_text(
@@ -255,11 +247,11 @@ pub fn exercise_presentation_paths() -> (bool, String) {
     note_missing_w3d_model(&mut w3d_diag, "Data/Missing/RC_NoSuchModel.w3d");
     let w3d_diag_ok = w3d_diag.missing_w3d_note_count() > before_w3d;
 
-    let ok = particles_ok && shell_ok && hud_ok && audio_ok && w3d_diag_ok;
+    let ok = particles_ok && audio_ok && w3d_diag_ok;
     (
         ok,
         format!(
-            "particles={particles_ok},shell={shell_ok},hud={hud_ok},audio={audio_ok},w3d_diag={w3d_diag_ok}"
+            "particles={particles_ok},audio={audio_ok},w3d_diag={w3d_diag_ok}"
         ),
     )
 }

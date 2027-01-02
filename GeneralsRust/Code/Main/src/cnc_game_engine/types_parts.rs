@@ -85,15 +85,12 @@ pub(crate) struct ClientControl {
     /// ControlBar selection panel (portrait + health). Presentation-fed; WND load optional.
     #[cfg(feature = "game_client")]
     pub(crate) control_bar: game_client::gui::control_bar::ControlBar,
-    /// Last presentation-overlaid UI state (selection health/minimap identity retained
-    /// after render build so consumers are not dropped each frame).
-    pub(crate) last_ui_state: Option<GameUIState>,
-    /// Retail DIPLOMACY KEY_TAB residual panel.
-    pub(crate) diplomacy_panel: crate::ui::DiplomacyPanel,
-    /// Retail CHAT_EVERYONE / CHAT_ALLIES residual panel.
-    pub(crate) chat_panel: crate::ui::ChatPanel,
-    // UI system
-    pub(crate) ui_manager: UIManager,
+    /// The line of chat being typed.
+    pub(super) chat_entry: super::chat_entry::ChatEntry,
+    /// Which messages of the match the player has been shown.
+    pub(super) message_feed: crate::presentation_frame::message_feed::MessageFeed,
+    /// The player's `Options.ini`.
+    pub(crate) preferences: game_engine::common::user_preferences::UserPreferences,
 }
 
 pub(crate) struct MatchTransition {
@@ -356,6 +353,7 @@ pub(crate) struct OrderInput {
     pub(crate) pending_structure_placement: Option<PendingStructurePlacement>,
     /// C++ context command awaiting map click (AttackMove/Guard/SetRally residual).
     pub(crate) pending_map_command: Option<PendingMapCommand>,
+    pub(crate) radius_cursor: Option<RadiusCursor>,
     /// Carrier IDs admitted only from a successful physical right-click Gather
     /// command for the local player. `ReturningResources` drop-off events are
     /// matched against this set before they may latch physical evidence.
@@ -417,10 +415,6 @@ pub(crate) struct PointerInput {
 
 pub(crate) struct EvaPlayback {
     /// EVA LOWPOWER residual edge counter.
-    pub(crate) last_eva_low_power_count: u32,
-    pub(crate) last_eva_insufficient_funds_count: u32,
-    pub(crate) last_eva_base_under_attack_count: u32,
-    pub(crate) last_eva_ally_under_attack_count: u32,
     /// Native speaker and admission receipts owned by this engine.
     pub(super) eva_recipient: super::eva_delivery::EvaRecipient,
 }
@@ -449,6 +443,8 @@ pub(crate) struct ReplayControls {
 
 pub(crate) struct PauseState {
     pub(crate) game_paused: bool,
+    /// The pause key made this pause.
+    pub(crate) by_player: bool,
     /// C++ GameLogic::m_inputEnabledMemory / m_mouseVisibleMemory. They are
     /// captured only on the false→true pause edge; an unpause may re-enable
     /// input but must never re-enable input that scripts had already disabled.
@@ -486,7 +482,6 @@ pub(crate) struct InteractiveHost {
     /// True when `--runtime_host` is set (headless or windowed). Host cmds/status.
     pub(crate) active: bool,
     pub(super) update_timings: Option<super::runtime::RuntimeUpdateTimings>,
-    pub(crate) base_ui_screen: Option<String>,
     pub(crate) ui_screen_override: Option<String>,
     /// Sticky: open_skirmish_menu / Skirmish UI was entered this host session.
     pub(crate) saw_skirmish_menu: bool,

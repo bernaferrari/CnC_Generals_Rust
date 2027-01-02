@@ -16,10 +16,7 @@ use crate::localization;
 use crate::platform::{WindowMessageProcessor, create_platform_message_handler};
 use crate::save_load::{GameDifficulty, SaveFileManager, SaveFileType, SaveGameInfo};
 use crate::subsystem_manager::{AudioManagerSubsystem, NetworkSubsystem, SubsystemInterface};
-use crate::ui::{
-    GameHUD, GameUIState, MinimapActionKind, MinimapInteraction, Screen,
-    UIEvent, UIManager,
-};
+use chat_entry::ChatTarget;
 use crate::util::profiler::InitTimer;
 use ::game_engine::common::frame_clock::{FrameClock, FrameTiming as ClockFrameTiming};
 use anyhow::Result;
@@ -69,6 +66,7 @@ mod camera_filter;
 mod camera_height;
 mod camera_motion;
 mod camera_view_effects;
+mod chat_entry;
 mod chat_owner;
 mod clear_game_data;
 mod command_phase;
@@ -171,8 +169,6 @@ pub use gpui_single_host::run_cnc_game_in_gpui;
 pub use run_loop::run_cnc_game_with_archive_images;
 use run_loop::resolve_ui_structure_template_name;
 use runtime::{RuntimeHostBridge, RuntimeHostSnapshot};
-#[cfg(feature = "internal")]
-pub use types::parity_test_support;
 use types::*;
 pub use types::{CnCGameEngine, VertexXYZNDUV2};
 

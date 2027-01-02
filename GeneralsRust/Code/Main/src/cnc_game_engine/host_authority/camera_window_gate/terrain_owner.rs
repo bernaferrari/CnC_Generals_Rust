@@ -83,8 +83,7 @@ impl CnCGameEngine {
             .canonicalize()
             .map_err(|e| e.to_string())?;
         let options = self
-            .control.ui_manager
-            .options_preferences_mut()
+            .control.preferences
             .configured_path()
             .ok_or("receiving camera options have no admitted filename")?
             .to_owned();

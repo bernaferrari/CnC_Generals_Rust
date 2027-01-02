@@ -130,7 +130,7 @@ fn available(engine: &CnCGameEngine) -> bool {
         && engine.modern_production_enabled()
         && engine.lookat_input_enabled()
         && !engine.presentation_or_boot_in_replay_game()
-        && !engine.control.chat_panel.is_open()
+        && !engine.control.chat_entry.is_open()
         && !engine.control.game_client.diplomacy().is_active()
         && !engine.control.control_bar.get_science_state().is_visible
         && engine.orders.pending_map_command.is_none()

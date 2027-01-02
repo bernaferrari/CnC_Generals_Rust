@@ -45,7 +45,6 @@ fn superweapon_object_produces_counting_down_strip_entry_that_hits_ready() {
         .create_object_for_player("OwnedScudTimer", 0, glam::Vec3::ZERO)
         .unwrap();
     logic.get_player_mut(0).unwrap().authored_special_power_timers.insert(SW_POWER_NAME.to_ascii_lowercase(), 5.0);
-    let mut hud = crate::ui::GameHUD::new();
     for (elapsed, remaining, ready) in
         [(2.0, 3.0, false), (2.0, 1.0, false), (4.0 / 3.0, 0.0, true)]
     {
@@ -59,15 +58,7 @@ fn superweapon_object_produces_counting_down_strip_entry_that_hits_ready() {
         assert!((row.remaining - remaining).abs() < 0.001);
         assert_eq!(row.ready, ready);
         assert_eq!(row.recharge_time, 5.0);
-        frame.apply_to_game_hud(&mut hud);
-        let drawn = hud
-            .presentation_superweapon_timers()
-            .iter()
-            .find(|row| row.template_name == SW_POWER_NAME)
-            .unwrap();
-        assert!((drawn.remaining - remaining).abs() < 0.001);
-        assert_eq!(drawn.ready, ready);
-        assert!(drawn.unlocked);
+        assert!(row.unlocked);
         assert!(logic.host_object(id).unwrap().is_alive());
     }
 }

@@ -669,7 +669,7 @@ impl CnCGameEngine {
         let input_rules = self.game_logic.camera_input_rules();
         let horizontal_scroll_speed_factor = input_rules.horizontal_scroll_speed_factor;
         let vertical_scroll_speed_factor = input_rules.vertical_scroll_speed_factor;
-        let keyboard_scroll_factor = self.control.ui_manager.camera_keyboard_scroll_factor(input_rules);
+        let keyboard_scroll_factor = input_rules.keyboard_scroll_factor(&self.control.preferences);
         const SCROLL_AMT: f32 = 100.0;
         self.camera.look_at_modes.lookat_note_mouse_moved(
             self.game_logic.get_current_frame() as u32,
@@ -680,7 +680,7 @@ impl CnCGameEngine {
         let input_enabled = self.lookat_input_enabled();
         // Only the legacy panel is modal. A visible Diplomacy.wnd leaves
         // unconsumed arrow keys available (LookAtXlat.cpp:147-187).
-        let ui_modal = self.control.chat_panel.is_open() || self.control.diplomacy_panel.is_active();
+        let ui_modal = self.control.chat_entry.is_open();
         let key_up = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::ArrowUp));
         let key_down = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::ArrowDown));
         let key_left = self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::ArrowLeft));
@@ -968,7 +968,7 @@ impl CnCGameEngine {
         if should_emit_host_replay_camera(
             self.transition.current_state,
             self.game_logic.game_mode(),
-            self.control.ui_manager.replay_camera_preferences().0,
+            self.control.preferences.save_camera_in_replays(),
             self.game_logic
                 .timing.replay_pending
                 .recorder_owned()
@@ -1046,7 +1046,7 @@ impl CnCGameEngine {
             return false;
         };
         let rules = self.game_logic.view.session_view.camera.settings.height_rules();
-        let use_camera_in_replay = self.control.ui_manager.replay_camera_preferences().1;
+        let use_camera_in_replay = self.control.preferences.use_camera_in_replays();
         let step = super::super::camera_height::HeightStep {
             terrain,
             paused: self.native_view_is_paused(),
@@ -1114,13 +1114,8 @@ impl CnCGameEngine {
         use winit::window::CursorIcon;
 
         // Placement mode.
-        if self.orders.pending_structure_placement.is_some() {
-            let legal = self
-                .game_hud()
-                .construction_panel
-                .placement_preview()
-                .is_legal;
-            return if legal {
+        if let Some(placement) = &self.orders.pending_structure_placement {
+            return if placement.is_legal() {
                 ("Build", CursorIcon::Cell)
             } else {
                 ("InvalidBuild", CursorIcon::NotAllowed)

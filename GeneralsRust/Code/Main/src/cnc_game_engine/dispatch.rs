@@ -925,10 +925,6 @@ impl CnCGameEngine {
         (x, y, w, h)
     }
 
-    pub(super) fn set_runtime_ui_state_projection(&mut self, screen: Screen) {
-        self.host.base_ui_screen = Some(format!("{screen:?}"));
-    }
-
     pub(super) fn set_runtime_host_ui_screen_override(&mut self, screen: Option<&str>) {
         self.host.ui_screen_override = screen
             .map(|value| value.trim())
@@ -985,13 +981,17 @@ impl CnCGameEngine {
             name => name.to_owned(),
         };
 
-        let ui_screen = self
-            .host
-            .ui_screen_override
-            .as_ref()
-            .or(self.host.base_ui_screen.as_ref())
-            .map(|screen| format!("Some({screen})"))
-            .unwrap_or_else(|| format!("{:?}", self.control.ui_manager.current_screen()));
+        let screen = self.host.ui_screen_override.as_deref().unwrap_or(
+            match self.transition.current_state {
+                GameState::Menu => "MainMenu",
+                GameState::Initializing | GameState::Loading => "Loading",
+                GameState::InGame => "GameHUD",
+                GameState::Paused => "PauseMenu",
+                GameState::Victory | GameState::Defeat => "Victory",
+                GameState::Exiting => "None",
+            },
+        );
+        let ui_screen = format!("Some({screen})");
         if ui_screen
             .as_bytes()
             .windows(b"skirmish".len())
@@ -1017,12 +1017,9 @@ impl CnCGameEngine {
         if !self.selection.selected_objects.is_empty() {
             roster.selected = self.selection.selected_objects.len() as u32;
         }
-        let preview = self.game_hud().construction_panel.placement_preview();
-        let build_preview = if preview.is_active() {
-            format!("{:.2},{:.2}", preview.world_pos.0, preview.world_pos.1)
-        } else {
-            "-".into()
-        };
+        let site = self.orders.pending_structure_placement.as_ref().and_then(|p| p.site);
+        let build_preview =
+            site.map_or_else(|| "-".into(), |site| format!("{:.2},{:.2}", site.x, site.z));
         let world = self.runtime_world_status();
         let camera = self.runtime_camera_status();
         let render = self.runtime_render_status();

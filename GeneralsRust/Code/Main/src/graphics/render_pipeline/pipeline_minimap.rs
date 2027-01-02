@@ -445,16 +445,6 @@ impl RenderPipeline {
         Ok(())
     }
 
-    /// Get minimap texture ID for UI rendering.
-    pub fn get_minimap_texture_id(&self) -> Option<UiTextureId> {
-        self.minimap_renderer.as_ref()?.get_texture_id()
-    }
-
-    /// Get minimap coordinates for click handling
-    pub fn get_minimap_coordinates(&self) -> Option<&MinimapCoordinates> {
-        self.minimap_renderer.as_ref().map(|r| r.get_coordinates())
-    }
-
     /// Update minimap coordinate mapping after world bounds change.
     pub fn update_minimap_world_bounds(&mut self, world_bounds: (Vec3, Vec3)) {
         if let Some(renderer) = self.minimap_renderer.as_mut() {

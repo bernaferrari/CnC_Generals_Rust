@@ -7,7 +7,6 @@
 //! minimap texture regeneration does not re-lock the live shroud manager mid-render.
 
 use crate::fow_rendering::PresentationFowGrid;
-use crate::ui::UiTextureId;
 use anyhow::{Result, anyhow};
 use glam::Vec3 as LogicCoord3D;
 use glam::{Vec2, Vec3};
@@ -377,7 +376,6 @@ pub struct MinimapTextureRenderer {
     texture_view: Option<TextureView>,
 
     /// Framework-neutral texture ID for UI rendering
-    ui_texture_id: Option<UiTextureId>,
 
     /// Minimap dimensions
     dimensions: MinimapDimensions,
@@ -434,7 +432,6 @@ impl MinimapTextureRenderer {
             queue,
             texture: None,
             texture_view: None,
-            ui_texture_id: None,
             dimensions,
             current_player_id: 0,
             last_update_frame: 0,
@@ -473,7 +470,6 @@ impl MinimapTextureRenderer {
 
         self.texture = Some(texture);
         self.texture_view = Some(texture_view);
-        self.ui_texture_id = None;
 
         trace!(
             "Created minimap texture {}x{}",
@@ -570,11 +566,6 @@ impl MinimapTextureRenderer {
 
         trace!("Uploaded {} bytes to GPU texture", data.len());
         Ok(())
-    }
-
-    /// Get current framework-neutral texture ID.
-    pub fn get_texture_id(&self) -> Option<UiTextureId> {
-        self.ui_texture_id
     }
 
     pub fn dimensions(&self) -> MinimapDimensions {

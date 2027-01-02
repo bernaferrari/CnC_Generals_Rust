@@ -263,16 +263,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             log::warn!("native HUD feedback skipped: missing receiving callback services");
             return;
         };
-        effects
-            .ui_mut()
-            .push_hud_message_at(text.to_owned(), logic_frame);
-    }
-    fn placement_preview_pending(&self) -> bool {
-        let Some(effects) = self.window_effects.as_ref() else {
-            log::warn!("native placement query skipped: missing receiving callback services");
-            return false;
-        };
-        effects.ui().pending_place().is_some()
+        effects.ui_mut().message(text, logic_frame);
     }
     fn admit_command_hint_client_frame(&mut self, frame: Option<u32>) {
         self.command_hint_frame = frame;

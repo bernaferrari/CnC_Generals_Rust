@@ -1,7 +1,7 @@
 //! Screen-level UI state owned by one client: text catalogue, lobbies, screen
 //! size, the script outcome banner and whether the shell is in front.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 
@@ -144,8 +144,6 @@ impl Default for UiState {
 
 struct UiOwnerState {
     manager: RefCell<UiState>,
-    /// C++ `TheShell->isShellActive()`.
-    shell_active: Cell<bool>,
     /// C++ `TheSkirmishGameInfo`: the lobby the skirmish page edits and
     /// `startSkirmishGame` launches. Shared with the save hook.
     skirmish_setup: Arc<Mutex<SkirmishSetup>>,
@@ -168,7 +166,6 @@ impl UiOwner {
         Self {
             state: Rc::new(UiOwnerState {
                 manager: RefCell::default(),
-                shell_active: Cell::new(true),
                 skirmish_setup: Arc::default(),
                 lan_setup: Arc::default(),
                 network_compat: crate::NetworkState::new(),
@@ -176,14 +173,6 @@ impl UiOwner {
                 display_strings: RefCell::new(DisplayStringManager::new()),
             }),
         }
-    }
-
-    pub fn shell_is_active(&self) -> bool {
-        self.state.shell_active.get()
-    }
-
-    pub fn set_shell_active(&self, active: bool) {
-        self.state.shell_active.set(active);
     }
 
     pub(crate) fn with_display_string_manager_mut<R>(
@@ -255,14 +244,12 @@ mod tests {
     }
 
     #[test]
-    fn two_clients_keep_separate_shell_and_screen_state() {
+    fn two_clients_keep_separate_screen_state() {
         crate::test_support::ensure_ambient_host();
         let (first, second) = (UiOwner::new(), UiOwner::new());
-        first.set_shell_active(false);
         first.update(|manager| {
             manager.set_screen_size(1024, 768);
             second.with_manager(|peer| assert_eq!(peer.screen_size(), (800, 600)));
         });
-        assert!(second.shell_is_active() && !first.shell_is_active());
     }
 }

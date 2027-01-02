@@ -218,6 +218,7 @@ impl CnCGameEngine {
         if pause_edge {
             self.pause.game_paused = paused;
         }
+        self.pause.by_player &= paused;
         self.host_game_logic_mut()
             .apply_session_control_op(crate::game_logic::SessionControlOp::SetPaused {
                 paused,
@@ -376,47 +377,18 @@ impl CnCGameEngine {
         )
     }
 
-    /// Via `host_ui_selection_seed_id`.
+    /// The first selected unit. The frame decides, even when it shows none.
     pub(super) fn ui_selection_seed_id(&self) -> Option<crate::game_logic::ObjectId> {
-        // Thin wrapper — UI/presentation residual via host helper.
-        self.host_ui_selection_seed_id()
-    }
-
-    pub(super) fn host_ui_selection_seed_id(&self) -> Option<crate::game_logic::ObjectId> {
-        // Host UI/presentation residual helper.
-        // When a presentation freeze is installed, empty selection
-        // seed fails closed (no host player_selected_objects dual-read mid-frame).
         if let Some(frame) = self.last_presentation_frame.as_ref() {
-            if let Some(id) = frame.selected.first().copied() {
-                return Some(id);
-            }
-            if let Some(id) = frame.selection_ids_for_consumers().first().copied() {
-                return Some(id);
-            }
-            // Presentation freeze owns selection seed residual — even if empty.
-            return None;
+            return frame.selected.first().copied().or_else(|| {
+                frame.objects.selected_for_ui(&frame.selected).next().map(|object| object.id)
+            });
         }
-        if let Some(id) = self.selection.selected_objects.first().copied() {
-            return Some(id);
-        }
-        // Host-stamped selection residual before fail-closed boot.
-        if let Some(ids) = self.local.selected_ids.as_ref() {
-            return ids.first().copied();
-        }
-        None
-    }
-
-    /// Local economy prefers presentation freeze.
-    /// Via `host_ui_local_economy`.
-    pub(super) fn ui_local_economy(
-        &self,
-    ) -> (
-        i32, /*money*/
-        i32, /*power*/
-        i32, /*max_power*/
-    ) {
-        // Thin wrapper — UI/presentation residual via host helper.
-        self.host_ui_local_economy()
+        self.selection
+            .selected_objects
+            .first()
+            .or_else(|| self.local.selected_ids.as_ref()?.first())
+            .copied()
     }
 
     /// Local economy prefers presentation freeze.

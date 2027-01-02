@@ -193,34 +193,6 @@ fn cached_older_receipt_cannot_replay_controls_or_resurrect_cleared_requests() {
     );
 }
 
-#[test]
-fn cleared_and_disabled_requests_are_absorbed_before_counter_fallback() {
-    let mut owner = HostEvaAnnouncements::default();
-    owner.request(EvaEvent::LowPower);
-    owner.set_enabled(true);
-    owner.request(EvaEvent::InsufficientFunds);
-    owner.set_enabled(false);
-    owner.request(EvaEvent::BaseUnderAttack);
-    owner.set_enabled(true);
-    let delivery = owner.take_delivery();
-    let mut native = recipient();
-    assert_eq!(native.admit(&delivery), EvaAdmission::NewSession);
-    #[cfg(feature = "game_client")]
-    assert!(native.speaker.pending_messages().is_empty());
-    let counters = [3, 4, 5, 0];
-    assert_eq!(
-        absorb_request_counters(&delivery, [0; 4], counters),
-        counters,
-        "counter diagnostics must not revive these canceled HUD warnings"
-    );
-    let empty = owner.take_delivery();
-    assert_eq!(
-        absorb_request_counters(&empty, counters, [3, 4, 5, 7]),
-        counters,
-        "only actually observed intents suppress the counter-only fallback"
-    );
-}
-
 #[cfg(feature = "game_client")]
 #[test]
 fn authored_names_share_native_order_and_cooldown_with_typed_requests() {

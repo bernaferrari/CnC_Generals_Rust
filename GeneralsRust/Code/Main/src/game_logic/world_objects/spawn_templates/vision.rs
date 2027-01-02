@@ -974,42 +974,6 @@ impl GameLogic {
         }
     }
 
-    pub(in super::super::super) fn is_object_visible_on_minimap_for_player(
-        &self,
-        object_id: ObjectId,
-        object: &Object,
-        viewer_id: u32,
-        shroud_snapshot: Option<&ShroudVisibilitySnapshot>,
-    ) -> bool {
-        let Some(viewer) = self.roster.players.get(&viewer_id) else {
-            return false;
-        };
-        if !self.is_object_visible_to_player(object, viewer) {
-            return false;
-        }
-        let friendly = viewer.is_observer
-            || !viewer.is_alive
-            || if let (Some(object_team), Some(viewer_team)) =
-                (object.identity.team_instance_id, viewer.default_team_id)
-            {
-                self.host_team_relationship(object_team, viewer_team)
-                    .is_some_and(|relation| relation == Relationship::Allies)
-            } else {
-                object.owner_player_id == Some(viewer_id)
-            };
-        if friendly {
-            return true;
-        }
-        if let Some(snapshot) = shroud_snapshot {
-            let id = object_id.0;
-            if snapshot.visible_objects.contains(&id) {
-                return true;
-            }
-            return object.is_kind_of(KindOf::Structure) && snapshot.explored_objects.contains(&id);
-        }
-        true
-    }
-
     #[cfg(test)]
     pub(in super::super::super) fn is_object_visible_for_team(
         object_id: ObjectId,

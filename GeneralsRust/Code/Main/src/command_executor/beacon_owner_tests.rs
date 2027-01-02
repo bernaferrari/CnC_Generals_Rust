@@ -163,14 +163,6 @@ fn beacon_commands_keep_same_id_caption_and_hidden_state_in_the_receiving_world(
         Some("peer local")
     );
     assert!(!host_beacon_is_hidden(&peer, id));
-    assert!(host_beacon_position_is_hidden(
-        &owner,
-        Vec3::new(11., 0., 12.)
-    ));
-    assert!(!host_beacon_position_is_hidden(
-        &peer,
-        Vec3::new(11., 0., 12.)
-    ));
     owner.reset();
     assert_eq!(host_beacon_caption(&owner, id), None);
     assert!(!host_beacon_is_hidden(&owner, id));

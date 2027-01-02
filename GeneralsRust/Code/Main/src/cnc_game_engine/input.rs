@@ -1,12 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
-use crate::ui::options_menu::TerrainLodEffect;
-
-#[cfg(feature = "game_client")]
-type HostWindowEventEffects<'borrow, 'receiver> =
-    Option<&'borrow mut game_client::gui::ui_effects::UiEffects<'receiver>>;
-#[cfg(not(feature = "game_client"))]
-type HostWindowEventEffects<'borrow, 'receiver> = Option<()>;
 
 fn owned_focus_change(event: &Event<()>, owned_window: winit::window::WindowId) -> Option<bool> {
     match event {
@@ -113,88 +106,9 @@ fn world_mouse_action(
     }
 }
 
-/// Legacy soft-HUD events that correspond to commands/camera input rather
-/// than window-system operation. CommandXlat destroys these while InGameUI
-/// input is disabled; pause/menu/save/load/options/audio events remain system UI.
-fn ui_event_requires_gameplay_input(event: &UIEvent) -> bool {
-    matches!(
-        event,
-        UIEvent::FocusCamera(_)
-            | UIEvent::QueueUnitProduction { .. }
-            | UIEvent::CancelUnitProduction { .. }
-            | UIEvent::CancelUpgradeProduction { .. }
-            | UIEvent::IssueCommand { .. }
-            | UIEvent::BeginStructurePlacement { .. }
-            | UIEvent::PlaceStructureAt { .. }
-            | UIEvent::CancelStructurePlacement
-    )
-}
-
-/// Route host UI keys before C++-style mapped commands.
-#[cfg(test)]
-fn route_host_ui_key(
-    ui: &mut UIManager,
-    key: crate::ui::KeyCode,
-    chat_open: bool,
-    input_enabled: bool,
-) -> bool {
-    route_host_ui_key_with_terrain_lod(ui, key, chat_open, input_enabled, None, None)
-}
-
-fn route_host_ui_key_with_terrain_lod(
-    ui: &mut UIManager,
-    key: crate::ui::KeyCode,
-    chat_open: bool,
-    input_enabled: bool,
-    terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
-    effects: HostWindowEventEffects<'_, '_>,
-) -> bool {
-    // Chat owns every key, including the UI manager's global debug toggle.
-    // In a match F1 and Ctrl+F1 belong to view slot one.
-    if chat_open || (key == crate::ui::KeyCode::F1
-        && matches!(ui.current_screen(), Some(Screen::GameHUD | Screen::PauseMenu))) {
-        return false;
-    }
-    if key == crate::ui::KeyCode::Escape
-        && (ui.current_screen() == Some(Screen::PauseMenu)
-            || (ui.current_screen() == Some(Screen::GameHUD)
-                && ui
-                    .game_hud()
-                    .construction_panel
-                    .pending_structure_placement()
-                    .is_none()))
-    {
-        // CommandXlat.cpp:3091-3094 delegates OPTIONS to ToggleQuitMenu;
-        // QuitMenu.cpp owns offline simulation pause/resume. Decline here
-        // so the actual mapped-key route can use that owner, including the
-        // disabled-input OPTIONS exception. A UI-only screen transition
-        // would consume Escape without pausing or resuming the simulation.
-        return false;
-    }
-    #[cfg(feature = "game_client")]
-    {
-        ui.handle_key_press_with_hud_input_and_terrain_lod_and_effects(
-            key,
-            !chat_open && input_enabled,
-            terrain_lod,
-            effects,
-        )
-    }
-    #[cfg(not(feature = "game_client"))]
-    {
-        let _ = effects;
-        ui.handle_key_press_with_hud_input_and_terrain_lod(
-            key,
-            !chat_open && input_enabled,
-            terrain_lod,
-        )
-    }
-}
-
 include!("input/events.rs");
 include!("input/update_loop.rs");
 include!("input/render.rs");
-include!("input/ui_events.rs");
 
 include!("input/tests.rs");
 

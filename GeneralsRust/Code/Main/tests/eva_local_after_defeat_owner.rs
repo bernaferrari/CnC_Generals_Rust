@@ -124,12 +124,12 @@ fn defeated_local_owner_gets_overcharge_exhaustion_only_in_its_world() {
     peer_world.update_overcharge_drain(1.0).unwrap();
 
     assert_eq!(
-        local_owner_world.last_radar_event_position(),
+        local_owner_world.radar_notification_snapshot().last().map(|entry| entry.position),
         Some(Vec3::new(30.0, 0.0, 40.0)),
         "the retained local Player identity receives the exhaustion marker after defeat"
     );
     assert_eq!(
-        peer_world.last_radar_event_position(),
+        peer_world.radar_notification_snapshot().last().map(|entry| entry.position),
         None,
         "the same defeated owner is not local in its independent peer world"
     );

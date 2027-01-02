@@ -155,7 +155,7 @@ impl CnCGameEngine {
             .map_or(0, |host| host.play_value("AutosaveMinutes"));
         #[cfg(not(gpui_menu_native))]
         let default_minutes = 0;
-        let preferences = self.control.ui_manager.options_preferences_mut();
+        let preferences = &self.control.preferences;
         if !self.saves.autosave_clock.due(
             frame,
             preferences.get_int_or("AutosaveMinutes", default_minutes),

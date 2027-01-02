@@ -10,7 +10,7 @@ use log::{info, warn};
 use super::super::camera_height::CameraHeight;
 use super::super::types::logical_window_extent_for_mode;
 use super::super::{
-    CnCGameEngine, FrameClock, GameHUD, GameState, NativeBoundaryFailure, NetworkClock,
+    CnCGameEngine, FrameClock, GameState, NativeBoundaryFailure, NetworkClock,
     ResourceManager,
 };
 use crate::subsystem_manager::GameResultsQueueSubsystem;
@@ -50,7 +50,7 @@ impl CnCGameEngine {
         }
         let summary = self.presentation_or_boot_victory_summary(winner);
         let queued_summary = summary.clone();
-        self.outcome.victory_summary = Some(summary.clone());
+        self.outcome.victory_summary = Some(summary);
         if let Err(err) = self
             .application.subsystem_manager
             .get_mut::<GameResultsQueueSubsystem>()
@@ -63,15 +63,12 @@ impl CnCGameEngine {
         self.outcome.match_over = true;
         match winner {
             Some(id) if id == self.current_player_id => {
-                self.control.ui_manager.set_victory_with_summary(id, Some(summary));
                 self.request_state_change(GameState::Victory);
             }
             Some(_) => {
-                self.control.ui_manager.set_defeat_with_summary(Some(summary));
                 self.request_state_change(GameState::Defeat);
             }
             None => {
-                self.control.ui_manager.set_draw_with_summary(Some(summary));
                 // Draw freezes with Defeat (no separate Draw state).
                 self.request_state_change(GameState::Defeat);
             }
@@ -220,7 +217,6 @@ impl CnCGameEngine {
         self.outcome.match_over = false;
         self.pause.game_paused = false;
         self.outcome.victory_summary = None;
-        self.control.ui_manager.clear_victory_screen();
 
         self.clock.frame_counter = 0;
         self.clock.fps = 0.0;
@@ -228,10 +224,7 @@ impl CnCGameEngine {
         self.clock.frame_clock = FrameClock::new();
         NetworkClock::clear_override();
 
-        *self.game_hud_mut() = GameHUD::new();
-        let (hud_w, hud_h) =
-            logical_window_extent_for_mode(&self.application.window, self.host.headless);
-        self.game_hud_mut().resize(hud_w, hud_h);
+        self.control.chat_entry.close();
 
         self.game_logic.view.session_view.camera.camera_position = Vec3::new(0.0, 200.0, 200.0);
         self.game_logic.view.session_view.target = Vec3::new(0.0, 0.0, 0.0);

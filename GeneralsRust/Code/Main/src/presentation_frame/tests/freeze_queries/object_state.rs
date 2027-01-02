@@ -395,16 +395,6 @@ fn production_upgrade_queue_freezes_is_upgrade_and_ratio() {
             .eq_ignore_ascii_case(UPGRADE_AMERICA_FLASHBANG)
     );
     assert!((ro.production.queue[0].progress_ratio - 0.5).abs() < 0.01);
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert!(
-        ui.build_queue.iter().any(|e| {
-            e.template_name
-                .eq_ignore_ascii_case(UPGRADE_AMERICA_FLASHBANG)
-                && (e.percent_complete - 0.5).abs() < 0.01
-        }),
-        "build queue strip freezes upgrade ratio"
-    );
 }
 
 #[test]

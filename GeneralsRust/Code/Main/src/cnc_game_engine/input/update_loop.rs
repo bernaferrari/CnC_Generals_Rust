@@ -255,8 +255,6 @@ impl CnCGameEngine {
                 self.shell.active_menu_shell_hook = None;
                 info!("Menu transition: calling hide_gameplay_layouts");
                 self.hide_gameplay_layouts();
-                self.control.ui_manager.suspend_for_shell_overlay();
-                self.set_runtime_ui_state_projection(Screen::MainMenu);
                 info!("Menu transition: calling prime_subsystems_before_menu_transition");
                 self.prime_subsystems_before_menu_transition()?;
                 if self.is_quitting() {
@@ -269,8 +267,6 @@ impl CnCGameEngine {
             GameState::Loading => {
                 info!("Entering Loading state");
                 setup_loading(self)?;
-                self.control.ui_manager.suspend_for_shell_overlay();
-                self.set_runtime_ui_state_projection(Screen::Loading);
                 self.shell.last_slow_menu_tick_log = None;
             }
             GameState::InGame => {
@@ -279,18 +275,12 @@ impl CnCGameEngine {
                 self.host_set_paused(false);
                 self.hide_shell_menu();
                 self.ensure_gameplay_layouts();
-                self.control.ui_manager
-                    .transition_to_screen(crate::ui::Screen::GameHUD);
-                self.set_runtime_ui_state_projection(Screen::GameHUD);
                 self.host.ui_screen_override = None;
             }
             GameState::Paused => {
                 info!("Entering Paused state");
                 // Freeze game logic, show pause menu
                 self.host_set_paused(true);
-                self.control.ui_manager
-                    .transition_to_screen(crate::ui::Screen::PauseMenu);
-                self.set_runtime_ui_state_projection(Screen::PauseMenu);
             }
             GameState::Exiting => {
                 info!("Entering Exiting state - beginning shutdown");
@@ -298,20 +288,10 @@ impl CnCGameEngine {
             GameState::Victory => {
                 info!("Entering Victory state - match won");
                 self.host_set_paused(true);
-                if self.control.ui_manager.current_screen() != Some(crate::ui::Screen::Victory) {
-                    self.control.ui_manager
-                        .show_match_result(true, self.current_player_id);
-                }
-                self.set_runtime_ui_state_projection(Screen::Victory);
             }
             GameState::Defeat => {
                 info!("Entering Defeat state - match lost");
                 self.host_set_paused(true);
-                if self.control.ui_manager.current_screen() != Some(crate::ui::Screen::Victory) {
-                    self.control.ui_manager
-                        .show_match_result(false, self.current_player_id);
-                }
-                self.set_runtime_ui_state_projection(Screen::Victory);
             }
             GameState::Initializing => {
                 info!("Entering Initializing state");
@@ -599,7 +579,7 @@ impl CnCGameEngine {
             }
             GameState::Paused => {
                 // Paused client residual via host helper.
-                self.host_tick_paused_client(visual_dt, dt);
+                self.host_tick_paused_client(visual_dt);
                 return Ok(None);
             }
             GameState::InGame => {
@@ -611,7 +591,7 @@ impl CnCGameEngine {
             }
             GameState::Victory | GameState::Defeat => {
                 // Endgame client residual via host helper.
-                self.host_tick_endgame_client(visual_dt, dt);
+                self.host_tick_paused_client(visual_dt);
                 return Ok(None);
             }
             GameState::Initializing => {
@@ -708,13 +688,6 @@ impl CnCGameEngine {
                 ) {
                     continue;
                 }
-                let target = if line.target_mask == 0xFF {
-                    crate::ui::ChatTarget::All
-                } else {
-                    crate::ui::ChatTarget::Allies
-                };
-                self.control.chat_panel
-                    .add_player_message(&sender_name, &line.message, target);
                 self.host_push_info_message(&format!("{sender_name}: {}", line.message));
             }
             #[cfg(all(feature = "network", feature = "game_client"))]
@@ -809,9 +782,9 @@ impl CnCGameEngine {
         }
         let hud_started = self.host.update_timings.is_some().then(Instant::now);
         // InGame HUD presentation residual via host helper.
-        self.host_apply_ingame_hud_from_presentation(dt);
+        self.present_ingame_hud();
         // Post-HUD camera/audio/UI/popup-music residual via host helper.
-        self.host_tick_post_presentation_client(visual_dt, dt);
+        self.host_tick_post_presentation_client(visual_dt);
         // defeat/alliance/victory broadcast residual via host helper.
         self.host_broadcast_match_outcome();
         if let Some((timings, started)) = self.host.update_timings.as_mut().zip(hud_started) {

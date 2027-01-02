@@ -67,9 +67,6 @@ impl LobbySlot {
         self.muted
     }
 
-    pub fn set_muted(&mut self, muted: bool) {
-        self.muted = muted;
-    }
     pub fn set_state(&mut self, state: SlotState, name: String, ip: u32) {
         // C++ GameSlot::setState keeps assignments when only AI difficulty changes.
         let label = match state {

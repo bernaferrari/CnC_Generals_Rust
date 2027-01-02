@@ -1,109 +1,6 @@
 use super::*;
 
 #[test]
-fn apply_to_ui_state_overwrites_live_identity_after_mutation() {
-    // Production path: live update_ui_state may run first; apply_to_ui_state must
-    // replace selection health + minimap dots with snapshot-owned values.
-    let mut logic = GameLogic::new();
-    let cfg = golden_skirmish_config("HudIdentity");
-    logic.admit_object_ini_sources([("fixture-objects.ini".into(), "Object HudIdUnit\nEnd\n".into())]).expect("fixture Object content admitted before NewGame");
-    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
-    let mut t = ThingTemplate::new("HudIdUnit");
-    t.set_health(100.0);
-    t.add_kind_of(KindOf::Infantry);
-    t.add_kind_of(KindOf::Selectable);
-    logic.definitions.templates.insert("HudIdUnit".into(), t);
-    let id = logic
-        .create_object("HudIdUnit", Team::USA, glam::Vec3::new(10.0, 0.0, 20.0))
-        .expect("unit");
-    if let Some(p) = logic.get_player_mut(0) {
-        p.selected_objects = vec![id];
-    }
-    if let Some(o) = logic.host_object_mut(id) {
-        o.status.selected = true;
-    }
-
-    let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    // Live world mutates after snapshot (would poison a re-read).
-    if let Some((o, fixture_partition)) = logic.host_object_and_partition_mut(id) {
-        o.set_position_with_partition_owner(
-            glam::Vec3::new(999.0, 0.0, 999.0),
-            0,
-            &mut Default::default(),
-            fixture_partition,
-        );
-        o.active_body_ledger.health.current = 3.0;
-    }
-
-    // Simulate production: live walk first, then presentation overlay.
-    let mut ui = logic.update_ui_state(0);
-    snap.apply_to_ui_state(&mut ui);
-
-    assert!(
-        ui.selected_units.contains(&id),
-        "selection ids from snapshot"
-    );
-    let info = ui
-        .selected_unit_infos
-        .iter()
-        .find(|u| u.object_id == id)
-        .expect("selected_unit_infos from snapshot");
-    assert!(
-        (info.health_current - 100.0).abs() < 0.01,
-        "health must be snapshot 100, not live 3: {}",
-        info.health_current
-    );
-    assert!(
-        !ui.minimap_unit_dots.is_empty(),
-        "minimap dots filled from presentation objects"
-    );
-    assert_eq!(
-        ui.minimap_unit_dots.len(),
-        snap.objects
-            .iter()
-            .filter(|o| !o.destroyed && !o.construction.sold)
-            .count()
-    );
-    assert!(
-        ui.selection_panel.has_positive_health(),
-        "last_ui_state selection panel must carry snapshot health"
-    );
-    assert!(
-        (ui.selection_panel.health_current - 100.0).abs() < 0.01,
-        "selection panel HP from presentation: {}",
-        ui.selection_panel.health_current
-    );
-
-    let mut hud = crate::ui::GameHUD::new();
-    hud.set_show_selection_health(true);
-    snap.apply_to_game_hud_with_selection(&mut hud, ui.selected_unit_infos.clone());
-    assert!(std::ptr::eq(
-        hud.selected_unit_infos(),
-        ui.selected_unit_infos.as_ref()
-    ));
-    assert!(std::sync::Arc::ptr_eq(
-        &ui.selection_panel.unit_infos,
-        &ui.selected_unit_infos
-    ));
-    assert!(std::sync::Arc::ptr_eq(
-        &hud.selection_panel().unit_infos,
-        &ui.selected_unit_infos
-    ));
-    hud.set_show_selection_health(false);
-    snap.apply_to_game_hud_with_selection(&mut hud, ui.selected_unit_infos.clone());
-    assert_eq!(hud.selected_unit_ids(), &[id]);
-    assert_eq!(hud.selection_panel().health_current, 0.0);
-    assert_eq!(hud.selected_unit_infos()[0].health_current, 0.0);
-    assert!(!std::sync::Arc::ptr_eq(
-        &hud.selection_panel().unit_infos,
-        &ui.selected_unit_infos
-    ));
-    assert_eq!(ui.selected_unit_infos[0].health_current, 100.0);
-    assert_eq!(ui.selection_panel.health_current, 100.0);
-    assert_eq!(snap.control_bar_selection_panel().health_current, 100.0);
-}
-
-#[test]
 fn camera_fade_is_frozen_from_the_receiving_interpreter() {
     use generals_sim::scripting::frame::{ScriptFade, TFade};
     let mut logic = GameLogic::new();
@@ -116,70 +13,6 @@ fn camera_fade_is_frozen_from_the_receiving_interpreter() {
     assert_eq!(snap.camera.fade.intensity, 0.5);
     assert_eq!(snap.camera.fade.diffuse, 0xff7f_7f7f);
     assert_eq!(next.camera.fade.fade, 0);
-}
-
-#[test]
-fn minimap_uses_fixed_map_bounds_while_visibility_and_queue_change() {
-    let mut logic = GameLogic::new();
-    let mut template = ThingTemplate::new("Producer");
-    template.set_health(100.0);
-    logic
-        .definitions
-        .templates
-        .insert(template.name.clone(), template);
-    logic
-        .create_object("Producer", Team::USA, Vec3::ZERO)
-        .unwrap();
-    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let mut visible = frame.objects[0].clone();
-    visible.position = Vec3::ZERO;
-    visible.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Clear;
-    let mut hidden = visible.clone();
-    hidden.id = ObjectId(700);
-    hidden.position = Vec3::new(20.0, 0.0, 0.0);
-    hidden.vision.drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
-    hidden.construction.under_construction = true;
-    hidden.construction.construction_percent = 0.25;
-    hidden.production.queue = (0..20)
-        .map(|i| PresentationProductionItem {
-            runtime_entry_identity: 0,
-            template_name: format!("Tank{i}"),
-            progress: 1.0,
-            total_time: 2.0,
-            cost_supplies: 100,
-            is_upgrade: false,
-            progress_ratio: 0.5,
-        })
-        .collect();
-    let mut sold = visible.clone();
-    sold.id = ObjectId(701);
-    sold.position.x = 100.0;
-    sold.construction.sold = true;
-    frame.objects.clear();
-    frame.objects.extend([visible, sold, hidden]);
-    frame.world_env.world_min = [-10.0, 0.0, -30.0];
-    frame.world_env.world_max = [50.0, 0.0, 10.0];
-    frame.messages.beacons = vec![Vec3::new(5.0, 0.0, 0.0)];
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.minimap_unit_dots.len(), 1);
-    let dot = ui.minimap_unit_dots[0].position;
-    assert_eq!((dot.x, dot.y), (10.0 / 60.0, 0.75));
-    let rows = frame.hud_minimap_units();
-    assert_eq!(rows.len(), 1);
-    assert_eq!((rows[0].1, rows[0].2), (dot.x, dot.y));
-    assert_eq!(ui.minimap_beacons[0].position.x, 0.25);
-    assert_eq!(ui.minimap_beacons[0].position.y, 0.75);
-    let beacon = ui.minimap_beacons[0].position;
-    assert_eq!(ui.build_queue.len(), 16);
-    assert_eq!(ui.build_queue[0].time_remaining, 22.5);
-    assert_eq!(ui.build_queue[15].template_name, "Tank14");
-
-    frame.objects.clear();
-    frame.apply_to_ui_state(&mut ui);
-    assert!(ui.build_queue.is_empty() && ui.minimap_unit_dots.is_empty());
-    assert_eq!(ui.minimap_beacons[0].position, beacon);
 }
 
 #[test]
@@ -214,10 +47,6 @@ fn path_and_beacon_presentation() {
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     assert_eq!(frame.messages.new_beacons.len(), 1);
     assert!((frame.messages.new_beacons[0].x - 12.0).abs() < 0.01);
-
-    let mut ui = crate::ui::GameUIState::default();
-    frame.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.new_beacons.len(), 1);
 }
 
 #[test]
@@ -572,7 +401,7 @@ fn human_hides_ai_only_construct_cameo() {
 }
 
 #[test]
-fn presentation_feeds_unit_command_panel_buttons() {
+fn the_selection_decides_which_command_buttons_are_shown() {
     use crate::game_logic::{
         KindOf, Player, Team, ThingTemplate,
         buildings::{BuildingData, BuildingType},
@@ -615,10 +444,8 @@ fn presentation_feeds_unit_command_panel_buttons() {
     }
     logic.select_objects(0, vec![ranger]);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let mut panel = crate::ui::UnitCommandPanel::new();
-    frame.apply_to_unit_command_panel(&mut panel);
-    let names: Vec<_> = panel
-        .commands()
+    let buttons = frame.unit_command_buttons();
+    let names: Vec<_> = buttons
         .iter()
         .map(|c| c.command_name.as_str())
         .collect();
@@ -642,10 +469,8 @@ fn presentation_feeds_unit_command_panel_buttons() {
     }
     logic.select_objects(0, vec![barracks]);
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let mut panel = crate::ui::UnitCommandPanel::new();
-    frame.apply_to_unit_command_panel(&mut panel);
-    let names: Vec<_> = panel
-        .commands()
+    let buttons = frame.unit_command_buttons();
+    let names: Vec<_> = buttons
         .iter()
         .map(|c| c.command_name.as_str())
         .collect();
@@ -695,29 +520,3 @@ fn unit_command_exposes_deploy_for_sentry() {
     );
 }
 
-#[test]
-fn presentation_applies_unit_commands_to_game_hud() {
-    use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
-    let mut logic = GameLogic::new();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    let mut t = ThingTemplate::new("AmericaInfantryRanger");
-    author_retail_command_set(&logic, &mut t);
-    t.add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
-    logic.definitions.templates.insert("AmericaInfantryRanger".into(), t);
-    let id = logic
-        .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
-        .expect("ranger");
-    logic.select_objects(0, vec![id]);
-    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let mut hud = crate::ui::GameHUD::new();
-    frame.apply_to_game_hud(&mut hud);
-    assert!(
-        frame
-            .unit_command_buttons()
-            .iter()
-            .any(|c| c.command_name.eq_ignore_ascii_case("Command_Stop")),
-        "ranger selection must expose Stop for HUD apply residual"
-    );
-}

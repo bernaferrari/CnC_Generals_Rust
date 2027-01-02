@@ -2,31 +2,6 @@ use super::*;
 use crate::cnc_game_engine::gpui_menu_host::native_shell::ShellAction;
 
 impl CnCGameEngine {
-    /// Via `host_route_shell_owned_screen_change`.
-    pub(in crate::cnc_game_engine) fn route_shell_owned_screen_change(
-        &mut self,
-        screen: Screen,
-    ) -> Result<(), String> {
-        // Thin wrapper — shell screen route via host helper.
-        self.host_route_shell_owned_screen_change(screen)
-    }
-
-    /// Screens of the soft UI that the shell owns.
-    pub(in crate::cnc_game_engine) fn host_route_shell_owned_screen_change(
-        &mut self,
-        screen: Screen,
-    ) -> Result<(), String> {
-        // Host shell screen route.
-        match screen {
-            Screen::MainMenu => self.enter_shell_menu_from_runtime_host(None)?,
-            Screen::Options => self.enter_shell_page("Options", ShellAction::Options)?,
-            Screen::Credits => self.enter_shell_page("Credits", ShellAction::Credits)?,
-            Screen::LoadGame => self.enter_shell_page("LoadGame", ShellAction::LoadGame)?,
-            Screen::Skirmish => self.enter_shell_menu_from_runtime_host(Some("Skirmish"))?,
-            _ => {}
-        }
-        Ok(())
-    }
 
     pub(in crate::cnc_game_engine) fn apply_pending_script_camera_requests(&mut self) {
         // Prefer presentation-frozen camera residual when a frame is installed (InGame).
@@ -143,12 +118,6 @@ impl CnCGameEngine {
         }
     }
 
-    /// Via `host_restart_mission_from_ui`.
-    pub(in crate::cnc_game_engine) fn restart_mission_from_ui(&mut self) -> Result<(), String> {
-        // Thin wrapper — restart via host helper.
-        self.host_restart_mission_from_ui()
-    }
-
     /// Menu-state client.
     ///
     /// Shell map tick + script FPS, menu commands, script camera, camera, slow-tick
@@ -242,7 +211,6 @@ impl CnCGameEngine {
             self.shell.last_shell_prewarm_log = Some(Instant::now());
         }
 
-        self.set_runtime_ui_state_projection(Screen::MainMenu);
 
         #[cfg(feature = "game_client")]
         {
@@ -354,7 +322,6 @@ impl CnCGameEngine {
                 .map_err(anyhow::Error::msg)?;
             return Ok(());
         }
-        self.set_runtime_ui_state_projection(Screen::Loading);
         // After loading completes, the state will transition to InGame
         // This is handled by the initialization code setting pending_state
         Ok(())
@@ -364,7 +331,6 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_tick_paused_client(
         &mut self,
         visual_dt: f32,
-        dt: f32,
     ) {
         // Paused client.
         // In paused: update UI and camera, but not game logic
@@ -372,26 +338,6 @@ impl CnCGameEngine {
         // C++ GameClient.cpp:560-565 — snow + Anim2D still run while paused.
         self.host_update_cpp_snow_and_anim2d();
         self.update_camera(visual_dt);
-        self.set_runtime_ui_state_projection(Screen::PauseMenu);
-        if let Err(err) = self.control.ui_manager.update(dt) {
-            warn!("UI manager update failed in paused state: {}", err);
-        }
-    }
-
-    /// Endgame client (Victory/Defeat score screen).
-    pub(in crate::cnc_game_engine) fn host_tick_endgame_client(
-        &mut self,
-        visual_dt: f32,
-        dt: f32,
-    ) {
-        // Endgame client.
-        // End-of-match screen: keep UI alive, game logic frozen.
-        // C++ shows the score screen then transitions to Menu on user input.
-        self.host_update_cpp_snow_and_anim2d();
-        self.update_camera(visual_dt);
-        if let Err(err) = self.control.ui_manager.update(dt) {
-            warn!("UI manager update failed in endgame state: {}", err);
-        }
     }
 
     /// InGame logic frame (host tick + shadow →

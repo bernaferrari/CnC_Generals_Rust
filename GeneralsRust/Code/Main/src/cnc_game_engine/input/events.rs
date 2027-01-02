@@ -59,20 +59,43 @@ fn escape_cancels_one_formation_and_never_rearms_on_repeat() {
 }
 
 impl CnCGameEngine {
-
-
-    /// The UI manager owns the host's only mutable gameplay HUD.
-    pub(super) fn game_hud(&self) -> &GameHUD {
-        self.control.ui_manager.game_hud()
-    }
-
-    /// Deliver to this application's two presentation recipients synchronously.
+    /// Show a line in the message list of the battlefield (`InGameUI::message`).
     pub(super) fn host_push_info_message(&mut self, text: &str) {
         #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.push_hud_message_at(text.to_owned(), self.game_logic.get_frame());
         }
-        self.game_hud_mut().push_info_message(text);
+    }
+
+    /// Show the messages of a frame that this client has not shown yet.
+    pub(super) fn show_new_messages(&mut self, frame: &crate::presentation_frame::PresentationFrame) {
+        let world = self.render.host_direct_visual_world_epoch;
+        for message in self.control.message_feed.unread(world, frame) {
+            let text = self.game_message(message.text, message.args);
+            self.host_push_info_message(&text);
+        }
+    }
+
+    /// Written text stays as it is. A label is looked up and filled in.
+    pub(super) fn game_message(
+        &mut self,
+        text: &str,
+        args: &[generals_presentation::events::TextArg],
+    ) -> String {
+        use crate::presentation_frame::message_feed::{format_args, is_label};
+        use generals_presentation::events::TextArg;
+        if !is_label(text) {
+            return text.to_owned();
+        }
+        let args: Vec<_> = args
+            .iter()
+            .map(|arg| match arg {
+                TextArg::Literal(text) => text.clone(),
+                TextArg::Label(label) => self.game_message(label, &[]),
+                TextArg::Format(label, args) => self.game_message(label, args),
+            })
+            .collect();
+        format_args(&self.receiving_game_text(text).0, &args)
     }
 
     pub(super) fn host_push_localized_info_message(&mut self, key: &str) {
@@ -92,10 +115,6 @@ impl CnCGameEngine {
         {
             (format!("MISSING: '{}'", key.trim()), false)
         }
-    }
-
-    pub(super) fn game_hud_mut(&mut self) -> &mut GameHUD {
-        self.control.ui_manager.game_hud_mut()
     }
 
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
@@ -132,7 +151,6 @@ impl CnCGameEngine {
                 self.simulation.pending_viewport_size = Some((logical_w, logical_h));
             }
             self.resize_tactical_camera(logical_w, logical_h);
-            self.control.ui_manager.resize(logical_w, logical_h);
             #[cfg(feature = "game_client")]
             if let Some(mouse) = self.control.game_client.input_mouse_mut() {
                 mouse.set_mouse_limits(logical_w, logical_h);
@@ -437,7 +455,7 @@ impl CnCGameEngine {
         };
         #[cfg(feature = "game_client")]
         self.inject_game_client_key(physical_key, pressed);
-        let chat_open = self.control.chat_panel.is_open();
+        let chat_open = self.control.chat_entry.is_open();
         let input_enabled = self.lookat_input_enabled();
         if !pressed {
             let Some(press) = finish_key_press(
@@ -470,12 +488,9 @@ impl CnCGameEngine {
                             .iter()
                             .any(|k| self.keyboard.keys_pressed.contains(&Key::Named(*k))) =>
                 {
-                    let Some(ui_key) = press.logical.as_ref().and_then(Self::to_ui_key_code) else {
-                        return Ok(());
-                    };
-                    self.control.ui_manager.handle_hud_letter_hotkey(ui_key);
-                    for sound in self.control.ui_manager.drain_hud_gui_sounds() {
-                        self.play_receiving_ui_cue(sound, None);
+                    #[cfg(gpui_menu_native)]
+                    if let Some(Key::Character(letter)) = &press.logical {
+                        self.press_button_hotkey(letter);
                     }
                 }
                 _ => {}
@@ -485,7 +500,7 @@ impl CnCGameEngine {
         self.camera.look_at_modes.lookat_note_raw_key_activity();
         if repeat {
             if chat_open {
-                self.route_key_to_chat_panel(key);
+                self.route_key_to_chat(key);
             }
             return Ok(());
         }
@@ -499,19 +514,9 @@ impl CnCGameEngine {
             },
         );
         if chat_open {
-            self.route_key_to_chat_panel(key);
+            self.route_key_to_chat(key);
             return Ok(());
         }
-        if matches!(
-                self.transition.current_state,
-                GameState::InGame | GameState::Paused | GameState::Menu
-            )
-            && let Some(ui_key) = Self::to_ui_key_code(key)
-            && self.host_ui_owns_press(ui_key, input_enabled)?
-        {
-            return Ok(());
-        }
-
         let modifier = matches!(
             key,
             Key::Named(NamedKey::Control | NamedKey::Alt | NamedKey::Shift)
@@ -553,38 +558,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    fn host_ui_owns_press(
-        &mut self,
-        key: crate::ui::KeyCode,
-        input_enabled: bool,
-    ) -> Result<bool, String> {
-        #[cfg(feature = "game_client")]
-        {
-            self.with_receiving_menu_effects_and_ui(|ui, terrain_lod, effects| {
-                route_host_ui_key_with_terrain_lod(
-                    ui,
-                    key,
-                    false,
-                    input_enabled,
-                    Some(terrain_lod),
-                    Some(effects),
-                )
-            })
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let mut terrain_lod = |_reduction| {};
-            Ok(route_host_ui_key_with_terrain_lod(
-                &mut self.control.ui_manager,
-                key,
-                false,
-                input_enabled,
-                Some(&mut terrain_lod),
-                None,
-            ))
-        }
-    }
-
     /// Return a retail control-group slot only for the physical number row.
     ///
     /// C++ `CommandMap.ini` uses `KEY_0` through `KEY_9` for the team commands;
@@ -624,12 +597,9 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         self.inject_game_client_mouse_move(logical_x, logical_y);
-        let mx = logical_x as i32;
-        let my = logical_y as i32;
         if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             mouse.set_cursor_tooltip(String::new(), None, None, None);
         }
-        self.control.ui_manager.handle_mouse_move(mx, my);
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             // LookAt uses the screen pixel while panning. Picking against the
             // old view on each motion is redundant with the camera update and
@@ -650,8 +620,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    /// Mouse buttons over the world and Main's own screens. GPUI pages take
-    /// their clicks before this.
+    /// Mouse buttons over the world. GPUI pages take their clicks before this.
     pub(super) fn handle_mouse_button_input(
         &mut self,
         button: MouseButton,
@@ -661,8 +630,6 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        let x = self.pointer.mouse_position.0 as i32;
-        let y = self.pointer.mouse_position.1 as i32;
         #[cfg(feature = "game_client")]
         {
             self.inject_game_client_mouse_button(button, pressed);
@@ -675,63 +642,11 @@ impl CnCGameEngine {
         if in_world {
             self.update_mouse_world_position();
         }
-        let mut hud_consumed = false;
-        // While a script has disabled input, pause and system screens stay
-        // clickable but the gameplay HUD doesn't.
-        let ui_click_allowed = !in_world
-            || self.lookat_input_enabled()
-            || self.control.ui_manager.current_screen() != Some(Screen::GameHUD);
-        // The shell takes every click while it is up (C++ WindowXlat).
-        if let Some(ui_button) = Self::to_ui_mouse_button(button)
-            && !self.control.game_client.ui_owner().shell_is_active()
-        {
-            if pressed && ui_click_allowed {
-                let used = self.with_receiving_menu_effects_and_ui(|ui, terrain_lod, effects| {
-                    ui.handle_mouse_click_with_terrain_lod_and_effects(
-                        x,
-                        y,
-                        ui_button,
-                        Some(terrain_lod),
-                        Some(effects),
-                    )
-                });
-                hud_consumed = in_world && used?;
-            }
-            self.control.ui_manager.handle_mouse_move(x, y);
-        }
-        // C++ GameWinBlockInput GWM_LEFT_UP: drag released on the control bar
-        // is a clean cancel, so the marquee cannot stay latched.
-        // C++ WindowXlat.cpp:186-192: if placement is already anchored, force
-        // KEEP the raw LMB-up so PlaceEventTranslator can still confirm.
-        if in_world
-            && matches!(button, MouseButton::Left)
-            && !pressed
-            && hud_consumed
-        {
-            let placement_anchored = self.orders.pending_structure_placement.as_ref()
-                .is_some_and(|pending| pending.anchor.is_some());
-            if placement_anchored && self.lookat_input_enabled() {
-                let physical_lmb_gesture = matches!(origin, MouseInputOrigin::Physical)
-                    && self.pointer.lmb_context_started_physically;
-                self.handle_left_release(origin, physical_lmb_gesture);
-                self.pointer.lmb_context_started_physically = false;
-            } else {
-                self.cancel_area_select_from_control_bar();
-            }
-        }
-
-        // Re-read after HUD callbacks: a pause-owning callback may have
-        // changed input enablement during this very button event.
         let world_input_enabled = self.lookat_input_enabled();
         // WindowXlat marks raw mouse input used while input is disabled, so
         // SelectionXlat/LookAtXlat never observe the release. Terminate the
         // client gesture locally without executing selection/order/camera gameplay.
-        // A world pan can end over a HUD button. Unlock the camera even
-        // when that button consumed the release, without issuing an order.
-        let pan_ended_on_hud = button == MouseButton::Right
-            && hud_consumed
-            && self.has_world_right_press();
-        if in_world && !pressed && (!world_input_enabled || pan_ended_on_hud) {
+        if in_world && !pressed && !world_input_enabled {
             match button {
                 MouseButton::Left => {
                     self.cancel_world_left_press();
@@ -747,7 +662,7 @@ impl CnCGameEngine {
             }
         }
 
-        if in_world && !hud_consumed && world_input_enabled {
+        if in_world && world_input_enabled {
             let targeting_active =
                 self.orders.pending_map_command.is_some() || self.orders.pending_structure_placement.is_some();
             let world_action =
@@ -847,96 +762,4 @@ impl CnCGameEngine {
         Ok(())
     }
 
-
-
-
-
-
-
-
-
-
-
-    pub(super) fn to_ui_mouse_button(button: MouseButton) -> Option<crate::ui::MouseButton> {
-        match button {
-            MouseButton::Left => Some(crate::ui::MouseButton::Left),
-            MouseButton::Right => Some(crate::ui::MouseButton::Right),
-            MouseButton::Middle => Some(crate::ui::MouseButton::Middle),
-            MouseButton::Back => Some(crate::ui::MouseButton::Other(4)),
-            MouseButton::Forward => Some(crate::ui::MouseButton::Other(5)),
-            MouseButton::Other(id) => Some(crate::ui::MouseButton::Other(id as u8)),
-        }
-    }
-
-    pub(super) fn to_ui_key_code(key: &Key) -> Option<crate::ui::KeyCode> {
-        match key {
-            Key::Named(NamedKey::Escape) => Some(crate::ui::KeyCode::Escape),
-            Key::Named(NamedKey::Enter) => Some(crate::ui::KeyCode::Enter),
-            Key::Named(NamedKey::Space) => Some(crate::ui::KeyCode::Space),
-            Key::Named(NamedKey::Tab) => Some(crate::ui::KeyCode::Tab),
-            Key::Named(NamedKey::Backspace) => Some(crate::ui::KeyCode::Backspace),
-            Key::Named(NamedKey::Delete) => Some(crate::ui::KeyCode::Delete),
-            Key::Named(NamedKey::Home) => Some(crate::ui::KeyCode::Home),
-            Key::Named(NamedKey::End) => Some(crate::ui::KeyCode::End),
-            Key::Named(NamedKey::ArrowLeft) => Some(crate::ui::KeyCode::Left),
-            Key::Named(NamedKey::ArrowRight) => Some(crate::ui::KeyCode::Right),
-            Key::Named(NamedKey::ArrowUp) => Some(crate::ui::KeyCode::Up),
-            Key::Named(NamedKey::ArrowDown) => Some(crate::ui::KeyCode::Down),
-            Key::Named(NamedKey::F1) => Some(crate::ui::KeyCode::F1),
-            Key::Named(NamedKey::F2) => Some(crate::ui::KeyCode::F2),
-            Key::Named(NamedKey::F3) => Some(crate::ui::KeyCode::F3),
-            Key::Named(NamedKey::F4) => Some(crate::ui::KeyCode::F4),
-            Key::Named(NamedKey::F5) => Some(crate::ui::KeyCode::F5),
-            Key::Named(NamedKey::F6) => Some(crate::ui::KeyCode::F6),
-            Key::Named(NamedKey::F7) => Some(crate::ui::KeyCode::F7),
-            Key::Named(NamedKey::F8) => Some(crate::ui::KeyCode::F8),
-            Key::Named(NamedKey::F9) => Some(crate::ui::KeyCode::F9),
-            Key::Named(NamedKey::F10) => Some(crate::ui::KeyCode::F10),
-            Key::Named(NamedKey::F11) => Some(crate::ui::KeyCode::F11),
-            Key::Named(NamedKey::F12) => Some(crate::ui::KeyCode::F12),
-            Key::Character(ch) if ch.len() == 1 => {
-                let c = ch.chars().next()?;
-                match c.to_ascii_uppercase() {
-                    'A' => Some(crate::ui::KeyCode::A),
-                    'B' => Some(crate::ui::KeyCode::B),
-                    'C' => Some(crate::ui::KeyCode::C),
-                    'D' => Some(crate::ui::KeyCode::D),
-                    'E' => Some(crate::ui::KeyCode::E),
-                    'F' => Some(crate::ui::KeyCode::F),
-                    'G' => Some(crate::ui::KeyCode::G),
-                    'H' => Some(crate::ui::KeyCode::H),
-                    'I' => Some(crate::ui::KeyCode::I),
-                    'J' => Some(crate::ui::KeyCode::J),
-                    'K' => Some(crate::ui::KeyCode::K),
-                    'L' => Some(crate::ui::KeyCode::L),
-                    'M' => Some(crate::ui::KeyCode::M),
-                    'N' => Some(crate::ui::KeyCode::N),
-                    'O' => Some(crate::ui::KeyCode::O),
-                    'P' => Some(crate::ui::KeyCode::P),
-                    'Q' => Some(crate::ui::KeyCode::Q),
-                    'R' => Some(crate::ui::KeyCode::R),
-                    'S' => Some(crate::ui::KeyCode::S),
-                    'T' => Some(crate::ui::KeyCode::T),
-                    'U' => Some(crate::ui::KeyCode::U),
-                    'V' => Some(crate::ui::KeyCode::V),
-                    'W' => Some(crate::ui::KeyCode::W),
-                    'X' => Some(crate::ui::KeyCode::X),
-                    'Y' => Some(crate::ui::KeyCode::Y),
-                    'Z' => Some(crate::ui::KeyCode::Z),
-                    '0' => Some(crate::ui::KeyCode::Key0),
-                    '1' => Some(crate::ui::KeyCode::Key1),
-                    '2' => Some(crate::ui::KeyCode::Key2),
-                    '3' => Some(crate::ui::KeyCode::Key3),
-                    '4' => Some(crate::ui::KeyCode::Key4),
-                    '5' => Some(crate::ui::KeyCode::Key5),
-                    '6' => Some(crate::ui::KeyCode::Key6),
-                    '7' => Some(crate::ui::KeyCode::Key7),
-                    '8' => Some(crate::ui::KeyCode::Key8),
-                    '9' => Some(crate::ui::KeyCode::Key9),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-    }
 }

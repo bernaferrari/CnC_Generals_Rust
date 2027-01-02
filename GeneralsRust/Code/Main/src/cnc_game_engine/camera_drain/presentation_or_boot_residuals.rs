@@ -279,15 +279,6 @@ impl CnCGameEngine {
             .unwrap_or_default()
     }
 
-    pub(in crate::cnc_game_engine) fn presentation_or_boot_diplomacy_players(
-        &self,
-    ) -> &[crate::presentation_frame::PresentationPlayerInfo] {
-        self.last_presentation_frame()
-            .map(|frame| frame.players.as_slice())
-            .or(self.match_view.diplomacy_players.as_deref())
-            .unwrap_or_default()
-    }
-
     pub(in crate::cnc_game_engine) fn presentation_or_boot_logic_frame(&self) -> u32 {
         self.last_presentation_frame()
             .map(|frame| frame.frame.0)

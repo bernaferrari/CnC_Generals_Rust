@@ -120,7 +120,7 @@ fn stalled_display(case: Stall) {
         )),
         pipeline_assets: None,
         audio_adapter: None,
-        ui_recorder: RecordedUiEffects::new(Default::default(), false, None, Vec::new()),
+        ui_recorder: RecordedUiEffects::new(Default::default(), None, Vec::new()),
         host_epoch: 17,
         local_player_id: 0,
         drawable_policy: policy,
@@ -543,10 +543,10 @@ fn missed_draws_deliver_repeated_radar_and_beacon_receipts_in_order_once() {
 fn missed_draws_retain_script_messages_once_in_publication_order() {
     let mut world = GameLogic::new();
     let mut receipts = DeferredPresentation::default();
-    let mut hud = crate::ui::GameHUD::new();
+    let mut feed = crate::presentation_frame::message_feed::MessageFeed::default();
     world.push_script_ui_message("Seen");
     let query = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
-    query.apply_events_to_game_hud(&mut hud);
+    assert_eq!(feed.unread(1, &query).len(), 1);
     for text in ["First", "Again", "Again"] {
         world.push_script_ui_message(text);
         let mut frame = PresentationFrame::try_publish(&mut world, 0, None, false).unwrap();
@@ -558,9 +558,8 @@ fn missed_draws_retain_script_messages_once_in_publication_order() {
     let expected = ["Seen", "First", "Again", "Again", "Last"];
     assert_eq!(latest.messages.new_script_messages, expected);
     assert_eq!(latest.messages.script_messages, expected);
-    latest.apply_events_to_game_hud(&mut hud);
-    latest.apply_events_to_game_hud(&mut hud);
-    assert_eq!(hud.message_count_for_test(), expected.len());
+    assert_eq!(feed.unread(1, &latest).len(), expected.len() - 1);
+    assert!(feed.unread(1, &latest).is_empty());
 }
 
 #[cfg(feature = "game_client")]

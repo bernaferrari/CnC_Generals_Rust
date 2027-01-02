@@ -483,7 +483,7 @@ fn mixed_unit_and_research_completion_receipts_follow_each_actual_producer_visit
         for (index, id) in producers.iter().copied().enumerate() {
             let mut building = BuildingData::new(BuildingType::WarFactory);
             if (index == 0) == unit_first {
-                assert!(building.add_to_queue("ReceivingOrderedUnit".into(), &unit));
+                assert!(building.add_to_queue_with_quantity("ReceivingOrderedUnit".into(), &unit, 1));
                 building.production_queue[0].total_time = 0.0;
             } else {
                 assert!(owner.get_player_mut(0).unwrap().queue_upgrade(

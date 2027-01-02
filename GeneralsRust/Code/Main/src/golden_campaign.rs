@@ -546,17 +546,14 @@ fn run_campaign_mission(
         {
             // Presentation resolves UI content through this world's services.
             // The standalone gate does not install an application at startup.
-            let hud = logic.with_own_services_mut(|world| {
-                let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(
-                    world, player,
-                ).map_err(generals_sim::GameLogicError::Configuration)?;
-                let mut hud = crate::ui::GameUIState::default();
-                frame.apply_to_ui_state(&mut hud);
-                Ok::<_, generals_sim::GameLogicError>(hud)
+            let caption = logic.with_own_services_mut(|world| {
+                crate::presentation_frame::PresentationFrame::try_build_from_logic(world, player)
+                    .map(|frame| frame.captions.military_caption)
+                    .map_err(generals_sim::GameLogicError::Configuration)
             })?;
-            if hud.military_caption.as_deref() == logic.military_caption_text() {
+            if caption.as_deref() == logic.military_caption_text() {
                 first_caption_frame = Some(logic.get_frame());
-                first_caption_label = hud.military_caption;
+                first_caption_label = caption;
             }
         }
     }

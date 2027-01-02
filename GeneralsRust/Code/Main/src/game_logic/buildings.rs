@@ -304,10 +304,6 @@ impl BuildingData {
         }
     }
 
-    pub fn add_to_queue(&mut self, template_name: String, template: &ThingTemplate) -> bool {
-        self.add_to_queue_with_quantity(template_name, template, 1)
-    }
-
     /// Enqueue with ProductionUpdate QuantityModifier residual count.
     pub fn add_to_queue_with_quantity(
         &mut self,

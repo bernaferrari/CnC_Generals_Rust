@@ -561,6 +561,7 @@ impl GeneralsGpuiHostView {
                     .children(self.native_observer(window, cx))
                     .children(self.production_browser(window, cx))
                     .children(self.alert_history(window, cx))
+                    .children(self.chat_line(window))
                     .children(self.native_pointer(window))
             })
             .children(self.transport(window, cx))

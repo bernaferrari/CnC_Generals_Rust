@@ -88,20 +88,6 @@ impl MinimapCoordinates {
         )
     }
 
-    /// Convert minimap click position to world coordinates
-    pub fn minimap_to_world(&self, minimap_pos: Vec2) -> Vec3 {
-        let width = self.minimap_width.max(1.0e-4);
-        let height = self.minimap_height.max(1.0e-4);
-        let x_ratio = ((minimap_pos.x - self.screen_pos.x) / width).clamp(0.0, 1.0);
-        let z_ratio = ((minimap_pos.y - self.screen_pos.y) / height).clamp(0.0, 1.0);
-
-        Vec3::new(
-            self.world_min.x + x_ratio * (self.world_max.x - self.world_min.x),
-            0.0, // Y coordinate will be determined by terrain height
-            self.world_min.z + z_ratio * (self.world_max.z - self.world_min.z),
-        )
-    }
-
     /// C++ `Radar::localPixelToRadar` + `radarToWorld`: letterbox bars miss,
     /// Y is inverted so world +Z (north) is up.
     pub fn letterboxed_click_to_world(&self, screen_pos: Vec2) -> Option<Vec3> {
@@ -122,13 +108,6 @@ impl MinimapCoordinates {
         ))
     }
 
-    /// Check if a screen position is within the minimap bounds
-    pub fn contains_screen_pos(&self, screen_pos: Vec2) -> bool {
-        screen_pos.x >= self.screen_pos.x
-            && screen_pos.x <= self.screen_pos.x + self.minimap_width
-            && screen_pos.y >= self.screen_pos.y
-            && screen_pos.y <= self.screen_pos.y + self.minimap_height
-    }
 }
 
 #[cfg(test)]
@@ -150,16 +129,6 @@ mod tests {
         let minimap_pos = coords.world_to_minimap(world_pos);
         assert_eq!(minimap_pos.x, 138.0); // 10 + 128
         assert_eq!(minimap_pos.y, 138.0); // 10 + 128
-
-        // Test minimap to world
-        let minimap_click = Vec2::new(138.0, 138.0);
-        let world_result = coords.minimap_to_world(minimap_click);
-        assert!((world_result.x - 512.0).abs() < 0.1);
-        assert!((world_result.z - 512.0).abs() < 0.1);
-
-        // Test bounds checking
-        assert!(coords.contains_screen_pos(Vec2::new(50.0, 50.0)));
-        assert!(!coords.contains_screen_pos(Vec2::new(300.0, 300.0)));
     }
 
     #[test]
@@ -212,10 +181,5 @@ mod tests {
         let px = coords.world_to_minimap(off_world);
         assert!((px.x - 10.0).abs() < 0.1);
         assert!((px.y - 138.0).abs() < 0.1);
-
-        let off_screen = Vec2::new(-50.0, 400.0);
-        let world = coords.minimap_to_world(off_screen);
-        assert!((world.x - 0.0).abs() < 0.1);
-        assert!((world.z - 1000.0).abs() < 0.1);
     }
 }

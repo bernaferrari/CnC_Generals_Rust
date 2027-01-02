@@ -14,6 +14,10 @@ fn world_with_unit(position: Vec3) -> (GameLogic, ObjectId) {
     (logic, id)
 }
 
+fn taken(logic: &mut GameLogic) -> Vec<String> {
+    logic.take_radar_notifications().into_iter().map(|entry| entry.text).collect()
+}
+
 fn frozen_radar(logic: &mut GameLogic) -> Vec<(String, Vec3, u8)> {
     PresentationFrame::try_build_from_logic(logic, 0).unwrap()
         .events
@@ -56,16 +60,14 @@ fn radar_owner_interleaved_freeze_and_ui_drain_stay_in_their_world() {
         "freeze must not drain or advance radar"
     );
     assert_eq!(frozen_radar(&mut b), vec![("B ally".into(), b_position, 2)]);
-    let a_ui = a.update_ui_state(0);
-    assert_eq!(a_ui.radar_messages, vec!["A attack", "A generic"]);
-    assert_eq!(a_ui.radar_events[0].position, Some(a_position));
+    assert_eq!(taken(&mut a), vec!["A attack", "A generic"]);
     assert!(a.radar_notification_snapshot().is_empty());
     assert_eq!(
         b.radar_notification_snapshot().len(),
         1,
         "draining A must leave B pending"
     );
-    assert_eq!(b.update_ui_state(0).radar_messages, vec!["B ally"]);
+    assert_eq!(taken(&mut b), vec!["B ally"]);
     assert!(b.radar_notification_snapshot().is_empty());
 }
 
@@ -87,8 +89,8 @@ fn radar_owner_reset_clears_only_its_world_and_allows_reused_ids() {
         .expect("reused slot");
     assert_eq!(new_id, a_id);
     a.queue_radar_message_at("new A", Vec3::Y, RadarKind::Attack);
-    assert_eq!(a.update_ui_state(0).radar_messages, vec!["new A"]);
-    assert_eq!(b.update_ui_state(0).radar_messages, vec!["keep B"]);
+    assert_eq!(taken(&mut a), vec!["new A"]);
+    assert_eq!(taken(&mut b), vec!["keep B"]);
 }
 
 #[test]
@@ -119,7 +121,7 @@ fn radar_owner_preserves_fifo_and_timestamps_without_kind_dedup() {
         vec![0.0, 0.499, 0.499, 0.5]
     );
     assert_eq!(
-        logic.update_ui_state(0).radar_messages,
+        taken(&mut logic),
         vec!["first", "same kind rapid", "independent kind", "at boundary"]
     );
     assert!(logic.radar_notification_snapshot().is_empty());
@@ -157,11 +159,11 @@ fn radar_owner_snapshot_restore_into_staging_world_does_not_import_pending_ui_te
     );
     staging.queue_radar_message_at("staging only", Vec3::Y, RadarKind::Ally);
     assert_eq!(
-        staging.update_ui_state(0).radar_messages,
+        taken(&mut staging),
         vec!["staging only"]
     );
     assert_eq!(
-        neighbor.update_ui_state(0).radar_messages,
+        taken(&mut neighbor),
         vec!["neighbor pending"]
     );
 }

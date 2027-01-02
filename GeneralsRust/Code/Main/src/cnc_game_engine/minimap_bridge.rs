@@ -12,6 +12,13 @@ pub(super) struct RadarPress {
     pub(super) right_button: bool,
 }
 
+/// What a press on the radar does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RadarAction {
+    Pan,
+    Order,
+}
+
 impl RadarPress {
     /// The right and bottom edges belong to the next pixel.
     fn is_inside_chart(&self) -> bool {
@@ -62,10 +69,8 @@ impl CnCGameEngine {
         // maps the point to the world and checks what the player has explored.
         let [x, y] = press.position;
         let x = left + width - 1 - (x - left);
-        self.handle_minimap_interaction(MinimapInteraction {
-            screen_position: crate::ui::UiPos2::new(x as f32, y as f32),
-            kind: if pan { MinimapActionKind::LeftClick } else { MinimapActionKind::RightClick },
-        });
+        let action = if pan { RadarAction::Pan } else { RadarAction::Order };
+        self.handle_minimap_interaction(Vec2::new(x as f32, y as f32), action);
         if !dragging && let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.set_attack_move_to_mode(false);
         }

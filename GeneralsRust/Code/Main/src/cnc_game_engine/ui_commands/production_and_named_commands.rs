@@ -293,36 +293,6 @@ impl CnCGameEngine {
             .or_else(|| selected.first().copied())
     }
 
-    pub(super) fn cancel_unit_production_from_ui(
-        &mut self,
-        production_id: u32,
-        queue_index: usize,
-    ) {
-        if let Some(id) = self.selected_producer_for_cancel() {
-            let index = if production_id == 0 {
-                queue_index
-            } else {
-                production_id as usize
-            };
-            self.host_queue_cancel_production_at_index(self.current_player_id, id, index);
-        }
-    }
-
-    pub(super) fn cancel_upgrade_production_from_ui(&mut self, upgrade_name: String) {
-        // CancelUpgrade refunds and removes the entry by name. A second
-        // cancellation by index would remove the next item in the queue.
-        if let Some(id) = self.selected_producer_for_cancel() {
-            self.host_admit_user_command(crate::command_system::GameCommand {
-                command_type: crate::command_system::CommandType::CancelUpgrade { upgrade_name },
-                player_id: self.current_player_id,
-                command_id: 0,
-                timestamp: game_engine::common::clock::wall_time(),
-                selected_units: vec![id],
-                modifier_keys: crate::command_system::ModifierKeys::default(),
-            });
-        }
-    }
-
     pub(super) fn modern_production_enabled(&self) -> bool {
         // The displayed mode owns density and group actions between ticks.
         self.modern_camera_enabled()

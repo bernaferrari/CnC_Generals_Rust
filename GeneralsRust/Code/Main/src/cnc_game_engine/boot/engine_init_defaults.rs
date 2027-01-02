@@ -9,6 +9,7 @@ impl Default for PauseState {
             quit_menu_host_active: false,
             popup_host_pause_owned: false,
             popup_host_pause_music: false,
+            by_player: false,
         }
     }
 }

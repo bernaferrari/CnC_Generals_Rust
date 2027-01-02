@@ -74,7 +74,6 @@ pub(crate) struct SnapshotCache {
 /// Radar notices and the deadlines and counters for EVA announcements.
 pub(super) struct PlayerAlerts {
     pub(super) radar_notifications: RadarNotifications,
-    pub(super) last_radar_event: Option<RadarEntry>,
     /// C++ Radar tryUnderAttackEvent throttle (frame, xz pos).
     pub(super) under_attack_event_history: Vec<(u32, f32, f32)>,
     /// EVA BaseUnderAttack residual honesty fires.
@@ -97,7 +96,6 @@ impl Default for PlayerAlerts {
     fn default() -> Self {
         Self {
             radar_notifications: RadarNotifications::new(),
-            last_radar_event: None,
             under_attack_event_history: Vec::new(),
             eva_base_under_attack: 0,
             eva_ally_under_attack: 0,
@@ -113,7 +111,6 @@ impl Default for PlayerAlerts {
 impl PlayerAlerts {
     pub(super) fn clear(&mut self) {
         self.radar_notifications.clear(); // C++ InGameUI::reset/freeMessageResources.
-        self.last_radar_event = None;
         self.under_attack_event_history.clear();
         self.eva_base_under_attack = 0;
         self.eva_ally_under_attack = 0;

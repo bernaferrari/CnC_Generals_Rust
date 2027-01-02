@@ -366,7 +366,7 @@ impl CnCGameEngine {
             && !self.presentation_or_boot_in_replay_game()
             && self.lookat_input_enabled()
             && !self.game_logic.cinematic_letterbox()
-            && !self.control.chat_panel.is_open()
+            && !self.control.chat_entry.is_open()
             && !self.pointer.is_mmb_rotating
             && !self.host_is_selecting()
             && !self.host_quit_menu_blocks_world_selection()
@@ -729,7 +729,7 @@ impl CnCGameEngine {
             || !self.host_effective_input_enabled()
             || self.game_logic.cinematic_letterbox()
             || self.host_quit_menu_blocks_world_selection()
-            || self.control.chat_panel.is_open()
+            || self.control.chat_entry.is_open()
         {
             return None;
         }
@@ -1347,7 +1347,7 @@ impl CnCGameEngine {
             && !self.presentation_or_boot_in_replay_game()
             && self.orders.pending_map_command.is_none()
             && self.orders.pending_structure_placement.is_none()
-            && !self.control.chat_panel.is_open()
+            && !self.control.chat_entry.is_open()
             && !self.game_logic.cinematic_letterbox()
             && !self.host_quit_menu_blocks_world_selection()
             && self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Control))

@@ -922,26 +922,6 @@ impl CnCGameEngine {
         }
     }
 
-    /// Cycle construction panel tab (`[` / `]`).
-    pub(super) fn cycle_construction_tab(&mut self, delta: i32) {
-        use crate::ui::ConstructionTab;
-        if !self.game_hud_mut().construction_panel.is_visible() {
-            return;
-        }
-        let tabs = [
-            ConstructionTab::Buildings,
-            ConstructionTab::Infantry,
-            ConstructionTab::Vehicles,
-            ConstructionTab::Aircraft,
-        ];
-        let cur = self.game_hud_mut().construction_panel.current_tab();
-        let idx = tabs.iter().position(|t| *t == cur).unwrap_or(0) as i32;
-        let n = tabs.len() as i32;
-        let next = (((idx + delta) % n) + n) % n;
-        let tab = tabs[next as usize];
-        self.game_hud_mut().construction_panel.force_tab(tab);
-    }
-
     /// Select every own unit of a group. An empty group keeps the selection and says so.
     pub(super) fn select_group(&mut self, group: UnitGroup) {
         let Some(frame) = self.last_presentation_frame.as_ref() else { return };
@@ -1068,7 +1048,6 @@ impl CnCGameEngine {
     pub(super) fn toggle_health_bars_hotkey(&mut self) {
         self.overlays.show_health_bars = !self.overlays.show_health_bars;
         let mode = self.displayed_health_bar_mode();
-        self.game_hud_mut().set_show_selection_health(mode != 3);
         self.host_push_info_message(match mode {
             1 => "Health bars include damaged units.",
             2 => "Health bars always visible.",

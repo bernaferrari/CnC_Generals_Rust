@@ -17,7 +17,7 @@ use crate::lock_or_recover;
 use crate::skirmish_config::{
     GameRulesSnapshot, SkirmishMatchConfig, SkirmishPlayerTemplateSelection, SkirmishSlotConfig,
 };
-use crate::ui::skirmish_menu::MAX_SLOTS;
+use game_engine::common::system::skirmish_game_info::SKIRMISH_MAX_SLOTS as MAX_SLOTS;
 use game_engine::common::well_known_keys::{key_player_faction, key_player_name};
 
 /// Minimum slot count for a synthesized Skirmish: the local human plus at

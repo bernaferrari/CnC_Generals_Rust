@@ -2,41 +2,6 @@
 
 use super::*;
 
-fn ui_faction_name(f: Faction) -> String {
-    match f {
-        Faction::USA => "USA".into(),
-        Faction::China => "China".into(),
-        Faction::GLA => "GLA".into(),
-        Faction::Random => "Random".into(),
-    }
-}
-
-fn ui_player_template_selection(faction: Faction) -> SkirmishPlayerTemplateSelection {
-    match faction {
-        Faction::USA => SkirmishPlayerTemplateSelection::base_faction("USA"),
-        Faction::China => SkirmishPlayerTemplateSelection::base_faction("China"),
-        Faction::GLA => SkirmishPlayerTemplateSelection::base_faction("GLA"),
-        Faction::Random => SkirmishPlayerTemplateSelection::Random,
-    }
-}
-
-fn difficulty_from_player_type(t: PlayerType) -> Option<AIDifficulty> {
-    match t {
-        PlayerType::EasyAI => Some(AIDifficulty::Easy),
-        PlayerType::MediumAI => Some(AIDifficulty::Medium),
-        PlayerType::HardAI => Some(AIDifficulty::Hard),
-        _ => None,
-    }
-}
-
-fn difficulty_name(d: AIDifficulty) -> String {
-    match d {
-        AIDifficulty::Easy => "Easy".into(),
-        AIDifficulty::Medium => "Medium".into(),
-        AIDifficulty::Hard => "Hard".into(),
-    }
-}
-
 pub(super) fn parse_difficulty(s: &str) -> AIDifficulty {
     match s.to_ascii_lowercase().as_str() {
         "easy" => AIDifficulty::Easy,
@@ -44,50 +9,6 @@ pub(super) fn parse_difficulty(s: &str) -> AIDifficulty {
         "brutal" => AIDifficulty::Hard,
         _ => AIDifficulty::Medium,
     }
-}
-
-/// Build match config from live skirmish menu state (shipped UI path).
-pub fn config_from_skirmish_menu(
-    map: &str,
-    rules: &GameRules,
-    slots: &[GameSlot],
-    random_seed: u32,
-) -> SkirmishMatchConfig {
-    let mut out_slots = Vec::with_capacity(MAX_SLOTS);
-    for slot in slots.iter().take(MAX_SLOTS) {
-        let is_active = !matches!(slot.player_type, PlayerType::Open | PlayerType::Closed);
-        let is_human = matches!(slot.player_type, PlayerType::Human);
-        let ai = difficulty_from_player_type(slot.player_type);
-        out_slots.push(SkirmishSlotConfig {
-            slot_index: slot.slot_index,
-            is_human,
-            is_active,
-            player_template: ui_player_template_selection(slot.faction),
-            faction: ui_faction_name(slot.faction),
-            color_rgb: slot.color.to_rgb(),
-            team: slot.team,
-            start_position: slot.start_position,
-            player_name: slot.player_name.clone(),
-            ai_difficulty: ai.map(difficulty_name),
-        });
-    }
-    let mut config = SkirmishMatchConfig {
-        source_game_info: None,
-        recorded_palette: None,
-        map: map.to_string(),
-        // The fallback owns this retained seed before Start. Its caller
-        // owns this retained seed explicitly; do not synthesize a transient
-        // wall-clock value and present it as C++ GameInfo parity.
-        random_seed,
-        old_factions_only: false,
-        rules: GameRulesSnapshot::from(rules),
-        slots: out_slots,
-    };
-    #[cfg(feature = "game_client")]
-    {
-        config.source_game_info = fallback_admission::observe_start(&config, slots);
-    }
-    config
 }
 
 /// Golden skirmish: USA human vs Medium GLA AI on a fixed map name.

@@ -1,7 +1,7 @@
-//! Headless retail checks. These exercise UI consumers, decoded audio samples,
-//! and the particle mesh, without claiming a visible window or speaker output.
+//! Headless retail checks. These exercise decoded audio samples and
+//! the particle mesh, without claiming a visible window or speaker output.
 
-use super::{ShellSmokeResult, run_shell_session};
+use super::{ShellSmokeResult, run_session};
 use crate::assets::sound_effects::SoundEffectsTable;
 use crate::game_logic::GameLogic;
 use game_engine::common::system::file::FileAccess;
@@ -16,7 +16,7 @@ pub fn run_retail_presentation_smoke(
 ) -> generals_sim::GameLogicResult<ShellSmokeResult> {
     let mut logic = GameLogic::new();
     logic.with_own_services_mut(|logic| {
-        let mut result = run_shell_session(logic, frames)?;
+        let mut result = run_session(logic, frames)?;
         let audio = decode_menu_sounds(logic);
         let particles = particle_vertices();
         let retail = result.map_loaded
@@ -24,9 +24,6 @@ pub fn run_retail_presentation_smoke(
             && particles.is_ok();
         result.presentation_ok &= retail;
         result.session_ok &= retail;
-        if !result.session_ok {
-            result.status = "partial";
-        }
         result.detail.push_str(&format!(
             " retail_presentation={} decoded_samples={audio:?} particle_vertices={particles:?}",
             result.presentation_ok,

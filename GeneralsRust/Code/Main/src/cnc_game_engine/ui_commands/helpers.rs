@@ -157,17 +157,11 @@ fn receiving_special_radius_for_type(
     world: &crate::game_logic::GameLogic,
     cursor_type: &str,
 ) -> f32 {
-    let names = special_templates_for_cursor(cursor_type);
-    for name in names {
-        let radius = receiving_special_power_radius(world, name);
-        if radius > 0.0 {
-            return radius;
-        }
-    }
-    if !names.is_empty() || cursor_type == "OFFENSIVE_SPECIALPOWER" {
-        return 0.0;
-    }
-    crate::ui::construction_panel::RadiusCursorOverlay::radius_for_type(cursor_type)
+    special_templates_for_cursor(cursor_type)
+        .iter()
+        .map(|name| receiving_special_power_radius(world, name))
+        .find(|radius| *radius > 0.0)
+        .unwrap_or(0.0)
 }
 
 fn special_template_name_for_power(

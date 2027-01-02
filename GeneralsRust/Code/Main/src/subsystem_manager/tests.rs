@@ -701,17 +701,6 @@ fn test_shutdown_all_runs_in_reverse_order() {
 }
 
 #[test]
-fn test_initialize_shell_ui_schemes_is_idempotent() {
-    initialize_shell_ui_schemes();
-    initialize_shell_ui_schemes();
-
-    assert!(get_control_bar_scheme_manager().is_some());
-    // The parallel Common ShellMenuScheme store was deleted;
-    // GameClient's own ShellMenuSchemeManager (gui/shell/base/scheme.rs)
-    // is the live retail INI discovery path.
-}
-
-#[test]
 fn drain_stop_clears_tracked_loop() {
     let mut audio = AudioManagerSubsystem::new();
     audio.track_looping_object_audio(7, "RaptorAfterburner".into(), 1001);

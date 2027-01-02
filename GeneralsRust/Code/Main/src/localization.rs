@@ -192,12 +192,3 @@ pub fn localize(key: &str, fallback: &str) -> String {
     translate(key).unwrap_or_else(|| fallback.to_string())
 }
 
-/// Translate a key and substitute `{placeholder}` tokens with the provided values.
-pub fn localize_with_args(key: &str, fallback: &str, replacements: &[(&str, &str)]) -> String {
-    let mut value = localize(key, fallback);
-    for (placeholder, replacement) in replacements {
-        let token = format!("{{{}}}", placeholder);
-        value = value.replace(&token, replacement);
-    }
-    value
-}

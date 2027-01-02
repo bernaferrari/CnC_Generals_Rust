@@ -617,7 +617,7 @@ impl GeneralsGpuiHostView {
             && engine.modern_camera_enabled()
             && engine.communicator_accepts_key()
             && engine.lookat_input_enabled()
-            && !engine.control.chat_panel.is_open()
+            && !engine.control.chat_entry.is_open()
             && !engine.control.game_client.diplomacy().is_active()
             && !engine.control.control_bar.get_science_state().is_visible
             && engine.transition.current_state == super::super::GameState::InGame
@@ -720,7 +720,7 @@ impl GeneralsGpuiHostView {
             // declines keyboard focus, so give it first refusal before OPTIONS.
             if pressed && logical == Key::Named(NamedKey::Escape)
                 && engine.transition.current_state == super::super::GameState::InGame
-                && !engine.control.chat_panel.is_open()
+                && !engine.control.chat_entry.is_open()
                 && engine.control.control_bar.get_science_state().is_visible
             {
                 engine.control.control_bar.hide_purchase_science();

@@ -494,9 +494,11 @@ fn multi_select_availability_uses_each_completed_objects_facts() {
 
     let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let primary = frame
-        .control_bar_selection_panel()
-        .primary_object_id
-        .unwrap();
+        .objects
+        .selected_for_ui(&frame.selected)
+        .next()
+        .unwrap()
+        .id;
     let other = if primary == first { second } else { first };
     frame
         .objects

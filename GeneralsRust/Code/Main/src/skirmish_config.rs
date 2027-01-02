@@ -6,14 +6,12 @@
 pub use game_engine::common::system::skirmish_game_info::MatchExtras;
 use crate::ai::AIDifficulty;
 use crate::game_logic::{GameLogic, GameMode, Player, PlayerTemplateIdentity, Team};
-use crate::ui::skirmish_menu::{Faction, GameRules, GameSlot, MAX_SLOTS, PlayerType};
+use game_engine::common::system::skirmish_game_info::SKIRMISH_MAX_SLOTS as MAX_SLOTS;
 use game_engine::common::rts::player_template::PlayerTemplateStore;
 use serde::{Deserialize, Serialize};
 
 mod admission;
 mod builders;
-#[cfg(feature = "game_client")]
-mod fallback_admission;
 pub(crate) mod replay_admission;
 pub(crate) mod saved_admission;
 mod start_positions;
@@ -30,7 +28,7 @@ use admission::{admit_resolved_slots, resolve_skirmish_slots_for_owner_with_sett
 #[cfg(test)]
 use admission::resolve_skirmish_slots_for_owner;
 
-pub use builders::{config_from_skirmish_menu, golden_skirmish_config};
+pub use builders::golden_skirmish_config;
 pub(crate) use builders::golden_skirmish_config_in;
 #[cfg(feature = "game_client")]
 pub use builders::{config_from_client_skirmish_setup, config_from_skirmish_launch_in};
@@ -199,23 +197,17 @@ pub struct GameRulesSnapshot {
     pub extras: MatchExtras,
 }
 
-impl From<&GameRules> for GameRulesSnapshot {
-    fn from(r: &GameRules) -> Self {
-        Self {
-            starting_cash: r.starting_cash,
-            game_speed: r.game_speed,
-            limit_superweapons: r.limit_superweapons,
-            allow_tech_buildings: r.allow_tech_buildings,
-            crates_enabled: r.crates_enabled,
-            fog_of_war: r.fog_of_war,
-            extras: MatchExtras::default(),
-        }
-    }
-}
-
 impl GameRulesSnapshot {
     pub fn default_rules() -> Self {
-        Self::from(&GameRules::default())
+        Self {
+            starting_cash: 10_000,
+            game_speed: 1.0,
+            limit_superweapons: false,
+            allow_tech_buildings: true,
+            crates_enabled: true,
+            fog_of_war: true,
+            extras: MatchExtras::default(),
+        }
     }
 }
 

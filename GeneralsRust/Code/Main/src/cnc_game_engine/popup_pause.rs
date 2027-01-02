@@ -129,18 +129,16 @@ impl CnCGameEngine {
 
     fn host_popup_has_independent_pause_owner(&self) -> bool {
         self.pause.quit_menu_host_active
+            || self.pause.by_player
             || self.outcome.match_over
             || matches!(
                 self.transition.current_state,
                 GameState::Menu
                     | GameState::Loading
+                    | GameState::Paused
                     | GameState::Victory
                     | GameState::Defeat
                     | GameState::Exiting
-            )
-            || matches!(
-                self.control.ui_manager.current_screen(),
-                Some(Screen::PauseMenu | Screen::Victory)
             )
     }
 }

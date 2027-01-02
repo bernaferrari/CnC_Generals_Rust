@@ -472,30 +472,3 @@ fn ordinary_and_victory_publication_share_receiving_player_facts() {
     assert_eq!(player.color_rgb, (9, 8, 7));
 }
 
-#[test]
-fn unit_display_info_carries_command_set_override() {
-    use crate::fixture_content::FixtureObject;
-    use crate::game_logic::Team;
-    let mut logic = hud_skirmish(
-        "HudCmdSetInfo",
-        &[FixtureObject::new("HudBarracks").kind_of("SELECTABLE STRUCTURE").health(500.0)],
-    );
-    let id = logic
-        .create_object("HudBarracks", Team::USA, glam::Vec3::new(1.0, 0.0, 1.0))
-        .expect("id");
-    {
-        use crate::game_logic::{BuildingData, BuildingType};
-        let obj = logic.host_object_mut(id).expect("obj");
-        obj.status.selected = true;
-        obj.identity.object_type = crate::game_logic::ObjectType::Building;
-        obj.work.building_data = Some(Box::new(BuildingData::new(BuildingType::Barracks)));
-        obj.work.construction.percent = 1.0;
-        obj.status.under_construction = false;
-        obj.orders.command_set_override = Some("CommandSetAmericaBarracks".into());
-    }
-    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let infos = frame.selected_unit_display_infos();
-    let info = infos.iter().find(|i| i.object_id == id).expect("info");
-    assert!(info.can_produce);
-    assert_eq!(info.command_set_override, "CommandSetAmericaBarracks");
-}

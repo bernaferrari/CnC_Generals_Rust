@@ -222,14 +222,36 @@ impl CnCGameEngine {
         &mut self,
         command: &game_client::gui::control_bar::NativeCommand,
     ) -> bool {
-        if !self.lookat_input_enabled()
-            || !matches!(self.transition.current_state, crate::cnc_game_engine::GameState::InGame)
-            || self.control.game_client.quit_menu_visible()
-            || self.control.control_bar.get_science_state().is_visible
-        {
-            return false;
+        self.accepts_native_commands() && self.press_command_button(command, "GUICommandBarClick")
+    }
+
+    /// A letter presses the first visible button that marks it with `&`
+    /// (`HotKey.cpp`).
+    #[cfg(gpui_menu_native)]
+    pub(in crate::cnc_game_engine) fn press_button_hotkey(&mut self, letter: &str) {
+        if !self.accepts_native_commands() {
+            return;
         }
-        self.press_command_button(command)
+        let commands: Vec<_> = self.control.control_bar.native_commands().collect();
+        let Some(command) = commands.iter().find(|command| {
+            let (text, _) = self.receiving_game_text(&command.button.text_label);
+            hotkey(&text).is_some_and(|key| key.to_lowercase().eq(letter.chars().flat_map(char::to_lowercase)))
+        }) else {
+            return;
+        };
+        if command.enabled {
+            self.press_command_button(command, "GUIClick");
+        } else {
+            self.play_receiving_ui_cue("GUIClickDisabled", None);
+        }
+    }
+
+    #[cfg(gpui_menu_native)]
+    fn accepts_native_commands(&self) -> bool {
+        self.lookat_input_enabled()
+            && self.transition.current_state == crate::cnc_game_engine::GameState::InGame
+            && !self.control.game_client.quit_menu_visible()
+            && !self.control.control_bar.get_science_state().is_visible
     }
 
     /// Host OS→GameClient mouse-button inject residual.
@@ -254,4 +276,10 @@ impl CnCGameEngine {
             let _ = mouse.handle_mouse_button(gc_btn, pressed, Instant::now());
         }
     }
+}
+
+/// The letter after `&` in a button's text.
+#[cfg(gpui_menu_native)]
+fn hotkey(text: &str) -> Option<char> {
+    text.split_once('&')?.1.chars().next()
 }

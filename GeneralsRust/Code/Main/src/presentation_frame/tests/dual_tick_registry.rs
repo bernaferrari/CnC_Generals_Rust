@@ -104,9 +104,7 @@ fn client_reads_snapshot_not_live_world() {
 }
 
 #[test]
-fn shipped_hud_consumer_uses_snapshot_owned_fields() {
-    // Criterion: after logic update, HUD/minimap consumers use snapshot-owned
-    // id/transform/health/team/selection/model — not a live re-borrow.
+fn a_frame_after_a_tick_describes_the_selected_unit() {
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("HudFields");
     crate::fixture_content::admit_fixture_objects(
@@ -141,130 +139,6 @@ fn shipped_hud_consumer_uses_snapshot_owned_fields() {
     assert_eq!(obj.team, Team::USA);
     assert!(obj.selected);
     assert_eq!(obj.visual.model_key.as_deref(), Some("HudUnitModel"));
-
-    let mut ui = crate::ui::GameUIState::default();
-    snap.apply_to_ui_state(&mut ui);
-    assert_eq!(ui.credits, snap.local.supplies as i32);
-    assert!(ui.selected_units.contains(&id));
-
-    let mut hud = crate::ui::GameHUD::new();
-    snap.apply_to_game_hud(&mut hud);
-    let mini = snap.hud_minimap_units();
-    assert!(
-        mini.iter().any(|(oid, x, z, _)| {
-            *oid == id && (0.0..=1.0).contains(x) && (0.0..=1.0).contains(z)
-        }),
-        "minimap units must be normalized into world bounds (0..1)"
-    );
-    assert!(
-        hud.selected_unit_ids().contains(&id),
-        "GameHUD selection IDs must come from presentation"
-    );
-    let hud_info = hud
-        .selected_unit_infos()
-        .iter()
-        .find(|u| u.object_id == id)
-        .expect("GameHUD selection health from presentation");
-    assert!(
-        (hud_info.health_current - 75.0).abs() < 0.01,
-        "GameHUD selection health must be snapshot-owned: {}",
-        hud_info.health_current
-    );
-}
-
-#[test]
-fn dual_tick_build_and_apply_after_logic_step_seeds_hud() {
-    // Map-load / skirmish: after authority advances, presentation must
-    // seed HUD resources + selection without re-borrowing live objects later.
-    let mut logic = GameLogic::new();
-    let cfg = golden_skirmish_config("DualTickHud");
-    crate::fixture_content::admit_fixture_objects(
-        &mut logic,
-        &[
-            crate::fixture_content::FixtureObject::new("DualUnit").kind_of("INFANTRY SELECTABLE").health(88.0).walker(),
-            victory_keep_alive(),
-        ],
-    );
-    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
-    seed_victory_keep_alive(&mut logic);
-    let id = logic
-        .create_object("DualUnit", Team::USA, glam::Vec3::new(1.0, 0.0, 1.0))
-        .expect("unit");
-    if let Some(p) = logic.get_player_mut(0) {
-        p.selected_objects = vec![id];
-    }
-    if let Some(o) = logic.host_object_mut(id) {
-        o.status.selected = true;
-    }
-    logic.update(); // authority tick
-    let mut hud = crate::ui::GameHUD::new();
-    let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    snap.apply_to_game_hud(&mut hud);
-    assert_eq!(snap.frame.0, logic.get_frame());
-    assert!(
-        !snap.hud_minimap_units().is_empty(),
-        "presentation after tick must expose units for minimap"
-    );
-    let info = hud
-        .selected_unit_infos()
-        .iter()
-        .find(|u| u.object_id == id)
-        .expect("selection health on HUD after dual-tick apply");
-    assert!((info.health_current - 88.0).abs() < 0.01);
-    // World mutates after apply; HUD must keep snapshot health.
-    if let Some(o) = logic.host_object_mut(id) {
-        o.active_body_ledger.health.current = 1.0;
-    }
-    assert!((info.health_current - 88.0).abs() < 0.01);
-}
-
-#[test]
-fn dual_tick_applies_selection_panel_to_shell_ui_consumers() {
-    // Residual: presentation selection panel feeds HUD + UIState + RTS + unit
-    // command panel from one dual-tick apply (no live re-read).
-    let mut logic = GameLogic::new();
-    let cfg = golden_skirmish_config("DualTickConsumers");
-    crate::fixture_content::admit_fixture_objects(
-        &mut logic,
-        &[
-            crate::fixture_content::FixtureObject::new("MultiUiUnit").kind_of("INFANTRY SELECTABLE").health(64.0).walker(),
-            victory_keep_alive(),
-        ],
-    );
-    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg).expect("config");
-    seed_victory_keep_alive(&mut logic);
-    let id = logic
-        .create_object("MultiUiUnit", Team::USA, glam::Vec3::new(2.0, 0.0, 3.0))
-        .expect("unit");
-    if let Some(p) = logic.get_player_mut(0) {
-        p.selected_objects = vec![id];
-    }
-    if let Some(o) = logic.host_object_mut(id) {
-        o.status.selected = true;
-    }
-    logic.update();
-    let mut hud = crate::ui::GameHUD::new();
-    let mut ui = crate::ui::GameUIState::default();
-    let mut rts = crate::ui::RTSInterface::new();
-    let mut cmd = crate::ui::UnitCommandPanel::new();
-    let snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    snap.apply_to_shell_ui_consumers(&mut hud, &mut ui, &mut rts, &mut cmd);
-    assert_eq!(snap.frame.0, logic.get_frame());
-    assert!(hud.selection_panel().has_positive_health());
-    assert!((hud.selection_panel().health_current - 64.0).abs() < 0.01);
-    assert!(ui.selection_panel.has_positive_health());
-    assert!((ui.selection_panel.health_current - 64.0).abs() < 0.01);
-    assert!(rts.selection_panel().has_positive_health());
-    assert!(rts.selected_ids().contains(&id));
-    assert!(cmd.is_visible());
-    assert!((cmd.selection_panel().health_current - 64.0).abs() < 0.01);
-    // Live mutation must not rewrite consumer snapshots.
-    if let Some(o) = logic.host_object_mut(id) {
-        o.active_body_ledger.health.current = 1.0;
-    }
-    assert!((hud.selection_panel().health_current - 64.0).abs() < 0.01);
-    assert!((rts.selection_panel().health_current - 64.0).abs() < 0.01);
-    assert!((cmd.selection_panel().health_current - 64.0).abs() < 0.01);
 }
 
 #[test]

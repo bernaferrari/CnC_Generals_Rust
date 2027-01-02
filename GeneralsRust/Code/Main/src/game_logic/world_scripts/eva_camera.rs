@@ -188,22 +188,7 @@ impl GameLogic {
         let is_infantry = obj.is_kind_of(KindOf::Infantry);
         let is_vehicle = obj.is_kind_of(KindOf::Vehicle);
         let is_structure = obj.is_kind_of(KindOf::Structure);
-        let is_harvester = obj.is_kind_of(KindOf::Harvester)
-            || obj.thing().template.docking.supply_truck_metadata.is_some()
-            || (obj
-                .thing()
-                .template
-                .modules
-                .receiving_object_definition
-                .is_none()
-                && {
-                    let name_l = obj.identity.template_name.to_ascii_lowercase();
-                    name_l.contains("supplytruck")
-                        || name_l.contains("supply_truck")
-                        || name_l.contains("harvester")
-                        || name_l.contains("gatherer")
-                        || (name_l.contains("worker") && !name_l.contains("dozer"))
-                });
+        let is_harvester = obj.is_kind_of(KindOf::Harvester);
         // C++ Radar.cpp:1194 / Object.cpp:4597 — STRUCTURE + MP_COUNT_FOR_VICTORY.
         // Do not invent an FS-kind union; Black Market / Internet Center carry
         // the authored bit without FS_FACTORY.
@@ -550,10 +535,6 @@ impl GameLogic {
 
     pub(crate) fn replay_beacons(&self) -> &[Vec3] {
         &self.mission.beacons.replay_beacons
-    }
-
-    pub fn last_radar_event_position(&self) -> Option<Vec3> {
-        self.mission.alerts.last_radar_event.as_ref().map(|entry| entry.position)
     }
 
     #[cfg(test)]

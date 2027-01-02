@@ -5,7 +5,6 @@ impl CnCGameEngine {
         override_screen: Option<&'static str>,
     ) -> Result<(), String> {
         self.set_runtime_host_ui_screen_override(override_screen);
-        self.control.ui_manager.suspend_for_shell_overlay();
         // Shell residual — presentation peels treat FOW shell bypass as true.
         self.match_view.in_shell = Some(true);
         if self.transition.current_state != GameState::Menu {
@@ -43,13 +42,11 @@ impl CnCGameEngine {
             self.reset_native_navigation();
         }
         self.with_receiving_menu_effects(|effects| effects.request_shell_map(true))?;
-        owner.set_shell_active(true);
         self.shell.shell_menu_active = true;
         Ok(())
     }
 
     pub(super) fn hide_shell_menu(&mut self) {
-        self.control.game_client.ui_owner().set_shell_active(false);
         self.shell.shell_menu_active = false;
     }
 
@@ -228,7 +225,6 @@ impl CnCGameEngine {
         if self.startup.loading_phase.trim().is_empty() {
             self.startup.loading_phase = DEFAULT_LOADING_PHASE.to_string();
         }
-        self.set_runtime_ui_state_projection(Screen::Loading);
 
         #[cfg(feature = "game_client")]
         {
@@ -456,8 +452,6 @@ impl CnCGameEngine {
         {
             self.hide_owned_control_bar();
         }
-        // Window manager layouts are also suspended via ui_manager.suspend_for_shell_overlay()
-        // on the Menu transition path.
     }
 
     /// Bind the receiving world and command bridge to the match HUD.

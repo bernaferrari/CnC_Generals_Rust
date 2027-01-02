@@ -288,8 +288,10 @@ impl CommandFrame {
                 None
             } else {
                 frame
-                    .control_bar_selection_panel()
-                    .primary_object_id
+                    .objects
+                    .selected_for_ui(&frame.selected)
+                    .next()
+                    .map(|object| object.id)
                     .and_then(|id| frame.objects.iter().find(|o| o.id == id && visible(o)))
                     .map(|o| capture(o, frame.unit_command_buttons(), false))
             };

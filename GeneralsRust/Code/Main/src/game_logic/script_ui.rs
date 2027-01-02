@@ -33,10 +33,6 @@ pub(crate) trait ScriptUiEffects {
     fn cameo_flash(&mut self, _command_button_name: &str, _flash_count: i32) {}
     /// Immediate HUD delivery at this receiving world's logic frame.
     fn hud_message(&mut self, _text: &str, _logic_frame: u32) {}
-    /// Headless execution has no structure-placement preview.
-    fn placement_preview_pending(&self) -> bool {
-        false
-    }
 
     fn popup_message(
         &mut self,

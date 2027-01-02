@@ -224,14 +224,6 @@ impl GameClient {
     pub fn game_text_arc(&self) -> std::sync::Arc<std::sync::RwLock<crate::game_text::GameText>> {
         std::sync::Arc::clone(&self.localization.game_text_store)
     }
-    pub fn placement_preview_pending(&self) -> bool {
-        self.subsystem_manager
-            .in_game_ui
-            .as_ref()
-            .is_some_and(|ui| {
-                ui.pending_place().is_some()
-            })
-    }
     pub fn snow_mut(&mut self) -> &mut crate::snow::SnowManager {
         &mut self.effects.snow
     }

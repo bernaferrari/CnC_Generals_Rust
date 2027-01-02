@@ -116,6 +116,7 @@ impl CnCGameEngine {
         }
 
         self.host_set_paused(!self.pause.game_paused);
+        self.pause.by_player = self.pause.game_paused;
 
         info!(
             "Game {}",
@@ -125,13 +126,6 @@ impl CnCGameEngine {
                 "RESUMED"
             }
         );
-
-        // Notify UI
-        self.control.ui_manager.queue_event(if self.pause.game_paused {
-            UIEvent::ChangeScreen(Screen::PauseMenu)
-        } else {
-            UIEvent::ChangeScreen(Screen::GameHUD)
-        });
 
         Ok(())
     }

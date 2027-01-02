@@ -42,7 +42,6 @@ impl CnCGameEngine {
         self.control.control_bar.clear_observer_target_owned();
         self.control.control_bar.set_observer_mode(false);
         self.retire_match_presentation();
-        self.control.last_ui_state = None;
         self.host_refresh_match_sim_from_logic();
         let side = self.game_logic.local_player_side();
         self.reset_control_bar_for_local_player();

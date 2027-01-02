@@ -418,8 +418,6 @@ impl CnCGameEngine {
             self.shell.pending_shell_model_prewarm.clear();
             self.shell.last_shell_prewarm_log = None;
             self.shell.shell_prewarm_completion_logged = true;
-            self.control.ui_manager.suspend_for_shell_overlay();
-            self.set_runtime_ui_state_projection(Screen::MainMenu);
             let _ = self.startup.target_state.take();
             self.transition_to_state(GameState::Menu)
                 .map_err(anyhow::Error::msg)?;

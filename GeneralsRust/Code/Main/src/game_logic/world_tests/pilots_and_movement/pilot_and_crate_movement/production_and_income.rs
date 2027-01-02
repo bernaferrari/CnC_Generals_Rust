@@ -74,9 +74,9 @@ fn command_center_radar_enables_player_has_radar() {
     // UI: forced off + script radar not hidden + local has_radar → radar online.
     game_logic.mission.cinematics.radar_forced = false;
     game_logic.mission.cinematics.radar_enabled = true;
-    let ui = game_logic.update_ui_state(0);
+    let ui = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut game_logic, 0).unwrap().indicators;
     assert!(
-        ui.radar_enabled,
+        ui.radar_ui_enabled,
         "minimap/radar UI online when local player has CC radar"
     );
 
@@ -90,9 +90,9 @@ fn command_center_radar_enables_player_has_radar() {
         .unwrap_or(true);
     assert!(!offline, "radar offline when CC destroyed");
     assert_eq!(game_logic.host_radar().offline_transitions, 1);
-    let ui_off = game_logic.update_ui_state(0);
+    let ui_off = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut game_logic, 0).unwrap().indicators;
     assert!(
-        !ui_off.radar_enabled,
+        !ui_off.radar_ui_enabled,
         "minimap/radar UI offline without provider (unless forced)"
     );
 }

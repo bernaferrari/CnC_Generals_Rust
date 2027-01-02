@@ -4,6 +4,7 @@
 
 mod alert_history;
 mod battlefield_input;
+mod chat_line;
 pub(super) mod build_plans;
 mod crowd_probe;
 mod factory_tools;
@@ -268,19 +269,19 @@ impl GeneralsGpuiHostView {
         engine.application.gpui_menu = Some(GpuiMenuHost::new(services.user_data_root()));
 
         if let Some(host) = engine.application.gpui_menu.as_mut() {
-            host.modern_camera = engine.control.ui_manager.options_preferences_mut()
+            host.modern_camera = engine.control.preferences
                 .get_bool_or("ModernCamera", true);
             host.pending_modern_camera = host.modern_camera;
-            host.read_play_options(engine.control.ui_manager.options_preferences_mut());
+            host.read_play_options(&engine.control.preferences);
             engine.pointer.use_alternate_mouse = game_client::gui::callbacks::right_click_orders(
-                engine.control.ui_manager.options_preferences_mut(), host.modern_camera,
+                &engine.control.preferences, host.modern_camera,
             );
         }
         if cmd_args.width.is_none() && cmd_args.height.is_none()
             && let Some(host) = engine.application.gpui_menu.as_mut()
         {
             host.requested_window_size = game_client::gui::callbacks::ProjectedWindowSize::saved(
-                engine.control.ui_manager.options_preferences_mut(),
+                &engine.control.preferences,
             );
         }
         // Seed activation, since the window may already be key at boot.

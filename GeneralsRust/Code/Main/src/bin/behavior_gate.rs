@@ -129,16 +129,9 @@ fn main() -> generals_sim::GameLogicResult<()> {
     // 5) Shell/boot smoke (headless production types + skirmish start).
     let shell = run_retail_presentation_smoke(8)?;
     println!("{}", format_shell_smoke_report(&shell));
-    if shell.status != "success" {
+    if !shell.session_ok {
         failed.push(format!("shell {}", shell.detail));
     }
-    if !shell.session_ok {
-        failed.push(format!(
-            "shell session_ok={} (expected true when status=success)",
-            shell.session_ok
-        ));
-    }
-
 
     // 6) Observe ten seconds of retail mission startup, independently of victory.
     let campaign = run_golden_campaign(None, 300)?;
