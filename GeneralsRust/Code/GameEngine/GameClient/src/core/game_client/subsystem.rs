@@ -12,7 +12,6 @@ pub struct SubsystemManager {
     input_keyboard: Option<crate::input::Keyboard>,
     input_mouse: Option<crate::input::Mouse>,
     terrain_visual: Option<Arc<Mutex<TerrainVisualStub>>>,
-    window_manager_initialized: bool,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
     display_strings: Option<Arc<Mutex<DisplayStringManagerSubsystem>>>,
     in_game_ui: Option<InGameUISubsystem>,
@@ -29,7 +28,6 @@ impl SubsystemManager {
             input_keyboard: None,
             input_mouse: None,
             terrain_visual: None,
-            window_manager_initialized: false,
             font_library: None,
             display_strings: None,
             in_game_ui: None,
@@ -65,9 +63,6 @@ impl SubsystemManager {
         if let Some(ref terrain) = self.terrain_visual {
             lock_or_recover(terrain).reset()?;
         }
-        // C++ GameClient::reset does not reset TheWindowManager (GameClient.cpp:426-457).
-        // Destroying root windows here wipes MainMenu.wnd on GAME_SHELL apply (hq-3vo4).
-
         if let Some(ref font_library) = self.font_library {
             font_library.lock().reset()?;
         }

@@ -980,12 +980,6 @@ fn read_file_bytes(filename: &str) -> Result<Vec<u8>, std::io::Error> {
     file.read_entire_and_close()
 }
 
-fn file_exists(path: &str) -> bool {
-    let file_system_ref = get_file_system();
-    let file_system = file_system_ref.lock().unwrap_or_else(|e| e.into_inner());
-    file_system.does_file_exist(path)
-}
-
 fn is_banned_map(map_name: &str) -> bool {
     let map_name = normalize_path(map_name);
     map_name.ends_with("maps/armored fury/armored fury.map")

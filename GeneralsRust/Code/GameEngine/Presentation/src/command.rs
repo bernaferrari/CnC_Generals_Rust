@@ -1,3 +1,4 @@
+pub use generals_game_domain::command_options::CommandAvailability;
 use generals_game_domain::primitives::ScienceType;
 
 // ControlBar.h purchase slots in authored command-set order.
@@ -15,25 +16,13 @@ pub struct ScienceButtonState {
     pub is_purchased: bool,
 }
 
-/// C++ `CommandAvailability` residual on the live GameHUD strip.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum UnitCommandAvailability {
-    Hidden,
-    Restricted,
-    NotReady,
-    CantAfford,
-    Active,
-    #[default]
-    Available,
-}
-
 /// Frozen readiness of one exact Object INI SpecialPower behavior module.
 ///
 /// `percent_ready` follows C++ `SpecialPowerModule::getPercentReady`
 /// (`1.0 - remaining/reload`), including the near-complete paused case.  It is
 /// module-template keyed because multiple behaviors on one object may share a
 /// command family but have independent timers and pause refcounts.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SpecialPowerModulePresentationState {
     pub template_name: String,
     pub ready: bool,
@@ -51,15 +40,66 @@ pub struct SpecialPowerModulePresentationState {
     pub detonate_without_charges: bool,
 }
 
-/// Frozen command-strip slot passed from presentation state to the HUD.
+/// One slot of the command bar. A slot without a name is an authored hole or a
+/// button that the selection hides.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UnitCommandButton {
     pub command_name: String,
     pub enabled: bool,
+    pub availability: CommandAvailability,
+    /// Recharge clock, while the command is not ready.
+    pub clock_percent: Option<u8>,
+    /// Passenger that an exit button lets out.
     pub exit_object_id: Option<u32>,
+    /// Passenger portrait. Other buttons show their authored image.
     pub button_image: String,
     pub overlay_image: Option<String>,
-    pub availability: UnitCommandAvailability,
+    /// Promotion button whose image and texts replace the authored ones, for a
+    /// power the player has raised to a higher level.
+    pub promotion_command: Option<String>,
+}
+
+/// What the command bar shows for the selection (C++ `ControlBarContext`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CommandContext {
+    #[default]
+    None,
+    Command,
+    MultiSelect,
+    UnderConstruction,
+    StructureInventory,
+    Beacon,
+    OclTimer { seconds: u32 },
+}
+
+/// The evaluated command buttons of the local selection.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CommandBar {
+    pub context: CommandContext,
+    /// Selected objects that carry out a pressed button.
+    pub casters: Vec<u32>,
+    pub slots: Vec<UnitCommandButton>,
+}
+
+/// The player's special powers, usable without selecting their building.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShortcutBar {
+    pub button_count: usize,
+    pub player_active: bool,
+    pub has_any_power: bool,
+    pub entries: Vec<ShortcutEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ShortcutEntry {
+    pub command_name: String,
+    pub availability: CommandAvailability,
+    pub ready_count: i32,
+    /// See [`UnitCommandButton::promotion_command`].
+    pub promotion_command: Option<String>,
+    pub selects_objects: bool,
+    pub source_object_id: Option<u32>,
+    pub clock_percent: Option<u8>,
 }
 
 /// Target shape of an authored command. ControlBarCommandProcessing.cpp:192
@@ -168,7 +208,7 @@ impl CommandOffer {
         label: String,
         target: CommandAim,
     ) -> Option<Self> {
-        use UnitCommandAvailability::*;
+        use CommandAvailability::*;
         let status = match button.availability {
             Hidden => return None,
             Restricted => CommandStatus::Restricted,

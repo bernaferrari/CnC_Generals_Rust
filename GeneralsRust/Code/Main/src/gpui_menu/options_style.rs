@@ -9,10 +9,10 @@ pub(crate) enum OptionsArea {
     Display,
     Audio,
     Controls,
+    #[cfg_attr(not(feature = "network"), allow(dead_code))]
     Network,
     Mods,
     Advanced,
-    Footer,
     Shortcuts,
     Play,
     Keys,
@@ -28,7 +28,6 @@ impl OptionsArea {
             Self::Network => "GUI:NetworkOptions",
             Self::Advanced => "GUI:AdvanceDisplayOptions",
             Self::Mods
-            | Self::Footer
             | Self::Shortcuts
             | Self::Play
             | Self::Keys
@@ -224,7 +223,6 @@ impl OptionsLayout {
                 OptionsArea::Shortcuts => "icons/command.svg",
                 OptionsArea::Network => "icons/network.svg",
                 OptionsArea::Mods => "icons/puzzle.svg",
-                OptionsArea::Footer => "icons/ellipsis.svg",
             };
             div()
                 .id(("settings-category", index))

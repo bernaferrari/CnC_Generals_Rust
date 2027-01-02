@@ -72,6 +72,62 @@ fn author_retail_command_set(logic: &GameLogic, template: &mut ThingTemplate) {
         author_command_slots(logic, &template.name, None).into();
 }
 
+/// Type a fixture button as CommandButton.ini does.
+fn retail_button(button: &mut game_engine::common::ini::ini_command_button::CommandButton) {
+    use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
+    let targets = Options::NEED_TARGET_ENEMY_OBJECT;
+    let (command, made, options) = match button.name.as_str() {
+        "Command_AttackMove" => ("ATTACK_MOVE", "", Options::OK_FOR_MULTI_SELECT),
+        "Command_Guard" => ("GUARD", "", Options::OK_FOR_MULTI_SELECT),
+        "Command_Stop" => ("STOP", "", Options::OK_FOR_MULTI_SELECT),
+        "Command_Sell" => ("SELL", "", Options::empty()),
+        "Command_SetRallyPoint" => ("SET_RALLY_POINT", "", Options::NEED_TARGET_POS),
+        "Command_TransportExit" => ("EXIT_CONTAINER", "", Options::empty()),
+        "Command_Evacuate" | "Command_ChinookUnload" => ("EVACUATE", "", Options::empty()),
+        "Command_CombatDrop" => ("COMBATDROP", "", Options::NEED_TARGET_POS),
+        "Command_ConstructAmericaInfantryRanger" => {
+            ("UNIT_BUILD", "AmericaInfantryRanger", Options::empty())
+        }
+        "Command_UpgradeAmericaRangerFlashBangGrenade" => {
+            ("PLAYER_UPGRADE", "Upgrade_AmericaRangerFlashBangGrenade", Options::empty())
+        }
+        "Command_UpgradeAmericaRangerCaptureBuilding" => {
+            ("PLAYER_UPGRADE", "Upgrade_InfantryCaptureBuilding", Options::empty())
+        }
+        "Command_UpgradeAmericaAdvancedControlRods" => {
+            ("OBJECT_UPGRADE", "Upgrade_AmericaAdvancedControlRods", Options::empty())
+        }
+        "Command_AmericaRangerSwitchToMachineGun"
+        | "Command_AmericaRangerSwitchToFlagBangGrenades" => ("SWITCH_WEAPON", "", Options::empty()),
+        "Command_AmericaRangerCaptureBuilding" => {
+            ("SPECIAL_POWER", "SpecialAbilityRangerCaptureBuilding", targets)
+        }
+        "Command_FireParticleUplinkCannon" => {
+            ("SPECIAL_POWER", "SuperweaponParticleUplinkCannon", Options::NEED_TARGET_POS)
+        }
+        "Command_ColonelBurtonKnifeAttack" => ("FIRE_WEAPON", "", targets),
+        "Command_ColonelBurtonTimedDemoCharge" => {
+            ("SPECIAL_POWER", "SpecialAbilityColonelBurtonTimedCharges", targets)
+        }
+        "Command_ColonelBurtonRemoteDemoCharge" => {
+            ("SPECIAL_POWER", "SpecialAbilityColonelBurtonRemoteCharges", targets)
+        }
+        "Command_ColonelBurtonDetonateCharges" => {
+            ("SPECIAL_POWER", "SpecialAbilityColonelBurtonRemoteCharges", Options::empty())
+        }
+        other => panic!("{other} has no retail definition in this fixture"),
+    };
+    button.command = command.into();
+    match command {
+        "UNIT_BUILD" => button.object = made.into(),
+        "PLAYER_UPGRADE" | "OBJECT_UPGRADE" => button.upgrade = made.into(),
+        "SPECIAL_POWER" => button.special_power_template = Some(made.into()),
+        _ => {}
+    }
+    button.options.ok_for_multi_select = options.contains(Options::OK_FOR_MULTI_SELECT);
+    button.options_bits = options.bits();
+}
+
 /// A CommandSet references button definitions. Supply both sides of this
 /// relationship so the fixture exercises the same catalog as a mounted game.
 fn author_command_slots<'a>(
@@ -88,19 +144,7 @@ fn author_command_slots<'a>(
         let set = manager.new_command_set(name.into());
         for &(slot, command) in *slots {
             if buttons.find_command_button_resolved(command).is_none() {
-                let button = buttons.new_command_button(command.into());
-                let operation = match command {
-                    "Command_AttackMove" => Some("ATTACK_MOVE"),
-                    "Command_Guard" => Some("GUARD"),
-                    "Command_Stop" => Some("STOP"),
-                    _ => None,
-                };
-                if let Some(operation) = operation {
-                    button.command = operation.into();
-                    button.options.ok_for_multi_select = true;
-                    button.options_bits =
-                        generals_game_domain::command_options::SpecialPowerCommandOption::OK_FOR_MULTI_SELECT.bits();
-                }
+                retail_button(buttons.new_command_button(command.into()));
             }
             set.set_button_at_position(slot - 1, command.into()).unwrap();
         }

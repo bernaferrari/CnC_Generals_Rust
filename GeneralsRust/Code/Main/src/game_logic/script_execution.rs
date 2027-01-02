@@ -45,9 +45,6 @@ impl<'a> ScriptExecution<'a> {
         self.0
     }
 
-    pub(crate) fn is_game_ending(self) -> bool {
-        self.interpreter().frame().mission_timers.end_game_active()
-    }
 }
 
 impl GameLogic {

@@ -114,9 +114,7 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
         dict.set_ascii_string(key_team_production_condition(), "AdmissionRankDown");
         dict
     });
-    let owner = engine.control.game_client.ui_owner();
-    owner.with_manager(|manager| engine.control.control_bar.reset(manager))
-        .map_err(|error| anyhow::anyhow!("control bar reset: {error}"))?;
+    engine.control.control_bar.reset();
     let mut candidate = super::super::map_native_admission::NativeMapCandidate::with_epoch(417);
     let policy = super::super::native_view_effects::receiving_native_drawable_policy_for(&engine.game_logic);
     let text = engine.control.game_client.ensure_game_text_store();
@@ -145,7 +143,6 @@ fn on_create_rank_down(engine: &mut CnCGameEngine, base_science: i32) -> anyhow:
     assert_eq!(acquired(&engine.game_logic), vec![base_science, base_science]);
     drop(attempt);
     drop(rank_ui);
-    assert!(engine.control.control_bar.is_ui_dirty());
     Ok(())
 }
 
@@ -210,17 +207,12 @@ pub(super) fn run() -> anyhow::Result<()> {
     let foreign_services = Arc::clone(&foreign.services.world_services);
     gamelogic::system::engine_stores::with_world_services(&foreign_services, || -> anyhow::Result<()> {
         for engine in [&mut a, &mut b] {
-            let owner = engine.control.game_client.ui_owner();
-            owner.with_manager(|manager| engine.control.control_bar.reset(manager))
-                .map_err(|error| anyhow::anyhow!("control bar reset: {error}"))?;
-            assert!(!engine.control.control_bar.is_ui_dirty());
+    engine.control.control_bar.reset();
         }
         press(&mut a, 'u', KeyCode::KeyU)?;
         assert_eq!(state(&a.game_logic), (2, 137, 7));
         assert_eq!(acquired(&a.game_logic), vec![ids_a[1]]);
         assert_eq!(state(&b.game_logic), (1, 0, 0));
-        assert!(!b.control.control_bar.is_ui_dirty());
-        assert!(a.control.control_bar.is_ui_dirty());
         assert_eq!(a.game_logic.take_eva_requests(), vec![generals_sim::eva::EvaEvent::GeneralLevelUp]);
         press(&mut b, 'u', KeyCode::KeyU)?;
         press(&mut a, 'u', KeyCode::KeyU)?;

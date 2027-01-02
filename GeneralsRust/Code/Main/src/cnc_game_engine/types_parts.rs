@@ -337,7 +337,7 @@ pub(crate) struct KeyState {
 #[derive(Default)]
 pub(crate) struct OrderInput {
     #[cfg(feature = "game_client")]
-    pub(super) pending_bar_inputs: Vec<super::control_bar_bridge::CapturedBarInput>,
+    pub(super) pending_button_orders: Vec<super::button_orders::ButtonOrder>,
     /// C++ sticky waypoint mode (Alt hold still works; Z toggles).
     pub(crate) sticky_waypoint_mode: bool,
     #[cfg(gpui_menu_native)]

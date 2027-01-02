@@ -7,7 +7,7 @@ use super::super::native_economy::QueueSlot;
 use super::production::{BuilderSite, CancelledSite, production_runs};
 use super::*;
 use crate::presentation_frame::{PresentationVeterancy, RenderableObject};
-use game_client::gui::control_bar::MAX_BUILD_QUEUE_BUTTONS;
+use generals_sim::command::MAX_BUILD_QUEUE;
 use gpui::{AnyElement, FontWeight, ObjectFit, img};
 
 const PAD: f32 = 8.;
@@ -232,7 +232,7 @@ pub(super) fn production(
 ) -> gpui::Div {
     let Some((progress, hp, max, total, runs)) = engine.presentation_ro(id).map(|object| {
         let runs = production_runs(&object.production.queue)
-            .take(MAX_BUILD_QUEUE_BUTTONS)
+            .take(MAX_BUILD_QUEUE)
             .map(|run| {
                 let item = &object.production.queue[run.start];
                 (

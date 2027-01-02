@@ -84,7 +84,7 @@ impl CnCGameEngine {
     }
 
     pub(in super::super) fn hide_control_bar(&mut self) {
-        // C++ GameEngine::init / HideControlBar — hide the live WND parent.
+        // C++ GameEngine::init hides the bar until a match starts.
         #[cfg(feature = "game_client")]
         {
             self.hide_owned_control_bar();

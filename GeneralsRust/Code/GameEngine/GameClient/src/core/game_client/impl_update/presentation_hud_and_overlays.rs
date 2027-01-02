@@ -146,10 +146,6 @@ impl GameClient {
 
     pub fn set_in_game_ui_subsystem(&mut self, ui: crate::core::subsystems::InGameUISubsystem) {
         let mut ui = ui;
-        if self.input.authority == ClientInputAuthority::NativeHosted {
-            ui.admit_native_control_bar_transport();
-        }
-        let mut ui = ui;
         ui.set_local_player_id(self.local_player_id);
         ui.admit_game_text(self.ensure_game_text_store());
         self.subsystem_manager.in_game_ui = Some(ui);

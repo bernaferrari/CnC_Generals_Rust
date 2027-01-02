@@ -232,12 +232,6 @@ impl GameClient {
     /// Bind the committed logic world's presentation queues to this client.
     /// A staged candidate does not call this until its world is installed.
     pub fn bind_visual_world(&mut self, visual_world: gamelogic::helpers::ClientVisualHandle) {
-        if self.initialized && self.input.authority == ClientInputAuthority::StandaloneCore {
-            // The standalone core's ControlBar hooks follow its bound world.
-            crate::helpers::register_legacy_core_control_bar_ui_ingress(
-                visual_world.world_services(),
-            );
-        }
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
             ui.bind_logic_world(visual_world.world_services());
         }
@@ -252,7 +246,6 @@ impl GameClient {
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
             visual_world.world_services(),
         );
-        crate::helpers::register_observer_audio_locality_hooks_in(visual_world.world_services());
         crate::helpers::register_observer_audio_view_hooks_in(visual_world.world_services());
         visual_world
             .observer_audio_view_port()
@@ -672,13 +665,6 @@ impl GameClient {
                     let _ = guard.play_event(event, position);
                 }
             }));
-            let button_audio = Arc::clone(&audio_arc);
-            self.ui_owner()
-                .register_gui_sound_hook(Box::new(move |event| {
-                    if let Ok(mut guard) = button_audio.lock() {
-                        let _ = guard.play_event(event, None);
-                    }
-                }));
             self.subsystem_manager.audio = Some(audio_arc);
         }
 
@@ -784,15 +770,6 @@ impl GameClient {
         // bind_visual_world into the exact admitted world; installing them
         // here would select whatever world happened to be active during
         // client initialization.
-        if self.input.authority == ClientInputAuthority::StandaloneCore {
-            // The hooks belong to this client's own world; an unbound
-            // client has no world to install them in (fails closed).
-            if let Some(handle) = self.visual_world.as_ref() {
-                crate::helpers::register_legacy_core_control_bar_ui_ingress(
-                    handle.world_services(),
-                );
-            }
-        }
         self.install_core_nonwindow_script_services();
 
         self.effects.snow_base_definition =
@@ -918,10 +895,6 @@ impl GameClient {
         self.shell.menu_host.has_requests()
     }
     pub fn clear_pending_client_messages(&mut self) {
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            crate::gui::control_bar::clear_host_control_bar_requests(ui);
-            crate::gui::control_bar::clear_host_production_pause_requests(ui);
-        }
         self.input.message_stream.clear_messages();
         self.shell.menu_host.clear_pending();
     }

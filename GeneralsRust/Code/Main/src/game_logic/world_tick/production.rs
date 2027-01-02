@@ -685,11 +685,6 @@ impl GameLogic {
             Ok(())
         };
         if result.is_ok() {
-            if let Some(ui) = effects.ui.as_deref_mut()
-                && self.selection_shows_upgrade(&upgrade_name)
-            {
-                ui.mark_control_bar_dirty();
-            }
             observe_before_retirement(self);
         }
         // A module can fail after spending and granting the upgrade. Retire
@@ -723,35 +718,11 @@ impl GameLogic {
             player.complete_researched_upgrade(grant.upgrade_name, upgrade_type);
         }
         let affected = self.apply_upgrade_modules(grant, interpreter, effects)?;
-        // Player.cpp3035–3045: addUpgrade(COMPLETE) dirties local UI
-        // after module callbacks, before ProductionUpdate records Academy.
-        // OBJECT giveUpgrade does not execute this Player-specific edge.
-        if upgrade_type == game_engine::common::system::upgrade::UpgradeType::Player
-            && self.is_local_player(pid)
-            && let Some(ui) = effects.ui.as_deref_mut()
-        {
-            ui.mark_control_bar_dirty();
-        }
         self.record_host_upgrade_completion(grant, affected);
         if let (Some(player), Some(definition)) = (self.roster.players.get_mut(&pid), definition) {
             player.record_upgrade_production_academy(definition, self.timing.frame);
         }
         Ok(())
-    }
-
-    fn selection_shows_upgrade(&self, upgrade_name: &str) -> bool {
-        self.local_player_id()
-            .and_then(|id| self.roster.players.get(&id))
-            .and_then(|player| player.selected_objects.first())
-            .and_then(|id| self.objects.get(id))
-            .is_some_and(|object| {
-                object
-                    .thing()
-                    .template
-                    .construction.upgrade_cameo_names
-                    .iter()
-                    .any(|name| name.eq_ignore_ascii_case(upgrade_name))
-            })
     }
 
     pub(in super::super) fn host_spawn_rebuild_object_with_effects(

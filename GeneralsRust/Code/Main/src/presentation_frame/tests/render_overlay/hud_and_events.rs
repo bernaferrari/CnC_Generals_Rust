@@ -132,7 +132,7 @@ fn presentation_freezes_battle_plan_weapon_bonus() {
 }
 
 #[test]
-fn apply_to_control_bar_syncs_command_set_from_presentation() {
+fn a_row_names_the_overriding_command_set() {
     use crate::fixture_content::FixtureObject;
     use crate::game_logic::Team;
     let mut logic = hud_skirmish(
@@ -148,10 +148,8 @@ fn apply_to_control_bar_syncs_command_set_from_presentation() {
         obj.orders.command_set_override = Some("CommandSetAmericaDozer".into());
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    assert_eq!(
-        frame.selected_command_set_name(),
-        Some("CommandSetAmericaDozer")
-    );
+    let row = frame.objects.by_id(id).unwrap();
+    assert_eq!(row.commands.effective_set_name(), "CommandSetAmericaDozer");
 }
 
 #[test]

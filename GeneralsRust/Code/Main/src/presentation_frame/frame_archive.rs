@@ -29,8 +29,6 @@ generals_sim::flat_snapshot! {
         #[serde(skip)]
         command_definitions: Option<game_engine::common::ini::command_definitions::CommandDefinitions> => hud.command_definitions,
         #[serde(skip)]
-        control_bar_bridge: FrameControlBarBridge => hud.control_bar_bridge,
-        #[serde(skip)]
         disable_audio_receipts: Vec<crate::game_logic::host_disable_timers_log::HostDisableAudioEvent> => audio.disable_audio_receipts,
         #[serde(skip)]
         money_audio_receipts: Vec<crate::game_logic::host_economy_log::HostMoneyAudioEvent> => audio.money_audio_receipts,
@@ -85,12 +83,7 @@ generals_sim::flat_snapshot! {
         #[serde(skip)]
         purchase_science: [Vec<generals_presentation::command::ScienceButtonState>; 3] => commands.purchase_science,
         #[serde(skip)]
-        selected_players: std::collections::HashMap<
-                u32,
-                game_client::gui::control_bar::control_bar::SelectedPlayerFacts,
-            > => commands.selected_players if feature = "game_client",
-        #[serde(skip)]
-        receiving_shortcuts: game_client::gui::control_bar::ReceivingShortcutSnapshot => commands.receiving_shortcuts if feature = "game_client",
+        shortcuts: generals_presentation::command::ShortcutBar => commands.shortcuts,
         #[serde(skip)]
         selected_portraits: game_engine::common::fast_hash::FxHashMap<ObjectId, Option<String>> => commands.selected_portraits if feature = "game_client",
         #[serde(skip)]
@@ -106,10 +99,8 @@ generals_sim::flat_snapshot! {
         #[serde(default)]
         builders_queue: bool => commands.builders_queue,
         can_make_producer_id: Option<u32> => commands.can_make_producer_id,
-        #[serde(default)]
-        restrict_a: PresentationRestrictA => commands.restrict_a,
         #[serde(skip)]
-        selected_restrict_a: std::collections::HashMap<ObjectId, PresentationRestrictA> => commands.selected_restrict_a,
+        command_modules: std::collections::HashMap<ObjectId, super::command_bar::CommandModules> => commands.modules,
         local_queued_upgrades: Vec<String> => local.queued_upgrades,
         local_completed_upgrades: Vec<String> => local.completed_upgrades,
         selected: Vec<ObjectId> => selected,
@@ -240,7 +231,6 @@ generals_sim::flat_snapshot! {
             hud_templates: saved.hud_templates,
             control_bar_overrides: saved.control_bar_overrides,
             command_definitions: saved.command_definitions,
-            control_bar_bridge: saved.control_bar_bridge,
             known_template_names: saved.known_template_names,
         },
         scene: SceneSettings {
@@ -317,10 +307,7 @@ generals_sim::flat_snapshot! {
         players: saved.players,
         commands: SelectionCommands {
             purchase_science: saved.purchase_science,
-            #[cfg(feature = "game_client")]
-            selected_players: saved.selected_players,
-            #[cfg(feature = "game_client")]
-            receiving_shortcuts: saved.receiving_shortcuts,
+            shortcuts: saved.shortcuts,
             #[cfg(feature = "game_client")]
             selected_portraits: saved.selected_portraits,
             #[cfg(feature = "game_client")]
@@ -330,8 +317,7 @@ generals_sim::flat_snapshot! {
             can_make_cameos: saved.can_make_cameos,
             builders_queue: saved.builders_queue,
             can_make_producer_id: saved.can_make_producer_id,
-            restrict_a: saved.restrict_a,
-            selected_restrict_a: saved.selected_restrict_a,
+            modules: saved.command_modules,
         },
         indicators: HudIndicators {
             superweapon_timers: saved.superweapon_timers,

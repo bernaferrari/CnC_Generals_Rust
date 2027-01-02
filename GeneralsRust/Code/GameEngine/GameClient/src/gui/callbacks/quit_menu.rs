@@ -37,7 +37,8 @@ pub fn toggle_quit_menu(game_ending: bool, effects: &mut UiEffects<'_>) -> bool 
     if visible {
         let ui = effects.ui_mut();
         ui.set_mouse_cursor(crate::gui::MouseCursor::Arrow);
-        ui.control_bar_events.hide_purchase_science = true;
+        ui.promotion_screen_request =
+            Some(crate::gui::control_bar::PromotionScreenRequest::Hide);
         super::diplomacy::hide_diplomacy(effects);
     }
     set_visible(visible, effects);

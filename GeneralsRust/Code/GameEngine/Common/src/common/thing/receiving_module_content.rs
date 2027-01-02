@@ -1,8 +1,6 @@
 //! Ordered receiving Object module definitions and their one name-key/data owner.
 //! ThingFactory.cpp106-170,348-407,185-217 are the lifecycle authority.
 //! Effective versions retain immutable base lineage, never mutable override links.
-#[path = "receiving_module_content/upgrade_tooltip.rs"]
-mod upgrade_tooltip;
 use super::{
     module_factory::{ModuleFactory, ReceivingModuleError},
     thing_factory::{strip_ini_comment, try_parse_object_block_properties},
@@ -13,7 +11,6 @@ use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
 };
-pub use upgrade_tooltip::{UpgradeTooltipObservation, UpgradeTooltipSource};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReceivingDefinitionKind {

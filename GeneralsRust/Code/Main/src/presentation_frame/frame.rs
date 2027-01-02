@@ -20,23 +20,6 @@ impl PartialEq for PresentationAssetOwner {
     }
 }
 
-/// The receiving world's bridge handle; frames compare it by owner identity
-/// (like `CommandDefinitions`), never by content.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct FrameControlBarBridge(
-    pub(crate) Option<std::sync::Arc<gamelogic::control_bar::ControlBarBridge>>,
-);
-
-impl PartialEq for FrameControlBarBridge {
-    fn eq(&self, other: &Self) -> bool {
-        match (&self.0, &other.0) {
-            (Some(a), Some(b)) => std::sync::Arc::ptr_eq(a, b),
-            (None, None) => true,
-            _ => false,
-        }
-    }
-}
-
 /// The index belongs to precisely one version of the published rows. Keep
 /// both ends for imported frames with repeated IDs: find() observes the first,
 /// while audio and selection historically collected into maps (last wins).

@@ -449,7 +449,7 @@ fn apply_presentation_unit_commands_keeps_holes_portraits_and_clocks() {
             exit_object_id: Some(7),
             button_image: "Ranger.tga".into(),
             overlay_image: Some("SSChevron1L".into()),
-            availability: crate::ui::UnitCommandAvailability::NotReady,
+            availability: crate::ui::CommandAvailability::NotReady,
             ..Default::default()
         },
     ]);

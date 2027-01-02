@@ -1,49 +1,34 @@
 use super::*;
 use game_client::gui::control_bar::{CommandAvailability, ControlBar, NativeCommandSlot};
-use game_client::gui::game_window::WindowEventEffects;
-use game_client::gui::window_manager::{WindowManager, WindowManagerOwner};
+use game_client::gui::ui_effects::UiEffects;
 use generals_main::match_host::{HeadlessSkirmish, SharedSkirmishAssets};
 use generals_sim::command::SpecialPowerType;
 use generals_sim::special_power_strikes::HostSuperweaponKind;
 
 // Run the native HUD consumer on the very same tick as the bridge. Reading
 // CommandFrame offers here would only compare the bridge with its own input.
-fn native_bar(game: &HeadlessSkirmish, frame: &CommandFrame, promotions: bool) -> ControlBar {
-    let pf = frame.frame();
-    assert_eq!(pf.frame.0, game.frame());
-    with_native_bar(game, |bar, manager, effects| {
-        pf.apply_to_control_bar(bar, manager, effects);
-        if promotions {
-            bar.show_purchase_science_receiving(false, manager, effects);
-        }
-    })
+fn native_bar(game: &HeadlessSkirmish, frame: &CommandFrame) -> ControlBar {
+    assert_eq!(frame.frame().frame.0, game.frame());
+    let mut bar = ControlBar::new();
+    show(&mut bar, game, frame);
+    bar
 }
 
-fn with_native_bar(
-    game: &HeadlessSkirmish,
-    draw: impl FnOnce(&mut ControlBar, &mut WindowManager, &mut WindowEventEffects<'_>),
-) -> ControlBar {
+fn show(bar: &mut ControlBar, game: &HeadlessSkirmish, frame: &CommandFrame) {
     game.logic().with_own_services(|| {
-        let owner = WindowManagerOwner::new();
-        let mut bar = ControlBar::new();
-        bar.set_native_hud(true);
-        generals_main::presentation_frame::bind_control_bar_definitions(game.logic(), &mut bar);
-        WindowEventEffects::with_standalone(|effects| {
-            owner.with_manager(|manager| draw(&mut bar, manager, effects));
-        });
-        bar
-    })
+        UiEffects::with_standalone(|effects| frame.frame().apply_to_control_bar(bar, effects));
+    });
 }
 
 fn compare_launcher(game: &HeadlessSkirmish, selected: &CommandFrame, shortcut: &Action) {
     // ControlBarCommand.cpp:1385-1408 checks the selected launcher's exact
     // module. A captured Chinese silo is not a USA player-template shortcut.
-    let bar = native_bar(game, selected, false);
-    assert_eq!(bar.get_context().selected_objects, [shortcut.source_id]);
+    let bar = native_bar(game, selected);
+    assert_eq!(selected.frame().command_bar(false).casters, [shortcut.source_id]);
     let native = bar
         .native_commands()
         .find(|c| {
-            matches!(c.slot, NativeCommandSlot::Grid(_)) && c.button.command_name == shortcut.name
+            matches!(c.slot, NativeCommandSlot::Grid(_)) && c.button.name == shortcut.name
         })
         .expect("native launch command in the selected silo grid");
     let selected_action = actions(selected)
@@ -61,16 +46,13 @@ fn compare_launcher(game: &HeadlessSkirmish, selected: &CommandFrame, shortcut: 
 }
 
 fn compare_promotion(game: &HeadlessSkirmish, frame: &CommandFrame, action: &Action) {
-    let bar = native_bar(game, frame, true);
-    let state = bar.get_science_state();
-    assert!(state.is_visible);
-    let button = state
-        .rank1_buttons
+    let bar = native_bar(game, frame);
+    let button = bar.get_science_state().rows[0]
         .iter()
         .find(|b| !b.is_hidden && b.command_name == action.name)
         .expect("visible native rank-one promotion");
     let command = bar.promotion_command(&button.command_name).unwrap();
-    assert_eq!(command.sciences.first(), Some(&action.label));
+    assert_eq!(command.science_required.first(), Some(&action.label));
     assert_eq!(button.is_enabled && !button.is_purchased, action.enabled);
     assert_eq!(button.is_purchased, action.status == "Acquired");
 }
@@ -244,7 +226,7 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
                 .unwrap();
             game.advance();
             let frame = game.build_command_frame(0, vec![burton]).unwrap();
-            let bar = native_bar(&game, &frame, false);
+            let bar = native_bar(&game, &frame);
             let panel = actions(&frame);
             // SpecialAbilityUpdate.cpp:546–557 checks the command's context
             // option because both buttons share a single remote-charge module.
@@ -256,7 +238,7 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
                     .native_commands()
                     .find(|c| {
                         matches!(c.slot, NativeCommandSlot::Grid(_))
-                            && c.button.command_name == name
+                            && c.button.name == name
                     })
                     .unwrap_or_else(|| panic!("missing native {name}"));
                 assert_eq!(native.availability, availability, "{name}");
@@ -299,11 +281,11 @@ fn burton_plants_and_detonates_his_first_remote_charge() {
             assert!(retained.iter().any(|a| a.name == DETONATE && !a.enabled));
 
             let armed = game.build_command_frame(0, vec![burton]).unwrap();
-            let native = native_bar(&game, &armed, false);
+            let native = native_bar(&game, &armed);
             assert!(
                 native
                     .native_commands()
-                    .any(|c| c.button.command_name == DETONATE && c.enabled)
+                    .any(|c| c.button.name == DETONATE && c.enabled)
             );
             assert!(
                 actions(&armed)
@@ -417,8 +399,8 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
             select(&mut game, 102, builder);
             let build = game.build_command_frame(0, vec![builder]).unwrap();
             let name = "Command_ConstructAmericaPowerPlant";
-            let bar = native_bar(&game, &build, false);
-            assert!(bar.native_commands().any(|c| c.button.command_name == name && c.enabled));
+            let bar = native_bar(&game, &build);
+            assert!(bar.native_commands().any(|c| c.button.name == name && c.enabled));
             assert!(actions(&build).iter().any(|a| {
                 a.name == name && a.enabled && a.source_id == builder.0 && a.cost == Some(800)
             }));
@@ -548,44 +530,43 @@ fn upgrade_button_matches_the_retail_queue_charge_and_cancellation() {
 
             // The live plant is now idle. Replay older frames on one HUD to
             // catch both live queue reads and cached state from the last draw.
-            with_native_bar(&game, |bar, manager, effects| {
-                let mut slot = None;
-                for (frame, pending) in [
-                    (&pf, false),
-                    (&queued, true),
-                    (&refunded, false),
-                    (&queued, true),
-                ] {
-                    frame.frame().apply_to_control_bar(bar, manager, effects);
-                    assert_eq!(bar.get_context().selected_objects, [plant.0]);
-                    let native = bar
-                        .native_commands()
-                        .find(|c| {
-                            matches!(c.slot, NativeCommandSlot::Grid(_))
-                                && c.button.command_name == upgrade.name
-                        })
-                        .expect("native control rods upgrade");
-                    assert_eq!(*slot.get_or_insert(native.slot), native.slot);
-                    // ControlBarCommand.cpp:1244–1250 disables a duplicate
-                    // object upgrade even when the player can afford it.
-                    let expected = if pending {
-                        CommandAvailability::CantAfford
-                    } else {
-                        CommandAvailability::Available
-                    };
-                    assert_eq!(native.availability, expected);
-                    assert_eq!(native.enabled, !pending);
-                    let panel = actions(frame);
-                    let bridge = panel.iter().find(|a| a.name == upgrade.name).unwrap();
-                    assert_eq!(bridge.enabled, native.enabled);
-                    assert_eq!(bridge.status == "Queued", pending);
-                    assert_eq!(bridge.cost, (!pending).then_some(charge));
-                    assert_eq!(
-                        panel.iter().any(|a| a.name == cancel.name && a.enabled),
-                        pending
-                    );
-                }
-            });
+            let mut bar = ControlBar::new();
+            let mut slot = None;
+            for (frame, pending) in [
+                (&pf, false),
+                (&queued, true),
+                (&refunded, false),
+                (&queued, true),
+            ] {
+                show(&mut bar, &game, frame);
+                assert_eq!(frame.frame().command_bar(false).casters, [plant.0]);
+                let native = bar
+                    .native_commands()
+                    .find(|c| {
+                        matches!(c.slot, NativeCommandSlot::Grid(_))
+                            && c.button.name == upgrade.name
+                    })
+                    .expect("native control rods upgrade");
+                assert_eq!(*slot.get_or_insert(native.slot), native.slot);
+                // ControlBarCommand.cpp:1244–1250 disables a duplicate
+                // object upgrade even when the player can afford it.
+                let expected = if pending {
+                    CommandAvailability::CantAfford
+                } else {
+                    CommandAvailability::Available
+                };
+                assert_eq!(native.availability, expected);
+                assert_eq!(native.enabled, !pending);
+                let panel = actions(frame);
+                let bridge = panel.iter().find(|a| a.name == upgrade.name).unwrap();
+                assert_eq!(bridge.enabled, native.enabled);
+                assert_eq!(bridge.status == "Queued", pending);
+                assert_eq!(bridge.cost, (!pending).then_some(charge));
+                assert_eq!(
+                    panel.iter().any(|a| a.name == cancel.name && a.enabled),
+                    pending
+                );
+            }
         })
         .unwrap()
         .join()
@@ -607,12 +588,12 @@ fn placement_keeps_the_offered_dozer_and_rechecks_the_current_selection() {
                 .into_iter()
                 .find(|a| a.kind == "build" && a.label == "AmericaPowerPlant")
                 .unwrap();
-            let bar = native_bar(&game, &frame, false);
+            let bar = native_bar(&game, &frame);
             let native = bar
                 .native_commands()
                 .find(|c| {
                     matches!(c.slot, NativeCommandSlot::Grid(_))
-                        && c.button.command_name == offer.name
+                        && c.button.name == offer.name
                 })
                 .unwrap();
             assert!(native.enabled && offer.enabled);
@@ -701,7 +682,7 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
                 .unwrap();
             game.advance();
             let plans = game.build_command_frame(0, vec![center]).unwrap();
-            let bar = native_bar(&game, &plans, false);
+            let bar = native_bar(&game, &plans);
             let panel = actions(&plans);
             let mut orders = Vec::new();
             for (name, expected) in [
@@ -709,8 +690,8 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
                 ("Command_InitiateBattlePlanHoldTheLine", SpecialPowerType::BattlePlanHoldTheLine),
                 ("Command_InitiateBattlePlanSearchAndDestroy", SpecialPowerType::BattlePlanSearchAndDestroy),
             ] {
-                let native = bar.native_commands().find(|c| c.button.command_name == name)
-                    .unwrap_or_else(|| panic!("missing native {name}: {:?}", bar.native_commands().map(|c| c.button.command_name).collect::<Vec<_>>()));
+                let native = bar.native_commands().find(|c| c.button.name == name)
+                    .unwrap_or_else(|| panic!("missing native {name}: {:?}", bar.native_commands().map(|c| c.button.name).collect::<Vec<_>>()));
                 let shown = panel.iter().find(|a| a.name == name)
                     .unwrap_or_else(|| panic!("missing {name} in {panel:?}"));
                 assert_eq!(shown.enabled, native.enabled, "{shown:?}, {:?}", native.availability);
@@ -727,8 +708,8 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
             assert_eq!(game.logic().battle_plans().selections()[0].strategy_center_id, Some(center));
             let active = game.build_command_frame(0, vec![center]).unwrap();
             let name = "Command_InitiateBattlePlanBombardment";
-            let native = native_bar(&game, &active, false);
-            let current = native.native_commands().find(|c| c.button.command_name == name).unwrap();
+            let native = native_bar(&game, &active);
+            let current = native.native_commands().find(|c| c.button.name == name).unwrap();
             let observed = actions(&active).into_iter().find(|a| a.name == name).unwrap();
             assert_eq!(observed.enabled, current.enabled);
             assert_eq!(observed.status == "Active", current.availability == CommandAvailability::Active);
@@ -758,8 +739,8 @@ fn strategy_center_and_rebel_commands_match_the_native_grid() {
                 .unwrap();
             game.advance();
             let armed = game.build_command_frame(0, vec![rebel]).unwrap();
-            let native = native_bar(&game, &armed, false);
-            let button = native.native_commands().find(|c| c.button.command_name == trap).unwrap();
+            let native = native_bar(&game, &armed);
+            let button = native.native_commands().find(|c| c.button.name == trap).unwrap();
             let action = actions(&armed).into_iter().find(|a| a.name == trap).unwrap();
             assert_eq!(action.enabled, button.enabled, "{action:?}, {:?}", button.availability);
             assert_eq!(action.target, Aim::Object);

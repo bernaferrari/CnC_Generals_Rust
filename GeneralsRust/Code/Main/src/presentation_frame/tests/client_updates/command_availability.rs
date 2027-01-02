@@ -145,71 +145,39 @@ fn transport_exit_slots_bind_occupant_portraits() {
 }
 
 #[test]
-fn special_power_buttons_disabled_on_cooldown_or_in_use() {
-    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+fn a_power_button_follows_the_module_of_its_power() {
+    use generals_presentation::SpecialPowerModulePresentationState as Module;
+
     let mut logic = crate::game_logic::GameLogic::new();
     logic.add_player(Player::new(0, Team::USA, "USA", true));
-    let mut puc = ThingTemplate::new("AmericaParticleCannonUplink");
-    author_retail_command_set(&logic, &mut puc);
-    puc.add_kind_of(KindOf::Structure)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(4000.0);
-    logic
-        .definitions.templates
-        .insert("AmericaParticleCannonUplink".into(), puc);
+    let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
+    author_retail_command_set(&logic, &mut ranger);
+    ranger.add_kind_of(KindOf::Infantry).add_kind_of(KindOf::Selectable).set_health(100.0);
+    logic.definitions.templates.insert("AmericaInfantryRanger".into(), ranger);
     let id = logic
-        .create_object("AmericaParticleCannonUplink", Team::USA, glam::Vec3::ZERO)
-        .expect("puc");
-    if let Some(o) = logic.host_object_mut(id) {
-        o.status.under_construction = false;
-        o.work.construction.percent = 1.0;
-        o.status.selected = true;
-        o.abilities.powers.special_power_ready = false;
-        o.abilities.powers.special_power_cooldown_remaining = 45.0;
+        .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
+        .unwrap();
+    logic.get_player_mut(0).unwrap().selected_objects = vec![id];
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let capture = |ready, in_use| Module {
+        template_name: "SpecialAbilityRangerCaptureBuilding".into(),
+        ready,
+        in_use,
+        ..Default::default()
+    };
+    let other = Module { template_name: "SpecialAbilityOther".into(), ready: true, ..Default::default() };
+    for (modules, enabled) in [
+        (vec![other.clone(), capture(true, false)], true),
+        (vec![other.clone(), capture(false, false)], false),
+        (vec![other.clone(), capture(true, true)], false),
+        (vec![other], false),
+    ] {
+        frame.objects.iter_mut().find(|row| row.id == id).unwrap().special_power.module_states =
+            modules.clone().into();
+        let buttons = frame.unit_command_buttons();
+        assert_eq!(buttons[0].command_name, "Command_AmericaRangerCaptureBuilding");
+        assert_eq!(buttons[0].enabled, enabled, "{modules:?}");
     }
-    if let Some(p) = logic.get_player_mut(0) {
-        p.selected_objects = vec![id];
-    }
-    let cold = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
-    let fire = cold
-        .iter()
-        .find(|c| {
-            c.command_name
-                .to_ascii_lowercase()
-                .contains("particleuplink")
-        })
-        .expect("PUC fire button");
-    assert!(!fire.enabled, "cooldown PUC must be gray: {:?}", cold);
-
-    if let Some(o) = logic.host_object_mut(id) {
-        o.abilities.powers.special_power_ready = true;
-        o.abilities.powers.special_power_cooldown_remaining = 0.0;
-        o.set_status_using_ability(true);
-    }
-    let busy = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
-    let busy_fire = busy
-        .iter()
-        .find(|c| {
-            c.command_name
-                .to_ascii_lowercase()
-                .contains("particleuplink")
-        })
-        .expect("PUC fire while in use");
-    assert!(!busy_fire.enabled, "in-use PUC must be gray");
-
-    if let Some(o) = logic.host_object_mut(id) {
-        o.set_status_using_ability(false);
-    }
-    let ready = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap().unit_command_buttons();
-    let ready_fire = ready
-        .iter()
-        .find(|c| {
-            c.command_name
-                .to_ascii_lowercase()
-                .contains("particleuplink")
-        })
-        .expect("PUC fire when ready");
-    assert!(ready_fire.enabled, "ready PUC must be clickable");
 }
 
 #[test]
@@ -568,4 +536,50 @@ fn multi_select_availability_uses_each_completed_objects_facts() {
     assert!(!stop(&both_moving).unwrap().enabled);
     assert!(stop(&unmanned).is_none());
     assert!(stop(&frame).unwrap().enabled);
+}
+
+/// C++ `RailedTransportDockUpdate::isLoadingOrUnloading` and the chosen battle
+/// plan live on modules of the selected object, not on its rendered row.
+#[test]
+fn buttons_follow_the_modules_frozen_with_the_selection() {
+    use crate::presentation_frame::command_bar::CommandModules;
+    use generals_game_domain::command_options::{CommandAvailability, SpecialPowerCommandOption as Options};
+    use generals_sim::command::{BattlePlan, BattlePlanState};
+
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    logic.edit_own_command_definitions_for_test(|buttons, sets| {
+        buttons.new_command_button("Depart".into()).command = "EXECUTE_RAILED_TRANSPORT".into();
+        let plan = buttons.new_command_button("PlanOne".into());
+        plan.command = "SPECIAL_POWER".into();
+        plan.special_power_template = Some("SpecialAbilityChangeBattlePlans".into());
+        plan.options_bits = Options::OPTION_ONE.bits();
+        let set = sets.new_command_set("ModuleSet".into());
+        set.set_button_at_position(0, "Depart".into()).unwrap();
+        set.set_button_at_position(1, "PlanOne".into()).unwrap();
+    });
+    let mut template = ThingTemplate::new("ModuleOwner");
+    template.construction.command_set_name = "ModuleSet".into();
+    template.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Selectable).set_health(100.0);
+    logic.definitions.templates.insert("ModuleOwner".into(), template);
+    let id = logic.create_object("ModuleOwner", Team::USA, glam::Vec3::ZERO).unwrap();
+    logic.get_player_mut(0).unwrap().selected_objects = vec![id];
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    frame.objects.iter_mut().find(|row| row.id == id).unwrap().special_power.module_states =
+        vec![generals_presentation::SpecialPowerModulePresentationState {
+            template_name: "SpecialAbilityChangeBattlePlans".into(),
+            ready: true,
+            ..Default::default()
+        }]
+        .into();
+    assert!(!frame.unit_command_buttons()[0].enabled, "a closed dock cannot send its transport");
+
+    let plans = BattlePlanState { chosen: Some(BattlePlan::Bombardment), bombarding: true };
+    frame.commands.modules.insert(
+        id,
+        CommandModules { dock_open: true, battle_plans: Some(plans), mine_clearing: false },
+    );
+    let buttons = frame.unit_command_buttons();
+    assert!(buttons[0].enabled);
+    assert_eq!(buttons[1].availability, CommandAvailability::Active);
 }

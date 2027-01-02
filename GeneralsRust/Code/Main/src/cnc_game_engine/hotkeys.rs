@@ -841,7 +841,7 @@ impl CnCGameEngine {
             NamedKey::F9 => {
                 // Retail CommandMap TOGGLE_CONTROL_BAR KEY_F9.
                 // C++ CommandXlat.cpp:3144 F9 -> MSG_META_TOGGLE_CONTROL_BAR
-                // -> WND ToggleControlBar; :3156-3170 no-op in playback.
+                // :3156-3170 no-op in playback.
                 if !self.command_map_binds_host("TOGGLE_CONTROL_BAR")
                     && !self.presentation_or_boot_in_replay_game()
                 {

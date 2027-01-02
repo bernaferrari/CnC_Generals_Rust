@@ -20,18 +20,6 @@ fn check_quote(capture: &CommandFrame, expected: u32) {
         .expect("power plant quote");
     assert_eq!(quote.can_make, expected);
     assert_eq!(quote.available, expected == CANMAKE_OK);
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            frame.apply_to_control_bar(&mut bar, effects);
-            assert!(
-                bar.presentation_can_make()
-                    .iter()
-                    .any(|(name, status)| name == PLANT && *status == expected)
-            );
-        });
-    }
 }
 
 #[test]
@@ -100,7 +88,7 @@ fn check_retail_placement() {
     let armed = game.build_command_frame(PLAYER, vec![dozer]).unwrap();
     let frame = armed.frame();
     let button = frame
-        .populate_command_set_strip()
+        .unit_command_buttons()
         .into_iter()
         .find(|button| {
             frame
@@ -161,7 +149,7 @@ fn check_retail_placement() {
     assert!(
         spent
             .frame()
-            .populate_command_set_strip()
+            .unit_command_buttons()
             .iter()
             .any(|b| b.command_name == *name && !b.enabled)
     );

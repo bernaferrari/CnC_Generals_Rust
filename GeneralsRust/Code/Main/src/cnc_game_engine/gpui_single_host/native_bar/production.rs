@@ -5,7 +5,7 @@ use super::super::native_economy::QueueSlot;
 use super::super::native_side::SideHud;
 use super::*;
 use crate::presentation_frame::PresentationProductionItem;
-use game_client::gui::control_bar::MAX_BUILD_QUEUE_BUTTONS;
+use generals_sim::command::MAX_BUILD_QUEUE;
 use gpui::{FontWeight, ObjectFit, img};
 
 fn grid_has_progress(engine: &CnCGameEngine, template: &str, upgrade: bool) -> bool {
@@ -103,9 +103,8 @@ impl CnCGameEngine {
         };
         art.filter(|name| !name.is_empty()).or_else(|| {
             self.control.control_bar
-                .get_context()
-                .available_commands
-                .iter()
+                .native_commands()
+                .map(|command| command.button)
                 .find(|cmd| {
                     !cmd.button_image.is_empty()
                         && if item.is_upgrade {
@@ -114,7 +113,7 @@ impl CnCGameEngine {
                             cmd.object.eq_ignore_ascii_case(template)
                         }
                 })
-                .map(|cmd| cmd.button_image.clone())
+                .map(|cmd| cmd.button_image)
         })
     }
 }
@@ -142,7 +141,7 @@ fn queue_space(height: f32, padding: f32, font: f32, compact: bool) -> f32 {
 fn queue_cell(width: f32, height: f32, len: usize) -> (usize, f32, f32) {
     // At most two rows, including the nine-slot retail queue. Measure all
     // spacing in logical pixels so an extra row never clips on Retina.
-    let len = len.clamp(1, MAX_BUILD_QUEUE_BUTTONS);
+    let len = len.clamp(1, MAX_BUILD_QUEUE);
     let cols = ((width / 32.).floor() as usize).clamp(len.div_ceil(2), len);
     let rows = len.div_ceil(cols);
     let h = ((height - 2. * (rows - 1) as f32) / rows as f32)
@@ -363,7 +362,7 @@ pub(super) fn render_production_queue(
                 let pending = object.production.queue.len();
                 let progress = object.production.queue[0].progress_ratio.clamp(0., 1.);
                 let cards = production_runs(&object.production.queue)
-                    .take(MAX_BUILD_QUEUE_BUTTONS)
+                    .take(MAX_BUILD_QUEUE)
                     .map(|run| {
                         let item = &object.production.queue[run.start];
                         (
@@ -704,7 +703,7 @@ mod tests {
                 };
                 let font = (width / 76.).clamp(11., if low { 13. } else { 15. });
                 let available_width = width * 0.235 - 2. * padding - 2.;
-                for count in 1..=MAX_BUILD_QUEUE_BUTTONS {
+                for count in 1..=MAX_BUILD_QUEUE {
                     let available_height =
                         queue_space(height, padding, font, height < 104. && count > 4);
                     let (cols, w, h) = queue_cell(available_width, available_height, count);

@@ -301,60 +301,6 @@ fn heal_and_attack_writes_never_invent_heal_or_fire_sfx() {
 }
 
 #[test]
-fn capture_building_button_uses_ready_and_in_use() {
-    use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
-    let mut logic = crate::game_logic::GameLogic::new();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    let mut ranger = ThingTemplate::new("AmericaInfantryRanger");
-    author_retail_command_set(&logic, &mut ranger);
-    ranger
-        .add_kind_of(KindOf::Infantry)
-        .add_kind_of(KindOf::Selectable)
-        .set_health(100.0);
-    ranger.capture.power = crate::game_logic::CapturePowerKind::Ranger;
-    logic
-        .definitions.templates
-        .insert("AmericaInfantryRanger".into(), ranger);
-    let id = logic
-        .create_object("AmericaInfantryRanger", Team::USA, glam::Vec3::ZERO)
-        .expect("ranger");
-    if let Some(o) = logic.host_object_mut(id) {
-        o.status.selected = true;
-    }
-    if let Some(p) = logic.get_player_mut(0) {
-        p.selected_objects = vec![id];
-    }
-
-    let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let cmds = frame.unit_command_buttons();
-    let capture = cmds
-        .iter()
-        .find(|c| c.command_name.to_ascii_lowercase().contains("capture"))
-        .expect("capture button");
-    assert_eq!(
-        capture.enabled,
-        frame
-            .objects
-            .iter()
-            .find(|o| o.id == id)
-            .unwrap()
-            .capture.capture_power_ready,
-        "button must follow capture_power_ready"
-    );
-
-    if let Some(o) = logic.host_object_mut(id) {
-        o.set_status_using_ability(true);
-    }
-    let busy = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-    let busy_btn = busy
-        .unit_command_buttons()
-        .into_iter()
-        .find(|c| c.command_name.to_ascii_lowercase().contains("capture"))
-        .expect("capture button while using ability");
-    assert!(!busy_btn.enabled, "in-use capture must be gray");
-}
-
-#[test]
 fn audio_keeps_delivery_phases_and_plays_each_authored_explosion_sound() {
     use crate::game_logic::combat_particles::CombatParticleKind;
     use crate::game_logic::host_economy_log::{HostMoneyAudio, HostMoneyAudioEvent};

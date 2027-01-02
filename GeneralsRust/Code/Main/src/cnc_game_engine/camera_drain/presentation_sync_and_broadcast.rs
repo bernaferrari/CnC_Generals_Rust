@@ -407,13 +407,12 @@ impl CnCGameEngine {
         // Update HUD + ControlBar selection panel from presentation when available
         // (resources + minimap + selection health). ControlBar health is snapshot-owned.
         if let Some(pres) = self.last_presentation_frame.clone() {
-            let selection = pres.selection_rows();
-            self.apply_presentation_to_huds(&pres, selection.clone());
+            self.apply_presentation_to_huds(&pres, pres.selection_rows());
             // Presentation audio already dispatched via dispatch_audio_events_direct
             // (BuildingComplete/UnitReady/UpgradeComplete). Do not dual-play engine SFX.
             self.sync_eva_messages_from_presentation(&pres);
             #[cfg(feature = "game_client")]
-            self.host_apply_presentation_control_bar(&pres, &selection);
+            self.host_apply_presentation_control_bar(&pres);
         } else {
             // Boot residual via ui_local_economy (no &Player dual-read).
             let (money, power, max_power) = self.ui_local_economy();
@@ -484,8 +483,6 @@ impl CnCGameEngine {
         self.game_logic.script_interpreter().ok_or(
             "Cannot freeze native camera fade: receiving interpreter is unavailable or lent",
         )?;
-        // Native ControlBar pause requests are admitted once by
-        // host_tick_control_bar_bridge; never poll a standalone Core UI queue.
         // Presentation finalize.
         // Client particle systems are created at their authored source point
         // (FXList.cpp:580-584); presentation frames only observe them.

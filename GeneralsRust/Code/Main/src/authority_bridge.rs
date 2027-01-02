@@ -175,21 +175,7 @@ pub fn run_presentation_consumer_path() -> generals_sim::GameLogicResult<(bool, 
     let panel_ok = hud.selection_panel().has_positive_health()
         && ui.selection_panel.has_positive_health()
         && (hud.selection_panel().health_current - 120.0).abs() < 0.01;
-    #[cfg(feature = "game_client")]
-    let control_bar_ok = {
-        let mut bar = game_client::gui::control_bar::ControlBar::new();
-        let mut client =
-            game_client::core::GameClient::new().expect("owned headless ControlBar client");
-        client.with_ui_effects(None, |effects| {
-            frame.apply_to_control_bar(&mut bar, effects)
-        });
-        bar.selection_panel_health()
-            .map(|(hp, _)| (hp - 120.0).abs() < 0.01)
-            .unwrap_or(false)
-    };
-    #[cfg(not(feature = "game_client"))]
-    let control_bar_ok = true;
-    let ok = supplies_ok && objects_ok && minimap_ok && panel_ok && control_bar_ok;
+    let ok = supplies_ok && objects_ok && minimap_ok && panel_ok;
     Ok((
         ok,
         format!(

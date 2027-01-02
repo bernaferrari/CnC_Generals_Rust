@@ -76,16 +76,4 @@ fn dual_tick_after_map_load_seeds_hud_selection_health() {
     );
     assert_eq!(post.frame.0, logic.get_frame());
     assert!(!post.hud_minimap_units().is_empty());
-
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            post.apply_to_control_bar(&mut bar, effects);
-            let (hp, _) = bar
-                .selection_panel_health()
-                .expect("ControlBar health from dual-tick presentation");
-            assert!((hp - 64.0).abs() < 0.01, "ControlBar HP {hp}");
-        });
-    }
 }

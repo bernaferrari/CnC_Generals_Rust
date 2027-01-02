@@ -475,7 +475,6 @@ pub(super) fn deliver_map_rank_ui(
 ) -> Result<(), String> {
     use game_engine::common::message_stream::ReceivingRankScienceUi;
     match event {
-        ReceivingRankScienceUi::ScienceAdded => bar.mark_ui_dirty(),
         ReceivingRankScienceUi::RankChanged { purchase_points }
         | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
             bar.on_rank_or_points_changed(purchase_points);

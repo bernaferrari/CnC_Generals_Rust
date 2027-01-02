@@ -2,24 +2,6 @@ use super::*;
 use crate::game_logic::host_upgrade_rules::register_test_upgrade;
 use crate::save_load::snapshot::{SnapshotBuilder, decode_bincode_world_snapshot};
 
-#[derive(Default)]
-struct ControlBarRefreshes(usize);
-
-impl crate::game_logic::ScriptUiEffects for ControlBarRefreshes {
-    fn weather_visible(&mut self, _: bool) {}
-
-    fn letterbox(
-        &mut self,
-        _: &mut crate::presentation_frame::camera::SessionCamera,
-        _: bool,
-    ) {
-    }
-
-    fn mark_control_bar_dirty(&mut self) {
-        self.0 += 1;
-    }
-}
-
 const TARGET: &str = "CommandSetFixture";
 const TRIGGER: &str = "Upgrade_CommandSetTrigger";
 const ALT: &str = "Upgrade_CommandSetAlternative";
@@ -83,16 +65,7 @@ fn command_set_reads_live_upgrade_masks_at_its_authored_position() {
     for world in [&mut command_first, &mut radar_first] {
         world.apply_upgrade_to_object(id, ALT);
         assert!(command_set(world, id).is_none());
-        let mut ui = ControlBarRefreshes::default();
-        world.apply_upgrade_to_object_with_effects(
-            id,
-            TRIGGER,
-            &mut crate::game_logic::ScriptPresentationEffects {
-                ui: Some(&mut ui),
-                ..Default::default()
-            },
-        );
-        assert_eq!(ui.0, 1);
+        world.apply_upgrade_to_object(id, TRIGGER);
         assert!(
             !world
                 .host_object(id)

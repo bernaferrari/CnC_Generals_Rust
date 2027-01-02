@@ -639,48 +639,6 @@ impl PresentationFrame {
             .count()
     }
 
-    /// The primary command set excludes disabled objects.
-    pub fn selected_command_set_name(&self) -> Option<&str> {
-        let usable = |o: &RenderableObject| o.eligible_for_selection_ui() && !o.disables.disabled;
-        let primary = self.selected.first().copied().or_else(|| {
-            self.objects.iter().find(|o| o.selected && usable(o)).map(|o| o.id)
-        })?;
-        let object = self.objects.by_id(primary).filter(|o| usable(o))?;
-        let name = object.commands.effective_set_name();
-        (!name.is_empty()).then_some(name)
-    }
-
-    /// Each selected object's frozen command set, including empty sets.
-    /// A missing set must clear the multi-selection intersection.
-    pub fn selected_command_set_names(&self) -> Vec<String> {
-        let mut names = Vec::with_capacity(self.selected.len());
-        names.extend(self.selected_command_sets().map(str::to_owned));
-        names
-    }
-
-    pub(super) fn selected_command_sets(&self) -> impl Iterator<Item = &str> {
-        // Unlike display rows, the intersection uses the first eligible
-        // duplicate. Selection flags only substitute for an empty player list.
-        let rows = if self.selected.is_empty() {
-            self.objects.as_slice()
-        } else {
-            &[]
-        };
-        let flagged = rows
-            .iter()
-            .filter(|o| o.selected && o.eligible_for_selection_ui())
-            .map(|o| o.id);
-        self.selected
-            .iter()
-            .copied()
-            .chain(flagged)
-            .filter_map(|id| {
-                self.objects
-                    .matching(id, RenderableObject::eligible_for_selection_ui)
-                    .map(|row| row.commands.effective_set_name())
-            })
-    }
-
     pub fn detector_object_count(&self) -> usize {
         // Residual counts exclude sold.
         self.objects
@@ -698,9 +656,6 @@ impl PresentationFrame {
             .count()
     }
 
-    /// Count presentation objects with any Strategy Center battle-plan bonus.
-    /// Count presentation objects with host hive-slave.
-    /// Count presentation objects with host humvee transport.
     /// Count presentation objects with host innate_stealth.
     pub fn innate_stealth_object_count(&self) -> usize {
         // Residual counts exclude sold.

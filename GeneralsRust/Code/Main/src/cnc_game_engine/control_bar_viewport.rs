@@ -23,7 +23,7 @@ impl CnCGameEngine {
 
     pub(super) fn receiving_observer_roster(
         &self,
-    ) -> Option<game_client::gui::control_bar::control_bar_observer::NativeObserverRoster> {
+    ) -> Option<game_client::gui::control_bar::NativeObserverRoster> {
         let recorder = self.game_logic.timing.replay_pending.recorder_owned();
         // A live match has not started a replay recording yet: C++ still has
         // its selected lobby GameInfo, while this Recorder's header remains
@@ -53,74 +53,42 @@ impl CnCGameEngine {
             .filter(|p| !p.is_observer)
             .map(|_| index)
     }
-    pub(super) fn apply_receiving_control_bar_frame(
+    pub(super) fn present_control_bar(
         &mut self,
         frame: &crate::presentation_frame::PresentationFrame,
-        selection: &[crate::ui::UnitDisplayInfo],
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let game_ending = self.game_logic.owned_script_game_ending();
-        self.control.control_bar.set_shared_unit_production(self.modern_production_enabled());
-        crate::presentation_frame::bind_control_bar_definitions(
-            &self.game_logic,
-            &mut self.control.control_bar,
-        );
-        if frame.hud.command_definitions.is_none() {
-            self.control.control_bar.bind_logic_owner(
-                Some(self.game_logic.command_definitions()),
-                self.game_logic.control_bar_bridge(),
-            );
-        }
-        self.control.control_bar
-            .bind_logic_world(Some(&self.game_logic.services.world_services));
         let roster = if receiving_local_player_is_observer(&self.game_logic) {
             Some(self.receiving_observer_roster()
                 .ok_or("receiving Recorder metadata unavailable for native observer")?)
         } else {
             None
         };
+        let promotions = frame.promotion_facts();
+        let mut view = frame.control_bar_frame(self.modern_production_enabled(), &promotions);
+        view.game_ending = self.game_logic.owned_script_game_ending();
+        view.roster = roster.as_ref();
+        if roster.is_some() {
+            view.commands = Default::default();
+        }
         let menu_world = self.receiving_menu_world_facts();
-        let result = self.control.game_client.with_ui_effects(Some(menu_world), |effects| {
-            frame.apply_to_control_bar_with_selection(
-                &mut self.control.control_bar,
-                effects,
-                selection,
-                |bar, effects| bar.update(roster.as_ref(), game_ending, effects),
-            )
+        self.control.game_client.with_ui_effects(Some(menu_world), |effects| {
+            self.control.control_bar.present(view, effects);
         });
         #[cfg(gpui_menu_native)]
         if let Some(host) = self.application.gpui_menu.as_mut() {
             host.observer_roster = roster;
         }
-        result
+        Ok(())
     }
-
-
 
     /// The bar starts over for the match's local player.
     pub(super) fn reset_control_bar_for_local_player(&mut self) {
         let observer = receiving_local_player_is_observer(&self.game_logic);
-        self.control.game_client.with_ui_effects(None, |effects| {
-            self.control.control_bar.reset_for_local_player(observer, effects);
-        });
-    }
-
-    fn bind_control_bar_to_match(&mut self) {
-        crate::presentation_frame::bind_control_bar_definitions(
-            &self.game_logic,
-            &mut self.control.control_bar,
-        );
-        self.control.control_bar.bind_logic_owner(
-            Some(self.game_logic.command_definitions()),
-            self.game_logic.control_bar_bridge(),
-        );
-        self.control
-            .control_bar
-            .bind_logic_world(Some(&self.game_logic.services.world_services));
+        self.control.control_bar.set_definitions(self.game_logic.command_definitions());
+        self.control.control_bar.reset_for_local_player(observer);
     }
 
     pub(super) fn show_owned_control_bar(&mut self) {
-        self.control.control_bar.mark_ui_dirty();
-        self.bind_control_bar_to_match();
         self.control
             .control_bar
             .show(&mut self.game_logic.view.session_view.camera);
@@ -133,7 +101,6 @@ impl CnCGameEngine {
     }
 
     pub(super) fn toggle_owned_control_bar(&mut self) {
-        self.bind_control_bar_to_match();
         self.control
             .control_bar
             .toggle(&mut self.game_logic.view.session_view.camera);
@@ -241,7 +208,6 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
     ) {
         use game_engine::common::message_stream::ReceivingRankScienceUi;
         match event {
-            ReceivingRankScienceUi::ScienceAdded => self.bar.mark_ui_dirty(),
             ReceivingRankScienceUi::RankChanged { purchase_points }
             | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
                 self.bar.on_rank_or_points_changed(purchase_points);
@@ -338,9 +304,6 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
         })?;
         manager.set_victorious(victorious);
         Ok(())
-    }
-    fn mark_control_bar_dirty(&mut self) {
-        self.bar.mark_ui_dirty();
     }
     fn has_cinematic_input(&self) -> bool {
         self.input.is_some()
@@ -463,8 +426,8 @@ fn receiving_observer_roster_from_world(
     world: &crate::game_logic::GameLogic,
     multiplayer: bool,
     game_info: Option<&game_engine::common::recorder::ReplayGameInfo>,
-) -> Option<game_client::gui::control_bar::control_bar_observer::NativeObserverRoster> {
-    use game_client::gui::control_bar::control_bar_observer::{
+) -> Option<game_client::gui::control_bar::NativeObserverRoster> {
+    use game_client::gui::control_bar::{
         NativeObserverPlayer, NativeObserverRoster,
     };
     let mut players: Vec<_> = world.get_players().values().collect();
@@ -646,28 +609,6 @@ mod receiving_observer_roster_tests {
         let peer_changed = receiving_observer_roster_from_world(&peer, false, None).unwrap();
         assert!(peer_changed.selectable().next().is_none());
         assert_eq!(bar.observer_target_owned(&roster), Some(2));
-        // The look-at player lives on the receiving client's InGameUI
-        // (ControlBar.h:944 m_observerLookAtPlayer belongs to that client's ControlBar), not in a
-        // process-wide ingress.
-        let mut receiving_ui = game_client::core::subsystems::InGameUISubsystem::default();
-        game_client::gui::control_bar::control_bar_observer::set_observer_look_at_player(
-            Some(&mut receiving_ui),
-            Some(999),
-        );
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            bar.update(Some(&roster), false, effects).unwrap();
-        });
-        assert_eq!(bar.observer_target_owned(&roster), Some(2));
-        assert_eq!(
-            game_client::gui::control_bar::control_bar_observer::observer_look_at_player_index(
-                Some(&receiving_ui)
-            ),
-            Some(999)
-        );
-        game_client::gui::control_bar::control_bar_observer::set_observer_look_at_player(
-            Some(&mut receiving_ui),
-            None,
-        );
         let multi = receiving_observer_roster_from_world(&owner, true, None).unwrap();
         assert_eq!(
             multi.selectable().map(|p| p.index).collect::<Vec<_>>(),

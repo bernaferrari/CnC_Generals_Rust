@@ -532,12 +532,10 @@ impl CnCGameEngine {
         // A Control Bar click belongs to the world visible when the click was
         // made.
         #[cfg(feature = "game_client")]
-        self.host_tick_control_bar_bridge();
+        self.carry_out_button_orders();
         // Preference updates reach the camera before its state-specific work.
         #[cfg(feature = "game_client")]
         self.host_tick_options_bridge();
-        #[cfg(feature = "game_client")]
-        self.host_tick_minimap_bridge();
         // A confirmed exit, restart or return takes effect before this frame's
         // state-specific work.
         #[cfg(feature = "game_client")]

@@ -877,7 +877,6 @@ impl HudAssets {
         Self {
             control_bar_overrides: logic.control_bar_overrides().clone(),
             command_definitions: Some(logic.command_definitions()),
-            control_bar_bridge: super::frame::FrameControlBarBridge(logic.control_bar_bridge()),
             // Freeze template name keys for presentation-owned contains.
             known_template_names: templates.names,
             #[cfg(gpui_menu_native)]
@@ -1116,7 +1115,7 @@ impl PresentationFrame {
         if let Some(previous) = previous {
             self.objects.inherit_index(&previous.objects);
         }
-        self.stamp_restrict_a(logic);
+        self.freeze_command_modules(logic);
     }
 
     pub(super) fn inventory_occupants_for(
@@ -1281,10 +1280,7 @@ impl PresentationFrame {
         }).unwrap_or_default();
         let eva = EvaAnnouncements::freeze(logic, local_player_id, eva_delivery);
         let purchase_science = super::science_purchase::freeze(logic, local_player_id);
-        #[cfg(feature = "game_client")]
-        let selected_players = super::science_purchase::freeze_selected_owners(logic);
-        #[cfg(feature = "game_client")]
-        let receiving_shortcuts = super::shortcuts::freeze(logic, local_player_id);
+        let shortcuts = super::shortcuts::freeze(logic, local_player_id, &purchase_science);
         let inventory_occupants = Self::inventory_occupants_for(logic, &objects);
         let messages = MissionMessages::freeze(logic, local_player_id);
         let (use_shadow_decals, occluded_luminance) = {
@@ -1344,10 +1340,7 @@ impl PresentationFrame {
             players,
             commands: super::SelectionCommands {
                 purchase_science,
-                #[cfg(feature = "game_client")]
-                selected_players,
-                #[cfg(feature = "game_client")]
-                receiving_shortcuts,
+                shortcuts,
                 inventory_occupants,
                 #[cfg(feature = "game_client")]
                 selected_portraits: Default::default(),
@@ -1357,8 +1350,7 @@ impl PresentationFrame {
                 can_make_cameos,
                 can_make_producer_id,
                 builders_queue: logic.rules.motion_rules.enhanced(),
-                restrict_a: PresentationRestrictA::default(),
-                selected_restrict_a: Default::default(),
+                modules: Default::default(),
             },
             indicators: HudIndicators::freeze(logic, local_has_radar, superweapon_timers),
             messages,

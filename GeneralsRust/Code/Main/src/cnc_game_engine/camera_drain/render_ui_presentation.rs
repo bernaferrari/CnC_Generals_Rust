@@ -71,7 +71,7 @@ impl CnCGameEngine {
             self.apply_presentation_to_huds(&pres, ui.selected_unit_infos.clone());
             self.sync_eva_messages_from_presentation(&pres);
             #[cfg(feature = "game_client")]
-            self.host_apply_presentation_control_bar(&pres, &ui.selected_unit_infos);
+            self.host_apply_presentation_control_bar(&pres);
             self.last_presentation_frame = Some(pres);
             ui
         } else {
@@ -87,18 +87,18 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn host_apply_presentation_control_bar(
         &mut self,
         frame: &crate::presentation_frame::PresentationFrame,
-        selection: &[crate::ui::UnitDisplayInfo],
     ) {
         // Neither the shell map nor a pending deployment has an interactive
         // HUD. Binding the faction during loading would leave its shortcut
         // windows behind when a peer times out before the first playable frame.
-        if (frame.match_info.game_mode == GameMode::Shell
-                || self.transition.current_state == crate::cnc_game_engine::GameState::Loading) {
+        if frame.match_info.game_mode == GameMode::Shell
+            || self.transition.current_state == crate::cnc_game_engine::GameState::Loading
+        {
             return;
         }
         // InGameUI.cpp:1821 updates the ControlBar once, with selection,
         // observer roster, and video state all delivered to the same bar.
-        if let Err(error) = self.apply_receiving_control_bar_frame(frame, selection) {
+        if let Err(error) = self.present_control_bar(frame) {
             log::warn!("Receiving ControlBar update failed: {error}");
         }
     }
@@ -237,7 +237,7 @@ impl CnCGameEngine {
         let selection = pres.selection_rows();
         self.apply_presentation_to_huds(&pres, selection.clone());
         #[cfg(feature = "game_client")]
-        self.host_apply_presentation_control_bar(&pres, &selection);
+        self.host_apply_presentation_control_bar(&pres);
         let mut ui = GameUIState::default();
         pres.apply_to_ui_state_with_selection(&mut ui, selection);
         self.control.last_ui_state = Some(ui);

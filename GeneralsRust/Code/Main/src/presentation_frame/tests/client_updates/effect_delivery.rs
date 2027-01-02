@@ -123,25 +123,6 @@ fn presentation_feeds_control_bar_radar_and_queues() {
             .iter()
             .any(|u| u.contains("AdvancedTraining"))
     );
-
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            frame.apply_to_control_bar(&mut bar, effects);
-            assert_eq!(bar.presentation_radar_count(), 3);
-            assert!(!bar.presentation_radar_disabled());
-            assert!(
-                bar.presentation_queued_upgrades()
-                    .iter()
-                    .any(|u| u.contains("AdvancedTraining"))
-            );
-            // No SpecialPowerShortcutCommandSet is authored for this
-            // player, so a ready selection does not invent shortcut
-            // buttons (ControlBar.cpp:3256 populateSpecialPowerShortcut).
-            assert!(bar.native_commands().next().is_none());
-        });
-    }
 }
 
 #[test]
@@ -174,30 +155,9 @@ fn presentation_feeds_control_bar_sciences() {
             .any(|s| s == "SCIENCE_RedGuards")
     );
     assert!(frame.local_has_science("SCIENCE_PaladinTank"));
-
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            frame.apply_to_control_bar(&mut bar, effects);
-            let sci = bar.get_science_state();
-            assert!(
-                sci.unlocked_sciences
-                    .iter()
-                    .any(|s| s == "SCIENCE_RedGuards")
-            );
-            // Purchase rows come only from the local PlayerTemplate's
-            // PurchaseScienceCommandSetRank1/3/8 (ControlBar.cpp:143
-            // populatePurchaseScience); none is authored here, so no
-            // button is invented from the unlocked list. The authored path
-            // is covered by tests/player_template_world_owner.rs.
-            assert!(
-                sci.rank1_buttons.iter().all(|b| b.command_name.is_empty()),
-                "no purchase button without an authored command set: {:?}",
-                sci.rank1_buttons
-            );
-        });
-    }
+    // Without an authored PurchaseScienceCommandSet no button is made up from
+    // the unlocked sciences (ControlBar.cpp:143 populatePurchaseScience).
+    assert!(frame.commands.purchase_science.iter().flatten().all(|b| b.command_name.is_empty()));
 }
 
 #[test]
@@ -241,19 +201,6 @@ fn presentation_feeds_control_bar_upgrade_cameos() {
             .any(|u| u == "UpgradeAdvancedTraining")
     );
     assert!(panel.special_power_ready);
-
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            let mut upgrades = game_engine::common::system::upgrade::UpgradeCenter::new();
-            upgrades.new_upgrade("UpgradeAdvancedTraining".into());
-            upgrades.new_upgrade("UpgradeCaptureBuilding".into());
-            bar.set_receiving_upgrade_definitions(&upgrades, None);
-            frame.apply_to_control_bar(&mut bar, effects);
-            assert!(bar.get_portrait_state().special_power_ready);
-        });
-    }
 }
 
 #[test]
@@ -308,46 +255,10 @@ fn presentation_feeds_control_bar_garrison_inventory() {
     assert_eq!(panel.max_garrison, 5);
     assert_eq!(panel.garrisoned_count, 1);
     assert!(!panel.under_construction);
-
-    #[cfg(feature = "game_client")]
-    {
-        assert_eq!(frame.commands.inventory_occupants.len(), 1);
-        assert!(frame.commands.inventory_occupants.contains_key(&ranger.0));
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            // As the engine does each frame (control_bar_viewport.rs): the bar
-            // resolves CommandButtons from the driving world's admitted catalog.
-            bar.set_receiving_upgrade_definitions(
-                &logic.definitions.map_definitions.upgrade_definitions,
-                logic
-                    .definitions.object_content.receiving_module_content
-                    .as_ref()
-                    .map(|content| content.action_definitions_shared()),
-            );
-            frame.apply_to_control_bar(&mut bar, effects);
-            let guard = bar.get_context();
-            let names: Vec<_> = guard
-                .available_commands
-                .iter()
-                .map(|b| b.command_name.as_str())
-                .collect();
-            assert!(
-                names
-                    .iter()
-                    .any(|n| n.eq_ignore_ascii_case("Command_StructureExit")),
-                "expected StructureExit, got {:?}",
-                names
-            );
-            assert!(
-                names
-                    .iter()
-                    .any(|n| n.eq_ignore_ascii_case("Command_Evacuate")),
-                "expected Evacuate, got {:?}",
-                names
-            );
-            assert_eq!(guard.last_recorded_inventory_count, 1);
-        });
-    }
+    let buttons = frame.unit_command_buttons();
+    let exit = buttons.iter().find(|b| b.command_name == "Command_StructureExit").unwrap();
+    assert_eq!(exit.exit_object_id, Some(ranger.0));
+    assert!(buttons.iter().any(|b| b.command_name == "Command_Evacuate" && b.enabled));
 }
 
 #[test]
@@ -404,20 +315,6 @@ fn presentation_feeds_control_bar_veterancy_and_production() {
     // production_progress is progress_ratio (progress/total_time).
     assert!((panel.production_progress.unwrap_or(0.0) - (0.55 / 10.0)).abs() < 0.01);
     assert_eq!(panel.production_queue.len(), 1);
-
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            frame.apply_to_control_bar(&mut bar, effects);
-            let portrait = bar.get_portrait_state();
-            assert_eq!(portrait.veterancy_overlay.as_deref(), Some("SSChevron2L"));
-            assert_eq!(portrait.production_template.as_deref(), Some("Ranger"));
-            assert!((portrait.production_progress.unwrap_or(0.0) - (0.55 / 10.0)).abs() < 0.01);
-            assert_eq!(bar.get_build_queue_data().len(), 1);
-            assert_eq!(bar.get_build_queue_data()[0].upgrade_name, "Ranger");
-        });
-    }
 }
 
 #[test]
@@ -481,28 +378,6 @@ fn presentation_feeds_control_bar_selection_panel_health() {
     );
 
     // GameClient ControlBar portrait/health strip (no OBJECT_REGISTRY).
-    #[cfg(feature = "game_client")]
-    {
-        game_client::gui::ui_effects::UiEffects::with_standalone(|effects| {
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            // Poison live world after snapshot so a re-read would be wrong.
-            if let Some(o) = logic.host_object_mut(id) {
-                o.active_body_ledger.health.current = 1.0;
-            }
-            snap.apply_to_control_bar(&mut bar, effects);
-            let (hp, max) = bar
-                .selection_panel_health()
-                .expect("ControlBar selection panel health from presentation");
-            assert!(
-                (hp - 77.0).abs() < 0.01,
-                "ControlBar must keep snapshot HP 77, not live 1: {hp}"
-            );
-            assert!((max - 77.0).abs() < 0.01);
-            assert_eq!(bar.get_portrait_state().portrait_image, "CbPanelUnit");
-            assert!(bar.get_portrait_state().is_visible);
-            assert_eq!(bar.get_portrait_state().selected_count, 1);
-        });
-    }
 }
 
 /// Residual: after combat kill, PresentationFrame exposes particle

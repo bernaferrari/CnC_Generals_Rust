@@ -700,8 +700,8 @@ pub(super) struct InteractivePlayabilityEvidence {
     pub(crate) gameplay_order: bool,
     /// A physical Control Bar `DozerConstruct` button was accepted for a live
     /// local dozer/worker in a visible offline match.  This is deliberately
-    /// distinct from `CommandSourceType::FromUser`: injected WND input also
-    /// uses that legacy source type and must not satisfy this proof.
+    /// distinct from `CommandSourceType::FromUser`: injected input also
+    /// uses that source type and must not satisfy this proof.
     pub(crate) physical_control_bar_construct_armed: bool,
     /// A physical Control Bar production request was accepted after the above
     /// construct arm in the same session.  This is the narrow build-and-
@@ -715,8 +715,8 @@ pub(super) struct InteractivePlayabilityEvidence {
     /// A save confirmed in the pause menu completed through Main's snapshot
     /// authority in a visible offline match.
     pub(crate) physical_popup_save_confirmation_succeeded: bool,
-    /// A load confirmed in the pause menu completed after the save above.  This proves a player can save, load, and
-    /// continue through the real Rust-owned popup/authority path.
+    /// A load confirmed in the pause menu completed after the save above.  This proves
+    /// that a player can save, load and continue.
     pub(crate) physical_save_load_continue: bool,
 }
 

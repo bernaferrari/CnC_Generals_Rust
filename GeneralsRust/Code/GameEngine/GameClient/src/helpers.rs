@@ -3,7 +3,8 @@
 //! InGameUI state belongs to its receiving GameClient. The inherent operations
 //! below use that owned subsystem directly; no active UI backend is published.
 
-use crate::gui::control_bar::{CommandOption, HostControlBarInputProvenance};
+use crate::gui::control_bar::PromotionScreenRequest;
+use generals_game_domain::command_options::SpecialPowerCommandOption as CommandOptions;
 
 use crate::gui::{HintData, HintType, MouseCursor, MouseMode};
 use crate::message_stream::game_message::{Coord3D, ICoord2D};
@@ -13,136 +14,6 @@ use log::info;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
-
-/// UI notifications waiting for the next `ControlBar` update.
-#[derive(Debug, Default)]
-pub struct LiveControlBarEvents {
-    pub ui_dirty: bool,
-    pub hide_purchase_science: bool,
-    pub toggle_purchase_science: bool,
-}
-
-#[derive(Debug)]
-pub(crate) struct LegacyCoreControlBarIngress {
-    ui_dirty: bool,
-    observer_look_at: i32,
-}
-impl Default for LegacyCoreControlBarIngress {
-    fn default() -> Self {
-        Self {
-            ui_dirty: false,
-            observer_look_at: -1,
-        }
-    }
-}
-// Transitional standalone Core ingress only. Native UIs never register or
-// consume this old simulation hook; their events are owned by the actual UI
-// (InGameUISubsystem.legacy_core_control_bar_ingress).
-#[cfg(test)]
-thread_local! {
-    static TEST_LEGACY_CORE_CONTROL_BAR_INGRESS: RefCell<LegacyCoreControlBarIngress> =
-        RefCell::new(Default::default());
-}
-
-fn with_legacy_core_ingress_mut<R>(f: impl FnOnce(&mut LegacyCoreControlBarIngress) -> R) -> R {
-    let mut f = Some(f);
-    #[cfg(test)]
-    {
-        return TEST_LEGACY_CORE_CONTROL_BAR_INGRESS.with(|slot| {
-            f.take().expect("legacy ingress")(&mut *slot.borrow_mut())
-        });
-    }
-    #[cfg(not(test))]
-    {
-        // No live client: discard (standalone Core without GameClient).
-        let mut discard = LegacyCoreControlBarIngress::default();
-        f.take().expect("legacy ingress")(&mut discard)
-    }
-}
-pub fn drain_live_control_bar_events(
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) -> LiveControlBarEvents {
-    let mut events = std::mem::take(&mut ui.control_bar_events);
-    if !crate::gui::control_bar::host_control_bar_bridge_enabled(ui) {
-        events.ui_dirty |= std::mem::take(&mut ui.legacy_core_control_bar_ingress.ui_dirty);
-    }
-    events
-}
-pub fn set_live_control_bar_observer_look_at(
-    index: Option<i32>,
-    ui: &mut crate::core::subsystems::InGameUISubsystem,
-) {
-    ui.control_bar_observer_look_at = index;
-    if let Some(world) = ui.logic_world() {
-        ClientVisualHandle::new(world)
-            .observer_target_port()
-            .set_observer_look_at(index);
-    }
-    if !crate::gui::control_bar::host_control_bar_bridge_enabled(ui) {
-        set_legacy_core_control_bar_observer_look_at(index);
-    }
-}
-pub(crate) fn set_legacy_core_control_bar_observer_look_at(index: Option<i32>) {
-    with_legacy_core_ingress_mut(|pending| {
-        pending.observer_look_at = index.unwrap_or(-1);
-    });
-}
-
-/// Standalone Core audio only. A hosted UI reads `control_bar_observer_look_at`.
-pub(crate) fn legacy_core_control_bar_observer_look_at() -> Option<i32> {
-    let index = with_legacy_core_ingress_mut(|pending| pending.observer_look_at);
-    (index >= 0).then_some(index)
-}
-
-struct LiveControlBarUiHooks;
-
-impl generals_presentation::hooks::ControlBarUiHooks for LiveControlBarUiHooks {
-    fn mark_ui_dirty(&self) {
-        with_legacy_core_ingress_mut(|pending| {
-            pending.ui_dirty = true;
-        });
-    }
-
-    fn on_player_science_purchase_points_changed(&self, _player_id: i32, _points: i32) {
-        self.mark_ui_dirty();
-    }
-
-    fn on_player_rank_changed(&self, _player_id: i32, _rank_level: i32, _points: i32) {
-        self.mark_ui_dirty();
-    }
-}
-
-/// Transitional standalone Core dirty ingress; actual WND events borrow their UI.
-pub fn register_legacy_core_control_bar_ui_ingress(world: &gamelogic::system::engine_stores::WorldServices) {
-    gamelogic::control_bar::register_control_bar_ui_hooks_in(world, Arc::new(LiveControlBarUiHooks));
-}
-
-
-
-struct GameClientObserverAudioLocalityHooks {
-    world: Weak<gamelogic::system::engine_stores::WorldServices>,
-}
-
-impl generals_presentation::hooks::ObserverAudioLocalityHooks for GameClientObserverAudioLocalityHooks {
-    fn get_observer_look_at_player_index(&self) -> Option<i32> {
-        let world = self.world.upgrade()?;
-        ClientVisualHandle::new(world)
-            .observer_target_port()
-            .observer_look_at()
-    }
-}
-
-/// Install observer locality in exactly the world admitted to this client.
-pub fn register_observer_audio_locality_hooks_in(
-    world: &Arc<gamelogic::system::engine_stores::WorldServices>,
-) -> bool {
-    gamelogic::helpers::register_observer_audio_locality_hooks_in(
-        world,
-        Arc::new(GameClientObserverAudioLocalityHooks {
-            world: Arc::downgrade(world),
-        }),
-    )
-}
 
 struct GameClientObserverAudioViewHooks {
     world: Weak<gamelogic::system::engine_stores::WorldServices>,
@@ -272,7 +143,7 @@ impl Default for InGameUIStatusState {
 impl crate::core::subsystems::InGameUISubsystem {
     /// Open or close the general's promotion panel at the next bar update.
     pub fn toggle_purchase_science(&mut self) {
-        self.control_bar_events.toggle_purchase_science = true;
+        self.promotion_screen_request = Some(PromotionScreenRequest::Toggle);
     }
     pub fn admit_radar_draw(
         &mut self,
@@ -404,7 +275,7 @@ impl crate::core::subsystems::InGameUISubsystem {
         }));
     }
     pub fn command_option_need_target(options: u32) -> bool {
-        CommandOption::needs_target(options)
+        CommandOptions::from_bits_retain(options).needs_target()
     }
     fn recorder_playback_active(&self) -> bool {
         self.recorder_playback_active
@@ -412,7 +283,7 @@ impl crate::core::subsystems::InGameUISubsystem {
     fn arm_gui_command_mouse_mode(&mut self, pending: &PendingCommand) {
         self.set_mouse_mode(MouseMode::GuiCommand);
         self.set_mouse_cursor(MouseCursor::Arrow);
-        let is_context = pending.options & (CommandOption::ContextmodeCommand as u32) != 0;
+        let is_context = pending.options & CommandOptions::CONTEXTMODE_COMMAND.bits() != 0;
         if !is_context
             && !pending.radius_cursor_type.is_empty()
             && !pending.radius_cursor_type.eq_ignore_ascii_case("NONE")
@@ -545,97 +416,18 @@ impl crate::core::subsystems::InGameUISubsystem {
 
 
 #[cfg(test)]
-mod receiving_control_bar_events_tests {
+mod promotion_screen_request_tests {
     use super::*;
-    use crate::display::view::Point3;
+
     #[test]
-    fn actual_ui_events_do_not_cross_peer_reset_or_drop() {
+    fn a_reset_drops_the_request_of_this_client_only() {
         crate::test_support::ensure_ambient_host();
         let mut a = crate::core::subsystems::InGameUISubsystem::default();
         let mut b = crate::core::subsystems::InGameUISubsystem::default();
-        a.admit_native_control_bar_transport();
-        b.admit_native_control_bar_transport();
         a.toggle_purchase_science();
         b.toggle_purchase_science();
         b.clear_runtime_state();
-        assert!(!drain_live_control_bar_events(&mut b).toggle_purchase_science);
-        drop(b);
-        let events = drain_live_control_bar_events(&mut a);
-        assert!(events.toggle_purchase_science);
-        assert!(!drain_live_control_bar_events(&mut a).toggle_purchase_science);
+        assert_eq!(a.promotion_screen_request, Some(PromotionScreenRequest::Toggle));
+        assert_eq!(b.promotion_screen_request, None);
     }
-    #[test]
-    fn native_ui_never_consumes_standalone_dirty_or_observer_ingress() {
-        crate::test_support::ensure_ambient_host();
-        let mut a = crate::core::subsystems::InGameUISubsystem::default();
-        a.admit_native_control_bar_transport();
-        with_legacy_core_ingress_mut(|state| {
-            state.ui_dirty = true;
-            state.observer_look_at = 7;
-        });
-        assert!(!drain_live_control_bar_events(&mut a).ui_dirty);
-        set_live_control_bar_observer_look_at(Some(2), &mut a);
-        assert_eq!(a.control_bar_observer_look_at, Some(2));
-        assert_eq!(legacy_core_control_bar_observer_look_at(), Some(7));
-        with_legacy_core_ingress_mut(|state| *state = Default::default());
-    }
-
-    #[test]
-    fn observer_target_publication_uses_bound_world_while_foreign_active() {
-        crate::test_support::ensure_ambient_host();
-        let owner = gamelogic::system::engine_stores::new_world_services();
-        let foreign = gamelogic::system::engine_stores::new_world_services();
-        let mut ui = crate::core::subsystems::InGameUISubsystem::default();
-        ui.bind_logic_world(&owner);
-
-        gamelogic::system::engine_stores::with_world_services(&foreign, || {
-            crate::gui::control_bar::control_bar_observer::set_observer_look_at_player(
-                Some(&mut ui),
-                Some(3),
-            );
-        });
-
-        assert_eq!(
-            ClientVisualHandle::new(Arc::clone(&owner))
-                .observer_target_port()
-                .observer_look_at(),
-            Some(3)
-        );
-        assert_eq!(
-            ClientVisualHandle::new(Arc::clone(&foreign))
-                .observer_target_port()
-                .observer_look_at(),
-            None
-        );
-    }
-
-    #[test]
-    fn observer_audio_hook_reads_bound_world_target_while_foreign_active() {
-        use game_engine::common::audio::game_audio::AudioLocalityResolver;
-
-        crate::test_support::ensure_ambient_host();
-        let owner = gamelogic::system::engine_stores::new_world_services();
-        let foreign = gamelogic::system::engine_stores::new_world_services();
-        ClientVisualHandle::new(Arc::clone(&owner))
-            .observer_target_port()
-            .set_observer_look_at(Some(4));
-        ClientVisualHandle::new(Arc::clone(&foreign))
-            .observer_target_port()
-            .set_observer_look_at(Some(9));
-        assert!(register_observer_audio_locality_hooks_in(&owner));
-        gamelogic::helpers::TheAudio::of(&owner).install_resolvers();
-        let resolver = owner
-            .common()
-            .system
-            .audio_hooks
-            .lock()
-            .locality_resolver
-            .clone()
-            .expect("owner audio locality resolver");
-
-        gamelogic::system::engine_stores::with_world_services(&foreign, || {
-            assert_eq!(resolver.get_observer_look_at_player_index(), Some(4));
-        });
-    }
-
 }

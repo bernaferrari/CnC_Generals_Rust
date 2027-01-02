@@ -151,14 +151,12 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
     assert_eq!(
         ui.events,
         [
-            ReceivingRankScienceUi::ScienceAdded,
             ReceivingRankScienceUi::RankChanged {
                 purchase_points: rank_two
             },
             ReceivingRankScienceUi::PurchasePointsChanged {
                 purchase_points: rank_two
             },
-            ReceivingRankScienceUi::ScienceAdded,
             ReceivingRankScienceUi::RankChanged {
                 purchase_points: rank_three
             },

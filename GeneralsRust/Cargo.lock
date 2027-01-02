@@ -3224,7 +3224,6 @@ dependencies = [
  "generals_particles",
  "generals_presentation",
  "generals_save",
- "generals_ui",
  "gilrs",
  "glam",
  "image",
@@ -3623,13 +3622,6 @@ dependencies = [
  "generals_game_domain",
  "generals_map",
  "gpui-kit",
-]
-
-[[package]]
-name = "generals_ui"
-version = "0.1.0"
-dependencies = [
- "web-time",
 ]
 
 [[package]]

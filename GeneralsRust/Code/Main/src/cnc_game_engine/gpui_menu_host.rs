@@ -60,7 +60,7 @@ pub(super) struct GpuiMenuHost {
     pub(super) tips_seen: u8,
     pub(super) freeze: bool,
     pub(super) fork_prompt: bool,
-    pub(super) observer_roster: Option<game_client::gui::control_bar::control_bar_observer::NativeObserverRoster>,
+    pub(super) observer_roster: Option<game_client::gui::control_bar::NativeObserverRoster>,
     pub(super) transport_error: Option<String>,
     pub(super) replay_timeline: super::gpui_single_host::transport::ReplayTimeline,
     pub(super) session_epoch: Option<u64>,

@@ -2,6 +2,26 @@
 
 use bitflags::bitflags;
 
+/// C++ `CommandAvailability` (ControlBar.h): how a command button is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CommandAvailability {
+    Hidden,
+    Restricted,
+    NotReady,
+    CantAfford,
+    /// Available, and drawn pressed because its effect is switched on.
+    Active,
+    #[default]
+    Available,
+}
+
+impl CommandAvailability {
+    /// Whether pressing the button does anything.
+    pub fn can_act(self) -> bool {
+        matches!(self, Self::Active | Self::Available)
+    }
+}
+
 bitflags! {
     /// Retail command-button flags from C++ ControlBar.h.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,6 +60,17 @@ impl SpecialPowerCommandOption {
     pub const OBJECT_RELATIONSHIPS: Self = Self::NEED_TARGET_ENEMY_OBJECT
         .union(Self::NEED_TARGET_NEUTRAL_OBJECT)
         .union(Self::NEED_TARGET_ALLY_OBJECT);
+
+    /// Whether the command waits for a click on the map (ControlBar.h
+    /// `COMMAND_OPTION_NEED_TARGET`, and context-sensitive commands).
+    pub const fn needs_target(self) -> bool {
+        self.intersects(
+            Self::OBJECT_RELATIONSHIPS
+                .union(Self::NEED_TARGET_PRISONER)
+                .union(Self::NEED_TARGET_POS)
+                .union(Self::CONTEXTMODE_COMMAND),
+        )
+    }
 }
 
 #[test]

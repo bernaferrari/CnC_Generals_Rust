@@ -14,24 +14,6 @@ pub use generals_presentation::command::{
 };
 use generals_presentation::command::{CommandKind, CommandPanel, CommandStatus};
 
-/// Bind the match's immutable command and upgrade catalogs before the native
-/// bar resolves a frame or dispatches input. Neither catalog holds live units.
-#[cfg(feature = "game_client")]
-pub fn bind_control_bar_definitions(
-    logic: &GameLogic,
-    bar: &mut game_client::gui::control_bar::ControlBar,
-) {
-    bar.set_receiving_upgrade_definitions(
-        &logic.definitions.map_definitions.upgrade_definitions,
-        logic
-            .definitions
-            .object_content
-            .receiving_module_content
-            .as_ref()
-            .map(|content| content.action_definitions_shared()),
-    );
-}
-
 fn button_power(definition: &CommandButton) -> Option<ButtonPower> {
     ButtonPower::from_template(
         definition.special_power_template.as_deref()?,
@@ -335,7 +317,7 @@ impl CommandFrame {
                                 .is_some_and(is_superweapon)
                         })
                 })
-                .map(|o| capture(o, frame.shortcut_strip(o), true))
+                .map(|o| capture(o, frame.object_command_buttons(o), true))
                 .collect();
             Ok(Self {
                 owner,

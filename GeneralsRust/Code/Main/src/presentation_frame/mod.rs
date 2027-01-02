@@ -21,7 +21,6 @@ mod combat;
 pub use combat::{CombatObservations, SceneCapture};
 mod command_frame;
 #[cfg(feature = "game_client")]
-pub use command_frame::bind_control_bar_definitions;
 pub use command_frame::{
     CasterCommands, CommandAim, CommandFrame, CommandOffer, PromotionOffer, accepts_command_object,
     is_superweapon,
@@ -68,9 +67,8 @@ mod projectile;
 mod queries;
 mod render_memo;
 pub(crate) mod render_worker;
-mod restrict_a;
+mod command_bar;
 mod science_purchase;
-#[cfg(feature = "game_client")]
 mod shortcuts;
 #[cfg(feature = "game_client")]
 mod selected_portrait;
@@ -108,7 +106,6 @@ pub use generals_presentation::{
 pub use lasers::*;
 pub use particles::*;
 pub use projectile::*;
-pub use restrict_a::PresentationRestrictA;
 pub use types::*;
 pub use unit_render::*;
 pub use weapon_visual_dispatch::*;

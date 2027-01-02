@@ -500,9 +500,6 @@ impl GameLogic {
                         .upgrade_effects
                         .replace_grant_command_upgrades
                         .record_command_set(name.as_str());
-                    if let Some(ui) = presentation_effects.ui.as_deref_mut() {
-                        ui.mark_control_bar_dirty();
-                    }
                 }
                 Ok(())
             }
@@ -600,19 +597,12 @@ impl GameLogic {
                         .get(&object_id)
                         .and_then(|object| self.player_owner_for_host_object(object));
                     if let Some(owner) = owner {
-                        let ui = &mut presentation_effects.ui;
                         let gained = self.apply_receiving_science_action(
                                 owner,
                                 &science,
                                 true,
                                 interpreter.map(crate::game_logic::ScriptExecution::interpreter),
-                                &mut |event| {
-                                    if event
-                                        == game_engine::common::message_stream::ReceivingRankScienceUi::ScienceAdded
-                                        && let Some(ui) = ui.as_deref_mut() {
-                                            ui.mark_control_bar_dirty();
-                                        }
-                                },
+                                &mut |_| {},
                             );
                         if gained {
                             self.behavior

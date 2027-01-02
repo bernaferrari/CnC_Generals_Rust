@@ -177,12 +177,8 @@ pub struct InGameUISubsystem {
     pub meta_demo: crate::meta_demo_state::MetaDemoState,
     /// EVA speaker (was process TLS THE_EVA + host/residual latches).
     pub eva: crate::eva::Eva,
-    pub(crate) legacy_production_pause_requests: Vec<(u32, bool)>,
-    pub(crate) host_control_bar_transport: Option<crate::gui::control_bar::HostControlBarTransport>,
-    pub(crate) pending_control_bar_stage: Option<crate::gui::control_bar::ControlBarStage>,
-    pub(crate) control_bar_events: crate::helpers::LiveControlBarEvents,
-    pub(crate) control_bar_observer_look_at: Option<i32>,
-    pub(crate) legacy_core_control_bar_ingress: crate::helpers::LegacyCoreControlBarIngress,
+    /// For the next update of the control bar.
+    pub(crate) promotion_screen_request: Option<crate::gui::control_bar::PromotionScreenRequest>,
     pub(crate) live_hud: crate::gui::ingame_ui::LiveHud,
     pub(crate) superweapon_strip: crate::gui::ingame_ui::LiveSuperweaponStrip,
     pub(crate) status: crate::helpers::InGameUIStatusState,
@@ -814,13 +810,7 @@ impl InGameUISubsystem {
     }
 
     pub fn clear_runtime_state(&mut self) {
-        crate::gui::control_bar::clear_host_control_bar_requests(self);
-        self.legacy_production_pause_requests.clear();
-
-        self.pending_control_bar_stage = None;
-        self.control_bar_events = Default::default();
-        self.control_bar_observer_look_at = None;
-        self.legacy_core_control_bar_ingress = Default::default();
+        self.promotion_screen_request = None;
         crate::gui::ingame_ui::reset_live_hud(&mut self.live_hud);
         self.superweapon_strip = Default::default();
         self.status = Default::default();
@@ -1804,15 +1794,4 @@ mod client_audio_diagnostic_owner_tests {
         assert_eq!(receipts.lock().unwrap().len(), 1);
     }
 
-}
-
-impl InGameUISubsystem {
-    /// Role admission is performed by this UI's actual GameClient owner.
-    pub(crate) fn admit_native_control_bar_transport(&mut self) {
-        assert!(
-            self.host_control_bar_transport.is_none(),
-            "native UI transport admitted once"
-        );
-        self.host_control_bar_transport = Some(Default::default());
-    }
 }

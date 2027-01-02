@@ -1,24 +1,39 @@
 //! Capture shortcut inputs from the receiving player, content and live objects.
 use super::*;
-use game_client::gui::control_bar::{
-    CommandAvailability, CommandOption, ReceivingShortcutEntry, ReceivingShortcutSnapshot,
+use generals_game_domain::command_options::SpecialPowerCommandOption as Options;
+use generals_presentation::command::{
+    CommandAvailability, ScienceButtonState, ShortcutBar, ShortcutEntry,
 };
 use game_engine::common::rts::SCIENCE_INVALID;
 use game_engine::common::message_stream::CommandType;
 
-pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnapshot {
+/// The promotion button that grants a science, hidden or not.
+pub(super) fn promotion_button(
+    rows: &[Vec<ScienceButtonState>; 3],
+    science: game_engine::common::rts::ScienceType,
+) -> Option<String> {
+    rows.iter()
+        .flatten()
+        .find(|button| button.science_type == science && !button.command_name.is_empty())
+        .map(|button| button.command_name.clone())
+}
+
+pub(super) fn freeze(
+    logic: &GameLogic,
+    player_id: u32,
+    promotions: &[Vec<ScienceButtonState>; 3],
+) -> ShortcutBar {
     let Some(player) = logic.get_player(player_id) else {
-        return ReceivingShortcutSnapshot::default();
+        return ShortcutBar::default();
     };
     let Some(template) = logic
         .definitions.player_setup.player_template_definitions
         .as_ref()
         .and_then(|store| logic.player_template_identity(player_id)?.resolve_in(store))
     else {
-        return ReceivingShortcutSnapshot::default();
+        return ShortcutBar::default();
     };
-    let mut snapshot = ReceivingShortcutSnapshot {
-        layout: template.get_special_power_shortcut_win_name().to_owned(),
+    let mut snapshot = ShortcutBar {
         button_count: template.get_special_power_shortcut_button_count().max(0) as usize,
         player_active: player.is_alive && !player.is_observer,
         ..Default::default()
@@ -63,7 +78,7 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
         else {
             continue;
         };
-        if button.options_bits & CommandOption::NeedUpgrade as u32 != 0
+        if button.options_bits & Options::NEED_UPGRADE.bits() != 0
             && !button.upgrade.is_empty()
             && logic
                 .definitions.map_definitions.upgrade_definitions
@@ -78,16 +93,13 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
         }
         let command_type =
             game_engine::common::ini::ini_command_button::map_gui_command_to_command_type(&button.command);
-        let mut entry = ReceivingShortcutEntry {
+        let mut entry = ShortcutEntry {
             command_name: button.name.clone(),
-            availability: CommandAvailability::Available,
             ready_count: 1,
-            ranked_purchase_command: None,
             selects_objects: command_type == CommandType::MetaSelectMatchingUnits,
-            source_object_id: None,
-            inverse_clock_percent: None,
+            ..Default::default()
         };
-        let needs_science = button.options_bits & CommandOption::NeedSpecialPowerScience as u32 != 0;
+        let needs_science = button.options_bits & Options::NEED_SPECIAL_POWER_SCIENCE.bits() != 0;
         if needs_science || button.special_power_template.is_some() {
             let Some(power) = button
                 .special_power_template
@@ -117,67 +129,20 @@ pub(super) fn freeze(logic: &GameLogic, player_id: u32) -> ReceivingShortcutSnap
             } else if source.paused || source.remaining.is_some_and(|seconds| seconds > 0.0) {
                 // ControlBarCommand.cpp:1403–1408 uses the source module’s
                 // percent ready, even when another object is selected.
-                entry.inverse_clock_percent = logic
+                entry.clock_percent = logic
                     .exact_special_power_module_readiness(source.id, source.module)
                     .map(|(_, progress)| (progress * 100.0).clamp(0.0, 100.0) as u8);
                 CommandAvailability::NotReady
             } else {
                 CommandAvailability::Available
             };
-            if needs_science
-                && power.required_science != SCIENCE_INVALID
-                && let Some(science) = button
+            if needs_science && power.required_science != SCIENCE_INVALID {
+                entry.promotion_command = button
                     .parsed_science_required
                     .iter()
-                    .copied()
-                    .take_while(|science| has_science(*science))
+                    .take_while(|science| has_science(**science))
                     .last()
-            {
-                let rank_names = [
-                    template.get_purchase_science_command_set_rank1(),
-                    template.get_purchase_science_command_set_rank3(),
-                    template.get_purchase_science_command_set_rank8(),
-                ];
-                if rank_names.iter().any(|name| name.is_empty()) {
-                    continue;
-                }
-                let sets: Option<Vec<_>> = rank_names
-                    .iter()
-                    .map(|name| actions.sets.find_command_set_resolved(name))
-                    .collect();
-                let Some(sets) = sets else { continue };
-                for (rank_set, limit) in sets.into_iter().zip([
-                    game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_1,
-                    game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_3,
-                    game_client::gui::control_bar::control_bar::MAX_PURCHASE_SCIENCE_RANK_8,
-                ]) {
-                    for rank_slot in 0..limit {
-                        let name = logic
-                            .find_control_bar_override(&rank_set.name, rank_slot as i32)
-                            .unwrap_or_else(|| {
-                                rank_set
-                                    .get_button_at_position(rank_slot)
-                                    .map(String::as_str)
-                            });
-                        let Some(purchase) = name
-                            .and_then(|name| actions.buttons.find_command_button_resolved(name))
-                        else {
-                            continue;
-                        };
-                        if game_engine::common::ini::ini_command_button::map_gui_command_to_command_type(
-                                &purchase.command,
-                            ) == CommandType::PurchaseScience
-                                && purchase.parsed_science_required.first().copied()
-                                    == Some(science)
-                            {
-                                entry.ranked_purchase_command = Some(purchase.name.clone());
-                                break;
-                            }
-                    }
-                    if entry.ranked_purchase_command.is_some() {
-                        break;
-                    }
-                }
+                    .and_then(|science| promotion_button(promotions, *science));
             }
         } else if entry.selects_objects {
             let Some(wanted) = logic.get_templates().get(&button.object) else {
@@ -255,15 +220,15 @@ fn shortcut_clock_follows_the_most_ready_source_without_selection() {
     };
     timer(&mut logic, slow, 8.0);
     timer(&mut logic, fast, 5.0);
-    let cooling = freeze(&logic, 1);
+    let cooling = freeze(&logic, 1, &Default::default());
     let entry = &cooling.entries[0];
     assert_eq!(entry.source_object_id, Some(fast.0));
     assert_eq!(entry.availability, CommandAvailability::NotReady);
-    assert_eq!(entry.inverse_clock_percent, Some(50));
+    assert_eq!(entry.clock_percent, Some(50));
     timer(&mut logic, slow, 0.0);
-    let ready = freeze(&logic, 1);
+    let ready = freeze(&logic, 1, &Default::default());
     assert_eq!(ready.entries[0].source_object_id, Some(slow.0));
     assert_eq!(ready.entries[0].availability, CommandAvailability::Available);
-    assert_eq!(ready.entries[0].inverse_clock_percent, None);
-    assert_eq!(entry.inverse_clock_percent, Some(50));
+    assert_eq!(ready.entries[0].clock_percent, None);
+    assert_eq!(entry.clock_percent, Some(50));
 }

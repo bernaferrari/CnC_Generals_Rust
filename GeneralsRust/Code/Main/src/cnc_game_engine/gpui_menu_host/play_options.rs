@@ -6,7 +6,7 @@ use super::{
 use crate::gpui_menu::options_style::BuildShortcuts;
 use game_engine::common::user_preferences::UserPreferences;
 
-use game_client::gui::control_bar::control_bar::NativeHudPosition;
+use game_client::gui::control_bar::NativeHudPosition;
 
 impl GpuiMenuHost {
     pub(in crate::cnc_game_engine) fn cycle_build_grid(&mut self) {

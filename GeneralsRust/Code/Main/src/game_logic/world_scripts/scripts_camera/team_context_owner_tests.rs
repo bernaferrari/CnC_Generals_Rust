@@ -113,17 +113,14 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
     use game_engine::common::audio::{AudioEventRts, AudioSubmissionLocality};
     use std::cell::RefCell;
 
-    struct Ui<'a>(&'a RefCell<Vec<&'static str>>);
-    impl ScriptUiEffects for Ui<'_> {
+    struct Ui;
+    impl ScriptUiEffects for Ui {
         fn weather_visible(&mut self, _: bool) {}
         fn letterbox(
             &mut self,
             _: &mut crate::presentation_frame::camera::SessionCamera,
             _: bool,
         ) {}
-        fn mark_control_bar_dirty(&mut self) {
-            self.0.borrow_mut().push("selection");
-        }
     }
     struct Audio<'a>(&'a RefCell<Vec<&'static str>>);
     impl NativeAudioEffects for Audio<'_> {
@@ -138,14 +135,14 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
     let team = owner.host_object(first).unwrap().identity.team_instance_name.clone();
     let position = owner.host_object(first).unwrap().get_position();
     let events = RefCell::new(Vec::new());
-    let mut ui = Ui(&events);
+    let mut ui = Ui;
     let mut audio = Audio(&events);
     let engine = ScriptEngine::new_in_published_world().unwrap();
     let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
     let mut observe = |world: &GameLogic| {
         assert_eq!(world.get_player(1).unwrap().selected_objects, [first]);
         assert_eq!(world.view.session_view.scripted.motion.points[2].world(), position);
-        assert_eq!(*events.borrow(), ["selection", "audio"]);
+        assert_eq!(*events.borrow(), ["audio"]);
         events.borrow_mut().push("after action");
     };
     let effects = ScriptPresentationEffects {
@@ -162,7 +159,7 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
                 .with_after_action_observer(&mut observe),
         )
         .unwrap();
-    assert_eq!(*events.borrow(), ["selection", "audio", "after action"]);
+    assert_eq!(*events.borrow(), ["audio", "after action"]);
     assert_eq!(owner.queued_audio_event_count_for_test(), 0);
 }
 

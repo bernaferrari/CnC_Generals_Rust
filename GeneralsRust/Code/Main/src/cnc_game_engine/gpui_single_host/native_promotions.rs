@@ -89,12 +89,7 @@ impl GeneralsGpuiHostView {
         let rank = state.rank_level.max(1);
         let points = state.available_points.max(0);
         let progress = state.experience_progress.clamp(0., 1.);
-        let rows = [
-            &state.rank1_buttons,
-            &state.rank3_buttons,
-            &state.rank8_buttons,
-        ]
-        .map(|group| {
+        let rows = state.rows.each_ref().map(|group| {
             group
                 .iter()
                 .filter(|b| !b.is_hidden && !b.command_name.is_empty())
@@ -184,8 +179,8 @@ impl GeneralsGpuiHostView {
                             .unwrap_or_default();
                         let raw = info
                             .map(|i| i.name.as_str())
-                            .or_else(|| button.sciences.first().map(String::as_str))
-                            .unwrap_or(&button.command_name);
+                            .or_else(|| button.science_required.first().map(String::as_str))
+                            .unwrap_or(&button.name);
                         let mut title = info
                             .map(|i| engine.native_hud_text(&i.display_name))
                             .unwrap_or_default();
@@ -344,20 +339,13 @@ impl GeneralsGpuiHostView {
                             .tooltip(move |_, cx| cx.new(|_| hint.clone()).into());
                         number += 1;
                         if enabled {
-                            let name = button.command_name;
+                            let name = button.name;
                             card = card
                                 .cursor_pointer()
                                 .hover(|s| s.border_color(rgba(console::CYAN_EDGE)))
                                 .on_click(cx.listener(move |view, _, _, cx| {
                                     if let Some(engine) = view.engine.as_mut() {
-                                        let player = engine.local_player_id_for_ui();
-                                        if let Some(ui) =
-                                            engine.control.game_client.in_game_ui_subsystem_mut()
-                                        {
-                                            engine
-                                                .control.control_bar
-                                                .request_native_promotion(&name, player, ui);
-                                        }
+                                        engine.press_promotion_button(&name);
                                     }
                                     cx.notify();
                                 }));

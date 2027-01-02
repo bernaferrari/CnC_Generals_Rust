@@ -30,7 +30,6 @@ impl CnCGameEngine {
         let bar = &mut self.control.control_bar;
         self.game_logic.apply_receiving_rank_science(id, action, default_general_name, None, &mut |event| {
             match event {
-                ReceivingRankScienceUi::ScienceAdded => bar.mark_ui_dirty(),
                 ReceivingRankScienceUi::RankChanged { purchase_points }
                 | ReceivingRankScienceUi::PurchasePointsChanged { purchase_points } => {
                     bar.on_rank_or_points_changed(purchase_points);
@@ -109,7 +108,6 @@ impl CnCGameEngine {
         self.sound.menu_audio.require_bound()?;
         let locality = self.game_logic.receiving_audio_locality_for_player(-1);
         let view = super::audio_view::CompletedAudioView::capture(&self.game_logic);
-        self.bind_receiving_control_bar();
         let logic = self.game_logic.host_mut();
         let mut phases = super::client_phases::NativeClientPhases {
             playback: logic.timing.replay_pending.recorder_owned().is_playback(),
@@ -127,23 +125,10 @@ impl CnCGameEngine {
         ))
     }
 
-    #[cfg(feature = "game_client")]
-    fn bind_receiving_control_bar(&mut self) {
-        crate::presentation_frame::bind_control_bar_definitions(
-            &self.game_logic,
-            &mut self.control.control_bar,
-        );
-        self.control.control_bar.bind_logic_owner(
-            Some(self.game_logic.command_definitions()),
-            self.game_logic.control_bar_bridge(),
-        );
-    }
-
     /// Hand the client's queued orders to the driving world.
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn pump_native_client_commands(&mut self) -> Result<(), String> {
         self.sound.menu_audio.require_bound()?;
-        self.bind_receiving_control_bar();
         let pending = &mut self.game_logic.timing.replay_pending;
         let messages = self
             .control

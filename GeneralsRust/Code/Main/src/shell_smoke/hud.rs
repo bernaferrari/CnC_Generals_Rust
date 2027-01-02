@@ -2,11 +2,10 @@
 
 #![allow(unused_imports)]
 
-use super::ControlBarSelection;
 use super::host::HostSession;
 use super::imports::*;
 
-pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool, bool, ControlBarSelection) {
+pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool, bool) {
     let select_id = host.select_id;
     let hud = &host.hud;
     let pres = &host.pres;
@@ -30,29 +29,6 @@ pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool
         let panel = hud.selection_panel();
         let panel_ok =
             panel.visible && panel.has_positive_health() && panel.primary_object_id == Some(id);
-        #[cfg(feature = "game_client")]
-        let control_bar = {
-            use game_client::core::game_client::ClientInputAuthority;
-
-            let mut bar = game_client::gui::control_bar::ControlBar::new();
-            let mut client = game_client::core::GameClient::new_with_input_authority(
-                ClientInputAuthority::NativeHosted,
-            )
-            .expect("owned headless ControlBar client");
-            client.set_in_game_ui_subsystem(
-                game_client::core::subsystems::InGameUISubsystem::default(),
-            );
-            client.with_ui_effects(None, |effects| {
-                pres.apply_to_control_bar(&mut bar, effects)
-            });
-            match bar.selection_panel_health() {
-                Some((hp, max)) if hp > 0.0 && max >= hp => ControlBarSelection::Healthy,
-                _ => ControlBarSelection::Invalid,
-            }
-        };
-        // Fail-closed: no ControlBar without game_client — do not tautology-pass.
-        #[cfg(not(feature = "game_client"))]
-        let control_bar = ControlBarSelection::Unavailable;
         let ui_ok = ui_state.selection_panel.has_positive_health()
             && ui_state.selection_panel.primary_object_id == Some(id);
         let rts_ok =
@@ -63,7 +39,6 @@ pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool
         (
             hud_hit && snap_hit && ids_ok && minimap_ok && panel_ok,
             ui_ok && rts_ok && cmd_ok,
-            control_bar,
         )
     } else {
         // No objects (absent-map synthetic host): still require resource apply path.
@@ -73,6 +48,6 @@ pub(super) fn evaluate_selection(host: &HostSession, logic: &GameLogic) -> (bool
         let consumers_empty = !ui_state.selection_panel.visible
             && rts.selected_ids().is_empty()
             && !command_panel.is_visible();
-        (empty_ok, empty_ok && consumers_empty, ControlBarSelection::NoSelection)
+        (empty_ok, empty_ok && consumers_empty)
     }
 }

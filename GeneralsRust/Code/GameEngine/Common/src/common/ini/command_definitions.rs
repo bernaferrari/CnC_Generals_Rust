@@ -9,6 +9,7 @@
 
 use super::ini_command_button::{CommandButton, ControlBar};
 use super::ini_command_set::{CommandSet, CommandSetManager};
+use crate::common::rts::ScienceType;
 use crate::common::thing::receiving_module_content::ReceivingActionDefinitions;
 use parking_lot::RwLock;
 use std::sync::Arc;
@@ -77,6 +78,15 @@ impl CommandDefinitions {
     /// `NAMEKEY` (NameKeyGenerator is case-insensitive).
     pub fn find_command_set_nocase(&self, name: &str) -> Option<CommandSet> {
         self.with_sets(|sets| sets.find_command_set_nocase(name).cloned())
+    }
+
+    /// The science a special power needs, when the admitted content names one.
+    pub fn required_science(&self, power: &str) -> Option<ScienceType> {
+        match self {
+            Self::Admitted(defs) => Some(defs.powers.find_template(power)?.required_science),
+            // Fixture catalogs carry no SpecialPower.ini.
+            Self::Loaded { .. } => None,
+        }
     }
 
     /// Same catalog identity (both views share one owner).

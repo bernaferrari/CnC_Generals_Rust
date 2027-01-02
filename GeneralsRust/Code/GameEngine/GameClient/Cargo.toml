@@ -17,7 +17,6 @@ workspace = true
 [dependencies]
 tempfile.workspace = true
 generals_particles = { path = "../Particles" }
-generals_ui = { path = "../UI" }
 # Error handling
 thiserror = { workspace = true }
 

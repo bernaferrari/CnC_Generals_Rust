@@ -2,7 +2,7 @@
 //! size, the script outcome banner and whether the shell is in front.
 
 use std::cell::{Cell, RefCell};
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::game_text::GameText;
@@ -10,9 +10,6 @@ use crate::gui::display_string::DisplayStringManager;
 use crate::gui::lan_setup::LanSetup;
 use crate::gui::skirmish_setup::SkirmishSetup;
 use generals_presentation::client_ports::ClientUiCallbackPort;
-
-/// Plays one GUI sound in the client's own audio engine.
-pub type GuiSoundHook = Box<dyn FnMut(&str) + Send + Sync>;
 
 type DefinitionSource = dyn Fn(&str) -> Result<Option<String>, String>;
 
@@ -49,49 +46,18 @@ pub struct UiState {
     outcome: Option<OutcomeArt>,
     /// C++ `TheGameText` of the GameClient that owns this state.
     game_text: Option<Arc<RwLock<GameText>>>,
-    /// Lobbies behind C++ `TheGameInfo` lookups.
-    skirmish_setup: Arc<Mutex<SkirmishSetup>>,
-    lan_setup: Arc<Mutex<LanSetup>>,
     definition_source: Option<Box<DefinitionSource>>,
     screen_size: (i32, i32),
 }
 
 impl UiState {
     pub fn new() -> Self {
-        Self::with_lobbies(Arc::default(), Arc::default())
-    }
-
-    fn with_lobbies(
-        skirmish_setup: Arc<Mutex<SkirmishSetup>>,
-        lan_setup: Arc<Mutex<LanSetup>>,
-    ) -> Self {
         Self {
             outcome: None,
             game_text: None,
-            skirmish_setup,
-            lan_setup,
             definition_source: None,
             screen_size: (800, 600),
         }
-    }
-
-    /// C++ `TheGameInfo->getConstSlot(slot)` for observer player lists
-    /// (`ControlBarObserver.cpp:211-219`): `(is_ai, team_number)` from the
-    /// active LAN lobby, or else from the skirmish lobby.
-    pub(crate) fn observer_slot_team(&self, slot_index: usize) -> Option<(bool, i32)> {
-        if let Ok(guard) = self.lan_setup.lock() {
-            let info = guard.game_info();
-            if info.is_in_game()
-                && let Some(slot) = info.get_slot(slot_index)
-                && slot.is_occupied()
-            {
-                return Some((slot.is_ai(), slot.get_team_number()));
-            }
-        }
-        let guard = self.skirmish_setup.lock().ok()?;
-        let slot = guard.lobby().get_slot(slot_index)?;
-        slot.is_occupied()
-            .then(|| (slot.is_ai(), slot.get_team_number()))
     }
 
     /// Bind the owning client's text catalog (C++ `TheGameText`).
@@ -188,7 +154,6 @@ struct UiOwnerState {
     /// Client-owned network state (offline stub queues, or the real services).
     network_compat: crate::NetworkState,
     session_port: RefCell<Option<Arc<dyn ClientUiCallbackPort>>>,
-    gui_sounds: RefCell<Option<GuiSoundHook>>,
     display_strings: RefCell<DisplayStringManager>,
 }
 
@@ -198,42 +163,18 @@ pub struct UiOwner {
     state: Rc<UiOwnerState>,
 }
 
-/// Weak identity of one client's UI state, kept by a deferred replay step.
-#[derive(Clone, Debug)]
-pub struct UiReceipt {
-    state: Weak<UiOwnerState>,
-}
-
-impl std::fmt::Debug for UiOwnerState {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("UiOwnerState")
-    }
-}
-
 impl UiOwner {
     pub fn new() -> Self {
-        let skirmish_setup = Arc::<Mutex<SkirmishSetup>>::default();
-        let lan_setup = Arc::<Mutex<LanSetup>>::default();
         Self {
             state: Rc::new(UiOwnerState {
-                manager: RefCell::new(UiState::with_lobbies(
-                    Arc::clone(&skirmish_setup),
-                    Arc::clone(&lan_setup),
-                )),
+                manager: RefCell::default(),
                 shell_active: Cell::new(true),
-                skirmish_setup,
-                lan_setup,
+                skirmish_setup: Arc::default(),
+                lan_setup: Arc::default(),
                 network_compat: crate::NetworkState::new(),
-                session_port: RefCell::new(None),
-                gui_sounds: RefCell::new(None),
+                session_port: RefCell::default(),
                 display_strings: RefCell::new(DisplayStringManager::new()),
             }),
-        }
-    }
-
-    pub fn downgrade(&self) -> UiReceipt {
-        UiReceipt {
-            state: Rc::downgrade(&self.state),
         }
     }
 
@@ -243,17 +184,6 @@ impl UiOwner {
 
     pub fn set_shell_active(&self, active: bool) {
         self.state.shell_active.set(active);
-    }
-
-    pub(crate) fn register_gui_sound_hook(&self, hook: GuiSoundHook) {
-        *self.state.gui_sounds.borrow_mut() = Some(hook);
-    }
-
-    /// C++ `TheAudio->addAudioEvent` of a GUI sound, in this client's engine.
-    pub(crate) fn play_gui_sound(&self, name: &str) {
-        if let Some(hook) = self.state.gui_sounds.borrow_mut().as_mut() {
-            hook(name);
-        }
     }
 
     pub(crate) fn with_display_string_manager_mut<R>(

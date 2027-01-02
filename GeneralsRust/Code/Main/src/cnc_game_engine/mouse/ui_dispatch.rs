@@ -229,14 +229,7 @@ impl CnCGameEngine {
         {
             return false;
         }
-        let player = self.local_player_id_for_ui();
-        let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() else { return false };
-        let activated = self.control.control_bar.activate_native_command(command, player, ui);
-        if activated {
-            self.capture_control_bar_inputs();
-            self.play_receiving_ui_cue("GUICommandBarClick", None);
-        }
-        activated
+        self.press_command_button(command)
     }
 
     /// Host OS→GameClient mouse-button inject residual.

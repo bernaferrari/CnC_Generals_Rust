@@ -10,8 +10,6 @@ pub struct HudAssets {
     /// engine's `TheControlBar` definitions; map INI overrides included).
     pub(crate) command_definitions:
         Option<game_engine::common::ini::command_definitions::CommandDefinitions>,
-    /// The receiving world's resolved ControlBar catalog (its bridge slot).
-    pub(crate) control_bar_bridge: FrameControlBarBridge,
     /// Host ThingTemplate name keys frozen for train/UI
     /// contains checks without dual-reading live `GameLogic::templates` mid-frame.
     /// Sorted; capped. Fail-closed: not full template body freeze / playable_claim.
@@ -163,14 +161,7 @@ pub struct LocalPlayerView {
 pub struct SelectionCommands {
     /// Exact purchase-button rows, frozen from the receiving local player.
     pub(crate) purchase_science: [Vec<generals_presentation::command::ScienceButtonState>; 3],
-    /// Science facts of each possible selected-object controller in this frame.
-    #[cfg(feature = "game_client")]
-    pub(crate) selected_players: std::collections::HashMap<
-        u32,
-        game_client::gui::control_bar::control_bar::SelectedPlayerFacts,
-    >,
-    #[cfg(feature = "game_client")]
-    pub(crate) receiving_shortcuts: game_client::gui::control_bar::ReceivingShortcutSnapshot,
+    pub(crate) shortcuts: generals_presentation::command::ShortcutBar,
     /// Eligible selection portraits for this viewer. An entry may have no authored art.
     #[cfg(feature = "game_client")]
     pub(crate) selected_portraits:
@@ -188,9 +179,8 @@ pub struct SelectionCommands {
     pub builders_queue: bool,
     /// Selected producer object id residual for can_make_cameos.
     pub can_make_producer_id: Option<u32>,
-    /// C++ getCommandAvailability restrict-A (dock/battle plan/overcharge).
-    pub restrict_a: PresentationRestrictA,
-    pub(crate) selected_restrict_a: std::collections::HashMap<ObjectId, PresentationRestrictA>,
+    /// Module state of the selected objects that command buttons depend on.
+    pub(crate) modules: std::collections::HashMap<ObjectId, super::command_bar::CommandModules>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

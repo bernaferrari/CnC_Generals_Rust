@@ -40,7 +40,6 @@ pub enum ReceivingRankScienceAction {
 /// Immediate presentation callbacks from the receiving native player.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReceivingRankScienceUi {
-    ScienceAdded,
     RankChanged { purchase_points: i32 },
     PurchasePointsChanged { purchase_points: i32 },
 }

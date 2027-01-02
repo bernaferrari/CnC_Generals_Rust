@@ -930,8 +930,6 @@ fn selection_consumers_preserve_player_order_and_fall_back_to_usable_rows() {
     frame.objects = vec![masked, second, primary].into();
     frame.selected = vec![id, other, id];
     assert_eq!(frame.selection_ids_for_consumers(), [id, other, id]);
-    assert_eq!(frame.selected_command_set_names(), ["Factory", "Repair", "Factory"]);
-    assert_eq!(frame.selected_command_set_name(), None);
 
     frame.selected = vec![ObjectId(99)];
     assert_eq!(frame.selection_ids_for_consumers(), [other, id]);
@@ -940,7 +938,7 @@ fn selection_consumers_preserve_player_order_and_fall_back_to_usable_rows() {
 }
 
 #[test]
-fn command_strip_uses_first_eligible_context_and_last_selected_display_row() {
+fn buttons_and_panels_read_the_same_row_of_a_repeated_id() {
     use crate::game_logic::{Object, ThingTemplate};
 
     let mut logic = GameLogic::new();
@@ -952,10 +950,9 @@ fn command_strip_uses_first_eligible_context_and_last_selected_display_row() {
     let mut first = frame.objects[0].clone();
     first.owner_player_id = Some(0);
     first.selection.unselectable = false;
-    first.construction.under_construction = true;
     let mut last = first.clone();
     last.template_name = "Last".into();
-    last.construction.under_construction = false;
+    last.construction.under_construction = true;
     frame.objects = vec![first, last].into();
     frame.selected = vec![id];
 
@@ -971,10 +968,11 @@ fn command_strip_uses_first_eligible_context_and_last_selected_display_row() {
     assert!(infos.iter().all(|info| info.name == "Last"));
 
     // A masked last row invalidates the listed ID. Only an explicitly
-    // selected fallback can bring the first row back into the strip.
+    // selected fallback can bring the first row back.
     frame.objects[1].stealth.masked = true;
     assert!(frame.unit_command_buttons().is_empty());
     frame.objects[0].selected = true;
+    frame.objects[0].construction.under_construction = true;
     assert_eq!(
         frame.unit_command_buttons()[0].command_name,
         "Command_CancelConstruction"

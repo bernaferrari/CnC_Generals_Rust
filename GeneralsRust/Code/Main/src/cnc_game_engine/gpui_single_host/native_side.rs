@@ -339,13 +339,11 @@ impl CnCGameEngine {
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             side.team = frame.local_team();
             if frame.selected.is_empty() {
-                if self.control.control_bar.get_context().available_commands.is_empty() {
-                    side.deck = if self.modern_production_enabled() && frame.local.is_alive {
-                        Deck::QuickSelection
-                    } else {
-                        Deck::Empty
-                    };
-                }
+                side.deck = if self.modern_production_enabled() && frame.local.is_alive {
+                    Deck::QuickSelection
+                } else {
+                    Deck::Empty
+                };
                 side.portrait_w = 0.;
             } else if frame.selected.len() == 1
                 && self.presentation_ro(frame.selected[0]).is_some_and(|o| {

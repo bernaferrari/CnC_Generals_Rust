@@ -365,7 +365,7 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
     assert_eq!(id, peer);
     let before = PresentationFrame::try_build_from_logic(&mut a, 0).unwrap();
     assert_eq!(
-        before.populate_command_set_strip()[0].command_name,
+        before.unit_command_buttons()[0].command_name,
         "Command_CancelConstruction"
     );
     assert_eq!(before.local.power_produced, 0);
@@ -384,18 +384,18 @@ fn construction_completion_refreshes_owned_control_bar_without_another_tick() {
     );
     assert!(
         !after
-            .populate_command_set_strip()
+            .unit_command_buttons()
             .iter()
             .any(|button| button.command_name == "Command_CancelConstruction")
     );
     assert_eq!(
-        before.populate_command_set_strip()[0].command_name,
+        before.unit_command_buttons()[0].command_name,
         "Command_CancelConstruction"
     );
     let other = PresentationFrame::try_build_from_logic(&mut b, 0).unwrap();
     assert_eq!(other.local.power_produced, 0);
     assert_eq!(
-        other.populate_command_set_strip()[0].command_name,
+        other.unit_command_buttons()[0].command_name,
         "Command_CancelConstruction"
     );
 }

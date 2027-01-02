@@ -173,9 +173,9 @@ impl GameHUD {
                             }
                         && btn.enabled == (cmd.enabled && !cmd.command_name.is_empty())
                         && btn.not_ready
-                            == (cmd.availability == crate::ui::UnitCommandAvailability::NotReady)
+                            == (cmd.availability == crate::ui::CommandAvailability::NotReady)
                         && btn.active
-                            == (cmd.availability == crate::ui::UnitCommandAvailability::Active)
+                            == (cmd.availability == crate::ui::CommandAvailability::Active)
                         && btn.button_image == cmd.button_image
                         && btn.overlay_image == cmd.overlay_image
                         && btn.exit_object_id == cmd.exit_object_id
@@ -207,8 +207,8 @@ impl GameHUD {
                 hotkey,
                 enabled: cmd.enabled && !cmd.command_name.is_empty(),
                 hovered: false,
-                not_ready: cmd.availability == crate::ui::UnitCommandAvailability::NotReady,
-                active: cmd.availability == crate::ui::UnitCommandAvailability::Active,
+                not_ready: cmd.availability == crate::ui::CommandAvailability::NotReady,
+                active: cmd.availability == crate::ui::CommandAvailability::Active,
                 button_image: cmd.button_image.clone(),
                 overlay_image: cmd.overlay_image.clone(),
                 exit_object_id: cmd.exit_object_id,

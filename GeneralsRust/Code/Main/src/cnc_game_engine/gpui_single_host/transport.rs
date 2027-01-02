@@ -2,10 +2,7 @@
 use super::*;
 use crate::ai::AIDifficulty;
 use crate::cnc_game_engine::GameState;
-use game_client::gui::control_bar::{
-    ControlBar,
-    control_bar_observer::{NativeObserverPlayer, NativeObserverRoster},
-};
+use game_client::gui::control_bar::{ControlBar, NativeObserverPlayer, NativeObserverRoster};
 
 #[derive(Clone, Copy)]
 enum Action {

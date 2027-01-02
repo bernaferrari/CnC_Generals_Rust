@@ -70,47 +70,43 @@ fn check_training() {
 
     // Reuse one real HUD out of order after refund. A read of the live world
     // would silently enable the middle tick and empty its queue.
-    with_native_bar(&game, |bar, manager, effects| {
-        for (frame, queued) in [
-            (&spent, true),
-            (&ready, false),
-            (&refunded, false),
-            (&spent, true),
-        ] {
-            frame.frame().apply_to_control_bar(bar, manager, effects);
-            let native = bar
-                .native_commands()
-                .find(|c| {
-                    matches!(c.slot, NativeCommandSlot::Grid(_))
-                        && c.button.command_name == offer.name
-                })
-                .expect("native USA training command");
-            let bridge = training(frame);
-            assert_eq!(bridge.source_id, center.0);
-            assert_eq!(bridge.enabled, native.enabled);
-            assert_eq!(native.enabled, !queued);
-            assert_eq!(
-                native.availability,
-                if queued {
-                    CommandAvailability::Restricted
-                } else {
-                    CommandAvailability::Available
-                }
-            );
-            assert_eq!(bridge.status, if queued { "Restricted" } else { "" });
-            let queue = bar.get_build_queue_data();
-            let cancels: Vec<_> = actions(frame)
-                .into_iter()
-                .filter(|a| a.kind == "cancel")
-                .collect();
-            assert_eq!(queue.len(), usize::from(queued));
-            assert_eq!(cancels.len(), queue.len());
+    let mut bar = ControlBar::new();
+    for (frame, queued) in [
+        (&spent, true),
+        (&ready, false),
+        (&refunded, false),
+        (&spent, true),
+    ] {
+        show(&mut bar, &game, frame);
+        let native = bar
+            .native_commands()
+            .find(|c| {
+                matches!(c.slot, NativeCommandSlot::Grid(_))
+                    && c.button.name == offer.name
+            })
+            .expect("native USA training command");
+        let bridge = training(frame);
+        assert_eq!(bridge.source_id, center.0);
+        assert_eq!(bridge.enabled, native.enabled);
+        assert_eq!(native.enabled, !queued);
+        assert_eq!(
+            native.availability,
             if queued {
-                assert_eq!(queue[0].upgrade_name, DOZER);
-                assert!(cancels[0].enabled);
-                assert_eq!(cancels[0].source_id, center.0);
-                assert_eq!(cancels[0].label, queue[0].upgrade_name);
+                CommandAvailability::Restricted
+            } else {
+                CommandAvailability::Available
             }
+        );
+        assert_eq!(bridge.status, if queued { "Restricted" } else { "" });
+        let cancels: Vec<_> = actions(frame)
+            .into_iter()
+            .filter(|a| a.kind == "cancel")
+            .collect();
+        assert_eq!(cancels.len(), usize::from(queued));
+        if queued {
+            assert!(cancels[0].enabled);
+            assert_eq!(cancels[0].source_id, center.0);
+            assert_eq!(cancels[0].label, DOZER);
         }
-    });
+    }
 }

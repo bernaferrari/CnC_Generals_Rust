@@ -280,7 +280,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             self.control.control_bar.clear_observer_target_owned();
-            self.orders.pending_bar_inputs.clear();
+            self.orders.pending_button_orders.clear();
         }
         #[cfg(gpui_menu_native)]
         { self.orders.build_plans = Default::default(); }

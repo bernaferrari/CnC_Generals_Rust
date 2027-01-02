@@ -221,26 +221,10 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .register_object(selected.0, &foreign_entry.installed);
     let first_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
-    assert_eq!(first_frame.selected_command_set_name(), Some("SharedSet"));
     let peer_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut peer, 1).unwrap();
     let mut first_bar = game_client::gui::control_bar::ControlBar::new();
     let mut peer_bar = game_client::gui::control_bar::ControlBar::new();
-    let actions = |path: &std::path::Path| {
-        use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
-        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
-        let source = std::fs::read_to_string(path.parent().unwrap().join("Map.ini")).unwrap();
-        let mut sciences = ScienceStore::new_owned();
-        sciences.apply_override_text(&source).unwrap();
-        let mut actions = ReceivingActionDefinitions::default();
-        actions
-            .apply_source(&source, &ScienceNameFacts::from_store(&sciences))
-            .unwrap();
-        std::sync::Arc::new(actions)
-    };
-    let upgrades = game_engine::common::system::upgrade::UpgradeCenter::new();
-    first_bar.set_receiving_upgrade_definitions(&upgrades, Some(actions(&first_map)));
-    peer_bar.set_receiving_upgrade_definitions(&upgrades, Some(actions(&peer_map)));
     let mut first_client = game_client::core::GameClient::new().unwrap();
     let mut peer_client = game_client::core::GameClient::new().unwrap();
     first_client
@@ -253,29 +237,23 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     peer_client.with_ui_effects(None, |effects| {
         peer_frame.apply_to_control_bar(&mut peer_bar, effects)
     });
-    let first_button = &first_bar.get_science_state().rank1_buttons[0];
-    let peer_button = &peer_bar.get_science_state().rank1_buttons[0];
+    let first_button = &first_bar.get_science_state().rows[0][0];
+    let peer_button = &peer_bar.get_science_state().rows[0][0];
     assert_eq!(first_button.command_name, "BuyShared");
     assert_eq!(peer_button.command_name, "BuyShared");
     assert!(first_button.is_enabled && !first_button.is_hidden);
     assert!(!peer_button.is_enabled && !peer_button.is_hidden);
     let shortcut = |bar: &game_client::gui::control_bar::ControlBar| {
         bar.native_command(game_client::gui::control_bar::NativeCommandSlot::Shortcut(0))
-            .map(|command| command.button.command_name)
+            .map(|command| command.button.name)
     };
     assert_eq!(shortcut(&first_bar).as_deref(), Some("SelectOwned"));
     assert_eq!(shortcut(&peer_bar), None);
-    assert_eq!(
-        first_bar.command_availability("StopSelected"),
-        Some(game_client::gui::control_bar::CommandAvailability::Available),
-    );
-    let selected_command = first_bar
-        .get_context()
-        .available_commands
-        .iter()
-        .find(|command| command.command_name == "UseShared")
-        .unwrap();
-    assert!(selected_command.button_hidden);
+    let grid = |bar: &game_client::gui::control_bar::ControlBar, name: &str| {
+        bar.native_commands().find(|command| command.button.name == name)
+    };
+    assert!(grid(&first_bar, "StopSelected").unwrap().enabled);
+    assert!(grid(&first_bar, "UseShared").is_none());
     first.queue_command(generals_main::command_system::GameCommand {
         command_type: generals_main::command_system::CommandType::PurchaseScience {
             science_name: "SCIENCE_Shared".into(),
@@ -298,15 +276,9 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     first_client.with_ui_effects(None, |effects| {
         purchased_frame.apply_to_control_bar(&mut first_bar, effects)
     });
-    assert!(first_bar.get_science_state().rank1_buttons[0].is_purchased);
-    assert!(!peer_bar.get_science_state().rank1_buttons[0].is_purchased);
-    let selected_command = first_bar
-        .get_context()
-        .available_commands
-        .iter()
-        .find(|command| command.command_name == "UseShared")
-        .unwrap();
-    assert!(!selected_command.button_hidden);
+    assert!(first_bar.get_science_state().rows[0][0].is_purchased);
+    assert!(!peer_bar.get_science_state().rows[0][0].is_purchased);
+    let selected_command = grid(&first_bar, "UseShared").unwrap().button;
     assert_eq!(selected_command.button_image, "SharedRankImage");
     assert_eq!(selected_command.text_label, "SharedRankLabel");
 
@@ -319,13 +291,14 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     first_client.with_ui_effects(None, |effects| {
         overridden_frame.apply_to_control_bar(&mut first_bar, effects)
     });
-    assert!(first_bar.get_context().available_commands[1].button_hidden);
-    assert!(first_bar.get_science_state().rank1_buttons[0].is_hidden);
+    use game_client::gui::control_bar::NativeCommandSlot::Grid;
+    assert!(first_bar.native_command(Grid(1)).is_none());
+    assert!(first_bar.get_science_state().rows[0][0].is_hidden);
     assert_eq!(
-        first_bar.get_context().available_commands[0].text_label,
+        first_bar.native_command(Grid(0)).unwrap().button.text_label,
         "BasePower"
     );
-    assert!(!peer_bar.get_science_state().rank1_buttons[0].is_hidden);
+    assert!(!peer_bar.get_science_state().rows[0][0].is_hidden);
     first.set_control_bar_override("SharedSet", 1, Some("StopSelected"));
     first.set_control_bar_override("Rank1", 0, Some("BuyShared"));
 
@@ -406,16 +379,9 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     first_client.with_ui_effects(None, |effects| {
         multi_frame.apply_to_control_bar(&mut first_bar, effects)
     });
+    assert!(grid(&first_bar, "UseShared").is_some());
     assert!(
-        first_bar
-            .get_context()
-            .available_commands
-            .iter()
-            .any(|command| { command.command_name == "UseShared" && !command.button_hidden })
-    );
-    assert_eq!(
-        first_bar.command_availability("AttackMoveSelected"),
-        Some(game_client::gui::control_bar::CommandAvailability::Available),
+        grid(&first_bar, "AttackMoveSelected").unwrap().enabled,
         "the healthy second selected object can still receive the command",
     );
     first.host_object_mut(second).unwrap().orders.command_set_override = Some("MissingSet".into());
@@ -424,13 +390,7 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     first_client.with_ui_effects(None, |effects| {
         missing_frame.apply_to_control_bar(&mut first_bar, effects)
     });
-    assert!(
-        first_bar
-            .get_context()
-            .available_commands
-            .iter()
-            .all(|command| command.button_hidden)
-    );
+    assert!((0..14).all(|slot| first_bar.native_command(Grid(slot)).is_none()));
     drop(foreign_entry);
     assert_eq!(
         get_player_template_store_mut()

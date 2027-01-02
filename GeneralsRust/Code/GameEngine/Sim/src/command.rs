@@ -5,13 +5,18 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::time::SystemTime;
 
+mod availability;
 mod batch;
-mod command_strip;
+mod catalog;
 mod overrides;
 mod special_power;
 
+pub use availability::{
+    BattlePlan, BattlePlanState, BuildQuote, CasterFacts, CommandState, DisabledState,
+    MAX_BUILD_QUEUE, PlayerFacts, PowerState, WeaponState, command_state, shared_command_state,
+};
 pub use batch::{AdmittedCommand, AdmittedCommandBatch};
-pub use command_strip::{COMMAND_STRIP_SLOTS, CommandStrip};
+pub use catalog::{COMMAND_STRIP_SLOTS, CommandCatalog};
 pub use overrides::{CommandOverrides, ControlBarOverrides, ControlBarSlotOverride};
 pub use special_power::{
     SpecialPowerType, WeaponSlot, cpp_special_power, cpp_special_power_name,

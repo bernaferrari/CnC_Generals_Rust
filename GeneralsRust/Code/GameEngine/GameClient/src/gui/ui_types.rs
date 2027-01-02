@@ -67,8 +67,5 @@ pub struct GameFont {
 }
 
 impl GameFont {
-    pub(crate) fn to_font_desc(&self) -> crate::gui::font::FontDesc {
-        crate::gui::font::FontDesc::new(&self.name, self.size, self.bold)
-    }
 }
 

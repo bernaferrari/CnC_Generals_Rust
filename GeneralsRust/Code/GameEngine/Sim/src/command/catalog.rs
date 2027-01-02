@@ -1,4 +1,4 @@
-//! CommandSet slots observed by the native bar and the presentation HUD.
+//! The authored buttons of a command set, or those several sets share.
 use super::ControlBarOverrides;
 use game_engine::common::ini::{
     ini_command_button::{CommandButton, ControlBar},
@@ -11,13 +11,13 @@ pub const COMMAND_STRIP_SLOTS: usize = 14;
 type Slots<'a> = [Option<&'a CommandButton>; COMMAND_STRIP_SLOTS];
 
 /// One catalog and the script overrides from the same world.
-pub struct CommandStrip<'a> {
+pub struct CommandCatalog<'a> {
     pub buttons: &'a ControlBar,
     pub sets: &'a CommandSetManager,
     pub overrides: &'a ControlBarOverrides,
 }
 
-impl<'a> CommandStrip<'a> {
+impl<'a> CommandCatalog<'a> {
     /// ControlBarCommand.cpp:303 tests SCRIPT_ONLY after applying the slot override.
     pub fn single(&self, name: &str) -> Option<Slots<'a>> {
         let set = self.sets.find_command_set_nocase(name)?;
@@ -108,7 +108,7 @@ mod tests {
         let mut overrides = ControlBarOverrides::default();
         overrides.set_button("Two", 0, None);
         overrides.set_button("Two", 13, Some("CustomOrder"));
-        let bar = CommandStrip {
+        let bar = CommandCatalog {
             buttons: &buttons,
             sets: &sets,
             overrides: &overrides,

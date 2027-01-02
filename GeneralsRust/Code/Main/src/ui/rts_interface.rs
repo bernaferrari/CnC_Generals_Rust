@@ -12,7 +12,7 @@ use super::{
     UnitDisplayInfo,
 };
 use crate::game_logic::ObjectId;
-pub use generals_presentation::{UnitCommandAvailability, UnitCommandButton};
+pub use generals_presentation::{CommandAvailability, UnitCommandButton};
 
 /// RTS interface for unit commands and selection.
 ///

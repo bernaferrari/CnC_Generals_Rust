@@ -563,7 +563,6 @@ pub(in crate::cnc_game_engine) enum RecordedUiOp {
         eligible: bool,
     },
     SetCampaignVictorious(bool),
-    MarkControlBarDirty,
     WeatherVisible(bool),
     CreateWinLoseWindow(String),
     DestroyWinLoseWindow,
@@ -698,10 +697,6 @@ impl ScriptUiEffects for RecordedUiEffects {
         self.ops
             .push(RecordedUiOp::SetCampaignVictorious(victorious));
         Ok(())
-    }
-
-    fn mark_control_bar_dirty(&mut self) {
-        self.ops.push(RecordedUiOp::MarkControlBarDirty);
     }
 
     fn has_cinematic_input(&self) -> bool {
@@ -966,7 +961,6 @@ impl CnCGameEngine {
                             log::warn!("Recorded campaign victory replay failed: {error}");
                         }
                     }
-                    RecordedUiOp::MarkControlBarDirty => ui.mark_control_bar_dirty(),
                     RecordedUiOp::WeatherVisible(visible) => ui.weather_visible(visible),
                     RecordedUiOp::CreateWinLoseWindow(layout) => {
                         if let Err(error) = ui.create_win_lose_window(&layout) {

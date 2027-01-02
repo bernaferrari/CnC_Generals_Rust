@@ -417,19 +417,12 @@ impl GameLogic {
                 .filter(|object| self.live_draw_playback_identity(object) == identity)
                 .and_then(|object| object.owner_player_id);
             if let Some(owner) = owner {
-                let ui = &mut presentation_effects.ui;
                 let gained = self.apply_receiving_science_action(
                         owner,
                         science,
                         true,
                         interpreter.map(crate::game_logic::ScriptExecution::interpreter),
-                        &mut |event| {
-                            if event
-                                == game_engine::common::message_stream::ReceivingRankScienceUi::ScienceAdded
-                                && let Some(ui) = ui.as_deref_mut() {
-                                    ui.mark_control_bar_dirty();
-                                }
-                        },
+                        &mut |_| {},
                     );
                 if gained {
                     self.behavior

@@ -312,7 +312,7 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
         } else if !button.upgrade.is_empty() {
             engine.hud_template_label(&button.upgrade)
         } else {
-            super::native_bar::readable_template(button.command_name.trim_start_matches("Command_"))
+            super::native_bar::readable_template(button.name.trim_start_matches("Command_"))
         };
     }
     let mut detail = engine.native_hud_text(&button.descriptive_text);
@@ -331,16 +331,15 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
             delta,
         ));
     }
-    let cost = button
-        .presentation_build_cost
-        .or_else(|| {
-            button
-                .purchase_cost
-                .get("Cash")
-                .and_then(|n| u32::try_from(*n).ok())
-        })
-        .filter(|n| *n > 0);
     let frame = engine.last_presentation_frame.as_ref();
+    let cost = frame
+        .and_then(|frame| {
+            let mut cameos = frame.commands.can_make_cameos.iter();
+            cameos.find(|cameo| cameo.template_name.eq_ignore_ascii_case(&button.object))
+        })
+        .and_then(|cameo| cameo.build_cost)
+        .or_else(|| u32::try_from(button.purchase_cost).ok())
+        .filter(|n| *n > 0);
     let status: gpui::SharedString = match command.availability {
         CommandAvailability::NotReady => "Recharging".into(),
         CommandAvailability::CantAfford => {
@@ -798,7 +797,7 @@ impl GeneralsGpuiHostView {
             };
             let image = engine.promotion_artwork(&command.button.button_image, &mut can_decode);
             let active = command.availability == CommandAvailability::Active;
-            let flashing = command.button.flash_count > 0 && command.button.flash_count % 2 == 1;
+            let flashing = command.flash_count > 0 && command.flash_count % 2 == 1;
             let mut item = div()
                 .id(("native-command", index))
                 .when(side.is_some(), |d| {
@@ -872,7 +871,6 @@ impl GeneralsGpuiHostView {
                 )
             };
             if let Some(overlay) = command
-                .button
                 .overlay_image
                 .as_deref()
                 .and_then(|name| engine.promotion_artwork(name, &mut can_decode))

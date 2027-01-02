@@ -112,7 +112,6 @@ impl GameLogic {
             return Ok(false);
         }
         self.on_special_power_science_creation(id, name);
-        ui(ReceivingRankScienceUi::ScienceAdded);
         interpreter
             .or_else(|| self.script_interpreter())
             .ok_or_else(|| {
@@ -400,7 +399,6 @@ impl GameLogic {
             ui(ReceivingRankScienceUi::PurchasePointsChanged { purchase_points });
         }
         self.on_special_power_science_creation(id, name);
-        ui(ReceivingRankScienceUi::ScienceAdded);
         if let (Some(science), Some(interpreter)) =
             (science, interpreter.or_else(|| self.script_interpreter()))
         {

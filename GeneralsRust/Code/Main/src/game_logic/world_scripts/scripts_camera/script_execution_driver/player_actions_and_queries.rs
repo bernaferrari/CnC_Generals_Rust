@@ -344,7 +344,7 @@ impl HostScriptExecutionDriver<'_> {
             grant,
             self.interpreter.map(crate::game_logic::ScriptExecution::interpreter),
             &mut |event| {
-                if is_local || event == ReceivingRankScienceUi::ScienceAdded {
+                if is_local {
                     if let Some(ui) = ui.as_deref_mut() {
                         ui.rank_science_event(event);
                     } else if let Some(view) = view.as_deref_mut()
@@ -463,7 +463,7 @@ impl HostScriptExecutionDriver<'_> {
             general_name,
             self.interpreter.map(crate::game_logic::ScriptExecution::interpreter),
             &mut |event| {
-                if is_local || event == ReceivingRankScienceUi::ScienceAdded {
+                if is_local {
                     if let Some(ui) = ui.as_deref_mut() {
                         ui.rank_science_event(event);
                     } else if let Some(view) = view.as_deref_mut()

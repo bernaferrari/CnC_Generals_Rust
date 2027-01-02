@@ -34,9 +34,6 @@ impl HostScriptExecutionDriver<'_> {
         let Some((player, position)) = self.world.force_select_local_drawable(target) else {
             return Ok(());
         };
-        if let Some(ui) = self.ui.ui.as_deref_mut() {
-            ui.mark_control_bar_dirty();
-        }
         if !request.audio.is_empty() && request.audio != "NoSound" {
             if self.ui.audio.is_some() {
                 let mut event = AudioEventRts::with_event_name(request.audio);

@@ -161,7 +161,9 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         if let Some((progress, phase)) = last_progress {
-            self.update_shell_loading_progress(progress, Some(&phase));
+            if let Err(error) = self.update_shell_loading_progress(progress, Some(&phase)) {
+                warn!("Loading progress was not shown: {error}");
+            }
         }
 
         let Some(loaded) = loaded else {

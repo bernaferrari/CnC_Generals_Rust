@@ -68,7 +68,7 @@ pub use minimap_panel::{BeaconDot, MinimapUIState};
 pub use options_menu::{GraphicsQuality, OptionsMenu, OptionsTab, Resolution};
 pub use pause_menu::{PauseMenu, PauseMenuAction};
 pub use quit_dialog::QuitDialog;
-pub use rts_interface::{RTSInterface, UnitCommandAvailability, UnitCommandButton, UnitCommandPanel};
+pub use rts_interface::{RTSInterface, CommandAvailability, UnitCommandButton, UnitCommandPanel};
 pub use save_load_menu::{SaveGameEntry, SaveLoadDialogState, SaveLoadMenu, SaveLoadMode};
 pub use skirmish_menu::{GameRules, GameSlot, PlayerColor, PlayerType, SkirmishMenu, MAX_SLOTS};
 pub use themes::Colors;

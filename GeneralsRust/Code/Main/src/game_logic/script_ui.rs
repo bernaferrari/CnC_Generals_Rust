@@ -66,8 +66,6 @@ pub(crate) trait ScriptUiEffects {
             "campaign victory requires its receiving CampaignManager".into(),
         ))
     }
-    /// CPP ProductionUpdate marks selected upgrade cameos after Academy callbacks.
-    fn mark_control_bar_dirty(&mut self) {}
     fn has_cinematic_input(&self) -> bool {
         false
     }

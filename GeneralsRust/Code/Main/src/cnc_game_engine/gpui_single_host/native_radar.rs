@@ -1,9 +1,7 @@
 //! Hit testing uses the same logical rectangle as the painted radar. The
 //! receiving minimap bridge owns camera movement and command dispatch.
 use super::*;
-use game_client::gui::control_bar::{
-    HostControlBarInputProvenance, HostMinimapInteraction, HostMinimapMouseButton,
-};
+use crate::cnc_game_engine::minimap_bridge::RadarPress;
 
 impl GeneralsGpuiHostView {
     fn radar_input(
@@ -16,11 +14,9 @@ impl GeneralsGpuiHostView {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
-        let mapped = match button {
-            MouseButton::Left => HostMinimapMouseButton::Left,
-            MouseButton::Right => HostMinimapMouseButton::Right,
-            _ => return,
-        };
+        if !matches!(button, MouseButton::Left | MouseButton::Right) {
+            return;
+        }
         let [left, top, w, h] = engine.native_radar_rect(window);
         let x = (f32::from(position.x) - left).floor() as i32;
         let y = (f32::from(position.y) - top).floor() as i32;
@@ -29,15 +25,13 @@ impl GeneralsGpuiHostView {
         }
         // Use the inner map panel, excluding the one-point border. The
         // receiving renderer accounts for map aspect ratio exactly once.
-        let interaction = HostMinimapInteraction {
-            screen_position: [x + left as i32, y + top as i32],
-            screen_top_left: [left as i32 + 1, top as i32 + 1],
-            screen_size: [w as i32 - 2, h as i32 - 2],
-            button: mapped,
-            alternate_mouse: engine.pointer.use_alternate_mouse,
-            input_provenance: HostControlBarInputProvenance::InjectedOrUnknown,
+        let press = RadarPress {
+            position: [x + left as i32, y + top as i32],
+            origin: [left as i32 + 1, top as i32 + 1],
+            size: [w as i32 - 2, h as i32 - 2],
+            right_button: button == MouseButton::Right,
         };
-        if engine.native_minimap_input(interaction, dragging) {
+        if engine.native_minimap_input(press, dragging) {
             self.radar.pan_button = Some(button);
         }
     }
