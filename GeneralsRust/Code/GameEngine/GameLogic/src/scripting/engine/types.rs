@@ -238,7 +238,7 @@ pub fn get_script_engine() -> ScriptEngineHandle {
 }
 
 /// The published world's named object tracker.
-pub fn get_named_object_tracker() -> Arc<NamedObjectTracker> {
+pub(crate) fn get_named_object_tracker() -> Arc<NamedObjectTracker> {
     Arc::clone(
         required_world_scripts("NamedObjectTracker")
             .scripts()

@@ -9,7 +9,7 @@ use crate::common::{AsciiString, INVALID_ID, ThingTemplate};
 use crate::system::engine_stores::WorldServices;
 
 pub mod body_module;
-pub(crate) use body_module::*;
+pub use body_module::*;
 
 
 pub mod active_body;

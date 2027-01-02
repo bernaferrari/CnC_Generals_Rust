@@ -6,23 +6,6 @@
 use super::*;
 
 impl Drawable {
-    /// C++ `Drawable::setDrawableOpacity` — sets explicit/override alpha.
-    pub(crate) fn set_drawable_opacity(&mut self, opacity: Real) {
-        self.material.alpha = opacity.clamp(0.0, 1.0);
-    }
-
-    /// C++ `Drawable::fadeIn` (Drawable.cpp:1059-1065).
-    /// OCL GenericObjectCreationNugget calls this when `FadeIn` is set.
-    pub(crate) fn fade_in(&mut self, frames: UnsignedInt) {
-        self.set_drawable_opacity(0.0);
-        self.fade.start_in(frames);
-    }
-
-    /// C++ `Drawable::fadeOut` (Drawable.cpp:1048-1054).
-    pub(crate) fn fade_out(&mut self, frames: UnsignedInt) {
-        self.set_drawable_opacity(1.0);
-        self.fade.start_out(frames);
-    }
 
     /// Set stealth appearance mode and hidden state (C++ Drawable::setStealthLook parity).
     pub(crate) fn set_stealth_look(&mut self, look: StealthLookType) {
@@ -63,17 +46,6 @@ impl Drawable {
         self.stealth.stealth_look
     }
 
-    /// Helper to update the model based on conditional model settings
-    pub(super) fn update_conditional_model(&mut self) {
-        // Check if we need to switch models based on conditions
-        for (flags, model_name) in &self.material.conditional_models {
-            if self.material.model_conditions.intersects(*flags) {
-                self.geometry.model_name = model_name.clone();
-                return;
-            }
-        }
-    }
-
     pub(super) fn model_draw_context(&self) -> ModelDrawContext {
         ModelDrawContext {
             instance_scale: self.get_instance_scale(),
@@ -83,30 +55,13 @@ impl Drawable {
         }
     }
 
-    pub(super) fn propagate_model_condition_state_to_draw_modules(&mut self) {
-        let conditions = self.material.model_conditions;
-        let facts = self.model_draw_context();
-        for entry in self.draw_entries() {
-            entry.with_object_draw_interface(|draw| {
-                draw.replace_model_condition_state_with_context(&conditions, &facts);
-            });
-        }
-    }
-
-    /// Clear model condition flags
-    /// Updates the model conditions by clearing the specified flags
-    pub(crate) fn clear_model_condition_flags(&mut self, clear: ModelConditionFlags) {
-        self.material.model_conditions &= !clear;
-        self.update_conditional_model();
-    }
-
     /// Get the current world position of the drawable
     pub(crate) fn get_position(&self) -> Coord3D {
         self.pose.world_position
     }
 
     /// Get the current world transform matrix.
-    pub fn get_transform_matrix(&self) -> Matrix3D {
+    pub(crate) fn get_transform_matrix(&self) -> Matrix3D {
         self.pose.transform
     }
 

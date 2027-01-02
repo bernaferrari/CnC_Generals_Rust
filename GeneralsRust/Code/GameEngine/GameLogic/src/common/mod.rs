@@ -6,7 +6,7 @@ pub mod types;
 
 pub(crate) use crate::error::GameLogicError as GameError;
 pub use crate::error::GameLogicError;
-pub(crate) use crate::error::GameLogicResult;
+pub use crate::error::GameLogicResult;
 
 // Re-export types for convenience
 pub use types::*;

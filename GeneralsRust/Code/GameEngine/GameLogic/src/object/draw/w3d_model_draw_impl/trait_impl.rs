@@ -454,19 +454,7 @@ impl ObjectDrawInterface for W3DModelDraw {
 
 
 
-    fn prepare_projectile_launch_offset(
-        &self,
-        condition: &ModelConditionFlags,
-        weapon_slot: usize,
-        barrel_index: i32,
-        turret_type: TurretType,
-    ) -> Option<ProjectileLaunchPlan> {
-        self.projectile_launch_plan(condition, weapon_slot, barrel_index, turret_type)
-    }
 
-    fn cache_projectile_attachment(&mut self, bone: &str, offset: Coord3D) -> Coord3D {
-        self.commit_projectile_attachment(bone, offset)
-    }
 
 
 
@@ -475,17 +463,7 @@ impl ObjectDrawInterface for W3DModelDraw {
         self.update_sub_objects();
     }
 
-    fn replace_model_condition_state(&mut self, condition: &ModelConditionFlags) {
-        self.replace_model_conditions_for_drawable(condition, None);
-    }
 
-    fn replace_model_condition_state_with_context(
-        &mut self,
-        condition: &ModelConditionFlags,
-        drawable: &ModelDrawContext,
-    ) {
-        self.replace_model_conditions_for_drawable(condition, Some(drawable));
-    }
 
     fn replace_indicator_color_with_context(&mut self, color: i32, drawable: &ModelDrawContext) {
         self.replace_indicator_color_for_drawable(color, Some(drawable));

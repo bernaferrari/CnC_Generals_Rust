@@ -57,7 +57,7 @@ impl Drawable {
     }
 
     /// Get bone world transform by name
-    pub fn get_bone_transform(&self, bone_name: &str) -> Option<Matrix3D> {
+    pub(crate) fn get_bone_transform(&self, bone_name: &str) -> Option<Matrix3D> {
         // Find bone index
         for (index, bone) in self.animation.skeleton.iter().enumerate() {
             if bone.name == bone_name {

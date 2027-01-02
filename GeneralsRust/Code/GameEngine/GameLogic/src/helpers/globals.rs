@@ -20,15 +20,6 @@ fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
     services.game_pause_hooks().lock().clone()
 }
 
-/// Install observer tactical-view hooks into exactly the receiving world.
-pub fn register_observer_audio_view_hooks_in(
-    services: &crate::system::engine_stores::WorldServices,
-    hooks: Arc<dyn ObserverAudioViewHooks>,
-) -> bool {
-    *services.observer_audio_view_hooks().lock() = Some(hooks);
-    true
-}
-
 use game_engine::common::system::scene_submission::SceneSubmission;
 
 pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {

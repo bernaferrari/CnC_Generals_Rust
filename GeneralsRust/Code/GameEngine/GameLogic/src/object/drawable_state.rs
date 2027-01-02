@@ -18,17 +18,6 @@ impl Drawable {
         }
     }
 
-    pub(crate) fn set_terrain_decal_size(&mut self, x: Real, y: Real) {
-        self.for_each_draw_module_mut(|draw| draw.set_terrain_decal_size(x, y));
-    }
-
-    pub(crate) fn set_terrain_decal_fade_target(&mut self, target: Real, rate: Real) {
-        if (self.decal.opacity_fade_target - target).abs() > f32::EPSILON {
-            self.decal.opacity_fade_target = target;
-            self.decal.opacity_fade_rate = rate;
-        }
-    }
-
     pub(crate) fn test_drawable_status(&self, flag: u32) -> bool {
         (self.drawable_status_bits & flag) != 0
     }
@@ -55,7 +44,7 @@ impl Drawable {
     }
 
     /// C++ `Drawable::getFullyObscuredByShroud`.
-    pub fn fully_obscured_by_shroud(&self) -> bool {
+    pub(crate) fn fully_obscured_by_shroud(&self) -> bool {
         self.visibility.fully_obscured_by_shroud
     }
 
@@ -124,34 +113,5 @@ impl Drawable {
             self.set_selected(false);
         }
         self.for_each_draw_module_mut(|draw| draw.set_hidden(hidden));
-    }
-
-    /// Set a specific model condition state flag
-    /// Updates the model conditions by setting the specified flag
-    pub(crate) fn set_model_condition_state(&mut self, state: ModelConditionFlags) {
-        self.material.model_conditions |= state;
-        self.update_conditional_model();
-        self.propagate_model_condition_state_to_draw_modules();
-    }
-
-    /// Clear a specific model condition state flag
-    /// Updates the model conditions by clearing the specified flag
-    pub(crate) fn clear_model_condition_state(&mut self, state: ModelConditionFlags) {
-        self.material.model_conditions &= !state;
-        self.update_conditional_model();
-        self.propagate_model_condition_state_to_draw_modules();
-    }
-
-    /// Clear one set of flags and set another atomically
-    /// This is used to transition between states cleanly
-    pub(crate) fn clear_and_set_model_condition_state(
-        &mut self,
-        clear: ModelConditionFlags,
-        set: ModelConditionFlags,
-    ) {
-        self.material.model_conditions &= !clear;
-        self.material.model_conditions |= set;
-        self.update_conditional_model();
-        self.propagate_model_condition_state_to_draw_modules();
     }
 }

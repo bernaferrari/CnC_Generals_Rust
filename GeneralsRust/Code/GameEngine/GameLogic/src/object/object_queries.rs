@@ -116,7 +116,7 @@ impl Object {
 
     /// Get drawable reference
     /// C++ Reference: Object.h line 163 - getDrawable()
-    pub fn get_drawable(&self) -> Option<Arc<RwLock<Drawable>>> {
+    pub(crate) fn get_drawable(&self) -> Option<Arc<RwLock<Drawable>>> {
         // Return the drawable associated with this object
         // Matches C++ Object::getDrawable() which returns m_drawable
         self.drawable.clone()

@@ -237,7 +237,7 @@ impl ObjectRegistry {
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ObjectRegistryGlobal;
 
-pub static OBJECT_REGISTRY: ObjectRegistryGlobal = ObjectRegistryGlobal;
+pub(crate) static OBJECT_REGISTRY: ObjectRegistryGlobal = ObjectRegistryGlobal;
 
 impl ObjectRegistryGlobal {
     fn try_get(self) -> Option<std::sync::Arc<ObjectRegistry>> {

@@ -69,4 +69,4 @@ include!("weapon_updates.rs");
 // ============================================================================
 
 pub use radar_update::RadarUpdate;
-pub(crate) use update_module::*;
+pub use update_module::*;

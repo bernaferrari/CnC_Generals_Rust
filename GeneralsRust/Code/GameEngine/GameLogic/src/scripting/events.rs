@@ -165,7 +165,7 @@ impl Default for EventManager {
 }
 
 /// Named object tracker for script system
-pub struct NamedObjectTracker {
+pub(crate) struct NamedObjectTracker {
     /// Name/ID maps and existence history guarded by a single lock
     state: Arc<RwLock<NamedObjectTrackerState>>,
 }
@@ -213,9 +213,6 @@ impl NamedObjectTrackerState {
         );
         self.name_history.insert(name);
     }
-    pub(crate) fn find(&self, name: &str) -> Option<u32> {
-        self.name_to_id.get(name).copied()
-    }
     pub(crate) fn name(&self, object_id: u32) -> Option<&str> {
         self.id_to_name.get(&object_id).map(String::as_str)
     }
@@ -259,18 +256,6 @@ impl NamedObjectTracker {
             log::debug!("Unregistered named object: {} (ID: {})", name, object_id);
         }
         Ok(())
-    }
-
-    /// Get object ID by name
-    pub fn get_object_id(&self, name: &str) -> GameLogicResult<Option<u32>> {
-        let state = self.state.read().map_err(|e| {
-            GameLogicError::Threading(format!(
-                "Failed to acquire named object tracker lock: {}",
-                e
-            ))
-        })?;
-
-        Ok(state.find(name))
     }
 
     /// Get object name by ID

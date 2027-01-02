@@ -20,11 +20,7 @@ pub(crate) struct TemplateModuleInfo {
 }
 
 impl TemplateModuleInfo {
-    pub(crate) fn interface_flags(&self) -> ModuleInterfaceType {
-        self.interface_mask
-    }
 }
-
 
 /// Helper trait to enable downcasting from trait objects.
 pub(crate) trait AsAny {
@@ -35,6 +31,5 @@ impl<T: std::any::Any> AsAny for T {
     fn as_any(&self) -> &dyn std::any::Any {
         self
     }
-
 }
 

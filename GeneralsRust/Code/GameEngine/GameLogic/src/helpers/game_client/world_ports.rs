@@ -45,71 +45,6 @@ impl ClientPlacementPort {
     }
 }
 
-/// Narrow command ingress exposed to GameClient message routing for one
-/// admitted logic world.
-///
-/// C++ `CommandXlat` appends translated messages to the command list of the
-/// game that received them. Rust keeps queue ownership inside this exact
-/// world: GameClient passes plain command values, while the player queue and
-/// its locking/ordering remain GameLogic state. Ownerless harnesses retain the
-/// legacy active-world fallback at the caller; this port never performs one.
-#[derive(Clone)]
-pub struct ClientCommandIngressPort {
-    stores: Arc<crate::system::engine_stores::WorldServices>,
-}
-
-impl ClientCommandIngressPort {
-    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
-        Self { stores }
-    }
-
-    /// Plain queue counters used by exact-world regression tests. This copies
-    /// the owning queue's stats rather than exposing the queue itself.
-    #[cfg(feature = "internal")]
-    pub(crate) fn player_command_stats(
-        &self,
-        player_id: Int,
-    ) -> Option<crate::commands::command_queue::PlayerCommandQueueStats> {
-        self.stores
-            .logic_managers()
-            .command_queue
-            .lock()
-            .ok()?
-            .get_player_stats(player_id)
-    }
-}
-
-/// Narrow script-action facts and effects exposed to GameClient for one
-/// admitted logic world.
-///
-/// ScriptActions.cpp resolves these inputs through `ThePlayerList`,
-/// `TheGameLogic`, and `TheTerrainLogic`. The port keeps only plain IDs,
-/// positions, and effect commands across the client boundary; every lookup is
-/// pinned to the world captured when this port was created. A missing player,
-/// object, waypoint, or manager fails closed rather than asking whichever
-/// world is active.
-#[derive(Clone)]
-pub struct ClientScriptActionPort {
-    stores: Arc<crate::system::engine_stores::WorldServices>,
-}
-
-impl ClientScriptActionPort {
-    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
-        Self { stores }
-    }
-
-    /// Queue C++ `ScriptActions::doCameoFlash` for the ControlBar bound to this
-    /// exact world. The count is already the even toggle count computed by the
-    /// script action.
-    pub fn queue_cameo_flash(&self, command_button_name: &str, flash_count: i32) {
-        self.stores
-            .client_visuals()
-            .cameo_flash_requests
-            .lock()
-            .push((command_button_name.to_string(), flash_count.max(0)));
-    }
-}
-
 /// Frozen owner inputs consumed by GameClient radius decals (hoisted to
 /// `generals_presentation::client_dto`).
 pub(crate) use generals_presentation::client_dto::PlayerOwnershipFacts;
@@ -433,24 +368,3 @@ impl generals_presentation::client_ports::ClientPlacementQueryPort for ClientPla
     }
 }
 
-impl generals_presentation::client_ports::ClientScriptStatePort for ClientScriptActionPort {
-    fn is_game_ending(&self) -> bool {
-        script_is_game_ending_in(&self.stores)
-    }
-
-    fn is_time_frozen_debug(&self) -> bool {
-        script_is_time_frozen_debug_in(&self.stores)
-    }
-
-    fn is_time_frozen_script(&self) -> bool {
-        script_is_time_frozen_script_in(&self.stores)
-    }
-
-    fn is_time_frozen(&self) -> bool {
-        script_is_time_frozen_in(&self.stores)
-    }
-
-    fn get_global_difficulty(&self) -> Int {
-        script_global_difficulty_in(&self.stores)
-    }
-}

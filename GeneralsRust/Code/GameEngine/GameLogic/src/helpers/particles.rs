@@ -39,7 +39,7 @@ pub fn host_fx_object_pose(id: ObjectID) -> Option<HostFxObjectPose> {
 }
 
 /// Particle system manager bridge to the client-side implementation.
-pub struct TheParticleSystemManager;
+pub(crate) struct TheParticleSystemManager;
 
 fn get_particle_system_manager() -> Option<Arc<dyn ParticleSystemManagerInterface>> {
     let services = crate::system::engine_stores::try_active_services()?;

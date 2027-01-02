@@ -181,7 +181,7 @@ impl TheGameLogic {
     }
 
     /// Find object by ID using the global registry (mirrors C++ TheGameLogic::findObjectByID).
-    pub fn find_object_by_id(
+    pub(crate) fn find_object_by_id(
         id: ObjectID,
     ) -> Option<std::sync::Arc<std::sync::RwLock<crate::object::Object>>> {
         // Wave 281: dual_world_registry_unavailable no longer forces None;

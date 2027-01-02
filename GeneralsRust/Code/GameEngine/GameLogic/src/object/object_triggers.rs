@@ -2,7 +2,6 @@
 //!
 //! Child of `object` so private `Object` fields remain visible.
 
-
 use super::*;
 use generals_game_domain::math::PortableMath as _;
 
@@ -41,12 +40,12 @@ impl Object {
     }
 
     /// Get object position
-    pub fn get_position(&self) -> &Coord3D {
+    pub(crate) fn get_position(&self) -> &Coord3D {
         &self.pose.geometry.position
     }
 
     /// Get object orientation (radians)
-    pub fn get_orientation(&self) -> Real {
+    pub(crate) fn get_orientation(&self) -> Real {
         self.pose.geometry.angle
     }
 
@@ -88,21 +87,6 @@ impl Object {
         )
     }
 
-    /// Returns true if the object is currently treated as airborne.
-    /// C++ Object.cpp:3336 — current AI locomotor legal AIR surfaces, never
-    /// the AirborneTarget altitude/status bit.
-    pub fn is_using_airborne_locomotor(&self) -> bool {
-        self.get_ai_update_interface()
-            .and_then(|ai| {
-                ai.lock().ok().map(|guard| {
-                    crate::object::contain::transport_contain::selected_locomotor_is_airborne(
-                        &*guard,
-                    )
-                })
-            })
-            .unwrap_or(false)
-    }
-
     /// C++ `Object::isOffMap` — the private OFF_MAP status bit, updated by
     /// the transform paths and `friend_notifyOfNewMapBoundary`.
     pub(crate) fn is_off_map(&self) -> bool {
@@ -117,7 +101,7 @@ impl Object {
     ///
     /// C++ Thing.h: `isAboveTerrain() { return getHeightAboveTerrain() > 0.0f; }`
     /// Object overrides height via layer (bridges): `z > ground/layer height + slop`.
-    pub fn is_above_terrain(&self) -> bool {
+    pub(crate) fn is_above_terrain(&self) -> bool {
         self.calculate_height_above_terrain() > Self::ABOVE_TERRAIN_SLOP
     }
 

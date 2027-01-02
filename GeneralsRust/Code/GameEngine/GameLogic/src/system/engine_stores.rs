@@ -345,12 +345,6 @@ impl WorldServices {
         services.object_registry.bind_owning_scripts(services.scripts.engine());
         services
     }
-    pub(crate) fn set_reentrant_locomotor_snapshot(
-        &self,
-        snapshot: Option<crate::locomotor::LocomotorSet>,
-    ) {
-        *self.reentrant_locomotor_snapshot.lock() = snapshot;
-    }
     pub(crate) fn core_ai(&self) -> Option<Arc<RwLock<AI>>> {
         self.core_ai.upgrade()
     }

@@ -31,7 +31,7 @@ pub mod weapon;
 // pub mod update_modules;
 // pub mod concrete_update_modules;
 pub mod drawable;
-pub use drawable::DrawableArcExt;
+pub(crate) use drawable::DrawableArcExt;
 pub mod firing_tracker;
 pub mod ghost_object;
 pub mod locomotor;
@@ -508,7 +508,7 @@ struct ObjectFlags {
 }
 
 /// GameLogic entity and its installed behaviors.
-pub struct Object {
+pub(crate) struct Object {
     id: ObjectID,
     /// Copied from the AI before set_position while that mutex is already held.
     pub(crate) cached_main_turret_yaw: f32,

@@ -283,36 +283,8 @@ impl DrawModule for W3DRopeDraw {
 }
 
 impl RopeDrawInterface for W3DRopeDraw {
-    fn init_rope_parms(
-        &mut self,
-        length: Real,
-        width: Real,
-        color: &RGBColor,
-        wobble_len: Real,
-        wobble_amp: Real,
-        wobble_rate: Real,
-    ) {
-        self.max_len = length.max(1.0);
-        self.cur_len = 0.0;
-        self.width = width;
-        self.color = *color;
-        self.wobble_len = self.max_len.min(wobble_len);
-        self.wobble_amp = wobble_amp;
-        self.wobble_rate = wobble_rate;
-        self.cur_z_offset = 0.0;
-        self.toss_segments();
-        self.build_segments();
-    }
 
-    fn set_rope_cur_len(&mut self, length: Real) {
-        self.cur_len = length;
-    }
 
-    fn set_rope_speed(&mut self, cur_speed: Real, max_speed: Real, accel: Real) {
-        self.cur_speed = cur_speed;
-        self.max_speed = max_speed;
-        self.accel = accel;
-    }
 }
 
 use super::drawable_archive::DrawableContinuation;

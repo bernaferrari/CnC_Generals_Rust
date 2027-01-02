@@ -20,7 +20,6 @@ pub(crate) use client_particle_bones::InstalledStateParticleRow;
 pub use client_particle_bones::NativeStateParticleContext;
 pub(crate) use client_particle_bones::NativeStateParticlePreparation;
 use game_engine::common::thing::module::{Module, ModuleData};
-pub(crate) use projectile_launch::ProjectileLaunchPlan;
 use std::any::Any;
 use std::fmt::Debug;
 
@@ -469,40 +468,11 @@ pub(crate) trait ObjectDrawInterface {
         max_bones: usize,
     ) -> usize;
 
-    /// Freeze the selected state outputs before querying the driving Drawable.
-    /// The returned plan performs no callbacks and never retains module state.
-    fn prepare_projectile_launch_offset(
-        &self,
-        condition: &ModelConditionFlags,
-        weapon_slot: usize,
-        barrel_index: i32,
-        turret_type: TurretType,
-    ) -> Option<ProjectileLaunchPlan>;
-
-    /// Commit a cold query after the caller has released every module guard.
-    /// Returns the first cache result, including a missing bone's zero offset.
-    fn cache_projectile_attachment(&mut self, bone: &str, offset: Coord3D) -> Coord3D;
-
     /// Notify the draw module that a dependent drawable is ready for explicit draw.
     /// Mirrors C++ `ObjectDrawInterface::notifyDrawModuleDependencyCleared`.
     fn notify_draw_module_dependency_cleared(&mut self) {
         // PARITY_NOTE: only object/model draw modules participate in dependency-driven
         // explicit draw unblocking; non-model implementations intentionally do nothing.
-    }
-
-    /// Replace model condition state
-    ///
-    /// # Arguments
-    /// * `condition` - New model condition flags
-    fn replace_model_condition_state(&mut self, condition: &ModelConditionFlags);
-
-    /// Use the exact borrowed Drawable facts during synchronous propagation.
-    fn replace_model_condition_state_with_context(
-        &mut self,
-        condition: &ModelConditionFlags,
-        _drawable: &ModelDrawContext,
-    ) {
-        self.replace_model_condition_state(condition);
     }
 
     /// C++ `ObjectDrawInterface::replaceIndicatorColor`.
@@ -592,22 +562,6 @@ pub trait TracerDrawInterface {
 ///
 /// Reference: RopeDrawInterface in DrawModule.h
 pub(crate) trait RopeDrawInterface {
-    /// Initialize rope parameters
-    fn init_rope_parms(
-        &mut self,
-        length: Real,
-        width: Real,
-        color: &RGBColor,
-        wobble_len: Real,
-        wobble_amp: Real,
-        wobble_rate: Real,
-    );
-
-    /// Set current rope length
-    fn set_rope_cur_len(&mut self, length: Real);
-
-    /// Set rope speed and acceleration
-    fn set_rope_speed(&mut self, cur_speed: Real, max_speed: Real, accel: Real);
 }
 
 /// Interface for laser beams

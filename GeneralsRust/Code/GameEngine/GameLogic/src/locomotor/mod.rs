@@ -9,4 +9,4 @@ pub mod core;
 pub mod ini_bridge;
 
 // Re-export main types
-pub(crate) use core::*;
+pub use core::*;

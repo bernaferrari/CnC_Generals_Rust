@@ -1,5 +1,5 @@
 /// A completed logical water grid for map admission or a running simulation.
-pub enum TerrainWaterUpdate<'a> {
+pub(crate) enum TerrainWaterUpdate<'a> {
     Map(&'a generals_sim::terrain::WaterGridState),
     Simulation(&'a generals_sim::terrain::WaterGridState),
 }
@@ -265,7 +265,7 @@ impl ClientVisualHookPort {
 /// A captured world for presentation reads and save/load handoff. Constructing
 /// this handle never publishes a world; the caller chooses its owner explicitly.
 #[derive(Clone)]
-pub struct ClientVisualHandle {
+pub(crate) struct ClientVisualHandle {
     stores: Arc<crate::system::engine_stores::WorldServices>,
 }
 
@@ -306,22 +306,8 @@ impl DrawableVisualOwner {
 }
 
 impl ClientVisualHandle {
-    pub fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
+    pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
         Self { stores }
-    }
-
-    pub fn set_terrain_water_receiver(&self, receiver: Arc<TerrainWaterReceiver>) {
-        *self.stores.client_visuals().terrain_water_receiver.lock() = Some(receiver);
-    }
-
-    /// World admitted to this client, shared by input and presentation.
-    pub fn world_services(&self) -> &Arc<crate::system::engine_stores::WorldServices> {
-        &self.stores
-    }
-
-    /// Visibility queries pinned to the captured world.
-    pub fn shroud_visibility(&self) -> generals_sim::shroud::ShroudVisibility {
-        self.stores.shroud_visibility()
     }
 
     /// Narrow visual-hook invocation input pinned to the captured world.
@@ -334,11 +320,6 @@ impl ClientVisualHandle {
         ClientHlodLiveChildPort::new(Arc::clone(&self.stores))
     }
 
-    /// Narrow command ingress input pinned to the captured world.
-    pub fn command_ingress_port(&self) -> ClientCommandIngressPort {
-        ClientCommandIngressPort::new(Arc::clone(&self.stores))
-    }
-
     /// Narrow build-placement object/template resolution pinned to the captured world.
     pub(crate) fn placement_port(&self) -> ClientPlacementPort {
         ClientPlacementPort::new(Arc::clone(&self.stores))
@@ -349,109 +330,14 @@ impl ClientVisualHandle {
         ClientRadiusCursorPort::new(Arc::clone(&self.stores))
     }
 
-    /// Narrow script-action facts/effects pinned to the captured world.
-    pub fn script_action_port(&self) -> ClientScriptActionPort {
-        ClientScriptActionPort::new(Arc::clone(&self.stores))
-    }
-
     /// Narrow observer-target input pinned to the captured world.
     pub(crate) fn observer_target_port(&self) -> ClientObserverTargetPort {
         ClientObserverTargetPort::new(Arc::clone(&self.stores))
     }
 
     /// Narrow observer audio view input pinned to the captured world.
-    pub fn observer_audio_view_port(&self) -> ClientObserverAudioViewPort {
+    pub(crate) fn observer_audio_view_port(&self) -> ClientObserverAudioViewPort {
         ClientObserverAudioViewPort::new(Arc::clone(&self.stores))
-    }
-
-    pub(crate) fn downgrade(&self) -> DrawableVisualOwner {
-        DrawableVisualOwner {
-            stores: Arc::downgrade(&self.stores),
-        }
-    }
-
-    pub fn snapshot_objectless_drawables(&self) -> Vec<(u32, DrawableState)> {
-        let map = self.stores.client_visuals().drawables.lock();
-        let mut entries: Vec<(u32, DrawableState)> = map
-            .iter()
-            .filter_map(|(id, state)| {
-                let bound = state
-                    .drawable
-                    .as_ref()
-                    .and_then(|drawable| drawable.read().ok())
-                    .map(|guard| guard.get_object_id())
-                    .unwrap_or(INVALID_ID);
-                if bound != INVALID_ID && bound != 0 {
-                    return None;
-                }
-                Some((*id, state.clone()))
-            })
-            .collect();
-        entries.sort_by_key(|(id, _)| *id);
-        entries
-    }
-
-    /// Destroy only objectless drawables in the captured world, in the same
-    /// per-ID order as the existing GameClient Xfer bridge.
-    pub fn clear_objectless_drawables(&self) {
-        let ids: Vec<u32> = self
-            .snapshot_objectless_drawables()
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
-        // DrawModule teardown can still use the legacy client façade (for
-        // example police lights). Keep that synchronous callback pinned to
-        // this owner until those modules carry their own visual handle.
-        crate::system::engine_stores::with_world_services(&self.stores, || {
-            for id in ids {
-                TheGameClient::destroy_drawable_in(&self.stores, id);
-            }
-        });
-    }
-
-    /// Recreate authored DrawModules in the captured world. Module transform
-    /// callbacks still resolve some legacy state through TheGameClient, so
-    /// scope only this synchronous operation to the captured owner.
-    pub fn restore_objectless_drawable(&self, saved_id: u32, state: &DrawableState) {
-        crate::system::engine_stores::with_world_services(&self.stores, || {
-            TheGameClient::restore_objectless_drawable_in(&self.stores, saved_id, state);
-        });
-    }
-
-    /// Frozen latest dynamic-light states in exactly this world. The map is
-    /// snapshotted rather than drained because the value is persistent Drawable
-    /// state in C++ and may need to be applied to a later replacement Drawable.
-    pub fn snapshot_receives_dynamic_light_states(&self) -> Vec<(ObjectID, bool)> {
-        let mut states: Vec<(ObjectID, bool)> = self
-            .stores
-            .client_visuals()
-            .receives_dynamic_light_states
-            .lock()
-            .iter()
-            .map(|(object_id, receives)| (*object_id, *receives))
-            .collect();
-        states.sort_by_key(|(object_id, _)| *object_id);
-        states
-    }
-
-    /// Clear the presentation bridge for this world after its GameClient
-    /// drawables have been destroyed. Save/load can stage another world in
-    /// the active slot, so reset must use the owner captured by the engine.
-    pub fn clear_visual_state_for_reset(&self) {
-        let visuals = self.stores.client_visuals();
-        let drawables = std::mem::take(&mut *visuals.drawables.lock());
-        visuals.model_draw_frames.lock().clear();
-        visuals.wheel_info.lock().clear();
-        visuals.point_lights.lock().clear();
-        visuals
-            .next_point_light
-            .store(1, std::sync::atomic::Ordering::Relaxed);
-        visuals.terrain_trees.lock().clear();
-        visuals.weapon_recoils.lock().clear();
-        visuals.receives_dynamic_light_states.lock().clear();
-        visuals.set_observer_look_at(None);
-        *visuals.observer_audio_view.lock() = None;
-        drop(drawables);
     }
 }
 

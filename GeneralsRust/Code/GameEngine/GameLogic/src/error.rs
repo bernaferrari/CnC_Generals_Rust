@@ -8,7 +8,7 @@ use crate::common::ObjectID;
 use std::fmt;
 
 /// Convenience alias for fallible GameLogic APIs.
-pub(crate) type GameLogicResult<T> = Result<T, GameLogicError>;
+pub type GameLogicResult<T> = Result<T, GameLogicError>;
 
 /// Canonical error enumeration for the GameLogic crate.
 #[derive(Debug, Clone, PartialEq, Eq)]

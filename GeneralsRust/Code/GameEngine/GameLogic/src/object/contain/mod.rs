@@ -5,8 +5,6 @@
 //! `TypeId` and INI parsing stay identical. Runtime `*Contain` structs are zero-logic no-op
 //! stubs implementing `ContainModuleInterface` and `ContainerInterface`.
 
-
-
 pub mod open_contain {
     
 
@@ -31,20 +29,6 @@ pub mod transport_contain {
 
     
 pub(crate) use generals_sim::object::transport_contain_data::TransportContainModuleData;
-
-    /// Object.cpp:3336: query the selected locomotor using the AI loan the
-    /// exit operation already owns; AirborneTarget is a targeting-height status.
-    pub(crate) fn selected_locomotor_is_airborne(ai: &dyn AIUpdateInterface) -> bool {
-        if let Some(services) = crate::system::engine_stores::try_active_services()
-            && let Some(locomotor_set) = ai.get_locomotor_set_clone() {
-                services.set_reentrant_locomotor_snapshot(Some(locomotor_set));
-            }
-        let mut airborne = false;
-        ai.with_cur_locomotor(&mut |locomotor| {
-            airborne = locomotor.get_legal_surfaces() & SURFACE_AIR != 0
-        });
-        airborne
-    }
 }
 
 pub mod garrison_contain {
@@ -175,10 +159,6 @@ pub(crate) use railed_transport_contain::RailedTransportContainModuleData;
 pub(crate) use rider_change_contain::RiderChangeContainModuleData;
 pub(crate) use transport_contain::TransportContainModuleData;
 pub(crate) use tunnel_contain::TunnelContainModuleData;
-
-
-
-
 
 #[cfg(test)]
 pub(crate) fn bound_to_test_world<C: crate::modules::ContainModuleInterface>(mut contain: C) -> C {

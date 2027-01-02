@@ -30,7 +30,7 @@ impl ClientObserverTargetPort {
 /// receiving `View`, `GameClient`, or backing `WorldServices` across the
 /// client boundary.
 #[derive(Clone)]
-pub struct ClientObserverAudioViewPort {
+pub(crate) struct ClientObserverAudioViewPort {
     stores: Arc<crate::system::engine_stores::WorldServices>,
 }
 
@@ -43,7 +43,7 @@ impl ClientObserverAudioViewPort {
         *self.stores.client_visuals().observer_audio_view.lock()
     }
 
-    pub fn set_observer_audio_view(&self, state: ObserverAudioViewState) {
+    pub(crate) fn set_observer_audio_view(&self, state: ObserverAudioViewState) {
         *self.stores.client_visuals().observer_audio_view.lock() = Some(state);
     }
 }

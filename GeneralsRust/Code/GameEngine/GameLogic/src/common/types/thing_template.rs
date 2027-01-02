@@ -89,18 +89,6 @@ pub(crate) trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
         0.0
     }
 
-    fn get_model_name(&self) -> &str {
-        self.get_name()
-    }
-
-    fn get_draw_module_info(&self) -> &[TemplateModuleInfo] {
-        &[]
-    }
-
-    fn get_client_update_module_info(&self) -> &[TemplateModuleInfo] {
-        &[]
-    }
-
     /// Behavior module descriptors (mirrors C++ ThingTemplate)
     fn get_behavior_module_info(&self) -> &[TemplateModuleInfo] {
         &[]

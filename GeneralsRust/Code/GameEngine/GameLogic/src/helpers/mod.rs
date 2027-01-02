@@ -18,7 +18,7 @@ use crate::error::GameLogicError as GameError;
 use crate::modules::UpdateModulePtr;
 use crate::object::draw::w3d_laser_draw::W3DLaserDrawModuleData;
 use crate::object::draw::w3d_tree_draw::W3DTreeDrawModuleData;
-use crate::object::drawable::{Drawable, DrawableArcExt, DrawableThingHandle, DrawableType};
+use crate::object::drawable::{Drawable, DrawableArcExt,};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::SpecialPowerTemplate;
 use crate::object::{Object,};

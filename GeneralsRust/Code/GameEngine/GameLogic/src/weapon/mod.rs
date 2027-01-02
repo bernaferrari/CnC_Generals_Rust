@@ -40,9 +40,9 @@ mod weapon_range;
 // Behavioral contracts are tested through these canonical types.
 
 // Export damage constants from the canonical damage module
-pub(crate) use weapon_set::*;
+pub use weapon_set::*;
 
-pub(crate) use masks_enums::*;
+pub use masks_enums::*;
 pub(crate) use store::WeaponDelayedDamageInfo;
 pub use store::WeaponStore;
 pub use store::initialize_weapon_store;

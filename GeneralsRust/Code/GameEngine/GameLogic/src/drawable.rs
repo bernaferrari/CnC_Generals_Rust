@@ -15,18 +15,8 @@ use crate::common::*;
 
 /// Drawable trait for objects that can be rendered
 /// This is the minimal interface that GameLogic code uses to interact with drawables
-pub trait Drawable {
+pub(crate) trait Drawable {
     /// Render the drawable at a specific position and rotation
     /// Note: This is typically called by the GameClient rendering system
     fn draw(&mut self, transform: Option<&Matrix3D>, time: &crate::helpers::DrawTimeObservation);
-
-    /// Check if the drawable is currently visible
-    fn is_visible(&self) -> bool;
-
-    /// Set the drawable visibility state
-    /// When hidden, the drawable will not be rendered or updated
-    fn set_visible(&mut self, visible: bool);
-
-    /// Get current world transform
-    fn get_transform(&self) -> Matrix3D;
 }

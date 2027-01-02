@@ -6,128 +6,13 @@
 use super::*;
 
 impl Drawable {
-    /// Create a new Drawable
-    pub(crate) fn new(
-        drawable_id: DrawableID,
-        object_id: ObjectID,
-        model_name: String,
-        _drawable_type: DrawableType,
-    ) -> Self {
-        Drawable {
-            drawable_id: normalize_drawable_id(drawable_id),
-            object_id,
-            object_ref: None,
-            visual_owner: None,
-            pose: DrawablePose::default(),
-            visibility: DrawableVisibility::default(),
-            geometry: DrawableGeometry {
-                model_name,
-                bounding_box: BoundingBox {
-                    min: Coord3D::new(-1.0, -1.0, -1.0),
-                    max: Coord3D::new(1.0, 1.0, 1.0),
-                },
-                bounding_sphere: BoundingSphere {
-                    center: Coord3D::new(0.0, 0.0, 0.0),
-                    radius: 1.0,
-                },
-            },
-            animation: DrawableAnimation::default(),
-            material: DrawableMaterial::default(),
-            tint: DrawableTint::default(),
-            drawable_status_bits: 0x00000002, // DRAWABLE_STATUS_SHADOWS
-            fade: Default::default(),
-            expiration_date: 0,
-            effects: DrawableEffects::default(),
-            selection: DrawableSelection::default(),
-            decal: DrawableDecal::default(),
-            modules: Vec::new(),
-            stealth: DrawableStealth::default(),
-            weather: DrawableWeather::default(),
-            audio: DrawableAudio::default(),
-        }
-    }
-
-    pub(crate) fn allocate_drawable_id_in(
-        world: &crate::system::engine_stores::WorldServices,
-    ) -> DrawableID {
-        allocate_local_drawable_id(&world.session_flags().next_drawable_id)
-    }
-
-    /// Advance the receiving counter past an ID restored from a snapshot.
-    pub(crate) fn retain_restored_drawable_id(
-        world: &crate::system::engine_stores::WorldServices,
-        restored: DrawableID,
-    ) {
-        world
-            .session_flags()
-            .next_drawable_id
-            .fetch_max(restored.saturating_add(1), Ordering::Relaxed);
-    }
 
     pub(crate) fn get_drawable_id(&self) -> DrawableID {
         self.drawable_id
     }
 
-    pub(crate) fn set_drawable_id(&mut self, drawable_id: DrawableID) {
-        // Drawable.cpp:4100-4119 assigns the incoming id verbatim; Object::xfer
-        // relies on that exact behavior to restore INVALID_DRAWABLE_ID (zero).
-        self.drawable_id = drawable_id;
-    }
-
     pub(crate) fn get_object_id(&self) -> ObjectID {
         self.object_id
-    }
-
-    /// Register a draw module instance with the drawable.
-    pub(crate) fn add_module(
-        &mut self,
-        interface_mask: ModuleInterfaceType,
-        name: AsciiString,
-        tag: AsciiString,
-        module_data: ModuleDataHandle,
-        mut module: Box<dyn Module>,
-    ) -> DrawableModuleHandle {
-        // C++ constructs draw modules before `friend_bindToObject`.  Do not
-        // bind them to INVALID_ID or notify them during construction; W3D
-        // modules resolve their owning Object only after the real association
-        // exists.  A module dynamically added to an already bound Drawable is
-        // the one legitimate immediate-notification case.
-        let is_bound = self
-            .object_ref
-            .as_ref()
-            .and_then(|weak| weak.upgrade())
-            .is_some();
-        if is_bound {
-            with_draw_module_mut(module.as_mut(), |draw| {
-                draw.bind_owner_id(self.object_id);
-            });
-            module.on_drawable_bound_to_object();
-        }
-        let entry = Arc::new(DrawModuleEntry::new(
-            name,
-            tag,
-            interface_mask,
-            module_data,
-            module,
-        ));
-        self.modules.push(Arc::clone(&entry));
-        DrawableModuleHandle::new(entry)
-    }
-
-    /// Bind the visual world at drawable creation, before weapon callbacks can
-    /// enqueue recoil. No active-world lookup occurs when the weapon fires.
-    pub(crate) fn bind_visual_owner(&mut self, owner: DrawableVisualOwner) {
-        self.visual_owner = Some(owner);
-    }
-
-    /// Visual hooks in this Drawable's bound world. Legacy Drawables constructed
-    /// without a visual owner retain their active-service compatibility fallback.
-    pub(crate) fn visual_hook_port(&self) -> Option<crate::helpers::ClientVisualHookPort> {
-        if let Some(owner) = self.visual_owner.as_ref() {
-            return owner.visual_hook_port();
-        }
-        crate::system::engine_stores::try_active_services()
-            .map(|services| crate::helpers::ClientVisualHandle::new(services).visual_hook_port())
     }
 
     /// Iterate every registered DRAW module, matching C++ `getDrawModules()` walks.
@@ -138,11 +23,6 @@ impl Drawable {
         for entry in self.draw_entries() {
             entry.with_module(|module| with_draw_module_mut(module, &mut func));
         }
-    }
-
-    /// Enable or disable sway effects (used by topple logic).
-    pub(crate) fn set_swaying_enabled(&mut self, enabled: bool) {
-        self.animation.swaying_enabled = enabled;
     }
 
     /// Set tint status bit(s) on this drawable.

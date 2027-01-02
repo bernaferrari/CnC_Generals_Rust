@@ -199,36 +199,8 @@ impl ObjectDrawInterface for W3DSupplyDraw {
             max_bones,
         )
     }
-    fn prepare_projectile_launch_offset(
-        &self,
-        condition: &ModelConditionFlags,
-        weapon_slot: usize,
-        barrel_index: i32,
-        turret_type: TurretType,
-    ) -> Option<ProjectileLaunchPlan> {
-        self.base.prepare_projectile_launch_offset(
-            condition,
-            weapon_slot,
-            barrel_index,
-            turret_type,
-        )
-    }
 
-    fn cache_projectile_attachment(&mut self, bone: &str, offset: Coord3D) -> Coord3D {
-        self.base.cache_projectile_attachment(bone, offset)
-    }
 
-    fn replace_model_condition_state(&mut self, condition: &ModelConditionFlags) {
-        self.base.replace_model_condition_state(condition);
-    }
-    fn replace_model_condition_state_with_context(
-        &mut self,
-        condition: &ModelConditionFlags,
-        drawable: &ModelDrawContext,
-    ) {
-        self.base
-            .replace_model_condition_state_with_context(condition, drawable);
-    }
     fn replace_indicator_color_with_context(&mut self, color: i32, drawable: &ModelDrawContext) {
         self.base
             .replace_indicator_color_with_context(color, drawable);

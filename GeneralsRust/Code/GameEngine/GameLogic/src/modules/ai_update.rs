@@ -71,12 +71,6 @@ pub(crate) trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
         let _ = obj_id;
     }
 
-    /// Snapshot of the unit's locomotor set for pathfinder queries
-    /// (matches C++ `AIUpdateInterface::getLocomotorSet()`).
-    fn get_locomotor_set_clone(&self) -> Option<crate::locomotor::LocomotorSet> {
-        None
-    }
-
     /// Check if a quick path exists to a destination (matches AIUpdateInterface::isQuickPathAvailable).
     fn is_quick_path_available(&self, _destination: &Coord3D) -> bool {
         false

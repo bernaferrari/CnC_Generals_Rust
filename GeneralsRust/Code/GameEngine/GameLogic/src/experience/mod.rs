@@ -32,4 +32,4 @@
 
 mod tracker;
 
-pub(crate) use tracker::*;
+pub use tracker::*;

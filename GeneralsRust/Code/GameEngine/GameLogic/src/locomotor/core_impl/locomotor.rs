@@ -37,7 +37,5 @@ impl Locomotor {
         speed.min(self.max_speed)
     }
 
-    pub(crate) fn get_legal_surfaces(&self) -> LocomotorSurfaceTypeMask { self.template.surfaces }
-
     pub(crate) fn is_moving_backwards(&self) -> bool { (self.flags & FLAG_MOVING_BACKWARDS) != 0 }
 }

@@ -346,20 +346,6 @@ impl W3DModelDraw {
         }
     }
 
-    fn replace_model_conditions_for_drawable(
-        &mut self,
-        condition: &ModelConditionFlags,
-        drawable: Option<&ModelDrawContext>,
-    ) {
-        let condition = self.apply_pending_carrying(*condition);
-        self.last_model_conditions = condition;
-        self.hide_headlights = !condition.contains(ModelConditionFlags::NIGHT);
-        if let Some(state_index) = self.find_best_state_index(&condition) {
-            self.set_model_state_for_drawable(state_index, drawable);
-        }
-        self.hide_all_headlights();
-    }
-
     pub(crate) fn fully_obscured_by_shroud(&self) -> bool {
         self.fully_obscured_by_shroud
     }

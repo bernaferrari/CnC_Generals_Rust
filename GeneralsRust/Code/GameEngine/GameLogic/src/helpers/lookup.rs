@@ -223,13 +223,7 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 
 
 
-    fn get_draw_module_info(&self) -> &[crate::common::TemplateModuleInfo] {
-        &self.draw_modules
-    }
 
-    fn get_client_update_module_info(&self) -> &[crate::common::TemplateModuleInfo] {
-        &self.client_update_modules
-    }
 
     fn get_behavior_module_info(&self) -> &[crate::common::TemplateModuleInfo] {
         &self.behavior_modules

@@ -29,8 +29,7 @@ mod drawable_transform;
 mod drawable_update;
 
 pub(crate) use drawable_deletion::retire_object_drawable;
-pub(crate) use drawable_extensions::DrawableThingHandle;
-pub use drawable_extensions::DrawableArcExt;
+pub(crate) use drawable_extensions::DrawableArcExt;
 pub(crate) use drawable_render_owner::DrawableRenderOwner;
 
 use crate::common::ObjectID;
@@ -60,20 +59,6 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, RwLock, Weak};
-
-/// Types of drawable objects
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum DrawableType {
-    Static,    // Static model (buildings, props)
-    Animated,  // Animated model (units, creatures)
-    Particle,  // Particle system
-    Beam,      // Beam/laser effect
-    Decal,     // Ground decal
-    Billboard, // Billboard sprite
-    Composite, // Composite of multiple drawables
-    Effect,    // Special effect
-    UI,        // UI element
-}
 
 /// Level of detail for rendering optimization
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -202,21 +187,6 @@ impl fmt::Debug for DrawModuleEntry {
 }
 
 impl DrawModuleEntry {
-    fn new(
-        name: AsciiString,
-        tag: AsciiString,
-        interface_mask: ModuleInterfaceType,
-        module_data: ModuleDataHandle,
-        module: Box<dyn Module>,
-    ) -> Self {
-        Self {
-            name,
-            tag,
-            interface_mask,
-            module_data,
-            module: Mutex::new(module),
-        }
-    }
 
     fn name(&self) -> &AsciiString {
         &self.name
@@ -420,17 +390,6 @@ pub fn with_native_receiving_track<R>(
     result
 }
 
-fn with_rope_draw_interface_mut<F>(module: &mut dyn Module, func: F)
-where
-    F: FnOnce(&mut dyn crate::object::draw::draw_module::RopeDrawInterface),
-{
-    with_draw_module_mut(module, |draw| {
-        if let Some(interface) = draw.get_rope_draw_interface_mut() {
-            func(interface);
-        }
-    });
-}
-
 const VERY_TRANSPARENT_MATERIAL_PASS_OPACITY: Real = 0.001;
 const MATERIAL_PASS_OPACITY_FADE_SCALAR: Real = 0.8;
 
@@ -452,29 +411,6 @@ impl DrawableModuleHandle {
     }
 }
 
-fn normalize_drawable_id(id: DrawableID) -> DrawableID {
-    if id == 0 { 1 } else { id }
-}
-
-fn next_drawable_id_value(current: DrawableID) -> DrawableID {
-    let next = current.wrapping_add(1);
-    if next == 0 { 1 } else { next }
-}
-
-fn allocate_local_drawable_id(counter: &std::sync::atomic::AtomicU32) -> DrawableID {
-    loop {
-        let observed = counter.load(Ordering::Relaxed);
-        let current = normalize_drawable_id(observed);
-        let next = next_drawable_id_value(current);
-        if counter
-            .compare_exchange(observed, next, Ordering::Relaxed, Ordering::Relaxed)
-            .is_ok()
-        {
-            return current;
-        }
-    }
-}
-
 /// Drawable object data and behavior
 ///
 /// The client registry is the authoritative visual owner, including objectless
@@ -484,7 +420,7 @@ fn allocate_local_drawable_id(counter: &std::sync::atomic::AtomicU32) -> Drawabl
 /// Laser rendering resolves its sibling on the driving Drawable; it does not
 /// rediscover an owner through those shared references.
 #[derive(Debug)]
-pub struct Drawable {
+pub(crate) struct Drawable {
     /// Unique drawable identifier (matches C++ Drawable::m_id semantics).
     drawable_id: DrawableID,
     /// Associated game object

@@ -91,18 +91,8 @@ impl crate::drawable::Drawable for Drawable {
         }
     }
 
-    fn is_visible(&self) -> bool {
-        self.visibility.is_visible
-    }
 
-    fn set_visible(&mut self, visible: bool) {
-        self.visibility.is_visible = visible;
-    }
 
-    /// Get current world transform
-    fn get_transform(&self) -> Matrix3D {
-        self.pose.transform
-    }
 }
 
 impl Drawable {

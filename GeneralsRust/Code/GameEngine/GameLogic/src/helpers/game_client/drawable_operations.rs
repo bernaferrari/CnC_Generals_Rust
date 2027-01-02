@@ -22,138 +22,6 @@ impl TheGameClient {
                 }
         }
     }
-
-    pub(crate) fn create_drawable_in(
-        stores: &Arc<crate::system::engine_stores::WorldServices>,
-        template: &dyn crate::common::ThingTemplate,
-    ) -> u32 {
-        let visuals = stores.client_visuals();
-        let id = Drawable::allocate_drawable_id_in(stores);
-        let beam_width = template
-            .as_any()
-            .downcast_ref::<EngineThingTemplateAdapter>()
-            .and_then(|adapter| {
-                adapter.draw_modules.iter().find_map(|entry| {
-                    if entry.name.as_str().eq_ignore_ascii_case("W3DLaserDraw") {
-                        entry
-                            .data
-                            .read()
-                            .as_any()
-                            .downcast_ref::<W3DLaserDrawModuleData>()
-                            .map(|data| data.outer_beam_width * 0.5)
-                    } else {
-                        None
-                    }
-                })
-            });
-
-        let model_name = template.get_model_name().to_string();
-        let drawable_type = if template.is_kind_of(KindOf::Structure) {
-            DrawableType::Static
-        } else {
-            DrawableType::Animated
-        };
-        let mut drawable = Drawable::new(id, INVALID_ID, model_name, drawable_type);
-        drawable.bind_visual_owner(ClientVisualHandle::new(Arc::clone(stores)).downgrade());
-        let drawable = Arc::new(RwLock::new(drawable));
-
-        let module_thing: Arc<dyn ModuleThing> = Arc::new(DrawableThingHandle::new(&drawable));
-        let mut drawable_modules: Vec<(
-            ModuleInterfaceType,
-            AsciiString,
-            AsciiString,
-            game_engine::common::thing::module::ModuleDataHandle,
-            Box<dyn Module>,
-        )> = Vec::new();
-
-        {
-            let factory_guard = stores.common().module_factory.lock();
-            if let Some(factory) = factory_guard.as_ref() {
-                for entry in template.get_draw_module_info().iter() {
-                    let module_name = entry.name.clone();
-                    let module_data = entry.data.clone();
-                    let module_data_for_entry = module_data.clone();
-                    let interface_mask = entry.interface_flags();
-
-                    if factory.find_module_interface_mask(&module_name, ModuleType::Draw)
-                        == ModuleInterfaceType::NONE
-                    {
-                        continue;
-                    }
-
-                    if let Ok(module) = factory.new_module(
-                        module_thing.clone(),
-                        &module_name,
-                        module_data,
-                        ModuleType::Draw,
-                    ) {
-                        drawable_modules.push((
-                            interface_mask,
-                            module_name.clone(),
-                            entry.module_tag.clone(),
-                            module_data_for_entry,
-                            module,
-                        ));
-                    }
-                }
-
-                for entry in template.get_client_update_module_info().iter() {
-                    let module_name = entry.name.clone();
-                    let module_data = entry.data.clone();
-                    let module_data_for_entry = module_data.clone();
-                    let interface_mask = entry.interface_flags();
-
-                    if factory.find_module_interface_mask(&module_name, ModuleType::ClientUpdate)
-                        == ModuleInterfaceType::NONE
-                    {
-                        continue;
-                    }
-
-                    if let Ok(module) = factory.new_module(
-                        module_thing.clone(),
-                        &module_name,
-                        module_data,
-                        ModuleType::ClientUpdate,
-                    ) {
-                        drawable_modules.push((
-                            interface_mask,
-                            module_name.clone(),
-                            entry.module_tag.clone(),
-                            module_data_for_entry,
-                            module,
-                        ));
-                    }
-                }
-            }
-        }
-
-        if !drawable_modules.is_empty()
-            && let Ok(mut guard) = drawable.write() {
-                for (interface_mask, name, tag, module_data, module) in drawable_modules {
-                    let _ = guard.add_module(interface_mask, name, tag, module_data, module);
-                }
-            }
-        let mut map = visuals.drawables.lock();
-        map.insert(
-            id,
-            DrawableState {
-                template_name: template.get_name().to_string(),
-                indicator_color: Color::default(),
-                position: Coord3D::ZERO,
-                orientation: 0.0,
-                shroud_status_object_id: INVALID_ID,
-                beam_start: None,
-                beam_end: None,
-                beam_width,
-                laser_growth_frames: None,
-                laser_growth_start_frame: None,
-                projectile_stream: None,
-                drawable: Some(Arc::clone(&drawable)),
-                expiration_frame: None,
-            },
-        );
-        id
-    }
 }
 
 impl TheGameClient {
@@ -309,15 +177,6 @@ impl TheGameClient {
         frame.active.as_mut().map(func)
     }
 
-    pub fn set_object_wheel_info(&self, object_id: ObjectID, info: DrawWheelInfo) {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        if object_id == INVALID_ID {
-            return;
-        }
-        visuals.wheel_info.lock().insert(object_id, info);
-    }
-
     pub(crate) fn get_object_wheel_info(&self, object_id: ObjectID) -> Option<DrawWheelInfo> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
@@ -439,98 +298,11 @@ impl TheGameClient {
         }
     }
 
-    pub fn find_drawable_by_id(&self, id: u32) -> Option<DrawableState> {
+    pub(crate) fn find_drawable_by_id(&self, id: u32) -> Option<DrawableState> {
         let stores = crate::system::engine_stores::active_services();
         let visuals = stores.client_visuals();
         let map = visuals.drawables.lock();
         map.get(&id).cloned()
-    }
-
-    /// Client-only drawables (RallyPointMarker) keyed by leftover drawable state.
-    pub fn leftover_drawables_named(&self, template: &str) -> Vec<(u32, DrawableState)> {
-        let stores = crate::system::engine_stores::active_services();
-        let visuals = stores.client_visuals();
-        let map = visuals.drawables.lock();
-        map.iter()
-            .filter(|(_, state)| state.template_name.eq_ignore_ascii_case(template))
-            .map(|(id, state)| (*id, state.clone()))
-            .collect()
-    }
-
-    fn rekey_drawable_in(
-        stores: &Arc<crate::system::engine_stores::WorldServices>,
-        from: u32,
-        to: u32,
-    ) {
-        let visuals = stores.client_visuals();
-        if from == to || to == 0 {
-            return;
-        }
-        let mut map = visuals.drawables.lock();
-        let Some(state) = map.remove(&from) else {
-            return;
-        };
-        if let Some(drawable) = state.drawable.as_ref()
-            && let Ok(mut guard) = drawable.write() {
-                guard.set_drawable_id(to);
-            }
-        map.insert(to, state);
-        Drawable::retain_restored_drawable_id(stores, to);
-    }
-
-    fn restore_objectless_drawable_in(
-        stores: &Arc<crate::system::engine_stores::WorldServices>,
-        saved_id: u32,
-        state: &DrawableState,
-    ) {
-        if saved_id == 0 || state.template_name.trim().is_empty() {
-            return;
-        }
-        let exists = stores.client_visuals().drawables.lock().contains_key(&saved_id);
-        if !exists {
-            let Some(template) = TheThingFactory::find_template(state.template_name.as_str())
-            else {
-                return;
-            };
-            let created = Self::create_drawable_in(stores, template.as_ref());
-            if created == 0 {
-                return;
-            }
-            if created != saved_id {
-                Self::rekey_drawable_in(stores, created, saved_id);
-            }
-        }
-
-        // Keep the C++ xfer restoration sequence: position transform first,
-        // then orientation transform, followed by shroud/beam/lifetime fields.
-        let mut map = stores.client_visuals().drawables.lock();
-        let Some(restored) = map.get_mut(&saved_id) else {
-            return;
-        };
-        restored.position = state.position;
-        if let Some(drawable) = restored.drawable.as_ref()
-            && let Ok(mut guard) = drawable.write() {
-                guard.set_transform(Matrix3D::from_translation(state.position));
-            }
-        restored.orientation = state.orientation;
-        if let Some(drawable) = restored.drawable.as_ref()
-            && let Ok(mut guard) = drawable.write() {
-                let translation = guard.get_position();
-                let rotation = glam::Quat::from_rotation_z(state.orientation);
-                guard.set_transform(Matrix3D::from_scale_rotation_translation(
-                    glam::Vec3::ONE,
-                    rotation,
-                    glam::Vec3::new(translation.x, translation.y, translation.z),
-                ));
-            }
-        restored.shroud_status_object_id = state.shroud_status_object_id;
-        if let (Some(start), Some(end)) = (state.beam_start, state.beam_end) {
-            restored.beam_start = Some(start);
-            restored.beam_end = Some(end);
-        }
-        if let Some(frame) = state.expiration_frame {
-            restored.expiration_frame = Some(frame);
-        }
     }
 
     pub(crate) fn get_drawable_arc_in(

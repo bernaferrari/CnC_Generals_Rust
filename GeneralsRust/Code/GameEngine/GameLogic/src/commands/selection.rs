@@ -24,7 +24,6 @@ pub const MAX_SELECTION_SIZE: usize = 200;
 /// Maximum number of control groups (hotkey groups)
 pub(crate) const MAX_CONTROL_GROUPS: usize = 10;
 
-
 /// Object categories for selection filtering - matches C++ KindOf system
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum ObjectKind {
@@ -165,12 +164,6 @@ impl Default for SelectionManager {
     }
 }
 
-/// Get per-world selection manager (C++ TheInGameUI selection lives with the match).
-/// Prefer [`get_selection_manager_on`] with the driving WorldServices.
-pub fn get_selection_manager() -> Arc<RwLock<SelectionManager>> {
-    Arc::clone(crate::system::engine_stores::active_services().selection())
-}
-
 /// Selection lookup pinned to one owning world's object registry.
 ///
 /// C++ selection resolves against the match that owns TheInGameUI. This lookup
@@ -200,17 +193,5 @@ impl ExactWorldObjectLookup {
 }
 
 impl ObjectLookup for ExactWorldObjectLookup {
-
-
-
-
-
-
-
-
-
-
-
-
 }
 
