@@ -1,33 +1,13 @@
 use super::*;
-use crate::display::image::{ensure_client_mapped_image, get_mapped_image_collection};
 
-use crate::drawable_info::DrawableInfo;
-use crate::gui::display_string::get_display_string_manager;
-use crate::gui::font::{FontDesc, get_font_library};
-use crate::language_filter::get_language_filter;
-use crate::system::TimeOfDay;
-use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::audio::audio_event_rts::AudioEventRts;
-use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
-use game_engine::common::audio::game_audio::get_global_audio_manager;
-use game_engine::common::bit_flags::{
-    ModelConditionBitFlags, ModelConditionFlags, create_model_condition_flags,
+use game_engine::common::bit_flags::{ ModelConditionFlags,
 };
-use game_engine::common::ini::{TimeOfDay as IniTimeOfDay, get_anim2d_collection, get_global_data};
-use game_engine::common::system::game_common::WhichTurretType;
-use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
-use generals_sim::weapon::WeaponSlotType;
-use generals_presentation::draw::BoneOverrideState;
+use game_engine::common::ini::{ get_global_data};
 use gamelogic::helpers::TheGameLogic;
-use generals_presentation::draw::ModelDrawState;
 use gamelogic::scripting::get_script_engine;
 use generals_sim::scripting::frame::TFade;
 
-use gamelogic::object::registry::OBJECT_REGISTRY;
 use generals_game_domain::primitives::NUM_HOTKEY_SQUADS;
-use parking_lot::Mutex;
-use std::error::Error;
-use std::sync::Arc;
 
 impl BasicDrawable {
     // ---------------------------------------------------------------------------

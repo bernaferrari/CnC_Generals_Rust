@@ -14,7 +14,7 @@ use crate::gui::campaign_manager::{
     Campaign, CampaignManager, GameDifficulty as CampaignDifficulty,
 };
 use crate::gui::get_skirmish_setup;
-use crate::gui::skirmish_setup::{SkirmishLobby, SkirmishSetup};
+use crate::gui::skirmish_setup::{SkirmishLobby,};
 use crate::gui::ui_effects::UiEffects;
 use game_engine::System::SaveGame::format_mission_save_description;
 use game_engine::common::skirmish_battle_honors::{

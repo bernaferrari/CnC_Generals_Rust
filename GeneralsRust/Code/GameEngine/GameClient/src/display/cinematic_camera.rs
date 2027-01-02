@@ -17,8 +17,7 @@
 //! - `/GeneralsMD/Code/GameEngineDevice/Include/W3DDevice/GameClient/W3DView.h`
 //! - `/GeneralsMD/Code/GameEngineDevice/Source/W3DDevice/GameClient/camerashakesystem.cpp`
 
-use glam::{Mat4, Quat, Vec2, Vec3};
-use std::collections::VecDeque;
+use glam::{ Quat, Vec2, Vec3};
 use std::f32::consts::PI;
 
 // ================================================================================================

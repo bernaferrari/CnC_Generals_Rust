@@ -5,13 +5,11 @@
 
 use std::fs::File;
 use std::io::{BufReader, Read};
-use std::path::Path;
 
 use generals_sim::terrain::{MAP_HEIGHT_SCALE, MAP_XY_FACTOR};
 use glam::Vec3;
-use image::{DynamicImage, ImageBuffer, Luma};
 
-use super::textures::{BlendTileInfo, FLIPPED_MASK, INVERTED_MASK, TileData};
+use super::textures::{BlendTileInfo, FLIPPED_MASK, INVERTED_MASK,};
 use super::{TerrainError, TerrainResult};
 
 mod blend_and_shore;

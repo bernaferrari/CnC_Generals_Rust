@@ -1,8 +1,7 @@
 //! LaserUpdate.cpp223–366 supplied owner observations and presentation effects.
 use super::*;
 
-use generals_presentation::laser_update::{
-    LaserDrawableObservation, LaserExecution, LaserInitialization, LaserObjectObservation,
+use generals_presentation::laser_update::{ LaserExecution, LaserInitialization, LaserObjectObservation,
 };
 
 impl LaserUpdate {

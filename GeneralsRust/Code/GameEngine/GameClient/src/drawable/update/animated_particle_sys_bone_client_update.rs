@@ -2,8 +2,6 @@
 // Ported from C++ AnimatedParticleSysBoneClientUpdate.cpp/.h.
 
 use generals_game_domain::primitives::ObjectID;
-use gamelogic::helpers::TheGameLogic;
-use gamelogic::object::drawable::DrawableArcExt;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 pub struct AnimatedParticleSysBoneClientUpdateModule {

@@ -6,8 +6,7 @@
 
 use super::game_message::*;
 use super::message_stream::{GameMessageList, SubsystemInterface};
-use log::{debug, error, info, warn};
-use std::collections::LinkedList;
+use log::{debug, info,};
 use std::sync::{Arc, RwLock};
 
 /// The CommandList manages messages ready for execution by the game logic

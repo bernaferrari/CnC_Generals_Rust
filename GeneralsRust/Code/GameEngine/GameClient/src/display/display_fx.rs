@@ -4,7 +4,6 @@
 //! gatherDebugStats / drawDebugStats / toggleMovieCapture / setDisplayMode /
 //! drawImage / renderLetterBox.
 
-use crate::gui::display_string::DisplayStringHandle;
 use crate::gui::ui_renderer::{UIBlendMode, UIRect};
 use crate::video_buffer::{VideoBuffer, VideoBufferType};
 use game_engine::common::ini::ini_game_data::get_global_data;

@@ -5,8 +5,7 @@
 
 use glam::Vec3;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::{Arc, OnceLock};
-use crate::ClientInstant as Instant;
+use std::sync::{Arc,};
 use thiserror::Error;
 
 use crate::core::DrawableId;

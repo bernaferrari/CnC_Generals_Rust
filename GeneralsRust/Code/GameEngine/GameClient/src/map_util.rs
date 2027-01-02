@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use crate::display::image::{Image, get_mapped_image_collection};
 use crate::game_text::GameText;
 use crate::message_stream::game_message::ICoord2D;
 
@@ -17,14 +16,10 @@ use game_engine::common::ini::ini_map_cache::{
     MapCache as CommonMapCache, get_map_cache, get_map_cache_mut, init_global_map_cache,
     set_game_text_provider,
 };
-use game_engine::common::skirmish_battle_honors::SkirmishBattleHonors;
 use game_engine::common::system::file::FileAccess;
 use game_engine::common::system::file_system::{FileInfo, FilenameList, get_file_system};
 use game_engine::common::system::quoted_printable::ascii_string_to_quoted_printable;
 
-use game_network::gamespy::ladder_defs::{
-    LadderMapMeta, LadderMapProvider,
-};
 use game_engine::map_preview::{MapPreview, PreviewMarker};
 
 const MAP_CACHE_NAME: &str = "MapCache.ini";

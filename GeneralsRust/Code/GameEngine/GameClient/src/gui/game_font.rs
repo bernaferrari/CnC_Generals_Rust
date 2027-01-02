@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use super::font::{FontDesc, FontMetrics, GameFont, get_font_library};
+use super::font::{FontDesc, GameFont, get_font_library};
 
 use game_engine::common::system::critical_section::lock_or_recover;
 

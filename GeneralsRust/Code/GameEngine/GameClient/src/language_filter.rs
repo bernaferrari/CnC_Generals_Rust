@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{ PathBuf};
 use std::sync::{Arc, RwLock};
 
 use crate::system::SubsystemInterface;

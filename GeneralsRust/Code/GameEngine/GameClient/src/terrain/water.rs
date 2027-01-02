@@ -7,7 +7,6 @@
 use crate::terrain::{TerrainError, TerrainResult};
 use glam::{Vec2, Vec3, Mat4};
 use std::collections::HashMap;
-use wgpu::RenderPass;
 
 /// Unique identifier for water bodies
 pub type WaterBodyId = u32;

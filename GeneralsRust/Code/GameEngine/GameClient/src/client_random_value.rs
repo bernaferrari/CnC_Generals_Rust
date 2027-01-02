@@ -8,7 +8,6 @@
 //! like C++ RandomValue.cpp unsupported paths.
 
 use game_engine::common::random_value::{
-    DistributionType as CommonDistribution, GameClientRandomVariable as CommonClientVar,
     RandomState,
 };
 

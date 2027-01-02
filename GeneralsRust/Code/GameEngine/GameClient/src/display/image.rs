@@ -4,7 +4,7 @@
 //! Converts the original Image class to modern Rust with support for various formats.
 
 use bitflags::bitflags;
-use image::{DynamicImage, GenericImageView, ImageBuffer, ImageError, ImageFormat, RgbaImage};
+use image::{DynamicImage, GenericImageView, ImageBuffer, ImageError, ImageFormat,};
 use log::debug;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};

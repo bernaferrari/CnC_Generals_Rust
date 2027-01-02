@@ -4,7 +4,6 @@
 //! with per-vertex weights.
 
 use crate::terrain::{TerrainError, TerrainResult};
-use bytemuck::cast_slice;
 use game_engine::common::global_data;
 use game_engine::common::ini::ini_webpage_url::get_registry_language;
 use game_engine::common::system::{
@@ -12,21 +11,17 @@ use game_engine::common::system::{
     file::FileAccess,
     file_system::get_file_system,
     file_system::paths::{
-        MAP_PREVIEW_DIR_PATH, TERRAIN_TGA_DIR_PATH, TGA_DIR_PATH, USER_TGA_DIR_PATH,
+        MAP_PREVIEW_DIR_PATH, TGA_DIR_PATH, USER_TGA_DIR_PATH,
     },
     local_file_system::LocalFileSystem,
     subsystem_interface::SubsystemInterface as CommonSubsystemInterface,
 };
-use glam::Vec3;
 use image::{self, DynamicImage, GenericImageView, ImageFormat, RgbaImage};
 use log::warn;
 use std::collections::{HashMap, HashSet};
 use std::env;
-use std::fs::OpenOptions;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use wgpu::{Device, Queue, Texture, TextureDescriptor, TextureFormat, TextureView};
+use std::sync::{Arc,};
 
 /// Unique identifier for terrain textures
 pub type TextureId = u32;

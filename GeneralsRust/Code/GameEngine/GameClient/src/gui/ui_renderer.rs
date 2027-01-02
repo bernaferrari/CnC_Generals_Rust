@@ -25,7 +25,7 @@ use glam::{Mat4, Vec2};
 use parking_lot::Mutex;
 use thiserror::Error;
 use wgpu::{
-    BindGroup, BindGroupLayout, Buffer, BufferUsages, Device, Queue, Sampler, ShaderModule,
+    BindGroup, BindGroupLayout, Buffer, BufferUsages, Device, Queue, Sampler,
     TextureFormat, TextureView,
 };
 

@@ -9,8 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use game_engine::common::ini::{Campaign, Mission, MAX_DISPLAYED_UNITS, MAX_OBJECTIVE_LINES};
-use game_engine::common::ini::{
-    self, INI, INILoadType, get_campaign_store,
+use game_engine::common::ini::{ INI, INILoadType, get_campaign_store,
     get_campaign_store_mut, init_campaign_store,
 };
 

@@ -5,12 +5,12 @@
 use crate::effects::decals::DecalRenderItem;
 use game_engine::common::game_lod;
 
-use game_engine::common::ini::{FieldParse, INI, INIError, INIResult};
+use game_engine::common::ini::{ INI, INIError, INIResult};
 use game_engine::common::system::Coord3D;
 use game_engine::common::ascii_string::AsciiString;
 use generals_game_domain::primitives::{Bool, LOGICFRAMES_PER_SECOND, Real, UnsignedInt};
 use game_engine::common::thing::radius_decal_data::{
-    SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL, SHADOW_NAMES,
+    SHADOW_ADDITIVE_DECAL, SHADOW_ALPHA_DECAL,
 };
 use generals_presentation::client_dto::PlayerOwnershipFacts;
 use generals_presentation::client_ports::ClientPlayerStatusQueryPort;

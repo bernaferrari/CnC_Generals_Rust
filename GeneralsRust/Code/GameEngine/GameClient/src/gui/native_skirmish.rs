@@ -16,7 +16,7 @@ use game_engine::common::{
 use generals_game_domain::primitives::{GAME_SINGLE_PLAYER, GAME_SKIRMISH};
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{ UNIX_EPOCH};
 
 const DIFFICULTY_NORMAL: i32 = 1;
 const MAX_FPS: i32 = 60;

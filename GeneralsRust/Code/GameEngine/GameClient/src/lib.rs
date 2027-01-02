@@ -1,14 +1,3 @@
-#![allow(unused_imports)]
-#![allow(unused_variables)]
-#![allow(unused_mut)]
-#![allow(unused_assignments)]
-#![allow(deprecated)]
-#![allow(nonstandard_style)]
-#![allow(mismatched_lifetime_syntaxes)]
-#![allow(unexpected_cfgs)]
-#![allow(private_interfaces)]
-#![allow(unused_parens)]
-#![allow(unreachable_patterns)]
 
 //! # Game Client Rust
 //!
@@ -19,7 +8,6 @@
 //! The conversion maintains API compatibility with the original C++ implementation while
 //! leveraging Rust's safety guarantees and modern ecosystem.
 
-#![allow(unused_doc_comments)]
 #![cfg_attr(test, cfg(feature = "internal"))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 

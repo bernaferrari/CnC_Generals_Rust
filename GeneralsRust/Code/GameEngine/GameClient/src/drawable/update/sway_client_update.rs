@@ -4,11 +4,9 @@
 use gamelogic::scripting::engine::get_script_engine;
 use generals_game_domain::primitives::ObjectID;
 use generals_sim::scripting::frame::BreezeInfo;
-use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use glam::Mat4;
-use std::any::Any;
 use std::f32::consts::PI;
-use std::sync::Arc;
 
 pub struct SwayClientUpdateModule {
     module_name_key: NameKeyType,

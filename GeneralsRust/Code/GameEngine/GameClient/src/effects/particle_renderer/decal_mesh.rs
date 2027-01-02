@@ -3,7 +3,6 @@
 use bytemuck::{Pod, Zeroable};
 
 use super::super::decals::DecalRenderItem;
-use super::draw::begin_load_pass;
 use super::{ParticleRenderer, ParticleUniforms};
 
 #[repr(C)]

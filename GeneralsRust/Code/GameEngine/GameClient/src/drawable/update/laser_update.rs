@@ -2,21 +2,16 @@
 // Author: Kris Morness, July 2002
 // Ported to Rust
 
-use gamelogic::helpers::{TheGameClient, TheGameLogic, TheParticleSystemManager};
-use gamelogic::object::drawable::DrawableArcExt;
-use gamelogic::player::ThePlayerList;
 use gamelogic::prelude::*;
 use game_engine::common::thing::module::{
     LaserUpdateInterface, Module, ModuleDataHandle,
     ModuleDataRead, NameKeyType,
 };
-use std::sync::Arc;
 
 pub use game_engine::common::thing::client_update_data::LaserUpdateModuleData;
 
 #[path = "laser_owned.rs"]
 mod owned;
-use generals_presentation::laser_update::LaserObjectObservation;
 
 #[derive(Debug)]
 pub struct LaserUpdate {

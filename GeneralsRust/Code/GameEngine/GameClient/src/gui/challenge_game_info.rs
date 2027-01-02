@@ -1,7 +1,7 @@
 //! Campaign-owned Challenge lobby defaults, from GameInfo.cpp and ChallengeMenu.cpp.
 
 use game_engine::System::{ChallengeGameInfoXfer, ChallengeSlotXfer};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{ UNIX_EPOCH};
 
 pub(super) fn new_challenge_game_info() -> ChallengeGameInfoXfer {
     let seed = game_engine::common::clock::wall_time()

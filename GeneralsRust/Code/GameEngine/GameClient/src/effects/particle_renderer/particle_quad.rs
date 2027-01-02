@@ -1,5 +1,4 @@
 //! Coordinate-aware expansion of the particle vertex shader's quad.
-use super::{Mat4, ParticleUniforms, ParticleVertex};
 
 #[cfg(test)]
 mod tests {

@@ -12,7 +12,7 @@ use glam::{Vec2, Vec3Swizzles};
 mod mushroom;
 #[path = "particle_ground_blast.rs"]
 mod ground_blast;
-pub use ground_blast::{BLAST_TICKS, GroundBlast};
+pub use ground_blast::{ GroundBlast};
 pub(super) use ground_blast::Ground;
 
 /// Ticks a strategic cloud stays in the air after detonation.

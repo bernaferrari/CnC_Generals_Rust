@@ -12,7 +12,7 @@
 
 use std::time::Duration;
 use crate::ClientInstant as Instant;
-use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta};
+use winit::event::{ MouseButton as WinitMouseButton, MouseScrollDelta};
 
 use game_engine::common::ini::ini_mouse::{MouseSettings, RGBAColorInt, get_mouse_settings};
 use game_engine::common::ini::{INI, INILoadType};

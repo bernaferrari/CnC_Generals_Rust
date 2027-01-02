@@ -41,7 +41,6 @@ pub mod water_buoyancy;
 pub mod water_tracks;
 
 use glam::{Mat4, Vec3};
-use std::collections::HashMap;
 use thiserror::Error;
 
 use crate::display::image::GameImageError;
@@ -281,7 +280,6 @@ pub trait TerrainVisual: SubsystemInterface {
 
 /// Terrain utilities
 pub mod utils {
-    use super::*;
 
 }
 

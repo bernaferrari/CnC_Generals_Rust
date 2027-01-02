@@ -12,7 +12,6 @@ use crate::drawable_info::DrawableInfo;
 use game_engine::common::audio::audio_event_rts::AudioEventRts;
 use game_engine::common::audio::dynamic_audio_event_info::DynamicAudioEventInfo;
 use game_engine::common::bit_flags::{ModelConditionBitFlags, create_model_condition_flags};
-use gamelogic::object::registry::OBJECT_REGISTRY;
 
 #[cfg(test)]
 mod ambient_load_tests;

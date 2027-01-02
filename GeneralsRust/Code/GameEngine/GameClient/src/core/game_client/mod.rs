@@ -12,14 +12,10 @@
 //! - Game state synchronization
 //! - Resource preloading and cleanup
 
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::Cursor;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::path::{ PathBuf};
+use std::sync::{Arc, Mutex,};
 use gamelogic::system::engine_stores::WorldServices;
-use std::thread;
 use std::time::Duration;
 use crate::ClientInstant as Instant;
 
@@ -33,44 +29,30 @@ use crate::core::subsystems::{
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
 use crate::drawable::*;
-use crate::game_text::GameText;
 
 use crate::gui::ui_state::UiOwner;
 use crate::gui::{InGameUi, UIRenderer};
-use crate::input::*;
 use crate::message_stream::command_list::get_command_list;
 use crate::message_stream::game_message::GameMessageType;
 use crate::message_stream::GameMessage;
 use crate::network::{NetworkBridgeHandle, is_network_command_message};
-use crate::system::{
-    Coord3D, SubsystemInterface, TimeOfDay,
+use crate::system::{ SubsystemInterface, TimeOfDay,
 };
-use crate::video_player::{VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player};
-use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;
 use game_engine::common::global_data as runtime_global_data;
-use game_engine::common::ini::ini_game_data::TimeOfDay as IniTimeOfDay;
 use game_engine::common::ini::{INI, INILoadType, get_global_data, get_global_language_read};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::recorder::{init_recorder, with_recorder_mut};
-use game_engine::common::system::geometry::Matrix3D;
 use game_engine::common::thing::{ThingTemplate, get_thing_factory};
 use game_engine::common::user_preferences::UserPreferences;
 
 // GameLogic integration for object iteration
 // Note: gamelogic is the crate name (from Cargo.toml)
-use game_engine::common::frame_clock::FrameTiming;
 use generals_game_domain::primitives::{INVALID_ID, ObjectID, Real};
 use generals_presentation::client_dto::{TruckDrawLivePhysics};
 use gamelogic::helpers::{
-    TheGameClient, TheGameLogic, TheScriptEngine,
+    TheGameClient, TheGameLogic,
     };
-use gamelogic::object::Object as GameLogicObject;
-use game_engine::common::thing::draw_module_data::{
-    W3DDebrisDrawModuleData, W3DLaserDrawModuleData, W3DModelDrawModuleData,
-    W3DOverlordAircraftDrawModuleData, W3DOverlordTankDrawModuleData,
-    W3DOverlordTruckDrawModuleData, W3DPoliceCarDrawModuleData, W3DScienceModelDrawModuleData,
-    W3DTankDrawModuleData, W3DTankTruckDrawModuleData, W3DTreeDrawModuleData,
-    W3DTruckDrawModuleData,
+use game_engine::common::thing::draw_module_data::{ W3DScienceModelDrawModuleData,
 };
 use gamelogic::object::draw::{
     W3DDebrisDraw, W3DLaserDraw, W3DModelDraw, W3DOverlordAircraftDraw,
@@ -78,8 +60,6 @@ use gamelogic::object::draw::{
     W3DTankTruckDraw, W3DTreeDraw, W3DTruckDraw, leftover_science_model_data,
     tick_live_host_science_model_hide,
 };
-use gamelogic::object::registry::OBJECT_REGISTRY;
-use ww3d_core::w3d_io::{W3DChunk, W3DReader};
 
 // Live `crate::core::game_client` module (C++ GameClient.cpp).
 // `include!` keeps one logical module so field privacy and the public API
@@ -92,8 +72,7 @@ pub(crate) mod presentation_fixture;
 mod archive;
 mod drawable_world;
 mod native_projected_resources;
-pub(crate) use native_projected_resources::{
-    NativeProjectedDecals, with_projected_decals_mut,
+pub(crate) use native_projected_resources::{ with_projected_decals_mut,
 };
 pub use archive::{GameClientArchive, GameClientDrawableArchive};
 

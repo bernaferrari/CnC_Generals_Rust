@@ -1,6 +1,6 @@
 //! Snow manager and weather settings (ported from GameClient/Snow.cpp).
 
-use game_engine::common::ini::ini::{INI, INIError, INIResult, register_block_parser};
+use game_engine::common::ini::ini::{INI, INIResult, register_block_parser};
 use game_engine::common::ini::ini_weather;
 use std::sync::{Arc, Mutex, RwLock};
 

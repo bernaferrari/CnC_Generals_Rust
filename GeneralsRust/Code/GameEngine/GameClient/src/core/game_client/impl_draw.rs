@@ -297,7 +297,6 @@ impl GameClient {
     fn draw_drawable_icon_overlays(&mut self, counts: &mut LiveInGameHudDrawCounts) {
         use crate::drawable::drawable::health_bar_colors;
         use crate::gui::ui_renderer::UIRect;
-        use glam::Vec2;
 
         if self.render.drawable_icon_camera.as_ref().is_some_and(|camera| camera.fx_pitch < 0.0) {
             return;

@@ -1,19 +1,11 @@
 // BeaconClientUpdate - client-side beacon pulses and smoke.
 // Ported from C++ BeaconClientUpdate.cpp/.h.
 
-use generals_game_domain::primitives::{Color, Coord3D, LOGICFRAMES_PER_SECOND, ObjectID, Real, UnsignedInt};
-use gamelogic::helpers::{TheGameLogic, TheParticleSystemManager};
-use gamelogic::object::drawable::DrawableArcExt;
-use game_engine::common::system::radar::{
-    Coord3D as RadarCoord3D, RadarEventType, get_radar_system,
-};
-use game_engine::common::thing::beacon_client_update::{
-    BeaconClientUpdateModuleData, resolve_beacon_smoke_template_with_lookup,
-};
+use generals_game_domain::primitives::{ ObjectID, UnsignedInt};
+use gamelogic::helpers::{TheGameLogic,};
 use game_engine::common::thing::module::{
     Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
-use std::sync::Arc;
 
 pub struct BeaconClientUpdateModule {
     module_name_key: NameKeyType,

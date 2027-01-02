@@ -2,7 +2,7 @@
 use game_engine::common::system::skirmish_game_info::MatchExtras;
 use game_engine::System::{CHALLENGE_MAX_SLOTS, ChallengeGameInfoXfer, ChallengeSlotXfer};
 use serde::{Deserialize, Serialize};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{ UNIX_EPOCH};
 
 pub const PLAYERTEMPLATE_RANDOM: i32 = -1;
 pub const PLAYERTEMPLATE_OBSERVER: i32 = -2;

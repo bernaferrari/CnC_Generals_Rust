@@ -1,7 +1,6 @@
 //! Grow-only frame geometry ring and auxiliary effect passes (weather, tracers/rays, heat haze).
 
-use super::draw::begin_load_pass;
-use super::{FieldShader, ParticleRenderer, ParticleShaderType, ParticleUniforms, ParticleVertex};
+use super::{ ParticleRenderer, ParticleUniforms,};
 
 /// Bound texture reads, not just writes. Ordinary fans have a displaced
 /// centre UV. Rising air carries animation phase there instead. The scene
