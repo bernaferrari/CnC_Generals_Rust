@@ -34,9 +34,7 @@ pub mod particles;
 pub mod ray_effect_system;
 pub mod ray_effect_registry;
 pub mod ray_effects;
-pub mod shadow_system;
 pub mod tracer_fx;
-pub mod weather_complete;
 #[cfg(test)]
 mod fire_light_tests;
 
@@ -131,8 +129,6 @@ pub use tracer_fx::{
 #[cfg(test)]
 pub use tracer_fx::lock_tracer_fx_tests;
 
-pub use shadow_system::{ShadowCaster, ShadowMapResolution, ShadowQuality};
-pub use weather_complete::WeatherType;
 
 /// Visual effects errors
 #[derive(Error, Debug)]

@@ -11,7 +11,6 @@ pub mod campaign_playthrough;
 mod challenge_game_info;
 pub mod challenge_generals;
 pub mod command_hints;
-pub mod command_panel;
 pub mod control_bar;
 pub mod custom_match_preferences;
 pub mod display_string;
@@ -45,10 +44,6 @@ pub use campaign_playthrough::{
     run_retail_campaign_and_challenge_playthrough, start_challenge_playthrough,
 };
 pub use challenge_generals::NUM_GENERALS;
-pub use command_panel::{
-    CommandButton, CommandButtonState, CommandButtonType, CommandPanel, CommandPanelContext,
-    CommandPanelError,
-};
 pub use display_string::{DisplayString, DisplayStringHandle, DisplayStringManager};
 pub use font::{
     FontData, FontDesc, FontError, FontLibrary, FontMetrics, GameFont, get_font_library,

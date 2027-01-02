@@ -23,7 +23,6 @@
 //! - [`WaterSystem`] - Water body management
 
 pub mod chunk;
-pub mod collision;
 pub mod height_map;
 pub mod roads;
 pub mod scorch_mesh;

@@ -163,8 +163,6 @@ pub mod host_slow_death;
 #[path = "host_squish_collide.rs"]
 pub(super) mod host_squish_collide;
 
-#[path = "host_status_damage.rs"]
-pub(super) mod host_status_damage;
 
 #[path = "host_stealth_fighter.rs"]
 pub mod host_stealth_fighter;

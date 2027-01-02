@@ -95,7 +95,6 @@ pub mod host_enum_table_residual;
 pub mod host_faction_skirmish;
 pub mod host_gamedata_lobby;
 pub mod presentation_command_filters;
-pub mod presentation_mouse_input;
 pub mod presentation_selection;
 pub mod host_partition_collision_physics_residual;
 pub mod host_production_buildable_command_residual;
@@ -108,7 +107,6 @@ pub mod host_structure_economy;
 pub mod host_ui_presentation;
 pub(crate) mod host_upgrade_module;
 pub use presentation_command_filters::presentation_selected_sellable_structure_ids;
-pub use presentation_mouse_input::mouse_game_logic_for_process_mouse_input;
 pub use presentation_selection::host_ui_selected_ids_from_state;
 pub use retail_map_resolution::resolve_retail_map_path;
 #[cfg(test)]
@@ -139,7 +137,6 @@ use host_mods_combat::host_highlander_body;
 use host_mods_combat::host_instant_death;
 use host_mods_combat::host_keep_object_die;
 use host_mods_combat::host_squish_collide;
-use host_mods_combat::host_status_damage;
 use host_mods_combat::host_transition_damage_fx;
 use host_mods_combat::host_upgrade_die;
 use host_mods_combat::host_wave_guide;
@@ -261,7 +258,6 @@ pub(crate) mod containment_audio_test_support;
 pub(crate) use game_logic::containment_audio_owner_tests;
 
 pub(crate) mod player_controllers;
-pub(crate) mod world_hot_sync;
 
 mod host_reexports;
 pub use host_reexports::*;

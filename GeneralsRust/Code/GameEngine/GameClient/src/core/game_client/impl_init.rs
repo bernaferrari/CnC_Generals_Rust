@@ -467,11 +467,6 @@ impl GameClient {
     pub fn init_input_subsystems(&mut self) -> GameClientResult<()> {
         log::debug!("Initializing input subsystems");
 
-        // Create keyboard
-        let mut keyboard = create_keyboard();
-        keyboard.init()?;
-        self.subsystem_manager.input_keyboard = Some(keyboard);
-
         // Create mouse
         let mut mouse = create_mouse();
         mouse.init()?;

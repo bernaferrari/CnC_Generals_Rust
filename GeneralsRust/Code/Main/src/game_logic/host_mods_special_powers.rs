@@ -45,8 +45,6 @@ pub mod host_scud_storm_missile_flight;
 #[path = "host_missile_launcher_building_update.rs"]
 pub mod host_missile_launcher_building_update;
 
-#[path = "host_special_power_update_module.rs"]
-pub mod host_special_power_update_module;
 
 #[path = "host_spectre_gunship_deployment.rs"]
 pub mod host_spectre_gunship_deployment;

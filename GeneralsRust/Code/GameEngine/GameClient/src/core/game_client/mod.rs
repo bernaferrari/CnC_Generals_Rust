@@ -31,7 +31,7 @@ use crate::core::script_action_handler::{
 use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
     TerrainVisualStub, VideoPlayerSubsystem,
-    create_keyboard, create_mouse,
+    create_mouse,
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
 use crate::display::view::with_tactical_view_ref;

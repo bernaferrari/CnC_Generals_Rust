@@ -110,10 +110,6 @@ impl DisableInfo {
         }
     }
 
-    pub fn with_description(mut self, description: AsciiString) -> Self {
-        self.description = description;
-        self
-    }
 }
 
 /// C++ startup entrypoint (`initDisabledMasks`).

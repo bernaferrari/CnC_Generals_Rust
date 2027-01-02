@@ -209,8 +209,6 @@ impl CnCGameEngine {
             &mut self.keyboard.meta_force_move_held,
         ]);
         self.selection.last_control_group_select = None;
-        #[cfg(feature = "game_client")]
-        self.control.game_client.reset_keyboard_keys();
     }
 
     pub(super) fn notify_window_focus(&mut self, active: bool) {
@@ -453,8 +451,6 @@ impl CnCGameEngine {
             self.cancel_world_right_press();
             return Ok(());
         };
-        #[cfg(feature = "game_client")]
-        self.inject_game_client_key(physical_key, pressed);
         let chat_open = self.control.chat_entry.is_open();
         let input_enabled = self.lookat_input_enabled();
         if !pressed {

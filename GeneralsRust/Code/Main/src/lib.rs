@@ -109,7 +109,6 @@ pub mod network {
 }
 pub mod pick_ray;
 pub mod save_load;
-pub mod visual_dispatch;
 
 // Playability integration
 pub mod ai_skirmish_activity;

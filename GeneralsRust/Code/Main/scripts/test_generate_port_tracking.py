@@ -15,20 +15,10 @@ import generate_port_tracking as tracking  # noqa: E402
 
 
 EXPECTED_GUI_HINTS = {
-    ("Source", "GameClient/GUI/ControlBar/ControlBar.cpp"): "GameClient/src/gui/control_bar/control_bar_impl/mod.rs",
     ("Source", "GameClient/GUI/ControlBar/ControlBarScheme.cpp"): "Common/src/common/ini/ini_control_bar_scheme.rs",
-    ("Source", "GameClient/GUI/DisconnectMenu/DisconnectMenu.cpp"): "GameClient/src/gui/menus/disconnect_menu.rs",
-    ("Source", "GameClient/GUI/EstablishConnectionsMenu/EstablishConnectionsMenu.cpp"): "GameClient/src/gui/menus/establish_connections_menu.rs",
-    ("Source", "GameClient/GUI/GameWindow.cpp"): "GameClient/src/gui/game_window/mod.rs",
     ("Source", "GameClient/GUI/LoadScreen.cpp"): "GameClient/src/gui/load_screen/mod.rs",
-    ("Source", "GameClient/GUI/Shell/ShellMenuScheme.cpp"): "GameClient/src/gui/shell/base/scheme.rs",
-    ("Include", "GameClient/ControlBar.h"): "GameClient/src/gui/control_bar/control_bar_impl/mod.rs",
     ("Include", "GameClient/ControlBarScheme.h"): "Common/src/common/ini/ini_control_bar_scheme.rs",
-    ("Include", "GameClient/DisconnectMenu.h"): "GameClient/src/gui/menus/disconnect_menu.rs",
-    ("Include", "GameClient/EstablishConnectionsMenu.h"): "GameClient/src/gui/menus/establish_connections_menu.rs",
-    ("Include", "GameClient/GameWindow.h"): "GameClient/src/gui/game_window/mod.rs",
     ("Include", "GameClient/LoadScreen.h"): "GameClient/src/gui/load_screen/mod.rs",
-    ("Include", "GameClient/ShellMenuScheme.h"): "GameClient/src/gui/shell/base/scheme.rs",
 }
 
 
@@ -67,7 +57,7 @@ class GeneratePortTrackingTests(unittest.TestCase):
 
     def test_kind_of_case_correct_legacy_hint_wins_over_basename_fallback(self) -> None:
         # These are filename hints, not implementation or behavior evidence.
-        destination = Path("Common/src/System/kind_of.rs")
+        destination = Path("Common/src/common/system/kind_of.rs")
         keys = (
             ("Source", "Common/System/KindOf.cpp"),
             ("Include", "Common/KindOf.h"),
@@ -136,15 +126,15 @@ class GeneratePortTrackingTests(unittest.TestCase):
             root = Path(temp)
             cpp_root = root / "cpp"
             rust_root = root / "rust"
-            cpp_file = cpp_root / "GameClient/GUI/GameWindow.cpp"
-            production = rust_root / EXPECTED_GUI_HINTS[("Source", "GameClient/GUI/GameWindow.cpp")]
-            sample = rust_root / "GameClient/gui/src/gui/game_window.rs"
+            cpp_file = cpp_root / "GameClient/GUI/LoadScreen.cpp"
+            production = rust_root / EXPECTED_GUI_HINTS[("Source", "GameClient/GUI/LoadScreen.cpp")]
+            sample = rust_root / "GameClient/gui/src/gui/load_screen.rs"
             cpp_file.parent.mkdir(parents=True)
-            cpp_file.write_text("void GameWindow::update() {}\n", encoding="utf-8")
+            cpp_file.write_text("void LoadScreen::update() {}\n", encoding="utf-8")
             production.parent.mkdir(parents=True)
-            production.write_text("pub struct GameWindow;\n", encoding="utf-8")
+            production.write_text("pub struct LoadScreen;\n", encoding="utf-8")
             sample.parent.mkdir(parents=True)
-            sample.write_text("pub struct GameWindowPort;\n", encoding="utf-8")
+            sample.write_text("pub struct LoadScreenPort;\n", encoding="utf-8")
 
             candidates = [production, sample]
             by_stem: dict[str, list[Path]] = defaultdict(list)
@@ -159,7 +149,7 @@ class GeneratePortTrackingTests(unittest.TestCase):
             rows = tracking.build_mapping_rows("Source", cpp_root, rust_root, by_stem, by_normalized)
 
             self.assertEqual(1, len(rows))
-            self.assertEqual(Path("GameClient/src/gui/game_window/mod.rs"), rows[0].mapped_rel)
+            self.assertEqual(Path("GameClient/src/gui/load_screen/mod.rs"), rows[0].mapped_rel)
             self.assertEqual(tracking.SOURCE_STATUS_FOUND, rows[0].status)
 
 

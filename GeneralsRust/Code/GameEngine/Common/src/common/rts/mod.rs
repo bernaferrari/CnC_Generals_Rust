@@ -72,7 +72,7 @@ pub use post_game_stats::GameResult;
 pub use production_prerequisite::{PrereqUnitFlags, PrereqUnitRec, ProductionPrerequisite};
 pub use resource_gathering_manager::ResourceGatheringManager;
 pub use science::{
-    GeneralsExperience, LEVEL_CAP, RankThreshold, RankThresholdStore, SCIENCE_INVALID,
+    SCIENCE_INVALID,
     ScienceAccess, ScienceInfo, ScienceStore, ScienceSubsystem, ScienceType, ScienceVec,
     get_science_store, get_science_store_mut, init_science_store,
 };

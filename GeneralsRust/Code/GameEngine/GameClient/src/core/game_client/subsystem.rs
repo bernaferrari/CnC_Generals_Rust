@@ -9,7 +9,6 @@ use game_engine::common::system::critical_section::{
 /// Manages subsystem lifecycle and dependencies
 pub struct SubsystemManager {
     audio: Option<Arc<Mutex<AudioSubsystem>>>,
-    input_keyboard: Option<crate::input::Keyboard>,
     input_mouse: Option<crate::input::Mouse>,
     terrain_visual: Option<Arc<Mutex<TerrainVisualStub>>>,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
@@ -25,7 +24,6 @@ impl SubsystemManager {
     fn new() -> Self {
         Self {
             audio: None,
-            input_keyboard: None,
             input_mouse: None,
             terrain_visual: None,
             font_library: None,
@@ -50,10 +48,6 @@ impl SubsystemManager {
     ) -> GameClientResult<()> {
         if let Some(ref audio) = self.audio {
             lock_or_recover(audio).reset()?;
-        }
-
-        if let Some(ref mut keyboard) = self.input_keyboard {
-            keyboard.reset()?;
         }
 
         if let Some(ref mut mouse) = self.input_mouse {

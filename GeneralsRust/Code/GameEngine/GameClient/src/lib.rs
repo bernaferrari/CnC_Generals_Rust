@@ -156,7 +156,6 @@ extern crate self as game_network;
 pub mod platform;
 
 // Render bridge — connects GameLogic draw modules to WWVegas W3D renderer
-pub mod hlod_live_child_capture;
 pub mod render_bridge;
 
 // Revolutionary W3D Engine
@@ -178,6 +177,4 @@ pub fn init() -> GameClientResult<()> {
 pub mod client_random_value;
 pub mod font_desc;
 pub mod game_window_id;
-pub mod input_bridge;
-pub mod selection_system;
 pub mod shell_hooks;

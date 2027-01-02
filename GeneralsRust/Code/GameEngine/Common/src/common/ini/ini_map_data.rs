@@ -157,10 +157,6 @@ impl MapScript {
         }
     }
 
-    pub fn set_parameter(&mut self, key: String, value: String) {
-        self.parameters.insert(key, value);
-    }
-
     pub fn get_parameter(&self, key: &str) -> Option<&String> {
         self.parameters.get(key)
     }

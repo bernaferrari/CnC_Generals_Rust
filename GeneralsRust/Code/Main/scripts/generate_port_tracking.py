@@ -27,20 +27,9 @@ MANUAL_CPP_TO_RUST: dict[tuple[str, str], str] = {
     # INIUpgrade.cpp delegates to UpgradeCenter; the registration callback
     # moved into the shared INI parser when upgrade definitions were unified.
     ("Source", "Common/INI/INIUpgrade.cpp"): "Common/src/common/ini/ini/block_parsers.rs",
-    ("Source", "Common/System/KindOf.cpp"): "Common/src/System/kind_of.rs",
-    ("Include", "Common/KindOf.h"): "Common/src/System/kind_of.rs",
-    ("Include", "Common/System/KindOf.h"): "Common/src/System/kind_of.rs",
-    # These ports are intentionally split into Rust module directories.  Keep
-    # the source mapping explicit so the audit does not report the historical
-    # flat-file name as missing.
-    (
-        "Source",
-        "GameClient/MessageStream/MetaEvent.cpp",
-    ): "GameClient/src/message_stream/meta_event_impl/mod.rs",
-    (
-        "Source",
-        "GameLogic/AI/AIPlayer.cpp",
-    ): "GameLogic/src/ai/ai_player/mod.rs",
+    ("Source", "Common/System/KindOf.cpp"): "Common/src/common/system/kind_of.rs",
+    ("Include", "Common/KindOf.h"): "Common/src/common/system/kind_of.rs",
+    ("Include", "Common/System/KindOf.h"): "Common/src/common/system/kind_of.rs",
     (
         "Source",
         "GameLogic/AI/AIStates.cpp",
@@ -70,14 +59,6 @@ MANUAL_CPP_TO_RUST: dict[tuple[str, str], str] = {
         "Source",
         "Common/Audio/GameAudio.cpp",
     ): "Common/src/common/audio/game_audio.rs",
-    (
-        "Include",
-        "GameClient/MetaEvent.h",
-    ): "GameClient/src/message_stream/meta_event_impl/mod.rs",
-    (
-        "Include",
-        "GameLogic/AIPlayer.h",
-    ): "GameLogic/src/ai/ai_player/mod.rs",
     (
         "Include",
         "GameClient/Drawable.h",
@@ -114,45 +95,16 @@ MANUAL_CPP_TO_RUST: dict[tuple[str, str], str] = {
     ("Source", "GameLogic/AI/AIGuard.cpp"): "GameLogic/src/ai/guard.rs",
     ("Source", "GameLogic/AI/AIGuardRetaliate.cpp"): "GameLogic/src/ai/guard_retaliate.rs",
     ("Source", "GameLogic/AI/AIPathfind.cpp"): "GameLogic/src/ai/pathfind.rs",
-    ("Source", "GameLogic/AI/AISkirmishPlayer.cpp"): "GameLogic/src/ai/skirmish_player.rs",
     ("Source", "GameLogic/AI/AITNGuard.cpp"): "GameLogic/src/ai/tn_guard.rs",
-    # GPUI's old catalogue crate has same-stem sample models under
-    # GameClient/gui. Keep the legacy matrix pointed at production roots.
-    ("Source", "GameClient/GUI/ControlBar/ControlBar.cpp"): "GameClient/src/gui/control_bar/control_bar_impl/mod.rs",
     ("Source", "GameClient/GUI/ControlBar/ControlBarScheme.cpp"): "Common/src/common/ini/ini_control_bar_scheme.rs",
-    ("Source", "GameClient/GUI/DisconnectMenu/DisconnectMenu.cpp"): "GameClient/src/gui/menus/disconnect_menu.rs",
-    ("Source", "GameClient/GUI/EstablishConnectionsMenu/EstablishConnectionsMenu.cpp"): "GameClient/src/gui/menus/establish_connections_menu.rs",
-    ("Source", "GameClient/GUI/GameWindow.cpp"): "GameClient/src/gui/game_window/mod.rs",
     ("Source", "GameClient/GUI/LoadScreen.cpp"): "GameClient/src/gui/load_screen/mod.rs",
-    ("Source", "GameClient/GUI/Shell/ShellMenuScheme.cpp"): "GameClient/src/gui/shell/base/scheme.rs",
-    ("Include", "GameClient/ControlBar.h"): "GameClient/src/gui/control_bar/control_bar_impl/mod.rs",
     ("Include", "GameClient/ControlBarScheme.h"): "Common/src/common/ini/ini_control_bar_scheme.rs",
-    ("Include", "GameClient/DisconnectMenu.h"): "GameClient/src/gui/menus/disconnect_menu.rs",
-    ("Include", "GameClient/EstablishConnectionsMenu.h"): "GameClient/src/gui/menus/establish_connections_menu.rs",
-    ("Include", "GameClient/GameWindow.h"): "GameClient/src/gui/game_window/mod.rs",
     ("Include", "GameClient/LoadScreen.h"): "GameClient/src/gui/load_screen/mod.rs",
-    ("Include", "GameClient/ShellMenuScheme.h"): "GameClient/src/gui/shell/base/scheme.rs",
-    (
-        "Source",
-        "GameLogic/Object/Behavior/NeutonBlastBehavior.cpp",
-    ): "GameLogic/src/object/behavior/neutron_blast_behavior.rs",
-    (
-        "Source",
-        "GameLogic/Object/SpecialPower/SpecialAbility.cpp",
-    ): "GameLogic/src/object/special_powers/special_ability.rs",
     ("Include", "GameLogic/AIDock.h"): "GameLogic/src/ai/dock.rs",
     ("Include", "GameLogic/AIGuard.h"): "GameLogic/src/ai/guard.rs",
     ("Include", "GameLogic/AIGuardRetaliate.h"): "GameLogic/src/ai/guard_retaliate.rs",
     ("Include", "GameLogic/AIPathfind.h"): "GameLogic/src/ai/pathfind.rs",
-    ("Include", "GameLogic/AISkirmishPlayer.h"): "GameLogic/src/ai/skirmish_player.rs",
-    ("Include", "GameLogic/AIStateMachine.h"): "GameLogic/src/ai/states/state_machine.rs",
     ("Include", "GameLogic/AITNGuard.h"): "GameLogic/src/ai/tn_guard.rs",
-    ("Include", "GameLogic/FPUControl.h"): "GameLogic/src/system/game_logic.rs",
-    (
-        "Include",
-        "GameLogic/Module/SpecialAbility.h",
-    ): "GameLogic/src/object/special_powers/special_ability.rs",
-    ("Include", "GameLogic/ObjectIter.h"): "GameLogic/src/object/simple_object_iterator.rs",
     ("Include", "GameLogic/Powers.h"): "GameLogic/src/special_power.rs",
     ("Include", "GameLogic/WeaponSetFlags.h"): "GameLogic/src/weapon/weapon_set.rs",
     ("Include", "GameLogic/WeaponSetType.h"): "GameLogic/src/weapon/weapon_set.rs",

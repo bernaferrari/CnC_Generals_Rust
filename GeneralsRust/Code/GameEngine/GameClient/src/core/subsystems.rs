@@ -472,10 +472,6 @@ impl SubsystemInterface for VideoPlayerSubsystem {
 
 impl VideoPlayerInterface for VideoPlayerSubsystem {}
 
-pub fn create_keyboard() -> crate::input::Keyboard {
-    crate::input::Keyboard::new()
-}
-
 pub fn create_mouse() -> crate::input::Mouse {
     // OS delivery and client updates borrow this receiving client's virtual device.
     crate::input::Mouse::new()

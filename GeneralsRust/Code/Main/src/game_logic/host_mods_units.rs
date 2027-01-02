@@ -69,8 +69,6 @@ pub mod host_mig;
 #[path = "host_minigunner.rs"]
 pub mod host_minigunner;
 
-#[path = "host_pathfinder.rs"]
-pub mod host_pathfinder;
 
 #[path = "host_quad_cannon.rs"]
 pub mod host_quad_cannon;

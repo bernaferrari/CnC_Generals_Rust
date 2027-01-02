@@ -17,7 +17,6 @@ use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDel
 use game_engine::common::ini::ini_mouse::{MouseSettings, RGBAColorInt, get_mouse_settings};
 use game_engine::common::ini::{INI, INILoadType};
 
-use super::{ InputStats};
 use crate::system::SubsystemInterface;
 
 /// Mouse button identifiers
@@ -661,8 +660,6 @@ pub fn wrap_tooltip_text(text: &str, max_width: f32, char_width: f32) -> Vec<Str
 pub struct Mouse {
     /// Current mouse state
     state: MouseState,
-    /// Input statistics
-    stats: InputStats,
     /// Whether mouse input is enabled
     enabled: bool,
 
@@ -701,7 +698,6 @@ impl Mouse {
     pub fn new() -> Self {
         Self {
             state: MouseState::new(),
-            stats: InputStats::default(),
             enabled: true,
 
             // C++ Mouse::init defaults before Display::setMouseLimits
@@ -753,8 +749,6 @@ impl Mouse {
 
         let (x, y) = self.clamp_to_limits(x, y);
         self.state.update_position(x, y);
-        self.stats.mouse_events += 1;
-        self.stats.events_processed += 1;
         true
     }
 
@@ -801,8 +795,6 @@ impl Mouse {
 
         let changed = self.state.update_button(button, pressed, timestamp);
         if changed {
-            self.stats.mouse_events += 1;
-            self.stats.events_processed += 1;
         }
         changed
     }
@@ -819,8 +811,6 @@ impl Mouse {
         };
 
         self.state.update_scroll(dx, dy);
-        self.stats.mouse_events += 1;
-        self.stats.events_processed += 1;
         true
     }
 
@@ -851,14 +841,8 @@ impl Mouse {
         }
     }
 
-    /// Get input statistics
-    pub fn stats(&self) -> &InputStats {
-        &self.stats
-    }
-
     /// Reset input statistics
     pub fn reset_stats(&mut self) {
-        self.stats.reset();
     }
 
     /// Set mouse sensitivity
@@ -1166,14 +1150,12 @@ impl SubsystemInterface for Mouse {
             Err(err) => log::warn!("Mouse.ini unavailable; retaining constructor defaults: {err}"),
         }
         self.enabled = true;
-        self.stats.reset();
         Ok(())
     }
 
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
         log::info!("Resetting Mouse subsystem");
         self.state.reset();
-        self.stats.reset();
         Ok(())
     }
 
