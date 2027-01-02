@@ -207,6 +207,8 @@ pub struct PresentationDrawableSync {
     /// C++ StickyBombUpdate countdown residual in whole seconds.
     pub bomb_timer_seconds: u32,
     pub weapon_bonus_enthusiastic: bool,
+    /// C++ `WEAPONBONUSCONDITION_SUBLIMINAL`, which changes the enthusiastic icon.
+    pub weapon_bonus_subliminal: bool,
     /// Wave 983: healing icon residual for host empty dual-world.
     pub show_healing: bool,
     pub healing_icon_type: u8,

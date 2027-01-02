@@ -80,12 +80,6 @@ pub use draw_module::{
 pub use drawable_trait::{Drawable, DrawableDowncast, DrawableExt};
 pub use leftover::DrawableType;
 
-/// Wave 270: host-only path has no dual-world factory objects.
-#[inline]
-pub(crate) fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
-}
-
 #[derive(Debug)]
 pub(crate) struct DrawablePose {
     position: Vector3,
@@ -305,6 +299,7 @@ struct ObjectPresentation {
     veterancy_level: u8,
     disabled: bool,
     weapon_bonus_enthusiastic: bool,
+    weapon_bonus_subliminal: bool,
     icon_shroud_status: Option<generals_sim::object::ObjectShroudStatus>,
 }
 
@@ -323,6 +318,7 @@ impl Default for ObjectPresentation {
             veterancy_level: 0,
             disabled: false,
             weapon_bonus_enthusiastic: false,
+            weapon_bonus_subliminal: false,
             icon_shroud_status: None,
         }
     }

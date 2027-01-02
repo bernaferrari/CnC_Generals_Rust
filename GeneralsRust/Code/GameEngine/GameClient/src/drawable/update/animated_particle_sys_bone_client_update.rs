@@ -4,7 +4,7 @@
 use generals_game_domain::primitives::ObjectID;
 use gamelogic::helpers::TheGameLogic;
 use gamelogic::object::drawable::DrawableArcExt;
-use game_engine::common::thing::module::{ClientUpdateInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 pub struct AnimatedParticleSysBoneClientUpdateModule {
     module_name_key: NameKeyType,
@@ -33,24 +33,6 @@ impl AnimatedParticleSysBoneClientUpdateModule {
         update_bones();
     }
 
-    pub fn client_update(&mut self) {
-        let owner_id = self.owner_id;
-        self.client_update_with(|| Self::update_bones_for_legacy_owner(owner_id));
-    }
-
-    fn update_bones_for_legacy_owner(owner_id: ObjectID) {
-        let Some(object) = TheGameLogic::find_object_by_id(owner_id) else {
-            return;
-        };
-        let Ok(obj_guard) = object.read() else {
-            return;
-        };
-        let Some(drawable) = obj_guard.get_drawable() else {
-            return;
-        };
-
-        let _ = drawable.update_bones_for_client_particle_systems();
-    }
     pub fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.owner_id = owner_id;
     }
@@ -80,16 +62,6 @@ impl Module for AnimatedParticleSysBoneClientUpdateModule {
         ModuleDataRead::shared(&self.module_data)
     }
 
-    fn get_client_update_interface(&mut self) -> Option<&mut dyn ClientUpdateInterface> {
-        Some(self)
-    }
-}
-
-impl ClientUpdateInterface for AnimatedParticleSysBoneClientUpdateModule {
-    fn client_update(&mut self) -> bool {
-        AnimatedParticleSysBoneClientUpdateModule::client_update(self);
-        true
-    }
 }
 
 #[cfg(test)]
@@ -97,13 +69,6 @@ mod tests {
     use super::*;
     use game_engine::common::thing::module::BaseModuleData;
 
-    #[test]
-    fn animated_particle_sys_bone_exposes_typed_client_update_interface() {
-        let module_data = ModuleDataHandle::new(BaseModuleData::new());
-        let mut module = AnimatedParticleSysBoneClientUpdateModule::new_with_module_data(11, module_data, 22);
-
-        assert!(module.get_client_update_interface().is_some());
-    }
 }
 
 #[cfg(test)]

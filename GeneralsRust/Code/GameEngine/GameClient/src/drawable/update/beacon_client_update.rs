@@ -11,7 +11,7 @@ use game_engine::common::thing::beacon_client_update::{
     BeaconClientUpdateModuleData, resolve_beacon_smoke_template_with_lookup,
 };
 use game_engine::common::thing::module::{
-    ClientUpdateInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
+    Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
 use std::sync::Arc;
 
@@ -57,113 +57,6 @@ impl BeaconClientUpdateModule {
         }
     }
 
-    pub fn hide_beacon(&mut self) {
-        let Some(object) = TheGameLogic::find_object_by_id(self.owner_id) else {
-            return;
-        };
-        let Ok(obj_guard) = object.read() else {
-            return;
-        };
-        if let Some(drawable) = obj_guard.get_drawable() {
-            drawable.set_drawable_hidden(true);
-            drawable.set_shadows_enabled(false);
-        }
-
-        if let Some(ps_manager) = TheParticleSystemManager::get() {
-            if self.particle_system_id.is_none() {
-                if let Some(drawable) = obj_guard.get_drawable() {
-                    self.particle_system_id =
-                        self.create_particle_system(&drawable, obj_guard.get_indicator_color());
-                }
-            }
-
-            if let Some(system_id) = self.particle_system_id {
-                ps_manager.stop_particle_system(system_id);
-            }
-        }
-    }
-
-    pub fn client_update(&mut self) {
-        let Some(object) = TheGameLogic::find_object_by_id(self.owner_id) else {
-            return;
-        };
-        let Ok(obj_guard) = object.read() else {
-            return;
-        };
-        let Some(drawable) = obj_guard.get_drawable() else {
-            return;
-        };
-
-        if self.particle_system_id.is_none() {
-            self.particle_system_id =
-                self.create_particle_system(&drawable, obj_guard.get_indicator_color());
-        }
-
-        if drawable.is_drawable_effectively_hidden() {
-            return;
-        }
-
-        let now = TheGameLogic::get_frame();
-        let config = self.module_data.read().get_beacon_client_update_config()
-            .expect("BeaconClientUpdate requires beacon configuration");
-        if now > self.last_radar_pulse + config.frames_between_radar_pulses {
-            if let Ok(mut radar) = get_radar_system().write() {
-                let pos = drawable
-                    .read()
-                    .ok()
-                    .map(|guard| guard.get_position())
-                    .unwrap_or(Coord3D::ZERO);
-                let duration =
-                    config.radar_pulse_duration as Real / LOGICFRAMES_PER_SECOND as Real;
-                let radar_pos = RadarCoord3D {
-                    x: pos.x,
-                    y: pos.y,
-                    z: pos.z,
-                };
-                radar.create_event(&radar_pos, RadarEventType::BeaconPulse, duration);
-                self.last_radar_pulse = now;
-            }
-        }
-    }
-
-    fn create_particle_system(
-        &self,
-        drawable: &Arc<std::sync::RwLock<gamelogic::object::drawable::Drawable>>,
-        color: Color,
-    ) -> Option<u32> {
-        let Some(ps_manager) = TheParticleSystemManager::get() else {
-            return None;
-        };
-
-        let (template, tint_color) = Self::resolve_smoke_template(ps_manager, color)?;
-        let system_id = ps_manager.create_particle_system(Some(&template))?;
-        ps_manager.attach_particle_system_to_drawable(system_id, self.owner_id);
-        if let Some(tint_color) = tint_color {
-            ps_manager.tint_particle_system_all_colors(system_id, tint_color);
-        }
-
-        if let Ok(draw_guard) = drawable.read() {
-            ps_manager.set_particle_system_position(system_id, &draw_guard.get_position());
-        }
-
-        Some(system_id)
-    }
-
-    fn resolve_smoke_template(
-        ps_manager: &TheParticleSystemManager,
-        color: Color,
-    ) -> Option<(String, Option<Color>)> {
-        Self::resolve_smoke_template_with_lookup(color, |name| {
-            ps_manager.find_template(name).is_some()
-        })
-    }
-
-    pub fn resolve_smoke_template_with_lookup(
-        color: Color,
-        template_exists: impl FnMut(&str) -> bool,
-    ) -> Option<(String, Option<Color>)> {
-        resolve_beacon_smoke_template_with_lookup(color, template_exists)
-    }
 }
 
 impl Module for BeaconClientUpdateModule {
@@ -186,21 +79,6 @@ impl Module for BeaconClientUpdateModule {
         ModuleDataRead::shared(&self.module_data)
     }
 
-    fn get_client_update_interface(&mut self) -> Option<&mut dyn ClientUpdateInterface> {
-        Some(self)
-    }
-}
-
-impl ClientUpdateInterface for BeaconClientUpdateModule {
-    fn client_update(&mut self) -> bool {
-        BeaconClientUpdateModule::client_update(self);
-        true
-    }
-
-    fn hide_beacon(&mut self) -> bool {
-        BeaconClientUpdateModule::hide_beacon(self);
-        true
-    }
 }
 
 use gamelogic::object::draw::drawable_archive::DrawableContinuation;
@@ -237,7 +115,7 @@ mod tests {
             a: 0xff,
         };
         let resolved =
-            BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |name| {
+            resolve_beacon_smoke_template_with_lookup(color, |name| {
                 name == "BeaconSmoke123456"
             });
 
@@ -253,7 +131,7 @@ mod tests {
             a: 0xff,
         };
         let resolved =
-            BeaconClientUpdateModule::resolve_smoke_template_with_lookup(color, |name| {
+            resolve_beacon_smoke_template_with_lookup(color, |name| {
                 name == "BeaconSmokeFFFFFF"
             });
 
@@ -261,14 +139,6 @@ mod tests {
             resolved,
             Some(("BeaconSmokeFFFFFF".to_string(), Some(color)))
         );
-    }
-
-    #[test]
-    fn beacon_client_update_exposes_typed_client_update_interface() {
-        let module_data = ModuleDataHandle::new(BeaconClientUpdateModuleData::default());
-        let mut module = BeaconClientUpdateModule::new_with_module_data(11, module_data, 22);
-
-        assert!(module.get_client_update_interface().is_some());
     }
 
     #[test]

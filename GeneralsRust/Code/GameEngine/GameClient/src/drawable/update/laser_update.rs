@@ -7,7 +7,7 @@ use gamelogic::object::drawable::DrawableArcExt;
 use gamelogic::player::ThePlayerList;
 use gamelogic::prelude::*;
 use game_engine::common::thing::module::{
-    ClientUpdateInterface, LaserUpdateInterface, Module, ModuleDataHandle,
+    LaserUpdateInterface, Module, ModuleDataHandle,
     ModuleDataRead, NameKeyType,
 };
 use std::sync::Arc;
@@ -21,7 +21,6 @@ use generals_presentation::laser_update::LaserObjectObservation;
 #[derive(Debug)]
 pub struct LaserUpdate {
     thing: ThingId,
-    external_particle_lifetime: bool,
     module_data: ModuleDataHandle,
     state: LaserUpdateState,
 }
@@ -51,30 +50,9 @@ impl LaserUpdateModule {
         }
     }
 
-    pub fn new_owned_with_module_data(
-        module_name_key: NameKeyType,
-        module_data: ModuleDataHandle,
-        owner: ThingId,
-    ) -> Self {
-        assert!(
-            module_data.is::<LaserUpdateModuleData>(),
-            "invalid LaserUpdate module data"
-        );
-        let mut update = LaserUpdate::with_module_data(owner, module_data.clone());
-        update.external_particle_lifetime = true;
-        Self {
-            module_name_key,
-            module_data,
-            update,
-        }
-    }
-    pub fn uses_owned_services(&self) -> bool {
-        self.update.external_particle_lifetime
-    }
     pub fn requires_owned_particle_retirement(&self) -> bool {
-        self.update.external_particle_lifetime
-            && (self.update.state.particle_system_id.is_some()
-                || self.update.state.target_particle_system_id.is_some())
+        self.update.state.particle_system_id.is_some()
+            || self.update.state.target_particle_system_id.is_some()
     }
     pub fn bind_owned_drawable(&mut self, owner: ThingId) {
         self.update.thing = owner;
@@ -111,24 +89,8 @@ impl Module for LaserUpdateModule {
         ModuleDataRead::shared(&self.module_data)
     }
 
-    fn get_client_update_interface(&mut self) -> Option<&mut dyn ClientUpdateInterface> {
-        Some(self)
-    }
-
     fn get_laser_update_interface(&mut self) -> Option<&mut dyn LaserUpdateInterface> {
         Some(self)
-    }
-}
-
-impl ClientUpdateInterface for LaserUpdateModule {
-    fn client_update(&mut self) -> bool {
-        // Receiving client modules execute through their supplied owner phase.
-        // A generic compatibility drawable walk cannot select particle/client owners.
-        if self.update.external_particle_lifetime {
-            return false;
-        }
-        self.update.client_update();
-        true
     }
 }
 
@@ -153,35 +115,6 @@ impl LaserUpdateInterface for LaserUpdateModule {
         self.update.get_width_scale()
     }
 
-    fn init_laser(
-        &mut self,
-        parent_id: Option<ObjectID>,
-        target_id: Option<ObjectID>,
-        start_pos: Option<[f32; 3]>,
-        end_pos: Option<[f32; 3]>,
-        parent_bone_name: String,
-        size_delta_frames: i32,
-    ) {
-        let parent_arc = parent_id.and_then(TheGameLogic::find_object_by_id);
-        let target_arc = target_id.and_then(TheGameLogic::find_object_by_id);
-        let parent_guard = parent_arc.as_ref().and_then(|arc| arc.read().ok());
-        let target_guard = target_arc.as_ref().and_then(|arc| arc.read().ok());
-        let start_pos = start_pos.map(Coord3D::from_array);
-        let end_pos = end_pos.map(Coord3D::from_array);
-
-        self.update.init_laser(
-            parent_guard.as_deref(),
-            target_guard.as_deref(),
-            start_pos.as_ref(),
-            end_pos.as_ref(),
-            parent_bone_name,
-            size_delta_frames,
-        );
-    }
-
-    fn set_decay_frames(&mut self, decay_frames: u32) {
-        self.update.set_decay_frames(decay_frames);
-    }
 }
 
 use gamelogic::object::draw::drawable_archive::DrawableContinuation;
@@ -219,7 +152,6 @@ impl LaserUpdate {
     pub fn with_module_data(thing: ThingId, module_data: ModuleDataHandle) -> Self {
         Self {
             thing,
-            external_particle_lifetime: false,
             module_data,
             state: LaserUpdateState::default(),
         }
@@ -236,32 +168,6 @@ impl LaserUpdate {
             &data.target_particle_system_name,
             data.punch_through_scalar,
         )
-    }
-
-    pub fn init_laser(
-        &mut self,
-        parent: Option<&Object>,
-        target: Option<&Object>,
-        start_pos: Option<&Coord3D>,
-        end_pos: Option<&Coord3D>,
-        parent_bone_name: String,
-        size_delta_frames: i32,
-    ) {
-        if let Err(error) = self.init_laser_with_services(
-            parent.map(owned::object_observation),
-            target.map(|target| LaserObjectObservation {
-                position: *target.get_position(),
-                drawable: target.get_drawable().map(|drawable| drawable.get_id()),
-                visible_to_local_player: true,
-            }),
-            start_pos,
-            end_pos,
-            parent_bone_name,
-            size_delta_frames,
-            &mut owned::AmbientLaserExecution::ambient(),
-        ) {
-            log::error!("LaserUpdate init failed: {error}");
-        }
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -284,32 +190,6 @@ impl LaserUpdate {
         self.state.current_width_scalar
     }
 
-    pub fn client_update(&mut self) {
-        if let Err(error) = self.client_update_with_services(&mut owned::AmbientLaserExecution::ambient()) {
-            log::error!("LaserUpdate tick failed: {error}");
-        }
-    }
-
-    pub fn set_decay_frames(&mut self, decay_frames: u32) {
-        self.set_decay_frames_at(decay_frames, TheGameLogic::get_frame());
-    }
-
-}
-
-impl Drop for LaserUpdate {
-    fn drop(&mut self) {
-        if self.external_particle_lifetime {
-            return;
-        }
-        if let Some(ps_manager) = TheParticleSystemManager::get() {
-            if let Some(system_id) = self.state.particle_system_id {
-                ps_manager.destroy_particle_system(system_id);
-            }
-            if let Some(system_id) = self.state.target_particle_system_id {
-                ps_manager.destroy_particle_system(system_id);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -438,14 +318,6 @@ mod tests {
     }
 
     #[test]
-    fn laser_update_exposes_typed_client_update_interface() {
-        let module_data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-        let mut module = LaserUpdateModule::new_with_module_data(11, module_data, Some(22));
-
-        assert!(module.get_client_update_interface().is_some());
-    }
-
-    #[test]
     fn laser_update_exposes_typed_laser_update_interface() {
         let module_data = ModuleDataHandle::new(LaserUpdateModuleData::default());
         let mut module = LaserUpdateModule::new_with_module_data(11, module_data, Some(22));
@@ -508,20 +380,10 @@ mod tests {
     #[test]
     fn set_decay_frames_starts_width_decay() {
         let mut update = LaserUpdate::new(1, LaserUpdateModuleData::default());
-        update.set_decay_frames(60);
+        update.set_decay_frames_at(60, 0);
         assert!(update.state.decaying);
         assert_eq!(update.state.current_width_scalar, 1.0);
         assert_eq!(update.state.decay_finish_frame, update.state.decay_start_frame + 60);
     }
 
-    #[test]
-    fn laser_update_interface_exposes_set_decay_frames() {
-        let module_data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-        let mut module = LaserUpdateModule::new_with_module_data(11, module_data, Some(22));
-        module
-            .get_laser_update_interface()
-            .expect("laser interface")
-            .set_decay_frames(30);
-        assert!(module.update_mut().state.decaying);
-    }
 }

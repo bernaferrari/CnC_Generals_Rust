@@ -5,7 +5,7 @@ impl GameClient {
         data: game_engine::common::thing::module::ModuleDataHandle,
     ) -> GameClientResult<LaserUpdateModule> {
         // The actual registry assigns/binds the ID before any update executes.
-        Ok(LaserUpdateModule::new_owned_with_module_data(name_key, data, 0))
+        Ok(LaserUpdateModule::new_with_module_data(name_key, data, None))
     }
 
     fn owned_laser_count(drawable: &mut dyn Drawable) -> usize {

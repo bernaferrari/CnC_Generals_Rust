@@ -111,27 +111,6 @@ impl TheGameClient {
                 }
             }
         }
-
-        let Some(drawable) = Self::get_drawable_arc_in(stores, id) else {
-            return;
-        };
-        let Ok(guard) = drawable.read() else {
-            return;
-        };
-        for module in guard.modules() {
-            module.with_module(|module| {
-                if let Some(laser) = module.get_laser_update_interface() {
-                    laser.init_laser(
-                        None,
-                        None,
-                        Some(start.to_array()),
-                        Some(end.to_array()),
-                        String::new(),
-                        growth_frames,
-                    );
-                }
-            });
-        }
     }
 
     pub fn create_drawable(&self, template: &dyn crate::common::ThingTemplate) -> u32 {

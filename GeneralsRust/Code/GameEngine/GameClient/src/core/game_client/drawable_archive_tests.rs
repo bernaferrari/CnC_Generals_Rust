@@ -195,51 +195,6 @@ fn test_collect_saveable_drawables_follows_roster_and_skips_nonsave() {
 }
 
 #[test]
-fn test_save_uses_object_template_when_drawable_template_missing() {
-    crate::test_support::ensure_ambient_host();
-    if crate::core::game_client::global_boundary_fixture::run_in_private_child(
-        module_path!(),
-        "test_save_uses_object_template_when_drawable_template_missing",
-    ) {
-        return;
-    }
-    let mut client = GameClient::new().unwrap();
-    let object_id: ObjectID = 990_001;
-
-    let template: Arc<dyn gamelogic::thing_template::ThingTemplate> = Arc::new(
-        LogicDefaultThingTemplate::new("FallbackTemplate".to_string()),
-    );
-    let object = Arc::new(RwLock::new(GameLogicObject::new_raw(
-        template,
-        object_id,
-        ObjectStatusMaskType::none(),
-        None,
-    )));
-    OBJECT_REGISTRY.register_object(object_id, &object);
-
-    let mut drawable = BasicDrawable::new(DrawableId::INVALID);
-    drawable.set_object_id(Some(object_id));
-    let drawable_id = client.register_drawable(Box::new(drawable)).unwrap();
-
-    let bytes = capture_client(&mut client);
-    assert!(!bytes.drawables.is_empty());
-    assert_eq!(
-        client
-            .find_drawable_by_id(drawable_id)
-            .and_then(|d| d.get_template_name()),
-        Some("FallbackTemplate")
-    );
-    assert!(
-        bytes
-            .drawables
-            .iter()
-            .any(|entry| entry.template_name == "FallbackTemplate")
-    );
-
-    OBJECT_REGISTRY.unregister_object(object_id);
-}
-
-#[test]
 fn test_snapshot_round_trip_mixed_no_save_drawables_matches_cpp_rules() {
     crate::test_support::ensure_ambient_host();
     if crate::core::game_client::global_boundary_fixture::run_in_private_child(
@@ -257,19 +212,10 @@ fn test_snapshot_round_trip_mixed_no_save_drawables_matches_cpp_rules() {
     let mut client = GameClient::new().unwrap();
     let object_id: ObjectID = 990_010;
 
-    let template: Arc<dyn gamelogic::thing_template::ThingTemplate> = Arc::new(
-        LogicDefaultThingTemplate::new("FallbackPersistTemplate".to_string()),
-    );
-    let object = Arc::new(RwLock::new(GameLogicObject::new_raw(
-        template,
-        object_id,
-        ObjectStatusMaskType::none(),
-        None,
-    )));
-    OBJECT_REGISTRY.register_object(object_id, &object);
 
     let mut bound_no_save = BasicDrawable::new(DrawableId::INVALID);
     bound_no_save.set_object_id(Some(object_id));
+    bound_no_save.set_template_name(Some("FallbackPersistTemplate".to_string()));
     let mut bound_status = bound_no_save.get_status();
     bound_status.set(DrawableStatus::NO_SAVE);
     bound_no_save.set_status(bound_status);
@@ -314,7 +260,6 @@ fn test_snapshot_round_trip_mixed_no_save_drawables_matches_cpp_rules() {
             .any(|drawable| { drawable.get_template_name() == Some("SkippedTemplate") })
     );
 
-    OBJECT_REGISTRY.unregister_object(object_id);
 }
 
 #[test]
@@ -328,16 +273,6 @@ fn load_bound_drawable_can_resolve_ambient_template_without_factory_deadlock() {
     }
     ensure_templates_registered(&["AmbientBoundTemplate"]);
     let object_id: ObjectID = 990_011;
-    let logic_template: Arc<dyn gamelogic::thing_template::ThingTemplate> = Arc::new(
-        LogicDefaultThingTemplate::new("AmbientBoundTemplate".to_string()),
-    );
-    let object = Arc::new(RwLock::new(GameLogicObject::new_raw(
-        logic_template,
-        object_id,
-        ObjectStatusMaskType::none(),
-        None,
-    )));
-    OBJECT_REGISTRY.register_object(object_id, &object);
 
     let mut client = GameClient::new().unwrap();
     let mut drawable = BasicDrawable::new(DrawableId::INVALID);
@@ -348,7 +283,6 @@ fn load_bound_drawable_can_resolve_ambient_template_without_factory_deadlock() {
     let bytes = capture_client(&mut client);
     let loaded = restore_client(&bytes);
     assert!(loaded.get_drawable_for_object(object_id).is_some());
-    OBJECT_REGISTRY.unregister_object(object_id);
 }
 
 #[test]
@@ -364,16 +298,6 @@ fn archive_load_reseeds_presentation_bindings_for_module_continuation() {
     }
     ensure_templates_registered(&["XferBindingSeedTemplate"]);
     let object_id: ObjectID = 990_042;
-    let logic_template: Arc<dyn gamelogic::thing_template::ThingTemplate> = Arc::new(
-        LogicDefaultThingTemplate::new("XferBindingSeedTemplate".to_string()),
-    );
-    let object = Arc::new(RwLock::new(GameLogicObject::new_raw(
-        logic_template,
-        object_id,
-        ObjectStatusMaskType::none(),
-        None,
-    )));
-    OBJECT_REGISTRY.register_object(object_id, &object);
 
     let mut client = GameClient::new().unwrap();
     let mut drawable = BasicDrawable::new(DrawableId::INVALID);
@@ -400,5 +324,4 @@ fn archive_load_reseeds_presentation_bindings_for_module_continuation() {
     assert_eq!(binding.visual_template_name, "XferBindingSeedTemplate");
     assert!(binding.semantic_lifetime);
     let _ = drawable_id;
-    OBJECT_REGISTRY.unregister_object(object_id);
 }

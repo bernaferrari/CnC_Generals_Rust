@@ -168,37 +168,3 @@ impl ClientDrawModule for ConditionProbe {
     }
 }
 
-#[test]
-fn receiving_retirement_rejects_classic_cu_without_flushing_dirty_model() {
-    crate::test_support::ensure_ambient_host();
-    use crate::drawable::drawable::LogicDrawModuleSnapshotAdapter;
-    use crate::drawable::update::{LaserUpdateModule, LaserUpdateModuleData};
-    let mut client = GameClient::new().unwrap();
-    let id = client.create_drawable_from_template(&template()).unwrap();
-    let observations = Arc::new(AtomicU32::new(0));
-    basic(&mut client, id).add_draw_module(Box::new(ConditionProbe(observations.clone())));
-    basic(&mut client, id).add_draw_module(Box::new(
-        LogicDrawModuleSnapshotAdapter::client_update_module(
-            "ClassicUnsupported",
-            Box::new(LaserUpdateModule::new_with_module_data(
-                0,
-                game_engine::common::thing::module::ModuleDataHandle::new(LaserUpdateModuleData::default()),
-                Some(id.0),
-            )),
-        ),
-    ));
-    for claimed_membership in [false, true] {
-        if claimed_membership {
-            client.drawables.owned_laser_order.push(id);
-        }
-        let error = client.destroy_drawable(id).unwrap_err();
-        assert!(error.to_string().contains("classic LaserUpdate"));
-        assert_eq!(
-            observations.load(Ordering::SeqCst),
-            0,
-            "retirement preflight must not flush dirty model conditions or discover their services"
-        );
-        assert!(client.find_drawable_by_id(id).is_some());
-        assert_eq!(client.drawables.native_drawable_order, [id]);
-    }
-}

@@ -25,7 +25,7 @@ impl GameClient {
         self.update_presentation_shell_with_particle_policy(
             delta_time,
             frames,
-            OBJECT_REGISTRY.is_empty(),
+            true,
             &[],
             game_mode,
         )

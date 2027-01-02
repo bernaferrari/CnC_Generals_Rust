@@ -50,6 +50,7 @@ pub(crate) fn presentation_drawable_sync_for_test(
         bomb_type: 0,
         bomb_timer_seconds: 0,
         weapon_bonus_enthusiastic: false,
+        weapon_bonus_subliminal: false,
         show_healing: false,
         healing_icon_type: 0,
         garrisoned_ids: Vec::new(),

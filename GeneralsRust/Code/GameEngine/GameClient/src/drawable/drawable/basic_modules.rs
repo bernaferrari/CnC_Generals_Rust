@@ -55,17 +55,7 @@ impl BasicDrawable {
         if recoil_amount == 0.0 {
             return;
         }
-        let mut adjusted_angle = recoil_angle;
-        if dual_world_registry_unavailable() {
-            adjusted_angle -= self.presentation.orientation;
-        } else if let Some(obj_id) = self.object_id {
-            if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
-                if let Ok(obj_guard) = obj_arc.read() {
-                    adjusted_angle -= obj_guard.get_orientation();
-                }
-            }
-        }
-        adjusted_angle += std::f32::consts::PI;
+        let adjusted_angle = recoil_angle - self.presentation.orientation + std::f32::consts::PI;
         let loco = self.loco_info.get_or_insert_with(Default::default);
         loco.acceleration_pitch_rate += recoil_amount * adjusted_angle.cos();
         loco.acceleration_roll_rate += recoil_amount * adjusted_angle.sin();

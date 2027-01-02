@@ -74,7 +74,7 @@ impl ParticleSystem {
                             state.orientation,
                         );
                     }
-                    self.is_shrouded = drawable_state_is_shrouded(&state, local_player_index);
+                    self.is_shrouded = drawable_state_is_shrouded(&state);
                     return;
                 }
             }
@@ -101,40 +101,10 @@ impl ParticleSystem {
                 self.destroy();
                 return;
             }
-            // Standalone effects can resolve an event-time pose or a registered object.
+            // Standalone effects resolve the pose recorded with their event.
             if let Some(pose) = gamelogic::helpers::host_fx_object_pose(self.attached_object_id)
             {
                 self.apply_host_fx_object_pose(&pose);
-                return;
-            }
-            if let Some(object) =
-                gamelogic::helpers::TheGameLogic::find_object_by_id(self.attached_object_id)
-            {
-                if let Ok(guard) = object.read() {
-                    use generals_sim::object::ObjectShroudStatus;
-                    let status = guard.get_shrouded_status(local_player_index);
-                    self.is_shrouded = (status as u8) >= (ObjectShroudStatus::Fogged as u8);
-                    self.last_position = self.position;
-                    if let Some(draw) = guard.get_drawable() {
-                        if let Ok(draw_guard) = draw.read() {
-                            let (rot, trans) = affine_from_glam_cols(
-                                draw_guard.get_transform_matrix().to_cols_array(),
-                            );
-                            self.parent_transform = Some(rot);
-                            self.position = Vec3::from(trans);
-                        } else {
-                            let (rot, trans) =
-                                affine_from_glam_cols(guard.get_transform_matrix().to_cols_array());
-                            self.parent_transform = Some(rot);
-                            self.position = Vec3::from(trans);
-                        }
-                    } else {
-                        let (rot, trans) =
-                            affine_from_glam_cols(guard.get_transform_matrix().to_cols_array());
-                        self.parent_transform = Some(rot);
-                        self.position = Vec3::from(trans);
-                    }
-                }
                 return;
             }
             self.attached_object_id = 0;

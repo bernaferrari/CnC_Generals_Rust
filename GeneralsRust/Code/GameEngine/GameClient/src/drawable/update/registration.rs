@@ -89,10 +89,10 @@ fn laser_update_module_factory(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
 ) -> Box<dyn Module> {
-    Box::new(LaserUpdateModule::new_owned_with_module_data(
+    Box::new(LaserUpdateModule::new_with_module_data(
         NameKeyGenerator::name_to_key("LaserUpdate"),
         module_data,
-        resolve_owner_id(&thing),
+        Some(resolve_owner_id(&thing)),
     ))
 }
 

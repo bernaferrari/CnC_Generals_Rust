@@ -192,9 +192,6 @@ impl Drawable for BasicDrawable {
             if !self.visibility.selected {
                 self.visibility.selected = true;
                 self.flash_as_selected(None);
-                if let Some(object_id) = self.object_id {
-                    self.flash_contained_objects(object_id);
-                }
             }
         } else if self.visibility.selected {
             self.visibility.selected = false;
@@ -253,22 +250,6 @@ impl Drawable for BasicDrawable {
     }
 
     fn update(&mut self, _delta_time: f32, logic_frame: u32) {
-        // C++ Drawable::updateDrawable runs client updates before fade, decal,
-        // flash, and tint so modules observe the pre-fade drawable.
-        if let Some(object_id) = self.object_id {
-            if let Some(obj_arc) = OBJECT_REGISTRY.get_object(object_id) {
-                if let Ok(obj_guard) = obj_arc.read() {
-                    for module_handle in obj_guard.client_update_modules() {
-                        module_handle.with_module(|module| {
-                            if let Some(client_update) = module.get_client_update_interface() {
-                                let _ = client_update.client_update();
-                            }
-                        });
-                    }
-                }
-            }
-        }
-
         self.update_after_client_modules(logic_frame);
     }
 
@@ -313,16 +294,8 @@ impl Drawable for BasicDrawable {
         let Some(region) = overlay.health_region else { return Ok(()) };
         let mut color = info.color_for_text;
         if info.use_player_color {
-            if group.is_none() || dual_world_registry_unavailable() {
-                if let Some((r, g, b)) = self.presentation.indicator_color {
-                    color = u32::from_be_bytes([255, r as u8, g as u8, b as u8]);
-                }
-            } else if let Some(object) = self.object_id.and_then(|id| OBJECT_REGISTRY.get_object(id))
-                && let Ok(object) = object.read()
-                && let Some(player) = object.get_controlling_player()
-                && let Ok(player) = player.read()
-            {
-                color = player.get_player_color().to_argb_u32();
+            if let Some((r, g, b)) = self.presentation.indicator_color {
+                color = u32::from_be_bytes([255, r as u8, g as u8, b as u8]);
             }
         }
         let mut draw = |handle: &crate::gui::display_string::DisplayStringHandle, origin: ICoord2D| {

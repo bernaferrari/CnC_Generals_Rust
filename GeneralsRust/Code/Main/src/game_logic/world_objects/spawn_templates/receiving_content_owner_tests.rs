@@ -446,6 +446,7 @@ fn client_entry(
         bomb_type: 0,
         bomb_timer_seconds: 0,
         weapon_bonus_enthusiastic: false,
+        weapon_bonus_subliminal: false,
         show_healing: false,
         healing_icon_type: 0,
         garrisoned_ids: vec![],

@@ -672,16 +672,6 @@ pub trait LaserUpdateInterface {
     fn get_start_pos(&self) -> [f32; 3];
     fn get_end_pos(&self) -> [f32; 3];
     fn get_width_scale(&self) -> f32;
-    fn init_laser(
-        &mut self,
-        parent_id: Option<ObjectID>,
-        target_id: Option<ObjectID>,
-        start_pos: Option<[f32; 3]>,
-        end_pos: Option<[f32; 3]>,
-        parent_bone_name: String,
-        size_delta_frames: i32,
-    );
-    fn set_decay_frames(&mut self, decay_frames: u32);
 }
 
 /// Consume the C++ W3DLaserDraw dirty-gated update observation.
@@ -1765,17 +1755,6 @@ mod tests {
         fn get_width_scale(&self) -> f32 {
             0.5
         }
-        fn init_laser(
-            &mut self,
-            _parent_id: Option<ObjectID>,
-            _target_id: Option<ObjectID>,
-            _start_pos: Option<[f32; 3]>,
-            _end_pos: Option<[f32; 3]>,
-            _parent_bone_name: String,
-            _size_delta_frames: i32,
-        ) {
-        }
-        fn set_decay_frames(&mut self, _decay_frames: u32) {}
     }
 
     #[test]

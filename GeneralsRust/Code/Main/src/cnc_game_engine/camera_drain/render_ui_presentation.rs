@@ -541,6 +541,7 @@ impl<'a> DirectDrawableFrame<'a> {
             bomb_type: o.explosives.bomb_type,
             bomb_timer_seconds: o.explosives.bomb_timer_seconds,
             weapon_bonus_enthusiastic: o.weapon.bonuses.enthusiastic,
+            weapon_bonus_subliminal: o.weapon.bonuses.subliminal,
             show_healing: o.indicators.show_healing,
             healing_icon_type: o.indicators.healing_icon_type,
             garrisoned_ids: o.occupants.garrisoned_units.iter().map(|id| id.0).collect(),

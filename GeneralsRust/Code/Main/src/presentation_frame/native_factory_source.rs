@@ -171,6 +171,7 @@ impl GameLogic {
             bomb_type,
             bomb_timer_seconds: bomb_seconds,
             weapon_bonus_enthusiastic: object.armament.bonuses.enthusiastic,
+            weapon_bonus_subliminal: object.armament.bonuses.subliminal,
             show_healing: object.should_show_healing_icon(frame),
             healing_icon_type: if object.is_kind_of(KindOf::Structure) {
                 1

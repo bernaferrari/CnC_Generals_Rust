@@ -216,52 +216,33 @@ impl BasicDrawable {
                 .filter(|event| !event.get_event_name().is_empty())
                 .cloned();
         }
-        if let Some(event) = self.ambient_from_object_template(dt) {
-            return Some(event);
-        }
         self.ambient_from_common_template(dt)
     }
 
     pub(super) fn current_body_damage_type(&self) -> generals_sim::object::BodyDamageType {
         use generals_sim::object::BodyDamageType;
-        // Authored native Drawables already carry the receiving object's condition
-        // state. A compatibility Core registry may belong to a different world.
-        if self.receiving_template.is_some() || dual_world_registry_unavailable() {
-            if self
-                .model
-                .model_condition_flags
-                .test(ModelConditionFlags::RUBBLE)
-            {
-                return BodyDamageType::Rubble;
-            }
-            if self
-                .model
-                .model_condition_flags
-                .test(ModelConditionFlags::REALLYDAMAGED)
-            {
-                return BodyDamageType::ReallyDamaged;
-            }
-            if self
-                .model
-                .model_condition_flags
-                .test(ModelConditionFlags::DAMAGED)
-            {
-                return BodyDamageType::Damaged;
-            }
-            return BodyDamageType::Pristine;
+        if self
+            .model
+            .model_condition_flags
+            .test(ModelConditionFlags::RUBBLE)
+        {
+            return BodyDamageType::Rubble;
         }
-        let Some(obj_id) = self.object_id else {
-            return BodyDamageType::Pristine;
-        };
-        let Some(arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-            return BodyDamageType::Pristine;
-        };
-        let Ok(obj) = arc.read() else {
-            return BodyDamageType::Pristine;
-        };
-        obj.get_body_module()
-            .and_then(|body| body.lock().ok().map(|guard| guard.get_damage_state()))
-            .unwrap_or(BodyDamageType::Pristine)
+        if self
+            .model
+            .model_condition_flags
+            .test(ModelConditionFlags::REALLYDAMAGED)
+        {
+            return BodyDamageType::ReallyDamaged;
+        }
+        if self
+            .model
+            .model_condition_flags
+            .test(ModelConditionFlags::DAMAGED)
+        {
+            return BodyDamageType::Damaged;
+        }
+        BodyDamageType::Pristine
     }
 
     pub(crate) fn admit_receiving_time_of_day(&mut self, tod: Option<TimeOfDay>) {
@@ -307,29 +288,6 @@ impl BasicDrawable {
                 _ => TimeOfDay::Afternoon,
             })
             .unwrap_or(TimeOfDay::Afternoon)
-    }
-
-    fn ambient_from_object_template(
-        &self,
-        dt: generals_sim::object::BodyDamageType,
-    ) -> Option<AudioEventRts> {
-        use generals_sim::object::BodyDamageType;
-        let obj_id = self.object_id?;
-        let obj_arc = OBJECT_REGISTRY.get_object(obj_id)?;
-        let obj = obj_arc.read().ok()?;
-        let tmpl = obj.get_template();
-        let logic = match dt {
-            BodyDamageType::Damaged => tmpl.get_sound_ambient_damaged(),
-            BodyDamageType::ReallyDamaged => tmpl.get_sound_ambient_really_damaged(),
-            BodyDamageType::Rubble => tmpl.get_sound_ambient_rubble(),
-            _ => tmpl.get_sound_ambient(),
-        }?;
-        if logic.get_event_name().is_empty() {
-            return None;
-        }
-        let mut event = AudioEventRts::new();
-        event.set_event_name(logic.get_event_name().to_string());
-        Some(event)
     }
 
     fn ambient_from_common_template(
@@ -517,6 +475,7 @@ impl BasicDrawable {
         self.bomb.bomb_type = overlay.bomb_type;
         self.bomb.bomb_timer_seconds = overlay.bomb_timer_seconds;
         self.presentation.weapon_bonus_enthusiastic = overlay.weapon_bonus_enthusiastic;
+        self.presentation.weapon_bonus_subliminal = overlay.weapon_bonus_subliminal;
         self.health.show_healing = overlay.show_healing;
         self.health.healing_icon_type = overlay.healing_icon_type;
         self.pips.garrisoned_ids.clone_from(&overlay.garrisoned_ids);
@@ -865,53 +824,6 @@ impl BasicDrawable {
         &self.drawable_info
     }
 
-    /// Flash contained objects when this drawable is selected.
-    /// Matches C++ Drawable::onSelected() -> contain->clientVisibleContainedFlashAsSelected()
-    pub(super) fn flash_contained_objects(&self, object_id: u32) {
-        // Host presentation selection is handled by its owning GameClient.
-        // The registry walk below is only for standalone dual-world objects.
-        if dual_world_registry_unavailable() {
-            return;
-        }
-
-        // Get the object and check if it has a contain module
-        use gamelogic::object::registry::OBJECT_REGISTRY;
-        let Some(obj_arc) = OBJECT_REGISTRY.get_object(object_id) else {
-            return;
-        };
-        let Ok(obj_guard) = obj_arc.read() else {
-            return;
-        };
-
-        // Check if object has a contain module with visible contained units
-        let Some(contain) = obj_guard.get_contain() else {
-            return;
-        };
-
-        // Flash all visible contained drawables
-        // This matches C++ ContainModuleInterface::clientVisibleContainedFlashAsSelected()
-        let Ok(contain_guard) = contain.lock() else {
-            return;
-        };
-        let contained_count = contain_guard.get_contain_count();
-        drop(contain_guard);
-
-        // Wave 984: prefer contain module flash-as-selected (C++ parity).
-        drop(obj_guard);
-        let Some(obj_arc) = OBJECT_REGISTRY.get_object(object_id) else {
-            return;
-        };
-        let Ok(obj_guard) = obj_arc.read() else {
-            return;
-        };
-        if let Some(contain) = obj_guard.get_contain() {
-            if let Ok(mut contain_guard) = contain.lock() {
-                let _ = contain_guard.client_visible_contained_flash_as_selected();
-            }
-        }
-        let _ = contained_count;
-    }
-
     /// Set expiration frame for automatic cleanup
     pub fn set_expiration_frame(&mut self, frame: u32) {
         self.expiration_frame = Some(frame);
@@ -1170,41 +1082,22 @@ impl BasicDrawable {
     }
 
     pub(super) fn is_object_kind_of(&self, kind: generals_sim::kind_of::classic::KindOf) -> bool {
-        // Wave 270/965: host empty dual-world → presentation kind residual.
-        // Fail-closed when presentation kinds were never stamped.
-        if dual_world_registry_unavailable() || self.object_id.is_none() {
-            if self.presentation.kind_names.is_empty() {
-                return false;
-            }
-            let name = format!("{kind:?}");
-            return self
-                .presentation
-                .kind_names
-                .iter()
-                .any(|k| k == &name || k.eq_ignore_ascii_case(&name));
+        if self.presentation.kind_names.is_empty() {
+            return false;
         }
-
-        self.object_id.is_some_and(|obj_id| {
-            OBJECT_REGISTRY
-                .get_object(obj_id)
-                .is_some_and(|obj_arc| obj_arc.read().is_ok_and(|obj| obj.is_kind_of(kind)))
-        })
+        let name = format!("{kind:?}");
+        self
+            .presentation
+            .kind_names
+            .iter()
+            .any(|k| k == &name || k.eq_ignore_ascii_case(&name))
     }
 
     fn object_stealth_visuals(&self) -> Option<(bool, f32)> {
-        // Wave 965: host empty dual-world → presentation stealth residual.
-        if dual_world_registry_unavailable() {
-            if self.presentation.effectively_stealthed {
-                return Some((true, 0.5));
-            }
-            return None;
+        if self.presentation.effectively_stealthed {
+            return Some((true, 0.5));
         }
-
-        let object_id = self.object_id?;
-        let obj_arc = OBJECT_REGISTRY.get_object(object_id)?;
-        let stealth = obj_arc.read().ok()?.get_stealth()?;
-        let stealth = stealth.lock().ok()?;
-        Some((stealth.is_disguised(), stealth.get_friendly_opacity()?))
+        None
     }
 
     /// Full stealth look logic ported from C++ Drawable::setStealthLook (Drawable.cpp:2527-2606).
@@ -1285,23 +1178,7 @@ impl BasicDrawable {
     }
 
     fn bound_object_indicator_color(&self) -> Option<(u8, u8, u8)> {
-        // Wave 965: host empty dual-world → presentation team color residual.
-        if dual_world_registry_unavailable() {
-            return self.presentation.indicator_color;
-        }
-
-        let object_id = self.object_id?;
-        let object_arc = OBJECT_REGISTRY.get_object(object_id)?;
-        let object = object_arc.read().ok()?;
-        let use_night_color = get_global_data()
-            .map(|data| data.read().lighting.time_of_day)
-            .is_some_and(|time_of_day| matches!(time_of_day, IniTimeOfDay::Night));
-        let color = if use_night_color {
-            object.get_night_indicator_color()
-        } else {
-            object.get_indicator_color()
-        };
-        Some((color.r, color.g, color.b))
+        self.presentation.indicator_color
     }
 }
 

@@ -14,16 +14,12 @@ impl BasicDrawable {
     }
 
     pub(crate) fn native_owned_laser_count(&mut self) -> usize {
-        self.native_laser_updates()
-            .filter(|module| module.uses_owned_services())
-            .count()
+        self.native_laser_updates().count()
     }
 
     pub(crate) fn bind_native_owned_lasers(&mut self, id: u32) {
         for module in self.native_laser_updates() {
-            if module.uses_owned_services() {
-                module.bind_owned_drawable(id);
-            }
+            module.bind_owned_drawable(id);
         }
     }
 
@@ -35,11 +31,6 @@ impl BasicDrawable {
             .native_laser_updates()
             .next()
             .ok_or_else(|| "actual LaserUpdate module unavailable".to_string())?;
-        if !module.uses_owned_services() {
-            return Err(
-                "classic LaserUpdate cannot receive native owned particle/client services".into(),
-            );
-        }
         operation(module)
     }
 
@@ -59,13 +50,6 @@ impl BasicDrawable {
                     .is_some_and(|module| module.as_any().is::<LaserUpdateModule>())
             })
             .ok_or_else(|| "actual LaserUpdate unavailable".to_string())?;
-        let update = modules[update_index]
-            .logic_module_mut()
-            .and_then(|module| module.as_any_mut().downcast_mut::<LaserUpdateModule>())
-            .ok_or_else(|| "actual LaserUpdate unavailable".to_string())?;
-        if !update.uses_owned_services() {
-            return Err("classic LaserUpdate cannot receive native owned draw services".into());
-        }
         let mut output = Vec::new();
         for index in 0..modules.len() {
             let Some(draw) = modules[index]

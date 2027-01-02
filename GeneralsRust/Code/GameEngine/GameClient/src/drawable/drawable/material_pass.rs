@@ -22,18 +22,7 @@ impl BasicDrawable {
     /// The retained Core render entry owns its own Draw invocation. Native Main
     /// enters through the explicit CPU Draw phase instead of calling render.
     pub(crate) fn advance_core_material_draw(&mut self) {
-        let dead = self.object_id.is_some_and(|id| {
-            OBJECT_REGISTRY
-                .get_object(id)
-                .and_then(|object| {
-                    object
-                        .read()
-                        .ok()
-                        .map(|object| object.is_effectively_dead())
-                })
-                .unwrap_or(false)
-        });
-        self.advance_material_draw(dead, self.test_tint_status(TintStatus::FRENZY));
+        self.advance_material_draw(false, self.test_tint_status(TintStatus::FRENZY));
     }
 
     pub fn material_pass_opacity(&self) -> f32 {

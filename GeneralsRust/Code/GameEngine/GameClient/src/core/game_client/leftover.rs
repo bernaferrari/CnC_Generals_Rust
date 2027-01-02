@@ -662,10 +662,8 @@ fn log_startup_shell_mapped_images() {
 }
 
 impl GameClient {
-    fn load_post_process_with_registry(
-        &mut self,
-        include_compatibility_registry: bool,
-    ) -> Result<(), String> {
+    /// Rebuilds the object bindings and the next ID from the drawables just restored.
+    fn rebuild_drawable_bindings(&mut self) -> Result<(), String> {
         // Binding keys are not serialized. Clear pre-load runtime keys, then
         // hq-0f6bh: re-seed restored object associations so the next host
         // sync retains typed module continuation (retains_binding) instead of
@@ -706,38 +704,6 @@ impl GameClient {
                     visual_template_name,
                 },
             );
-        }
-
-        // C++ scans the global drawable list; include GameLogic-owned drawables as well
-        // so the next ID counter cannot regress after load.
-        // Host path: registry empty — drawable_map already drove next_drawable_id.
-        if !include_compatibility_registry || OBJECT_REGISTRY.is_empty() {
-            self.drawables.next_drawable_id = DrawableId(next_drawable_id.max(1));
-            self.set_drawable_id_counter(self.drawables.next_drawable_id.0);
-            return Ok(());
-        }
-        for obj_ref in OBJECT_REGISTRY.get_all_objects() {
-            let Ok(obj_guard) = obj_ref.read() else {
-                continue;
-            };
-            let Some(drawable_ref) = obj_guard.get_drawable() else {
-                continue;
-            };
-            let Ok(drawable_guard) = drawable_ref.read() else {
-                continue;
-            };
-
-            let drawable_id = drawable_guard.get_drawable_id();
-            if drawable_id >= next_drawable_id {
-                next_drawable_id = drawable_id.saturating_add(1).max(1);
-            }
-
-            let object_id = drawable_guard.get_object_id();
-            if object_id != INVALID_ID {
-                self.drawables
-                    .drawable_object_map
-                    .insert(object_id, DrawableId(drawable_id));
-            }
         }
 
         self.drawables.next_drawable_id = DrawableId(next_drawable_id.max(1));

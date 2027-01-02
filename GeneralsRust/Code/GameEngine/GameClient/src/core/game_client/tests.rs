@@ -927,17 +927,6 @@ use crate::message_stream::game_message::GameMessageType;
         let mut client = GameClient::new().unwrap();
         let object_id: ObjectID = 990_002;
 
-        let template: Arc<dyn gamelogic::thing_template::ThingTemplate> = Arc::new(
-            LogicDefaultThingTemplate::new("FallbackTemplate".to_string()),
-        );
-        let object = Arc::new(RwLock::new(GameLogicObject::new_raw(
-            template,
-            object_id,
-            ObjectStatusMaskType::none(),
-            None,
-        )));
-        OBJECT_REGISTRY.register_object(object_id, &object);
-
         let mut drawable = BasicDrawable::new(DrawableId::INVALID);
         drawable.set_object_id(Some(object_id));
         drawable.set_template_name(Some("ExplicitTemplate".to_string()));
@@ -957,14 +946,7 @@ use crate::message_stream::game_message::GameMessageType;
                 .iter()
                 .any(|entry| entry.template_name == "ExplicitTemplate")
         );
-        assert!(
-            !bytes
-                .drawables
-                .iter()
-                .any(|entry| entry.template_name == "FallbackTemplate")
-        );
 
-        OBJECT_REGISTRY.unregister_object(object_id);
     }
 
     #[test]

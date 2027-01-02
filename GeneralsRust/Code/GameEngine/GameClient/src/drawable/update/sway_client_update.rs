@@ -1,14 +1,10 @@
 // SwayClientUpdate - client-side sway for trees/props.
 // Ported from C++ SwayClientUpdate.cpp/.h.
 
-use gamelogic::drawable::Drawable;
-use gamelogic::helpers::{TheGameLogic};
-use gamelogic::object::drawable::DrawableArcExt;
 use gamelogic::scripting::engine::get_script_engine;
 use generals_game_domain::primitives::ObjectID;
-use generals_sim::object::ObjectStatusTypes;
 use generals_sim::scripting::frame::BreezeInfo;
-use game_engine::common::thing::module::{ClientUpdateInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
+use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use glam::Mat4;
 use std::any::Any;
 use std::f32::consts::PI;
@@ -98,57 +94,6 @@ impl SwayClientUpdateModule {
         true
     }
 
-    pub fn client_update(&mut self) {
-        if !self.swaying {
-            return;
-        }
-
-        let Some(info) = current_breeze_info() else {
-            return;
-        };
-
-        let Some(object) = TheGameLogic::find_object_by_id(self.owner_id) else {
-            return;
-        };
-        let Ok(obj_guard) = object.read() else {
-            return;
-        };
-        let Some(drawable) = obj_guard.get_drawable() else {
-            return;
-        };
-
-        if info.breeze_version != self.cur_version {
-            self.update_sway(&info);
-        } else if drawable
-            .read()
-            .ok()
-            .map(|guard| !guard.is_visible())
-            .unwrap_or(true)
-        {
-            return;
-        }
-
-        self.cur_value += self.cur_delta;
-        if self.cur_value > 2.0 * PI {
-            self.cur_value -= 2.0 * PI;
-        }
-
-        let cosine = self.cur_value.cos();
-        let target_angle = cosine * self.cur_angle_limit + self.lean_angle;
-        let delta_angle = target_angle - self.cur_angle;
-
-        let mut xfrm = drawable.get_instance_matrix();
-        xfrm = Mat4::from_rotation_x(-delta_angle * info.direction_vec[0]) * xfrm;
-        xfrm = Mat4::from_rotation_y(delta_angle * info.direction_vec[1]) * xfrm;
-        drawable.set_instance_matrix(Some(&xfrm));
-
-        self.cur_angle = target_angle;
-
-        if obj_guard.test_status(ObjectStatusTypes::Burned) {
-            self.stop_sway();
-        }
-    }
-
     fn update_sway(&mut self, info: &BreezeInfo) {
         // C++ SwayClientUpdate.cpp:60-68 — randomness==0 still zeros cur_value
         // but continues to recompute angle-limit/delta/lean and stores version.
@@ -188,16 +133,6 @@ impl Module for SwayClientUpdateModule {
         ModuleDataRead::shared(&self.module_data)
     }
 
-    fn get_client_update_interface(&mut self) -> Option<&mut dyn ClientUpdateInterface> {
-        Some(self)
-    }
-}
-
-impl ClientUpdateInterface for SwayClientUpdateModule {
-    fn client_update(&mut self) -> bool {
-        SwayClientUpdateModule::client_update(self);
-        true
-    }
 }
 
 use gamelogic::object::draw::drawable_archive::DrawableContinuation;
@@ -235,18 +170,4 @@ fn current_breeze_info() -> Option<BreezeInfo> {
     let engine = get_script_engine();
     let guard = engine.read().ok()?;
     guard.as_ref().map(|engine| engine.get_breeze_info())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use game_engine::common::thing::module::BaseModuleData;
-
-    #[test]
-    fn sway_client_update_exposes_typed_client_update_interface() {
-        let module_data = ModuleDataHandle::new(BaseModuleData::new());
-        let mut module = SwayClientUpdateModule::new_with_module_data(11, module_data, 22);
-
-        assert!(module.get_client_update_interface().is_some());
-    }
 }

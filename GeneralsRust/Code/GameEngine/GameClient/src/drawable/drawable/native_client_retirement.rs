@@ -33,12 +33,6 @@ impl BasicDrawable {
     pub(crate) fn native_client_particle_retirement_required(&mut self) -> Result<bool, String> {
         let mut required = false;
         for module in self.native_laser_updates() {
-            if !module.uses_owned_services() {
-                return Err(
-                    "native retirement cannot drop a classic LaserUpdate under receiving services"
-                        .into(),
-                );
-            }
             required |= module.requires_owned_particle_retirement();
         }
         Ok(required)

@@ -478,27 +478,13 @@ fn affine_from_glam_cols(cols: [f32; 16]) -> (Mat3, Vec3) {
 /// not the object-attach Fogged test.
 fn drawable_state_is_shrouded(
     state: &gamelogic::helpers::DrawableState,
-    local_player_index: i32,
 ) -> bool {
     if let Some(draw) = state.drawable.as_ref() {
         if let Ok(guard) = draw.read() {
             return guard.fully_obscured_by_shroud();
         }
     }
-    if state.shroud_status_object_id == 0 {
-        return false;
-    }
-    let Some(object) =
-        gamelogic::helpers::TheGameLogic::find_object_by_id(state.shroud_status_object_id)
-    else {
-        return false;
-    };
-    let Ok(guard) = object.read() else {
-        return false;
-    };
-    use generals_sim::object::ObjectShroudStatus;
-    // Fallback when the drawable flag is unavailable: full black shroud only.
-    (guard.get_shrouded_status(local_player_index) as u8) >= (ObjectShroudStatus::Shrouded as u8)
+    false
 }
 
 /// Borrowed receiving Drawable observation for one native particle phase.

@@ -147,7 +147,7 @@ impl GameClient {
         for entry in &archive.briefing_history {
             diplomacy.update_briefing_text(entry, false);
         }
-        self.load_post_process_with_registry(!native_receiving)?;
+        self.rebuild_drawable_bindings()?;
         if let Some(ui) = self.in_game_ui_subsystem_mut()
             && let Some(flash) = archive.named_timer_flash
         {
@@ -347,12 +347,6 @@ impl GameClient {
             self.drawables
                 .restore_native_drawable_after_load(id, drawable, receiving_position);
             decoded_drawable_order.push(id);
-
-            if !native_receiving && object_id != INVALID_ID {
-                if OBJECT_REGISTRY.get_object(object_id).is_some() {
-                    let _ = self.bind_drawable_to_object(id, object_id);
-                }
-            }
         }
 
         Ok(decoded_drawable_order)

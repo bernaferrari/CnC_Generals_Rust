@@ -170,9 +170,6 @@ fn real_factory_constructs_all_nineteen_draw_and_four_client_update_classes_in_o
             a_logic as *const dyn Module as *const (), b_logic as *const dyn Module as *const (),
             "{name} must have separate receiving allocations"
         );
-        if let Some(laser) = a_logic.as_any_mut().downcast_mut::<LaserUpdateModule>() {
-            assert!(laser.uses_owned_services());
-        }
     }
     assert_eq!(a.drawables.owned_laser_order, [a_id]);
     assert_eq!(b.drawables.owned_laser_order, [b_id]);
