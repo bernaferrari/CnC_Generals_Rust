@@ -10,7 +10,6 @@ fn world() -> GameLogic {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn native_particle_ground_hit_uses_receiving_camera_not_core_view() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

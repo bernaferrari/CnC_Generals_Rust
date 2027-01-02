@@ -14,7 +14,7 @@ mod queue_dispatch;
 mod spectre_gunship;
 mod strike_update;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "beam_fx_owner_tests.rs"]
 mod beam_fx_owner_tests;
 

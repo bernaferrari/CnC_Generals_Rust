@@ -746,6 +746,6 @@ impl GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "baikonur_fx_owner_tests.rs"]
 mod baikonur_fx_owner_tests;

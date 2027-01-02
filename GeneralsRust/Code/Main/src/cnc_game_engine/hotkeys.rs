@@ -505,14 +505,7 @@ impl CnCGameEngine {
 
     // Lookup and fallback must consult the same instance's keyboard map.
     fn command_map_binds_host(&self, name: &str) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client.meta_map().binds_command(name)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            false
-        }
+        self.control.game_client.meta_map().binds_command(name)
     }
 
     /// Live MetaEvent + default-hotkey path. `physical` supplies KEY_KP* /
@@ -541,13 +534,12 @@ impl CnCGameEngine {
         if !matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
             return self.route_shell_press(key, physical);
         }
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         if !self.control.chat_entry.is_open() && self.rewind_key(key) {
             return Ok(KeyRelease::None);
         }
         // A visible Diplomacy.wnd can decline focus. Give its Escape handler
         // the same precedence over OPTIONS that WindowXlat normally provides.
-        #[cfg(feature = "game_client")]
         if matches!(key, Key::Named(NamedKey::Escape))
             && self.communicator_accepts_key()
             && self.control.game_client.diplomacy().is_active()
@@ -736,10 +728,7 @@ impl CnCGameEngine {
                 // Retail CommandMap `OPTIONS` routes Escape to
                 // MSG_META_OPTIONS -> ToggleQuitMenu().
                 self.apply_meta_options_interrupt();
-                #[cfg(feature = "game_client")]
                 let menu_toggled = self.host_toggle_retail_quit_menu()?;
-                #[cfg(not(feature = "game_client"))]
-                let menu_toggled = false;
                 if !menu_toggled {
                     self.request_state_change(GameState::Paused);
                 }
@@ -838,10 +827,7 @@ impl CnCGameEngine {
                 if !self.command_map_binds_host("TOGGLE_CONTROL_BAR")
                     && !self.presentation_or_boot_in_replay_game()
                 {
-                    #[cfg(feature = "game_client")]
-                    {
-                        self.toggle_owned_control_bar();
-                    }
+                    self.toggle_owned_control_bar();
                 }
             }
             NamedKey::Enter => {
@@ -1163,7 +1149,6 @@ impl CnCGameEngine {
     }
 
     /// C++ CommandXlat.cpp:3098–3140 and :3924–3941.
-    #[cfg(feature = "game_client")]
     fn apply_graphics_meta_hotkey(
         &mut self,
         action: game_engine::common::message_stream::GraphicsMetaAction,
@@ -1189,7 +1174,6 @@ impl CnCGameEngine {
         shell: bool,
         key_down: bool,
     ) -> Option<String> {
-        #[cfg(feature = "game_client")]
         {
             let code = os_key_to_command_map_vk(key, physical)?;
             if (0x30..=0x39).contains(&code) {
@@ -1218,11 +1202,6 @@ impl CnCGameEngine {
                 key_down,
             )
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = (key, physical, shell, key_down);
-            None
-        }
     }
 
     /// MSG_META_OPTIONS is the one user-visible meta CommandXlat keeps while
@@ -1230,7 +1209,6 @@ impl CnCGameEngine {
     /// pause state only when that WND owner is unavailable.
     fn apply_options_system_input(&mut self) -> Result<bool, String> {
         self.apply_meta_options_interrupt();
-        #[cfg(feature = "game_client")]
         if self.host_toggle_retail_quit_menu()? {
             return Ok(true);
         }
@@ -1252,7 +1230,6 @@ impl CnCGameEngine {
     }
 
     pub(super) fn dispatch_mapped_command(&mut self, name: &str) -> Result<bool, String> {
-        #[cfg(feature = "game_client")]
         {
             let upper = name.to_ascii_uppercase();
             if let Some(held) = upper.strip_prefix("END_").and_then(HeldAction::from_name) {
@@ -1389,10 +1366,7 @@ impl CnCGameEngine {
                     if self.presentation_or_boot_in_replay_game() {
                         return Ok(true);
                     }
-                    #[cfg(feature = "game_client")]
-                    {
-                        self.toggle_owned_control_bar();
-                    }
+                    self.toggle_owned_control_bar();
                     true
                 }
                 "TAKE_SCREENSHOT" => {
@@ -1447,26 +1421,16 @@ impl CnCGameEngine {
                 }
                 "OPTIONS" => {
                     // C++ CommandXlat.cpp:3091-3094 MSG_META_OPTIONS → ToggleQuitMenu.
-                    #[cfg(feature = "game_client")]
                     if !self.host_toggle_retail_quit_menu()?
                         && matches!(self.transition.current_state, GameState::InGame)
                     {
                         info!("OPTIONS QuitMenu WND unavailable - using pause fallback");
                         self.request_state_change(GameState::Paused);
                     }
-                    #[cfg(not(feature = "game_client"))]
-                    if matches!(self.current_state, GameState::InGame) {
-                        self.request_state_change(GameState::Paused);
-                    }
                     true
                 }
                 _ => false,
             })
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = name;
-            Ok(false)
         }
     }
 
@@ -1515,7 +1479,6 @@ impl CnCGameEngine {
         info!("screenshot queued to {}", path.display());
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn communicator_accepts_key(&self) -> bool {
         self.transition.current_state == GameState::InGame
             && !self.control.chat_entry.is_open()
@@ -1524,7 +1487,6 @@ impl CnCGameEngine {
     }
 
     /// DiplomacyInput handles Escape with HideDiplomacy, never ToggleDiplomacy.
-    #[cfg(feature = "game_client")]
     pub(super) fn dismiss_communicator(&mut self) {
         let result = self.with_receiving_menu_effects(|effects| {
             game_client::gui::callbacks::hide_diplomacy(effects)
@@ -1536,14 +1498,11 @@ impl CnCGameEngine {
 
     /// CommandXlat MSG_META_DIPLOMACY and PopupCommunicator share one window.
     pub(super) fn toggle_diplomacy_panel_hotkey(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            let result = self.with_receiving_menu_effects(|effects| {
-                game_client::gui::callbacks::toggle_diplomacy(effects)
-            });
-            if let Err(error) = result.and_then(|result| result) {
-                log::warn!("Could not toggle the briefing window: {error}");
-            }
+        let result = self.with_receiving_menu_effects(|effects| {
+            game_client::gui::callbacks::toggle_diplomacy(effects)
+        });
+        if let Err(error) = result.and_then(|result| result) {
+            log::warn!("Could not toggle the briefing window: {error}");
         }
     }
 

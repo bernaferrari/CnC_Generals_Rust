@@ -8,18 +8,15 @@ impl CnCGameEngine {
     /// Admission is the sole native map-definition handoff. Candidates never
     /// reroll or reset the receiving Client's physical snow during parsing.
     fn host_admit_snow_for_world(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client.admit_base_snow_definition();
-            for definition in &self.game_logic.scenario.map_load.weather_definition_updates {
-                self.control.game_client.admit_snow_definition(
-                    &game_client::snow::WeatherSetting::from_common(definition),
-                );
-            }
-            self.control.game_client
-                .snow_mut()
-                .set_visible(self.game_logic.weather_state().visible);
+        self.control.game_client.admit_base_snow_definition();
+        for definition in &self.game_logic.scenario.map_load.weather_definition_updates {
+            self.control.game_client.admit_snow_definition(
+                &game_client::snow::WeatherSetting::from_common(definition),
+            );
         }
+        self.control.game_client
+            .snow_mut()
+            .set_visible(self.game_logic.weather_state().visible);
     }
 
     /// Intentional full GameLogic replace boundary (map-load install).
@@ -36,7 +33,6 @@ impl CnCGameEngine {
                 .retain(Some(Box::new(logic)), native_map, reason.clone());
             return Err(reason);
         }
-        #[cfg(feature = "game_client")]
         let epoch = match native_map
             .epoch()
             .filter(|epoch| *epoch == self.next_native_world_epoch())
@@ -52,14 +48,6 @@ impl CnCGameEngine {
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, _| {
             world.destroy_all_objects_immediate_with_effects_checked(effects)
         }) {
-            #[cfg(feature = "game_client")]
-            {
-                let cleanup = self.reject_receiving_world_candidate(logic, native_map);
-                return Err(format!(
-                    "outgoing Object retirement failed: {error}; candidate cleanup={cleanup:?}"
-                ));
-            }
-            #[cfg(not(feature = "game_client"))]
             {
                 let cleanup = self.reject_receiving_world_candidate(logic, native_map);
                 return Err(format!(
@@ -68,7 +56,6 @@ impl CnCGameEngine {
             }
         }
         // Retire old Client while old GameLogic and visual handle still exist.
-        #[cfg(feature = "game_client")]
         let pending_map_audio = match native_map
             .install_owned_worlds(&mut self.control.game_client, &mut self.render.render_pipeline)
         {
@@ -80,13 +67,6 @@ impl CnCGameEngine {
                     Err(cleanup) => format!("{error}; rejected candidate cleanup: {cleanup}"),
                 });
             }
-        };
-        #[cfg(not(feature = "game_client"))]
-        let epoch = self.next_native_world_epoch();
-        #[cfg(not(feature = "game_client"))]
-        let pending_map_audio = {
-            self.render.render_pipeline.invalidate_world_visual_state();
-            native_map.install_visuals(&mut self.render.render_pipeline)
         };
         if logic
             .view.session_view
@@ -100,7 +80,6 @@ impl CnCGameEngine {
         // frozen residual, modal WND, and popup-owned pause all disappear as
         // one boundary. Process-lifetime popup tokens then reject any late
         // callback which arrives after the new world is installed.
-        #[cfg(feature = "game_client")]
         self.host_invalidate_active_popup_for_world_boundary();
 
         self.transition.pending_match_start = None;
@@ -111,7 +90,6 @@ impl CnCGameEngine {
             &mut self.game_logic.view.session_view,
             &mut logic.view.session_view,
         );
-        #[cfg(feature = "game_client")]
         self.control.game_client.clear_pending_client_messages();
         *self.game_logic.host_mut() = logic;
         if let Some(local) = self.game_logic.local_player_id() {
@@ -120,7 +98,6 @@ impl CnCGameEngine {
         }
         self.host_admit_snow_for_world();
         self.commit_native_world_epoch(epoch);
-        #[cfg(feature = "game_client")]
         self.control.game_client
             .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
                 &self.game_logic.services.world_services,
@@ -129,7 +106,6 @@ impl CnCGameEngine {
         self.invalidate_presentation_terrain_cache();
         self.render.draw_module_name_cache.borrow_mut().clear();
         self.render.kind_name_cache.borrow_mut().clear();
-        #[cfg(feature = "game_client")]
         if matches!(
             self.game_logic.game_mode(),
             crate::game_logic::GameMode::Replay
@@ -213,7 +189,6 @@ impl CnCGameEngine {
                 )));
             }
         };
-        #[cfg(feature = "game_client")]
         let epoch = match native_map
             .epoch()
             .filter(|epoch| *epoch == self.next_native_world_epoch())
@@ -226,13 +201,9 @@ impl CnCGameEngine {
                 )));
             }
         };
-        #[cfg(not(feature = "game_client"))]
-        let epoch = self.next_native_world_epoch();
         // The retail ControlBar keeps its scheme manager through loadGame.
         // Capture the current UI binding before publishing the receiving world.
-        #[cfg(feature = "game_client")]
         let receiving_ui = game_engine::common::common_services::common_services();
-        #[cfg(feature = "game_client")]
         let control_bar_scheme = receiving_ui.ini.control_bar_scheme_handle().read().clone();
         // Immutable application policy transfers; the old live reader never does.
         // This prepares only the detached candidate and cannot reset the receiver.
@@ -250,7 +221,6 @@ impl CnCGameEngine {
         // Destroy the previous client's Drawables while its own world and the
         // C++-style ambient module callbacks still refer to that old world.
         // Some DrawModule destructors consult TheGameClient during teardown.
-        #[cfg(feature = "game_client")]
         let pending_map_audio = match native_map
             .install_owned_worlds(&mut self.control.game_client, &mut self.render.render_pipeline)
         {
@@ -263,10 +233,7 @@ impl CnCGameEngine {
                 }));
             }
         };
-        #[cfg(not(feature = "game_client"))]
-        let pending_map_audio = native_map.install_visuals(&mut self.render.render_pipeline);
 
-        #[cfg(feature = "game_client")]
         {
             let common = logic.services.world_services.common();
             *common.ini.control_bar_scheme_handle().write() = control_bar_scheme;
@@ -286,17 +253,13 @@ impl CnCGameEngine {
         self.transition.pending_match_start = None;
         // The staged map starts at the receiving client RNG position.
         // Commit the accepted map's draws even for the pose-only camera path.
-        #[cfg(feature = "game_client")]
         let staged_client_random = logic.view.session_view.client_random.clone();
         admit_staged_session_view(
             &mut self.game_logic.view.session_view,
             &mut logic.view.session_view,
             owns_session_camera,
         );
-        #[cfg(feature = "game_client")]
-        {
-            logic.view.session_view.client_random = staged_client_random;
-        }
+        logic.view.session_view.client_random = staged_client_random;
         // Campaign maps reserve slot zero for neutral. The admitted map
         // has selected its human by now, just as on a fresh campaign start.
         let saved_local = logic
@@ -304,12 +267,10 @@ impl CnCGameEngine {
             .as_ref()
             .and_then(|initial| initial.local_slot)
             .or_else(|| logic.local_player_id());
-        #[cfg(feature = "game_client")]
         self.control.game_client.clear_pending_client_messages();
         // Retire the old world's communicator before switching name-key
         // namespaces. A hidden campaign list can otherwise outlive its map
         // and reappear instead of the restored skirmish roster.
-        #[cfg(feature = "game_client")]
         if !self.host.headless && matches!(self.game_logic.game_mode(),
             crate::game_logic::GameMode::SinglePlayer | crate::game_logic::GameMode::Skirmish) {
             self.control.game_client.with_ui_effects(
@@ -328,7 +289,6 @@ impl CnCGameEngine {
         profile.mark("client_and_audio");
         let has_camera_continuation = camera_continuation.is_some() || owns_session_camera;
         self.restore_saved_view(&client_persist, camera_continuation, owns_session_camera);
-        #[cfg(feature = "game_client")]
         self.restore_terrain_presentation(terrain_visual, map_water_configuration);
         // Movement receipts belong to runtime output, not the save wire. Map
         // admission must not replay movement
@@ -354,7 +314,6 @@ impl CnCGameEngine {
         // admitted candidate starts a new game, then its saved Native state
         // (when present) restores the replay flag below, in source order.
         self.reset_replay_pacing_for_new_game();
-        #[cfg(feature = "game_client")]
         self.host_invalidate_active_popup_for_world_boundary();
 
         if entry == SaveLoadEntry::UserInterface {
@@ -373,7 +332,6 @@ impl CnCGameEngine {
     ) -> Result<(), HostLoadFailure> {
         // GameState::loadGame resets Miles before restored post-process
         // submissions. Detached staging keeps that reset behind acceptance.
-        #[cfg(feature = "game_client")]
         self.sound.menu_audio.reset();
         if let Some(audio) = self
             .application.subsystem_manager
@@ -385,15 +343,12 @@ impl CnCGameEngine {
         if let Some(local) = saved_local {
             self.current_player_id = local;
             self.match_view.local_player_id = Some(local);
-            #[cfg(feature = "game_client")]
             self.control.game_client.set_local_player_id(local as i32);
         }
-        #[cfg(feature = "game_client")]
         if entry == SaveLoadEntry::UserInterface && !self.host.headless {
             self.show_accepted_saved_load_screen().map_err(HostLoadFailure::Committed)?;
         }
         self.host_admit_snow_for_world();
-        #[cfg(feature = "game_client")]
         self.control.game_client
             .bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
                 &self.game_logic.services.world_services,
@@ -401,7 +356,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn restore_client_drawables(
         &mut self,
         client_persist: &StagedView,
@@ -469,7 +423,6 @@ impl CnCGameEngine {
         game_client_archive: Option<&crate::save_load::snapshot::GameClientArchive>,
         pending_map_audio: super::super::native_audio_effects::PendingNativeAudio,
     ) -> Result<(), HostLoadFailure> {
-        #[cfg(feature = "game_client")]
         self.restore_client_drawables(client_persist, game_client_archive)?;
         // XferLoad registers ScriptEngine before GameClient and its
         // Drawables. The saved track is queued before permanent ambient cues.
@@ -478,7 +431,6 @@ impl CnCGameEngine {
             super::super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)
                 .as_mut(),
         ).map_err(HostLoadFailure::Committed)?;
-        #[cfg(feature = "game_client")]
         if game_client_archive.is_some() {
             let logic = &self.game_logic;
             let policy = super::super::native_view_effects::receiving_native_drawable_policy_for(logic);
@@ -532,10 +484,7 @@ impl CnCGameEngine {
         });
         // Queued local gestures must not target recycled IDs in the loaded world.
         self.orders.planned_orders = Default::default();
-        #[cfg(feature = "game_client")]
-        {
-            self.orders.production_loops = Default::default();
-        }
+        self.orders.production_loops = Default::default();
         #[cfg(gpui_menu_native)]
         {
             self.orders.build_plans = Default::default();
@@ -558,7 +507,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn restore_terrain_presentation(
         &mut self,
         terrain_visual: Option<crate::save_load::snapshot::PreparedTerrainVisual>,
@@ -665,7 +613,6 @@ impl CnCGameEngine {
         client_drawables: crate::save_load::snapshot::ClientDrawableWorldSnapshot,
         campaign_state: Option<game_engine::System::CampaignManagerXferState>,
     ) {
-        #[cfg(feature = "game_client")]
         if matches!(
             self.game_logic.game_mode(),
             crate::game_logic::GameMode::Replay
@@ -690,13 +637,11 @@ impl CnCGameEngine {
         }
         // Transaction adaptation: only the successful receiving commit may
         // update controls, after its restored/default camera is installed.
-        #[cfg(feature = "game_client")]
         self.initialize_receiving_replay_controls();
         let needs_owner = campaign_state
             .as_ref()
             .is_some_and(crate::save_load::campaign_state_requires_owner);
         let challenge = campaign_state.as_ref().is_some_and(|state| state.is_challenge);
-        #[cfg(feature = "game_client")]
         if let Some(state) = campaign_state {
             self.control.game_client.campaign_manager_mut().apply_logic_chunk_state(state);
         } else {

@@ -301,7 +301,6 @@ fn w3d_ghost_archive_roundtrips_inside_world_snapshot() {
     assert_ghost(&loaded, "EmbeddedGhost", Some(42), 0);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn presentation_freezes_the_driving_ghost_owner_and_retains_its_snapshot() {
     let mut a = GameLogic::new();

@@ -207,7 +207,6 @@ impl<'a> HostScriptExecutionDriver<'a> {
             audio: None,
             terrain: None,
             ui: ui,
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: None,
         };
@@ -340,7 +339,7 @@ mod water_owner_tests;
 #[path = "object_effect_owner_tests.rs"]
 mod object_effect_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "screen_shake_phase_tests.rs"]
 mod screen_shake_phase_tests;
 

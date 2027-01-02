@@ -103,7 +103,6 @@ impl CnCGameEngine {
         }
 
         match command.as_str() {
-            #[cfg(feature = "game_client")]
             "camera_shake_save_continuation_gate" => {
                 self.host.last_gameplay_cmd = match self.run_camera_window_continuation_gate() {
                     Ok(report) => format!("camera_owner_gate_ok:{}", report.display()),
@@ -187,7 +186,7 @@ impl CnCGameEngine {
             "auto_attack" | "sticky_auto_attack" | "toggle_auto_attack" => self.runtime_host_cmd_auto_attack(&args),
             // Opt-in visual review in an isolated, running developer session.
             // Use the same terrain, particles and lighting as a live frame.
-            #[cfg(all(feature = "game_client", any(debug_assertions, feature = "dev-tools")))]
+            #[cfg(any(debug_assertions, feature = "dev-tools"))]
             "inspect_fx" if std::env::var_os("GENERALS_FX_REVIEW").is_some() => {
                 let point = |axis: &str| args.get(axis)?.parse::<f32>().ok().filter(|v| v.is_finite());
                 let name = args.get("name").map(String::as_str).unwrap_or_default();

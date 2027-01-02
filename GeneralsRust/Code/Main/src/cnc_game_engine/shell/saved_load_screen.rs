@@ -188,7 +188,6 @@ fn skirmish_load_screen_context(
     context
 }
 
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     /// Start a loading screen: its movie, music and, with a menu host, the
     /// picture GPUI draws until `end_deployment`.

@@ -13,7 +13,6 @@ use super::roster_admission::{
     HOST_SYNTHESIZED_SKIRMISH_MIN_SLOTS, admitted_human_camera_start,
     host_base_faction_from_map_side, host_synthesize_skirmish_slots,
 };
-#[cfg(feature = "game_client")]
 use super::roster_admission::{admit_challenge_player_fields, resolve_challenge_slot_randomness};
 use super::world_overlays::{
     STRUCTURE_PLACEMENT_GHOST_OPACITY, structure_placement_bib_transform,
@@ -47,7 +46,6 @@ fn replay_start_camera_uses_recorded_human_not_synthetic_observer() {
     assert_eq!(admitted_human_camera_start(&world), Some(5));
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn challenge_random_slot_feeds_receiving_player_and_presentation() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(

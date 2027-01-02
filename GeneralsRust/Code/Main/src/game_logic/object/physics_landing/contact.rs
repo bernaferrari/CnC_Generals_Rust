@@ -801,10 +801,10 @@ impl crate::game_logic::GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "tree_topple_phase_tests.rs"]
 mod tree_topple_phase_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "stun_landing_position_owner_tests.rs"]
 mod stun_landing_position_owner_tests;

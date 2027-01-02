@@ -146,10 +146,7 @@ impl RenderPipeline {
         // via `MeshClass::has_opaque_shadow_geometry`.
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
         let has_volume_casters = !volume_shadow_casters.is_empty();
-        #[cfg(feature = "game_client")]
         let remembered = self.native_terrain().is_some();
-        #[cfg(not(feature = "game_client"))]
-        let remembered = false;
         for item in &mut self.render_items {
             let scale = if !use_shadow_volumes || item.sea_mirror_only {
                 None
@@ -193,7 +190,6 @@ impl RenderPipeline {
         graphics_system: &GraphicsSystem,
     ) -> Result<()> {
         self.current_pass = Some(RenderPass::WaterPass);
-        #[cfg(feature = "game_client")]
         {
             if let Some(terrain_visual) = self.native_terrain.as_mut() {
                 terrain_visual

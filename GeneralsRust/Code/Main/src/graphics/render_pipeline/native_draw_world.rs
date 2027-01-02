@@ -58,14 +58,11 @@ pub(super) struct NativeDrawableLifetime {
     /// marked and supported. Cleared on any install/recovery transition so
     /// same-bit re-marks stay exact.
     pub(super) last_supported_condition_bits: Option<u128>,
-    #[cfg(feature = "game_client")]
     pub(super) last_mirrored_pose: Option<super::native_draw_source::MirroredDrawablePose>,
-    #[cfg(feature = "game_client")]
     pub(super) binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
 }
 // Both pose queries and scene submission must match the same installed birth.
 // An object ID alone can be recycled while an older frame is still in flight.
-#[cfg(feature = "game_client")]
 pub(super) fn matches_actor_binding(
     lifetimes: &game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
     identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -78,9 +75,7 @@ pub(super) fn matches_actor_binding(
 
 #[derive(Default)]
 pub(crate) struct NativeDrawWorld {
-    #[cfg(feature = "game_client")]
     pub(super) pending_native_props: game_client::terrain::terrain_visual::TerrainPropQueue,
-    #[cfg(feature = "game_client")]
     pub(super) pending_native_trees: game_client::terrain::terrain_visual::TerrainTreeQueue,
     pub(super) native_drawable_lifetimes:
         game_engine::common::fast_hash::FxHashMap<NativeDrawOwnerId, NativeDrawableLifetime>,
@@ -103,9 +98,7 @@ impl NativeDrawWorld {
         application_assets: Option<Arc<Mutex<crate::assets::AssetManager>>>,
     ) -> native_pose_loan::NativeInstalledPoseLoan<'a> {
         native_pose_loan::NativeInstalledPoseLoan {
-            #[cfg(feature = "game_client")]
             pending_native_props: &mut self.pending_native_props,
-            #[cfg(feature = "game_client")]
             pending_native_trees: &mut self.pending_native_trees,
             native_drawable_lifetimes: &mut self.native_drawable_lifetimes,
             live_draw_playback: &mut self.live_draw_playback,
@@ -130,12 +123,10 @@ impl RenderPipeline {
         *current = world;
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn begin_draw_tick(&mut self) -> game_client::core::scene_access::TickAccess<NativeDrawWorld> {
         self.native_draw_world.begin_tick()
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn finish_draw_tick(&mut self, access: game_client::core::scene_access::TickAccess<NativeDrawWorld>) {
         self.native_draw_world.finish_tick(access);
     }

@@ -6,10 +6,7 @@ use generals_sim::eva::EvaEvent;
 fn recipient() -> EvaRecipient {
     EvaRecipient {
         last_receipt: None,
-        #[cfg(feature = "game_client")]
         speaker: game_client::eva::Eva::new(),
-        #[cfg(not(feature = "game_client"))]
-        enabled: true,
     }
 }
 
@@ -21,22 +18,18 @@ fn receipt_repetition_does_not_reapply_enable_and_clear_new_latches() {
     owner.request(EvaEvent::UnitLost);
     let delivery = owner.take_delivery();
     assert_eq!(native.admit(&delivery), EvaAdmission::NewSession);
-    #[cfg(feature = "game_client")]
-    {
-        native
-            .speaker
-            .set_should_play(game_client::eva::EvaMessage::UpgradeComplete);
-        assert_eq!(
-            native.speaker.pending_messages(),
-            vec![
-                game_client::eva::EvaMessage::UnitLost,
-                game_client::eva::EvaMessage::UpgradeComplete
-            ]
-        );
-    }
+    native
+        .speaker
+        .set_should_play(game_client::eva::EvaMessage::UpgradeComplete);
+    assert_eq!(
+        native.speaker.pending_messages(),
+        vec![
+            game_client::eva::EvaMessage::UnitLost,
+            game_client::eva::EvaMessage::UpgradeComplete
+        ]
+    );
     assert_eq!(native.admit(&delivery), EvaAdmission::Repeated);
     assert_eq!(native.admit(&owner.take_delivery()), EvaAdmission::Repeated);
-    #[cfg(feature = "game_client")]
     assert_eq!(
         native.speaker.pending_messages(),
         vec![
@@ -55,7 +48,6 @@ fn ordered_controls_clear_prior_requests_and_admit_requests_while_disabled() {
     owner.request(EvaEvent::UnitLost);
     let delivery = owner.take_delivery();
     assert_eq!(native.admit(&delivery), EvaAdmission::NewSession);
-    #[cfg(feature = "game_client")]
     assert_eq!(
         native.speaker.pending_messages(),
         vec![game_client::eva::EvaMessage::UnitLost]
@@ -67,7 +59,6 @@ fn ordered_controls_clear_prior_requests_and_admit_requests_while_disabled() {
         EvaAdmission::Continued
     );
     assert!(!native.is_enabled());
-    #[cfg(feature = "game_client")]
     assert_eq!(
         native.speaker.pending_messages(),
         vec![game_client::eva::EvaMessage::GeneralLevelUp]
@@ -80,14 +71,12 @@ fn ordered_controls_clear_prior_requests_and_admit_requests_while_disabled() {
         EvaAdmission::Continued
     );
     assert!(native.is_enabled());
-    #[cfg(feature = "game_client")]
     assert_eq!(
         native.speaker.pending_messages(),
         vec![game_client::eva::EvaMessage::UpgradeComplete]
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn named_requests_obey_ordered_enable_clears_and_invalid_names_do_not_play() {
     use game_client::eva::EvaMessage;
@@ -120,17 +109,14 @@ fn different_worlds_and_reset_are_new_sessions_at_identical_cursors() {
     assert!(!batch_a.receipt.same_session(&batch_b.receipt));
     assert_eq!(native_a.admit(&batch_a), EvaAdmission::NewSession);
     assert_eq!(native_b.admit(&batch_b), EvaAdmission::NewSession);
-    #[cfg(feature = "game_client")]
-    {
-        assert_eq!(
-            native_a.speaker.pending_messages(),
-            vec![game_client::eva::EvaMessage::UnitLost]
-        );
-        assert_eq!(
-            native_b.speaker.pending_messages(),
-            vec![game_client::eva::EvaMessage::BuildingLost]
-        );
-    }
+    assert_eq!(
+        native_a.speaker.pending_messages(),
+        vec![game_client::eva::EvaMessage::UnitLost]
+    );
+    assert_eq!(
+        native_b.speaker.pending_messages(),
+        vec![game_client::eva::EvaMessage::BuildingLost]
+    );
     a.reset();
     a.request(EvaEvent::CashStolen);
     let restarted = a.take_delivery();
@@ -138,17 +124,14 @@ fn different_worlds_and_reset_are_new_sessions_at_identical_cursors() {
     assert_eq!(native_a.admit(&restarted), EvaAdmission::NewSession);
     drop(a);
     drop(b);
-    #[cfg(feature = "game_client")]
-    {
-        assert_eq!(
-            native_a.speaker.pending_messages(),
-            vec![game_client::eva::EvaMessage::CashStolen]
-        );
-        assert_eq!(
-            native_b.speaker.pending_messages(),
-            vec![game_client::eva::EvaMessage::BuildingLost]
-        );
-    }
+    assert_eq!(
+        native_a.speaker.pending_messages(),
+        vec![game_client::eva::EvaMessage::CashStolen]
+    );
+    assert_eq!(
+        native_b.speaker.pending_messages(),
+        vec![game_client::eva::EvaMessage::BuildingLost]
+    );
 }
 
 #[test]
@@ -186,14 +169,12 @@ fn cached_older_receipt_cannot_replay_controls_or_resurrect_cleared_requests() {
     assert!(native.is_enabled());
     assert_eq!(native.admit(&old), EvaAdmission::Repeated);
     assert!(native.is_enabled());
-    #[cfg(feature = "game_client")]
     assert_eq!(
         native.speaker.pending_messages(),
         vec![game_client::eva::EvaMessage::UpgradeComplete]
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn authored_names_share_native_order_and_cooldown_with_typed_requests() {
     use game_client::eva::{Eva, EvaFrameContext, EvaLocalPlayerContext, EvaPlayback};

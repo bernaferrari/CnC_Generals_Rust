@@ -86,7 +86,6 @@ fn authored_freeze_speed_weather_follow_receiver_without_or_with_foreign_handler
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn authored_weather_reaches_borrowed_snow_and_detached_intent_catches_up() {
     struct SnowUi<'a>(&'a mut game_client::snow::SnowManager);

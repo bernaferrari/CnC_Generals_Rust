@@ -1,8 +1,5 @@
 //! Borrowed inputs at the boundary between the host and one rendered frame.
 
-#[cfg(not(feature = "game_client"))]
-use super::{FrozenDirectDrawableSceneCandidate, FrozenDirectDrawableSceneDecision};
-#[cfg(feature = "game_client")]
 use super::{NativeFrameRenderReceiver, NativeParticleFrame};
 use glam::{Mat4, Vec3};
 
@@ -41,13 +38,9 @@ pub struct RenderFrame<'a> {
     pub delta_seconds: f32,
     pub model_loading: ModelLoading,
     pub skip_world_scene: bool,
-    #[cfg(feature = "game_client")]
     pub client: ClientFrame<'a>,
-    #[cfg(not(feature = "game_client"))]
-    pub callbacks: SceneCallbacks<'a>,
 }
 
-#[cfg(feature = "game_client")]
 pub struct ClientFrame<'a> {
     pub bridge: &'a mut game_client::render_bridge::RenderBridge,
     pub receiver: &'a mut dyn NativeFrameRenderReceiver,
@@ -58,24 +51,7 @@ pub struct ClientFrame<'a> {
     pub logic_frame: u32,
 }
 
-/// Host callbacks run synchronously against the same frozen presentation frame.
-#[cfg(not(feature = "game_client"))]
-#[derive(Default)]
-pub struct SceneCallbacks<'a> {
-    pub resolve_scene: Option<
-        &'a mut dyn FnMut(
-            &[FrozenDirectDrawableSceneCandidate],
-        ) -> Vec<FrozenDirectDrawableSceneDecision>,
-    >,
-    pub complete_physics: Option<
-        &'a mut dyn FnMut(
-            &mut crate::presentation_frame::UnitRenderInput,
-            &crate::presentation_frame::PresentationFrame,
-        ) -> std::result::Result<Option<Mat4>, String>,
-    >,
-}
-
-#[cfg(all(feature = "game_client", test))]
+#[cfg(test)]
 impl<'a> RenderFrame<'a> {
     /// Draw resident models with no elapsed time or optional effects.
     pub(crate) fn for_test(

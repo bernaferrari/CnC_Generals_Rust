@@ -162,7 +162,6 @@ mod loose_ini_authority_tests {
 #[path = "boot/armor_content.rs"]
 mod armor_content;
 
-#[cfg(feature = "game_client")]
 fn movie_install_root(archive: &str) -> Option<std::path::PathBuf> {
     let path = std::path::Path::new(archive);
     if !path.file_name()?.eq_ignore_ascii_case("INIZH.big") {
@@ -171,7 +170,7 @@ fn movie_install_root(archive: &str) -> Option<std::path::PathBuf> {
     path.parent().filter(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_owned)
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn movie_install_root_uses_the_receiving_zero_hour_archive() {
     assert_eq!(

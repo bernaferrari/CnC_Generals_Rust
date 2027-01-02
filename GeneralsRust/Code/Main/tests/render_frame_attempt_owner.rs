@@ -1,4 +1,4 @@
-#![cfg(all(feature = "game_client", feature = "integration-tests"))]
+#![cfg(feature = "integration-tests")]
 
 use game_client::core::PresentationDirectDrawableBindingKey;
 use game_client::core::game_client::{

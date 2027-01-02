@@ -1,5 +1,4 @@
 pub(crate) struct HostAudio {
-    #[cfg(feature = "game_client")]
     pub(super) menu_audio: super::menu_audio::NativeMenuAudioService,
     pub(crate) subsystem_audio_has_focus: bool,
 }
@@ -18,7 +17,6 @@ pub(crate) struct EngineStartup {
     pub(crate) max_stall_duration: Duration,
     pub(crate) health_summary_logged: bool,
     pub(crate) loading_overlay_active: bool,
-    #[cfg(feature = "game_client")]
     pub(crate) active_load_screen: Option<game_client::gui::load_screen::LoadScreenKind>,
     pub(crate) fps_rollback: Option<super::fps_limiter::FpsLimiterState>,
 }
@@ -68,22 +66,17 @@ pub(crate) struct RenderHost {
     /// intentionally not part of a snapshot: C++ reconstructs Drawable
     /// associations and clears volatile shroud history at those boundaries.
     pub(crate) host_direct_visual_world_epoch: u64,
-    #[cfg(feature = "game_client")]
     pub(crate) settled_drawables: SettledDrawables,
 }
 
 pub(crate) struct ClientControl {
     // Platform message handling
     pub(crate) message_processor: WindowMessageProcessor,
-    #[cfg(not(feature = "game_client"))]
-    pub(super) host_message_stream: game_engine::common::message_stream::MessageStream,
     // Game client — C++ parity: TheGameClient singleton, wired into Main's frame loop
     // for drawable updates and display draw. Full GameClient::update() OS-input path
     // is not used (Main owns input→commands); drawables always tick with the frame.
-    #[cfg(feature = "game_client")]
     pub(crate) game_client: game_client::core::game_client::GameClient,
     /// ControlBar selection panel (portrait + health). Presentation-fed; WND load optional.
-    #[cfg(feature = "game_client")]
     pub(crate) control_bar: game_client::gui::control_bar::ControlBar,
     /// The line of chat being typed.
     pub(super) chat_entry: super::chat_entry::ChatEntry,
@@ -118,7 +111,6 @@ pub(crate) struct ShellSession {
     /// C++ shell layout admission latch for this app.
     pub(crate) shell_menu_active: bool, // C++ parity: Shell::push("Menus/MainMenu.wnd") / Shell::pop()
     /// Slot values a replay may use, from the definitions loaded at startup.
-    #[cfg(feature = "game_client")]
     pub(super) replay_metadata_limits: game_engine::common::recorder::ReplayMenuMetadataLimits,
     pub(crate) menu_loading_tick_accumulator: Duration,
     pub(crate) menu_loading_last_tick: Instant,
@@ -145,7 +137,6 @@ pub(crate) struct SimulationDriver {
     pub(in crate::cnc_game_engine) sim_feedback:
         std::collections::VecDeque<super::tick_meta::SimFeedback>,
     /// Last logical size requested while the simulation owned the camera.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) pending_viewport_size: Option<(u32, u32)>,
     /// Simulation owner during real-time gameplay.
     pub(in crate::cnc_game_engine) sim_worker: Option<super::sim_worker::SimWorker>,
@@ -167,20 +158,15 @@ pub(crate) struct ScreenEffects {
     /// Persistent heat, wetness, disturbance and scorch fed by presented
     /// frames and shared by every environmental consumer.
     pub(crate) world_environment: crate::presentation_frame::WorldEnvironment,
-    #[cfg(feature = "game_client")]
     pub(crate) collapse_dust: super::collapse_dust::CollapseDustTracker,
-    #[cfg(feature = "game_client")]
     pub(crate) crash_breakup: super::crash_breakup::CrashBreakupTracker,
-    #[cfg(feature = "game_client")]
     pub(crate) gunfire: super::gunfire::GunfireTracker,
     /// Cached particle snapshot reused across interpolated frames while `SimWorker`
     /// owns `ParticleSystemManager`.
-    #[cfg(feature = "game_client")]
     pub(super) last_prepared_particles:
         Option<crate::graphics::render_pipeline::NativeParticleFrame>,
     /// Draw-time gas evolves while the worker owns the next logic tick.
     /// It stays with the display through every worker handoff.
-    #[cfg(feature = "game_client")]
     pub(super) gas_banks: game_client::effects::particle_renderer::GasBanks,
     /// Last logic frame whose step count was applied to client visuals.
     pub(crate) host_visual_logic_frame_applied: Option<u32>,
@@ -194,19 +180,16 @@ pub(crate) struct ScreenEffects {
 impl ScreenEffects {
     pub(super) fn reset_world(&mut self) {
         self.world_environment = Default::default();
-        #[cfg(feature = "game_client")]
-        {
-            self.collapse_dust = Default::default();
-            self.crash_breakup = Default::default();
-            self.gunfire = Default::default();
-            self.gas_banks = Default::default();
-            self.last_prepared_particles = None;
-        }
+        self.collapse_dust = Default::default();
+        self.crash_breakup = Default::default();
+        self.gunfire = Default::default();
+        self.gas_banks = Default::default();
+        self.last_prepared_particles = None;
     }
 }
 
 pub(crate) struct SaveSession {
-    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) save_capture: super::save_preview::SaveCapture,
     pub(crate) save_file_manager: SaveFileManager,
     pub(super) autosave_clock: super::autosave::AutosaveClock,
@@ -333,7 +316,6 @@ pub(crate) struct KeyState {
 
 #[derive(Default)]
 pub(crate) struct OrderInput {
-    #[cfg(feature = "game_client")]
     pub(super) pending_button_orders: Vec<super::button_orders::ButtonOrder>,
     /// C++ sticky waypoint mode (Alt hold still works; Z toggles).
     pub(crate) sticky_waypoint_mode: bool,
@@ -342,10 +324,8 @@ pub(crate) struct OrderInput {
     pub(super) planned_orders: super::modern_orders::PlannedOrders,
     pub(super) squad_care: super::squad_care::SquadCare,
     /// What the click under the pointer would set off, in words.
-    #[cfg(feature = "game_client")]
     pub(super) told: std::cell::RefCell<Option<super::foresight::Told>>,
     /// What each unit is going through, and until when to go on saying so.
-    #[cfg(feature = "game_client")]
     pub(super) plights: std::cell::RefCell<super::foresight::Plights>,
     pub(super) production_loops: super::modern_production::ProductionLoops,
     /// Sticky auto-attack (Ctrl+Shift+A): convert plain moves to attack-move.
@@ -488,7 +468,6 @@ pub(crate) struct InteractiveHost {
     pub(crate) last_gameplay_cmd: String,
     pub(super) construction: Option<super::runtime::RuntimeHostConstruction>,
     /// Optional map input for the next campaign launch from the main menu.
-    #[cfg(feature = "game_client")]
     pub(super) campaign_map_override: Option<String>,
     /// Real-person, windowed input evidence for the retail playable claim.
     /// Deliberately separate from `runtime_host_last_gameplay_cmd`.

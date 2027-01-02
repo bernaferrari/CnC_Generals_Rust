@@ -235,7 +235,6 @@ mod filter_commands {
         view_filter::ViewFilterState,
     };
     use glam::Vec3;
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit_motion_blur(
         filter: &mut ViewFilterState,
         request: &CameraMotionBlurRequest,
@@ -279,7 +278,6 @@ mod filter_commands {
         None
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit_bw(filter: &mut ViewFilterState, enabled: bool, frames: i32) {
         if enabled {
             filter.set_mode(FilterMode::BWBlackAndWhite);

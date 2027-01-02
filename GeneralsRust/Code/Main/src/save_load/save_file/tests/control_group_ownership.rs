@@ -5,7 +5,6 @@ use crate::save_load::snapshot::{
 use std::collections::{BTreeMap, HashMap};
 
 #[test]
-#[cfg(feature = "game_client")]
 fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
     let directory = tempfile::tempdir().unwrap();
     let mut saves = SaveFileManager::with_save_directory(directory.path());
@@ -131,7 +130,6 @@ fn owned_control_groups_actual_archives_keep_empty_and_peer_groups_detached() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn owned_control_groups_new_record_preserves_typed_player_team_capsule() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

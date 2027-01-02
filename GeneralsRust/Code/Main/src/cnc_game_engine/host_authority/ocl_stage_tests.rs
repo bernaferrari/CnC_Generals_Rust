@@ -5,14 +5,11 @@ use crate::save_load::{GameDifficulty, SaveFileType};
 const MAPPED_ARMOR_SOURCE: &str = "Object MappedArmorActor\n KindOf = VEHICLE\n Geometry = CYLINDER\n GeometryMajorRadius = 4\n GeometryHeight = 6\n ArmorSet\n Conditions = NONE\n Armor = SharedArmor\n DamageFX = None\n End\n Body = ActiveBody MappedArmorBody\n MaxHealth = 100\n InitialHealth = 100\n End\nEnd\nObject Application\nEnd\nObject SavedMap\nEnd\nObject SavedSolo\nEnd\nObject ActiveApplication\nEnd\nObject ActiveMap\nEnd\nObject Peer\nEnd\n";
 
 struct OclNativeStageHarness {
-    #[cfg(feature = "game_client")]
     graphics: Box<GraphicsSystem>,
-    #[cfg(feature = "game_client")]
     pipeline: Box<RenderPipeline>,
 }
 impl OclNativeStageHarness {
     fn new() -> Self {
-        #[cfg(feature = "game_client")]
         {
             let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
                 width: 32,
@@ -36,14 +33,11 @@ impl OclNativeStageHarness {
             let pipeline = Box::new(RenderPipeline::initialize(engine.clone(), &graphics).unwrap());
             Self { graphics, pipeline }
         }
-        #[cfg(not(feature = "game_client"))]
-        Self {}
     }
     fn run<R>(
         &mut self,
         run: impl FnOnce(Option<&mut dyn crate::game_logic::NativeMapAdmission>) -> R,
     ) -> R {
-        #[cfg(feature = "game_client")]
         {
             use crate::game_logic::NativeMapAdmission;
             let mut candidate =
@@ -66,8 +60,6 @@ impl OclNativeStageHarness {
             drop(attempt);
             result
         }
-        #[cfg(not(feature = "game_client"))]
-        run(None)
     }
     fn finish(self) {
         drop(self);
@@ -416,7 +408,6 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
             let saves_directory = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(saves_directory.path());
             saves.init().unwrap();
-            #[cfg(feature = "game_client")]
             {
                 let mut client =
                     Box::new(game_client::core::game_client::GameClient::new().unwrap());
@@ -431,8 +422,6 @@ fn actual_saved_map_ocl_candidate_uses_own_base_and_solo_without_mutating_active
                     )
                     .unwrap();
             }
-            #[cfg(not(feature = "game_client"))]
-            saves.save_game("mapped_armor", &source, &info()).unwrap();
             let mut archived = native
                 .run(|native| {
                     SaveFileManager::stage_saved_world_for_restore(

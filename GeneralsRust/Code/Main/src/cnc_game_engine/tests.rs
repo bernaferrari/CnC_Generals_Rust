@@ -599,7 +599,6 @@ fn map_select_new_game_dispatch_consumes_the_exact_runtime_pending_map() {
 /// The session's PlayerTemplate catalog, loaded before any NewGame
 /// (GameEngine.cpp:428 PlayerTemplate.ini). Campaign and Challenge launch
 /// resolve the selected faction in the starting session's own catalog.
-#[cfg(feature = "game_client")]
 fn campaign_player_templates() -> game_engine::common::rts::player_template::PlayerTemplateStore {
     let mut definitions =
         game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
@@ -615,7 +614,6 @@ fn campaign_player_templates() -> game_engine::common::rts::player_template::Pla
     definitions
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn campaign_launch_descriptor_precedes_stale_map_and_hud_faction() {
     let definitions = campaign_player_templates();
@@ -662,7 +660,6 @@ fn campaign_launch_descriptor_precedes_stale_map_and_hud_faction() {
     assert!(overrides.player_template.is_none());
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn challenge_launch_rejects_a_missing_or_unpaired_selected_general() {
     let definitions = campaign_player_templates();
@@ -688,7 +685,6 @@ fn challenge_launch_rejects_a_missing_or_unpaired_selected_general() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn challenge_launch_retains_the_exact_selected_template_name_and_index() {
     use game_client::gui::campaign_launch_host_bridge::HostCampaignLaunchDescriptor;
@@ -1492,7 +1488,7 @@ fn command_line_update_images_alias_is_case_insensitive() {
 }
 
 #[test]
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn menu_client_survivors_use_actual_receiving_command_owner_without_core_queue() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

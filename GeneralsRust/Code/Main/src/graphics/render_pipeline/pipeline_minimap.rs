@@ -54,7 +54,6 @@ impl RenderPipeline {
 
     pub fn set_skybox_enabled(&mut self, enabled: bool) {
         self.skybox_enabled = enabled;
-        #[cfg(feature = "game_client")]
         if let Some(terrain) = self.native_terrain.as_mut() {
             terrain.set_skybox_enabled(enabled);
         }
@@ -105,7 +104,6 @@ impl RenderPipeline {
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn apply_cached_lighting_to_terrain(&mut self, lighting: &CachedLighting) {
         if let Some(visual) = self.native_terrain.as_mut() {
             visual.set_lighting(
@@ -118,9 +116,6 @@ impl RenderPipeline {
         }
     }
 
-    #[cfg(not(feature = "game_client"))]
-    pub(super) fn apply_cached_lighting_to_terrain(&mut self, _lighting: &CachedLighting) {}
-
     /// Attempt to load the heightmap hinted by the map metadata into this pipeline's native terrain owner.
     pub fn load_heightmap_from_hint(
         &mut self,
@@ -128,115 +123,102 @@ impl RenderPipeline {
         queue: &Arc<wgpu::Queue>,
         world_bounds: Option<(Vec3, Vec3)>,
     ) -> Result<()> {
-        #[cfg(feature = "game_client")]
         if self.native_terrain.is_some() {
             self.hydrate_native_terrain_gpu(device, queue)?;
             return Ok(());
         }
 
-        #[cfg(feature = "game_client")]
-        {
-            self.radar_terrain_colors = None;
-            self.radar_terrain_colors_generation =
-                self.radar_terrain_colors_generation.wrapping_add(1);
-        }
+        self.radar_terrain_colors = None;
+        self.radar_terrain_colors_generation = self.radar_terrain_colors_generation.wrapping_add(1);
         let Some(path) = self.heightmap_hint() else {
             return Ok(());
         };
 
         info!("Loading heightmap from map hint: {}", path);
-        #[cfg(feature = "game_client")]
         {
+            let track_rules = self
+                .presentation_frame
+                .as_ref()
+                .map(|frame| frame.world_env.terrain_track_rules)
+                .unwrap_or_default();
+            let mut candidate =
+                game_client::terrain::terrain_visual::TerrainVisualImpl::new_with_track_rules(
+                    &track_rules,
+                );
+            if let Some(frame) = self.presentation_frame.as_ref() {
+                candidate.admit_water_rules(frame.world_env.terrain_water_rules);
+                candidate.admit_road_presentation(frame.world_env.terrain_roads.as_ref().clone());
+                candidate.admit_water_presentation(&frame.world_env.terrain_water)?;
+            }
+            candidate.set_skybox_enabled(self.skybox_enabled);
+            if let Some(lighting) = self
+                .presentation_frame
+                .as_ref()
+                .and_then(|frame| Self::static_terrain_lighting(&frame.world_env))
             {
-                let track_rules = self
-                    .presentation_frame
-                    .as_ref()
-                    .map(|frame| frame.world_env.terrain_track_rules)
-                    .unwrap_or_default();
-                let mut candidate =
-                    game_client::terrain::terrain_visual::TerrainVisualImpl::new_with_track_rules(
-                        &track_rules,
-                    );
-                if let Some(frame) = self.presentation_frame.as_ref() {
-                    candidate.admit_water_rules(frame.world_env.terrain_water_rules);
-                    candidate
-                        .admit_road_presentation(frame.world_env.terrain_roads.as_ref().clone());
-                    candidate.admit_water_presentation(&frame.world_env.terrain_water)?;
-                }
-                candidate.set_skybox_enabled(self.skybox_enabled);
-                if let Some(lighting) = self
-                    .presentation_frame
-                    .as_ref()
-                    .and_then(|frame| Self::static_terrain_lighting(&frame.world_env))
-                {
-                    candidate.admit_static_lighting(lighting);
-                }
-                {
-                    let visual = &mut candidate;
-                    let explicit_world_size = world_bounds.map(|bounds| {
-                        (
-                            (bounds.1.x - bounds.0.x).abs().max(1.0),
-                            (bounds.1.z - bounds.0.z).abs().max(1.0),
-                        )
-                    });
-                    visual
-                        .init_gpu_resources(device.clone(), queue.clone())
-                        .map_err(|e| anyhow::anyhow!("Terrain GPU init failed: {}", e))?;
-                    visual
-                        .load_heightmap_with_world_size(path, explicit_world_size)
-                        .map_err(|e| anyhow::anyhow!("Terrain heightmap load failed: {}", e))?;
-                    self.radar_terrain_colors = visual.freeze_radar_terrain_colors();
-                    self.radar_terrain_colors_generation =
-                        self.radar_terrain_colors_generation.wrapping_add(1);
-                    self.heightmap_world_size = Some(visual.world_size());
+                candidate.admit_static_lighting(lighting);
+            }
+            {
+                let visual = &mut candidate;
+                let explicit_world_size = world_bounds.map(|bounds| {
+                    (
+                        (bounds.1.x - bounds.0.x).abs().max(1.0),
+                        (bounds.1.z - bounds.0.z).abs().max(1.0),
+                    )
+                });
+                visual
+                    .init_gpu_resources(device.clone(), queue.clone())
+                    .map_err(|e| anyhow::anyhow!("Terrain GPU init failed: {}", e))?;
+                visual
+                    .load_heightmap_with_world_size(path, explicit_world_size)
+                    .map_err(|e| anyhow::anyhow!("Terrain heightmap load failed: {}", e))?;
+                self.radar_terrain_colors = visual.freeze_radar_terrain_colors();
+                self.radar_terrain_colors_generation =
+                    self.radar_terrain_colors_generation.wrapping_add(1);
+                self.heightmap_world_size = Some(visual.world_size());
 
-                    // Apply skybox textures if provided.
-                    if self.skybox_enabled && self.has_explicit_skybox_hint() {
-                        let textures = self.resolved_skybox_hint();
-                        let borrowed: [&str; 5] = [
-                            textures[0].as_str(),
-                            textures[1].as_str(),
-                            textures[2].as_str(),
-                            textures[3].as_str(),
-                            textures[4].as_str(),
-                        ];
-                        if let Err(err) = visual.replace_skybox_textures(&[""; 5], &borrowed) {
-                            if self.has_explicit_skybox_hint() {
-                                warn!("Failed to apply skybox textures from map/defaults: {}", err);
-                            } else {
-                                debug!(
-                                    "Skipping default skybox texture override because mounted assets do not expose the legacy fallback set: {}",
-                                    err
-                                );
-                            }
+                // Apply skybox textures if provided.
+                if self.skybox_enabled && self.has_explicit_skybox_hint() {
+                    let textures = self.resolved_skybox_hint();
+                    let borrowed: [&str; 5] = [
+                        textures[0].as_str(),
+                        textures[1].as_str(),
+                        textures[2].as_str(),
+                        textures[3].as_str(),
+                        textures[4].as_str(),
+                    ];
+                    if let Err(err) = visual.replace_skybox_textures(&[""; 5], &borrowed) {
+                        if self.has_explicit_skybox_hint() {
+                            warn!("Failed to apply skybox textures from map/defaults: {}", err);
+                        } else {
+                            debug!(
+                                "Skipping default skybox texture override because mounted assets do not expose the legacy fallback set: {}",
+                                err
+                            );
                         }
                     }
-
-                    self.pending_heightmap_hint_load = false;
-
-                    // Push lighting into the terrain visual if available.
-                    if let Some(lighting) = self
-                        .cached_terrain_lighting
-                        .as_ref()
-                        .or(self.cached_lighting.as_ref())
-                    {
-                        visual.set_lighting(
-                            lighting.sun_direction,
-                            lighting.sun_color,
-                            lighting.ambient_color,
-                            lighting.fog_color,
-                            lighting.fog_range,
-                        );
-                    }
                 }
-                candidate.set_native_prop_models(true);
-                self.native_terrain = Some(candidate);
-                self.flush_native_props();
+
+                self.pending_heightmap_hint_load = false;
+
+                // Push lighting into the terrain visual if available.
+                if let Some(lighting) = self
+                    .cached_terrain_lighting
+                    .as_ref()
+                    .or(self.cached_lighting.as_ref())
+                {
+                    visual.set_lighting(
+                        lighting.sun_direction,
+                        lighting.sun_color,
+                        lighting.ambient_color,
+                        lighting.fog_color,
+                        lighting.fog_range,
+                    );
+                }
             }
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            debug!("Terrain visual bridge disabled; skipping heightmap hint load.");
+            candidate.set_native_prop_models(true);
+            self.native_terrain = Some(candidate);
+            self.flush_native_props();
         }
         Ok(())
     }
@@ -251,7 +233,6 @@ impl RenderPipeline {
         world_bounds: (Vec3, Vec3),
         read_virtual_file: &(dyn Fn(&str) -> Option<Vec<u8>> + Sync),
     ) -> Result<bool> {
-        #[cfg(feature = "game_client")]
         {
             let hydrate = |pipeline: &mut Self| {
                 pipeline.hydrate_native_terrain_gpu_with_source_reader(
@@ -282,17 +263,11 @@ impl RenderPipeline {
                 hydrate(self)
             })
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = (device, queue, world_bounds, read_virtual_file);
-            Ok(false)
-        }
     }
 
     /// Install C++ PolygonTrigger water after either heightmap load route.
     /// Called for shell, new maps, and restore by sync_render_terrain_visual.
     pub fn sync_map_water_areas_from_presentation(&mut self) -> Option<(usize, usize)> {
-        #[cfg(feature = "game_client")]
         {
             let pres = self.presentation_frame.as_ref()?;
             let areas = pres
@@ -306,16 +281,11 @@ impl RenderPipeline {
             visual.set_map_water_areas(areas);
             Some((area_count, visual.polygon_water_mesh_count()))
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            None
-        }
     }
 
     /// Sync map roads/bridges into the terrain-road render path.
     /// Prefers frozen `PresentationWorldEnv` road/bridge segments when present.
     pub fn sync_runtime_map_roads(&mut self) -> Result<()> {
-        #[cfg(feature = "game_client")]
         {
             // When presentation is installed, roads/bridges are snapshot-owned even if
             // empty (fail-closed: no live dual-read mid-frame). Live GameLogic residual
@@ -361,9 +331,6 @@ impl RenderPipeline {
             }
         }
 
-        #[cfg(not(feature = "game_client"))]
-        {}
-
         Ok(())
     }
 
@@ -377,7 +344,6 @@ impl RenderPipeline {
         let height = (world_bounds.1.z - world_bounds.0.z).abs().max(1.0);
         self.heightmap_world_size = Some((width, height));
 
-        #[cfg(feature = "game_client")]
         if let Some(visual) = self.native_terrain.as_mut() {
             visual.set_world_size(width, height);
         }
@@ -408,7 +374,6 @@ impl RenderPipeline {
 
         // The terrain material and Draw shroud use the same frozen W3D mask.
         // The minimap still uses the unpadded logical grid above.
-        #[cfg(feature = "game_client")]
         if let Some(visual) = self.native_terrain.as_mut() {
             let projection = self
                 .presentation_frame
@@ -472,7 +437,6 @@ impl RenderPipeline {
             self.presentation_frame
                 .as_ref()
                 .map(|frame| &frame.world_env),
-            #[cfg(feature = "game_client")]
             self.native_terrain.as_ref(),
         );
         renderer.set_base_terrain_texture(base_texture)?;
@@ -483,9 +447,7 @@ impl RenderPipeline {
     fn build_minimap_terrain_base_texture(
         dimensions: MinimapDimensions,
         height_env: Option<&crate::presentation_frame::PresentationWorldEnv>,
-        #[cfg(feature = "game_client")] native_terrain: Option<
-            &game_client::terrain::terrain_visual::TerrainVisualImpl,
-        >,
+        native_terrain: Option<&game_client::terrain::terrain_visual::TerrainVisualImpl>,
     ) -> Vec<u8> {
         let width = dimensions.width.max(1);
         let height = dimensions.height.max(1);
@@ -571,31 +533,28 @@ impl RenderPipeline {
             }
         }
 
-        #[cfg(feature = "game_client")]
-        {
-            if let Some(visual) = native_terrain {
-                let samples = visual.minimap_road_samples(10);
-                let span_norm = world_span_x.max(world_span_z).max(1.0);
+        if let Some(visual) = native_terrain {
+            let samples = visual.minimap_road_samples(10);
+            let span_norm = world_span_x.max(world_span_z).max(1.0);
 
-                for sample in samples {
-                    let nx = ((sample.position.x - world_min.x) / world_span_x).clamp(0.0, 1.0);
-                    let nz = ((sample.position.z - world_min.z) / world_span_z).clamp(0.0, 1.0);
-                    let cx = (nx * (width - 1) as f32).round() as i32;
-                    let cy = (nz * (height - 1) as f32).round() as i32;
-                    let radius = ((sample.width / span_norm) * width.max(height) as f32 * 0.55)
-                        .clamp(1.0, 4.0) as i32;
-                    let blend = (0.30 + (sample.width / 14.0).clamp(0.0, 0.28)).clamp(0.22, 0.60);
-                    Self::paint_minimap_circle(
-                        &mut texture,
-                        width,
-                        height,
-                        cx,
-                        cy,
-                        radius,
-                        sample.tint_rgb,
-                        blend,
-                    );
-                }
+            for sample in samples {
+                let nx = ((sample.position.x - world_min.x) / world_span_x).clamp(0.0, 1.0);
+                let nz = ((sample.position.z - world_min.z) / world_span_z).clamp(0.0, 1.0);
+                let cx = (nx * (width - 1) as f32).round() as i32;
+                let cy = (nz * (height - 1) as f32).round() as i32;
+                let radius = ((sample.width / span_norm) * width.max(height) as f32 * 0.55)
+                    .clamp(1.0, 4.0) as i32;
+                let blend = (0.30 + (sample.width / 14.0).clamp(0.0, 0.28)).clamp(0.22, 0.60);
+                Self::paint_minimap_circle(
+                    &mut texture,
+                    width,
+                    height,
+                    cx,
+                    cy,
+                    radius,
+                    sample.tint_rgb,
+                    blend,
+                );
             }
         }
 
@@ -643,7 +602,6 @@ impl RenderPipeline {
 
 impl RenderPipeline {
     /// Sample only this pipeline's completed map hydration; no terrain singleton lookup.
-    #[cfg(feature = "game_client")]
     pub fn radar_terrain_colors_generation(&self) -> u64 {
         self.radar_terrain_colors_generation
     }
@@ -656,7 +614,6 @@ impl RenderPipeline {
         let mut out = Vec::with_capacity((RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT) as usize);
         for y in 0..RADAR_CELL_HEIGHT {
             for x in 0..RADAR_CELL_WIDTH {
-                #[cfg(feature = "game_client")]
                 {
                     let sample = radar
                         .radar_to_world(&ICoord2D::new(x as i32, y as i32))
@@ -666,11 +623,6 @@ impl RenderPipeline {
                                 .and_then(|colors| colors.color_at(position.x, position.y))
                         });
                     out.push(sample);
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    let _ = (x, y, radar);
-                    out.push(None);
                 }
             }
         }

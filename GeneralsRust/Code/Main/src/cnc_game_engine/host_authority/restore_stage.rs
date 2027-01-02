@@ -779,7 +779,7 @@ impl SaveFileManager {
         let runtime_world = runtime_stage.finish();
         Ok(StagedRestoreWorld {
             campaign_state: None,
-            #[cfg(feature = "renderer")]
+            #[cfg(feature = "game_client")]
             native_map: Default::default(),
             logic: staged,
             info: save_info,

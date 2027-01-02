@@ -530,7 +530,7 @@ impl HostObjectStore {
         self.0.failed_retirement_reason()
     }
 
-    #[cfg(any(test, all(feature = "internal", feature = "game_client", not(target_arch = "wasm32"))))]
+    #[cfg(test)]
     pub(crate) fn failed_retirement_object(&self) -> Option<&Object> {
         self.0.failed_retirement_object()
     }

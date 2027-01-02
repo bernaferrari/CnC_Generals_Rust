@@ -37,7 +37,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn focus_loss_drops_mouse_capture_without_a_release_or_double_click() {
         use game_client::input::mouse::{MouseButton as Button, MouseState};
 

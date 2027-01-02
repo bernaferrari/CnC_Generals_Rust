@@ -478,7 +478,6 @@ mod tests {
     use crate::presentation_frame::FrameObjects;
     use glam::Vec3;
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn nuclear_burst_is_observed_from_the_field_without_consuming_it() {
         let mut logic = GameLogic::new();
@@ -502,7 +501,6 @@ mod tests {
         assert_eq!(first.effects.nuclear_bursts[0].elapsed_ticks, 0);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn fresh_world_step_observes_real_movement_and_rejects_reused_ids() {
         fn unit() -> GameLogic {

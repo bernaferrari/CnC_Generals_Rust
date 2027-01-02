@@ -174,7 +174,6 @@ impl CnCGameEngine {
         let info = self.build_save_info(&slot, &label, &label, SaveFileType::AutoSave);
         #[cfg(not(target_arch = "wasm32"))]
         if let Err(error) = self.start_checkpoint(&slot, &info) {
-            #[cfg(feature = "game_client")]
             self.saves.save_capture.finish_checkpoint(false);
             log::warn!("Could not start {slot}: {error}");
             self.host_push_info_message("Could not save the automatic checkpoint.");
@@ -343,10 +342,7 @@ mod native {
             let path = self.saves.save_file_manager.get_save_path(slot);
             let expected = SlotVersion::read(&path)?;
             let save = self.capture_host_save(slot, info)?;
-            #[cfg(feature = "game_client")]
             let preview = self.capture_checkpoint_preview(&path, info.save_date);
-            #[cfg(not(feature = "game_client"))]
-            let preview = None;
             let writer = std::thread::Builder::new()
                 .name("checkpoint-writer".into())
                 .stack_size(8 * 1024 * 1024)
@@ -383,7 +379,6 @@ mod native {
                     self.saves.autosave_clock.recovery = Some(marker);
                 }
             });
-            #[cfg(feature = "game_client")]
             self.saves.save_capture.finish_checkpoint(result.is_ok());
             if let Err(error) = &result {
                 log::warn!("Could not finish {}: {error}", path.display());

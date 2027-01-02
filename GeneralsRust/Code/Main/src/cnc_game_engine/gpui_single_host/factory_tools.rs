@@ -17,7 +17,6 @@ struct Settings {
     repeat: Option<String>,
 }
 
-#[cfg(feature = "game_client")]
 fn surface_warning(c: generals_sim::environment::landscape::Cell) -> Option<(&'static str, u32)> {
     if c.concentration() > 0.08 && c.water > 0. {
         Some(("Contaminated water", 0xb6eb84ff))
@@ -392,7 +391,6 @@ impl FactoryTools {
         }
         // Inspect only published effects. No live unit lookup, extra physics
         // tick, or probe through fog when Option is held on the Mac.
-        #[cfg(feature = "game_client")]
         if let Some(air) = &frame.effects.airborne {
             use crate::fow_rendering::PresentationFowGrid;
             let env = &engine.effects.world_environment;
@@ -439,7 +437,6 @@ mod tests {
     use crate::game_logic::{GameLogic, Object, ObjectId, Player, Team, ThingTemplate};
     use crate::presentation_frame::PresentationProductionItem;
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn inspection_follows_dilution_and_road_clearance() {
         let mut c = generals_sim::environment::landscape::Cell::default();

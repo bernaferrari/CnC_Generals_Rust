@@ -63,20 +63,17 @@ fn check(world: &mut GameLogic, value: f32, enabled: bool) {
         ]
     );
     assert_eq!(world.native_view_guardband(), [value, value + 0.5]);
-    #[cfg(feature = "game_client")]
-    {
-        assert_eq!(
-            world.view.session_view.filter.filter(),
-            game_client::display::view::FilterType::MotionBlur
-        );
-        assert_eq!(
-            world.view.session_view.filter.mode(),
-            game_client::display::view::FilterMode::MBEndPanAlpha
-        );
-        // The ownerless free View is a discarded value outside the client's
-        // own unit tests (view.rs with_tactical_view); only the receiving
-        // session view above is observable.
-    }
+    assert_eq!(
+        world.view.session_view.filter.filter(),
+        game_client::display::view::FilterType::MotionBlur
+    );
+    assert_eq!(
+        world.view.session_view.filter.mode(),
+        game_client::display::view::FilterMode::MBEndPanAlpha
+    );
+    // The ownerless free View is a discarded value outside the client's
+    // own unit tests (view.rs with_tactical_view); only the receiving
+    // session view above is observable.
 }
 
 #[test]
@@ -152,7 +149,7 @@ fn authored_action(kind: ScriptActionType, value: i32) -> Box<ScriptAction> {
 }
 
 #[test]
-#[cfg(all(not(target_arch = "wasm32"), feature = "game_client"))]
+#[cfg(not(target_arch = "wasm32"))]
 fn camera_view_drain_nested_authored_blur_then_bw_applies_before_next_action() {
     super::sequential_actor_tests::isolated(
         module_path!(),

@@ -686,7 +686,6 @@ mod tests {
     /// C++ RadiusDecal.cpp:61 addDecal — host create must enqueue so
     /// `ProjectedShadowManager::collect_render_items` (forward_render.rs)
     /// draws the strike ring.
-    #[cfg(feature = "game_client")]
     #[test]
     fn create_enqueues_projected_shadow_for_forward_render() {
         let mut d = HostRadiusDecalUpdateData::default();
@@ -805,7 +804,6 @@ mod player_owner_tests {
                 .delivery_decal
                 .has_projected_shadow()
         };
-        #[cfg(feature = "game_client")]
         {
             assert!(decal(&source));
             assert!(!decal(&peer));
@@ -896,7 +894,6 @@ mod player_owner_tests {
 
     #[derive(Default)]
     struct ReceivingRadiusClient {
-        #[cfg(feature = "game_client")]
         owner: game_client::core::game_client::NativeDrawableWorld,
         local_player: u32,
     }
@@ -905,7 +902,6 @@ mod player_owner_tests {
             &mut self,
             body: impl FnOnce(&mut crate::game_logic::ScriptPresentationEffects<'_>) -> T,
         ) -> T {
-            #[cfg(feature = "game_client")]
             {
                 let mut view = ReceivingRadiusView(self.owner.borrow_native(), self.local_player);
                 body(&mut crate::game_logic::ScriptPresentationEffects {
@@ -913,13 +909,9 @@ mod player_owner_tests {
                     ..Default::default()
 })
             }
-            #[cfg(not(feature = "game_client"))]
-            body(&mut Default::default())
         }
     }
-    #[cfg(feature = "game_client")]
     struct ReceivingRadiusView<'a>(game_client::core::game_client::NativeDrawableOwner<'a>, u32);
-    #[cfg(feature = "game_client")]
     impl crate::game_logic::NativeViewEffects for ReceivingRadiusView<'_> {
         fn projected_radius_allocator(
             &mut self,
@@ -1009,9 +1001,7 @@ mod player_owner_tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     struct RadiusFixtureRetirement;
-    #[cfg(feature = "game_client")]
     impl game_client::core::game_client::NativeDrawableRetirement for RadiusFixtureRetirement {
         fn retire(
             &mut self,
@@ -1084,7 +1074,6 @@ mod player_owner_tests {
             .as_ref()
             .unwrap();
         assert!(!data.attack_area_decal.is_empty());
-        #[cfg(feature = "game_client")]
         {
             assert!(data.attack_area_decal.has_projected_shadow());
             let items = source_client
@@ -1121,7 +1110,6 @@ mod player_owner_tests {
         builder
             .restore_from_snapshot(&decoded, &mut restored)
             .unwrap();
-        #[cfg(feature = "game_client")]
         assert!(
             !restored
                 .host_object(ship)
@@ -1144,7 +1132,6 @@ mod player_owner_tests {
                 |_| {},
             );
         });
-        #[cfg(feature = "game_client")]
         assert!(
             restored
                 .host_object(ship)
@@ -1183,7 +1170,6 @@ mod player_owner_tests {
         assert!(data.targeting_reticle_decal.is_empty());
         peer.reset();
         assert_eq!(source.host_object(ship).unwrap().owner_player_id, Some(0));
-        #[cfg(feature = "game_client")]
         assert!(
             !source_client
                 .owner
@@ -1194,6 +1180,6 @@ mod player_owner_tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "host_radius_decal_update/clone_owner_tests.rs"]
 mod clone_owner_tests;

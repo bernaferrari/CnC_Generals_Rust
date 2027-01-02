@@ -73,13 +73,10 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
     candidate.view.session_view.pending_focus_previous_target = Some(Vec3::new(17., 18., 19.));
     candidate.view.session_view.scripted.script_default_camera_pitch = 0.75;
     candidate.view.session_view.pending_letterbox_visibility = vec![true, false];
-    #[cfg(feature = "game_client")]
-    {
-        candidate
-            .view.session_view
-            .filter
-            .set_filter(game_client::display::view::FilterType::MotionBlur);
-    }
+    candidate
+        .view.session_view
+        .filter
+        .set_filter(game_client::display::view::FilterType::MotionBlur);
     let rules_before = candidate.view.session_view.camera.settings;
     let clip_before = candidate.view.session_view.camera.clip_policy;
     let shake_before = candidate.view.session_view.camera.shake_policy;
@@ -126,7 +123,6 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
         candidate.view.session_view.pending_letterbox_visibility,
         vec![true, false]
     );
-    #[cfg(feature = "game_client")]
     assert_eq!(
         candidate.view.session_view.filter.filter(),
         game_client::display::view::FilterType::MotionBlur
@@ -139,7 +135,6 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
     assert_eq!(peer_before, peer.capture_camera_continuation().unwrap());
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn startup_and_restore_keep_loaded_maps_effects_and_base_catalog() {
     fn sound(name: &str) -> String {

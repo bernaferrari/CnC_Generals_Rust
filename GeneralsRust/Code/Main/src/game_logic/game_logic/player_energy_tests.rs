@@ -167,7 +167,6 @@ fn sabotage_snapshot_restores_raw_grid_and_future_deadline_without_replaying_adm
     assert_eq!(peer.roster.players[&1].power_sabotaged_till_frame, 50);
     assert_eq!(peer.roster.players[&1].power_produced, 20);
 }
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_presentation_masks_and_recovers_at_deadline_without_an_economy_tick() {
     let (mut world, _, _) = authored_world();
@@ -290,7 +289,6 @@ fn actual_money_payment_and_refund_do_not_spend_or_refund_grid_energy() {
     assert!(player.has_sufficient_energy_at(50));
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_presentation_preserves_disabled_producer_zero_and_exact_missing_owner() {
     let mut world = admitted_world();

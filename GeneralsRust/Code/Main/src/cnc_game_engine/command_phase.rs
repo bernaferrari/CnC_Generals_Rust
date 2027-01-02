@@ -161,18 +161,14 @@ impl CnCGameEngine {
             &mut dyn FnMut(&mut crate::game_logic::GameLogic),
         ) -> R,
     ) -> R {
-        #[cfg(feature = "game_client")]
         let gather = observe_match.then(|| {
             (self.host_physical_gather_evidence_eligible(), self.local_player_id_for_ui())
         });
         let pending_gather_attempts = &mut self.orders.pending_physical_gather_attempts;
         let tracked_carriers = &mut self.orders.physical_gather_carrier_ids;
         let playability = &mut self.host.interactive_playability;
-        #[cfg(feature = "game_client")]
         let ui_owner = self.control.game_client.ui_owner();
-        #[cfg(feature = "game_client")]
         let mut script_window_messages = Vec::new();
-        #[cfg(feature = "game_client")]
         let (
             mut client_frame,
             snow,
@@ -184,11 +180,8 @@ impl CnCGameEngine {
         ) = self
             .control.game_client
             .split_frame_snow_drawable_script_ui_and_hints(&mut script_window_messages);
-        #[cfg(feature = "game_client")]
         let cinematic_window = &self.application.window;
-        #[cfg(feature = "game_client")]
         let mut cinematic_cursor = |visible| cinematic_window.set_cursor_visible(visible);
-        #[cfg(feature = "game_client")]
         let cinematic_input = super::mouse::CinematicInputLoan {
             local_player: self.current_player_id,
             modes: &mut self.camera.look_at_modes,
@@ -211,7 +204,6 @@ impl CnCGameEngine {
             selection_screen: &mut self.selection.selection_start_screen,
             cursor_visible: &mut cinematic_cursor,
         };
-        #[cfg(feature = "game_client")]
         let mut ui = super::control_bar_viewport::NativeScriptUi::new(
             snow,
             &mut self.control.control_bar,
@@ -230,16 +222,12 @@ impl CnCGameEngine {
         .with_menu_audio_receipts(&self.sound.menu_audio);
         let mut audio =
             super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager);
-        #[cfg(feature = "game_client")]
         let (poses, terrain) = self
             .render.render_pipeline
             .borrow_native_installed_poses_and_terrain();
-        #[cfg(feature = "game_client")]
         let policy =
             super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
-        #[cfg(feature = "game_client")]
         let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-        #[cfg(feature = "game_client")]
         let mut view = super::native_view_effects::NativeRendererViewEffects::new(
             poses,
             &mut self.render.graphics_system,
@@ -249,7 +237,6 @@ impl CnCGameEngine {
             policy,
             &mut retirement,
         );
-        #[cfg(feature = "game_client")]
         let effects = crate::game_logic::ScriptPresentationEffects {
             pristine_bones: Some(self.application.application_assets.as_ref()),
             script_events: None,
@@ -259,20 +246,11 @@ impl CnCGameEngine {
             terrain: terrain
                 .map(|terrain| terrain as &mut dyn crate::game_logic::NativeTerrainEffects),
             ui: Some(&mut ui),
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut view),
         };
-        #[cfg(not(feature = "game_client"))]
-        let effects = crate::game_logic::ScriptPresentationEffects {
-            pristine_bones: Some(self.application.application_assets.as_ref()),
-            audio: audio.as_mut().map(|service| service.receiver()),
-            ..Default::default()
-        };
-        #[cfg(feature = "game_client")]
         let travel = (&mut self.effects.world_environment, self.current_player_id);
         let mut observe = |logic: &mut crate::game_logic::GameLogic| {
-            #[cfg(feature = "game_client")]
             travel.0.observe_travel_tick(logic, travel.1);
             if let Some((gather_eligible, local_player_id)) = gather {
                 Self::host_drain_physical_gather_dropoffs(
@@ -286,13 +264,10 @@ impl CnCGameEngine {
                 logic.complete_presentation_observations();
             }
         };
-        #[cfg(feature = "game_client")]
         let mut before = |frame| {
             client_frame.set_frame(frame);
             Some(client_frame.frame())
         };
-        #[cfg(not(feature = "game_client"))]
-        let mut before = |_| None;
         dispatch(&mut self.game_logic, effects, &mut before, &mut observe)
     }
 

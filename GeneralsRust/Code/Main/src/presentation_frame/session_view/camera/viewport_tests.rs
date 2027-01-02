@@ -295,7 +295,6 @@ fn invalid_receiving_viewport_operations_preserve_owner_pose_projection_and_hag(
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     let mut camera = SessionCamera::default();
@@ -324,7 +323,6 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     assert_eq!((observation.height(), observation.origin()), (482, (0, 0)));
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn native_hud_docking_moves_the_view_without_moving_the_camera() {
     use game_client::gui::control_bar::ControlBarViewport;

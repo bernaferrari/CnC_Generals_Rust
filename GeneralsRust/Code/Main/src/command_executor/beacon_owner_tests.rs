@@ -309,7 +309,6 @@ fn actual_host_beacon_update_observes_strict_pulse_boundary_in_its_own_radar() {
     assert_eq!(pulses(&owner), 1);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn beacon_smoke_tints_only_the_system_created_for_this_beacon() {
     use crate::game_logic::{NativeViewEffects, ScriptPresentationEffects};

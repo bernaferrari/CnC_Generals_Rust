@@ -5,7 +5,6 @@ use crate::save_load::snapshot::world_runtime_persist::{
 };
 
 #[test]
-#[cfg(feature = "game_client")]
 fn camera_owned_save_manager_interleaved_archives_preserve_full_native_pose() {
     let directory = tempfile::tempdir().unwrap();
     let mut saves = SaveFileManager::with_save_directory(directory.path());

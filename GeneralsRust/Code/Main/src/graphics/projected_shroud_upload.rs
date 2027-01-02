@@ -314,7 +314,6 @@ impl ProjectedShroudGpuUploader {
         Self::binding_for_resources(snapshot, target, &texture.view, &texture.sampler)
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn bind_receiving_terrain_texture(
         &mut self,
         snapshot: &ProjectedShroudSnapshot,

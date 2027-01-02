@@ -31,15 +31,11 @@ impl ClientControl {
     pub(super) fn at_startup(
         message_processor: WindowMessageProcessor,
         preferences: UserPreferences,
-        #[cfg(feature = "game_client")] game_client: game_client::core::game_client::GameClient,
+        game_client: game_client::core::game_client::GameClient,
     ) -> Self {
         Self {
             message_processor,
-            #[cfg(not(feature = "game_client"))]
-            host_message_stream: game_engine::common::message_stream::MessageStream::new(),
-            #[cfg(feature = "game_client")]
             game_client,
-            #[cfg(feature = "game_client")]
             control_bar: game_client::gui::control_bar::ControlBar::new(),
             chat_entry: Default::default(),
             message_feed: Default::default(),
@@ -72,7 +68,7 @@ impl CnCGameEngine {
 
     /// Prewarming normally supplies the Common mixer. Retry only when opening
     /// it failed, preserving the late startup availability check.
-    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn retry_audio_output() -> bool {
         let timer = BootStageTimer::start("boot.audio_output_stream");
         let ready = match rodio::DeviceSinkBuilder::open_default_sink() {
@@ -93,12 +89,11 @@ impl CnCGameEngine {
     }
 
     /// A page opens its output after the first click. See `open_browser_audio`.
-    #[cfg(all(feature = "game_client", target_arch = "wasm32"))]
+    #[cfg(target_arch = "wasm32")]
     pub(super) fn retry_audio_output() -> bool {
         true
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn create_startup_client(
         window: &HostWindow,
         command_line: &CommandLineArgs,
@@ -119,20 +114,16 @@ impl CnCGameEngine {
 
     pub(super) fn reset_startup_subsystems(&mut self) {
         let subsystem_reset_timer = BootStageTimer::start("boot.subsystem_reset_after_init");
-        #[cfg(feature = "game_client")]
         let reset_result = self
             .application
             .subsystem_manager
             .reset_all_receiving_client(&mut self.control.game_client);
-        #[cfg(not(feature = "game_client"))]
-        let reset_result = self.application.subsystem_manager.reset_all();
         if let Err(err) = reset_result {
             warn!("Subsystem reset after startup init failed: {}", err);
         }
         subsystem_reset_timer.finish();
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn initialize_client_content(&mut self, initial_file: String) -> anyhow::Result<()> {
         let game_text_timer = BootStageTimer::start("boot.game_text_store_load");
         self.control.game_client.ensure_game_text_store();
@@ -157,7 +148,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn initialize_client_display(&mut self, initial_file: String) -> Result<()> {
         {
             let settings = game_engine::common::global_data::read();
@@ -245,7 +235,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn initialize_client_gameplay(&mut self) {
         let game_client_tail_timer = BootStageTimer::start("boot.game_client_game_audio_init");
         if let Err(e) = self.control.game_client.init_game_subsystems() {
@@ -322,15 +311,12 @@ impl CnCGameEngine {
         )
         .map_err(anyhow::Error::msg)?;
         presentation_definitions_timer.finish();
-        #[cfg(feature = "game_client")]
         self.control
             .control_bar
             .set_receiving_cameo_images(&promotion_images);
-        #[cfg(feature = "game_client")]
         self.control
             .game_client
             .admit_receiving_ui_images(&promotion_images);
-        #[cfg(feature = "game_client")]
         self.control.game_client.admit_owned_world_animations(
             presentation_definitions.animation_templates(),
             &promotion_images,
@@ -370,7 +356,7 @@ impl CnCGameEngine {
             .map_err(anyhow::Error::msg)?;
         // The browser must return to the event loop while the legal screen
         // is visible. The load-screen pump already submitted its first frame.
-        #[cfg(all(target_arch = "wasm32", feature = "game_client"))]
+        #[cfg(target_arch = "wasm32")]
         if self.startup.active_load_screen
             == Some(game_client::gui::load_screen::LoadScreenKind::ShellGame)
         {

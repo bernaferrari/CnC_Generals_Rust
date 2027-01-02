@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "game_client")]
 fn world_with_sloped_terrain() -> GameLogic {
     let mut logic = GameLogic::new();
     let mut heights = game_client::terrain::height_map::HeightMap::new(129, 129, 160.0, 10.0);
@@ -24,7 +23,6 @@ fn world_with_sloped_terrain() -> GameLogic {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn radar_sampling_preserves_owned_slope_water_nonzero_origin_and_grid_order() {
     let mut logic = world_with_sloped_terrain();
     let mut expected = Vec::new();
@@ -66,7 +64,6 @@ fn radar_sampling_preserves_owned_slope_water_nonzero_origin_and_grid_order() {
 
 #[test]
 #[ignore = "manual CPU benchmark, no timing assertion"]
-#[cfg(feature = "game_client")]
 fn benchmark_radar_sampling_cpu() {
     let mut logic = world_with_sloped_terrain();
     let mut rescan = Vec::new();
@@ -131,7 +128,6 @@ fn radar_sampling_fallback_uses_driving_terrain_heightmap() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn radar_sampling_cached_grid_and_explicit_height_query_do_not_reenter_terrain_lock() {
     let mut logic = world_with_sloped_terrain();
     logic.host_radar_rescan_terrain();

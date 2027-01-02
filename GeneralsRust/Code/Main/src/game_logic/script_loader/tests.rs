@@ -118,20 +118,17 @@ mod tests {
     #[test]
     fn detached_weather_intent_does_not_mutate_foreign_snow_manager() {
         // C++ ScriptActions.cpp:3804 TheSnowManager->setVisible
-        #[cfg(feature = "game_client")]
-        {
-            let snow = game_client::snow::initialize_snow_manager();
-            snow.lock().expect("snow lock").set_visible(true);
-            let mut logic = crate::game_logic::GameLogic::new();
-            logic.set_weather_visible(false);
-            assert!(!logic.weather_state().visible);
-            assert!(
-                snow.lock().expect("snow lock").is_visible(),
-                "detached intent must not change another Client's snow"
-            );
-            logic.set_weather_visible(true);
-            assert!(snow.lock().expect("snow lock").is_visible());
-        }
+        let snow = game_client::snow::initialize_snow_manager();
+        snow.lock().expect("snow lock").set_visible(true);
+        let mut logic = crate::game_logic::GameLogic::new();
+        logic.set_weather_visible(false);
+        assert!(!logic.weather_state().visible);
+        assert!(
+            snow.lock().expect("snow lock").is_visible(),
+            "detached intent must not change another Client's snow"
+        );
+        logic.set_weather_visible(true);
+        assert!(snow.lock().expect("snow lock").is_visible());
     }
 
     #[test]
@@ -593,19 +590,16 @@ End\n";
         assert_eq!(frame.cliff_info_ndxes, [1, 0, 0, 0]);
         assert_eq!(frame.cliff_info[1], blend.cliff_info[0]);
         assert_eq!(frame.extra_blend_tile_ndxes, [5, 6, 7, 8]);
-        #[cfg(feature = "game_client")]
-        {
-            let received = frame.to_height_map();
-            assert_eq!(received.cliff_info_ndxes, vec![1, 0, 0, 0]);
-            assert_eq!(received.cliff_info[1].tile_index, 4);
-            assert_eq!(received.cliff_info[1].u2, 0.0625);
-            assert!(received.cliff_info[1].flip);
-            let mut hm = received;
-            hm.assign_extra_blend_tile_ndxes(blend.extra_blend_tile_ndxes.clone());
-            assert_eq!(hm.extra_blend_tile_ndxes, vec![5, 6, 7, 8]);
-            assert_eq!(hm.get_extra_blend_tile_index(0, 0), 5);
-            assert_eq!(hm.get_extra_blend_tile_index(1, 1), 8);
-        }
+        let received = frame.to_height_map();
+        assert_eq!(received.cliff_info_ndxes, vec![1, 0, 0, 0]);
+        assert_eq!(received.cliff_info[1].tile_index, 4);
+        assert_eq!(received.cliff_info[1].u2, 0.0625);
+        assert!(received.cliff_info[1].flip);
+        let mut hm = received;
+        hm.assign_extra_blend_tile_ndxes(blend.extra_blend_tile_ndxes.clone());
+        assert_eq!(hm.extra_blend_tile_ndxes, vec![5, 6, 7, 8]);
+        assert_eq!(hm.get_extra_blend_tile_index(0, 0), 5);
+        assert_eq!(hm.get_extra_blend_tile_index(1, 1), 8);
     }
 
     fn dict_int(toc_id: u32, value: i32) -> Vec<u8> {

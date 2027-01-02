@@ -122,7 +122,6 @@ fn default_cash_and_reserved_neutral_calibrate_prepared_admission() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn game_info_conversion_preserves_zero_and_unsigned_cash() {
     isolated(

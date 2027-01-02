@@ -15,7 +15,7 @@ mod command_phase;
 #[path = "post_command_update.rs"]
 mod post_command_update;
 use post_command_update::LiveFrame;
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "recorder_owner_tests.rs"]
 mod recorder_owner_tests;
 /// A bounded loan of this instance across its synchronous logic phases.

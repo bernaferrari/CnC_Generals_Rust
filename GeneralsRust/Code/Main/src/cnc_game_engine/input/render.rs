@@ -59,7 +59,6 @@ impl CnCGameEngine {
 
     /// While the worker advances the match, the host displays its saved view.
     pub(super) fn displayed_camera(&self) -> &crate::presentation_frame::camera::SessionCamera {
-        #[cfg(feature = "game_client")]
         if let Some(display) = self.game_logic.displayed() {
             return &display.view.camera;
         }
@@ -95,7 +94,7 @@ impl CnCGameEngine {
         // Sample every live pose on the same side of Metal drawable
         // acquisition. Waiting only on retained draws alternated a long
         // interval with a near-zero one at the full-scene handoff.
-        #[cfg(all(target_os = "macos", feature = "game_client"))]
+        #[cfg(target_os = "macos")]
         let drawable_wait = (self.game_logic.is_simulating() || self.async_full_tick_eligible())
             .then(|| {
                 let awaiting_pose = self.game_logic.is_simulating()
@@ -103,7 +102,7 @@ impl CnCGameEngine {
                 self.render.ww3d.lock().reserve_window_drawable(awaiting_pose)
             });
         let result = self.render_frozen_frame();
-        #[cfg(all(target_os = "macos", feature = "game_client"))]
+        #[cfg(target_os = "macos")]
         if let Some(wait) = drawable_wait {
             self.render.ww3d.lock().release_window_drawable();
             self.render.render_pipeline.include_drawable_wait(wait);
@@ -121,7 +120,6 @@ impl CnCGameEngine {
         self.present_wheel_zoom(Instant::now());
         self.render.render_pipeline.reset_surface_presented();
         let render_started = Instant::now();
-        #[cfg(feature = "game_client")]
         if self.sync_ui_screen_size() {
             self.apply_pending_display_mode();
         }
@@ -149,33 +147,24 @@ impl CnCGameEngine {
         let (use_shadow_decals, occluded_luminance) = self.last_presentation_frame.as_deref()
             .filter(|_| !skip_world_scene)
             .map_or((false, None), |frame| (frame.scene.use_shadow_decals, frame.scene.occluded_luminance));
-        #[cfg(feature = "game_client")]
         let decoupled_meta = self.published_render_meta().cloned();
-        #[cfg(not(feature = "game_client"))]
-        let decoupled_meta: Option<Arc<super::tick_meta::PublishedTickMeta>> = None;
-        #[cfg(feature = "game_client")]
         let decoupled_view = self.game_logic.displayed().map(|display| display.view.clone());
-        #[cfg(feature = "game_client")]
         if self.game_logic.is_simulating() {
             anyhow::ensure!(
                 decoupled_meta.is_some() && self.can_retain_scene(),
                 "Retained draw requires matching terrain and a collected scene"
             );
         }
-        #[cfg(feature = "game_client")]
         self.stage_waypoint_overlay(skip_world_scene, decoupled_meta.as_deref());
 
-        #[cfg(feature = "game_client")]
-        {
-            if !skip_world_scene && matches!(self.transition.current_state, GameState::Menu) {
-                let prev = self.shell.menu_world_frames_rendered;
-                self.shell.menu_world_frames_rendered += 1;
-                if prev < 3 {
-                    info!(
-                        "Menu world render frame {}/3 (skip=false for first time)",
-                        self.shell.menu_world_frames_rendered
-                    );
-                }
+        if !skip_world_scene && matches!(self.transition.current_state, GameState::Menu) {
+            let prev = self.shell.menu_world_frames_rendered;
+            self.shell.menu_world_frames_rendered += 1;
+            if prev < 3 {
+                info!(
+                    "Menu world render frame {}/3 (skip=false for first time)",
+                    self.shell.menu_world_frames_rendered
+                );
             }
         }
 
@@ -190,15 +179,12 @@ impl CnCGameEngine {
         let DrawTiming { draw_tick, interpolation_alpha, .. } = timing;
         let camera = self.prepare_draw_camera(
             timing,
-            #[cfg(feature = "game_client")]
             decoupled_view.as_ref(),
-            #[cfg(feature = "game_client")]
             decoupled_meta.as_deref(),
         );
         self.stage_scene_inputs();
         self.stage_selection_overlay(camera, skip_world_scene, use_shadow_decals, occluded_luminance);
         let camera_position = camera.camera_position;
-        #[cfg(feature = "game_client")]
         self.draw_native_frame(NativeDraw {
             camera,
             timing,
@@ -208,20 +194,6 @@ impl CnCGameEngine {
             decoupled_meta: decoupled_meta.as_deref(),
             decoupled_view,
         })?;
-        #[cfg(not(feature = "game_client"))]
-        self.render.render_pipeline.execute(
-            &mut self.render.graphics_system,
-            crate::graphics::render_pipeline::RenderFrame {
-                view: &camera.view_matrix,
-                projection: &camera.projection_matrix,
-                eye: camera_position,
-                delta_seconds: render_time_delta,
-                model_loading,
-                skip_world_scene,
-                callbacks: Default::default(),
-            },
-            None,
-        )?;
         self.commit_scene_feedback();
         log::trace!(target: "presentation_clock",
             "scene draw={} epoch={} frame={} surface={} tick={} worker={} scheduled={:.5} blend={:.5} eye={:.4},{:.4},{:.4} items={} terrain={} {}",
@@ -266,9 +238,7 @@ impl CnCGameEngine {
                 self.transition.current_state
             );
         }
-        #[cfg(feature = "game_client")]
         self.control.game_client.decrement_cinematic_overlay_frame();
-        #[cfg(feature = "game_client")]
         self.flush_display_capture();
         Ok(())
     }
@@ -295,7 +265,6 @@ impl CnCGameEngine {
     }
 
     fn stage_scene_inputs(&mut self) {
-        #[cfg(feature = "game_client")]
         if !self.game_logic.is_simulating()
             && let Some(frame) = self.last_presentation_frame.as_ref()
         {
@@ -319,7 +288,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn collect_draw_radius_items(&mut self) -> Vec<game_client::effects::decals::DecalRenderItem> {
         let live_terrain_decals = self
             .last_presentation_frame
@@ -378,7 +346,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn stage_waypoint_overlay(
         &mut self,
         skip_world_scene: bool,
@@ -428,11 +395,9 @@ impl CnCGameEngine {
         render_time_delta: f32,
     ) -> DrawTiming {
         self.render.render_pipeline.begin_presentation_draw(self.last_presentation_frame.as_ref());
-        #[cfg(feature = "game_client")]
         if let Some(frame) = self.last_presentation_frame.as_ref() {
             self.render.render_pipeline.hear_falls(&self.effects.gunfire.falls, &self.effects.gunfire.charges, &self.effects.gunfire.knocks, frame.frame.0);
         }
-        #[cfg(feature = "game_client")]
         if self.game_logic.is_simulating() && let Some(worker) = self.simulation.sim_worker.as_ref()
             && let Some(step) = worker.next_world_step()
         {
@@ -502,8 +467,8 @@ impl CnCGameEngine {
     fn prepare_draw_camera(
         &mut self,
         timing: DrawTiming,
-        #[cfg(feature = "game_client")] decoupled_view: Option<&super::native_frame_receiver::DrawView>,
-        #[cfg(feature = "game_client")] decoupled_meta: Option<&super::tick_meta::PublishedTickMeta>,
+        decoupled_view: Option<&super::native_frame_receiver::DrawView>,
+        decoupled_meta: Option<&super::tick_meta::PublishedTickMeta>,
     ) -> DrawCamera {
         let DrawTiming { draw_tick, interpolation_alpha, .. } = timing;
         let lock = if self.game_logic.is_simulating() {
@@ -516,23 +481,16 @@ impl CnCGameEngine {
         let continuous = self.camera.tracking_selection
             || following
             || self.camera.look_at_modes.look_at_host_is_scrolling();
-        #[cfg(feature = "game_client")]
         let (camera, camera_target) = if let Some(view) = decoupled_view {
             (&view.camera, view.target)
         } else {
             let view = &self.game_logic.view.session_view;
             (&view.camera, view.target)
         };
-        #[cfg(not(feature = "game_client"))]
-        let (camera, camera_target) = (
-            &self.game_logic.view.session_view.camera,
-            self.game_logic.view.session_view.target,
-        );
         let camera_base_pos = camera.camera_position;
         let camera_zoom = camera.camera_zoom;
         let raw_view_matrix = camera.view_matrix;
         let projection_matrix = camera.projection_matrix;
-        #[cfg(feature = "game_client")]
         let camera_viewport = camera.viewport;
         // The worker can advance the tracked unit before the host runs
         // LookAt again. Sample its actual mesh displacement in that case.
@@ -569,7 +527,6 @@ impl CnCGameEngine {
             (self.clock.render_limit.present_camera(camera_base_pos, interpolation_alpha, continuous && !advanced), camera_zoom)
         };
         let view_matrix = self.clock.render_limit.displayed_view(camera_base_pos, raw_view_matrix);
-        #[cfg(feature = "game_client")]
         {
             let ui = self.control.game_client.in_game_ui_subsystem();
             let camera = crate::graphics::radar_view::RadarCamera::capture_from_parts(
@@ -610,7 +567,6 @@ impl CnCGameEngine {
         let DrawCamera { camera_position, camera_zoom, view_matrix, projection_matrix } = camera;
         // RTS3DScene::Flush draws projected shadows on every rendered world,
         // including the shell map, before the gameplay selection overlay.
-        #[cfg(feature = "game_client")]
         let native_shadows = {
             self.render.render_pipeline.set_reuse_collected_items(self.game_logic.is_simulating());
             let assets = &self.application.application_assets;
@@ -624,8 +580,6 @@ impl CnCGameEngine {
                 },
             )
         };
-        #[cfg(not(feature = "game_client"))]
-        let native_shadows = false;
 
         // Screen-space health bars and drag marquee use the frozen presentation.
         if !skip_world_scene && matches!(self.transition.current_state, GameState::InGame | GameState::Paused)
@@ -659,14 +613,11 @@ impl CnCGameEngine {
                     (display_w as f32, display_h as f32),
                 );
             let ground_markers = self.collect_ground_marker_circles();
-            #[cfg(feature = "game_client")]
             let hovered_drawable = self
                 .control.game_client
                 .in_game_ui_subsystem()
                 .map(|ui| ui.hovered_object_id())
                 .filter(|id| *id != 0);
-            #[cfg(not(feature = "game_client"))]
-            let hovered_drawable = None;
             use crate::graphics::selection_renderer::{
                 BlobShadows, SelectionInput, SelectionOptions, SelectionView,
                 enqueue_selection_render,
@@ -708,7 +659,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn prepare_scene_projection(
         &mut self,
         camera: DrawCamera,
@@ -763,7 +713,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn capture_draw_particles(
         &mut self,
         camera: DrawCamera,
@@ -800,7 +749,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn prepare_draw_particles(
         &mut self,
         camera: DrawCamera,
@@ -1043,7 +991,6 @@ impl CnCGameEngine {
         prepared_particles
     }
 
-    #[cfg(feature = "game_client")]
     fn apply_pending_display_mode(&mut self) {
         let Some(mode) = self.control.game_client.take_pending_display_mode() else {
             return;
@@ -1062,7 +1009,6 @@ impl CnCGameEngine {
         self.sync_ui_screen_size();
     }
 
-    #[cfg(feature = "game_client")]
     fn sync_ui_screen_size(&mut self) -> bool {
         let size = self.application.window.inner_size();
         if size.width == 0 || size.height == 0 {
@@ -1078,7 +1024,6 @@ impl CnCGameEngine {
         true
     }
 
-    #[cfg(feature = "game_client")]
     fn flush_display_capture(&mut self) {
         // C++ W3DDisplay::takeScreenShot writes user-data sshotNNN.bmp of the backbuffer.
         if let Some(path) = self
@@ -1118,7 +1063,6 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(feature = "game_client")]
 include!("native_draw.rs");
 
 #[cfg(test)]

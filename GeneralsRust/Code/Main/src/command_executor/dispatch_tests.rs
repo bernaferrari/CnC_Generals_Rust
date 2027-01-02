@@ -1252,7 +1252,6 @@ fn new_task_snaps_action_dock_off_pad_via_find_position_around() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn worker_mine_weapon_drops_cargo_only_after_its_accepted_attack() {
     use crate::fixture_content::supply_status::SupplyStatusRecorder;

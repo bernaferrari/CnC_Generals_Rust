@@ -117,14 +117,7 @@ impl InputAges {
 }
 
 pub(in crate::cnc_game_engine) fn client_frame(engine: &CnCGameEngine) -> u32 {
-    #[cfg(feature = "game_client")]
-    {
-        engine.control.game_client.get_frame()
-    }
-    #[cfg(not(feature = "game_client"))]
-    {
-        engine.match_view.logic_frame.unwrap_or(0)
-    }
+    engine.control.game_client.get_frame()
 }
 
 fn age(now: Instant, then: Option<Instant>) -> Result<Option<u64>, String> {
@@ -195,13 +188,10 @@ impl CnCGameEngine {
                 ),
                 rotation_timing: camera.rotation,
                 rotation_registers: camera.rotation_registers.capture(),
-                #[cfg(feature = "game_client")]
                 filter: Some((
                     camera.native_filter_scroll,
                     camera.native_filter_previous_target,
                 )),
-                #[cfg(not(feature = "game_client"))]
-                filter: None,
                 completed_view: camera.view_matrix,
                 camera_settings: camera.settings,
                 clip_policy: camera.clip_policy,
@@ -209,7 +199,6 @@ impl CnCGameEngine {
                 follow_snap_immediate: camera.camera_follow_snap_immediate,
                 constraints: camera.constraints,
                 planned_orders: SavedPlans::capture(&self.orders.planned_orders),
-                #[cfg(feature = "game_client")]
                 production_loops: self
                     .orders
                     .production_loops
@@ -224,8 +213,6 @@ impl CnCGameEngine {
                         ProductionContinuation::Empty,
                         ProductionContinuation::Repeat,
                     ),
-                #[cfg(not(feature = "game_client"))]
-                production_loops: ProductionContinuation::Empty,
                 #[cfg(gpui_menu_native)]
                 blueprints: self
                     .capture_pending_plans()
@@ -239,7 +226,6 @@ impl CnCGameEngine {
     }
 
     pub(crate) fn admit_camera_continuation(&mut self, continuation: NativeCameraContinuation) {
-        #[cfg(feature = "game_client")]
         {
             let (scroll, previous_target) = continuation.1.filter.unwrap_or_default();
             let camera = &mut self.game_logic.view.session_view.camera;
@@ -253,7 +239,6 @@ impl CnCGameEngine {
         camera.settings = continuation.1.camera_settings;
         camera.constraints = continuation.1.constraints;
         self.orders.planned_orders = continuation.1.planned_orders.restore(&self.game_logic);
-        #[cfg(feature = "game_client")]
         if let ProductionContinuation::Repeat(loops) = continuation.1.production_loops {
             self.orders.production_loops = loops.restore(
                 &self.game_logic,

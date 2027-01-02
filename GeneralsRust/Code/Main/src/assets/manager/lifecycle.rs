@@ -60,21 +60,21 @@ impl AssetManager {
     /// Used by the headless campaign runner's exact source-bone queries.
     pub(crate) async fn init_cpu_content(&mut self) -> Result<()> {
         self.init_content(
-            #[cfg(feature = "renderer")]
+            #[cfg(feature = "game_client")]
             None,
         )
         .await
     }
 
     /// Initialize the asset manager and its receiving graphics resources.
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub async fn init(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
         self.init_content(Some((device, queue))).await
     }
 
     async fn init_content(
         &mut self,
-        #[cfg(feature = "renderer")]
+        #[cfg(feature = "game_client")]
         graphics: Option<(&wgpu::Device, &wgpu::Queue)>,
     ) -> Result<()> {
         debug!("Initializing AssetManager");
@@ -148,7 +148,7 @@ impl AssetManager {
         // Pristine bone sampling uses the exact mounted source W3D model and
         // does not need a texture device. Normal application startup still
         // initializes textures at this exact point in its ordered setup.
-        #[cfg(feature = "renderer")]
+        #[cfg(feature = "game_client")]
         if let Some((device, queue)) = graphics
             && let Err(e) = self.texture_manager.init(device, queue)
         {
@@ -443,7 +443,7 @@ impl AssetManager {
 }
 
 /// Initialize the global asset manager
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
     init_asset_manager_with_sources(device, queue, &[], None, |_| Ok(()))
         .await
@@ -452,7 +452,7 @@ pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> R
 
 /// Transfer immutable CPU inputs while initialization still exclusively owns
 /// the actual mounted manager, before render/audio borrowers can race it.
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub(crate) async fn init_asset_manager_with_sources<T>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -485,7 +485,6 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
 
     let sources = capture(&mut manager)?;
 
-    #[cfg(feature = "game_client")]
     let menu_audio = manager.audio_manager.engine_audio().cloned();
     let application_assets = Arc::new(Mutex::new(manager));
     {
@@ -499,7 +498,6 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
 
     // Dispatch after publication, outside both locks. Without a bound audio
     // owner, the first scripted event is responsible for starting playback.
-    #[cfg(feature = "game_client")]
     if let Some(audio) = menu_audio {
         crate::assets::audio::play_sound_through_the_audio(&audio, "Shell");
     }

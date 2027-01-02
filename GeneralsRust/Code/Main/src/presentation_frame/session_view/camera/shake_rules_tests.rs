@@ -151,7 +151,6 @@ fn saved_rule_owner_preserves_next_shake_and_new_impulse_future_without_peer_mut
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn real_fx_nugget_uses_receiving_rule_owner_despite_foreign_global_and_reused_ids() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

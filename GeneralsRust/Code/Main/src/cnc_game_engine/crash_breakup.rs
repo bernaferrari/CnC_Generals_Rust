@@ -3,7 +3,6 @@
 //! their arcs even when the authored final blow-up removes the hull first.
 //! Presentation-only state owned by this engine instance; never saved and
 //! never read by the simulation (the saved `CrashSkid` carries the impact).
-#![cfg(feature = "game_client")]
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::presentation_frame::PresentationFrame;
 use game_client::effects::particle_renderer::{CrashBreakup, CRASH_BREAKUP_SECONDS};

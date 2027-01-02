@@ -335,7 +335,6 @@ fn original_cpp_callback_matches_slot_selection_cleanup_and_effect_order() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn native_transition_world_location_uses_canonical_yaw_and_full_affine_transform() {
     use crate::game_logic::{Object, ObjectId, Team, ThingTemplate};

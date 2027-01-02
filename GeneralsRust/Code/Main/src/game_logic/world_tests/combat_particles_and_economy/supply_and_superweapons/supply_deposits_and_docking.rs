@@ -179,7 +179,6 @@ fn collector_deposits_partial_load_when_last_box_deletes_warehouse() {
     assert_eq!(payouts[0].carried_amount, world.supply_box_value() as u32);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn supply_center_pays_each_removed_box_and_skips_empty_drawable_callbacks() {
     use crate::fixture_content::supply_status::SupplyStatusRecorder;

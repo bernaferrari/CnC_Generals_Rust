@@ -407,7 +407,6 @@ impl CnCGameEngine {
             .or(self.last_presentation_frame.as_deref())
             .and_then(|pres| pres.world_env.sample_height(world_pos.x, world_pos.z))
             .unwrap_or_else(|| {
-                #[cfg(feature = "game_client")]
                 if let Some(display) = self.game_logic.displayed() {
                     return display.view.target.y;
                 }

@@ -177,7 +177,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod native_birth_observation_tests {
     #[test]
     fn birth_context_observes_both_driving_owner_guards_through_save_foundation() {

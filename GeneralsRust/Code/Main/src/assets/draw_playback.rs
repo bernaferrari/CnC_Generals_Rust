@@ -280,6 +280,6 @@ mod native_pose_identity_tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "draw_playback_aux_owner_tests.rs"]
 mod auxiliary_owner_tests;

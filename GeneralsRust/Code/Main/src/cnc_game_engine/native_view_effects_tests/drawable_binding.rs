@@ -270,7 +270,6 @@ fn actual_factory_birth_installs_receiving_drawable_before_immediate_query_and_i
             self.runtime.projected_radius_allocator()
         }
 
-        #[cfg(feature = "game_client")]
         fn body_visual_changed(
             &mut self,
             change: &crate::game_logic::NativeBodyVisualChange,

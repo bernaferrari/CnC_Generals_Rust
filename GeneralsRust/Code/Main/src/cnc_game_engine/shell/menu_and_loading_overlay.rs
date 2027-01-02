@@ -72,24 +72,16 @@ impl CnCGameEngine {
     }
 
     pub(super) fn gameplay_ui_active(&self) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            // Menu/shell transitions can run before InGameUI is installed.
-            self.game_logic.script_input_enabled()
-                && self
-                    .control
-                    .game_client
-                    .in_game_ui_subsystem()
-                    .map(|ui| ui.get_input_enabled())
-                    .unwrap_or(false)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            false
-        }
+        // Menu/shell transitions can run before InGameUI is installed.
+        self.game_logic.script_input_enabled()
+            && self
+                .control
+                .game_client
+                .in_game_ui_subsystem()
+                .map(|ui| ui.get_input_enabled())
+                .unwrap_or(false)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn load_screen_game_mode(
         mode: GameMode,
     ) -> game_client::gui::load_screen::LoadScreenGameMode {
@@ -107,7 +99,6 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn select_cpp_load_screen(
         &self,
         mode: GameMode,
@@ -131,7 +122,6 @@ impl CnCGameEngine {
         )
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn prepare_cpp_load_screen_for_mode(
         &mut self,
         mode: GameMode,
@@ -140,7 +130,6 @@ impl CnCGameEngine {
         self.startup.active_load_screen = self.select_cpp_load_screen(mode, loading_save_game);
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn load_screen_init_context(
         &self,
     ) -> game_client::gui::load_screen::LoadScreenInitContext {
@@ -226,7 +215,6 @@ impl CnCGameEngine {
             self.startup.loading_phase = DEFAULT_LOADING_PHASE.to_string();
         }
 
-        #[cfg(feature = "game_client")]
         {
             if self.startup.loading_overlay_active {
                 return Ok(());
@@ -249,7 +237,6 @@ impl CnCGameEngine {
 
     /// One loading operation. Its audio and RNG loans end before map mutation
     /// resumes.
-    #[cfg(feature = "game_client")]
     pub(super) fn with_load_screen<R>(
         &mut self,
         operation: impl FnOnce(&mut game_client::gui::load_screen::LoadScreen<'_>) -> R,
@@ -268,7 +255,6 @@ impl CnCGameEngine {
 
     /// Advance the pre-map movie once, then return control to winit, which
     /// delivers focus and close events between decoder steps.
-    #[cfg(feature = "game_client")]
     pub(super) fn advance_load_screen_prelude(&mut self, pending: &mut PendingMatchStart) -> bool {
         use game_client::gui::load_screen::PreludeStep;
         let now = Instant::now();
@@ -296,7 +282,6 @@ impl CnCGameEngine {
             self.startup.loading_phase = "Startup complete".to_string();
         }
 
-        #[cfg(feature = "game_client")]
         self.end_deployment();
     }
 
@@ -343,32 +328,29 @@ impl CnCGameEngine {
             }
         }
 
-        #[cfg(feature = "game_client")]
-        {
-            if self.startup.active_load_screen.is_some() {
-                #[cfg(gpui_menu_native)]
-                let percent = self.startup.last_reported_progress * 100.0;
-                #[cfg(gpui_menu_native)]
-                if let Some(screen) = self
-                    .application
-                    .gpui_menu
-                    .as_mut()
-                    .and_then(|host| host.native_loading.as_mut())
-                {
-                    for control in &mut screen.controls {
-                        if let crate::gpui_menu::MenuControl::Progress {
-                            percent: value,
-                            label,
-                        } = control
-                        {
-                            *value = percent.round() as u8;
-                            label.clone_from(&self.startup.loading_phase);
-                        }
+        if self.startup.active_load_screen.is_some() {
+            #[cfg(gpui_menu_native)]
+            let percent = self.startup.last_reported_progress * 100.0;
+            #[cfg(gpui_menu_native)]
+            if let Some(screen) = self
+                .application
+                .gpui_menu
+                .as_mut()
+                .and_then(|host| host.native_loading.as_mut())
+            {
+                for control in &mut screen.controls {
+                    if let crate::gpui_menu::MenuControl::Progress {
+                        percent: value,
+                        label,
+                    } = control
+                    {
+                        *value = percent.round() as u8;
+                        label.clone_from(&self.startup.loading_phase);
                     }
                 }
-                if self.startup.last_reported_progress >= 1.0 {
-                    self.with_load_screen(|load| load.finish_loading());
-                }
+            }
+            if self.startup.last_reported_progress >= 1.0 {
+                self.with_load_screen(|load| load.finish_loading());
             }
         }
 
@@ -448,10 +430,7 @@ impl CnCGameEngine {
         info!(
             "hide_gameplay_layouts: ControlBar / in-game layout teardown (shell overlay owns UI)"
         );
-        #[cfg(feature = "game_client")]
-        {
-            self.hide_owned_control_bar();
-        }
+        self.hide_owned_control_bar();
     }
 
     /// Bind the receiving world and command bridge to the match HUD.

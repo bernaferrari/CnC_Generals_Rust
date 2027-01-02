@@ -30,7 +30,6 @@ where
 
 impl CnCGameEngine {
 
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_apply_presentation_control_bar(
         &mut self,
         frame: &crate::presentation_frame::PresentationFrame,
@@ -79,7 +78,6 @@ impl CnCGameEngine {
         if let Some((timings, started)) = self.host.update_timings.as_mut().zip(started) {
             timings.snapshot_build = started.elapsed();
         }
-        #[cfg(feature = "game_client")]
         {
             self.effects.collapse_dust.observe(&frame, &self.game_logic);
             self.effects.crash_breakup.observe(&frame, &self.game_logic);
@@ -102,7 +100,6 @@ impl CnCGameEngine {
         &mut self,
         frame: &mut crate::presentation_frame::PresentationFrame,
     ) {
-        #[cfg(feature = "game_client")]
         {
             frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
             if let Some(map) = self.render.render_pipeline.native_terrain() {
@@ -150,8 +147,6 @@ impl CnCGameEngine {
                 Err(error) => log::warn!("receiving laser geometry unavailable: {error}"),
             }
         }
-        #[cfg(not(feature = "game_client"))]
-        let _ = frame;
     }
 
     pub(in crate::cnc_game_engine) fn host_build_presentation(
@@ -180,7 +175,6 @@ impl CnCGameEngine {
                 false,
             )?;
         self.show_new_messages(&pres);
-        #[cfg(feature = "game_client")]
         self.host_apply_presentation_control_bar(&pres);
         // C++ does not evaluate victory on the load frame.
         pres.match_info.match_over = false;
@@ -188,7 +182,6 @@ impl CnCGameEngine {
         self.match_view.over = Some(false);
         self.match_view.boot_victory_condition = Some(None);
         self.outcome.match_over = false;
-        #[cfg(feature = "game_client")]
         {
             // A map/load seed can transition directly to InGame before the
             // next logic tick reaches `host_tick_game_client_presentation_shell`.
@@ -227,7 +220,6 @@ impl CnCGameEngine {
         })
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn presentation_draw_module_names_from_template(
         cache: &NameCache<String>,
         template: &str,
@@ -260,7 +252,6 @@ impl CnCGameEngine {
 
     /// Bind the frozen roster and poses on both initial load and normal ticks.
     /// This establishes clear-frame identity without advancing client time.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_sync_presentation_direct_drawables(
         &mut self,
         presentation_time_frozen: bool,
@@ -304,7 +295,6 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(feature = "game_client")]
 use {
     crate::graphics::render_pipeline::NativeDrawSource,
     crate::presentation_frame::{PresentationDirectHostDrawable, PresentationFrame},
@@ -316,11 +306,9 @@ use {
     std::borrow::Cow,
 };
 
-#[cfg(feature = "game_client")]
 type NativeSources<'a> = FxHashMap<u32, NativeDrawSource<'a>>;
 
 /// All client mutations for one publication share the same epoch, viewer and audio policy.
-#[cfg(feature = "game_client")]
 struct DirectDrawableFrame<'a> {
     pres: &'a Arc<PresentationFrame>,
     host_epoch: u64,
@@ -329,7 +317,6 @@ struct DirectDrawableFrame<'a> {
     hotkey_groups: Cow<'a, FxHashMap<u32, i8>>,
 }
 
-#[cfg(feature = "game_client")]
 impl<'a> DirectDrawableFrame<'a> {
     fn audio_player(direct: &PresentationDirectHostDrawable) -> i32 {
         direct
@@ -643,6 +630,6 @@ impl<'a> DirectDrawableFrame<'a> {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "detached_replay_tests.rs"]
 mod detached_replay_tests;

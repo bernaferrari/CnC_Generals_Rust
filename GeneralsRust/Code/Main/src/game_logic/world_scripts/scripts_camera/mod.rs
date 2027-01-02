@@ -394,7 +394,7 @@ mod script_nearest_button;
 #[cfg(test)]
 mod script_nearest_button_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod camera_completion_cpp_tests;
 
 #[cfg(test)]
@@ -402,7 +402,7 @@ mod camera_admission_cpp_tests;
 
 mod debug_freeze;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod camera_fade_owner_tests;
 
 #[cfg(test)]

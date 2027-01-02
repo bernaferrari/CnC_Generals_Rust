@@ -135,7 +135,6 @@ mod tests {
         assert!(PresentationTerrainMotion::from_logic(&first).paused);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
     fn retail_shell_transport_wake() {
@@ -185,7 +184,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn receiving_terrain_motion_shares_visible_reefs_across_modes() {
         use crate::game_logic::{GameMode, Object, ThingTemplate};
         let mut world = GameLogic::new();
@@ -207,7 +205,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn receiving_terrain_motion_only_shelters_with_visible_structures() {
         use crate::game_logic::{Object, ThingTemplate};
         let mut world = GameLogic::new();
@@ -237,7 +234,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn receiving_terrain_motion_tracks_visible_horizontal_hull_travel() {
         use crate::game_logic::{Object, ThingTemplate};
         let mut world = GameLogic::new();
@@ -289,7 +285,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn absent_receiving_script_observation_is_not_an_ambient_default() {
         assert!(PresentationTerrainMotion::default().native().is_err());
     }

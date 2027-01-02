@@ -1,7 +1,7 @@
 //! Player, skirmish, challenge, replay, and LAN roster admission plus GENREP
 //! recording setup for match start.
 
-#[cfg(all(feature = "network", feature = "game_client"))]
+#[cfg(feature = "network")]
 use std::time::Duration;
 
 use log::{info, warn};
@@ -12,7 +12,7 @@ use crate::game_logic::script_loader::{
     load_chunky_map, parse_player_start_waypoints_from_chunky, parse_runtime_sides_from_chunky,
 };
 use crate::game_logic::{GameLogic, PlayerTemplateIdentity};
-#[cfg(all(feature = "network", feature = "game_client"))]
+#[cfg(feature = "network")]
 use crate::lock_or_recover;
 use crate::skirmish_config::{
     GameRulesSnapshot, SkirmishMatchConfig, SkirmishPlayerTemplateSelection, SkirmishSlotConfig,
@@ -88,7 +88,6 @@ fn host_synthesized_player_template(faction: &str) -> (String, SkirmishPlayerTem
 
 /// C++ GameLogic.cpp:1482-1497 — count occupied non-observer teams from a
 /// network lobby's GameInfo to gate `MultiplayerScripts.scb` installation.
-#[cfg(feature = "game_client")]
 fn replay_info_num_teams(info: &game_engine::common::recorder::ReplayGameInfo) -> i32 {
     let mut num_teams = 0;
     let mut last_team = -1;
@@ -117,7 +116,6 @@ pub(super) fn admitted_human_camera_start(world: &GameLogic) -> Option<i32> {
         .map(|slot| slot.start_position)
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn admit_challenge_player_fields(
     world: &mut GameLogic,
     player_id: u32,
@@ -151,7 +149,6 @@ pub(super) fn admit_challenge_player_fields(
     Ok(())
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn resolve_challenge_slot_randomness(
     slots: &mut [SkirmishSlotConfig],
     colors: &mut [i32],
@@ -323,7 +320,7 @@ impl CnCGameEngine {
     }
 
     /// Freeze endpoint identities before the lobby can be reset by Loading.
-    #[cfg(all(feature = "network", feature = "game_client"))]
+    #[cfg(feature = "network")]
     pub(super) fn lan_launch_config(
         &self,
         skirmish: Option<&SkirmishMatchConfig>,
@@ -342,7 +339,7 @@ impl CnCGameEngine {
             .ok_or_else(|| "A LAN match needs at least two players.".into())
     }
 
-    #[cfg(all(feature = "network", feature = "game_client"))]
+    #[cfg(feature = "network")]
     pub(in crate::cnc_game_engine) fn leave_lan_game(
         &mut self,
         reason: String,
@@ -356,7 +353,7 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    #[cfg(all(feature = "network", feature = "game_client"))]
+    #[cfg(feature = "network")]
     pub(super) fn start_lan_loading_wait(
         &mut self,
         config: crate::live_multiplayer::LiveMultiplayerConfig,
@@ -489,12 +486,12 @@ impl CnCGameEngine {
                     world, &config, mode, effects,
                 )
             }) {
-                #[cfg(all(feature = "network", feature = "game_client"))]
+                #[cfg(feature = "network")]
                 {
                     self.leave_lan_game(error)?;
                     return Ok(RosterAdmission::Aborted);
                 }
-                #[cfg(not(all(feature = "network", feature = "game_client")))]
+                #[cfg(not(feature = "network"))]
                 {
                     warn!("Rejecting LAN GameInfo admission before map load: {error}");
                     self.return_to_main_menu_after_match()?;
@@ -540,7 +537,6 @@ impl CnCGameEngine {
         Ok(RosterAdmission::Admitted(skirmish))
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn admit_challenge_game_info(
         &mut self,
         map_name: &str,
@@ -696,7 +692,6 @@ impl CnCGameEngine {
             // C++ Recorder.cpp:583-605 records the real LAN / GameSpy lobby,
             // and GameLogic.cpp:1479-1500 installs MultiplayerScripts.scb when
             // numTeams > 1.
-            #[cfg(feature = "game_client")]
             if let Some((mut info, local)) = self
                 .control.game_client
                 .network_recording_lobby(mode == GameMode::Internet)

@@ -31,14 +31,7 @@ fn bits(matrix: Mat4) -> [u32; 16] {
 }
 
 fn filter() -> Option<(glam::Vec2, Vec3)> {
-    #[cfg(feature = "game_client")]
-    {
-        Some((glam::Vec2::new(0.125, -0.25), Vec3::new(11.0, 13.0, 17.0)))
-    }
-    #[cfg(not(feature = "game_client"))]
-    {
-        None
-    }
+    Some((glam::Vec2::new(0.125, -0.25), Vec3::new(11.0, 13.0, 17.0)))
 }
 
 #[test]
@@ -106,7 +99,6 @@ fn paired_world_snapshot_preserves_full_completed_view_without_peer_or_hag_step(
     state.admit_session_camera_fields(&mut source.view.session_view.camera);
     source.view.session_view.camera.view_matrix = view;
     source.view.session_view.target = state.camera_target;
-    #[cfg(feature = "game_client")]
     {
         let (scroll, previous) = filter().unwrap();
         source.view.session_view.camera.native_filter_scroll = scroll;

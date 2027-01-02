@@ -79,7 +79,6 @@ struct Effects {
     position: Vec3,
 }
 impl NativeViewEffects for Effects {
-    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         change: &crate::game_logic::NativeBodyVisualChange,
@@ -90,18 +89,15 @@ impl NativeViewEffects for Effects {
         Ok(false)
     }
 
-    #[cfg(feature = "game_client")]
     fn retire_physical_object_drawable(
         &mut self,
         _: &crate::game_logic::NativeObjectRetirement<'_>,
     ) -> Result<(), String> {
         Err("camera-only fixture cannot physically retire native Drawables".into())
     }
-    #[cfg(feature = "game_client")]
     fn host_epoch(&self) -> u64 {
         1
     }
-    #[cfg(feature = "game_client")]
     fn admit_factory_drawable(
         &mut self,
         _: crate::game_logic::NativeFactoryDrawableSource,
@@ -149,7 +145,6 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
             audio: None,
             terrain: None,
             ui: None,
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut view),
             pristine_bones: None,
@@ -241,7 +236,6 @@ fn short_mmb_defaults_keep_first_setter_motion_then_cancel_second_and_sample_pos
                 audio: None,
                 terrain: None,
                 ui: None,
-                #[cfg(feature = "game_client")]
                 headless_particles: None,
                 view: Some(&mut second_view),
                 pristine_bones: None,
@@ -292,7 +286,6 @@ fn reset_and_mmb_default_share_minimum_hag_floor_without_mutating_peer() {
             audio: None,
             terrain: None,
             ui: None,
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut view),
             pristine_bones: None,

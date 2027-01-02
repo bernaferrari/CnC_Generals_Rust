@@ -68,7 +68,6 @@ fn absolute_drawable_scale_round_trips_without_reapplying_template_scale() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn foreign_client_scale_cannot_replace_receiving_absolute_host_scale() {
     use game_client::core::game_client::{DrawableId, GameClient};

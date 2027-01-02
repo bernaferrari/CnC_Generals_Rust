@@ -2,9 +2,7 @@
 use super::mouse::ScriptedCameraPlayerCancel;
 use super::*;
 use crate::game_logic::mission_scripts::CameraMotionBlurRequest;
-#[cfg(feature = "game_client")]
 use generals_sim::terrain::TerrainHeightMap;
-#[cfg(feature = "game_client")]
 use game_client::display::{
     view::{FilterMode, FilterType, Point3},
     view_filter::ViewFilterState,
@@ -42,7 +40,6 @@ fn projected_filter_scroll(
     }
 }
 
-#[cfg(feature = "game_client")]
 fn reset_filter_selection(filter: &mut ViewFilterState) {
     // Source View::reset selects its no-effect default. Shader metadata is not
     // a new owner and is not cleared by assigning the View's filter selector.
@@ -51,7 +48,6 @@ fn reset_filter_selection(filter: &mut ViewFilterState) {
 
 /// The actual camera owner borrowed through one current-frame filter completion.
 /// A source build advances transform shakers, but never HAG/scalar view clocks.
-#[cfg(feature = "game_client")]
 pub(super) struct NativeFilterCameraContext<'a> {
     pub look_at_modes: &'a mut super::mouse::LookAtHostModes,
     pub target: &'a mut Vec3,
@@ -60,7 +56,6 @@ pub(super) struct NativeFilterCameraContext<'a> {
     pub world_bounds: (Vec3, Vec3),
     pub terrain: &'a TerrainHeightMap,
 }
-#[cfg(feature = "game_client")]
 impl NativeFilterCameraContext<'_> {
     pub(super) fn finish(
         &mut self,
@@ -97,7 +92,6 @@ impl NativeFilterCameraContext<'_> {
 }
 
 /// Use both logical targets and the projection belonging to this draw.
-#[cfg(feature = "game_client")]
 pub(super) fn update_filter_scroll(
     camera: &mut crate::presentation_frame::camera::SessionCamera,
     target: Vec3,
@@ -113,7 +107,6 @@ pub(super) fn update_filter_scroll(
 }
 
 impl CnCGameEngine {
-    #[cfg(feature = "game_client")]
     pub(super) fn reset_native_filter_selection(&mut self) {
         reset_filter_selection(&mut self.game_logic.view.session_view.filter);
         self.game_logic.view.session_view.camera.native_filter_scroll = glam::Vec2::ZERO;
@@ -124,7 +117,7 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

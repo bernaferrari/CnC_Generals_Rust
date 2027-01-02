@@ -112,7 +112,6 @@ fn terrain_drag(
     Some(Vec3::new(delta.x, 0., delta.z))
 }
 
-#[cfg(feature = "game_client")]
 impl super::super::native_frame_receiver::DrawView {
     /// Preview one coalesced drag from the original displayed view. The
     /// receiving world still handles the queued input and its side effects.
@@ -586,7 +585,6 @@ impl CnCGameEngine {
         self.camera.look_at_modes
             .lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
 
-        #[cfg(feature = "game_client")]
         self.inject_game_client_mouse_scroll(delta_y);
 
         // C++ LookAtXlat wheel -> View::zoomIn/Out: HAG +/- 10wu per detent,
@@ -829,7 +827,6 @@ impl CnCGameEngine {
                     {
                         self.pointer.mouse_position = (pose.pixel.0 as f32, pose.pixel.1 as f32);
                         self.pointer.mouse_cursor_seen = true;
-                        #[cfg(feature = "game_client")]
                         if let Some(cursor) = game_client::gui::MouseCursor::from_i32(pose.cursor) {
                             self.control.game_client
                                 .in_game_ui_subsystem_mut()
@@ -975,17 +972,10 @@ impl CnCGameEngine {
                 .is_playback(),
         ) {
             let cursor = {
-                #[cfg(feature = "game_client")]
-                {
-                    self.control.game_client
-                        .in_game_ui_subsystem()
-                        .expect("receiving InGameUI initialized")
-                        .mouse_cursor() as i32
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    0
-                }
+                self.control.game_client
+                    .in_game_ui_subsystem()
+                    .expect("receiving InGameUI initialized")
+                    .mouse_cursor() as i32
             };
             let world = self.game_logic.host_mut();
             world.timing.replay_pending.record_camera_owned(
@@ -1072,7 +1062,6 @@ impl CnCGameEngine {
         }
         // C++ SelectionXlat.cpp:425-446 + HintSpy.cpp:26-35 — hover always
         // posts MSG_MOUSEOVER_* even when the cursor icon is unchanged.
-        #[cfg(feature = "game_client")]
         if let Err(error) = self.sync_mouse_hover() {
             log::error!("receiving hover unavailable: {error}");
             return;
@@ -1446,26 +1435,23 @@ impl CnCGameEngine {
     /// C++ W3DDisplay.cpp:1883-1900 draws the software cursor then letterbox
     /// bars on top. Live has only the OS cursor, so hide it over the bars.
     fn sync_letterbox_os_cursor_visibility(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            if self.camera.look_at_modes.look_at_host_mouse_locked() {
-                return;
-            }
-            let fade = self.control.game_client.letterbox_overlay_fade();
-            let enabled = self.control.game_client.letterbox_overlay_enabled();
-            let (width, height) = super::super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
-            let width = width as f32;
-            let height = height as f32;
-            let plan =
-                game_client::display::display_fx::letterbox_plan(width, height, fade, enabled);
-            let my = self.pointer.mouse_position.1;
-            let over_bar = (plan.draw_top && my < plan.bar_height)
-                || (plan.draw_bottom && my >= height - plan.bar_height);
-            let hidden = self.camera.look_at_modes.letterbox_os_cursor_hidden;
-            if over_bar != hidden {
-                self.application.window.set_cursor_visible(!over_bar);
-                self.camera.look_at_modes.letterbox_os_cursor_hidden = over_bar;
-            }
+        if self.camera.look_at_modes.look_at_host_mouse_locked() {
+            return;
+        }
+        let fade = self.control.game_client.letterbox_overlay_fade();
+        let enabled = self.control.game_client.letterbox_overlay_enabled();
+        let (width, height) = super::super::types::logical_window_extent_for_mode(&self.application.window, self.host.headless);
+        let width = width as f32;
+        let height = height as f32;
+        let plan =
+            game_client::display::display_fx::letterbox_plan(width, height, fade, enabled);
+        let my = self.pointer.mouse_position.1;
+        let over_bar = (plan.draw_top && my < plan.bar_height)
+            || (plan.draw_bottom && my >= height - plan.bar_height);
+        let hidden = self.camera.look_at_modes.letterbox_os_cursor_hidden;
+        if over_bar != hidden {
+            self.application.window.set_cursor_visible(!over_bar);
+            self.camera.look_at_modes.letterbox_os_cursor_hidden = over_bar;
         }
     }
 
@@ -1811,7 +1797,6 @@ mod modern_camera_tests {
             (1280., 720.), target.y, (624., 360.), (656., 360.)).unwrap(), 0.001));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn preview_grab_matches_live_camera_after_clamp_and_reversal() {
         use crate::cnc_game_engine::native_frame_receiver::DrawView;
@@ -1848,7 +1833,6 @@ mod modern_camera_tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn preview_grab_rejects_unavailable_or_stationary_views() {
         use crate::cnc_game_engine::native_frame_receiver::DrawView;

@@ -844,9 +844,6 @@ fn collect_remaining_blob_shadows(
     native_shadows: bool,
     interp: &super::order_lines::InterpPoint<'_>,
 ) -> Vec<GroundCircle> {
-    #[cfg(not(feature = "game_client"))]
-    let slope = Vec2::ZERO;
-    #[cfg(feature = "game_client")]
     let slope = frame.world_env.terrain_global_lights[0]
         .map(|light| Vec3::from_array(light.render_light_pos()))
         .map(game_client::terrain::terrain_visual::shadow_slope)

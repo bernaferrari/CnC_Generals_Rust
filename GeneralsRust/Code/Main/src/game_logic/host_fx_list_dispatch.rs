@@ -331,7 +331,7 @@ impl crate::game_logic::GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "host_fx_owner_tests.rs"]
 mod owner_tests;
 
@@ -422,7 +422,6 @@ mod emission_player_owner_tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn actual_emp_attachment_observes_each_receiving_world_and_encoded_restore() {
         use crate::game_logic::CombatParticleKind;
         use game_client::effects::particle_manager::GameClientRandomVariable;

@@ -66,7 +66,6 @@ impl NativeViewEffects for Observe {
         self.particles.as_mut()
     }
 
-    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         change: &crate::game_logic::NativeBodyVisualChange,
@@ -637,7 +636,6 @@ fn reset_callbacks_see_empty_id_lookup_while_registered_objects_remain_ordered()
         observed_nested_child: bool,
     }
     impl NativeViewEffects for ResetLookupProbe {
-        #[cfg(feature = "game_client")]
         fn body_visual_changed(
             &mut self,
             change: &crate::game_logic::NativeBodyVisualChange,
@@ -892,7 +890,6 @@ fn bulk_retirement_preserves_prior_queue_then_registration_and_containment_order
         child: ObjectId,
     }
     impl NativeViewEffects for OrderedProbe {
-        #[cfg(feature = "game_client")]
         fn body_visual_changed(
             &mut self,
             change: &crate::game_logic::NativeBodyVisualChange,

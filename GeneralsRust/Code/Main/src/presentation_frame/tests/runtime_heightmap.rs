@@ -46,17 +46,14 @@ fn runtime_heightmap_roundtrip_preserves_samples() {
     };
     assert!(hm.is_usable());
     assert!(!PresentationRuntimeHeightmap::default().is_usable());
-    #[cfg(feature = "game_client")]
-    {
-        let back = PresentationRuntimeHeightmap::from_height_map(&hm.to_height_map());
-        assert_eq!(back.heights, hm.heights);
-        assert_eq!(back.width, 2);
-        assert_eq!(back.extra_blend_tile_ndxes, vec![0, 5, 0, 2]);
-        assert_eq!(back.blended_tiles, hm.blended_tiles);
-        assert_eq!(back.extra_blended_tiles, hm.extra_blended_tiles);
-        assert_eq!(back.cliff_info, hm.cliff_info);
-        assert_eq!(back.cliff_info_ndxes, hm.cliff_info_ndxes);
-    }
+    let back = PresentationRuntimeHeightmap::from_height_map(&hm.to_height_map());
+    assert_eq!(back.heights, hm.heights);
+    assert_eq!(back.width, 2);
+    assert_eq!(back.extra_blend_tile_ndxes, vec![0, 5, 0, 2]);
+    assert_eq!(back.blended_tiles, hm.blended_tiles);
+    assert_eq!(back.extra_blended_tiles, hm.extra_blended_tiles);
+    assert_eq!(back.cliff_info, hm.cliff_info);
+    assert_eq!(back.cliff_info_ndxes, hm.cliff_info_ndxes);
 }
 
 #[test]

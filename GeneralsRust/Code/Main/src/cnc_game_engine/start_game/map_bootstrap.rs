@@ -126,7 +126,6 @@ pub(super) fn resolve_map_activation_lighting(
         .primary_object_lighting
         .filter(|lighting| lighting.object_light_active);
     let object = (map_has_lighting || object_primary.is_some()).then(|| CachedLighting {
-        #[cfg(feature = "game_client")]
         dynamic_lights: Vec::new(),
         sun_direction: env
             .sun_direction
@@ -146,7 +145,6 @@ pub(super) fn resolve_map_activation_lighting(
     // independently of whether a W3D object directional light is enabled.
     let terrain_primary = env.primary_terrain_lighting;
     let terrain = (map_has_lighting || terrain_primary.is_some()).then(|| CachedLighting {
-        #[cfg(feature = "game_client")]
         dynamic_lights: Vec::new(),
         sun_direction: env
             .sun_direction
@@ -197,7 +195,6 @@ impl CnCGameEngine {
         if mode != GameMode::Skirmish || !Self::map_name_is_shell(&map_name) {
             return map_name;
         }
-        #[cfg(feature = "game_client")]
         {
             let setup_handle = self.control.game_client.skirmish_setup();
             let setup = lock_or_recover(&setup_handle);
@@ -395,7 +392,6 @@ impl CnCGameEngine {
             Err(err) => warn!("Failed to load terrain visual for '{}': {}", map_name, err),
         }
 
-        #[cfg(feature = "game_client")]
         if let Some(visual) = render_pipeline.native_terrain_mut() {
             visual.hydrate_mounted_water_track_textures(|filename| {
                 lock_or_recover(application_assets).read_terrain_wake_texture(filename)

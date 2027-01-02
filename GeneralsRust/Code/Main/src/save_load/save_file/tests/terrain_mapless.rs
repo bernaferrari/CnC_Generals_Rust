@@ -270,7 +270,6 @@ fn mapless_coarse_height_public_roundtrip_needs_no_raw_or_authored_map() {
                     .is_empty()
             );
             assert_eq!(source.snapshot_terrain_heights_for_path_grid().unwrap(), samples);
-            #[cfg(feature = "game_client")]
             {
                 let projection = source.terrain_heightmap_snapshot().unwrap();
                 let max_height = samples.iter().copied().fold(1.0_f32, f32::max);

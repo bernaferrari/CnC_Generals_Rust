@@ -70,17 +70,14 @@ mod chat_entry;
 mod chat_owner;
 mod clear_game_data;
 mod command_phase;
-#[cfg(feature = "game_client")]
 mod button_orders;
 mod control_bar_viewport;
-#[cfg(feature = "game_client")]
 mod observer_counts;
 mod dispatch;
 mod display_clock;
 mod eva_delivery;
 mod fps_limiter;
 mod render_limit;
-#[cfg(feature = "game_client")]
 mod scene_options;
 pub use render_limit::RATES as PRESENTATION_RATES;
 mod golden_capture;
@@ -99,21 +96,17 @@ pub(crate) mod crash_breakup;
 pub(crate) mod gunfire;
 pub(crate) mod slide_spray;
 mod receiving_menu_bridge;
-#[cfg(feature = "game_client")]
 mod map_cache_io;
-#[cfg(feature = "game_client")]
 mod menu_audio;
-#[cfg(feature = "game_client")]
 mod minimap_bridge;
 mod modern_builders;
 mod construction_grid;
-#[cfg(feature = "game_client")]
 mod foresight;
 mod modern_orders;
 mod squad_care;
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 mod clip_file;
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod rewind;
 mod modern_production;
 mod mouse;
@@ -121,17 +114,14 @@ mod startup_definition_source;
 mod startup_ini_content;
 mod startup_ini_inputs;
 mod startup_worker_owner;
-#[cfg(feature = "game_client")]
 mod client_phases;
 mod native_display;
 mod native_view_effects;
-#[cfg(feature = "game_client")]
 mod native_visual_time;
 pub(crate) use crate::assets::object_ini_boot;
 pub use crate::match_host::start_standalone_game;
 pub use object_ini_boot::{StandaloneStartupSources, load_standalone_startup_sources};
 mod options_bridge;
-#[cfg(feature = "game_client")]
 mod presentation_materials;
 mod presentation_terrain_cache;
 mod recorded_effects;
@@ -139,7 +129,6 @@ mod match_owner;
 mod sim_worker;
 mod tick_meta;
 mod popup_pause;
-#[cfg(feature = "game_client")]
 mod quit_menu_bridge;
 mod retirement_guard;
 use retirement_guard::NativeBoundaryFailure;
@@ -201,19 +190,13 @@ mod camera_continuation;
 pub(crate) use camera_continuation::NativeCameraContinuation;
 
 mod replay_lifecycle;
-#[cfg(feature = "game_client")]
 mod replay_fork;
 
-#[cfg(feature = "game_client")]
 mod replay_window;
-
-#[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
-mod replay_probe_paths;
 
 mod map_native_admission;
 pub(crate) mod native_audio_effects;
 
 mod diplomacy_owner;
 
-#[cfg(feature = "game_client")]
 mod native_frame_receiver;

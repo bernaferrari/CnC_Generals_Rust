@@ -3,13 +3,10 @@
 use super::*;
 use installed_draw_pose::{NativeCameraPoseUnavailable, ObjectVisualState};
 
-#[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
 pub struct NativeInstalledPoseLoan<'a> {
-    #[cfg(feature = "game_client")]
     pub(super) pending_native_props: &'a mut game_client::terrain::terrain_visual::TerrainPropQueue,
-    #[cfg(feature = "game_client")]
     pub(super) pending_native_trees: &'a mut game_client::terrain::terrain_visual::TerrainTreeQueue,
     pub(super) native_drawable_lifetimes: &'a mut game_engine::common::fast_hash::FxHashMap<
         NativeDrawOwnerId,
@@ -27,7 +24,7 @@ pub struct NativeInstalledPoseLoan<'a> {
     pub(super) animation_sync_ms: u32,
 }
 impl RenderPipeline {
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     pub(crate) fn admit_native_drawable_binding(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -40,7 +37,6 @@ impl RenderPipeline {
     /// Admit every post-sync Client binding of one presentation update.
     /// Same per-binding validation as `admit_native_drawable_binding`, through
     /// one loan; each binding touches only its owner's module range.
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit_native_drawable_bindings<'i>(
         &mut self,
         bindings: impl IntoIterator<
@@ -66,13 +62,11 @@ impl RenderPipeline {
     }
 }
 impl NativeInstalledPoseLoan<'_> {
-    #[cfg(feature = "game_client")]
     pub(crate) fn bind_native_prop_epoch(&mut self, epoch: u64) {
         self.pending_native_props.bind_epoch(epoch);
         self.pending_native_trees.bind_epoch(epoch);
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit_pending_native_trees(
         &mut self,
         terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
@@ -95,14 +89,12 @@ impl NativeInstalledPoseLoan<'_> {
 
     /// The authored tree callback borrows assets independently of the
     /// renderer pose callbacks delivered during the same transient birth.
-    #[cfg(feature = "game_client")]
     pub(crate) fn tree_assets(
         &self,
     ) -> Option<std::sync::Arc<std::sync::Mutex<crate::assets::AssetManager>>> {
         self.application_assets.clone()
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit_tree_with_assets(
         terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
         request: generals_presentation::draw::TerrainTreeAddRequest,
@@ -121,9 +113,7 @@ impl NativeInstalledPoseLoan<'_> {
 
     pub(crate) fn reborrow(&mut self) -> NativeInstalledPoseLoan<'_> {
         NativeInstalledPoseLoan {
-            #[cfg(feature = "game_client")]
             pending_native_props: &mut *self.pending_native_props,
-            #[cfg(feature = "game_client")]
             pending_native_trees: &mut *self.pending_native_trees,
             native_drawable_lifetimes: &mut *self.native_drawable_lifetimes,
             live_draw_playback: &mut *self.live_draw_playback,
@@ -141,7 +131,6 @@ impl NativeInstalledPoseLoan<'_> {
     }
 
     /// The Drawable itself can exist even when a Draw module has no mesh.
-    #[cfg(feature = "game_client")]
     pub(crate) fn matches_object_drawable_binding(
         &self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -158,7 +147,6 @@ impl NativeInstalledPoseLoan<'_> {
         self.animation_sync_ms
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn installed_track_width(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -206,7 +194,6 @@ impl NativeInstalledPoseLoan<'_> {
     }
     /// Stamp the actual post-sync Client lifetime on the existing Draw owner.
     /// A changed key requires a real Destroy/Creating producer, never relabeling.
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit_binding(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -222,7 +209,6 @@ impl NativeInstalledPoseLoan<'_> {
     }
 
     /// `admit_binding` with the owner's Draw-module state keys supplied.
-    #[cfg(feature = "game_client")]
     fn admit_binding_for_modules(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -267,7 +253,6 @@ impl NativeInstalledPoseLoan<'_> {
         Ok(())
     }
     /// Validate the actual object constructor even when it has no Draw modules.
-    #[cfg(feature = "game_client")]
     pub(crate) fn validate_object_retirement(
         &self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -323,7 +308,6 @@ impl NativeInstalledPoseLoan<'_> {
         }
         Ok(())
     }
-    #[cfg(feature = "game_client")]
     pub(crate) fn retire_object_after_client(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -333,7 +317,6 @@ impl NativeInstalledPoseLoan<'_> {
         self.retire_native_drawable(crate::game_logic::ObjectId(identity.object_id()));
         Ok(())
     }
-    #[cfg(feature = "game_client")]
     pub(super) fn validate_binding(
         &self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -387,7 +370,6 @@ impl NativeInstalledPoseLoan<'_> {
     }
     /// Current host values reach the same transform and dirty-selection
     /// producers as display sync, without synthesizing a missing lifecycle.
-    #[cfg(feature = "game_client")]
     pub(crate) fn sample_current_source(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -405,7 +387,6 @@ impl NativeInstalledPoseLoan<'_> {
         self.receive_current_bone_source(source, key, graphics)?;
         self.installed_camera_pose_for(identity, key, first.module_index, bone_name)
     }
-    #[cfg(feature = "game_client")]
     fn receive_current_bone_source(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -480,7 +461,6 @@ impl NativeInstalledPoseLoan<'_> {
     /// Returns scaled model-local C++ Z-up transforms from the actual installed
     /// HTree. A real missing bone/model contributes zero; unsupported/stale
     /// native state is an error and never becomes an inline test-bone fallback.
-    #[cfg(feature = "game_client")]
     pub(crate) fn sample_current_client_bone_transforms(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -542,7 +522,6 @@ impl NativeInstalledPoseLoan<'_> {
 
     /// W3DModelDraw.cpp:3672–3740. The temporary detonation weapon fires
     /// PRIMARY barrel zero. Visit each Draw module until one handles the list.
-    #[cfg(feature = "game_client")]
     pub(crate) fn begin_detonation_draw(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -615,7 +594,6 @@ impl NativeInstalledPoseLoan<'_> {
         Ok(None)
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn finish_detonation_draw(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -663,7 +641,6 @@ impl NativeInstalledPoseLoan<'_> {
     /// C++ pristine queries select the logical condition afresh, independently
     /// of the installed transition/current animation. Model definitions are
     /// immutable; this never replaces or advances the live RenderObj pose.
-    #[cfg(feature = "game_client")]
     pub(crate) fn sample_pristine_client_bone_transforms(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -735,7 +712,6 @@ impl NativeInstalledPoseLoan<'_> {
         Ok(transforms)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn installed_camera_pose_for(
         &mut self,
         identity: &crate::assets::LiveDrawPlaybackIdentity,
@@ -767,6 +743,6 @@ impl NativeInstalledPoseLoan<'_> {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "native_pose_loan_tests.rs"]
 mod tests;

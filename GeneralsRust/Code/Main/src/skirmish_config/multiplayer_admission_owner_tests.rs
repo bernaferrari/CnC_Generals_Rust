@@ -181,7 +181,6 @@ fn original_game_info_import_uses_receiving_palette_and_shroud() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn client_setup_admits_each_worlds_shroud_and_exact_palette_selection() {
     use game_client::gui::skirmish_setup::{SkirmishSetup, snapshot_skirmish_lobby};

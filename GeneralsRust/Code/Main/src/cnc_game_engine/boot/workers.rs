@@ -58,7 +58,6 @@ pub(in super::super) struct StartupHeadlessWw3dWorker;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in super::super) struct StartupPrewarmWorkers {
     pub(in super::super) headless_ww3d: Option<StartupHeadlessWw3dWorker>,
-    #[cfg(feature = "game_client")]
     pub(in super::super) audio_sink: Option<
         std::thread::JoinHandle<Option<std::sync::Arc<rodio::MixerDeviceSink>>>,
     >,
@@ -115,7 +114,6 @@ impl StartupPrewarmWorkers {
                 let (_, config) = CnCGameEngine::startup_surface(window, true);
                 spawn_startup_headless_ww3d_worker(config)
             }),
-            #[cfg(feature = "game_client")]
             audio_sink: audio_enabled
                 .then(game_engine::common::audio::game_audio::spawn_rodio_default_sink_prewarm),
         }

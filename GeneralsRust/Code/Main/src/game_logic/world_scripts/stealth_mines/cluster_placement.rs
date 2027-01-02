@@ -149,7 +149,7 @@ impl GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::{NativeObjectRetirement, NativeSlaveSource, NativeViewEffects};

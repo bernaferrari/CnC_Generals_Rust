@@ -72,7 +72,7 @@ impl CnCGameEngine {
         let audio = Self::initialize_startup_audio(
             &mut subsystem_manager,
             archive_images,
-            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            #[cfg(not(target_arch = "wasm32"))]
             workers.audio_sink,
         );
         // C++ parity: initialize startup RNG stream during engine init.
@@ -260,7 +260,7 @@ impl CnCGameEngine {
     fn initialize_startup_audio(
         subsystem_manager: &mut SubsystemManager,
         archive_images: &[ArchiveImage],
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         prewarmed_audio_sink: Option<
             std::thread::JoinHandle<Option<Arc<rodio::MixerDeviceSink>>>,
         >,
@@ -270,14 +270,14 @@ impl CnCGameEngine {
         // rodio device/output setup, and the ordered AudioSettings/Music/
         // SoundEffects/Speech/Voice/MiscAudio INI chain all occur inside.
         let native_audio_timer = BootStageTimer::start("boot.native_audio_initialize");
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         let output_ready = {
             let sink = prewarmed_audio_sink.and_then(|worker| worker.join().ok().flatten());
             let ready = sink.is_some();
             game_engine::common::audio::game_audio::install_prewarmed_rodio_sink(sink);
             ready
         };
-        #[cfg(all(feature = "game_client", target_arch = "wasm32"))]
+        #[cfg(target_arch = "wasm32")]
         let output_ready = false;
         let native_audio_device =
             game_engine::common::audio::game_audio::initialize_global_audio_manager();
@@ -287,12 +287,10 @@ impl CnCGameEngine {
         if let Some(audio) = subsystem_manager.get_mut::<AudioManagerSubsystem>() {
             audio.bind_common_audio_device(std::sync::Arc::clone(&native_audio_device));
         }
-        #[cfg(feature = "game_client")]
         let audio_instance = subsystem_manager
             .get::<AudioManagerSubsystem>()
             .map(|audio| audio.audio_instance().clone())
             .unwrap_or_default();
-        #[cfg(feature = "game_client")]
         let menu_audio = {
             let mut owner = engine::menu_audio::NativeMenuAudioService::default();
             owner.bind_instance(
@@ -303,21 +301,16 @@ impl CnCGameEngine {
         };
         audio_binding_timer.finish();
 
-        #[cfg(feature = "game_client")]
         let eva_speaker = Self::load_startup_eva(archive_images);
 
         let audio_flags_timer = BootStageTimer::start("boot.audio_channel_flags");
         Self::apply_startup_audio_channel_flags(subsystem_manager);
         audio_flags_timer.finish();
         StartupAudio {
-            #[cfg(feature = "game_client")]
             output_ready,
             device: native_audio_device,
-            #[cfg(feature = "game_client")]
             instance: audio_instance,
-            #[cfg(feature = "game_client")]
             menu: menu_audio,
-            #[cfg(feature = "game_client")]
             speaker: eva_speaker,
         }
     }
@@ -404,7 +397,6 @@ impl CnCGameEngine {
             kind_name_cache: Default::default(),
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
-            #[cfg(feature = "game_client")]
             settled_drawables: Default::default(),
         }))
     }
@@ -419,7 +411,7 @@ impl CnCGameEngine {
     ) -> Result<(ObjectSourceSnapshot, Arc<StartupAssets>, Duration)> {
         // Compile overlays while archive assets are admitted, then install them
         // on this same pipeline before any world is loaded.
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         let overlay_worker = if headless {
             None
         } else {
@@ -505,7 +497,7 @@ impl CnCGameEngine {
             );
         }
         big_reader_timer.finish();
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(worker) = overlay_worker {
             let (selection, ribbon) = worker
                 .join()
@@ -522,7 +514,6 @@ impl CnCGameEngine {
     }
 
     // C++ Eva::init loads the receiving application's ordered speaker definitions.
-    #[cfg(feature = "game_client")]
     fn load_startup_eva(archive_images: &[ArchiveImage]) -> game_client::eva::Eva {
         let eva_timer = BootStageTimer::start("boot.eva_ini_load_parse");
         let result = match Self::load_startup_ini_texts_with_images(

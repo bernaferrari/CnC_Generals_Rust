@@ -1,6 +1,5 @@
 //! Immutable Diplomacy.cpp observations from this actual native match.
 use super::*;
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     pub(super) fn receiving_diplomacy_world_facts(
         &self,

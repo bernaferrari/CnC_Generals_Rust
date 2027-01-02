@@ -17,7 +17,6 @@ pub(super) struct PlannedOrders {
     move_feedback: Option<(Vec3, crate::platform::MonotonicInstant)>,
     pub(super) editing: bool,
     /// Last route drawn from each selected factory.
-    #[cfg(feature = "game_client")]
     rallies: std::cell::RefCell<std::collections::HashMap<ObjectId, crate::game_logic::rally_route::Route>>,
 }
 
@@ -386,7 +385,6 @@ impl CnCGameEngine {
         {
             return None;
         }
-        #[cfg(feature = "game_client")]
         if self.control.game_client.in_game_ui_subsystem().is_some_and(|ui| ui.is_in_attack_move_to_mode()) {
             return None;
         }
@@ -419,7 +417,6 @@ impl CnCGameEngine {
         (!slots.is_empty()).then_some(slots)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn formation_drag_preview(
         &self,
     ) -> Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath> {
@@ -568,7 +565,6 @@ impl CnCGameEngine {
 
 // Use ProductionExitUpdate's actual local X/Y floor coordinates. Factories
 // often open on a side, not along local +X. Ignore a zero/vertical-only exit.
-#[cfg(feature = "game_client")]
 fn factory_exit_arrow(
     origin: Vec3,
     facing: f32,
@@ -590,7 +586,6 @@ fn factory_exit_arrow(
 /// A rally marker predates the unit, so its exact path and radius are not
 /// available yet. Route the preview around the producer in local X/Z space.
 /// A convex rectangle needs at most two adjacent corners after the exit.
-#[cfg(feature = "game_client")]
 fn rally_bends(exit: glam::Vec2, goal: glam::Vec2, half: glam::Vec2) -> Vec<glam::Vec2> {
     use glam::Vec2;
     let clear = |a: Vec2, b: Vec2| {
@@ -625,7 +620,6 @@ fn rally_bends(exit: glam::Vec2, goal: glam::Vec2, half: glam::Vec2) -> Vec<glam
     route
 }
 
-#[cfg(feature = "game_client")]
 fn factory_rally_preview(
     world: &GameLogic, actor: &Object, rally: Vec3,
     known: &mut std::collections::HashMap<ObjectId, crate::game_logic::rally_route::Route>,
@@ -686,7 +680,6 @@ fn factory_rally_preview(
 
 /// A queued blueprint has no simulation object yet. Draw its authored
 /// footprint with the same local +X to -Z rotation as placement legality.
-#[cfg(feature = "game_client")]
 fn construction_outline(
     center: Vec3,
     orientation: f32,
@@ -711,7 +704,6 @@ fn construction_outline(
     WaypointOverlayPath { origin, goals, style: WaypointPathStyle::Rally }
 }
 
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     fn modern_route_cursor(&self, hovered: Option<ObjectId>) -> Option<Vec3> {
         if !self.modern_shift_order()
@@ -800,7 +792,6 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(feature = "game_client")]
 fn show_move_route(index: usize, count: usize) -> bool {
     const LIMIT: usize = 4;
     if count <= LIMIT {
@@ -814,7 +805,6 @@ fn show_move_route(index: usize, count: usize) -> bool {
     index == start + band % (end - start)
 }
 
-#[cfg(feature = "game_client")]
 impl PlannedOrders {
     fn paths(
         &self,
@@ -939,7 +929,6 @@ mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn rally_preview_routes_behind_the_nearer_factory_side() {
         use glam::Vec2;
@@ -955,7 +944,6 @@ mod tests {
         assert_eq!(rally_bends(door, Vec2::new(40., 0.), half), [Vec2::new(30., -20.)]);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn placement_arrow_tracks_the_authored_factory_door_while_rotating() {
         let spawn = [0., -25., 0.];
@@ -1127,7 +1115,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn modern_routes_keep_remaining_bends_when_selection_expands() {
         let mut world = fixture();
         let id = ObjectId(7);
@@ -1179,7 +1166,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn planned_routes_extend_live_waypoints_and_outlive_neither_stop_nor_selection() {
         let mut world = fixture();
         let actor = ObjectId(7);
@@ -1288,7 +1274,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn queued_blueprints_rotate_and_disappear_on_cancel() {
         use crate::presentation_frame::waypoint_overlay::WaypointPathStyle;
         let location = Vec3::new(40., 8., 70.);

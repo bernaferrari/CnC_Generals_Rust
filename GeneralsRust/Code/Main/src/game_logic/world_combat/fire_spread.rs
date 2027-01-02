@@ -686,7 +686,6 @@ End
         assert!(gust.length() > 0.01 && gust.length() <= 0.151, "{delta:?}");
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn interactive_hull_loss_releases_once_even_without_a_renderer() {
         use crate::game_logic::Team;

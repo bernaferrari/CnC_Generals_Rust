@@ -633,7 +633,6 @@ mod tests {
 use game_engine::common::ascii_string::AsciiString;
 use generals_sim::terrain::TerrainGeometry;
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn rotor_pickup_uses_exposed_water_and_stops_at_a_dry_deck() {
         use game_client::effects::particle_renderer::RotorSurface;
@@ -665,7 +664,6 @@ use generals_sim::terrain::TerrainGeometry;
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn frozen_fallback_keeps_order_and_retired_span_state() {
         let mut grid = PathfindingGrid::new(100., 100., 10.);
@@ -682,7 +680,6 @@ use generals_sim::terrain::TerrainGeometry;
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn replacement_and_retirement_invalidate_floor_memory() {
         let mut grid = PathfindingGrid::new(100., 100., 10.);
@@ -700,7 +697,6 @@ use generals_sim::terrain::TerrainGeometry;
         assert_eq!(grid.floor_stamp(None, 2), None);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn stacked_surfaces_bound_water_in_both_directions() {
         let mut grid = PathfindingGrid::new(100., 100., 10.);

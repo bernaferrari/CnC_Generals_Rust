@@ -1095,7 +1095,6 @@ mod emp_spark_rng_tests {
         // C++ EMPUpdate.cpp:312 samples GameLogicRandomValue(1,100) after
         // the footprint and height draws. Both worlds must consume that draw.
         let (mut client_logic, client_id) = make_world();
-        #[cfg(feature = "game_client")]
         {
             let mut manager = game_client::effects::ParticleSystemManager::new();
             manager.register_template(std::sync::Arc::new(
@@ -1120,11 +1119,6 @@ mod emp_spark_rng_tests {
                 assert_eq!(system.initial_delay_left(), reference.next_int(1, 100) as u32);
             }
             assert_eq!(client_logic.timing.logic_random.seed_words(), reference.seed_words());
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let mut fallback = ();
-            client_logic.spawn_emp_sparks_on_victim(client_id, 150, &mut fallback);
         }
 
         assert_eq!(

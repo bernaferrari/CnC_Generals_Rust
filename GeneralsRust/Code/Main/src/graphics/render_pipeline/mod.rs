@@ -50,9 +50,7 @@ use ww3d_renderer_3d::w3d_format::{
     W3dVertexMaterialStruct,
 };
 
-#[cfg(feature = "game_client")]
 use game_client::system::SubsystemInterface;
-#[cfg(feature = "game_client")]
 use game_client::terrain::TerrainVisual;
 
 pub(super) fn terrain_to_main_axis_matrix() -> Mat4 {
@@ -245,7 +243,6 @@ pub(super) fn world_sphere_in_expanded_frustum(
 
 #[derive(Debug, Clone, Default)]
 pub struct CachedLighting {
-    #[cfg(feature = "game_client")]
     pub dynamic_lights: Vec<game_client::fx_list::DisplayDynamicLight>,
     pub sun_direction: Option<[f32; 3]>,
     pub sun_color: Option<[f32; 3]>,
@@ -605,18 +602,12 @@ mod frame_input;
 pub use frame_input::*;
 
 mod filter_scene;
-#[cfg(feature = "game_client")]
 mod native_terrain_admission;
 mod native_terrain_owner;
-#[cfg(feature = "game_client")]
 mod native_tree_mesh;
-#[cfg(feature = "game_client")]
 pub use native_terrain_owner::append_terrain_prop_model_items;
-#[cfg(feature = "game_client")]
 mod native_projected_shadows;
-#[cfg(feature = "game_client")]
 mod native_terrain_pass;
-#[cfg(feature = "game_client")]
 mod native_waypoint_overlay;
 
 /// Scene decisions retained with the exact mesh collection. A worker redraw
@@ -629,16 +620,12 @@ struct CollectedScene {
 /// Main render pipeline - equivalent to C++ SAGE RenderPipeline
 pub struct RenderPipeline {
     /// Map-native mutable presentation state belongs to this receiving pipeline.
-    #[cfg(feature = "game_client")]
     native_terrain: Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
-    #[cfg(feature = "game_client")]
     shadow_anchors: native_projected_shadows::ShadowAnchors,
 
     // WW3D renderer bridge
     pub(crate) forward_pass: ForwardPass,
-    #[cfg(feature = "game_client")]
     view_filter_resources: game_client::display::shader_filter::ShaderFilterResources,
-    #[cfg(feature = "game_client")]
     camera_fade_resources: game_client::display::status_circle::CameraFadeResources,
     /// GPU selection shaders/pipelines live with this render pipeline's device.
     /// Frame callbacks clone the Arc so in-flight draws retain their resources.
@@ -656,12 +643,9 @@ pub struct RenderPipeline {
     skybox_textures_hint: Option<[String; 5]>,
     skybox_enabled: bool,
     heightmap_world_size: Option<(f32, f32)>,
-    #[cfg(feature = "game_client")]
     radar_terrain_colors: Option<game_client::terrain::terrain_visual::FrozenRadarTerrainColors>,
     /// Bumped when `radar_terrain_colors` is replaced so the host can re-admit once.
-    #[cfg(feature = "game_client")]
     radar_terrain_colors_generation: u64,
-    #[cfg(feature = "game_client")]
     pub(crate) radar_terrain_colors_admitted_generation: u64,
     /// Object/forward lighting selected at map activation.
     cached_lighting: Option<CachedLighting>,
@@ -739,14 +723,10 @@ pub struct RenderPipeline {
     debug_warned_bad_mesh_transforms: HashSet<String>,
     model_cull_bounds_cache: HashMap<String, (Vec3, f32)>,
     /// Canonical per-session Draw state; device/cache services stay on the pipeline.
-    #[cfg(feature = "game_client")]
     native_draw_world: game_client::core::scene_access::SceneOwner<NativeDrawWorld>,
-    #[cfg(not(feature = "game_client"))]
-    native_draw_world: NativeDrawWorld,
     frame_poses: installed_draw_pose::FramePoses,
     /// Exact active W3D ghost scene frozen at the latest GameClient bridge
     /// boundary. It is not a normal Drawable/FOW-alpha stream.
-    #[cfg(feature = "game_client")]
     frozen_ghost_scene: Option<game_client::render_bridge::FrozenGhostSceneFrame>,
     /// Last actual WW3D Sync admitted by NativeDisplay; not a refresh clock.
     animation_sync_ms: u32,
@@ -754,9 +734,7 @@ pub struct RenderPipeline {
     presentation_frame: Option<Arc<crate::presentation_frame::PresentationFrame>>,
     unit_preparation: crate::presentation_frame::render_worker::UnitPreparation,
     /// Frozen specialized module values bound to this exact immutable frame.
-    #[cfg(feature = "game_client")]
     frozen_specialized_draw: Option<specialized_draw_inputs::FrozenSpecializedDrawFrame>,
-    #[cfg(feature = "game_client")]
     frozen_material_draw: Option<material_draw_inputs::FrozenMaterialDrawFrame>,
     /// Immutable direct-host shroud visibility captured from GameClient for
     /// this presentation frame. It is replaced, never merged, at every Main
@@ -891,16 +869,12 @@ pub struct ForwardPass {
     laser_vertex_capacity: usize,
     laser_vertices_uploaded: u32,
     laser_draw_gpu: Option<crate::graphics::laser_draw::LaserDrawGpu>,
-    #[cfg(feature = "game_client")]
     pending_waypoint_overlay: Vec<crate::presentation_frame::waypoint_overlay::WaypointOverlayPath>,
-    #[cfg(feature = "game_client")]
     waypoint_ribbon_gpu: Option<native_waypoint_overlay::WaypointRibbonGpu>,
     /// The active Main WGPU frame owns particle presentation.  Keeping this
     /// renderer with the ForwardPass avoids GameClient::Display creating or
     /// presenting a second surface.
-    #[cfg(feature = "game_client")]
     particle_renderer: Option<game_client::effects::ParticleRenderer>,
-    #[cfg(feature = "game_client")]
     pending_client_effects: std::collections::VecDeque<NativeClientEffectFrame>,
     /// Experimental toggleable 2D sprite-stacking renderer (`GENERALS_SPRITE_STACK=1`).
     /// `None` when disabled (zero overhead on the standard 3D renderer).
@@ -915,13 +889,9 @@ pub(super) enum RenderModelLoadResult {
 }
 
 mod installed_draw_pose;
-#[cfg(feature = "game_client")]
 mod native_auxiliary_draw;
-#[cfg(feature = "game_client")]
 mod native_draw_admission;
-#[cfg(feature = "game_client")]
 mod native_draw_source;
-#[cfg(feature = "game_client")]
 pub(crate) use native_draw_source::NativeDrawSource;
 pub(crate) mod native_draw_world;
 pub(crate) use native_draw_world::NativeDrawWorld;
@@ -934,11 +904,8 @@ pub(super) use field_model::Replacement;
 mod forward_materials;
 mod forward_render;
 mod hlod_aggregate_render;
-#[cfg(feature = "game_client")]
 mod material_draw_inputs;
-#[cfg(feature = "game_client")]
 mod particle_camera;
-#[cfg(feature = "game_client")]
 pub use particle_camera::NativeParticleFrame;
 mod pipeline_collect;
 mod pipeline_debug;
@@ -954,7 +921,6 @@ pub(in crate::graphics) mod soldier;
 mod wheel_motion;
 pub(super) mod wheel_mesh;
 
-#[cfg(feature = "game_client")]
 mod specialized_draw_inputs;
 
 #[cfg(test)]
@@ -1004,32 +970,29 @@ impl RenderPipeline {
     }
 }
 
-#[cfg(all(test, feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod view_filter_phase_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 pub(crate) mod locked_filter_gpu_tests;
 
 #[path = "animation_sync.rs"]
 mod animation_sync;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod native_draw_receiver_tests;
 
-#[cfg(feature = "game_client")]
 struct NativeClientEffectFrame {
     uniforms: game_client::effects::particle_renderer::ParticleUniforms,
     radius_items: Vec<game_client::effects::decals::DecalRenderItem>,
     particles: Option<NativeParticleFrame>,
 }
 
-#[cfg(feature = "game_client")]
 mod native_frame_receiver;
-#[cfg(all(feature = "game_client", feature = "integration-tests"))]
+#[cfg(feature = "integration-tests")]
 pub use native_frame_receiver::{NativeDrawableMeshObservation, NativeFrameRenderReceiver};
-#[cfg(all(feature = "game_client", not(feature = "integration-tests")))]
+#[cfg(not(feature = "integration-tests"))]
 pub(crate) use native_frame_receiver::{NativeDrawableMeshObservation, NativeFrameRenderReceiver};
-#[cfg(feature = "game_client")]
 mod supply_draw;
 #[cfg(feature = "integration-tests")]
 pub use native_pose_loan::NativeInstalledPoseLoan;

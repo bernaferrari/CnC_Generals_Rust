@@ -1,5 +1,5 @@
 #![allow(unused_imports, unused_variables, dead_code)]
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use super::*;
 use super::NativeCameraContinuation;
 use super::runtime_world_stage::{HostRuntimeWorldStage, StagedHostRuntimeWorld};
@@ -51,7 +51,7 @@ impl std::error::Error for RestoreStagingFailure {}
 /// The bundle stays opaque until the single combined commit boundary below.
 struct StagedRestoreWorld {
     campaign_state: Option<game_engine::System::CampaignManagerXferState>,
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     native_map: super::map_native_admission::NativeMapCandidate,
     logic: crate::game_logic::GameLogic,
     info: SaveGameInfo,
@@ -267,7 +267,7 @@ impl SaveFileManager {
     }
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     /// Reserve the next receiving identity without touching the live world.
     #[inline]
@@ -277,11 +277,8 @@ impl CnCGameEngine {
     }
     pub(super) fn commit_native_world_epoch(&mut self, epoch: u64) {
         debug_assert_eq!(epoch, self.next_native_world_epoch());
-        #[cfg(feature = "game_client")]
-        {
-            self.control.control_bar.clear_observer_target_owned();
-            self.orders.pending_button_orders.clear();
-        }
+        self.control.control_bar.clear_observer_target_owned();
+        self.orders.pending_button_orders.clear();
         #[cfg(gpui_menu_native)]
         { self.orders.build_plans = Default::default(); }
         self.render.host_direct_visual_world_epoch = epoch;
@@ -290,7 +287,6 @@ impl CnCGameEngine {
         self.saves.autosave_clock = Default::default();
         self.application.native_display.reset_world(epoch);
     }
-    #[cfg(feature = "game_client")]
     pub(super) fn discard_receiving_world_candidate(
         &mut self,
         world: &mut crate::game_logic::GameLogic,
@@ -316,20 +312,6 @@ impl CnCGameEngine {
             .destroy_all_objects_immediate_with_effects_checked(&mut attempt.effects())
             .map_err(|error| error.to_string())?;
         attempt.discard_attempt()
-    }
-
-    #[cfg(not(feature = "game_client"))]
-    pub(super) fn discard_receiving_world_candidate(
-        &mut self,
-        world: &mut crate::game_logic::GameLogic,
-        candidate: &mut super::map_native_admission::NativeMapCandidate,
-    ) -> Result<(), String> {
-        world
-            .destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
-            .map_err(|error| error.to_string())?;
-        // This build owns only the detached CPU/audio payload, no Drawable.
-        *candidate = Default::default();
-        Ok(())
     }
 
     fn reject_receiving_world_candidate(
@@ -389,31 +371,31 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 mod residuals;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 mod native_install;
 mod restore_stage;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 mod save_load_ui;
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 #[path = "host_authority/staged_restore_tests.rs"]
 mod staged_restore_tests;
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 #[path = "fixed_step_boundary_tests.rs"]
 mod fixed_step_boundary_tests;
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 #[path = "native_team_preflight_tests.rs"]
 mod native_team_preflight_tests;
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 #[path = "camera_rule_stage_tests.rs"]
 mod camera_rule_stage_tests;
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 #[path = "camera_startup_handoff_tests.rs"]
 mod camera_startup_handoff_tests;
 
@@ -434,22 +416,7 @@ mod initial_skirmish_owner_tests;
 #[path = "host_authority/saved_mode_owner_tests.rs"]
 mod saved_mode_owner_tests;
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 #[path = "host_authority/native_fade_owner_tests.rs"]
 mod native_fade_owner_tests;
 
-#[cfg(all(
-    feature = "internal",
-    feature = "game_client",
-    not(target_arch = "wasm32")
-))]
-#[path = "host_authority/terminal_load_owner_probe.rs"]
-pub(super) mod terminal_load_owner_probe;
-
-#[cfg(all(
-    feature = "internal",
-    feature = "game_client",
-    not(target_arch = "wasm32")
-))]
-#[path = "host_authority/reset_drawable_owner_probe.rs"]
-pub(super) mod reset_drawable_owner_probe;

@@ -4,7 +4,7 @@
 //! Publish via [`with_main_services`] / [`install_main_services`].
 
 use crate::assets::archive::ArchiveFileSystem;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use crate::assets::archive::BigArchiveFileReader;
 use crate::assets::manager::AssetManager;
 use crate::debug_system::DebugSystem;
@@ -34,7 +34,7 @@ pub struct MainServices {
     pub archive_dir_index: Mutex<HashMap<String, HashMap<String, PathBuf>>>,
     pub resolver_dir_index: Mutex<HashMap<String, HashMap<String, PathBuf>>>,
     pub archive_system: Mutex<Option<Arc<Mutex<ArchiveFileSystem>>>>,
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub big_archive_reader: Mutex<Option<Arc<BigArchiveFileReader>>>,
     pub debug_system: Mutex<Option<Arc<DebugSystem>>>,
     #[cfg(test)]
@@ -74,7 +74,7 @@ impl MainServices {
             archive_dir_index: Mutex::new(HashMap::new()),
             resolver_dir_index: Mutex::new(HashMap::new()),
             archive_system: Mutex::new(None),
-            #[cfg(feature = "renderer")]
+            #[cfg(feature = "game_client")]
             big_archive_reader: Mutex::new(None),
             debug_system: Mutex::new(None),
             #[cfg(test)]

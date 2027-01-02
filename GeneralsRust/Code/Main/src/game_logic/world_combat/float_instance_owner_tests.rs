@@ -38,18 +38,15 @@ impl crate::game_logic::NativeViewEffects for Receiving {
         self.matrix = matrix.unwrap_or(glam::Mat4::IDENTITY);
         Ok(true)
     }
-    #[cfg(feature = "game_client")]
     fn host_epoch(&self) -> u64 {
         1
     }
-    #[cfg(feature = "game_client")]
     fn retire_physical_object_drawable(
         &mut self,
         _: &crate::game_logic::NativeObjectRetirement<'_>,
     ) -> Result<(), String> {
         Err("recording view cannot retire".into())
     }
-    #[cfg(feature = "game_client")]
     fn admit_factory_drawable(
         &mut self,
         _: crate::game_logic::NativeFactoryDrawableSource,
@@ -59,7 +56,6 @@ impl crate::game_logic::NativeViewEffects for Receiving {
         Err("recording view cannot create".into())
     }
 
-    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         _: &crate::game_logic::NativeBodyVisualChange,

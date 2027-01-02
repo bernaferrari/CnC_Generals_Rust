@@ -102,7 +102,6 @@ impl CnCGameEngine {
         {
             // Menu rendering skips the client's visual update. Age
             // pulses on completed shell ticks, never on extra GPU presents.
-            #[cfg(feature = "game_client")]
             for _ in previous_frame..self.game_logic.get_frame() {
                 self.control.game_client.tick_dynamic_lights();
             }
@@ -217,7 +216,6 @@ impl CnCGameEngine {
         // WND or its typed acknowledgement queued over the next match.  The
         // helper clears only popup-specific bridge work, not arbitrary HUD
         // commands captured for another authority boundary.
-        #[cfg(feature = "game_client")]
         self.host_invalidate_active_popup_for_world_boundary();
 
         // GameLogic::startNewGame can yield to a loading screen. Retire
@@ -336,10 +334,8 @@ impl CnCGameEngine {
             return Err(NativeBoundaryFailure::InstalledWorld(error));
         }
         self.host_advance_direct_visual_world_epoch();
-        #[cfg(feature = "game_client")]
         self.control.game_client.invalidate_presentation_drawable_world();
         self.render.render_pipeline.invalidate_world_visual_state();
-        #[cfg(feature = "game_client")]
         self.render.render_pipeline.clear_native_terrain();
         self.invalidate_presentation_terrain_cache();
         self.host_clear_match();
@@ -612,13 +608,10 @@ impl CnCGameEngine {
         if let Some(code) = self.local.host_legal_build_cache.get(&key).copied() {
             return code;
         }
-        #[cfg(feature = "game_client")]
         let terrain = self
             .render.render_pipeline
             .native_terrain_mut()
             .map(|terrain| terrain as &mut dyn crate::game_logic::NativeTerrainEffects);
-        #[cfg(not(feature = "game_client"))]
-        let terrain = None;
         let code = self
             .game_logic
             .legal_build_code_at_angle_for_builder_ex_with_effects(
@@ -635,7 +628,6 @@ impl CnCGameEngine {
                     pose_triggers: None,
                     audio: None,
                     ui: None,
-                    #[cfg(feature = "game_client")]
                     headless_particles: None,
                     view: None,
                     terrain,
@@ -847,14 +839,11 @@ impl CnCGameEngine {
         let difficulty = Self::map_ai_difficulty_to_save(self.presentation_or_boot_ai_difficulty());
         let play_time =
             std::time::Duration::from_secs_f32(self.presentation_or_boot_total_play_time());
-        #[cfg(feature = "game_client")]
         let campaign_state = Some(
             self.control.game_client
                 .campaign_manager()
                 .capture_logic_chunk_state(),
         );
-        #[cfg(not(feature = "game_client"))]
-        let campaign_state = None;
         let (campaign_side, mission_number) =
             crate::save_load::campaign_header_from_campaign_manager(campaign_state.as_ref());
 

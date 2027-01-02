@@ -8,7 +8,6 @@ struct ReceivingView {
     translation: Vec3,
 }
 impl NativeViewEffects for ReceivingView {
-    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         change: &crate::game_logic::NativeBodyVisualChange,
@@ -19,18 +18,15 @@ impl NativeViewEffects for ReceivingView {
         Ok(false)
     }
 
-    #[cfg(feature = "game_client")]
     fn retire_physical_object_drawable(
         &mut self,
         _: &crate::game_logic::NativeObjectRetirement<'_>,
     ) -> Result<(), String> {
         Err("camera-only fixture cannot physically retire native Drawables".into())
     }
-    #[cfg(feature = "game_client")]
     fn host_epoch(&self) -> u64 {
         1
     }
-    #[cfg(feature = "game_client")]
     fn admit_factory_drawable(
         &mut self,
         _: crate::game_logic::NativeFactoryDrawableSource,
@@ -112,7 +108,6 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
                     audio: None,
                     terrain: None,
                     ui: None,
-                    #[cfg(feature = "game_client")]
                     headless_particles: None,
                     view: Some(&mut backend),
                             pristine_bones: None,
@@ -187,7 +182,6 @@ fn actual_radar_command_borrows_receiving_slave_view_without_peer_delivery() {
             audio: None,
             terrain: None,
             ui: None,
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut receiving),
                     pristine_bones: None,

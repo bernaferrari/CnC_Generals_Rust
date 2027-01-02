@@ -1,10 +1,8 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
-#[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
-#[cfg(feature = "game_client")]
 #[path = "shell/saved_load_screen.rs"]
 pub(super) mod saved_load_screen;
 

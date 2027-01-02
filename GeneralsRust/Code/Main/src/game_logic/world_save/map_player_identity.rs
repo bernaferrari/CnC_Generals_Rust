@@ -287,7 +287,6 @@ mod tests {
         row.set_int(key_player_start_money(), money);
         row
     }
-    #[cfg(feature = "game_client")]
     #[test]
     fn map_player_initialization_uses_receiving_text_before_team_creation() {
         crate::game_logic::game_logic::pose_owner_tests::isolated_at(

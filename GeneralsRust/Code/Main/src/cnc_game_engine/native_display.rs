@@ -2,12 +2,10 @@
 use super::display_clock::{DisplayAdmission, DisplayInputs, VisualClock};
 use super::*;
 
-#[cfg(feature = "game_client")]
 use game_client::core::game_client::{
     NativeDraw, NativeDrawPhase, NativeMaterialObservation, NativeParticleFrames, PreparedPresentationShell,
 };
 
-#[cfg(feature = "game_client")]
 struct PendingShell {
     step: PreparedPresentationShell,
     facts: Vec<NativeMaterialObservation>,
@@ -24,7 +22,6 @@ pub(super) struct NativeDisplayState {
     guardband: [f32; 2],
     camera_scroll_amount: f32,
     epoch: u64,
-    #[cfg(feature = "game_client")]
     pending: Option<PendingShell>,
     failed_shell: Option<String>,
 }
@@ -36,7 +33,6 @@ impl NativeDisplayState {
             guardband: [0.; 2],
             camera_scroll_amount: 0.,
             epoch: 1,
-            #[cfg(feature = "game_client")]
             pending: None,
             failed_shell: None,
         }
@@ -45,7 +41,6 @@ impl NativeDisplayState {
         &self,
         saved_client_frame: u32,
     ) -> Result<NativeDisplayContinuation, String> {
-        #[cfg(feature = "game_client")]
         if self.pending.is_some() {
             return Err("camera save boundary has an unfinished Client shell".into());
         }
@@ -76,10 +71,7 @@ impl NativeDisplayState {
         self.guardband = state.guardband;
         self.camera_scroll_amount = state.camera_scroll_amount;
         self.failed_shell = None;
-        #[cfg(feature = "game_client")]
-        {
-            self.pending = None;
-        }
+        self.pending = None;
     }
 
     pub(super) fn record_camera_scroll(&mut self, amount: f32) {
@@ -115,7 +107,6 @@ impl NativeDisplayState {
         self.completed.is_some_and(|completed| completed.draw_gpu)
     }
     pub(super) fn reset_world(&mut self, epoch: u64) {
-        #[cfg(feature = "game_client")]
         if self.pending.take().is_some() {
             log::warn!(
                 "World replacement explicitly cancels the preceding world's pending Client display continuation"
@@ -141,7 +132,6 @@ impl NativeDisplayState {
             Ok(())
         }
     }
-    #[cfg(feature = "game_client")]
     pub(super) fn require_shell_slot(&self) -> Result<(), String> {
         if self.pending.is_some() || self.failed_shell.is_some() {
             Err("uncompleted native display shell cannot be overwritten".into())
@@ -149,7 +139,6 @@ impl NativeDisplayState {
             Ok(())
         }
     }
-    #[cfg(feature = "game_client")]
     pub(super) fn queue_shell(
         &mut self,
         step: PreparedPresentationShell,
@@ -166,7 +155,6 @@ impl NativeDisplayState {
         });
         Ok(())
     }
-    #[cfg(feature = "game_client")]
     fn receive_guardband(&mut self, epoch: u64, bias: [f32; 2]) -> Result<(), String> {
         if epoch != self.epoch {
             return Err("native guardband belongs to a different world".into());
@@ -177,7 +165,6 @@ impl NativeDisplayState {
         self.guardband = bias;
         Ok(())
     }
-    #[cfg(feature = "game_client")]
     fn cpu_phase(decision: DisplayAdmission) -> NativeDrawPhase {
         NativeDrawPhase {
             draw_drawables: decision.draw_drawables,
@@ -191,7 +178,6 @@ impl NativeDisplayState {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[path = "native_display_view.rs"]
 mod view;
 
@@ -207,7 +193,6 @@ impl CnCGameEngine {
         self.application.native_display.completed = None;
         let camera_scroll = self.application.native_display.take_camera_scroll();
         self.application.native_display.check_shell_before_display()?;
-        #[cfg(feature = "game_client")]
         if let Some(pending) = self
             .application
             .native_display
@@ -250,7 +235,6 @@ impl CnCGameEngine {
                 replay_frame,
             })?;
         if decision.sync {
-            #[cfg(feature = "game_client")]
             if let Some(terrain) = self.render.render_pipeline.native_terrain_mut() {
                 let load_screen_render = self.game_logic.services.world_services.common().system
                     .runtime_global_data.read().media.load_screen_render;
@@ -268,7 +252,6 @@ impl CnCGameEngine {
         let result = self.finish_native_display_after_admission(decision, camera_scroll);
         if result.is_err() {
             self.application.native_display.suppress_failed_gpu();
-            #[cfg(feature = "game_client")]
             if self.application.native_display.pending.take().is_some() {
                 log::error!(
                     "Failed display explicitly cancels its uncompleted Client continuation; no fallback Draw is executed"
@@ -286,15 +269,12 @@ impl CnCGameEngine {
         // A deferred (unseen) update built no new presentation frame: the
         // direct sync would re-stamp the previous frame's rows unchanged, so
         // the next presented frame's logic-frame delta covers it instead.
-        #[cfg(feature = "game_client")]
         let deferred = self.render.presentation_defer.take_skipped_update();
-        #[cfg(feature = "game_client")]
         if self.application.native_display.pending.is_none() && !deferred {
             self.host_sync_presentation_direct_drawables(
                 self.presentation_or_boot_time_frozen() || self.pause.game_paused,
             )?;
         }
-        #[cfg(feature = "game_client")]
         if decision.update_views && !deferred {
             let frame = self.control.game_client.get_frame();
             self.control.game_client.borrow_native_drawable_owner().advance_direct_assist_lasers(
@@ -307,7 +287,6 @@ impl CnCGameEngine {
         if decision.update_views && !self.script_time_fast() {
             self.finalize_native_view_camera(recalc_camera)?;
         }
-        #[cfg(feature = "game_client")]
         {
             let current_frame = self.control.game_client.get_frame();
             if self.application.native_display.pending.as_ref().is_some_and(|pending| {
@@ -397,7 +376,6 @@ impl CnCGameEngine {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn with_native_display_draw_services<R>(
         &mut self,
         operation: impl FnOnce(
@@ -437,7 +415,6 @@ impl CnCGameEngine {
         // Until FX/radar/audio consume the completed native snapshot directly,
         // keep their existing presentation observation current. This operation
         // neither selects nor advances a simulation or its camera/HAG.
-        #[cfg(feature = "game_client")]
         {
             self.control.game_client.get_view_mut(|view| viewport.observe_in_core_view(view));
             let camera = &self.game_logic.view.session_view.camera;
@@ -451,7 +428,7 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "native_display_tests.rs"]
 mod tests;
 

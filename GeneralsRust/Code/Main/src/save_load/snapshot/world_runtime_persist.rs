@@ -1069,7 +1069,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn pending_material_save_precedes_native_owner_and_restores_once() {
         use crate::game_logic::{Team, ThingTemplate};

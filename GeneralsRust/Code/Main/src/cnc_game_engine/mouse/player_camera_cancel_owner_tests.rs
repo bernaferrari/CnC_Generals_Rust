@@ -34,7 +34,6 @@ fn owner() -> GameLogic {
     world
 }
 #[test]
-#[cfg(feature = "game_client")]
 fn receiving_player_cancel_scopes_preserve_peer_and_foreign_core() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

@@ -146,7 +146,7 @@ fn actual_look_at_preserves_independent_zoom_pitch_and_unfinished_condition() {
 }
 
 #[test]
-#[cfg(all(not(target_arch = "wasm32"), feature = "game_client"))]
+#[cfg(not(target_arch = "wasm32"))]
 fn actual_motion_blur_completion_exception_does_not_erase_independent_axes() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),
@@ -337,7 +337,7 @@ fn receiving_jump_terrain(position: glam::Vec3, height: u8) -> TerrainLogic {
 }
 
 #[test]
-#[cfg(all(not(target_arch = "wasm32"), feature = "game_client"))]
+#[cfg(not(target_arch = "wasm32"))]
 fn actual_authored_blur_jump_uses_receiving_waypoint_height_and_missing_does_not_borrow_peer() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),

@@ -43,7 +43,6 @@ impl CnCGameEngine {
                 .map_err(anyhow::Error::msg)?;
             // Same detached host world; native constructors run on the driving
             // thread against this candidate's actual owners and application services.
-            #[cfg(feature = "game_client")]
             let map_loaded = {
                 use crate::game_logic::NativeMapAdmission;
                 let policy =
@@ -92,18 +91,6 @@ impl CnCGameEngine {
                     )
                 })
             };
-            #[cfg(not(feature = "game_client"))]
-            let map_loaded = catch_startup_failure(|| {
-                game_logic.load_map_with_progress_and_native_checked(
-                    &map_to_load,
-                    |_, _, progress, phase| {
-                        self.update_shell_loading_progress(progress, Some(phase))
-                    },
-                    None,
-                )
-            })
-            .map_err(anyhow::Error::msg)?;
-            #[cfg(feature = "game_client")]
             let map_loaded = match map_loaded {
                 Ok(loaded) => loaded,
                 Err(reason) => {
@@ -280,7 +267,6 @@ impl CnCGameEngine {
             // a shell background is not a selected match map here.
             self.transition.application_map_fallback = Some(map.to_string());
         }
-        #[cfg(feature = "game_client")]
         if result.replay_requested && !result.start_in_menu && result.loaded_map_name.is_some() {
             let seed = result
                 .game_logic
@@ -295,7 +281,6 @@ impl CnCGameEngine {
                 .particle_systems_mut()
                 .seed_presentation_random(seed);
         }
-        #[cfg(feature = "game_client")]
         let command_map = {
             let mut map = game_client::message_stream::command_map::MetaMap::default();
             for source in &result.command_map_sources {
@@ -308,14 +293,10 @@ impl CnCGameEngine {
         self.reset_replay_pacing_for_new_game();
         self.host_replace_game_logic(result.game_logic, result.native_map)
             .map_err(anyhow::Error::msg)?;
-        #[cfg(feature = "game_client")]
-        {
-            *self.control.game_client.meta_map_mut() = command_map;
-        }
+        *self.control.game_client.meta_map_mut() = command_map;
         // The worker has finished PlayerTemplate/Multiplayer definitions and
         // its actual INI CRC. Admit these application observations on the UI
         // thread, not lazily on the first mouse move.
-        #[cfg(feature = "game_client")]
         self.admit_replay_menu_application_metadata();
         // The boot presentation frame describes the pre-load, terrain-less
         // GameLogic instance.  Rebuild it after the worker handoff so WGPU sees
@@ -366,7 +347,6 @@ impl CnCGameEngine {
                 .camera
                 .camera_pitch_radians = 0.0;
             self.game_logic.view.session_view.camera.camera_yaw_radians = 0.0;
-            #[cfg(feature = "game_client")]
             self.initialize_receiving_replay_controls();
             let (_, render_look) = self
                 .game_logic
@@ -386,9 +366,7 @@ impl CnCGameEngine {
                 render_look,
                 glam::Vec3::Y,
             );
-            #[cfg(feature = "game_client")]
             let terrain_warm_started = Instant::now();
-            #[cfg(feature = "game_client")]
             if let Err(err) = self.render.render_pipeline.warm_loaded_terrain(
                 &self.game_logic.view.session_view.camera.view_matrix,
                 &self.game_logic.view.session_view.camera.projection_matrix,

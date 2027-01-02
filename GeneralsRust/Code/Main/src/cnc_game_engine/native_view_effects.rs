@@ -1,21 +1,17 @@
 //! Lexical access to the actual installed Draw owner during a view build.
 use super::*;
-#[cfg(feature = "game_client")]
 use crate::game_logic::NativeFactoryDrawableSource;
 use crate::game_logic::{NativeSlaveSource, NativeViewEffects};
 use crate::graphics::render_pipeline::native_pose_loan::NativeInstalledPoseLoan;
 use crate::presentation_frame::camera::build::SlaveCameraSample;
 
-#[cfg(feature = "game_client")]
 use crate::read_or_recover;
 
-#[cfg(feature = "game_client")]
 struct NativeMapRankUi<'a> {
     callback: &'a mut dyn FnMut(game_engine::common::message_stream::ReceivingRankScienceUi) -> Result<(), String>,
     text: std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>,
 }
 
-#[cfg(feature = "game_client")]
 pub(super) struct NativeRendererViewEffects<'a> {
     poses: NativeInstalledPoseLoan<'a>,
     graphics: &'a mut GraphicsSystem,
@@ -32,7 +28,6 @@ pub(super) struct NativeRendererViewEffects<'a> {
     /// replayed in order on Main once the tick lands.
     deferred_track_retirements: Option<Vec<generals_presentation::draw::NativeTerrainTrackBinding>>,
 }
-#[cfg(feature = "game_client")]
 impl<'a> NativeRendererViewEffects<'a> {
     pub(super) fn new(
         mut poses: NativeInstalledPoseLoan<'a>,
@@ -417,7 +412,6 @@ impl<'a> NativeRendererViewEffects<'a> {
             .map_err(|error| error.to_string())
     }
 }
-#[cfg(feature = "game_client")]
 impl NativeViewEffects for NativeRendererViewEffects<'_> {
     fn has_current_drawable(&self, identity: &crate::assets::LiveDrawPlaybackIdentity) -> bool {
         self.current_drawable_binding(identity).is_some()
@@ -978,7 +972,6 @@ impl NativeViewEffects for NativeRendererViewEffects<'_> {
 /// Same actual source/dirty/restore/query body for script, display and filter.
 /// The PostRender caller supplies an immutable association fact only after
 /// proving no binding producer can execute during that render operation.
-#[cfg(feature = "game_client")]
 pub(super) fn sample_installed_slave(
     poses: &mut NativeInstalledPoseLoan<'_>,
     graphics: &mut GraphicsSystem,
@@ -1032,7 +1025,6 @@ impl CnCGameEngine {
     ) -> R {
         let mut audio =
             super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager);
-        #[cfg(feature = "game_client")]
         {
             let policy = receiving_native_drawable_policy_for(&self.game_logic);
             let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
@@ -1073,43 +1065,24 @@ impl CnCGameEngine {
                     terrain: terrain
                         .map(|terrain| terrain as &mut dyn crate::game_logic::NativeTerrainEffects),
                     ui: Some(&mut ui),
-                    #[cfg(feature = "game_client")]
                     headless_particles: None,
                     view: Some(&mut view),
                 },
                 input,
             )
         }
-        #[cfg(not(feature = "game_client"))]
-        body(
-            &mut self.game_logic,
-            &mut crate::game_logic::ScriptPresentationEffects {
-                pristine_bones: Some(self.application.application_assets.as_ref()),
-                audio: audio.as_mut().map(|service| service.receiver()),
-                ..Default::default()
-            },
-            super::mouse::CameraInputLoan::new(
-                &mut self.camera.look_at_modes,
-                &mut self.pointer.is_mmb_rotating,
-                &mut self.pointer.mmb_anchor,
-                self.clock.frame_counter,
-            ),
-        )
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "native_view_effects_tests.rs"]
 mod tests;
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "native_tank_track_admission_tests.rs"]
 mod native_tank_track_admission_tests;
 
 /// Snapshot immutable application constructor policy before lending field owners.
-#[cfg(all(
-    feature = "game_client",
-    any(test, all(feature = "internal", not(target_arch = "wasm32")))
-))]
+#[cfg(test)]
 pub(super) fn receiving_native_drawable_policy()
 -> game_client::core::game_client::ReceivingDrawablePolicy {
     use game_engine::common::ini::ini_game_lod::StaticGameLODLevel;
@@ -1125,7 +1098,6 @@ pub(super) fn receiving_native_drawable_policy()
 
 /// Enhanced tread load: heavier hulls have larger footprints and press
 /// deeper ruts. 1 is the authored mark.
-#[cfg(feature = "game_client")]
 pub(super) fn tread_load(object: &crate::game_logic::Object) -> f32 {
     let geometry = object.geometry_info();
     let footprint = (geometry.major_radius * geometry.minor_radius.max(geometry.major_radius * 0.5)).max(0.0);
@@ -1134,7 +1106,6 @@ pub(super) fn tread_load(object: &crate::game_logic::Object) -> f32 {
     if load.is_finite() { load.clamp(0.6, 1.5) } else { 1.0 }
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn receiving_native_drawable_policy_for(
     world: &crate::game_logic::GameLogic,
 ) -> game_client::core::game_client::ReceivingDrawablePolicy {
@@ -1150,7 +1121,6 @@ pub(super) fn receiving_native_drawable_policy_for(
 
 /// Translate admitted GameLOD values without losing their C++ ordering.
 /// A world with no admitted level retains the previous Medium default.
-#[cfg(feature = "game_client")]
 fn native_static_lod(
     level: Option<game_engine::common::ini::ini_game_lod::StaticGameLODLevel>,
 ) -> game_engine::common::thing::module::StaticGameLodLevel {
@@ -1166,10 +1136,7 @@ fn native_static_lod(
     }
 }
 
-#[cfg(all(
-    feature = "game_client",
-    any(test, all(feature = "internal", not(target_arch = "wasm32")))
-))]
+#[cfg(test)]
 pub(super) fn native_time_of_day(
     value: game_engine::common::global_data::TimeOfDay,
 ) -> Option<game_client::system::TimeOfDay> {
@@ -1184,7 +1151,6 @@ pub(super) fn native_time_of_day(
     })
 }
 
-#[cfg(feature = "game_client")]
 impl crate::game_logic::NativeProjectedRadiusAllocator
     for game_client::core::game_client::NativeDrawableOwner<'_>
 {
@@ -1207,7 +1173,6 @@ impl crate::game_logic::NativeProjectedRadiusAllocator
     }
 }
 
-#[cfg(feature = "game_client")]
 fn admit_auxiliary_mutation(
     poses: &mut NativeInstalledPoseLoan<'_>,
     graphics: &mut GraphicsSystem,

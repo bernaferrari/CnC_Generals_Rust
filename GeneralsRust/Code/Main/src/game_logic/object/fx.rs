@@ -521,6 +521,6 @@ impl crate::game_logic::GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "fx_owner_tests.rs"]
 mod owner_tests;

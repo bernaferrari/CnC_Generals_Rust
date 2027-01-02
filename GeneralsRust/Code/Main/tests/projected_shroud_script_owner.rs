@@ -2,7 +2,6 @@ use generals_main::fow_rendering::{
     PresentationFowGrid, ProjectedShroudMetadata, ProjectedShroudSnapshot,
 };
 
-#[cfg(feature = "game_client")]
 #[test]
 fn projected_shroud_enable_disable_border_override_is_frozen() {
     use generals_main::game_logic::mission_scripts::{MissionScriptActionHandler, MissionScriptHooks};

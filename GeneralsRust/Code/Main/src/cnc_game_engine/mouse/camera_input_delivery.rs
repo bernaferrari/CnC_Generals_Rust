@@ -17,20 +17,16 @@ pub(in crate::cnc_game_engine) struct CameraInputLoan<'a> {
     modes: &'a mut LookAtHostModes,
     rotating: &'a mut bool,
     anchor: &'a mut Option<(f32, f32)>,
-    #[cfg(feature = "game_client")]
     frame: game_client::core::game_client::ClientFrameWriter<'a>,
-    #[cfg(not(feature = "game_client"))]
-    frame: u32,
 }
 impl<'a> CameraInputLoan<'a> {
     pub(in crate::cnc_game_engine) fn new(
         modes: &'a mut LookAtHostModes,
         rotating: &'a mut bool,
         anchor: &'a mut Option<(f32, f32)>,
-        #[cfg(feature = "game_client")] frame: game_client::core::game_client::ClientFrameWriter<
+        frame: game_client::core::game_client::ClientFrameWriter<
             'a,
         >,
-        #[cfg(not(feature = "game_client"))] frame: u32,
     ) -> Self {
         Self {
             modes,
@@ -48,14 +44,7 @@ impl<'a> CameraInputLoan<'a> {
             .lookat_has_mouse_moved_recently(world.get_current_frame() as u32)
     }
     fn receiving_frame(&self) -> u32 {
-        #[cfg(feature = "game_client")]
-        {
-            self.frame.frame()
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            self.frame
-        }
+        self.frame.frame()
     }
     pub(in crate::cnc_game_engine) fn begin_mmb(
         &mut self,
@@ -212,6 +201,6 @@ impl<'a> CameraInputLoan<'a> {
         Ok(())
     }
 }
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "camera_input_delivery_tests.rs"]
 mod tests;

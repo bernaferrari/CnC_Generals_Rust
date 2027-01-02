@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 
 use crate::lock_or_recover;
 
-#[cfg(feature = "renderer")]
 impl super::CnCGameEngine {
     pub(super) fn play_receiving_ui_cue(&mut self, name: &str, player: Option<u32>) {
         use crate::game_logic::NativeAudioEffects;
@@ -158,7 +157,6 @@ impl<'a> NativeAudioService<'a> {
 
 /// EVA keeps its playback handle in the receiving speaker. The shared device
 /// remains a real native service, while admission and receipts belong here.
-#[cfg(feature = "game_client")]
 pub(super) struct NativeEvaPlayback<'a> {
     pub(super) service: Option<NativeAudioService<'a>>,
     pub(super) locality: AudioSubmissionLocality,
@@ -166,7 +164,6 @@ pub(super) struct NativeEvaPlayback<'a> {
         &'a mut dyn game_engine::common::audio::audio_event_rts::AudioEventSelection,
 }
 
-#[cfg(feature = "game_client")]
 impl game_client::eva::EvaPlayback for NativeEvaPlayback<'_> {
     fn is_playing(&mut self, handle: u32) -> bool {
         if handle == 0 {
@@ -340,7 +337,6 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         self.record(handle);
     }
 
-    #[cfg(feature = "game_client")]
     fn submit_fx_sound(
         &mut self,
         name: &str,
@@ -360,7 +356,6 @@ impl crate::game_logic::NativeAudioEffects for NativeAudioService<'_> {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn native_ambient(
         &mut self,
     ) -> Option<&mut dyn game_client::drawable::drawable::NativeAmbientAudio> {
@@ -534,7 +529,6 @@ impl crate::game_logic::NativeAudioEffects for PendingNativeAudio {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn submit_fx_sound(
         &mut self,
         name: &str,
@@ -578,7 +572,6 @@ impl crate::game_logic::NativeAudioEffects for PendingNativeAudio {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl game_client::drawable::drawable::NativeAmbientAudio for NativeAudioService<'_> {
     fn restart_ambient(
         &mut self,

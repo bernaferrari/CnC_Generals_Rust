@@ -14,9 +14,7 @@ impl Soldiers {
         shots: &[&FrozenWeaponVisualDispatchPlan], tick: f64, world: Mat4,
         // Rubble lying on the ground at a point.
         rubble: &dyn Fn(f32, f32) -> f32,
-        #[cfg(feature = "game_client")]
         terrain: Option<&game_client::terrain::terrain_visual::TerrainVisualImpl>,
-        #[cfg(feature = "game_client")]
         relief: Option<&generals_sim::environment::relief::GroundRelief>,
     ) -> Option<(Arc<Vec<Mat4>>, u32)> {
         let root = upright_z(world.w_axis.truncate());
@@ -29,7 +27,6 @@ impl Soldiers {
             if !resting {
                 return Some(deck);
             }
-            #[cfg(feature = "game_client")]
             if let Some(h) = terrain.and_then(|t| t.rendered_ground_height(x, y, relief)) {
                 return Some(h + rubble(x, y));
             }
@@ -76,7 +73,6 @@ impl Soldiers {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl super::super::RenderPipeline {
     pub(in crate::graphics::render_pipeline) fn refresh_soldiers(
         &mut self, relief: Option<&generals_sim::environment::relief::GroundRelief>,

@@ -73,8 +73,7 @@ server consumes Main through the same CPU match interface as the headless benchm
 | Main features | Available behavior |
 | --- | --- |
 | No default features | Retail match startup, simulation, command previews, scene capture, CPU asset decoding and logical save restore. The host still uses winit key types in saved input records. |
-| `renderer` only | Adds the window and wgpu renderer, texture uploads and native world installation. |
-| `game_client` (default) | Enables `renderer`, GameClient and audio playback. |
+| `game_client` (default) | Adds the window, the wgpu renderer, GameClient and audio playback. |
 
 Use `HeadlessSkirmish::preview_commands` for input validation. It leaves one-shot
 presentation events for the next scene capture. Pass the offered frame to

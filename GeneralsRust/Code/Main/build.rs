@@ -37,7 +37,7 @@ fn main() {
 }
 
 fn configure_windows() {
-    if cfg!(feature = "renderer") {
+    if cfg!(feature = "game_client") {
         println!("cargo:rerun-if-changed=assets/icons/generals.ico");
         println!("cargo:rerun-if-changed=assets/icons/generals.rc");
         #[cfg(windows)]
@@ -64,7 +64,7 @@ fn configure_macos() {
     println!("cargo:rustc-link-lib=framework=IOKit");
     println!("cargo:rustc-link-lib=framework=CoreFoundation");
     println!("cargo:rustc-link-lib=framework=CoreGraphics");
-    if cfg!(feature = "renderer") {
+    if cfg!(feature = "game_client") {
         println!("cargo:rustc-link-lib=framework=Metal");
         println!("cargo:rustc-link-lib=framework=QuartzCore");
     }
@@ -78,7 +78,7 @@ fn configure_macos() {
 }
 
 fn configure_linux() {
-    if cfg!(feature = "renderer") {
+    if cfg!(feature = "game_client") {
         println!("cargo:rustc-link-lib=X11");
         println!("cargo:rustc-link-lib=Xi");
         println!("cargo:rustc-link-lib=Xrandr");

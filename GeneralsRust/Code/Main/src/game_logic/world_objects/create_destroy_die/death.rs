@@ -22,7 +22,7 @@ mod helicopter_slow_death;
 #[path = "death/crate_drop.rs"]
 mod crate_drop;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "structure_topple_fx_tests.rs"]
 mod structure_topple_fx_tests;
 #[path = "structure_topple_owned.rs"]

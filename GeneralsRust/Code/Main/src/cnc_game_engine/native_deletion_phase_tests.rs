@@ -373,7 +373,6 @@ fn actual_ai_startup_build_callbacks_keep_map_cc_and_unrelated_drawables_until_c
             self.runtime.projected_radius_allocator()
         }
 
-        #[cfg(feature = "game_client")]
         fn body_visual_changed(
             &mut self,
             change: &crate::game_logic::NativeBodyVisualChange,

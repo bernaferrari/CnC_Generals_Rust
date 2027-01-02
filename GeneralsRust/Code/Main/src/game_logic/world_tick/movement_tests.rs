@@ -19,7 +19,6 @@ mod invalid_position_airborne_and_stuck;
 #[path = "movement_tests/repath_braking_and_locomotors.rs"]
 mod repath_braking_and_locomotors;
 
-#[cfg(feature = "game_client")]
 #[path = "movement_tests/tree_owner.rs"]
 mod tree_owner;
 

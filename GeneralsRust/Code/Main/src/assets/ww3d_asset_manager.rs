@@ -420,7 +420,7 @@ mod tests;
 #[cfg(test)]
 mod inheritance_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "ww3d_asset_manager/native_template_data_tests.rs"]
 mod native_template_data_tests;
 

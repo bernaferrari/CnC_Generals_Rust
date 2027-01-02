@@ -1,6 +1,6 @@
 use super::*;
 
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 #[path = "../map_native_admission/ambient_tests.rs"]
 mod map_ambient;
 use crate::ai::AIDifficulty;
@@ -88,9 +88,7 @@ fn save_info(slot: &str, map_name: String) -> SaveGameInfo {
     }
 }
 
-#[cfg(feature = "game_client")]
 pub(super) struct StagedNativeGpuScope(ww3d_engine::SharedEngine);
-#[cfg(feature = "game_client")]
 pub(super) fn staged_native_fixture_gpu() -> (StagedNativeGpuScope, GraphicsSystem, RenderPipeline) {
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
         width: 32,
@@ -114,7 +112,6 @@ pub(super) fn staged_native_fixture_gpu() -> (StagedNativeGpuScope, GraphicsSyst
     let pipeline = RenderPipeline::initialize(engine.clone(), &graphics).unwrap();
     (StagedNativeGpuScope(engine), graphics, pipeline)
 }
-#[cfg(feature = "game_client")]
 pub(super) fn discard_staged_native_fixture(
     candidate: &mut super::super::map_native_admission::NativeMapCandidate,
     graphics: &mut GraphicsSystem,

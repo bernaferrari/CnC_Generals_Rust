@@ -40,7 +40,7 @@ impl GameLogic {
     pub fn set_eva_enabled(&mut self, enabled: bool) {
         self.feedback.eva_announcements.set_enabled(enabled);
     }
-    #[cfg(any(test, feature = "internal"))]
+    #[cfg(test)]
     pub fn take_eva_requests(&mut self) -> Vec<generals_sim::eva::EvaEvent> {
         self.feedback.eva_announcements.take_requests()
     }
@@ -630,7 +630,7 @@ impl GameLogic {
     }
 
     /// Split the receiving world once; the renderer never borrows GameLogic.
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     pub(crate) fn split_filter_camera_owner(
         &mut self,
     ) -> (

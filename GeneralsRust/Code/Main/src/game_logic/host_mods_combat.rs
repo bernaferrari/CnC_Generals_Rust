@@ -110,7 +110,7 @@ pub use host_fx_list_dispatch::{
     sound_names_for_fx_list,
 };
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "observed_fx.rs"]
 pub(crate) mod observed_fx;
 

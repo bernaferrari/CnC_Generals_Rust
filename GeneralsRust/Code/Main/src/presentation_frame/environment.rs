@@ -635,7 +635,7 @@ impl WorldEnvironment {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use game_client::terrain::scorch_mesh::ImpactSurface as S;
@@ -1185,7 +1185,7 @@ End
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn authored_clouds_stay_replaced_after_damage_ends_without_replaying_a_burst() {
     let mut inputs = SurfaceDrawInputs::default();

@@ -597,7 +597,7 @@ impl GameLogic {
     }
 
     /// Sample the receiving player's registered buildings and build facilities.
-    #[cfg(any(test, feature = "internal", feature = "game_client"))]
+    #[cfg(any(test, feature = "game_client"))]
     pub fn host_script_building_census_for_player(
         &self,
         player_id: u32,

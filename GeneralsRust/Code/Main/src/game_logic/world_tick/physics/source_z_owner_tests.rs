@@ -114,7 +114,6 @@ fn actual_world_z_controller_isolated_from_same_id_peer_lifecycle() {
         reference.objects[&id].movement.velocity
     );
 }
-#[cfg(feature = "game_client")]
 #[test]
 fn source_z_only_snap_has_no_tree_event_and_horizontal_physics_motion_does() {
     use game_engine::common::{

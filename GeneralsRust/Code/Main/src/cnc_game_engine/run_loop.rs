@@ -126,42 +126,34 @@ impl CnCGameEngine {
 
     /// A published tick may still be waiting for a draw deadline. Keep
     /// ownership on the host until the renderer has built its matching scene.
-    #[cfg(feature = "game_client")]
     pub(super) fn can_retain_scene(&self) -> bool {
         self.last_presentation_frame.as_deref()
             .is_some_and(|frame| self.render.render_pipeline.has_collected_scene(frame))
     }
 
     pub(super) fn async_full_tick_eligible(&self) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            self.game_logic.can_dispatch_retained_draws()
-                && self.full_tick_requested()
-                && !self.planning_frozen()
-                && !self.presentation_or_boot_in_replay_game()
-                && self.presentation_or_boot_visual_speed() == 1.
-                && self.modern_setting("ModernSpeed", 100) == 100
-                && self.transition.current_state == GameState::InGame
-                && !self.pause.game_paused
-                && self.published_render_meta().is_some()
-                && self.last_presentation_frame.as_ref().is_some_and(|p| !p.fow_shell_bypass)
-                && self.replay.seek_target.is_none()
-                && self.host.golden_capture.is_none()
-                && self.live_multiplayer.is_none()
-                // A skirmish speed override changes the number of original
-                // steps per second. The fixed-rate worker can only drive a
-                // normal-speed window. Explicit non-window runners own dt.
-                && (self.clock.fixed_logic_step.is_some()
-                    || self.host.headless
-                    || self.clock.render_limit.worker_matches_window(
-                        self.render.host_direct_visual_world_epoch,
-                        self.window_tick_period(),
-                    ))
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            false
-        }
+        self.game_logic.can_dispatch_retained_draws()
+            && self.full_tick_requested()
+            && !self.planning_frozen()
+            && !self.presentation_or_boot_in_replay_game()
+            && self.presentation_or_boot_visual_speed() == 1.
+            && self.modern_setting("ModernSpeed", 100) == 100
+            && self.transition.current_state == GameState::InGame
+            && !self.pause.game_paused
+            && self.published_render_meta().is_some()
+            && self.last_presentation_frame.as_ref().is_some_and(|p| !p.fow_shell_bypass)
+            && self.replay.seek_target.is_none()
+            && self.host.golden_capture.is_none()
+            && self.live_multiplayer.is_none()
+            // A skirmish speed override changes the number of original
+            // steps per second. The fixed-rate worker can only drive a
+            // normal-speed window. Explicit non-window runners own dt.
+            && (self.clock.fixed_logic_step.is_some()
+                || self.host.headless
+                || self.clock.render_limit.worker_matches_window(
+                    self.render.host_direct_visual_world_epoch,
+                    self.window_tick_period(),
+                ))
     }
 
     /// The update half of one C++ `GameEngine::execute` iteration
@@ -175,7 +167,6 @@ impl CnCGameEngine {
         let frame_started = Instant::now();
         // Full decoupled 30 Hz mode: poll `SimWorker` without blocking so Main
         // keeps rendering interpolated 60–120 Hz frames while the tick executes.
-        #[cfg(feature = "game_client")]
         if self.game_logic.is_simulating() {
             let _ = self.poll_sim_worker_tick()?;
             if self.game_logic.is_simulating() {
@@ -203,7 +194,6 @@ impl CnCGameEngine {
         }
         // Prevent fast `<33ms` ticks from falling back to a synchronous
         // `GameLogic` tick on Main while full decoupled mode is eligible.
-        #[cfg(feature = "game_client")]
         if self.async_full_tick_eligible() {
             if !self.can_retain_scene()
                 || (self.clock.fixed_logic_step.is_none() && !self.sim_tick_due(frame_started))
@@ -366,15 +356,12 @@ fn host_object_shroud_to_radar(
 impl CnCGameEngine {
     pub(super) fn sync_radar_quiet_state(&mut self) -> Result<(), String> {
         // Admit the app's presentation control into this specific session.
-        #[cfg(feature = "game_client")]
         let client_quiet = self
             .control
             .game_client
             .in_game_ui_subsystem()
             .ok_or("Radar update requires the receiving InGameUI")?
             .is_client_quiet();
-        #[cfg(not(feature = "game_client"))]
-        let client_quiet = false;
         self.host_game_logic_mut()
             .set_radar_client_quiet(client_quiet);
         Ok(())
@@ -382,13 +369,11 @@ impl CnCGameEngine {
 
     /// C++ `GameEngine::update` (`GameEngine.cpp:732`) `TheRadar->UPDATE()`.
     pub(super) fn host_update_the_radar(&mut self) {
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             admit_radar_presentations(&mut self.game_logic, ui.take_radar_acknowledgments());
         }
         // C++ W3DRadar::refreshTerrain after WorldHeightMap tiles arrive.
         // Source tiles may hydrate after newMap's first black band admit.
-        #[cfg(feature = "game_client")]
         {
             let colors_gen = self.render.render_pipeline.radar_terrain_colors_generation();
             if colors_gen != self.render.render_pipeline.radar_terrain_colors_admitted_generation {
@@ -427,14 +412,11 @@ impl CnCGameEngine {
                     .map(host_object_shroud_to_radar)
             });
         }
-        #[cfg(feature = "game_client")]
-        {
-            // C++ W3DRadar::drawEvents admits its once-only chirp on the first
-            // visible radar draw. The GUI admits sound once and returns checked
-            // event identities; it cannot mutate the session's event ring.
-            if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-                ui.set_radar_presentation(std::sync::Arc::new(radar.presentation()));
-            }
+        // C++ W3DRadar::drawEvents admits its once-only chirp on the first
+        // visible radar draw. The GUI admits sound once and returns checked
+        // event identities; it cannot mutate the session's event ring.
+        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
+            ui.set_radar_presentation(std::sync::Arc::new(radar.presentation()));
         }
     }
 
@@ -723,6 +705,6 @@ pub(super) fn admit_radar_presentations(
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "radar_presentation_save_tests.rs"]
 mod radar_presentation_save_tests;

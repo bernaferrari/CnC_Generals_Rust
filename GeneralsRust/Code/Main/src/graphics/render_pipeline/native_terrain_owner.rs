@@ -3,7 +3,6 @@ use super::*;
 
 /// Convert one admitted prop's authored model into render items. The caller
 /// resolves the model and culls its bounds before calling this function.
-#[cfg(feature = "game_client")]
 pub fn append_terrain_prop_model_items(
     prop: &game_client::terrain::terrain_visual::TerrainPropRecord,
     model: &W3DModel,
@@ -48,7 +47,6 @@ pub fn append_terrain_prop_model_items(
     }
 }
 impl RenderPipeline {
-    #[cfg(feature = "game_client")]
     pub(crate) fn bind_native_prop_epoch(&mut self, epoch: u64) {
         self.native_draw_world
             .pending_native_props
@@ -58,7 +56,6 @@ impl RenderPipeline {
             .bind_epoch(epoch);
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn receive_native_prop(
         &mut self,
         host_epoch: u64,
@@ -75,7 +72,6 @@ impl RenderPipeline {
         self.flush_native_props();
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn flush_native_props(&mut self) {
         let Some(terrain) = self.native_terrain.as_mut() else {
             return;
@@ -87,7 +83,6 @@ impl RenderPipeline {
 
     /// Submit the render objects retained by the receiving terrain's prop
     /// buffer. W3D source vertices and child transforms are already Y-up.
-    #[cfg(feature = "game_client")]
     pub(crate) fn append_native_terrain_prop_models(
         &mut self,
         graphics_system: &mut GraphicsSystem,
@@ -172,7 +167,6 @@ impl RenderPipeline {
             }
         }
     }
-    #[cfg(feature = "game_client")]
     pub(crate) fn borrow_native_installed_poses_and_terrain(
         &mut self,
     ) -> (
@@ -186,13 +180,11 @@ impl RenderPipeline {
         );
         (poses, self.native_terrain.as_mut())
     }
-    #[cfg(feature = "game_client")]
     pub(crate) fn native_terrain(
         &self,
     ) -> Option<&game_client::terrain::terrain_visual::TerrainVisualImpl> {
         self.native_terrain.as_ref()
     }
-    #[cfg(feature = "game_client")]
     pub(crate) fn native_terrain_mut(
         &mut self,
     ) -> Option<&mut game_client::terrain::terrain_visual::TerrainVisualImpl> {
@@ -200,7 +192,6 @@ impl RenderPipeline {
     }
     /// C++ `W3DGameClient::adjustLOD` for this pipeline: the texture
     /// reduction goes to its own renderer runtime and installed terrain.
-    #[cfg(feature = "game_client")]
     pub(crate) fn apply_texture_lod(&mut self, target_factor: i32) {
         let r3d = std::sync::Arc::clone(&self.forward_pass.renderer.renderer_3d);
         let _ = game_client::core::game_client::apply_lod_texture_reduction_to_session(
@@ -213,7 +204,6 @@ impl RenderPipeline {
             },
         );
     }
-    #[cfg(feature = "game_client")]
     pub(crate) fn clear_native_terrain(&mut self) {
         self.native_terrain = None;
         self.native_draw_world.pending_native_props.clear();
@@ -224,6 +214,6 @@ impl RenderPipeline {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "native_terrain_owner_tests.rs"]
 mod tests;

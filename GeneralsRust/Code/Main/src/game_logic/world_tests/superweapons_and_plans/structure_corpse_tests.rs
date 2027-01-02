@@ -706,7 +706,6 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
 /// sink-depth latch progresses monotonically against the authored 81-unit
 /// geometry height, and the evaluated jets vent at the perimeter across the
 /// surviving storeys until the depth crushes them all.
-#[cfg(feature = "game_client")]
 #[test]
 fn retail_collapse_vents_dust_through_openings_as_storeys_crush() {
     bind_test_world();

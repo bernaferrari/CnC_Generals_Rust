@@ -6,7 +6,7 @@
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct AnimationClock(u64);
 
-#[cfg(any(feature = "renderer", test))]
+#[cfg(any(feature = "game_client", test))]
 impl AnimationClock {
     pub(super) fn advance(&mut self, ticks: u32) {
         self.0 = self.0.wrapping_add(u64::from(ticks) * 100);
@@ -17,7 +17,7 @@ impl AnimationClock {
     }
 }
 
-#[cfg(any(feature = "renderer", test))]
+#[cfg(any(feature = "game_client", test))]
 #[derive(Debug, Clone, Copy)]
 pub(super) struct DisplayInputs {
     pub client_frame: u32,
@@ -61,7 +61,7 @@ impl VisualClockContinuation {
     }
 }
 
-#[cfg(any(feature = "renderer", test))]
+#[cfg(any(feature = "game_client", test))]
 pub(super) struct VisualClock {
     animation: AnimationClock,
     previous_sync_ms: u32,
@@ -69,7 +69,7 @@ pub(super) struct VisualClock {
     time_multiplier_counter: i32,
 }
 
-#[cfg(any(feature = "renderer", test))]
+#[cfg(any(feature = "game_client", test))]
 impl VisualClock {
     pub(super) const fn new() -> Self {
         Self {

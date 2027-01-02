@@ -276,7 +276,6 @@ fn hmodel_skin_palette_resolves_only_explicit_source_and_fails_closed() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn mesh_zoom_lighting_preserves_scene_pulse_brightness_and_falloff() {
     let mut scene = game_client::fx_list::DisplayLightScene::default();
@@ -305,7 +304,6 @@ fn mesh_zoom_lighting_preserves_scene_pulse_brightness_and_falloff() {
 #[test]
 fn ghost_light_environment_scales_frozen_ambient_and_directional_light() {
     let lighting = CachedLighting {
-        #[cfg(feature = "game_client")]
         dynamic_lights: Vec::new(),
         sun_direction: Some([0.0, -1.0, 0.0]),
         sun_color: Some([0.8, 0.6, 0.4]),

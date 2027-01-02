@@ -85,11 +85,9 @@ impl CnCGameEngine {
         // Original GameAudio::init loads MiscAudio.ini; Anim2DCollection::init
         // loads Animation2D.ini. No runtime global collection is consulted.
         let misc = Self::load_startup_ini_texts(&["Data/INI/MiscAudio.ini"], Some(assets))?;
-        #[cfg(feature = "game_client")]
         let animations =
             Self::load_startup_ini_texts(&["Data/INI/Animation2D.ini"], Some(assets))?;
-        #[cfg(not(feature = "game_client"))]
-        let animations = Vec::new(); // No native Anim2D collection in this configuration.
+// No native Anim2D collection in this configuration.
         crate::game_logic::presentation_definitions::PresentationDefinitions::from_ordered_sources(
             game_data,
             &misc,

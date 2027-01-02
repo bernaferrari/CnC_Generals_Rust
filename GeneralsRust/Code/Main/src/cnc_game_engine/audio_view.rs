@@ -58,7 +58,6 @@ impl CompletedAudioView {
 #[path = "audio_view_tests.rs"]
 mod tests;
 
-#[cfg(feature = "game_client")]
 impl game_client::gui::menu_audio::MenuAudioView for CompletedAudioView {
     fn observation(&self) -> game_engine::common::audio::game_audio::AudioViewObservation {
         self.listener

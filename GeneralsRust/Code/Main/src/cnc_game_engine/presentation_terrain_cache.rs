@@ -8,12 +8,12 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 use crate::presentation_frame::PresentationTerrainCache;
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 use std::sync::Arc;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 impl PresentationTerrainCache {
     fn runtime_heightmap_for_logic(
         &mut self,
@@ -24,7 +24,7 @@ impl PresentationTerrainCache {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -150,6 +150,6 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "presentation_terrain_revision_tests.rs"]
 mod revision_tests;

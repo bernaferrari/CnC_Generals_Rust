@@ -577,6 +577,6 @@ mod sniper_academy_owner_tests;
 #[path = "rider_kill_pilot_transition_owner_tests.rs"]
 mod rider_kill_pilot_transition_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "early_native_body_tests.rs"]
 mod early_native_body_tests;

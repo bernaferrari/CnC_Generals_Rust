@@ -78,11 +78,8 @@ fn snow_anim2d_client_only_dt(last: &mut Option<Instant>, now: Instant) -> f32 {
     game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL
 }
 
-#[cfg(any(test, feature = "internal"))]
+#[cfg(test)]
 mod replay_fast_forward_probe;
-
-#[cfg(all(feature = "internal", feature = "game_client", not(target_arch = "wasm32")))]
-mod native_rank_science_probe;
 
 #[cfg(test)]
 mod superweapon_countdown_tests {
@@ -98,10 +95,6 @@ mod superweapon_countdown_tests {
     }
 }
 
-#[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
-#[path = "snow_anim2d_owner_probe.rs"]
-mod snow_anim2d_owner_probe;
-
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "receiving_draw_module_name_tests.rs"]
 mod receiving_draw_module_name_tests;

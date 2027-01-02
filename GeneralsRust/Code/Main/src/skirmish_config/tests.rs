@@ -544,7 +544,6 @@ fn skirmish_players_and_ai_survive_load_map_preserve_path() {
     let _ = loaded; // true when Lone Eagle (or other candidate) resolved on disk
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn config_from_client_skirmish_setup_reads_slots_and_map() {
     use game_client::gui::skirmish_setup::SkirmishSetup;
@@ -609,7 +608,6 @@ fn config_from_client_skirmish_setup_reads_slots_and_map() {
 /// WND Start residual composition (no window): client skirmish setup →
 /// SkirmishMatchConfig → apply_skirmish_config → PresentationFrame world_env.
 /// Proves menu Start data reaches host authority without a GPU window.
-#[cfg(feature = "game_client")]
 #[test]
 fn new_game_client_setup_applies_to_host_authority() {
     use crate::presentation_frame::PresentationFrame;

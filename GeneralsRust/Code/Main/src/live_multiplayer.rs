@@ -951,7 +951,6 @@ mod tests {
         assert_eq!(decoded.command_type, original.command_type);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn lan_config_uses_the_selected_interface_and_rejects_a_missing_local_slot() {
         use game_client::gui::{lan_setup::LanSetup, skirmish_setup::SlotState};

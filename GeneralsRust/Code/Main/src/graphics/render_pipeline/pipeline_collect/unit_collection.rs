@@ -9,7 +9,6 @@ use super::{
 };
 
 /// Where and how a tree object stands, from the matrix its model would use.
-#[cfg(feature = "game_client")]
 fn rooted_stem(
     species: &game_client::terrain::grove::Species,
     model: &crate::assets::W3DModel,
@@ -44,7 +43,6 @@ struct PreparedModelPose {
     authored_subobject_visibility: Vec<crate::assets::AuthoredDrawSubobjectVisibility>,
 }
 
-#[cfg(feature = "game_client")]
 struct PendingParticleModule<'a> {
     binding: game_client::core::PresentationDirectDrawableBindingKey,
     module: u32,
@@ -53,7 +51,6 @@ struct PendingParticleModule<'a> {
     rows: &'a [(String, String)],
 }
 
-#[cfg(feature = "game_client")]
 impl PendingParticleModule<'_> {
     fn install(
         &self,
@@ -160,12 +157,10 @@ fn unit_mesh_material<'a>(
 
 enum Candidate {
     Mesh(usize),
-    #[cfg(feature = "game_client")]
     NativeActor(
         usize,
         game_client::core::PresentationDirectDrawableBindingKey,
     ),
-    #[cfg(feature = "game_client")]
     Aux(game_client::core::game_client::NativeAuxiliaryReceipt),
 }
 
@@ -208,9 +203,9 @@ fn draw_candidates(
     unit_inputs: &[UnitRenderInput],
     camera_position: Vec3,
     loading: ModelLoading,
-    #[cfg(feature = "game_client")] native_roster: Option<Vec<game_client::core::game_client::NativeDrawCandidate>>,
-    #[cfg(feature = "game_client")] mut actors: game_engine::common::fast_hash::FxHashMap<u32, usize>,
-    #[cfg(feature = "game_client")] repeated_id: bool,
+    native_roster: Option<Vec<game_client::core::game_client::NativeDrawCandidate>>,
+    mut actors: game_engine::common::fast_hash::FxHashMap<u32, usize>,
+    repeated_id: bool,
 ) -> Result<Vec<Candidate>> {
     let preview = || {
         preview_indices(
@@ -219,7 +214,6 @@ fn draw_candidates(
             loading,
         )
     };
-    #[cfg(feature = "game_client")]
     if let Some(roster) = native_roster {
         // Preserve which row wins if a compatibility snapshot repeats an ID.
         if repeated_id {
@@ -306,14 +300,12 @@ struct ActorDraw<'a> {
     framed: bool,
     replace_scaffolds: bool,
     style: UnitStyle,
-    #[cfg(feature = "game_client")]
     particles: Vec<PendingParticleModule<'a>>,
 }
 
 impl ActorDraw<'_> {
     fn includes(&self, module: u32) -> bool {
         // W3DTreeDraw::doDrawModule is empty. Terrain owns those meshes.
-        #[cfg(feature = "game_client")]
         if self.unit.receiving_draw_models.as_ref()
             .and_then(|models| models.module_class_name(module))
             .is_some_and(|name| name.eq_ignore_ascii_case("W3DTreeDraw"))
@@ -374,10 +366,6 @@ struct FramePlayback<'a> {
     poses: installed_draw_pose::FramePoses,
 }
 
-#[cfg(not(feature = "game_client"))]
-type CompletePhysics<'a> = dyn FnMut(&mut UnitRenderInput, &PresentationFrame)
-    -> std::result::Result<Option<Mat4>, String> + 'a;
-
 /// Borrows the services and output of this collection. No model may retain
 /// the receiver or a reference to the frame after the pass.
 struct UnitCollection<'a, 'receiver> {
@@ -389,10 +377,7 @@ struct UnitCollection<'a, 'receiver> {
     scenes: &'a mut Vec<FrozenDirectDrawableSceneCandidate>,
     seen: FxHashSet<(u64, u32, u32, u64)>,
     costs: CollectionCosts,
-    #[cfg(feature = "game_client")]
     receiver: Option<&'receiver mut dyn NativeFrameRenderReceiver>,
-    #[cfg(not(feature = "game_client"))]
-    complete_physics: Option<&'receiver mut CompletePhysics<'receiver>>,
 }
 
 #[derive(Default)]
@@ -550,7 +535,6 @@ impl UnitDraw<'_> {
             }
         };
 
-        #[cfg(feature = "game_client")]
         if let Some(pending) = actor.particles.iter().find(|pending| pending.module == draw_module_index)
             && let Some(receiver) = collection.receiver.as_deref_mut()
         {
@@ -681,16 +665,8 @@ impl RenderPipeline {
         loading: &mut ModelLoading,
         delta_time: f32,
         direct_scene_candidates: &mut Vec<FrozenDirectDrawableSceneCandidate>,
-        #[cfg(feature = "game_client")]
         source: super::super::native_frame_receiver::NativeCollectSource<'_>,
-        #[cfg(not(feature = "game_client"))] complete_physics_visual: Option<
-            &mut dyn FnMut(
-                &mut UnitRenderInput,
-                &PresentationFrame,
-            ) -> std::result::Result<Option<Mat4>, String>,
-        >,
     ) -> Result<std::collections::HashMap<ObjectID, f32>> {
-        #[cfg(feature = "game_client")]
         let mut native_receiver = match source {
             super::super::native_frame_receiver::NativeCollectSource::Native(receiver) => {
                 Some(receiver)
@@ -698,7 +674,6 @@ impl RenderPipeline {
             #[cfg(test)]
             super::super::native_frame_receiver::NativeCollectSource::FrozenPreview => None,
         };
-        #[cfg(feature = "game_client")]
         let native_roster = native_receiver
             .as_deref_mut()
             .map(|receiver| receiver.native_draw_candidates())
@@ -710,7 +685,6 @@ impl RenderPipeline {
         let collect_started = log::log_enabled!(log::Level::Debug).then(Instant::now);
         self.wheels.begin_draw();
         self.soldiers.begin_draw();
-        #[cfg(feature = "game_client")]
         if let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove()) {
             grove.clear_guests();
             for (at, away, tall) in self.soldiers.scattered.drain(..) { grove.scatter_ash(at, away, tall); }
@@ -744,13 +718,10 @@ impl RenderPipeline {
         let volume_shadow_casters = draw_index.volume;
         let view_proj = *projection_matrix * *view_matrix;
         let frustum_planes = extract_frustum_planes(&view_proj);
-        #[cfg(feature = "game_client")]
         let sea_level = self
             .native_terrain
             .as_ref()
             .and_then(|terrain| terrain.visible_sea_level(view_proj));
-        #[cfg(not(feature = "game_client"))]
-        let sea_level = None;
 
         let visibility = ModelVisibility {
             planes: frustum_planes,
@@ -762,11 +733,8 @@ impl RenderPipeline {
             &unit_inputs,
             camera_position,
             *loading,
-            #[cfg(feature = "game_client")]
             native_roster,
-            #[cfg(feature = "game_client")]
             draw_index.actors,
-            #[cfg(feature = "game_client")]
             draw_index.repeated_id,
         )?;
         if let Some(presentation) = presentation.as_deref() {
@@ -806,20 +774,15 @@ impl RenderPipeline {
             graphics: graphics_system, loading, playback, visibility, costs,
             counts: CollectionCounts::default(), scenes: direct_scene_candidates,
             seen: FxHashSet::with_capacity_and_hasher(unit_inputs.len(), Default::default()),
-            #[cfg(feature = "game_client")]
             receiver: native_receiver,
-            #[cfg(not(feature = "game_client"))]
-            complete_physics: complete_physics_visual,
         };
         for candidate in candidates {
             self.collect_candidate(candidate, &mut collection, &mut unit_inputs)?;
         }
-        #[cfg(feature = "game_client")]
         self.sinking_hulls.finish_draw(self.native_terrain.as_mut());
 
         self.collect_sites(presentation.as_deref(), &frustum_planes, camera_position, bypass_fow);
         self.collect_ruins(collection.graphics, presentation.as_deref(), &unit_inputs, &frustum_planes, camera_position, bypass_fow,
-            #[cfg(feature = "game_client")]
             crate::presentation_frame::relief_grounding::drawn_relief(
                 self.native_terrain.is_some(),
                 collection.receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
@@ -843,11 +806,9 @@ impl RenderPipeline {
         &mut self, candidate: Candidate, collection: &mut UnitCollection<'_, '_>,
         unit_inputs: &mut [UnitRenderInput],
     ) -> Result<()> {
-        #[cfg(feature = "game_client")]
         let mut actor = None;
         let index = match candidate {
             Candidate::Mesh(index) => index,
-            #[cfg(feature = "game_client")]
             Candidate::NativeActor(index, key) => {
                 let identity = unit_inputs[index].draw_playback_identity.as_ref()
                     .ok_or_else(|| anyhow::anyhow!("native actor candidate has no frozen birth"))?;
@@ -865,7 +826,6 @@ impl RenderPipeline {
                 actor = Some((key, observation));
                 index
             }
-            #[cfg(feature = "game_client")]
             Candidate::Aux(receipt) => {
                 let observed = collection.receiver
                     .as_deref_mut()
@@ -899,7 +859,7 @@ impl RenderPipeline {
         if care == Care::Kept { return Ok(()); }
         let from = self.render_items.len();
         self.collect_actor(collection, u, care,
-            #[cfg(feature = "game_client")] actor,
+            actor,
         )?;
         // Consume precisely this actor's output, even when the next
         // candidate is auxiliary or this was the last row.
@@ -911,7 +871,7 @@ impl RenderPipeline {
 
     fn collect_actor(
         &mut self, collection: &mut UnitCollection<'_, '_>, u: &mut UnitRenderInput, care: Care,
-        #[cfg(feature = "game_client")] actor: Option<(
+        actor: Option<(
             game_client::core::PresentationDirectDrawableBindingKey, NativeDrawableMeshObservation,
         )>,
     ) -> Result<()> {
@@ -922,51 +882,31 @@ impl RenderPipeline {
             .and_then(|frame| frame.scene.native_ghost_scale_sources.get(&object_id))
             .filter(|scales| u.draw_playback_identity.as_ref() == Some(&scales.identity));
         // GameClient owns the Drawable. Its instance scale is separate from asset drawScale.
-        #[cfg(feature = "game_client")]
         let (binding, NativeDrawableMeshObservation { instance, scene_light_tint }) =
             actor.map(|(key, observation)| (Some(key), observation)).unwrap_or_default();
-        #[cfg(not(feature = "game_client"))]
-        let scene_light_tint = None;
-        #[cfg(not(feature = "game_client"))]
-        let instance = if let (Some(complete), Some(frame)) = (
-            collection.complete_physics.as_deref_mut(),
-            presentation,
-        ) {
-            complete(u, frame).map_err(anyhow::Error::msg)?
-        } else {
-            None
-        };
         // Resolve transitions before reading the specialized draw payload.
         u.apply_live_draw_transition_playback(
             self.forward_pass.application_assets.as_deref(),
             &mut self.native_draw_world.live_draw_playback,
         );
-        #[cfg(feature = "game_client")]
         let particles = if let Some((receiver, key)) = collection.receiver.as_deref_mut().zip(binding)
             && let Some(source) = u.receiving_draw_models.as_deref()
             && let Some(identity) = u.draw_playback_identity.as_ref()
         {
             self.pending_particle_modules(source, identity, object_id, receiver, key)
         } else { Vec::new() };
-        #[cfg(feature = "game_client")]
         let ground = collection.receiver.as_deref().and_then(|r| r.ground_conditions());
-        #[cfg(feature = "game_client")]
         let instance = self.sinking_hulls.instance(
             u, instance, self.native_terrain.as_ref(), ground, collection.visibility.camera,
         );
         let drawable_world_matrix = u.world_matrix_with_drawable_instance(instance);
-        #[cfg(feature = "game_client")]
         let drawable_world_matrix = u.relief_grounded(
             drawable_world_matrix,
             crate::presentation_frame::relief_grounding::drawn_relief(self.native_terrain.is_some(), ground),
         );
         let drawable_world_matrix = self.climb(u, drawable_world_matrix);
-        #[cfg(feature = "game_client")]
         let specialized_draw = u.specialized_draw.as_deref();
-        #[cfg(feature = "game_client")]
         let enhanced_terrain = u.conditions.enhanced_models && self.native_terrain.is_some();
-        #[cfg(not(feature = "game_client"))]
-        let enhanced_terrain = false;
         let site = self.sites.look(object_id).filter(|_| enhanced_terrain);
         let planned = u.conditions.under_construction
             && u.conditions.enhanced_models && u.conditions.construction_percent <= 0.;
@@ -988,7 +928,6 @@ impl RenderPipeline {
             Some(standing) if !standing.draws.is_empty() => std::borrow::Cow::Owned(standing.draws.clone()),
             _ => selected_draw_models_for_collection(&u.draw_models, &u.model_key),
         };
-        #[cfg(feature = "game_client")]
         if let Some(spec) = specialized_draw {
             if spec.is_science_hidden() {
                 return Ok(());
@@ -1038,7 +977,7 @@ impl RenderPipeline {
             ghost_scale: native_ghost_scales.map(|scale| scale.asset_scale),
             visibility: actor_visibility, construction_front, site, framed,
             replace_scaffolds, style,
-            #[cfg(feature = "game_client")] particles,
+            particles,
         };
         let from = self.render_items.len();
         let mut output = ActorOutput {
@@ -1119,7 +1058,6 @@ impl RenderPipeline {
         let start = collection.costs.measure();
         let loaded = self.load_draw_model(collection.graphics, template_name, model_name, collection.loading);
         if let Some(start) = start { collection.costs.load += start.elapsed(); }
-        #[cfg(feature = "game_client")]
         if pass == ModelPass::Main && let Some(species) = self.native_terrain().and_then(|t| t.draws_species(model_name)) {
             if let RenderModelLoadResult::Ready(model) = loaded
                 && let Some(grove) = self.native_terrain.as_mut().and_then(|t| t.grove())
@@ -1145,7 +1083,6 @@ impl RenderPipeline {
                 let pose = self.prepare_model_pose(&draw, view, restore, &mut collection.playback);
                 if !self.submit_unit_model(collection, view, &draw, pose, output) { return; }
                 if self.render_items.len() != from {
-                    #[cfg(feature = "game_client")]
                     self.mark_model_passes(from, module.module_index, pass == ModelPass::Mirror);
                     false
                 } else {
@@ -1265,11 +1202,8 @@ impl RenderPipeline {
         let template_name = u.template_name.as_str();
         let model_name = draw_model.model_key.as_str();
         let distance_to_camera = world_matrix.w_axis.truncate().distance(camera_position);
-        #[cfg(feature = "game_client")]
         let specialized_draw = u.specialized_draw.as_deref();
-        #[cfg(feature = "game_client")]
         let relief = std::cell::OnceCell::new();
-        #[cfg(feature = "game_client")]
         let ground = || *relief.get_or_init(|| crate::presentation_frame::relief_grounding::drawn_relief(
             self.native_terrain.is_some(),
             collection.receiver.as_deref().and_then(|receiver| receiver.ground_conditions()),
@@ -1318,13 +1252,9 @@ impl RenderPipeline {
                     (object_id, draw_module_index, mesh_idx), rig, fitted,
                     radius, presentation.map(|frame| wheel_motion::Contact {
                         frame, half_width, item: self.render_items.len(),
-                        #[cfg(feature = "game_client")]
                         terrain: self.native_terrain.as_ref(),
                         grounded: u.rests_on_ground,
-                        #[cfg(feature = "game_client")]
                         relief: ground(),
-                        #[cfg(not(feature = "game_client"))]
-                        relief: None,
                     }),
                 );
             }
@@ -1357,9 +1287,7 @@ impl RenderPipeline {
                     presentation, visual_plans,
                     self.interpolation.shown_tick(u.conditions.logic_frame), self.interpolation.projected_shadow_world(object_id, world_matrix),
                     &|x, z| self.ruins.thick(x, z),
-                    #[cfg(feature = "game_client")]
                     self.native_terrain.as_ref(),
-                    #[cfg(feature = "game_client")]
                     ground(),
                 ) else { continue };
                 render_item.pose_source = crate::graphics::render_item::PoseSource::Soldier(source);
@@ -1374,7 +1302,6 @@ impl RenderPipeline {
                     w3d_model, animation_binding.as_ref(), anim_frame,
                 );
             }
-            #[cfg(feature = "game_client")]
             if let Some(uv) = specialized_draw.and_then(|spec| spec.tread_uv_for_mesh(&mesh.name)) {
                 render_item.uv_offset_override = Some(glam::Vec2::new(uv[0], uv[1]));
             }
@@ -1460,12 +1387,10 @@ impl RenderPipeline {
             .live_draw_playback
             .retain(|key, _| key.is_alive());
 
-        #[cfg(feature = "game_client")]
         if let (Some(bundle), Some(frame)) = (self.frozen_specialized_draw.as_ref(), presentation) {
             bundle.apply_to_inputs(frame, &mut unit_inputs);
         }
 
-        #[cfg(feature = "game_client")]
         if let (Some(bundle), Some(frame)) = (self.frozen_material_draw.as_ref(), presentation) {
             bundle.apply_to_inputs(
                 frame,
@@ -1608,7 +1533,6 @@ impl RenderPipeline {
         // Native W3DSupplyDraw carries the retained object's
         // child state across rows. Direct meshes and the fog
         // copy use the same child writes and final upgrades.
-        #[cfg(feature = "game_client")]
         let installed_children = self
             .native_draw_world
             .drawable_visual_states
@@ -1639,11 +1563,8 @@ impl RenderPipeline {
                 }
                 _ => None,
             });
-        #[cfg(feature = "game_client")]
         let authored_subobject_visibility =
             u.authored_subobject_visibility_with_installed_children(draw_model, installed_children);
-        #[cfg(not(feature = "game_client"))]
-        let authored_subobject_visibility = u.authored_subobject_visibility_for_draw_model(draw_model);
 
         PreparedModelPose {
             animation_binding,
@@ -1653,7 +1574,6 @@ impl RenderPipeline {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn pending_particle_modules<'a>(
         &self,
         source: &'a crate::game_logic::thing::ReceivingDrawModels,
@@ -1699,7 +1619,6 @@ impl RenderPipeline {
     }
 
     /// Only authored geometry contributes to mirrors and projected shadows.
-    #[cfg(feature = "game_client")]
     fn mark_model_passes(&mut self, from: usize, module: u32, mirror_only: bool) {
         if mirror_only {
             for item in &mut self.render_items[from..] {
@@ -1794,7 +1713,6 @@ impl RenderPipeline {
         loading: &mut ModelLoading,
         counts: &mut CollectionCounts,
     ) {
-        #[cfg(feature = "game_client")]
         let enhanced_projectile_models = self.forward_pass.field_models.use_replacements(
             self.presentation_frame
                 .as_ref()
@@ -1840,13 +1758,9 @@ impl RenderPipeline {
                         if p.driver == crate::presentation_frame::ProjectileDriver::Legacy {
                             render_item.owner = crate::graphics::render_item::RenderItemOwner::LegacyProjectile(p.id);
                         }
-                        #[cfg(feature = "game_client")]
-                        {
-                            render_item.field_skin = enhanced_projectile_models
-                                && field_model::missile::supported(mesh);
-                        }
+                        render_item.field_skin = enhanced_projectile_models
+                            && field_model::missile::supported(mesh);
                         render_item.set_mesh_local_transform(mesh_local_transform);
-                        #[cfg(feature = "game_client")]
                         if enhanced_projectile_models
                             && let Some(kind) = crate::game_logic::rocket::Rocket::of(template_name)
                         {

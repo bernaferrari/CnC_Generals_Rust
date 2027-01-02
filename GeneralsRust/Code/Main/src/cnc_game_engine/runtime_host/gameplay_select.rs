@@ -494,17 +494,14 @@ impl CnCGameEngine {
         // In a match, diplomacy is an overlay and never leaves the world for
         // the shell.
         if matches!(self.transition.current_state, GameState::InGame | GameState::Paused) {
-            #[cfg(feature = "game_client")]
-            {
-                let shown = self
-                    .with_receiving_menu_effects(|effects| {
-                        game_client::gui::callbacks::toggle_diplomacy(effects).is_ok()
-                    })
-                    .unwrap_or(false);
-                self.host.last_gameplay_cmd =
-                    if shown { "diplomacy_ok" } else { "diplomacy_fail" }.into();
-                return;
-            }
+            let shown = self
+                .with_receiving_menu_effects(|effects| {
+                    game_client::gui::callbacks::toggle_diplomacy(effects).is_ok()
+                })
+                .unwrap_or(false);
+            self.host.last_gameplay_cmd =
+                if shown { "diplomacy_ok" } else { "diplomacy_fail" }.into();
+            return;
         }
         #[allow(unreachable_code)]
         {

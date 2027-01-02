@@ -1031,64 +1031,61 @@ fn tick_shock_stun_all_samples_terrain_surface() {
     use crate::game_logic::terrain::TerrainData;
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     use glam::Vec3;
-    #[cfg(feature = "game_client")]
-    {
-        use game_client::terrain::height_map::HeightMap;
-        let mut logic = GameLogic::new();
-        let mut hm = HeightMap::new(8, 8, 100.0, 1.0);
-        for h in hm.heights.iter_mut() {
-            *h = 0.1;
-        }
-        let mut terrain = TerrainData::from_heightmap(
-            hm,
-            Vec3::new(0.0, 0.0, 0.0),
-            Vec3::new(70.0, 0.0, 70.0),
-            0,
-        );
-        let ground = terrain.height_at_world(Vec3::new(10.0, 0.0, 10.0));
-        terrain.water_plane_y = Some(ground + 5.0);
-        logic.battle.terrain = Some(terrain);
-
-        // C++ TerrainLogic.cpp:2119-2155 samples logical water, independently
-        // of the presentation plane. Admit the wet cell to this world's owner.
-        let mut map = game_engine::map_data::MapData::new();
-        map.width = 8;
-        map.height = 8;
-        map.heightmap = vec![0; 64];
-        let mut water = game_engine::polygon_trigger::PolygonTrigger::new(
-            1,
-            "StunSurfaceWater".into(),
-            Vec::new(),
-        );
-        water.set_water_area(true);
-        for (x, y) in [(0, 0), (70, 0), (70, 70), (0, 70)] {
-            water.add_point(glam::IVec3::new(x, y, 5));
-        }
-        map.polygon_triggers.push(water);
-        {
-            let mut logical_terrain = logic.services.world_services.terrain().write().expect("own terrain");
-            logical_terrain.load_map_data(map);
-            assert!(logical_terrain.is_underwater(10.0, 10.0, None, None));
-        }
-
-        let mut tmpl = ThingTemplate::new("StunSurf");
-        tmpl.add_kind_of(KindOf::Vehicle);
-        let id = ObjectId(9001);
-        let mut o = Object::new(tmpl, id, Team::USA);
-        o.set_position(Vec3::new(10.0, ground, 10.0));
-        o.motion.shock.stun_frames = 10;
-        o.motion.surface.cell_is_underwater = false;
-        logic.objects.insert(id, o);
-        logic.refresh_surface_cells_and_water_edge_damage(0.0);
-        assert!(logic.objects.get(&id).unwrap().motion.surface.cell_is_underwater);
-        logic.objects.get_mut(&id).unwrap().motion.surface.cell_is_underwater = false;
-        logic.tick_shock_stun_all();
-        let o = logic.objects.get(&id).expect("obj");
-        assert!(
-            o.motion.surface.cell_is_underwater,
-            "tick must sample underwater from terrain water plane"
-        );
+    use game_client::terrain::height_map::HeightMap;
+    let mut logic = GameLogic::new();
+    let mut hm = HeightMap::new(8, 8, 100.0, 1.0);
+    for h in hm.heights.iter_mut() {
+        *h = 0.1;
     }
+    let mut terrain = TerrainData::from_heightmap(
+        hm,
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(70.0, 0.0, 70.0),
+        0,
+    );
+    let ground = terrain.height_at_world(Vec3::new(10.0, 0.0, 10.0));
+    terrain.water_plane_y = Some(ground + 5.0);
+    logic.battle.terrain = Some(terrain);
+
+    // C++ TerrainLogic.cpp:2119-2155 samples logical water, independently
+    // of the presentation plane. Admit the wet cell to this world's owner.
+    let mut map = game_engine::map_data::MapData::new();
+    map.width = 8;
+    map.height = 8;
+    map.heightmap = vec![0; 64];
+    let mut water = game_engine::polygon_trigger::PolygonTrigger::new(
+        1,
+        "StunSurfaceWater".into(),
+        Vec::new(),
+    );
+    water.set_water_area(true);
+    for (x, y) in [(0, 0), (70, 0), (70, 70), (0, 70)] {
+        water.add_point(glam::IVec3::new(x, y, 5));
+    }
+    map.polygon_triggers.push(water);
+    {
+        let mut logical_terrain = logic.services.world_services.terrain().write().expect("own terrain");
+        logical_terrain.load_map_data(map);
+        assert!(logical_terrain.is_underwater(10.0, 10.0, None, None));
+    }
+
+    let mut tmpl = ThingTemplate::new("StunSurf");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let id = ObjectId(9001);
+    let mut o = Object::new(tmpl, id, Team::USA);
+    o.set_position(Vec3::new(10.0, ground, 10.0));
+    o.motion.shock.stun_frames = 10;
+    o.motion.surface.cell_is_underwater = false;
+    logic.objects.insert(id, o);
+    logic.refresh_surface_cells_and_water_edge_damage(0.0);
+    assert!(logic.objects.get(&id).unwrap().motion.surface.cell_is_underwater);
+    logic.objects.get_mut(&id).unwrap().motion.surface.cell_is_underwater = false;
+    logic.tick_shock_stun_all();
+    let o = logic.objects.get(&id).expect("obj");
+    assert!(
+        o.motion.surface.cell_is_underwater,
+        "tick must sample underwater from terrain water plane"
+    );
 }
 
 #[test]

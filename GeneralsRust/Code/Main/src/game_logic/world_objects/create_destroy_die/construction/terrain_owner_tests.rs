@@ -153,20 +153,17 @@ fn actual_dozer_creation_lowers_receiving_map_and_preserves_same_id_peer() {
                 a.terrain_ground_height_at(Vec3::new(40., 0., 30.)),
                 Some(50.)
             );
-            #[cfg(feature = "game_client")]
-            {
-                let snapshot = a.terrain_heightmap_snapshot().unwrap();
-                assert_eq!((snapshot.heights[6 * 12 + 6] * 255.).round() as u8, 80);
-                let frame = crate::presentation_frame::PresentationWorldEnv::from_logic_with_runtime_heightmap(&a, None);
-                assert!(
-                    frame
-                        .runtime_heightmap
-                        .as_ref()
-                        .unwrap()
-                        .source_byte_heights
-                );
-                assert_eq!(frame.sample_gameplay_terrain_height(40., 30.), Some(50.));
-            }
+            let snapshot = a.terrain_heightmap_snapshot().unwrap();
+            assert_eq!((snapshot.heights[6 * 12 + 6] * 255.).round() as u8, 80);
+            let frame = crate::presentation_frame::PresentationWorldEnv::from_logic_with_runtime_heightmap(&a, None);
+            assert!(
+                frame
+                    .runtime_heightmap
+                    .as_ref()
+                    .unwrap()
+                    .source_byte_heights
+            );
+            assert_eq!(frame.sample_gameplay_terrain_height(40., 30.), Some(50.));
         },
     );
 }

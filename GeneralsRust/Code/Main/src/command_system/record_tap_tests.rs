@@ -860,7 +860,7 @@ fn slow_client_pump_records_each_logic_crc_exactly_once() {
 }
 
 #[test]
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

@@ -1,29 +1,23 @@
 //! In-world structure placement ghost/bib overlays, ground marker rings, and
 //! minimap click/move command routing.
 
-#[cfg(feature = "game_client")]
 use std::sync::Mutex;
 
-#[cfg(any(feature = "game_client", test))]
 use glam::Mat4;
 use glam::{Vec2, Vec3};
 
 use super::super::{
     CnCGameEngine, PendingMapCommand, minimap_bridge::RadarAction,
 };
-#[cfg(feature = "game_client")]
 use crate::assets::AssetManager;
-#[cfg(feature = "game_client")]
 use crate::assets::mesh_asset_resolve::drawable_w3d_model_key;
 use crate::command_system::{CommandType, GameCommand, ModifierKeys};
 use crate::graphics::selection_renderer::{GroundCircle, GroundEffect};
 use game_engine::common::clock::wall_time;
 
 /// C++ `InGameUI.cpp:77` `placementOpacity`.
-#[cfg(any(feature = "game_client", test))]
 pub(super) const STRUCTURE_PLACEMENT_GHOST_OPACITY: f32 = 0.45;
 /// C++ `InGameUI.cpp:78` `illegalBuildColor`.
-#[cfg(any(feature = "game_client", test))]
 const STRUCTURE_PLACEMENT_ILLEGAL_TINT: [f32; 3] = [1.0, 0.0, 0.0];
 /// Standalone client DrawableID for the live host place-icon (not an ObjectID).
 const STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID: u32 = 0x504C_4143;
@@ -32,13 +26,11 @@ pub(crate) const PLAN_DRAWABLES: std::ops::Range<u32> =
     STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID..STRUCTURE_PLACEMENT_GHOST_DRAWABLE_ID + 4096;
 
 /// C++ `Drawable::colorTint`: red only when illegal; legal is untinted.
-#[cfg(any(feature = "game_client", test))]
 pub(super) fn structure_placement_ghost_tint(illegal: bool) -> Option<[f32; 3]> {
     illegal.then_some(STRUCTURE_PLACEMENT_ILLEGAL_TINT)
 }
 
 /// Same hull matrix as `UnitRenderInput::world_matrix` (Y-up + yaw).
-#[cfg(any(feature = "game_client", test))]
 pub(super) fn structure_placement_model_transform(
     world_x: f32,
     world_y: f32,
@@ -51,7 +43,6 @@ pub(super) fn structure_placement_model_transform(
 
 /// C++ `addFactionBibDrawable` local corners are ground-plane (x, y, 0).
 /// TerrainVisual overlay uploads `[corner.x, height, corner.z]`, so map C++ Y -> world Z.
-#[cfg(any(feature = "game_client", test))]
 pub(super) fn structure_placement_bib_transform(
     world_x: f32,
     world_z: f32,
@@ -62,7 +53,6 @@ pub(super) fn structure_placement_bib_transform(
 }
 
 /// Authored W3D key for the building being placed (never a footprint circle).
-#[cfg(feature = "game_client")]
 fn structure_placement_model_key(
     asset_manager: &Mutex<AssetManager>,
     template_name: &str,
@@ -233,7 +223,7 @@ impl CnCGameEngine {
             }
         }
         // Everything waiting for a builder already stands there as a plan.
-        #[cfg(all(feature = "game_client", gpui_menu_native))]
+        #[cfg(gpui_menu_native)]
         {
             let sites = self.unbegun_sites();
             for (index, (name, at, facing)) in sites.into_iter().enumerate() {
@@ -249,7 +239,6 @@ impl CnCGameEngine {
         let (facing, half, illegal) =
             (pending.facing, pending.footprint_half_extents, !pending.is_legal());
 
-        #[cfg(feature = "game_client")]
         {
             let name = pending.template.clone();
             self.submit_building_ghost(
@@ -266,7 +255,7 @@ impl CnCGameEngine {
     /// behind other work, on its way to the builder this very moment, or handed
     /// back because the builder died. All look alike until the simulation puts
     /// the site itself there, which goes on looking the same.
-    #[cfg(all(feature = "game_client", gpui_menu_native))]
+    #[cfg(gpui_menu_native)]
     fn unbegun_sites(&self) -> Vec<(String, Vec3, f32)> {
         use crate::command_system::CommandType;
         let mut sites: Vec<(String, Vec3, f32)> = self.orders.planned_orders.sites().map(|(name, at, facing)| (name.to_owned(), at, facing)).collect();
@@ -287,7 +276,6 @@ impl CnCGameEngine {
     }
 
     /// A see-through building that is not there yet.
-    #[cfg(feature = "game_client")]
     #[allow(clippy::too_many_arguments)]
     fn submit_building_ghost(
         &mut self, slot: u32, template: &str, at: Vec3, facing: f32, reach: f32, opacity: f32,
@@ -318,7 +306,6 @@ impl CnCGameEngine {
         &mut self,
         active: Option<(f32, f32, f32, (f32, f32), bool)>,
     ) {
-        #[cfg(feature = "game_client")]
         {
             let Some(visual) = self.render.render_pipeline.native_terrain_mut() else {
                 return;
@@ -349,10 +336,6 @@ impl CnCGameEngine {
                     game_client::terrain::terrain_visual::TerrainBibOwnerKind::Drawable,
                 );
             }
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = active;
         }
     }
 

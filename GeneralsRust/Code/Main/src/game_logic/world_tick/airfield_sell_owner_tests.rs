@@ -445,7 +445,6 @@ mod death_owner_tests;
 
 /// Exercise the real parking entry points, authored FX catalog, receiving tree
 /// buffer and ordinary audio admission. No test-only FX executor participates.
-#[cfg(feature = "game_client")]
 #[test]
 fn airfield_pose_callbacks_deliver_tree_fx_to_the_receiving_owner_before_parking_tails() {
     use game_engine::common::audio::{AudioEventRts, AudioSubmissionLocality};

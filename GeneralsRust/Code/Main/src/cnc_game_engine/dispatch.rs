@@ -1,7 +1,6 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
-#[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
 /// The optional runtime bridge queries these facts between ticks. Capture
@@ -251,25 +250,11 @@ impl CnCGameEngine {
     }
 
     pub(super) fn host_message_stream(&self) -> &game_engine::common::message_stream::MessageStream {
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client.message_stream()
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            &self.control.host_message_stream
-        }
+        self.control.game_client.message_stream()
     }
 
     pub(super) fn host_message_stream_mut(&mut self) -> &mut game_engine::common::message_stream::MessageStream {
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client.message_stream_mut()
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            &mut self.control.host_message_stream
-        }
+        self.control.game_client.message_stream_mut()
     }
 
     /// Decode MSG_NEW_GAME from the common stream without discarding it.
@@ -424,7 +409,6 @@ impl CnCGameEngine {
         advice: game_engine::common::rts::academy_stats::AcademyAdviceInfo,
         show_advice: bool,
     ) -> Result<(), String> {
-        #[cfg(feature = "game_client")]
         {
             let recorded_replay = self
                 .game_logic
@@ -457,7 +441,6 @@ impl CnCGameEngine {
     /// MSG_CLEAR_GAME_DATA. C++ `GameLogic::clearGameData`
     /// (`GameLogicDispatch.cpp:223-253`) pushes ScoreScreen then resets.
     pub(super) fn host_consume_clear_game_data(&mut self) -> Result<bool, String> {
-        #[cfg(feature = "game_client")]
         if self.dispatch_receiving_recorder_lifecycle()? {
             return Ok(true);
         }
@@ -601,7 +584,6 @@ impl CnCGameEngine {
             warn!("Rejecting NewGame whose owned campaign descriptor mismatches its payload");
             return None;
         }
-        #[cfg(feature = "game_client")]
         let campaign_launch_overrides = match Self::campaign_launch_start_overrides_in(
             dispatch.game_mode,
             campaign_launch,
@@ -619,8 +601,6 @@ impl CnCGameEngine {
                 return None;
             }
         };
-        #[cfg(not(feature = "game_client"))]
-        let campaign_launch_overrides = CampaignLaunchStartOverrides::default();
 
         let CampaignLaunchStartOverrides {
             map: campaign_launch_map,
@@ -656,38 +636,24 @@ impl CnCGameEngine {
         }
 
         let skirmish = if matches!(mode, GameMode::Skirmish) {
-            #[cfg(feature = "game_client")]
-            {
-                crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-                    &lock_or_recover(&self.control.game_client.skirmish_setup()),
-                    Some(map.as_str()),
-                    self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
-                    self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()?,
-                )
-            }
-            #[cfg(not(feature = "game_client"))]
-            {
-                None
-            }
+            crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
+                &lock_or_recover(&self.control.game_client.skirmish_setup()),
+                Some(map.as_str()),
+                self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()?,
+            )
         } else if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
-            #[cfg(feature = "game_client")]
-            {
-                self.game_logic
-                    .definitions.player_setup.multiplayer_definitions
-                    .as_deref()
-                    .and_then(|mp| {
-                        crate::skirmish_config::config_from_client_lan_setup_with_definitions(
-                            &lock_or_recover(&self.control.game_client.lan_setup()),
-                            Some(map.as_str()),
-                            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
-                            mp,
-                        )
-                    })
-            }
-            #[cfg(not(feature = "game_client"))]
-            {
-                None
-            }
+            self.game_logic
+                .definitions.player_setup.multiplayer_definitions
+                .as_deref()
+                .and_then(|mp| {
+                    crate::skirmish_config::config_from_client_lan_setup_with_definitions(
+                        &lock_or_recover(&self.control.game_client.lan_setup()),
+                        Some(map.as_str()),
+                        self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                        mp,
+                    )
+                })
         } else {
             None
         };
@@ -741,45 +707,37 @@ impl CnCGameEngine {
         {
             return Err("NewGame mismatches its owned offline lobby admission".into());
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            return Err("offline lobby admission requires GameClient support".into());
-        }
-        #[cfg(feature = "game_client")]
-        {
-            let config = crate::skirmish_config::config_from_skirmish_launch_with_definitions(
-                descriptor,
-                self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
-                self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()
-                    .ok_or("receiving world has no multiplayer settings")?,
-            )
-            .ok_or_else(|| "owned offline lobby contains no valid active players".to_string())?;
-            let faction = crate::skirmish_config::local_faction_from_config(&config);
-            let skirmish = (dispatch.game_mode == GameMode::Skirmish).then_some(config);
-            let mut request = HostStartRequest::without_player_template(
-                dispatch.game_mode,
-                faction,
-                descriptor.map.clone(),
-                skirmish,
-            );
-            request.difficulty_code = Some(dispatch.difficulty_code);
-            request.recorder_dispatch = Some(dispatch);
-            self.record_last_new_game_identity(LastNewGameIdentity {
-                dispatch,
-                player_template: None,
-                game_info_starting_cash: None,
-                faction: request.faction.clone(),
-                map: request.map.clone(),
-            });
-            Ok(request)
-        }
+        let config = crate::skirmish_config::config_from_skirmish_launch_with_definitions(
+            descriptor,
+            self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+            self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()
+                .ok_or("receiving world has no multiplayer settings")?,
+        )
+        .ok_or_else(|| "owned offline lobby contains no valid active players".to_string())?;
+        let faction = crate::skirmish_config::local_faction_from_config(&config);
+        let skirmish = (dispatch.game_mode == GameMode::Skirmish).then_some(config);
+        let mut request = HostStartRequest::without_player_template(
+            dispatch.game_mode,
+            faction,
+            descriptor.map.clone(),
+            skirmish,
+        );
+        request.difficulty_code = Some(dispatch.difficulty_code);
+        request.recorder_dispatch = Some(dispatch);
+        self.record_last_new_game_identity(LastNewGameIdentity {
+            dispatch,
+            player_template: None,
+            game_info_starting_cash: None,
+            faction: request.faction.clone(),
+            map: request.map.clone(),
+        });
+        Ok(request)
     }
 
     /// Extract the Main-owned start fields from a matching typed campaign
     /// descriptor.  Keep the exact PlayerTemplate identity alongside its
     /// compatibility base Team so the session can construct the same General
     /// C++ puts into `SidesList::playerFaction`.
-    #[cfg(feature = "game_client")]
     pub(super) fn campaign_launch_start_overrides_in(
         mode: GameMode,
         descriptor: Option<
@@ -873,7 +831,6 @@ impl CnCGameEngine {
     /// GlobalData residences before queuing NewGame. Leaving either copy after
     /// an invalid selected-General slot would let a later unrelated launch
     /// inherit the rejected Challenge map.
-    #[cfg(feature = "game_client")]
     fn clear_pending_campaign_start_map() {
         game_engine::common::global_data::write()
             .files.pending_file
@@ -956,7 +913,6 @@ impl CnCGameEngine {
         if self.game_logic.try_host().is_some() {
             return self.capture_runtime_world_status();
         }
-        #[cfg(feature = "game_client")]
         if let Some(status) = self.game_logic.displayed()
             .and_then(|display| display.status.as_ref())
             .filter(|status| status.epoch == self.render.host_direct_visual_world_epoch)
@@ -1130,7 +1086,6 @@ impl CnCGameEngine {
                 logic.view.session_view.target,
             )
         });
-        #[cfg(feature = "game_client")]
         let view = view.or_else(|| {
             self.game_logic
                 .displayed()

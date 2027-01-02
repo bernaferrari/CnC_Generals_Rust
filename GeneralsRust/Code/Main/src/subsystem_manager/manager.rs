@@ -838,46 +838,6 @@ impl SubsystemManager {
         Ok(())
     }
 
-    /// Update all subsystems with full frame timing in C++ GameEngine::update() order.
-    pub fn update_all_with_timing(
-        &mut self,
-        timing: &FrameTiming,
-        audio_random: &mut game_engine::common::random_value::RandomState,
-    ) -> Result<()> {
-        let mut updated = HashSet::new();
-        for &target_name in &self.update_order {
-            if let Some(&index) = self.indices_by_name.get(target_name)
-                && let Some(slot) = self.subsystems.get_mut(index)
-            {
-                let name = slot.name();
-                if let Err(e) = Self::update_slot_receiving_audio(
-                    &mut **slot,
-                    timing.delta_seconds(),
-                    Some(timing),
-                    audio_random,
-                ) {
-                    error!("Error updating subsystem {}: {}", name, e);
-                }
-                updated.insert(index);
-            }
-        }
-        for (index, slot) in self.subsystems.iter_mut().enumerate() {
-            if updated.contains(&index) {
-                continue;
-            }
-            let name = slot.name();
-            if let Err(e) = Self::update_slot_receiving_audio(
-                &mut **slot,
-                timing.delta_seconds(),
-                Some(timing),
-                audio_random,
-            ) {
-                error!("Error updating subsystem {}: {}", name, e);
-            }
-        }
-        Ok(())
-    }
-
     /// Preserve the registered update phases while borrowing the actual native client.
     #[cfg(feature = "game_client")]
     pub(crate) fn update_all_receiving_client(

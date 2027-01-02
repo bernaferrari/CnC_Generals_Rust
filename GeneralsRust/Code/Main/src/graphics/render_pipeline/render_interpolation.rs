@@ -25,7 +25,6 @@ use crate::graphics::render_item::{RenderItem, RenderItemOwner};
 
 use crate::presentation_frame::{PresentationFrame, ScenePublication};
 use std::sync::Arc;
-#[cfg(feature = "game_client")]
 use crate::presentation_frame::PresentationCameraFade;
 use crate::presentation_frame::render_worker::InterpKey;
 
@@ -143,7 +142,6 @@ pub(super) struct RenderInterpolation {
     /// Last accepted tick, including retained steps.
     curr_frame: Option<u32>,
     world_epoch: u64,
-    #[cfg(feature = "game_client")]
     fade: FadeSegment,
     span_ticks: u32,
     prev_roots: FxHashMap<InterpKey, Mat4>,
@@ -160,7 +158,6 @@ pub(super) struct RenderInterpolation {
     // During a retained draw curr_roots stays at the collection pose.
     // Rotate only deviations from it, including returns to the anchor.
     held: Option<(u32, crate::platform::MonotonicInstant)>,
-    #[cfg(feature = "game_client")]
     effects: Option<std::sync::Arc<crate::presentation_frame::StepEffects>>,
     moved_items: usize,
     previous_displacements: FxHashMap<InterpKey, Mat4>,
@@ -171,14 +168,12 @@ pub(super) struct RenderInterpolation {
 
 // ScriptEngine advances fades in logic ticks, including the 33-tick map
 // and save intro. Only the color of the displayed quad is interpolated.
-#[cfg(feature = "game_client")]
 #[derive(Default)]
 struct FadeSegment {
     last: Option<(u64, u32, PresentationCameraFade)>,
     from: Option<f32>,
 }
 
-#[cfg(feature = "game_client")]
 impl FadeSegment {
     fn sample(
         &mut self,
@@ -215,7 +210,6 @@ impl RenderInterpolation {
         self.anchor.as_ref().is_some_and(|anchor| Arc::ptr_eq(anchor, publication))
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn camera_fade(&mut self, frame: &PresentationFrame) -> PresentationCameraFade {
         // A retained motion step can run ahead of the last full observation.
         // Its alpha belongs to a different tick. Don't replay an old fade.
@@ -254,7 +248,6 @@ impl RenderInterpolation {
         {
             return;
         }
-        #[cfg(feature = "game_client")]
         if previous.poses.host_physics_visuals.world_epoch != self.world_epoch
             || next.poses.host_physics_visuals.world_epoch != self.world_epoch
         {
@@ -270,7 +263,6 @@ impl RenderInterpolation {
         self.curr_frame = Some(previous.frame.0);
     }
 
-    #[cfg(feature = "game_client")]
     fn advance_retained(&mut self, step: &crate::presentation_frame::render_worker::WorldStep) {
         let Some(last) = self.curr_frame else { return };
         if !self.anchored_to(&step.anchor)
@@ -343,7 +335,6 @@ impl RenderInterpolation {
         frame: &PresentationFrame,
     ) -> Option<(u32, crate::platform::MonotonicInstant)> {
         let (base, time) = self.held?;
-        #[cfg(feature = "game_client")]
         if self.world_epoch != frame.poses.host_physics_visuals.world_epoch {
             return None;
         }
@@ -365,10 +356,7 @@ impl RenderInterpolation {
             return;
         };
         let id = frame.frame.0;
-        #[cfg(feature = "game_client")]
         let epoch = frame.poses.host_physics_visuals.world_epoch;
-        #[cfg(not(feature = "game_client"))]
-        let epoch = 0;
         if self.anchor.as_ref().is_some_and(|anchor| {
             !Arc::ptr_eq(&anchor.radar_owner, &frame.publication.radar_owner)
         }) {
@@ -403,8 +391,7 @@ impl RenderInterpolation {
         // The full scene catches up to a pose that may already have been
         // displayed. Re-anchor it without moving the display clock backward.
         let replaced = self.held.take().is_some();
-        #[cfg(feature = "game_client")]
-        { self.effects = None; }
+        self.effects = None;
         let same_tick = self.curr_frame == Some(id) && self.world_epoch == epoch;
         if replaced {
             self.finish_retained(same_tick);
@@ -530,7 +517,6 @@ impl RenderInterpolation {
     }
 
     fn has_hidden(&self) -> bool {
-        #[cfg(feature = "game_client")]
         if self.held.is_some() && self.effects.as_ref().is_some_and(|fx| !fx.hidden.is_empty()) {
             return true;
         }
@@ -538,7 +524,6 @@ impl RenderInterpolation {
     }
 
     pub(super) fn hidden(&self, _key: InterpKey) -> bool {
-        #[cfg(feature = "game_client")]
         if self.held.is_some() && self.effects.as_ref().is_some_and(|fx| fx.hidden.contains(&_key)) {
             return true;
         }
@@ -629,7 +614,6 @@ impl super::RenderPipeline {
         self.interpolation.install_predecessor(previous, next);
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn advance_world_step(
         &mut self,
         step: &crate::presentation_frame::render_worker::WorldStep,
@@ -637,7 +621,6 @@ impl super::RenderPipeline {
         self.interpolation.advance_retained(step);
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn retained_effects(&self, base: u32, tick: u32)
         -> Option<std::sync::Arc<crate::presentation_frame::StepEffects>>
     {
@@ -698,7 +681,6 @@ mod tests {
     use crate::assets::W3DMaterial;
     use glam::Vec3;
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn load_fade_uses_render_phase_without_replaying_a_different_world() {
         let mut segment = FadeSegment::default();
@@ -757,7 +739,6 @@ mod tests {
         interp
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn retained_visibility_restores_original_opacity_and_rejects_stale_steps() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -784,7 +765,6 @@ mod tests {
         assert_eq!(items[0].presentation_opacity, 0.6);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn hidden_tracking_target_keeps_its_last_visible_pose_between_collections() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -823,7 +803,6 @@ mod tests {
         assert_eq!(items[0].presentation_opacity, 1.);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn reused_collection_tick_rejects_old_step_before_draw_timing() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -856,7 +835,6 @@ mod tests {
         assert_eq!(interp.retained_step_for(&frame), Some((13, step.completed)));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn fresh_steps_move_previously_stationary_items_from_one_anchor() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -907,7 +885,6 @@ mod tests {
         assert_eq!(items[0].world_matrix, child);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn sparse_steps_preserve_idle_roots_and_interpolate_back_to_rest() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -1365,7 +1342,6 @@ mod tests {
         assert_eq!(resumed, 20.5);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn retained_motion_belongs_to_the_exact_collection_even_at_the_same_tick() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -1420,7 +1396,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn unpaced_retained_draw_keeps_the_worker_pose_until_the_full_handoff() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -1465,7 +1440,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn moving_vehicle_never_rewinds_when_a_full_draw_replaces_a_worker_step() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -1511,7 +1485,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn full_collection_preserves_the_displayed_segment_or_advances_one_step() {
         use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
@@ -1555,7 +1528,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn undrawn_worker_corner_becomes_the_full_scenes_starting_pose() {
         use crate::presentation_frame::render_worker::WorldStep;
@@ -1611,7 +1583,6 @@ mod tests {
         interp.prepare(Some(&start));
         interp.install_predecessor(&start, &end);
         assert_eq!(interp.curr_frame, Some(2));
-        #[cfg(feature = "game_client")]
         {
             let mut stale = corner.clone();
             stale.poses.host_physics_visuals.world_epoch += 1;
@@ -1638,7 +1609,6 @@ mod tests {
 
         // The overlay/collect contract: gameplay and render space coincide,
         // so collect's `gameplay_to_render_transform(root)` equals the root.
-        #[cfg(feature = "game_client")]
         assert_eq!(
             super::super::gameplay_to_render_transform(Mat4::from_translation(Vec3::new(
                 1.0, 2.0, 3.0

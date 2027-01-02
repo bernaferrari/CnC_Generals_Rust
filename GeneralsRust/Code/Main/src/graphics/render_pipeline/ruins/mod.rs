@@ -1238,7 +1238,6 @@ impl super::RenderPipeline {
     }
 
     /// Dust of the slabs that gave way under somebody's feet.
-    #[cfg(feature = "game_client")]
     pub(crate) fn crumbling(&self, tick: u32) -> impl Iterator<Item = game_client::effects::particle_renderer::CollapseDust> + '_ {
         self.ruins.crumbling(f64::from(tick)).map(|(d, age)| game_client::effects::particle_renderer::CollapseDust {
             center: d.at.xz(), ground: d.at.y, radius: d.radius, age, seed: d.seed, height: 0., depth: 0., opening: Vec2::ZERO,
@@ -1271,7 +1270,6 @@ impl super::RenderPipeline {
     #[allow(clippy::too_many_arguments)]
     // Full and retained draws use the same pressure front as the cloud.
     fn displayed_waves(&self, frame: &crate::presentation_frame::PresentationFrame) -> Vec<Wave> {
-        #[cfg(feature = "game_client")]
         {
             let base = frame.frame.0;
             let (tick, effects) = self.retained_step(base).map_or((base, None),
@@ -1283,13 +1281,10 @@ impl super::RenderPipeline {
                 front: generals_sim::special_power_strikes::neutron_front((b.elapsed_ticks as f32 - lag).max(0.)).0,
             }).collect()
         }
-        #[cfg(not(feature = "game_client"))]
-        { let _ = frame; Vec::new() }
     }
 
     // Keep the collected meshes, materials and visibility. Advance only
     // loose pieces, even while the worker is building the next full scene.
-    #[cfg(feature = "game_client")]
     pub(super) fn refresh_ruins(&mut self, relief: Option<&generals_sim::environment::relief::GroundRelief>) {
         self.refresh_sites();
         let Some(frame) = self.presentation_frame.as_deref() else { return };
@@ -1329,7 +1324,7 @@ impl super::RenderPipeline {
         &mut self, graphics: &crate::graphics::graphics_system::GraphicsSystem,
         frame: Option<&crate::presentation_frame::PresentationFrame>,
         units: &[crate::presentation_frame::UnitRenderInput], frustum: &[super::CullingPlane; 6], camera: Vec3, bypass: bool,
-        #[cfg(feature = "game_client")] relief: Option<&generals_sim::environment::relief::GroundRelief>,
+        relief: Option<&generals_sim::environment::relief::GroundRelief>,
     ) {
         let Some(frame) = frame.filter(|f| f.poses.enhanced_physics()) else {
             return;
@@ -1432,7 +1427,6 @@ impl super::RenderPipeline {
             };
             if dead { self.ruins.raise(items, &shape, was.world, &end, was.built); }
             else { self.ruins.heaps.push(Ruin::cracked(id, items, &shape, was.world, end.tick.saturating_sub(1))); }
-            #[cfg(feature = "game_client")]
             let soil = self.native_terrain.as_ref().and_then(|terrain| {
                 // Beyond the walls: what is under them is often paved.
                 let out = shape.radius * was.world.x_axis.length() * 1.25;
@@ -1442,8 +1436,6 @@ impl super::RenderPipeline {
                 }).collect();
                 (!around.is_empty()).then(|| loose_earth(around.iter().sum::<Vec3>() / around.len() as f32))
             });
-            #[cfg(not(feature = "game_client"))]
-            let soil: Option<[f32; 3]> = None;
             if let Some(ruin) = self.ruins.heaps.iter_mut().find(|r| r.id == id) { (ruin.shade, ruin.soil) = (shade, soil.unwrap_or(SOIL)); }
         }
         if self.ruins.idle() && self.remains.idle() {
@@ -1458,17 +1450,12 @@ impl super::RenderPipeline {
             }));
             return;
         }
-        #[cfg(feature = "game_client")]
         let rotors: Vec<Rotor> = frame.poses.surface_motion.live.iter().filter(|(_, r)| r[3] > 0.)
             .map(|(_, [x, y, z, radius])| Rotor::Disc { at: Vec3::new(*x, *y, *z), radius: *radius })
             .chain(frame.poses.surface_motion.wings.iter().map(|w| Rotor::Wing(*w)))
             .chain(frame.objects.iter().filter(|u| !u.destroyed && crate::game_logic::elements::is_whirl(&u.template_name)).map(|u| Rotor::Whirl(u.position))).collect();
-        #[cfg(not(feature = "game_client"))]
-        let rotors: Vec<Rotor> = Vec::new();
-        #[cfg(feature = "game_client")]
         let terrain = self.native_terrain.as_ref();
         let ground = |x: f32, z: f32| -> Option<f32> {
-            #[cfg(feature = "game_client")]
             if let Some(h) = terrain.and_then(|t| t.rendered_ground_height(x, z, relief)) { return Some(h); }
             frame.world_env.sample_gameplay_terrain_height(x, z)
         };

@@ -8,7 +8,6 @@ impl RenderPipeline {
     /// from these fields, and it never interprets a bare WeaponDischarged
     /// event.  A later renderer path must validate the names against this
     /// freshly loaded W3D hierarchy before producing any bone controls.
-    #[cfg(feature = "game_client")]
     pub(super) fn attach_bridge_draw_metadata(
         item: &mut RenderItem,
         submission: &game_client::render_bridge::DrawSubmission,
@@ -77,7 +76,6 @@ impl RenderPipeline {
     /// C++ parity: drawables submit to the WW3D scene during
     /// `GameClient::update()`; the render pipeline then consumes those
     /// submissions during `RenderPipeline::execute()`.
-    #[cfg(feature = "game_client")]
     pub(in crate::graphics::render_pipeline) fn append_frozen_mesh_ghost_scene(
         &mut self,
         graphics_system: &mut GraphicsSystem,
@@ -200,7 +198,6 @@ impl RenderPipeline {
     }
 
     /// Drain submissions from the GameClient RenderBridge and convert them
-    #[cfg(feature = "game_client")]
     pub(in crate::graphics::render_pipeline) fn drain_render_bridge_submissions(
         &mut self,
         bridge: &mut game_client::render_bridge::RenderBridge,
@@ -507,7 +504,6 @@ impl RenderPipeline {
     /// to `OBJECTSHROUD_SHROUDED`. Missing controllers, clear/partial/invalid
     /// controllers, and a missing presentation frame all remain clear. This
     /// function intentionally never reads `ObjectVisibility` or alpha.
-    #[cfg(feature = "game_client")]
     fn frozen_objectless_drawable_shroud_for_submission(
         presentation: Option<&crate::presentation_frame::PresentationFrame>,
         submission: &game_client::render_bridge::DrawSubmission,
@@ -523,7 +519,6 @@ impl RenderPipeline {
         )
     }
 
-    #[cfg(feature = "game_client")]
     pub(in crate::graphics::render_pipeline) fn frozen_objectless_shroud_for_owner(
         presentation: Option<&crate::presentation_frame::PresentationFrame>,
         drawable_id: u32,
@@ -561,7 +556,6 @@ impl RenderPipeline {
         })
     }
 
-    #[cfg(feature = "game_client")]
     pub(in crate::graphics::render_pipeline) fn mesh_uv_override_for_submission(
         submission: &game_client::render_bridge::DrawSubmission,
         mesh_name: &str,

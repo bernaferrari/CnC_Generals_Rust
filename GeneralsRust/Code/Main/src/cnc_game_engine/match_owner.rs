@@ -2,10 +2,8 @@
 //! its service identity. While it is away the host can read only presentation
 //! facts captured before dispatch. Neither state can represent two worlds.
 use crate::game_logic::GameLogic;
-#[cfg(feature = "game_client")]
 use std::sync::{Arc, Weak};
 
-#[cfg(feature = "game_client")]
 pub(super) struct DisplayedMatch {
     epoch: u64,
     owner: Weak<gamelogic::system::engine_stores::WorldServices>,
@@ -50,7 +48,6 @@ pub(crate) struct MatchOwner {
 
 enum State {
     Host(Box<GameLogic>),
-    #[cfg(feature = "game_client")]
     Simulating(DisplayedMatch),
 }
 
@@ -64,7 +61,6 @@ impl MatchOwner {
     pub(super) fn try_host(&self) -> Option<&GameLogic> {
         match &self.state {
             State::Host(world) => Some(world),
-            #[cfg(feature = "game_client")]
             State::Simulating(_) => None,
         }
     }
@@ -73,14 +69,12 @@ impl MatchOwner {
         self.try_host().is_none()
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn can_dispatch_retained_draws(&self) -> bool {
         // W3DView.cpp:1515–1590 finishes the filter before drawing the
         // camera-locked object. A worker copy cannot commit a LookAt or fade.
         self.try_host().is_some_and(|world| !world.view.session_view.filter.requires_live_draw())
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn displayed(&self) -> Option<&DisplayedMatch> {
         match &self.state {
             State::Simulating(frame) => Some(frame),
@@ -108,7 +102,6 @@ impl MatchOwner {
         Some(display.view.camera.camera_position)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn displayed_camera_mut(
         &mut self,
     ) -> &mut crate::presentation_frame::camera::SessionCamera {
@@ -132,7 +125,6 @@ impl MatchOwner {
     pub(super) fn host_mut(&mut self) -> &mut GameLogic {
         match &mut self.state {
             State::Host(world) => world,
-            #[cfg(feature = "game_client")]
             State::Simulating(_) => panic!("live match mutation during a worker tick"),
         }
     }
@@ -141,7 +133,6 @@ impl MatchOwner {
         std::mem::replace(self.host_mut(), next)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn start_tick(
         &mut self,
         epoch: u64,
@@ -166,7 +157,6 @@ impl MatchOwner {
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn finish_tick(&mut self, epoch: u64, world: Box<GameLogic>) -> Result<(), String> {
         let Some(display) = self.displayed() else {
             return Err("unsolicited simulation result".into());
@@ -195,7 +185,7 @@ impl std::ops::DerefMut for MatchOwner {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};

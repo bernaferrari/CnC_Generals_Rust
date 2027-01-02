@@ -862,7 +862,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn opening_route_restores_next_mission_and_ticks_both_retail_maps() {
         let frames = 5;

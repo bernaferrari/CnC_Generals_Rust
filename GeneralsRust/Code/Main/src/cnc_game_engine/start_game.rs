@@ -46,7 +46,7 @@ use roster_admission::RosterAdmission;
 /// worker. No lobby data is read or randomized again on resume.
 pub(super) struct PreparedMap {
     mode: GameMode,
-    #[cfg(all(feature = "network", feature = "game_client"))]
+    #[cfg(feature = "network")]
     lan: Option<crate::live_multiplayer::LiveMultiplayerConfig>,
     pub(super) map_name: String,
     map_preload: Option<SpawnedChunkyMapPreload>,
@@ -77,7 +77,7 @@ impl CnCGameEngine {
         &mut self,
         request: HostStartRequest,
     ) -> Result<(), String> {
-        #[cfg(all(feature = "network", feature = "game_client"))]
+        #[cfg(feature = "network")]
         if matches!(request.mode, GameMode::Lan | GameMode::Multiplayer) {
             // Report a busy interface while the current lobby can still retry.
             let lan = self.lan_launch_config(request.skirmish.as_ref())?;
@@ -177,7 +177,6 @@ impl CnCGameEngine {
         }
 
         // Show loading screen before starting map load (matches C++ loading screen flow).
-        #[cfg(feature = "game_client")]
         if !matches!(
             mode,
             GameMode::Skirmish | GameMode::Lan | GameMode::Multiplayer
@@ -251,7 +250,7 @@ impl CnCGameEngine {
 
         // Client reset may clear lobby state. Freeze peer addresses now and
         // admit them against exactly the GameInfo selected at Start.
-        #[cfg(all(feature = "network", feature = "game_client"))]
+        #[cfg(feature = "network")]
         let lan = if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
             match self.lan_launch_config(skirmish.as_ref()) {
                 Ok(config) => Some(config),
@@ -359,7 +358,6 @@ impl CnCGameEngine {
         self.game_logic
             .admit_campaign_session(is_campaign_session, is_challenge_session);
 
-        #[cfg(feature = "game_client")]
         {
             if is_challenge_session {
                 self.admit_challenge_game_info(&map_name, game_info_starting_cash)?;
@@ -391,14 +389,13 @@ impl CnCGameEngine {
                 default_starting_cash,
             );
         }
-        #[cfg(feature = "game_client")]
         if admitted_lobby {
             self.show_new_skirmish_load_screen(&map_name)?;
         }
         info!("host_start_game_from_ui: new game started, loading requested map={map_name}");
 
         let prepared = PreparedMap {
-            #[cfg(all(feature = "network", feature = "game_client"))]
+            #[cfg(feature = "network")]
             lan,
             mode,
             map_name,
@@ -423,7 +420,7 @@ impl CnCGameEngine {
 
     pub(super) fn load_prepared_map(&mut self, prepared: PreparedMap) -> Result<(), String> {
         let PreparedMap {
-            #[cfg(all(feature = "network", feature = "game_client"))]
+            #[cfg(feature = "network")]
             lan,
             mode,
             map_name,
@@ -445,7 +442,7 @@ impl CnCGameEngine {
         let preloaded_chunky = join_map_preload(&self.application.application_assets, map_preload);
         let Some(loaded_map_name) = self.host_load_map_or_default(&map_name, preloaded_chunky)
         else {
-            #[cfg(all(feature = "network", feature = "game_client"))]
+            #[cfg(feature = "network")]
             if lan.is_some() {
                 return self.leave_lan_game("Could not load the selected LAN map.".into());
             }
@@ -456,7 +453,7 @@ impl CnCGameEngine {
             self.return_to_main_menu_after_match()?;
             return Ok(());
         };
-        #[cfg(all(feature = "network", feature = "game_client"))]
+        #[cfg(feature = "network")]
         if lan.is_some() && loaded_map_name != map_name {
             return self.leave_lan_game("Could not load the selected LAN map.".into());
         }
@@ -470,13 +467,11 @@ impl CnCGameEngine {
         ) && let Some(local) = self.game_logic.local_player_id()
         {
             self.current_player_id = local;
-            #[cfg(feature = "game_client")]
             self.control.game_client.set_local_player_id(local as i32);
         }
 
         // C++ GameLogic.cpp:2009-2010 initializes replay controls after map
         // admission/preload and before resetting the tactical startup camera.
-        #[cfg(feature = "game_client")]
         self.initialize_receiving_replay_controls();
         self.game_logic
             .set_rank_points_to_add_at_game_start(initial_rank);
@@ -507,7 +502,7 @@ impl CnCGameEngine {
         info!("host_start_game_from_ui: seeding presentation");
         let presentation_seed_started = Instant::now();
         if let Err(error) = self.seed_presentation_after_match_start() {
-            #[cfg(all(feature = "network", feature = "game_client"))]
+            #[cfg(feature = "network")]
             if lan.is_some() {
                 return self.leave_lan_game(format!("Cannot display the LAN match: {error}"));
             }
@@ -521,7 +516,7 @@ impl CnCGameEngine {
         );
 
         // Stay in Loading while LAN peers finish loading.
-        #[cfg(all(feature = "network", feature = "game_client"))]
+        #[cfg(feature = "network")]
         if let Some(config) = lan
             && let Err(error) = self.start_lan_loading_wait(config)
         {

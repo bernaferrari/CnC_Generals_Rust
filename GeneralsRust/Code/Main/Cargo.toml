@@ -14,18 +14,14 @@ scenario-authoring = []
 default = ["game_client"]
 
 # Core features
-# CPU match hosts retain simulation, saves and frame capture without GPU backends.
-renderer = [
+# The window, renderer, interface and audio playback. Match hosts leave it out:
+# they keep simulation, saves, frame capture and audio events without a GPU.
+game_client = [
     "dep:wgpu",
     "dep:ww3d_renderer_3d",
     "dep:ww3d-gpu",
     "dep:ww3d_engine",
     "dep:raw-window-handle",
-]
-# Only the desktop/client composition owns playback. Match hosts still dispatch audio events.
-# GPUI draws its interface on desktop targets.
-game_client = [
-    "renderer",
     "dep:game_client",
     "dep:rodio",
     "game_engine/audio",
@@ -137,12 +133,12 @@ native-dialog = {workspace = true, optional = true}
 [[bin]]
 name = "pack_sprite_stack"
 path = "src/bin/pack_sprite_stack.rs"
-required-features = ["renderer"]
+required-features = ["game_client"]
 
 [[bin]]
 name = "windowed_acceptance_gate"
 path = "src/bin/windowed_acceptance_gate.rs"
-required-features = ["renderer"]
+required-features = ["game_client"]
 
 [lib]
 name = "generals_main"
@@ -150,7 +146,7 @@ path = "src/lib.rs"
 
 [[bin]]
 name = "generals"
-required-features = ["renderer"]
+required-features = ["game_client"]
 path = "src/main.rs"
 
 [[bin]]
@@ -244,7 +240,7 @@ path = "src/bin/golden_capture.rs"
 
 [[bin]]
 name = "generals_multi"
-required-features = ["renderer"]
+required-features = ["game_client"]
 path = "src/bin/generals_multi.rs"
 
 [[bin]]
@@ -257,7 +253,7 @@ path = "src/bin/traffic_lab.rs"
 
 [[bin]]
 name = "lone_eagle_bench"
-required-features = ["renderer"]
+required-features = ["game_client"]
 path = "src/bin/lone_eagle_bench.rs"
 
 [[bin]]

@@ -110,7 +110,6 @@ fn admit_multiplayer_texts(texts: &[(&str, String)]) -> Result<i32, String> {
 mod tests {
     use super::*;
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn mounted_campaign_definitions_initialize_the_receiving_client() {
         use game_engine::common::ini::ini_campaign::CampaignStore;

@@ -4,7 +4,7 @@ use crate::save_load::{SaveLoadError, SaveLoadResult};
 
 pub use generals_presentation::drawable_archive::GameClientArchive;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 pub fn capture_game_client_archive(
     client: &mut game_client::core::game_client::GameClient,
 ) -> SaveLoadResult<GameClientArchive> {
@@ -33,7 +33,7 @@ pub fn validate_game_client_archive(archive: &GameClientArchive) -> SaveLoadResu
         .map_err(|error| SaveLoadError::Serialization(format!("invalid CHUNK_GameClient: {error}")))
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 pub fn restore_game_client_from_archive(
     client: &mut game_client::core::game_client::GameClient,
     archive: &GameClientArchive,

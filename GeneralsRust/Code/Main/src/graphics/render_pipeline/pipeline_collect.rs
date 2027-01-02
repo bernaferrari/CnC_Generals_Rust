@@ -220,7 +220,6 @@ mod w3d_live_path_tests {
         );
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn bridge_render_items_retain_exact_draw_module_weapon_topology() {
         let mut item = RenderItem::new(
@@ -269,7 +268,6 @@ mod w3d_live_path_tests {
         assert_eq!(child.legacy_weapon_bone_bindings, Some(bindings));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn bridge_applies_cpp_placement_ghost_opacity_and_illegal_tint() {
         // C++ InGameUI.cpp:77-78, 1466, 3041 — setDrawableOpacity(0.45) + colorTint red.
@@ -404,7 +402,7 @@ mod failed_model_resolution_cache_tests {
 #[path = "draw_model_collection_tests.rs"]
 mod owned_draw_model_collection_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 impl RenderPipeline {
     /// Test loan to the actual collection operation; no state or lifecycle is synthesized.
     pub(crate) fn collect_native_retirement_acceptance_frame(
@@ -424,10 +422,7 @@ impl RenderPipeline {
             &mut ModelLoading::Synchronous,
             1. / 30.,
             &mut candidates,
-            #[cfg(feature = "game_client")]
             super::native_frame_receiver::NativeCollectSource::FrozenPreview,
-            #[cfg(not(feature = "game_client"))]
-            None,
         )
         .unwrap();
         let installed = self

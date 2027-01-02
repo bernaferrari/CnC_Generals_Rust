@@ -34,7 +34,6 @@ pub(super) fn read_optional_bytes(
 pub(super) struct StartupSimulationRules {
     body: crate::game_logic::body_damage_rules::BodyDamagePolicy,
     damage_fx: game_engine::common::ini::ini_damage_fx::DamageFXStore,
-    #[cfg(feature = "game_client")]
     fx_catalog: Option<game_engine::common::ini::ini_fx_list::FXListStore>,
     body_auto_particles: game_engine::common::ini::ini_game_data::BodyAutoParticleRules,
     lighting: game_engine::common::ini::ini_game_data::LightingContentRules,
@@ -62,7 +61,6 @@ impl StartupSimulationRules {
         Self {
             body: world.body_damage_baseline(),
             damage_fx: world.rules.combat_rules.damage_fx_base.clone(),
-            #[cfg(feature = "game_client")]
             fx_catalog: world.fx_baseline().cloned(),
             body_auto_particles: world.body_auto_particle_baseline().clone(),
             lighting: world.lighting_rules_baseline().clone(),
@@ -132,7 +130,6 @@ impl StartupSimulationRules {
             .apply_source(text)
             .map_err(|error| error.to_string())
     }
-    #[cfg(feature = "game_client")]
     pub(super) fn admit_fx_ini_text(&mut self, text: &str) -> Result<usize, String> {
         let mut catalog = self.fx_catalog.clone().unwrap_or_default();
         let count = catalog
@@ -145,7 +142,6 @@ impl StartupSimulationRules {
         world.admit_body_damage_baseline(self.body);
         world.rules.combat_rules.damage_fx_base = self.damage_fx.clone();
         world.rules.combat_rules.damage_fx_definitions = self.damage_fx;
-        #[cfg(feature = "game_client")]
         if let Some(catalog) = self.fx_catalog {
             world.admit_fx_baseline(catalog);
         }

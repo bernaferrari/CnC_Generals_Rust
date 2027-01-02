@@ -3,7 +3,6 @@ use super::*;
 /// The real map factory emits an enabled Garrison InitialRoster cue. A valid
 /// GameClient envelope may still fail its real Drawable decoder after staging;
 /// the candidate's owned audio must stay unadmitted until acceptance.
-#[cfg(feature = "game_client")]
 #[test]
 fn native_initial_roster_audio_survives_staging_and_discards_late_client_failure() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(

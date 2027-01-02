@@ -2,7 +2,6 @@
 //! starts to sink, so its dust cloud keeps billowing and settling after the
 //! rubble is gone. Presentation-only state owned by this engine instance;
 //! never saved and never read by the simulation.
-#![cfg(feature = "game_client")]
 use crate::game_logic::{GameLogic, ObjectId};
 use crate::presentation_frame::PresentationFrame;
 use game_client::effects::particle_renderer::{CollapseDust, COLLAPSE_DUST_SECONDS};

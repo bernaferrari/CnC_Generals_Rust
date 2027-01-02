@@ -31,7 +31,6 @@ pub(super) struct Chassis {
 pub(super) struct Contact<'a> {
     pub frame: &'a PresentationFrame,
     pub grounded: bool,
-    #[cfg(feature = "game_client")]
     pub terrain: Option<&'a game_client::terrain::terrain_visual::TerrainVisualImpl>,
     pub item: usize,
     pub half_width: f32,
@@ -108,7 +107,6 @@ impl Wheels {
         let mut steer_limit = 0.57_f32;
         let mut stroke = radius * 0.33;
         let mut ground: Option<f32> = None;
-        #[cfg(feature = "game_client")]
         if let Some(contact) = contact.as_ref() {
             use game_client::physics_visual::PhysicsVisualAppearance::*;
             let object = contact

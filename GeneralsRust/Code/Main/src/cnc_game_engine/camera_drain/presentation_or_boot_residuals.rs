@@ -215,7 +215,6 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn presentation_or_boot_visual_speed(&self) -> f32 {
-        #[cfg(feature = "game_client")]
         if let Some(frame) = self.game_logic.displayed() {
             return frame.visual_speed;
         }

@@ -15,9 +15,7 @@ pub(in super::super) struct ForwardScene<'a> {
     pub projected_shroud: Option<&'a crate::fow_rendering::ProjectedShroudSnapshot>,
     pub skip_scene: bool,
     pub locked_binding: Option<FrozenDirectDrawableSceneCandidate>,
-    #[cfg(feature = "game_client")]
     pub native_terrain: Option<&'a game_client::terrain::terrain_visual::TerrainVisualImpl>,
-    #[cfg(feature = "game_client")]
     pub terrain_clear_color: wgpu::Color,
 }
 
@@ -39,9 +37,7 @@ impl<'a> ForwardScene<'a> {
             projected_shroud: None,
             skip_scene: false,
             locked_binding: None,
-            #[cfg(feature = "game_client")]
             native_terrain: None,
-            #[cfg(feature = "game_client")]
             terrain_clear_color: wgpu::Color::BLACK,
         }
     }
@@ -102,7 +98,6 @@ fn install_camera(camera: &mut CameraClass, pose: FilterCameraMatrices) {
 #[derive(Default)]
 struct QueuedScene {
     locked: Vec<Arc<MeshClass>>,
-    #[cfg(feature = "game_client")]
     reflected: Vec<Arc<MeshClass>>,
     occlusion: Option<OcclusionFrame>,
     queued: usize,
@@ -117,7 +112,6 @@ impl ForwardPass {
         scene: ForwardScene<'_>,
         mut overlays: FrameOverlays<'_, '_>,
     ) -> Result<()> {
-        #[cfg(feature = "game_client")]
         let pending_effects = std::mem::take(&mut self.pending_client_effects);
         let mut queued = QueuedScene {
             occlusion: self.pending_occlusion.take().filter(|_| !scene.skip_scene),
@@ -142,15 +136,11 @@ impl ForwardPass {
             return Ok(());
         }
         let view_proj = scene.camera.projection * scene.camera.view;
-        #[cfg(feature = "game_client")]
         let sea_mirror = scene
             .native_terrain
             .filter(|_| !scene.skip_scene)
             .and_then(|terrain| terrain.sea_mirror_targets(view_proj));
-        #[cfg(feature = "game_client")]
         let mirror_height = sea_mirror.map(|(level, _, _)| level);
-        #[cfg(not(feature = "game_client"))]
-        let mirror_height = None;
         let sprites = if scene.skip_scene {
             Vec::new()
         } else {
@@ -198,14 +188,12 @@ impl ForwardPass {
             );
         }
 
-        #[cfg(feature = "game_client")]
         let prepared_waypoints = self.prepare_terrain_effects(graphics_system, &scene, view_proj);
         self.submit_frame(
             graphics_system,
             &scene,
             overlays,
             &queued,
-            #[cfg(feature = "game_client")]
             NativeDraw {
                 pending_effects,
                 sea_mirror,
@@ -222,11 +210,9 @@ impl ForwardPass {
     ) -> Option<FrozenProjectedShroudTexture> {
         let lighting = scene.lighting;
         let projected_shroud = scene.projected_shroud;
-        #[cfg(feature = "game_client")]
         let native_terrain = scene.native_terrain;
         // The receiving terrain has already synced this frame's R8 levels.
         // Draw shares that resource when it is an exact match, or uses its own uploader.
-        #[cfg(feature = "game_client")]
         let receiving_shroud = projected_shroud.and_then(|snapshot| {
             let (view, sampler) = native_terrain?.matching_shroud_sampling_resources(
                 &self.device,
@@ -236,8 +222,6 @@ impl ForwardPass {
             self.projected_shroud_uploader
                 .bind_receiving_terrain_texture(snapshot, view, sampler)
         });
-        #[cfg(not(feature = "game_client"))]
-        let receiving_shroud = None;
         let projected_shroud_binding = receiving_shroud.or_else(|| {
             let Some(snapshot) = projected_shroud else {
                 self.projected_shroud_uploader.clear();
@@ -251,7 +235,6 @@ impl ForwardPass {
         });
         // Frozen buildings bypass the projected material pass. Give their
         // ambient and directional light the same midtone lift as the ground.
-        #[cfg(feature = "game_client")]
         let ghost_fraction_override = native_terrain
             .filter(|terrain| terrain.uses_explored_relief())
             .and(lighting)
@@ -259,8 +242,6 @@ impl ForwardPass {
                 let level = source.fogged_light_fraction.unwrap_or(0.5).clamp(0., 1.);
                 level + 0.84 * level * (1. - level)
             });
-        #[cfg(not(feature = "game_client"))]
-        let ghost_fraction_override = None;
         self.ghost_lighting_environment =
             Self::build_always_fogged_light_environment_with_fraction(
                 lighting,
@@ -333,17 +314,13 @@ impl ForwardPass {
         scene: &ForwardScene<'_>,
         shroud: Option<FrozenProjectedShroudTexture>,
     ) {
-        #[cfg(feature = "game_client")]
         let native_terrain = scene.native_terrain;
-        #[cfg(feature = "game_client")]
-        {
-            self.camera.set_surface_detail(native_terrain.is_some());
-            self.camera.set_reef_waterlines(
-                native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
-            );
-            self.camera
-                .set_night_lighting(native_terrain.is_some_and(|terrain| terrain.night()));
-        }
+        self.camera.set_surface_detail(native_terrain.is_some());
+        self.camera.set_reef_waterlines(
+            native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
+        );
+        self.camera
+            .set_night_lighting(native_terrain.is_some_and(|terrain| terrain.night()));
 
         install_camera(&mut self.camera, scene.camera);
         let (viewport_min, viewport_max) = self.tactical_viewport.normalized_bounds();
@@ -372,7 +349,6 @@ impl ForwardPass {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn prepare_terrain_effects(
         &mut self,
         graphics: &GraphicsSystem,
@@ -422,7 +398,7 @@ impl ForwardPass {
         scene: &ForwardScene<'_>,
         mut overlays: FrameOverlays<'_, '_>,
         queued: &QueuedScene,
-        #[cfg(feature = "game_client")] mut native: NativeDraw<'_>,
+        mut native: NativeDraw<'_>,
     ) -> Result<()> {
         let skip_scene = scene.skip_scene;
         let radar = self.native_radar_frame.as_ref();
@@ -452,7 +428,6 @@ impl ForwardPass {
 
         let finish = crate::platform::MonotonicInstant::now();
         // Scene effects finish on this frame, before its UI overlay and submission.
-        #[cfg(feature = "game_client")]
         {
             use ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass;
             let lighting = scene.lighting;
@@ -511,10 +486,6 @@ impl ForwardPass {
                 )
                 .map_err(|e| anyhow::anyhow!("WW3D renderer end_frame failed: {e:?}"))?;
         }
-        #[cfg(not(feature = "game_client"))]
-        self.renderer
-            .end_frame_with_scoped_native_passes(skip_scene, Some(&mut finish_scene), None)
-            .map_err(|e| anyhow::anyhow!("WW3D renderer end_frame failed: {e:?}"))?;
 
         self.finish_frame_ms = finish.elapsed().as_secs_f32() * 1000.;
 
@@ -671,14 +642,12 @@ fn forward_visibility(item: &RenderItem) -> ForwardVisibility {
     }
 }
 
-#[cfg(feature = "game_client")]
 struct NativeDraw<'a> {
     pending_effects: std::collections::VecDeque<NativeClientEffectFrame>,
     sea_mirror: Option<(f32, &'a wgpu::TextureView, &'a wgpu::TextureView)>,
     prepared_waypoints: Option<native_waypoint_overlay::NativeWaypointDraw>,
 }
 
-#[cfg(feature = "game_client")]
 impl NativeDraw<'_> {
     fn draw_effect(
         &mut self,
@@ -820,7 +789,6 @@ impl<'items> MeshQueue<'_, 'items> {
                 continue;
             }
 
-            #[cfg(feature = "game_client")]
             if item.sea_mirror_only && self.mirror_height.is_none() {
                 continue;
             }
@@ -942,7 +910,6 @@ impl<'items> MeshQueue<'_, 'items> {
         if !mesh.permits_scene_draw() {
             return Ok(());
         }
-        #[cfg(feature = "game_client")]
         let reflect = self.mirror_height.is_some();
         match route {
             MeshRoute::Skip => {}
@@ -952,7 +919,6 @@ impl<'items> MeshQueue<'_, 'items> {
                 if shadow {
                     self.renderer.queue_shadow_caster(Arc::clone(&mesh));
                 }
-                #[cfg(feature = "game_client")]
                 if reflect {
                     self.output.reflected.push(mesh);
                 }
@@ -960,12 +926,10 @@ impl<'items> MeshQueue<'_, 'items> {
             MeshRoute::Main { shadow } => {
                 // Share only accepted instances, preserving pose and tint.
                 let occluder = role.map(|role| (role, Arc::clone(&mesh)));
-                #[cfg(feature = "game_client")]
                 let reflected = reflect.then(|| Arc::clone(&mesh));
                 self.renderer
                     .queue_mesh_with_shadow(mesh, shadow)
                     .map_err(|error| anyhow::anyhow!("queue: {error:?}"))?;
-                #[cfg(feature = "game_client")]
                 if let Some(mesh) = reflected {
                     self.output.reflected.push(mesh);
                 }

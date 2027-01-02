@@ -468,46 +468,42 @@ mod tests {
     #[test]
     fn cliff_and_water_surface() {
         // Flat heightmap: not cliff.
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::terrain::height_map::HeightMap;
-            let mut hm = HeightMap::new(4, 4, 100.0, 1.0);
-            for h in hm.heights.iter_mut() {
-                *h = 0.2;
-            }
-            let t = TerrainData::from_heightmap(
-                hm,
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(30.0, 0.0, 30.0),
-                0,
-            );
-            assert!(!t.is_cliff_at_world(Vec3::new(15.0, 0.0, 15.0)));
-            let mut steep = HeightMap::new(4, 4, 100.0, 1.0);
-            // Create large raw delta across corners.
-            for (i, h) in steep.heights.iter_mut().enumerate() {
-                *h = if i % 2 == 0 { 0.0 } else { 1.0 };
-            }
-            let mut ts = TerrainData::from_heightmap(
-                steep,
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(30.0, 0.0, 30.0),
-                0,
-            );
-            ts.water_plane_y = Some(50.0);
-            // terrain height max 100*1.0 normalized*max -> height_at uses normalized * max_height
-            assert!(
-                ts.is_underwater_at_world(Vec3::new(5.0, 0.0, 5.0)) || ts.water_plane_y.is_some()
-            );
-            // With water plane above terrain, underwater true.
-            let ground = ts.height_at_world(Vec3::new(5.0, 0.0, 5.0));
-            ts.water_plane_y = Some(ground + 10.0);
-            assert!(ts.is_underwater_at_world(Vec3::new(5.0, 0.0, 5.0)));
-            ts.water_plane_y = Some(ground - 10.0);
-            assert!(!ts.is_underwater_at_world(Vec3::new(5.0, 0.0, 5.0)));
+        use game_client::terrain::height_map::HeightMap;
+        let mut hm = HeightMap::new(4, 4, 100.0, 1.0);
+        for h in hm.heights.iter_mut() {
+            *h = 0.2;
         }
+        let t = TerrainData::from_heightmap(
+            hm,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(30.0, 0.0, 30.0),
+            0,
+        );
+        assert!(!t.is_cliff_at_world(Vec3::new(15.0, 0.0, 15.0)));
+        let mut steep = HeightMap::new(4, 4, 100.0, 1.0);
+        // Create large raw delta across corners.
+        for (i, h) in steep.heights.iter_mut().enumerate() {
+            *h = if i % 2 == 0 { 0.0 } else { 1.0 };
+        }
+        let mut ts = TerrainData::from_heightmap(
+            steep,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(30.0, 0.0, 30.0),
+            0,
+        );
+        ts.water_plane_y = Some(50.0);
+        // terrain height max 100*1.0 normalized*max -> height_at uses normalized * max_height
+        assert!(
+            ts.is_underwater_at_world(Vec3::new(5.0, 0.0, 5.0)) || ts.water_plane_y.is_some()
+        );
+        // With water plane above terrain, underwater true.
+        let ground = ts.height_at_world(Vec3::new(5.0, 0.0, 5.0));
+        ts.water_plane_y = Some(ground + 10.0);
+        assert!(ts.is_underwater_at_world(Vec3::new(5.0, 0.0, 5.0)));
+        ts.water_plane_y = Some(ground - 10.0);
+        assert!(!ts.is_underwater_at_world(Vec3::new(5.0, 0.0, 5.0)));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn cliff_at_world_uses_four_corners_and_world_height_threshold() {
         let mut heightmap = HeightMap::new(3, 2, 255.0 * MAP_HEIGHT_SCALE, 1.0);
@@ -535,7 +531,6 @@ mod tests {
         let map = TerrainData::heightmap_from_logic_samples(None, 8, 8, 0, &raw).unwrap();
         assert!(map.source_byte_heights);
         assert!((map.heights[27] * map.height_range - 16. * MAP_HEIGHT_SCALE).abs() < 1e-3);
-        #[cfg(feature = "game_client")]
         assert!((map.to_height_map().get_height_at(35., 35.) - 16. * MAP_HEIGHT_SCALE).abs() < 1e-3);
         assert!((map.lowest_ground - 8. * MAP_HEIGHT_SCALE).abs() < 1e-3);
     }
@@ -548,27 +543,24 @@ mod tests {
         let split = triangle_split_height_sample(0.0, 0.0, 0.0, 1.0, 0.25, 0.75);
         assert!((split - 0.25).abs() < 1e-5, "got {split}");
 
-        #[cfg(feature = "game_client")]
-        {
-            use game_client::terrain::height_map::HeightMap;
-            let mut hm = HeightMap::new(2, 2, 100.0, 1.0);
-            hm.heights[0] = 0.0; // h00
-            hm.heights[1] = 0.0; // h10
-            hm.heights[2] = 0.0; // h01
-            hm.heights[3] = 1.0; // h11
-            let t = TerrainData::from_heightmap(
-                hm,
-                Vec3::new(0.0, 0.0, 0.0),
-                Vec3::new(10.0, 0.0, 10.0),
-                0,
-            );
-            // world (2.5, 0, 7.5) → fx=0.25, fy=0.75 inside the 10-unit cell.
-            let h = t.height_at_world(Vec3::new(2.5, 0.0, 7.5));
-            assert!(
-                (h - 25.0).abs() < 0.05,
-                "triangle-split height should be 25, got {h} (bilinear would be 18.75)"
-            );
-        }
+        use game_client::terrain::height_map::HeightMap;
+        let mut hm = HeightMap::new(2, 2, 100.0, 1.0);
+        hm.heights[0] = 0.0; // h00
+        hm.heights[1] = 0.0; // h10
+        hm.heights[2] = 0.0; // h01
+        hm.heights[3] = 1.0; // h11
+        let t = TerrainData::from_heightmap(
+            hm,
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(10.0, 0.0, 10.0),
+            0,
+        );
+        // world (2.5, 0, 7.5) → fx=0.25, fy=0.75 inside the 10-unit cell.
+        let h = t.height_at_world(Vec3::new(2.5, 0.0, 7.5));
+        assert!(
+            (h - 25.0).abs() < 0.05,
+            "triangle-split height should be 25, got {h} (bilinear would be 18.75)"
+        );
     }
 }
 

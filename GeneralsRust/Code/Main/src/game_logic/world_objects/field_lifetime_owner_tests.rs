@@ -5,7 +5,6 @@ use crate::game_logic::host_usa_pilot::HostDeathType;
 use crate::game_logic::native_lifecycle::NativeLifecycleState;
 use crate::game_logic::special_power_strikes::{ANTHRAX_TOXIN_OBJECT_NAME, NUKE_RADIATION_OBJECT_NAME};
 
-#[cfg(feature = "game_client")]
 fn install_expiry_witness(
     world: &mut GameLogic,
 ) -> std::sync::mpsc::Receiver<generals_presentation::fx::HostFxObjectPose> {
@@ -167,7 +166,6 @@ fn canonical_lifetime(object: &Object) -> (u32, bool) {
 fn normal_lifetime_die(field: Field) {
     for inactive in [true, false] {
         let (mut world, id, due) = spawned(field, inactive);
-        #[cfg(feature = "game_client")]
         let events = {
             let events = install_expiry_witness(&mut world);
             world.add_player(Player::new(1, Team::USA, "FieldObserver", true));
@@ -187,7 +185,6 @@ fn normal_lifetime_die(field: Field) {
         world.timing.frame = due - 1;
         field.update(&mut world);
         assert!(!world.has_pending_object_removals());
-        #[cfg(feature = "game_client")]
         assert!(
             events.try_iter().next().is_none(),
             "expiry FX must wait for its deadline"
@@ -215,7 +212,6 @@ fn normal_lifetime_die(field: Field) {
             object.life.native_die_runtime.completed.contains(&witness_slot),
             "the authored InstantDeath slot completed"
         );
-        #[cfg(feature = "game_client")]
         {
             let delivered: Vec<_> = events.try_iter().collect();
             assert_eq!(delivered.len(), 1, "one actual authored field expiry FX");
@@ -230,7 +226,6 @@ fn normal_lifetime_die(field: Field) {
             .update_ai(&[id], 1.0 / 30.0)
             .expect("receiving AI operation succeeds");
         assert!(world.host_object(id).unwrap().life.death_effects.pending_death_fx.is_none());
-        #[cfg(feature = "game_client")]
         assert!(
             events.try_iter().next().is_none(),
             "sleeping lifetime must not replay authored FX"

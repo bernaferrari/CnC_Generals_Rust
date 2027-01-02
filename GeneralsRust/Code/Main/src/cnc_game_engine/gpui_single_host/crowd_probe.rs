@@ -512,7 +512,6 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
                             // Optional shoreline replay. Keep the formations on clear
                             // ground and aim the single strike at nearby exposed water.
                             if workload == "forest" {
-                                #[cfg(feature = "game_client")]
                                 {
                                     // Pick the densest grove, breaking ties in stable map order.
                                     let Some(stand) = effects.terrain.as_deref_mut().and_then(|t| t.simulation_trees()) else {
@@ -532,8 +531,6 @@ pub(super) fn crowd_probe(engine: &mut CnCGameEngine, command: &str, probe: &Cro
                                     target = sum / count as f32;
                                     target.y = world.raw_terrain_ground_height_at(target);
                                 }
-                                #[cfg(not(feature = "game_client"))]
-                                return "crowd_no_tree_stand".into();
                             } else if !extreme && fixture == "shore" {
                                 let shore = (1..=180).find_map(|r| (0..128).find_map(|i| {
                                     let dir = glam::Vec2::from_angle(i as f32 * std::f32::consts::TAU / 128.);

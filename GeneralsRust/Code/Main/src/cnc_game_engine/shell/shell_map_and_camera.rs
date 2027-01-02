@@ -8,7 +8,6 @@ impl CnCGameEngine {
             return None;
         }
         let exists = |name: &str| {
-            #[cfg(feature = "game_client")]
             if game_client::map_util::is_map_cached_without_refresh(name) {
                 return true;
             }
@@ -139,18 +138,12 @@ impl CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn should_skip_world_scene_for_shell_menu(&self) -> bool {
         // C++ W3DDisplay::draw always paints the 3D scene (shell map) then UI.
         // Skipping the world after a few Menu frames left a frozen/empty terrain
         // backdrop while MainMenu buttons were still first-run hidden.
         // Loading: no 3D world. Menu and InGame: always draw.
         matches!(self.transition.current_state, GameState::Loading)
-    }
-
-    #[cfg(not(feature = "game_client"))]
-    pub(super) fn should_skip_world_scene_for_shell_menu(&self) -> bool {
-        false
     }
 
     pub(super) fn startup_camera_defaults_for(world: &GameLogic) -> StartupCameraDefaults {

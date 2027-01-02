@@ -1454,10 +1454,8 @@ End
         assert_ne!(peer.host_object(peer_child).unwrap().get_position(), position);
     }
 
-    #[cfg(feature = "game_client")]
     struct DeckParticleView(game_client::effects::particle_manager::ParticleSystemManager);
 
-    #[cfg(feature = "game_client")]
     impl crate::game_logic::NativeViewEffects for DeckParticleView {
         fn local_player_id(&self) -> u32 { 0 }
         fn sample_slave(&mut self, _: &crate::game_logic::NativeSlaveSource, _: &str)
@@ -1474,7 +1472,6 @@ End
         fn particle_systems_mut(&mut self) -> Option<&mut game_client::effects::ParticleSystemManager> { Some(&mut self.0) }
     }
 
-    #[cfg(feature = "game_client")]
     fn deck_particle_view() -> DeckParticleView {
         let mut manager = game_client::effects::particle_manager::ParticleSystemManager::new();
         manager.new_template("DeckSteam".into());
@@ -1483,7 +1480,6 @@ End
     }
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn authored_creation_bone_and_carrier_tilt_reach_catapult_and_rebuild_after_load() {
         let assets = authored_deck_assets(0.0);
         let (mut world, owner) = authored_spawn_deck();

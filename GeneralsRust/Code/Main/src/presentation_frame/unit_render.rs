@@ -5,7 +5,7 @@ pub use super::draw_conditions::DrawConditionFacts;
 #[path = "physics_visual_host_inputs.rs"]
 pub(crate) mod physics_visual_host_inputs;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "host_draw_schedule.rs"]
 pub(crate) mod host_draw_schedule;
 
@@ -27,11 +27,11 @@ pub use physics_visual_host::HostPhysicsVisualFacts;
 #[path = "flight_attitude_host.rs"]
 pub(crate) mod flight_attitude_host;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "physics_visual_host_tests.rs"]
 mod physics_visual_host_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "host_draw_schedule_tests.rs"]
 mod host_draw_schedule_tests;
 

@@ -96,7 +96,6 @@ fn native_record_requires_the_completed_matrix_and_signed_limiter() {
     }
 }
 
-#[cfg(feature = "game_client")]
 mod tests {
     use super::*;
     use game_client::display::view::{FilterMode, FilterType, Point3, Vector2};
@@ -379,7 +378,6 @@ mod constraint_tests;
 mod follow_snap_tests;
 #[path = "rotation_register_tests.rs"]
 mod rotation_register_tests;
-#[cfg(feature = "game_client")]
 #[path = "screen_shake_phase_save_tests.rs"]
 mod screen_shake_phase_save_tests;
 

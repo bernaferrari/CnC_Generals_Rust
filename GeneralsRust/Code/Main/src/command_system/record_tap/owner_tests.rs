@@ -85,7 +85,6 @@ fn real_replay_reader_moves_with_world_and_transient_clear_preserves_future_came
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn real_playback_seeds_receiving_streams_without_mutating_peer() {
     let directory = tempfile::tempdir().unwrap();
@@ -452,7 +451,6 @@ fn replay_ai_power_uses_loaded_template_and_original_caster() {
     }));
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn replay_seek_reopens_without_disturbing_the_visible_reader() {
     let directory = tempfile::tempdir().unwrap();

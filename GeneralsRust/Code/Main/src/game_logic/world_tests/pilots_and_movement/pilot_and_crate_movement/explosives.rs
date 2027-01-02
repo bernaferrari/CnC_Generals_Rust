@@ -890,7 +890,6 @@ fn remote_charge_requires_receiving_sticky_object() {
     assert!(!world.definitions.templates.contains_key("RemoteC4Charge"));
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn slow_death_final_fx_precedes_final_weapon_fx_and_damage() {
     let mut world = GameLogic::new();

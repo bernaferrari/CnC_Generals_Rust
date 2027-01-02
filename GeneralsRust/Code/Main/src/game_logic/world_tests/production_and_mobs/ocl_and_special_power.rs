@@ -786,7 +786,6 @@ End
     assert!(!logic.host_object(site_id).unwrap().life.spawn_behavior.schedule.replacement_times().is_empty());
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn spawn_point_exit_uses_pristine_bones_and_refuses_full_slots() {
     use std::f32::consts::FRAC_PI_2;

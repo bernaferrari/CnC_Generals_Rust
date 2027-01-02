@@ -411,7 +411,6 @@ impl RenderPipeline {
 
     /// Build visible terrain chunks before the first interactive shell frame.
     /// The first `render`+`update` is the multi-hundred-ms hitch.
-    #[cfg(feature = "game_client")]
     pub(crate) fn warm_loaded_terrain(
         &mut self,
         view_matrix: &Mat4,
@@ -423,7 +422,6 @@ impl RenderPipeline {
         self.update_terrain_view(view_matrix, projection_matrix, snow, motion, None)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn update_terrain_view(
         &mut self,
         view_matrix: &Mat4,

@@ -1,6 +1,5 @@
 //! Real Main projectile impact ownership, using C++'s bridge crossing branch.
 // The detonation is observed through the client FXList the impact executes.
-#![cfg(feature = "game_client")]
 use crate::game_logic::weapon_bootstrap::{HostDumbProjectileFlight, HostProjectileFlight};
 use crate::game_logic::{GameLogic, ObjectId, Weapon};
 use glam::Vec3;

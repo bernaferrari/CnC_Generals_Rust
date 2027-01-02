@@ -381,7 +381,6 @@ fn admitted_zoom_matches_executed_cpp_mixed_precision_ease_trace() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn receiving_impulse_component_ignores_hostile_core_and_interleaved_peer() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

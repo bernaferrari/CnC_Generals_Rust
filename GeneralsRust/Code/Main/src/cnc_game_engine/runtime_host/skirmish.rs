@@ -1,13 +1,11 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
-#[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
 /// Apply an explicitly requested host faction to the actual receiving lobby
 /// before Start snapshots GameInfo. Without this the UI's Random selection
 /// silently overrides `faction=USA`.
-#[cfg(feature = "game_client")]
 fn set_host_skirmish_faction(
     setup: &mut game_client::gui::skirmish_setup::SkirmishSetup,
     definitions: &game_engine::common::rts::player_template::PlayerTemplateStore,
@@ -68,7 +66,6 @@ impl CnCGameEngine {
     }
 
     /// Fill the client's lobby and start it the way the skirmish page does.
-    #[cfg(feature = "game_client")]
     pub(super) fn runtime_host_cmd_click_skirmish_start(
         &mut self,
         args: &HashMap<String, String>,
@@ -142,7 +139,6 @@ impl CnCGameEngine {
             .cloned()
             .filter(|name| !name.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_SKIRMISH_MAP.to_string());
-        #[cfg(feature = "game_client")]
         if mode == GameMode::Skirmish
             && let Some(faction) = args.get("faction")
         {
@@ -166,21 +162,14 @@ impl CnCGameEngine {
         }
         // Prefer live client skirmish setup (WND path); else golden 2-slot host config.
         let skirmish = if matches!(mode, GameMode::Skirmish) {
-            #[cfg(feature = "game_client")]
-            {
-                crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
-                    &lock_or_recover(&self.control.game_client.skirmish_setup()),
-                    Some(map.as_str()),
-                    self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
-                    self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()
-                        .ok_or("receiving world has no multiplayer settings")?,
-                )
-                .or_else(|| Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str))))
-            }
-            #[cfg(not(feature = "game_client"))]
-            {
-                Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str)))
-            }
+            crate::skirmish_config::config_from_client_skirmish_setup_with_definitions(
+                &lock_or_recover(&self.control.game_client.skirmish_setup()),
+                Some(map.as_str()),
+                self.game_logic.definitions.player_setup.player_template_definitions.as_ref(),
+                self.game_logic.definitions.player_setup.multiplayer_definitions.as_deref()
+                    .ok_or("receiving world has no multiplayer settings")?,
+            )
+            .or_else(|| Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str))))
         } else {
             None
         };
@@ -223,7 +212,6 @@ impl CnCGameEngine {
             .cloned()
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_SKIRMISH_MAP.to_string());
-        #[cfg(feature = "game_client")]
         {
             // Seed client setup map so config_from_client can resolve.
             let setup_handle = self.control.game_client.skirmish_setup();
@@ -286,10 +274,7 @@ impl CnCGameEngine {
             );
             self.set_runtime_host_ui_screen_override(None);
             self.start_game_from_ui(request)?;
-            #[cfg(feature = "game_client")]
-            {
-                self.pump_native_client_commands()?;
-            }
+            self.pump_native_client_commands()?;
             let _ = Self::take_new_game_dispatch_from_common_stream(
                 self.host_message_stream_mut(),
             );
@@ -303,7 +288,7 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod faction_tests {
     use super::*;
 

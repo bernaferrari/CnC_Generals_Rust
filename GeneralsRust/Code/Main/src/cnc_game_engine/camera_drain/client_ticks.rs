@@ -18,20 +18,15 @@ impl CnCGameEngine {
         &mut self,
         pres: &crate::presentation_frame::PresentationFrame,
     ) {
-        #[cfg(feature = "game_client")]
-        {
-            if let Some(ref name) = pres.messages.pending_movie {
-                let started = self.control.game_client.script_display_mut().play_movie(name);
-                if !started {
-                    log::trace!("presentation movie play deferred/failed: {name}");
-                }
-            }
-            if let Some(ref name) = pres.messages.pending_radar_movie {
-                // Radar movies use InGameUI path when available.
-                // C++ doMoviePlayRadar only attempts the receiving InGameUI
-                // radar path; a missing window or media title is silently ignored.
+        if let Some(ref name) = pres.messages.pending_movie {
+            let started = self.control.game_client.script_display_mut().play_movie(name);
+            if !started {
+                log::trace!("presentation movie play deferred/failed: {name}");
             }
         }
+        // C++ doMoviePlayRadar plays on the radar window and silently ignores a
+        // missing one. This interface has no radar window; the request is only
+        // consumed below.
         // C++ ScriptActions.cpp:2705-2716 one-shot playMovie parity: each script
         // movie request initiates playback exactly once, at the first client
         // presentation of the request — even when playback itself fails (the C++
@@ -209,27 +204,8 @@ impl CnCGameEngine {
         }
 
 
-        #[cfg(feature = "game_client")]
-        {
-            // Menu GameClient shell + NewGame drain residual via helper.
-            if self.host_tick_game_client_menu_shell()? {
-                return Ok(true);
-            }
-        }
-        // Headless / no-game_client builds still drain NewGame if present.
-        #[cfg(not(feature = "game_client"))]
-        if let Some(request) = self.take_pending_new_game_start_request() {
-            if matches!(request.mode, GameMode::Shell) {
-                info!("Menu NewGame drain: ignore GAME_SHELL (shell map already live)");
-                Self::take_shell_new_game_messages_from_common_stream(
-                    self.host_message_stream_mut(),
-                );
-                return Ok(false);
-            }
-            self.start_game_from_ui(request)?;
-            let _ = Self::take_new_game_dispatch_from_common_stream(
-                self.host_message_stream_mut(),
-            );
+        // Menu GameClient shell + NewGame drain residual via helper.
+        if self.host_tick_game_client_menu_shell()? {
             return Ok(true);
         }
         Ok(false)
@@ -253,7 +229,6 @@ impl CnCGameEngine {
         // Must run before boot Loading→Menu release so a live match start is
         // not discarded. Still calls `host_load_map_or_default` (does not skip).
         if let Some(mut pending) = self.transition.pending_match_start.take() {
-            #[cfg(feature = "game_client")]
             if !self.advance_load_screen_prelude(&mut pending) {
                 self.transition.pending_match_start = Some(pending);
                 return Ok(());
@@ -266,7 +241,6 @@ impl CnCGameEngine {
                 .map_err(anyhow::Error::msg)?;
             return Ok(());
         }
-        #[cfg(feature = "game_client")]
         if self
             .control.game_client
             .message_stream()
@@ -429,7 +403,6 @@ impl CnCGameEngine {
             timings.publish_frame = started.elapsed();
         }
 
-        #[cfg(feature = "game_client")]
         {
             let shell_started = timed.then(Instant::now);
             // GameClient presentation shell residual via helper.

@@ -51,7 +51,6 @@ impl CnCGameEngine {
         // This existing direct route is intentionally non-atomic. Retire old
         // Client before the loader clears its still-valid old logical objects.
         // A failed requested+fallback load leaves an empty, unplayable world.
-        #[cfg(feature = "game_client")]
         if let Err(error) = self.control.game_client.retire_native_drawable_world_for_replace() {
             warn!("Cannot retire previous native map before direct load: {error}");
             return None;
@@ -59,22 +58,15 @@ impl CnCGameEngine {
         self.render.render_pipeline.invalidate_world_visual_state();
         let mut native_candidate =
             super::map_native_admission::NativeMapCandidate::with_epoch(epoch);
-        #[cfg(feature = "game_client")]
         let policy =
             super::native_view_effects::receiving_native_drawable_policy_for(&self.game_logic);
-        #[cfg(feature = "game_client")]
         let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-        #[cfg(feature = "game_client")]
         let map_text = self.control.game_client.ensure_game_text_store();
-        #[cfg(feature = "game_client")]
         let game_client = std::cell::RefCell::new(&mut self.control.game_client);
-        #[cfg(feature = "game_client")]
         let control_bar = &mut self.control.control_bar;
-        #[cfg(feature = "game_client")]
         let mut rank_ui = |event| {
             super::map_native_admission::deliver_map_rank_ui(&game_client, control_bar, event)
         };
-        #[cfg(feature = "game_client")]
         let mut attempt = match native_candidate.attempt(
             self.render.render_pipeline.borrow_native_draw_services(),
             &mut self.render.graphics_system,
@@ -91,12 +83,8 @@ impl CnCGameEngine {
                 return None;
             }
         };
-        #[cfg(feature = "game_client")]
         self.game_logic.require_native_drawable_owner();
-        #[cfg(feature = "game_client")]
         let native = Some(&mut attempt as &mut dyn crate::game_logic::NativeMapAdmission);
-        #[cfg(not(feature = "game_client"))]
-        let native = None;
         let requested_campaign_context = self
             .transition.campaign_manager
             .map_context_for(map_name)
@@ -142,7 +130,6 @@ impl CnCGameEngine {
             Err(error) => {
                 // The loader already attempted ordered logical/native cleanup.
                 // Never replay failed destructor callbacks through raw discard.
-                #[cfg(feature = "game_client")]
                 drop(attempt);
                 if !native_candidate.retirement_complete() {
                     self.transition.rejected_native_worlds
@@ -152,14 +139,10 @@ impl CnCGameEngine {
                 return None;
             }
         };
-        #[cfg(feature = "game_client")]
         drop(attempt);
-        #[cfg(feature = "game_client")]
         drop(rank_ui);
-        #[cfg(feature = "game_client")]
         drop(game_client);
 
-        #[cfg(feature = "game_client")]
         if let Some((progress, phase)) = last_progress {
             if let Err(error) = self.update_shell_loading_progress(progress, Some(&phase)) {
                 warn!("Loading progress was not shown: {error}");
@@ -182,7 +165,6 @@ impl CnCGameEngine {
         // Move the successfully admitted candidate owners into the receiver,
         // then commit their reserved identity. Failure cannot restore the old
         // logical world; this direct route is intentionally non-atomic.
-        #[cfg(feature = "game_client")]
         let pending_audio = match native_candidate
             .install_owned_worlds(&mut self.control.game_client, &mut self.render.render_pipeline)
         {
@@ -220,8 +202,6 @@ impl CnCGameEngine {
                 return None;
             }
         };
-        #[cfg(not(feature = "game_client"))]
-        let pending_audio = native_candidate.install_visuals(&mut self.render.render_pipeline);
         self.commit_native_world_epoch(epoch);
         if let Err(error) = pending_audio.admit_to_live(
             super::native_audio_effects::NativeAudioService::receiving(&mut self.application.subsystem_manager)

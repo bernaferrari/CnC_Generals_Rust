@@ -6,7 +6,6 @@ fn particle_sys_bones_keep_distinct_saved_systems_for_shared_particle_templates(
     struct MistBones;
 
     impl ParticleBindingAccess for MistBones {
-        #[cfg(feature = "game_client")]
         fn particle_systems_mut(
             &mut self,
         ) -> Option<&mut game_client::effects::ParticleSystemManager> {

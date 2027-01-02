@@ -534,7 +534,6 @@ fn blast_load_fells_exposed_trees_outward_and_spares_sheltered_or_distant_trees(
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn optimized_tree_blast_uses_world_cover_and_vertical_distance() {
     use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};

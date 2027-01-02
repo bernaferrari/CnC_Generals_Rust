@@ -912,14 +912,11 @@ impl CnCGameEngine {
     /// Alt+G and empty-name PurchaseScience open the promotion screen only;
     /// purchase is the clicked science (`GameLogicDispatch` attemptToPurchaseScience).
     pub(super) fn try_purchase_next_generals_science(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            self.control
-                .game_client
-                .in_game_ui_subsystem_mut()
-                .expect("receiving native UI")
-                .toggle_purchase_science();
-        }
+        self.control
+            .game_client
+            .in_game_ui_subsystem_mut()
+            .expect("receiving native UI")
+            .toggle_purchase_science();
     }
 
     /// Select every own unit of a group. An empty group keeps the selection and says so.

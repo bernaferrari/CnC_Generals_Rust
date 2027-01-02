@@ -192,7 +192,6 @@ End"
     check(&mut restored, "RemovedLauncherChild");
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn admitted_projectile_die_follows_warhead_body_and_retains_its_producer() {
     use crate::game_logic::{NativeAudioEffects, ScriptPresentationEffects};
@@ -427,7 +426,6 @@ fn ranked_detonation_world(marker: &str) -> (GameLogic, ObjectId, ObjectId) {
         WeaponDefinitionLoadType::Normal,
     ), 1);
     world.admit_weapon_content_snapshot(rows.into_iter().collect(), &[]).unwrap();
-    #[cfg(feature = "game_client")]
     world.admit_fx_source("FXList FX_RankedImpact\n ViewShake\n Type = NORMAL\n End\nEnd").unwrap();
 
     let position = Vec3::new(20.0, 4.0, 30.0);
@@ -455,7 +453,6 @@ fn ranked_detonation_world(marker: &str) -> (GameLogic, ObjectId, ObjectId) {
     (world, launcher, id)
 }
 
-#[cfg(feature = "game_client")]
 fn reveal_ranked_impact(world: &GameLogic) {
     let player = world.local_player_id().expect("the fixture has a local player");
     let mut shroud = world.services.world_services.shroud().lock().unwrap();
@@ -481,7 +478,6 @@ fn detonation_effects_use_projectile_veterancy_and_receiving_weapon_after_restor
         (&mut world, "FirstRankedChild"),
         (&mut restored, "FirstRankedChild"),
     ] {
-        #[cfg(feature = "game_client")]
         reveal_ranked_impact(world);
         assert_eq!(world.objects[&id].veterancy.experience.level, VeterancyLevel::Veteran);
         assert_eq!(world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(), vec![id]);
@@ -489,7 +485,6 @@ fn detonation_effects_use_projectile_veterancy_and_receiving_weapon_after_restor
             .find(|object| object.identity.template_name == marker)
             .expect("the receiving definition supplies the projectile's Veteran list");
         assert_eq!(child.work.producer_id, Some(id));
-        #[cfg(feature = "game_client")]
         assert!(world.view.session_view.impulse.intensity > 0.0, "the Veteran FX must also run");
     }
 }
@@ -497,7 +492,6 @@ fn detonation_effects_use_projectile_veterancy_and_receiving_weapon_after_restor
 #[test]
 fn detonation_empty_projectile_rank_does_not_use_frozen_launch_effects() {
     let (mut world, _, id) = ranked_detonation_world("ForbiddenRankedChild");
-    #[cfg(feature = "game_client")]
     reveal_ranked_impact(&world);
     world.objects.get_mut(&id).unwrap().veterancy.experience.level = VeterancyLevel::Elite;
     let shot = world.weapons.combat_system.projectiles.get_mut(&id).unwrap();
@@ -507,12 +501,10 @@ fn detonation_empty_projectile_rank_does_not_use_frozen_launch_effects() {
     assert_eq!(world.update_owned_projectile_impacts(1.0 / 30.0).unwrap(), vec![id]);
     assert!(!world.host_objects().registered_values()
         .any(|object| object.identity.template_name == "ForbiddenRankedChild"));
-    #[cfg(feature = "game_client")]
     assert_eq!(world.view.session_view.impulse.intensity, 0.0);
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn detonation_fx_uses_projectile_pose_and_only_gates_the_visual_effect() {
     use game_client::effects::particle_manager::{
         EmissionVolume, EmissionVolumeType, ParticleSystemManager, ParticleSystemTemplate,

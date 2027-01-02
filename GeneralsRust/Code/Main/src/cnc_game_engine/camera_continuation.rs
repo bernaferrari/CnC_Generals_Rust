@@ -1,21 +1,21 @@
 //! Native continuation of the session camera and native input adapter. Original View v1
 //! is unchanged; this payload retains state that original Xfer did not promise.
 use super::camera_height::CameraHeightContinuation;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use super::modern_orders::continuation::SavedPlans;
 use super::mouse::LookAtContinuation;
 use super::native_display::NativeDisplayContinuation;
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 use super::native_display::NativeDisplayState;
-#[cfg(not(feature = "renderer"))]
+#[cfg(not(feature = "game_client"))]
 use super::planned_orders::SavedPlans;
 use crate::presentation_frame::camera::ScriptCameraShaker;
 use crate::presentation_frame::camera::{SessionCamera, continuation::CameraAxes};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 mod native;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub(super) use native::client_frame;
 
 /// What the active left-button gesture must do once it is released.

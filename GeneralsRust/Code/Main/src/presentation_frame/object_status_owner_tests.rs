@@ -334,7 +334,6 @@ fn same_faction_fog_uses_the_receiving_viewer_and_exact_controller() {
     assert_eq!(actor(&fogged, id).vision.fow_visibility, ObjectVisibility::FOGGED);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn tank_at_sight_edge_keeps_the_same_visibility_between_full_scenes() {
     use super::render_worker::{InterpKey, WorldStep};

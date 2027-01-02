@@ -1,14 +1,11 @@
-#[cfg(feature = "game_client")]
 use crate::assets::W3DModel;
 
 use crate::assets::{W3DMaterial, W3dAnimationBinding};
 use crate::fow_rendering::ObjectVisibility;
 use crate::game_logic::ObjectId;
-#[cfg(feature = "game_client")]
 use game_client::render_bridge::FrozenGhostSceneFrame;
 use generals_sim::object::ObjectShroudStatus;
 use generals_sim::w3d_ghost::Matrix3x4;
-#[cfg(feature = "game_client")]
 use generals_sim::w3d_ghost::{
     FrozenW3DGhostSnapshot, RenderObjectClass, RenderObjectState, W3DGhostSnapshotKey,
     W3DRenderObjectSnapshot,
@@ -116,7 +113,6 @@ pub struct GhostParentSuppression {
 }
 
 impl GhostParentSuppression {
-    #[cfg(feature = "game_client")]
     pub fn from_frozen_scene(frame: &FrozenGhostSceneFrame) -> Option<Self> {
         let ids = &frame.hidden_parent_object_ids;
         if ids.windows(2).any(|pair| pair[0] >= pair[1]) {
@@ -241,7 +237,6 @@ impl GhostRenderState {
 
     /// Materialize one frozen Mesh or HLOD snapshot. Other classes and
     /// non-finite child transforms fail closed for that snapshot only.
-    #[cfg(feature = "game_client")]
     pub fn from_frozen_snapshot(
         frame: &FrozenGhostSceneFrame,
         snapshot: &FrozenW3DGhostSnapshot,
@@ -339,7 +334,6 @@ pub fn effective_linear_offset_uv(item: &RenderItem, speed: Vec2, animation_time
 /// A ghost item with the exact cached W3D asset retained for the item's full
 /// immutable frame lifetime. This is presentation infrastructure only; the
 /// ordinary FOW-bound `RenderItem` path must not consume it.
-#[cfg(feature = "game_client")]
 #[derive(Debug, Clone)]
 pub struct MaterializedW3DGhostRenderItem {
     pub state: GhostRenderState,
@@ -347,7 +341,6 @@ pub struct MaterializedW3DGhostRenderItem {
 }
 
 /// Per-snapshot ghost materialization for one frozen scene.
-#[cfg(feature = "game_client")]
 #[derive(Debug, Clone)]
 pub struct MaterializedW3DGhostScene {
     pub revision: u64,
@@ -357,7 +350,6 @@ pub struct MaterializedW3DGhostScene {
 
 /// Materialize each frozen snapshot independently. A missing HLOD/Other fact
 /// or asset defers that snapshot only; Mesh siblings still emit.
-#[cfg(feature = "game_client")]
 pub fn materialize_frozen_w3d_ghost_scene<F>(
     frame: &FrozenGhostSceneFrame,
     mut resolve_asset: F,
@@ -1151,7 +1143,6 @@ impl Eq for RenderItem {}
 mod tests {
     use super::*;
 
-    #[cfg(feature = "game_client")]
     fn frozen_mesh_ghost_frame(
         class_id: RenderObjectClass,
         hidden_parent_object_ids: Vec<u32>,
@@ -1282,7 +1273,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn remembered_structure_shadow_uses_only_the_frozen_footprint() {
         let mut frame = frozen_mesh_ghost_frame(RenderObjectClass::Mesh, vec![33]);
@@ -1305,7 +1295,6 @@ mod tests {
         assert!(!eligible(&frame));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn frozen_mesh_ghost_materializes_exact_asset_and_parent_suppression() {
         let frame = frozen_mesh_ghost_frame(RenderObjectClass::Mesh, vec![33]);
@@ -1326,7 +1315,6 @@ mod tests {
         assert!(!item.state.uv_animations_disabled);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn ghost_uv_animations_disabled_does_not_advance_shared_model_uv() {
         let frame = frozen_mesh_ghost_frame(RenderObjectClass::HLod, vec![33]);
@@ -1372,7 +1360,6 @@ mod tests {
         assert!(Arc::ptr_eq(&scene.items[0].asset, &model));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn frozen_ghost_materializer_keeps_mesh_when_hlod_sibling_defers() {
         let hlod = frozen_mesh_ghost_frame(RenderObjectClass::HLod, vec![33]);
@@ -1641,7 +1628,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod ghost_world_child_tests {
     use super::*;
     #[test]

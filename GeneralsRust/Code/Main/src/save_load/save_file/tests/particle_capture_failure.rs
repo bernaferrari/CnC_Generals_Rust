@@ -1,6 +1,5 @@
 //! Public save-boundary failure witness.
 use super::*;
-#[cfg(feature = "game_client")]
 mod mission_particle_capture {
     use super::*;
     use crate::save_load::snapshot::ClientDrawableWorldSnapshot;

@@ -6,11 +6,8 @@ use std::fmt::Write;
 use ww3d_renderer_3d::rendering::mesh_system::FrozenFowVisibility;
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase;
 
-#[cfg(feature = "game_client")]
 use super::particle_camera::ParticleCamera;
-#[cfg(feature = "game_client")]
 use game_client::effects::ParticleRenderer;
-#[cfg(feature = "game_client")]
 use game_client::system::smudge::get_smudge_manager;
 
 mod frame_render;
@@ -137,9 +134,7 @@ impl ForwardPass {
         }
         self.renderer.discard_queued_frame_callbacks();
         self.pending_occlusion = None;
-        #[cfg(feature = "game_client")]
         self.pending_client_effects.clear();
-        #[cfg(feature = "game_client")]
         self.pending_waypoint_overlay.clear();
     }
 
@@ -164,7 +159,6 @@ impl ForwardPass {
         let device = engine.lock().device();
         let queue = engine.lock().queue();
 
-        #[cfg(feature = "game_client")]
         let particle_renderer = match graphics_system.depth_format() {
             Some(depth_format) => match ParticleRenderer::new_with_depth_format(
                 Arc::clone(&device),
@@ -232,13 +226,9 @@ impl ForwardPass {
             laser_vertex_capacity: 0,
             laser_vertices_uploaded: 0,
             laser_draw_gpu: None,
-            #[cfg(feature = "game_client")]
             pending_waypoint_overlay: Vec::new(),
-            #[cfg(feature = "game_client")]
             waypoint_ribbon_gpu: None,
-            #[cfg(feature = "game_client")]
             particle_renderer,
-            #[cfg(feature = "game_client")]
             pending_client_effects: Default::default(),
             sprite_stack,
         })

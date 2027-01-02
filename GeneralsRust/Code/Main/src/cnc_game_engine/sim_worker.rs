@@ -16,7 +16,6 @@
 //! - A browser has no thread to give, so there `submit` runs the tick itself
 //!   and leaves the result in the same slot for the next poll.
 
-#[cfg(feature = "game_client")]
 use super::recorded_effects::RecordedTerrainEffects;
 use super::recorded_effects::{RecordedEffectBatch, RecordedUiEffects, SimAudioAdapter};
 use super::tick_meta::{PublishedTickMeta, SimFeedback};
@@ -49,7 +48,6 @@ const STEP: Duration = super::run_loop::HEADLESS_LOGIC_INTERVAL;
 // tick. Presentation never changes the gameplay timestep.
 pub(super) const PRESENT_LEAD: Duration = Duration::from_millis(16);
 
-#[cfg(feature = "game_client")]
 impl super::CnCGameEngine {
     pub(super) fn full_tick_requested(&self) -> bool {
         match std::env::var("GENERALS_SIM_THREAD").as_deref() {
@@ -65,13 +63,11 @@ impl super::CnCGameEngine {
 
 /// One match allocation throughout ordinary ticks, catch-up, and handback.
 /// Only the renderer histories are double-buffered.
-#[cfg(feature = "game_client")]
 struct SimPublishPayload {
     game_logic: Box<GameLogic>,
     visuals: TickVisuals,
 }
 
-#[cfg(feature = "game_client")]
 #[derive(Default)]
 struct TickVisuals {
     collapse_dust: super::collapse_dust::CollapseDustTracker,
@@ -80,7 +76,6 @@ struct TickVisuals {
     surfaces: crate::presentation_frame::SurfaceDrawInputs,
 }
 
-#[cfg(feature = "game_client")]
 impl TickVisuals {
     fn seed_from(&mut self, display: &super::ScreenEffects) {
         // The displayed frame keeps its histories until the publication lands.
@@ -118,7 +113,6 @@ pub(in crate::cnc_game_engine) struct TickEventBatch {
 
 /// Callback rights for the installed world. No drawable, playback table,
 /// particle manager, terrain stand or frame pose cache travels in a job.
-#[cfg(feature = "game_client")]
 struct SceneTick {
     trees: Option<game_client::core::scene_access::TickAccess<game_client::terrain::TreeStand>>,
     drawables: game_client::core::scene_access::TickAccess<game_client::core::game_client::NativeDrawableWorld>,
@@ -128,7 +122,6 @@ struct SceneTick {
 }
 
 /// Complete inputs for one full 30 Hz `GameLogic` tick + snapshot publication.
-#[cfg(feature = "game_client")]
 pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
     next_tick: Option<Instant>,
     wall_period: Duration,
@@ -166,7 +159,6 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishJob {
 }
 
 /// Status returned when a full `TickAndPublish` job completes on `SimWorker`.
-#[cfg(feature = "game_client")]
 pub(in crate::cnc_game_engine) enum SimTickStatus {
     Completed {
         snapshot: SimTimingSnapshot,
@@ -177,7 +169,6 @@ pub(in crate::cnc_game_engine) enum SimTickStatus {
 }
 
 /// Returned when `SimWorker` finishes a full `TickAndPublish` job.
-#[cfg(feature = "game_client")]
 pub(in crate::cnc_game_engine) struct SimTickAndPublishOutcome {
     job: SimTickAndPublishJob,
     recorded_effects: RecordedEffectBatch,
@@ -185,13 +176,11 @@ pub(in crate::cnc_game_engine) struct SimTickAndPublishOutcome {
 }
 
 pub(in crate::cnc_game_engine) enum SimWorkerOutcome {
-    #[cfg(feature = "game_client")]
     TickAndPublish(SimTickAndPublishOutcome),
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 enum WorkerMsg {
-    #[cfg(feature = "game_client")]
     TickAndPublish(SimTickAndPublishJob),
     Stop,
 }
@@ -222,7 +211,6 @@ pub(super) type TickHistogram = [u64; TICK_BUCKETS];
 
 /// Bounded presentation handoff. The expensive world walk and all mesh work
 /// happen outside the lock. Only immutable step data and vacant buffers cross.
-#[cfg(feature = "game_client")]
 #[derive(Default)]
 struct StepExchange {
     tick_ms: Option<TickHistogram>,
@@ -238,7 +226,6 @@ struct StepExchange {
     >,
 }
 
-#[cfg(feature = "game_client")]
 impl StepExchange {
     fn record_step(&mut self, sample: StepSample, elapsed: Duration) {
         self.sample = sample;
@@ -279,7 +266,7 @@ impl StepExchange {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn worker_histogram_rounds_up_and_caps_at_the_overflow_bucket() {
     let mut steps = StepExchange::default();
@@ -301,14 +288,11 @@ pub(in crate::cnc_game_engine) struct SimWorker {
     done: mpsc::SyncSender<()>,
     rx: Receiver<()>,
     ready: Arc<parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>>,
-    #[cfg(feature = "game_client")]
     spare_visuals: TickVisuals,
-    #[cfg(feature = "game_client")]
     catch_up_storage: SnapshotStorage,
     in_flight: bool,
     pub(super) completed_ticks: u64,
     pub(super) wall_period: Duration,
-    #[cfg(feature = "game_client")]
     steps: Arc<parking_lot::Mutex<StepExchange>>,
     pub(super) draws: draw_progress::DrawProgress,
     pub(super) retained_motion_steps: u64,
@@ -330,7 +314,6 @@ fn run_with_services<R>(
     })
 }
 
-#[cfg(feature = "game_client")]
 fn execute_tick_and_publish_job(
     job: SimTickAndPublishJob,
     steps: &parking_lot::Mutex<StepExchange>,
@@ -695,7 +678,6 @@ pub(super) struct DeferredPresentation {
 impl DeferredPresentation {
     /// Move a skipped publication's one-shot receipts and charge their storage
     /// to the worker. The next snapshot owns only its own tick's notifications.
-    #[cfg(feature = "game_client")]
     fn take_from(&mut self, frame: &mut PresentationFrame) -> usize {
         use generals_presentation::events::TextArg;
         use std::mem::size_of_val;
@@ -754,10 +736,8 @@ impl DeferredPresentation {
 // The number of writable snapshots says nothing about the length of the
 // event FIFO. Budget the queued storage instead. This is a high-water mark,
 // not a hard allocation limit: a tick is always admitted in its entirety.
-#[cfg(feature = "game_client")]
 const BACKLOG_BYTES: usize = 8 * 1024 * 1024;
 
-#[cfg(feature = "game_client")]
 #[derive(Default)]
 struct TickBacklog {
     effects: Vec<(RecordedEffectBatch, TickEventBatch)>,
@@ -765,7 +745,6 @@ struct TickBacklog {
     bytes: usize,
 }
 
-#[cfg(feature = "game_client")]
 impl TickBacklog {
     fn retain(
         &mut self,
@@ -795,7 +774,6 @@ impl TickBacklog {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl SimTickAndPublishOutcome {
     fn deadline(&self) -> Option<Instant> {
         let SimTickStatus::Completed { published, .. } = &self.status else {
@@ -852,9 +830,8 @@ impl SimWorker {
     #[cfg(not(target_arch = "wasm32"))]
     const fn _assert_send<T: Send>() {}
 
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn spawn() -> Result<Self, String> {
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         {
             let () = Self::_assert_send::<SimTickAndPublishJob>();
             let () = Self::_assert_send::<SimTickAndPublishOutcome>();
@@ -865,13 +842,11 @@ impl SimWorker {
         let ready = Arc::new(parking_lot::Mutex::new(
             Handoff::<Box<SimWorkerOutcome>>::new(),
         ));
-        #[cfg(feature = "game_client")]
         let steps = Arc::new(parking_lot::Mutex::new(StepExchange::default()));
         #[cfg(not(target_arch = "wasm32"))]
         let (tx, handle) = Self::start_thread(
             Arc::clone(&ready),
             outcome_tx,
-            #[cfg(feature = "game_client")]
             steps.clone(),
         )?;
 
@@ -882,9 +857,7 @@ impl SimWorker {
             done: outcome_tx,
             rx,
             ready,
-            #[cfg(feature = "game_client")]
             spare_visuals: TickVisuals::default(),
-            #[cfg(feature = "game_client")]
             catch_up_storage: SnapshotStorage::default(),
             in_flight: false,
             completed_ticks: 0,
@@ -898,7 +871,6 @@ impl SimWorker {
             } else {
                 STEP
             },
-            #[cfg(feature = "game_client")]
             steps,
             draws: Default::default(),
             retained_motion_steps: 0,
@@ -909,25 +881,23 @@ impl SimWorker {
         })
     }
 
-    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     fn start_thread(
         completed: Arc<parking_lot::Mutex<Handoff<Box<SimWorkerOutcome>>>>,
         outcome_tx: mpsc::SyncSender<()>,
-        #[cfg(feature = "game_client")] producer: Arc<parking_lot::Mutex<StepExchange>>,
+        producer: Arc<parking_lot::Mutex<StepExchange>>,
     ) -> Result<(Sender<WorkerMsg>, JoinHandle<()>), String> {
         let (tx, job_rx) = mpsc::channel::<WorkerMsg>();
         let handle = thread::Builder::new()
             .name("cnc-simulation".to_string())
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                #[cfg(all(target_os = "macos", feature = "game_client"))]
+                #[cfg(target_os = "macos")]
                 crate::platform::macos::configure_simulation_thread();
                 let mut deadline: Option<Instant> = None;
-                #[cfg(feature = "game_client")]
                 let mut displayed = None;
                 loop {
                     let message = match deadline.take() {
-                        #[cfg(feature = "game_client")]
                         Some(at) => match job_rx
                             .recv_timeout(at.saturating_duration_since(Instant::now()))
                         {
@@ -965,7 +935,6 @@ impl SimWorker {
                         },
                     };
                     let outcome: SimWorkerOutcome = match message {
-                        #[cfg(feature = "game_client")]
                         WorkerMsg::TickAndPublish(job) => {
                             // A resumed job can inherit a newer *unseen* publication.
                             // Keep anchoring the stream to the last real host collection.
@@ -999,7 +968,6 @@ impl SimWorker {
     }
 
     /// Submit one full 30 Hz tick + publication job without blocking the main thread.
-    #[cfg(feature = "game_client")]
     fn submit_tick_and_publish(
         &mut self,
         job: SimTickAndPublishJob,
@@ -1027,12 +995,11 @@ impl SimWorker {
         Ok(())
     }
 
-    #[cfg(all(feature = "game_client", target_os = "macos"))]
+    #[cfg(target_os = "macos")]
     pub(super) fn has_world_step(&self) -> bool {
         !self.steps.lock().pending.is_empty()
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn next_world_step(
         &self,
     ) -> Option<crate::presentation_frame::render_worker::WorldStep> {
@@ -1050,7 +1017,6 @@ impl SimWorker {
     /// A forced handoff or an expired drain deadline can skip the last
     /// corner of a turn. Keep the actual final segment of a batched job,
     /// even when no full scene was collected at the preceding tick.
-    #[cfg(feature = "game_client")]
     fn take_predecessor(
         &self,
         base: &PresentationFrame,
@@ -1074,20 +1040,15 @@ impl SimWorker {
         steps.pending.remove(index)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn recycle_step(&self, step: crate::presentation_frame::render_worker::WorldStep) {
         self.steps.lock().spare.push(step.changes);
     }
 
     pub(super) fn latest_sample(&self) -> StepSample {
-        #[cfg(feature = "game_client")]
-        { self.steps.lock().sample }
-        #[cfg(not(feature = "game_client"))]
-        { StepSample::default() }
+        self.steps.lock().sample
     }
 
     pub(super) fn slowest_recent_step(&self) -> Option<StepSample> {
-        #[cfg(feature = "game_client")]
         {
             let steps = self.steps.lock();
             steps
@@ -1097,22 +1058,13 @@ impl SimWorker {
                 .max_by(|a, b| (a.logic_ms + a.pose_ms).total_cmp(&(b.logic_ms + b.pose_ms)))
                 .copied()
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            None
-        }
     }
 
     /// Take both diagnostics from the same completed step.
     pub(super) fn step_statistics(&self) -> (StepSample, Option<TickHistogram>) {
-        #[cfg(feature = "game_client")]
         {
             let steps = self.steps.lock();
             (steps.sample, steps.tick_ms)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            Default::default()
         }
     }
 
@@ -1135,7 +1087,6 @@ impl SimWorker {
         // the worker is still building it must not spend the drain budget.
         // The producer releases the step lock before publishing a result.
         let mut ready = self.ready.lock();
-        #[cfg(feature = "game_client")]
         if ready.can_draw_pending()
             && self.steps.lock().draw_before_handoff(Instant::now())
         {
@@ -1179,7 +1130,6 @@ impl SimWorker {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TickReturn {
     Publish,
@@ -1198,7 +1148,6 @@ impl super::CnCGameEngine {
 
     /// Restore exclusive access before any event can run. A rejected submit
     /// still owns its unsent messages and has produced no new presentation.
-    #[cfg(feature = "game_client")]
     fn reclaim_tick(
         &mut self,
         job: SimTickAndPublishJob,
@@ -1250,7 +1199,6 @@ impl super::CnCGameEngine {
     pub(super) fn recover_sim_worker_for_shutdown(&mut self) -> Result<(), String> {
         let result = self.simulation.sim_worker.as_mut().map(SimWorker::wait_collect_outcome);
         drop(self.simulation.sim_worker.take());
-        #[cfg(feature = "game_client")]
         if let Some(SimWorkerOutcome::TickAndPublish(tick)) = result.transpose()?.flatten() {
             self.reclaim_tick(tick.job, TickReturn::Shutdown)?;
         }
@@ -1259,7 +1207,6 @@ impl super::CnCGameEngine {
 
     fn apply_worker_outcome(&mut self, outcome: SimWorkerOutcome) -> Result<(), String> {
         match outcome {
-            #[cfg(feature = "game_client")]
             SimWorkerOutcome::TickAndPublish(outcome) => {
                 let job = outcome.job;
                 let epoch = job.host_epoch;
@@ -1300,7 +1247,6 @@ impl super::CnCGameEngine {
         }
     }
 
-    #[cfg(feature = "game_client")]
     fn handle_sim_worker_command_boundary(
         &mut self,
         cursor: NativeTickContinuation,
@@ -1411,7 +1357,6 @@ impl super::CnCGameEngine {
 
         // Advance only the pose history. The full publication below still
         // owns this draw and its one-shot effects.
-        #[cfg(feature = "game_client")]
         if let Some(worker) = self.simulation.sim_worker.as_ref()
             && let Some(base) = self.last_presentation_frame.as_deref()
         {
@@ -1425,7 +1370,6 @@ impl super::CnCGameEngine {
         if let Some(previous) = predecessor {
             self.render.render_pipeline
                 .install_interpolation_predecessor(&previous, pres);
-            #[cfg(feature = "game_client")]
             if let Some(worker) = &mut self.simulation.sim_worker {
                 worker.catch_up_storage = SnapshotStorage::reclaim(previous);
             }
@@ -1466,7 +1410,6 @@ impl super::CnCGameEngine {
         advance_sim_tick_deadline(&mut self.simulation.next_sim_tick_at, now, lead, period)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn start_worker_frame(&mut self, dt: f32) -> Result<(), String> {
         let timing = {
             let mut ww3d = self.render.ww3d.lock();
@@ -1491,7 +1434,6 @@ impl super::CnCGameEngine {
         self.submit_sim_worker_tick_and_publish(dt, None, true)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn finish_worker_frame(&mut self, visual_dt: f32) -> Result<(), String> {
         if let Some(batch) = self.simulation.pending_recorded_effects.take() {
             self.replay_recorded_effects(batch);
@@ -1507,7 +1449,6 @@ impl super::CnCGameEngine {
     /// Explicit command boundary. Keep the existing deadline so repeated
     /// input cannot speed up the simulation by resetting its clock.
     pub(in crate::cnc_game_engine) fn sync_sim_worker(&mut self) -> Result<bool, String> {
-        #[cfg(feature = "game_client")]
         if self.game_logic.is_simulating() {
             if !self.recover_sim_worker_logic()? {
                 return Err("simulation worker lost the active match".into());
@@ -1523,7 +1464,6 @@ impl super::CnCGameEngine {
     }
 
     /// Launch a full 30 Hz tick while Main displays the completed frame.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn submit_sim_worker_tick_and_publish(
         &mut self,
         dt: f32,

@@ -340,7 +340,6 @@ fn alt_bone_change_invalidates_installed_pose_reuse_hq_2qedt_107() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn retained_supply_child_writes_follow_last_applicable_ancestor() {
     use crate::assets::{AuthoredDrawModel, AuthoredDrawSubobjectVisibility};

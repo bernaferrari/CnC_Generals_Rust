@@ -48,7 +48,6 @@ fn world() -> GameLogic {
     assert!(w.load_map(&map));
     w
 }
-#[cfg(feature = "game_client")]
 fn assert_skirmish_restart(restored: &GameLogic) {
     use crate::cnc_game_engine::{replay_window, start_game};
     let expected = restored.definitions.player_setup.initial_skirmish_admission.as_deref().unwrap();
@@ -95,7 +94,6 @@ fn save(m: &mut SaveFileManager, slot: &str, w: &GameLogic) {
         difficulty: GameDifficulty::Medium,
         save_type: SaveFileType::Normal,
     };
-    #[cfg(feature = "game_client")]
     {
         let mut client = game_client::core::game_client::GameClient::new().unwrap();
         client.bind_visual_world(gamelogic::helpers::ClientVisualHandle::new(Arc::clone(
@@ -105,8 +103,6 @@ fn save(m: &mut SaveFileManager, slot: &str, w: &GameLogic) {
         m.save(crate::save_load::SaveRequest::new(slot, w, &info).with_client(&mut client))
             .unwrap();
     }
-    #[cfg(not(feature = "game_client"))]
-    m.save_game(slot, w, &info).unwrap();
 }
 fn stage(
     m: &mut SaveFileManager,
@@ -128,7 +124,6 @@ fn stage(
 /// detached native presentation owner the application stages with (the same
 /// GPU receiver `staged_restore_tests` builds). Release its presentation
 /// resources before the fixture installs the staged logic world.
-#[cfg(feature = "game_client")]
 fn stage_native(
     m: &mut SaveFileManager,
     slot: &str,
@@ -167,14 +162,6 @@ fn stage_native(
     );
     Ok(staged)
 }
-#[cfg(not(feature = "game_client"))]
-fn stage_native(
-    m: &mut SaveFileManager,
-    slot: &str,
-    w: &GameLogic,
-) -> Result<StagedRestoreWorld, RestoreStagingFailure> {
-    stage(m, slot, w)
-}
 
 fn restore_fixture_native(
     saves: &mut SaveFileManager,
@@ -200,7 +187,6 @@ fn rewrite_logic(path: &std::path::Path, change: impl FnOnce(&mut WorldSnapshot)
     });
 }
 
-#[cfg(feature = "game_client")]
 fn append_original_map_suffix(
     path: &std::path::Path,
     original: &game_engine::common::system::skirmish_game_info::SkirmishGameInfo,
@@ -326,7 +312,6 @@ fn direct_config_archive_rebuilds_saved_initial_foundation_before_strict_map_cov
     );
 }
 
-#[cfg(feature = "game_client")]
 fn assert_client_setup_has_no_played_record(
     boot: &crate::match_host::RetailWorldDefinitions,
     config: &crate::skirmish_config::SkirmishMatchConfig,
@@ -341,7 +326,6 @@ fn assert_client_setup_has_no_played_record(
     assert_eq!(initial.config.map, expected_map);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_round_trip() {
     isolated(
@@ -593,7 +577,6 @@ fn rejected_initial_records_and_unknown_authored_definition_preserve_running_own
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_authority() {
     isolated(
@@ -770,7 +753,6 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn replay_fork_retail_skirmish_retains_live_roster_and_restores_branch() {
     isolated(

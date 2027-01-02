@@ -1,6 +1,6 @@
 use super::*;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "owned_laser_scene_tests.rs"]
 mod owned_laser_scene_tests;
 

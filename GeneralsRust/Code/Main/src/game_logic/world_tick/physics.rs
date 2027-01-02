@@ -1184,15 +1184,15 @@ impl GameLogic {
 #[path = "physics_damage_owner_tests.rs"]
 mod physics_damage_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "physics_fx_owner_tests.rs"]
 mod physics_fx_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "physics_death_phase_tests.rs"]
 mod physics_death_phase_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "physics_landing_phase_tests.rs"]
 mod physics_landing_phase_tests;
 

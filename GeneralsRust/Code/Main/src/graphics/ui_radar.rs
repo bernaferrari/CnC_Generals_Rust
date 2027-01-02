@@ -1,7 +1,6 @@
 //! One native UI draw's radar input and receiving receipt sink.
 //! Camera/radar facts are immutable; draw admission borrows the receiving UI.
 use super::radar_view::RadarCamera;
-#[cfg(feature = "game_client")]
 use game_client::gui::ingame_ui::InGameUi;
 use game_engine::common::system::radar::{Coord3D, RadarPresentation, RadarSystem};
 use std::sync::Arc;
@@ -18,7 +17,6 @@ pub struct NativeRadarFrame {
     radar: Option<Arc<RadarPresentation>>,
 }
 impl NativeRadarFrame {
-    #[cfg(feature = "game_client")]
     pub(crate) fn capture(
         camera: RadarCamera,
         owner: &RadarSystem,
@@ -30,7 +28,6 @@ impl NativeRadarFrame {
             .filter(|radar| owner.owns_presentation(radar));
         Self { camera, radar }
     }
-    #[cfg(feature = "game_client")]
     pub(crate) fn capture_with_owner(
         camera: RadarCamera,
         owner_identity: &Arc<()>,
@@ -56,7 +53,6 @@ impl NativeRadarFrame {
         self.radar.as_deref()
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn view_box(&self) -> Option<RadarViewCorners> {
         let z_up = |v: glam::Vec3| Coord3D::new(v.x, v.z, v.y);
         self.camera.corners().map(|corners| RadarViewCorners {
@@ -65,7 +61,6 @@ impl NativeRadarFrame {
         })
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn admit(radar: &RadarPresentation, ui: Option<&mut InGameUi>) {
         if let Some(ui) = ui {
             for _ in 0..ui.admit_radar_draw(radar) {
@@ -77,6 +72,6 @@ impl NativeRadarFrame {
 
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "ui_radar_tests.rs"]
 mod tests;

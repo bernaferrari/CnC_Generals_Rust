@@ -1,10 +1,8 @@
 //! Native ControlBar operations borrow the receiving bar and camera directly.
 use super::*;
 
-#[cfg(feature = "game_client")]
 use crate::write_or_recover;
 
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     /// Recorder multiplayer flag the observer roster is built with
     /// (C++ `Recorder::isMultiplayer` for this match's game mode).
@@ -109,7 +107,6 @@ impl CnCGameEngine {
 
 /// Native script actions borrow UI for one synchronous interpreter operation.
 /// GameLogic retains only its camera; no UI service is published into a world.
-#[cfg(feature = "game_client")]
 pub(super) struct NativeScriptUi<'a> {
     menu_audio_receipts: Option<&'a super::menu_audio::NativeMenuAudioService>,
     pub(super) input: Option<super::mouse::CinematicInputLoan<'a>>,
@@ -124,7 +121,6 @@ pub(super) struct NativeScriptUi<'a> {
     game_text: Option<&'a std::sync::RwLock<game_client::game_text::GameText>>,
 }
 
-#[cfg(feature = "game_client")]
 impl<'a> NativeScriptUi<'a> {
     pub(super) fn with_menu_audio_receipts(
         mut self,
@@ -191,7 +187,6 @@ impl<'a> NativeScriptUi<'a> {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
     fn game_text(&mut self, key: &str) -> generals_sim::GameLogicResult<String> {
         let text = self.game_text.ok_or_else(|| {
@@ -400,18 +395,16 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "control_bar_viewport_tests.rs"]
 mod script_ui_tests;
 
-#[cfg(feature = "game_client")]
 fn receiving_local_player_is_observer(world: &crate::game_logic::GameLogic) -> bool {
     world
         .local_player_id()
         .and_then(|id| world.get_player(id))
         .is_some_and(|player| player.is_observer)
 }
-#[cfg(feature = "game_client")]
 fn receiving_observer_roster_from_world(
     world: &crate::game_logic::GameLogic,
     multiplayer: bool,
@@ -530,14 +523,7 @@ fn receiving_observer_roster_from_world(
     })
 }
 
-#[cfg(not(feature = "game_client"))]
-impl CnCGameEngine {
-    pub(super) fn receiving_observer_look_at_player(&self) -> Option<i32> {
-        None
-    }
-}
-
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod receiving_observer_roster_tests {
     use super::*;
     #[test]
@@ -670,7 +656,7 @@ mod receiving_observer_roster_tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod native_observer_local_identity_tests {
     use super::*;
     #[test]

@@ -19,10 +19,7 @@ fn actual_follow_owner_replays_original_cpp_bit_records() {
             owner.set_camera_tether(crate::game_logic::ObjectId(42), b(12), f(11));
         }
         owner.camera.camera_follow_snap_immediate = b(12);
-        #[cfg(feature = "game_client")]
-        {
-            owner.camera.native_filter_previous_target = Vec3::new(-91., -93., -92.);
-        }
+        owner.camera.native_filter_previous_target = Vec3::new(-91., -93., -92.);
         let facts = FollowTargetFacts {
             id: crate::game_logic::ObjectId(42),
             position: Vec3::new(f(4), f(6), f(5)),
@@ -54,7 +51,6 @@ fn actual_follow_owner_replays_original_cpp_bit_records() {
             );
         }
         assert_eq!(owner.camera.camera_follow_snap_immediate, b(24));
-        #[cfg(feature = "game_client")]
         for (i, v) in [
             owner.camera.native_filter_previous_target.x,
             owner.camera.native_filter_previous_target.z,
@@ -174,10 +170,7 @@ fn saved_owner_with_active_follow_path() -> crate::game_logic::GameLogic {
     );
     view.scripted.path_arrived = true;
     view.set_camera_tether(crate::game_logic::ObjectId(42), false, 14.);
-    #[cfg(feature = "game_client")]
-    {
-        view.camera.native_filter_previous_target = Vec3::new(-91., -93., -92.);
-    }
+    view.camera.native_filter_previous_target = Vec3::new(-91., -93., -92.);
     world
 }
 

@@ -112,8 +112,6 @@ impl CnCGameEngine {
             self.game_logic.view.session_view.camera.settings.reset_seed();
         info!("GameEngine::reset — resetting subsystems and retiring the previous match");
 
-        #[cfg(feature = "game_client")]
-
         let delete_network = self.host_is_in_multiplayer_game();
         if let Some(mut session) = self.live_multiplayer.take() {
             session.quit_and_shutdown(None);
@@ -124,24 +122,17 @@ impl CnCGameEngine {
         }
 
         // Retire this world's popup while its UI and pause owner still exist.
-        #[cfg(feature = "game_client")]
         self.host_invalidate_active_popup_for_world_boundary();
 
-        #[cfg(feature = "game_client")]
         let reset_result = self
             .application.subsystem_manager
             .reset_all_receiving_client(&mut self.control.game_client);
-        #[cfg(not(feature = "game_client"))]
-        let reset_result = self.application.subsystem_manager.reset_all();
         if let Err(err) = reset_result {
             warn!("GameEngine::reset TheSubsystemList->resetAll failed: {err}");
         }
-        #[cfg(feature = "game_client")]
         self.sound.menu_audio.reset();
 
-        #[cfg(feature = "game_client")]
         self.reset_native_filter_selection();
-        #[cfg(feature = "game_client")]
         {
             if let Err(error) = self.control.game_client.reset() {
                 self.transition.pending_state = None;
@@ -176,7 +167,6 @@ impl CnCGameEngine {
             crate::network::clear_active_network_interface();
         }
 
-        #[cfg(feature = "game_client")]
         Ok(())
     }
 

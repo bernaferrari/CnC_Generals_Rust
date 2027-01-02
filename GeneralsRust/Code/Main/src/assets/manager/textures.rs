@@ -8,12 +8,12 @@
 
 use super::AssetManager;
 use crate::assets::textures::RawTexture;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use crate::assets::textures::GPUTexture;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use anyhow::{Result, anyhow};
 use std::collections::HashSet;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use std::path::Path;
 
 impl AssetManager {
@@ -22,7 +22,7 @@ impl AssetManager {
         self.texture_manager.menu_texture_paths(stem)
     }
 
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     fn should_resolve_object_texture_name(name: &str) -> bool {
         let trimmed = name.trim();
         if trimmed.is_empty() {
@@ -52,7 +52,7 @@ impl AssetManager {
     }
 
     /// Load texture from BIG archives
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub async fn load_texture(
         &mut self,
         device: &wgpu::Device,
@@ -62,7 +62,7 @@ impl AssetManager {
         self.load_texture_sync(device, queue, texture_name)
     }
 
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub fn load_texture_sync(
         &mut self,
         device: &wgpu::Device,
@@ -167,7 +167,7 @@ impl AssetManager {
     }
 
     /// Get default texture
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub fn get_default_texture(&self) -> Option<&GPUTexture> {
         self.texture_manager.get_default_texture()
     }
@@ -185,7 +185,7 @@ impl AssetManager {
         self.texture_manager.get_raw_texture_shared(texture_name)
     }
 
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub(crate) fn prepare_texture_upload(
         &mut self,
         device: &wgpu::Device,
@@ -197,7 +197,7 @@ impl AssetManager {
 
     /// Upload an already cached raw texture through this manager's GPU cache.
     /// Unlike the general loader this never substitutes a missing texture.
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub fn gpu_texture_for_cached_raw(
         &mut self,
         device: &wgpu::Device,

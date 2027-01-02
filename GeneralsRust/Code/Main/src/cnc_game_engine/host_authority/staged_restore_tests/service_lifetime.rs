@@ -12,7 +12,6 @@ fn main_services_start_and_stage_leave_foreign_core_ai_installed() {
                 env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info"))
                     .is_test(true)
                     .try_init();
-            #[cfg(feature = "game_client")]
             let (_gpu, mut native_graphics, mut native_pipeline) = staged_native_fixture_gpu();
             let temp = tempfile::tempdir().unwrap();
             let map_path = temp.path().join("OwnedServices.map");
@@ -194,7 +193,6 @@ End
                 );
                 let mut saves = SaveFileManager::with_save_directory(temp.path().join("saves"));
                 saves.init().unwrap();
-                #[cfg(feature = "game_client")]
                 let saved_native_water = {
                     let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
                     visual.admit_water_state(
@@ -232,14 +230,6 @@ End
                         .unwrap();
                     observed
                 };
-                #[cfg(not(feature = "game_client"))]
-                saves
-                    .save_game(
-                        "owned_services",
-                        &source,
-                        &save_info("owned_services", map_name.clone()),
-                    )
-                    .unwrap();
                 let catalog = source.definitions.templates.clone();
                 let crate::save_load::DecodedGameSave {
                     snapshot,
@@ -248,7 +238,6 @@ End
                     particle_system_archive,
                     ..
                 } = saves.load_game_snapshot("owned_services").unwrap();
-                #[cfg(feature = "game_client")]
                 {
                     use crate::game_logic::NativeMapAdmission;
                     // C++ skips lobby starter births on saved map load. Tamper
@@ -439,10 +428,8 @@ End
                 }
                 let mut failed_native =
                     super::super::super::map_native_admission::NativeMapCandidate::with_epoch(901);
-                #[cfg(feature = "game_client")]
                 let mut failed_retirement =
                     game_client::core::game_client::NativeParticleRetirementService;
-                #[cfg(feature = "game_client")]
                 let mut failed_attempt = failed_native
                     .attempt(
                         native_pipeline.borrow_native_draw_services(),
@@ -453,11 +440,8 @@ End
                         None,
                     )
                     .unwrap();
-                #[cfg(feature = "game_client")]
                 let failed_receiver =
                     Some(&mut failed_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
-                #[cfg(not(feature = "game_client"))]
-                let failed_receiver = None;
                 let failure = SaveFileManager::stage_decoded_saved_world_for_restore(
                     RestoreArchive {
                         snapshot: &snapshot,
@@ -498,21 +482,17 @@ End
                     failure.as_ref().err().unwrap().retained_logic.is_none(),
                     "a healthy rejected stage retires its roster rather than retaining a terminal world"
                 );
-                #[cfg(feature = "game_client")]
                 drop(failed_attempt);
-                #[cfg(feature = "game_client")]
                 assert_eq!(
                     failed_native.raw_height_for_test(1, 1),
                     None,
                     "successful rejected-stage cleanup retires the candidate terrain too"
                 );
-                #[cfg(feature = "game_client")]
                 assert!(
                     failed_native.retirement_complete(),
                     "clean rejection admits the existing fresh-candidate retry below"
                 );
 
-                #[cfg(feature = "game_client")]
                 discard_staged_native_fixture(
                     &mut failed_native,
                     &mut native_graphics,
@@ -554,10 +534,8 @@ End
                 );
                 let mut accepted_native =
                     super::super::super::map_native_admission::NativeMapCandidate::with_epoch(901);
-                #[cfg(feature = "game_client")]
                 let mut accepted_retirement =
                     game_client::core::game_client::NativeParticleRetirementService;
-                #[cfg(feature = "game_client")]
                 let mut accepted_attempt = accepted_native
                     .attempt(
                         native_pipeline.borrow_native_draw_services(),
@@ -568,11 +546,8 @@ End
                         None,
                     )
                     .unwrap();
-                #[cfg(feature = "game_client")]
                 let accepted_receiver =
                     Some(&mut accepted_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
-                #[cfg(not(feature = "game_client"))]
-                let accepted_receiver = None;
                 let mut staged = SaveFileManager::stage_saved_world_for_restore(
                     &mut saves,
                     "owned_services",
@@ -589,17 +564,13 @@ End
                     accepted_receiver,
                 )
                 .expect("successful native owned-service staging");
-                #[cfg(feature = "game_client")]
                 drop(accepted_attempt);
-                #[cfg(feature = "game_client")]
-                {
-                    staged.native_map = accepted_native;
-                    assert_eq!(
-                        staged.native_map.epoch(),
-                        failed_native.epoch(),
-                        "clean failure did not consume the reserved native world epoch"
-                    );
-                }
+                staged.native_map = accepted_native;
+                assert_eq!(
+                    staged.native_map.epoch(),
+                    failed_native.epoch(),
+                    "clean failure did not consume the reserved native world epoch"
+                );
                 assert!(staged.logic.isInGame());
                 assert_eq!(
                     &**staged.logic.effective_terrain_definitions(),
@@ -616,13 +587,11 @@ End
                         .logic_height_map_bytes(),
                     saved_heights.samples.as_slice()
                 );
-                #[cfg(feature = "game_client")]
                 assert_eq!(
                     staged.native_map.raw_height_for_test(1, 1),
                     Some(7),
                     "same detached native owner must contain final saved raw7, not authored raw40, before install"
                 );
-                #[cfg(feature = "game_client")]
                 assert_eq!(
                     staged
                         .logic
@@ -650,7 +619,6 @@ End
                     1
                 );
                 assert_eq!(live_light, 1);
-                #[cfg(feature = "game_client")]
                 discard_staged_native_fixture(
                     &mut staged.native_map,
                     &mut native_graphics,

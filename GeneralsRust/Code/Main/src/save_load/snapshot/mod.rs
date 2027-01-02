@@ -147,7 +147,7 @@ mod w3d_ghost_save;
 mod test_snapshot_defaults;
 #[cfg(test)]
 mod combat_particle_attachment_snapshot_tests;
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod combat_particle_attachment_owner_tests;
 
 #[cfg(test)]
@@ -170,7 +170,7 @@ pub(crate) use game_client_save::capture_game_client_archive_excluding_owned;
 pub use game_client_save::{
     GameClientArchive, restore_objectless_from_client_drawables, validate_game_client_archive,
 };
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 pub use game_client_save::{capture_game_client_archive, restore_game_client_from_archive};
 pub use generals_sim::shroud::{
     ShroudCellSnapshot, ShroudGridSnapshot, ShroudPendingUndoRevealSnapshot, ShroudSnapshot,

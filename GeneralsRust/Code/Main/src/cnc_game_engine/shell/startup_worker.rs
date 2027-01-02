@@ -345,7 +345,6 @@ impl StartupWorker {
             StartupTarget::Menu(shell) => shell,
             StartupTarget::Map(map) => {
                 startup_messages.push(super::startup_worker_owner::initial_file_message());
-                #[cfg(feature = "game_client")]
                 game_logic.seed_fx_random(0);
                 game_logic.set_logic_random_seed(0);
 
@@ -689,7 +688,6 @@ impl StartupWorker {
             let fxlist_timer = BootStageTimer::start("worker.fxlist_parse");
             for fxl_path in sources::FX_LISTS {
                 if let Some(content) = read_ini(fxl_path)? {
-                    #[cfg(feature = "game_client")]
                     simulation_rules
                         .admit_fx_ini_text(&content)
                         .map_err(|error| {

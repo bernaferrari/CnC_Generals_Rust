@@ -1,7 +1,6 @@
 use super::*;
 
 impl CnCGameEngine {
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn apply_receiving_rank_science_action(
         &mut self,
         action: game_engine::common::message_stream::ReceivingRankScienceAction,
@@ -52,12 +51,9 @@ impl CnCGameEngine {
     /// C++ GameClient.cpp:560-565 — TheSnowManager + TheAnim2DCollection
     /// UPDATE at the execute/logic cadence, not every 45 Hz present.
     pub(in crate::cnc_game_engine) fn host_update_cpp_snow_and_anim2d(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            let dt = self.snow_anim2d_dt_for_present();
-            self.control.game_client
-                .update_cpp_snow_and_anim2d(dt, self.game_logic.timing.frame);
-        }
+        let dt = self.snow_anim2d_dt_for_present();
+        self.control.game_client
+            .update_cpp_snow_and_anim2d(dt, self.game_logic.timing.frame);
     }
 
     pub(super) fn snow_anim2d_dt_for_present(&mut self) -> f32 {
@@ -84,7 +80,7 @@ impl CnCGameEngine {
 
     /// Route surviving client messages into the driving world's existing queue.
     /// Menu and runtime-host start paths share the native receiving boundary.
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     pub(in crate::cnc_game_engine) fn pump_receiving_client_commands(
         client: &mut game_client::core::GameClient,
         pending: &mut crate::command_system::ReplayPendingState,
@@ -96,7 +92,6 @@ impl CnCGameEngine {
     }
 
     /// Lend the client, its menu audio and the subsystems to one update phase.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn with_receiving_client_phases<R>(
         &mut self,
         operation: impl FnOnce(
@@ -126,7 +121,6 @@ impl CnCGameEngine {
     }
 
     /// Hand the client's queued orders to the driving world.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn pump_native_client_commands(&mut self) -> Result<(), String> {
         self.sound.menu_audio.require_bound()?;
         let pending = &mut self.game_logic.timing.replay_pending;
@@ -149,7 +143,6 @@ impl CnCGameEngine {
     ///
     /// Distinct from InGame `host_tick_game_client_presentation_shell` (no FOW/pose;
     /// NewGame intercept is Menu-only). Full `GameClient::update` stays disconnected.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_tick_game_client_menu_shell(
         &mut self,
     ) -> Result<bool, String> {

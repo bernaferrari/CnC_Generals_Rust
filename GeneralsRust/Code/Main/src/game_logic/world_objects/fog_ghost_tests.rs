@@ -568,7 +568,6 @@ fn restore_links_only_real_receiving_parents_and_retains_saved_fog_continuation(
     assert_eq!(captured_name(&source), "SavedNative");
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn native_frozen_scene_materializes_actual_asset_and_remains_immutable_after_reveal() {
     let mut world = world();
@@ -635,7 +634,6 @@ fn cold_and_no_coi_states_keep_previous_fog_memory_until_actual_cells_are_shroud
     assert_eq!(world.fog_ghost_scene().used()[0].previous_shroudedness(1), Some(4));
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_host_local_player_selection_switches_only_its_owned_ghost_scene() {
     let mut world = world();
@@ -784,7 +782,6 @@ fn completed_empty_native_replacement_invalidates_the_old_capture() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn frozen_native_capture_sources_include_only_original_eligible_actors() {
     let mut world = world();

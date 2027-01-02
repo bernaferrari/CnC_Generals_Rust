@@ -149,11 +149,8 @@ impl CnCGameEngine {
                     || v.eq_ignore_ascii_case("off"))
             })
             .unwrap_or(true);
-        #[cfg(feature = "game_client")]
-        {
-            game_client::gui::callbacks::commit_alternate_mouse_setting(enabled, None);
-            self.pointer.use_alternate_mouse = enabled;
-        }
+        game_client::gui::callbacks::commit_alternate_mouse_setting(enabled, None);
+        self.pointer.use_alternate_mouse = enabled;
         self.host.last_gameplay_cmd = format!("alternate_mouse_ok:{enabled}");
         log::info!(
             "alternate_mouse: committed UseAlternateMouse={enabled} (receiving host applied)"

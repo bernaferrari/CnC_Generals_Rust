@@ -34,7 +34,6 @@ impl NativeViewEffects for DestructionProbe<'_, '_> {
         self.runtime.projected_radius_allocator()
     }
 
-    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         change: &crate::game_logic::NativeBodyVisualChange,
@@ -389,7 +388,6 @@ impl NativeViewEffects for PanicAfterActualFactoryBirth<'_, '_> {
         self.runtime.projected_radius_allocator()
     }
 
-    #[cfg(feature = "game_client")]
     fn body_visual_changed(
         &mut self,
         change: &crate::game_logic::NativeBodyVisualChange,

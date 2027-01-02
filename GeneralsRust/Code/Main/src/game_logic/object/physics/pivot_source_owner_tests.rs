@@ -41,7 +41,6 @@ fn zero_pivot_coincident_goal_still_turns_toward_cpp_atan2_zero() {
     assert!((relative + 0.6).abs() < 0.0001);
     assert!((object.get_orientation() - 0.4).abs() < 0.0001);
 }
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_receiving_pivot_installs_new_heading_before_tree_push_callback() {
     let mut world = crate::game_logic::GameLogic::new();

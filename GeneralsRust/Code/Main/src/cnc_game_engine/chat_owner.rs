@@ -1,6 +1,5 @@
 //! InGameChat.cpp reads from the receiving native match, never the Core roster.
 use super::*;
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     pub(super) fn receiving_chat_world_facts(
         &self,
@@ -10,7 +9,6 @@ impl CnCGameEngine {
         chat_world_facts_from_world(&self.game_logic, self.receiving_observer_multiplayer())
     }
 }
-#[cfg(feature = "game_client")]
 pub(super) fn chat_world_facts_from_world(
     world: &crate::game_logic::GameLogic,
     multiplayer: bool,
@@ -65,7 +63,7 @@ pub(super) fn chat_world_facts_from_world(
         slots,
     })
 }
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::{GameLogic, Player, Team};

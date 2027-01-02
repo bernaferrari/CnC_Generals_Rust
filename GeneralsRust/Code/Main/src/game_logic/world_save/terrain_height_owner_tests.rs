@@ -72,7 +72,6 @@ fn poisoned_receiving_lock_recovers_its_loaded_ground_instead_of_falling_back() 
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn snapshot_preserves_all_source_bytes_and_only_matching_material_metadata() {
     let mut logic = GameLogic::new();
     let mut material = game_client::terrain::height_map::HeightMap::new(16, 16, 999., 2.);
@@ -129,7 +128,6 @@ fn snapshot_preserves_all_source_bytes_and_only_matching_material_metadata() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn malformed_map_admission_keeps_the_receiving_snapshot_valid_and_unchanged() {
     let logic = GameLogic::new();
     install(&logic, &[8; 16], 4, 4);
@@ -149,7 +147,6 @@ fn malformed_map_admission_keeps_the_receiving_snapshot_valid_and_unchanged() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn no_core_map_retains_detached_fixture_ground_and_snapshot() {
     let mut logic = GameLogic::new();
     logic.override_world_size(30., 30.);
@@ -163,7 +160,6 @@ fn no_core_map_retains_detached_fixture_ground_and_snapshot() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn actual_chunky_zero_and_positive_borders_survive_core_freeze_and_native_admission() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

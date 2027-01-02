@@ -7,7 +7,6 @@ impl CnCGameEngine {
 
 
     /// C++ `GameState::findNextSaveFilename` LOWEST_NUMBER `%08d.sav`.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn next_popup_save_slot(&self) -> String {
         for index in 0..=99_999_999 {
             let slot = format!("{index:08}");

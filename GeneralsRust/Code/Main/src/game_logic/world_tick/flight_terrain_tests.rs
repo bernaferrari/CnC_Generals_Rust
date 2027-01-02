@@ -438,7 +438,6 @@ fn authored_map_raw_height_uses_cpp_triangles_and_edges_in_each_world() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
     isolated("wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp", || {
@@ -485,7 +484,6 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
     });
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn wind_crosses_only_clear_space_around_a_sloping_deck() {
     isolated("wind_crosses_only_clear_space_around_a_sloping_deck", || {
@@ -565,7 +563,6 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
             assert!(below.1 < under.y);
             assert_eq!(first.fall_support(body, under, 35.).1, 21.);
             assert_eq!(first.fall_support(body, under.with_y(21.), 21.).1, 21.);
-            #[cfg(feature = "game_client")]
             for (world, deck) in [(&first, 21.), (&second, 55.)] {
                 let terrain = world.services.world_services.terrain().read().unwrap();
                 let sample = |z| world.pathfinding_system.grid.particle_surface(

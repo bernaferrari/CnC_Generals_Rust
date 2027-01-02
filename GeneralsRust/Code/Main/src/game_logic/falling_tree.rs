@@ -676,7 +676,6 @@ mod tests {
     use generals_sim::world_rules::MotionRules;
 
     #[test]
-    #[cfg(feature = "game_client")]
     fn a_falling_crown_transfers_momentum_only_as_it_enters_the_river() {
         let mut w = world(MotionRules::Enhanced);
         crate::game_logic::atmosphere::river(&mut w);
@@ -797,7 +796,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn foliage_samples_heat_after_cover_and_follows_the_fallen_crown() {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DTreeBuffer};
@@ -879,7 +877,6 @@ mod tests {
         assert_eq!(w.burning_crowns().len(), 0);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn travelling_pressure_loads_both_kinds_of_tree_at_the_crown() {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
@@ -951,7 +948,6 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn a_nuclear_flash_ashes_what_it_sees_and_the_wave_carries_it_off() {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
@@ -998,7 +994,6 @@ mod tests {
         assert_eq!(w.objects[&object].presentation_ash(), 1.);
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn low_brush_recovers_from_wind_but_is_ash_under_the_neutron_front() {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};
@@ -1076,7 +1071,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn optimized_fall_hits_gameplay_and_terrain_without_rendering() {
         use game_client::terrain::{TreeModuleData, TreeRegion2D, TreeSphere, W3DToppleState};

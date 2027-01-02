@@ -130,7 +130,6 @@ fn publish_with_terrain(
         with_victory,
     )
     .unwrap();
-    #[cfg(feature = "game_client")]
     if let Some(terrain) = terrain {
         assert!(Arc::ptr_eq(
             frame.world_env.runtime_heightmap.as_ref().unwrap(),

@@ -103,7 +103,6 @@ fn selected_profile_mod_overrides_retail_ini_and_mounts_once_per_owner() {
     assert_eq!(base_only.open_file_sync(GAME).unwrap(), b"retail");
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn map_text_from_identical_virtual_paths_reaches_only_the_receiving_world() {
     use game_client::{core::GameClient, game_text::GameText};

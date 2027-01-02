@@ -82,7 +82,6 @@ fn rate(world: &GameLogic, name: &str) -> f32 {
         .tread_animation_rate
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn selected_portraits_freeze_from_the_owning_match_template() {
     let selection = |portrait| {
@@ -391,7 +390,6 @@ fn programmatic_infantry_does_not_fabricate_a_default_stealth_module() {
     assert!(object.stealth_update_data().is_none());
 }
 
-#[cfg(feature = "game_client")]
 fn client_entry(
     frame: &PresentationFrame,
     id: ObjectId,
@@ -460,7 +458,6 @@ fn client_entry(
         health_box_z_offset: 0.0,
     }
 }
-#[cfg(feature = "game_client")]
 fn installed_rate(
     client: &mut game_client::core::game_client::GameClient,
     id: ObjectId,
@@ -487,7 +484,6 @@ fn installed_rate(
             .tread_animation_rate,
     )
 }
-#[cfg(feature = "game_client")]
 #[test]
 fn actual_receiving_factory_frame_installs_typed_client_data_and_authored_empty_without_inference()
 {

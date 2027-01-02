@@ -1,18 +1,6 @@
 //! Typed CHUNK_GameClient data belongs to the archive that decoded it, not a pending slot.
 use super::*;
 
-#[cfg(not(feature = "game_client"))]
-fn client_archive(frame: u32, with_hud: bool) -> GameClientArchive {
-    GameClientArchive {
-        frame,
-        next_drawable_id: 1,
-        drawables: Vec::new(),
-        briefing_history: Vec::new(),
-        named_timer_flash: with_hud.then(Default::default),
-    }
-}
-
-#[cfg(feature = "game_client")]
 fn client_archive(frame: u32, with_hud: bool) -> GameClientArchive {
     let mut client = game_client::core::game_client::GameClient::new().unwrap();
     client.set_frame(frame);
@@ -70,7 +58,6 @@ fn decoded_client_archives_survive_interleaved_files_failures_and_absent_payload
             let b_archive = archive(Some(&b_client), "client owner B", b_dir.path());
             std::fs::write(a_manager.get_save_path("a"), &a_archive).unwrap();
             std::fs::write(b_manager.get_save_path("b"), &b_archive).unwrap();
-            #[cfg(feature = "game_client")]
             let mut live = {
                 let mut client = game_client::core::game_client::GameClient::new().unwrap();
                 client.set_frame(777);
@@ -118,26 +105,22 @@ fn decoded_client_archives_survive_interleaved_files_failures_and_absent_payload
             validate_game_client_archive(b.game_client_archive.as_ref().unwrap()).unwrap();
             drop(null);
             drop(b_manager);
-            #[cfg(feature = "game_client")]
             assert_eq!(live.get_frame(), 777, "decoding never applies client state");
             assert_eq!(a.game_client_archive.as_ref(), Some(&a_client));
             assert_eq!(b.game_client_archive.as_ref(), Some(&b_client));
 
-            #[cfg(feature = "game_client")]
-            {
-                let mut receiver_b = game_client::core::game_client::GameClient::new().unwrap();
-                restore_game_client_from_archive(
-                    &mut receiver_b,
-                    b.game_client_archive.as_ref().unwrap(),
-                )
+            let mut receiver_b = game_client::core::game_client::GameClient::new().unwrap();
+            restore_game_client_from_archive(
+                &mut receiver_b,
+                b.game_client_archive.as_ref().unwrap(),
+            )
+            .unwrap();
+            assert_eq!(receiver_b.get_frame(), 82);
+            assert_eq!(live.get_frame(), 777);
+            restore_game_client_from_archive(&mut live, a.game_client_archive.as_ref().unwrap())
                 .unwrap();
-                assert_eq!(receiver_b.get_frame(), 82);
-                assert_eq!(live.get_frame(), 777);
-                restore_game_client_from_archive(&mut live, a.game_client_archive.as_ref().unwrap())
-                    .unwrap();
-                assert_eq!(live.get_frame(), 41);
-                assert_eq!(receiver_b.get_frame(), 82);
-            }
+            assert_eq!(live.get_frame(), 41);
+            assert_eq!(receiver_b.get_frame(), 82);
         },
     );
 }

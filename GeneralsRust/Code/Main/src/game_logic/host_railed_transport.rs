@@ -1355,7 +1355,6 @@ End
         assert!(restored.objects[&ferry].transit.railed_dock.busy());
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn dock_approaches_start_then_action_and_redeploys_on_attached_turret() {
         use crate::assets::{W3dHierarchy, W3dHlod, W3dHlodLod, W3dPivot};
@@ -1475,7 +1474,6 @@ End
         assert_eq!(world.objects[&rider].transit.contained_by, Some(ferry));
     }
 
-    #[cfg(feature = "game_client")]
     #[test]
     fn single_exit_uses_first_contained_passenger_and_real_pristine_dock_end() {
         use crate::assets::{W3dHierarchy, W3dHlod, W3dHlodLod, W3dPivot};

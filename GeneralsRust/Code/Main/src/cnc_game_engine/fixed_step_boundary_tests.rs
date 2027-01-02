@@ -499,7 +499,6 @@ fn native_frames_preserve_same_faction_player_radar_ownership_case() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn client_frame_is_admitted_before_each_actual_catchup_step() {
     // GameLogic.cpp:3593-3596: setFrame precedes script/object callbacks.

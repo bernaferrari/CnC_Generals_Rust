@@ -2,14 +2,14 @@
 
 use super::GameLogic;
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
-#[cfg(any(test, feature = "internal"))]
+#[cfg(test)]
 use gamelogic::scripting::engine::ScriptEngine;
 use gamelogic::system::engine_stores::WorldServices;
 use generals_sim::scripting::interpreter::ScriptInterpreter;
 
 pub(super) enum SessionScripts {
     Receiving(ScriptInterpreter),
-    #[cfg(any(test, feature = "internal"))]
+    #[cfg(test)]
     Legacy(ScriptEngine),
 }
 
@@ -22,7 +22,7 @@ impl SessionScripts {
     pub(super) fn interpreter(&self) -> &ScriptInterpreter {
         match self {
             Self::Receiving(interpreter) => interpreter,
-            #[cfg(any(test, feature = "internal"))]
+            #[cfg(test)]
             Self::Legacy(engine) => engine.interpreter(),
         }
     }
@@ -30,7 +30,7 @@ impl SessionScripts {
     pub(super) fn interpreter_mut(&mut self) -> &mut ScriptInterpreter {
         match self {
             Self::Receiving(interpreter) => interpreter,
-            #[cfg(any(test, feature = "internal"))]
+            #[cfg(test)]
             Self::Legacy(engine) => engine.interpreter_mut(),
         }
     }
@@ -87,7 +87,7 @@ impl GameLogic {
             .map(SessionScripts::interpreter_mut)
     }
 
-    #[cfg(any(test, feature = "internal"))]
+    #[cfg(test)]
     pub(crate) fn install_owned_script_engine(&mut self, engine: ScriptEngine) {
         self.scenario.scripting.named_script_cache.clear();
         self.scenario.scripting.session_scripts = Some(Box::new(SessionScripts::Legacy(engine)));

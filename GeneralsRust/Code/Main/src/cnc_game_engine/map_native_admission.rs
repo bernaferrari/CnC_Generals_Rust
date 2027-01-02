@@ -1,19 +1,15 @@
 //! CPU native map state owned by one detached admission operation.
 use super::*;
 
-#[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
-#[cfg(feature = "game_client")]
 use game_engine::common::audio::{AudioInstance, AudioManager};
 
-#[cfg(feature = "game_client")]
 pub(super) type CandidateAudioService<'a> = (
     std::sync::Arc<std::sync::Mutex<AudioManager>>,
     &'a AudioInstance,
 );
 
-#[cfg(feature = "game_client")]
 pub(super) fn receiving_candidate_audio(
     subsystems: &crate::subsystem_manager::SubsystemManager,
 ) -> Option<CandidateAudioService<'_>> {
@@ -33,20 +29,16 @@ enum CandidateRetirement {
 pub(crate) struct NativeMapCandidate {
     retirement: CandidateRetirement,
     audio: super::native_audio_effects::PendingNativeAudio,
-    #[cfg(feature = "game_client")]
     audio_device:
         Option<std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>>,
-    #[cfg(feature = "game_client")]
     audio_instance: Option<AudioInstance>,
-    #[cfg(feature = "game_client")]
     drawables: game_client::core::game_client::NativeDrawableWorld,
     draw: crate::graphics::render_pipeline::native_draw_world::NativeDrawWorld,
     // Allocated by the driving application before factory birth, never inferred
     // from a template/ObjectId and never rebased after callback observations.
     epoch: Option<u64>,
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     time_of_day: Option<game_client::system::TimeOfDay>,
-    #[cfg(feature = "game_client")]
     visual: Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
 }
 impl NativeMapCandidate {
@@ -72,7 +64,6 @@ impl NativeMapCandidate {
 
     /// Terrain-only diagnostics borrow the actual prepared CPU visual without
     /// claiming the factory/Client/renderer capability of NativeMapAttempt.
-    #[cfg(feature = "game_client")]
     pub(super) fn terrain_effects(
         &mut self,
     ) -> Option<&mut dyn crate::game_logic::NativeTerrainEffects> {
@@ -84,7 +75,7 @@ impl NativeMapCandidate {
     /// A lexical producer can borrow these disjoint existing owners together.
     /// The caller supplies its renderer/device service loan and the driving
     /// GameLogic supplies ModuleFactory directly to each birth operation.
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     pub(super) fn drawable_owners(
         &mut self,
     ) -> (
@@ -97,7 +88,6 @@ impl NativeMapCandidate {
     /// Accepted-map commit. Call while old Client still resolves its old world,
     /// before replacing GameLogic. No candidate callback executes in this swap.
     /// The application commits `epoch()` unchanged in its display identity.
-    #[cfg(feature = "game_client")]
     pub(super) fn install_owned_worlds(
         mut self,
         client: &mut game_client::core::game_client::GameClient,
@@ -119,16 +109,9 @@ impl NativeMapCandidate {
     // Production must borrow the complete NativeMapAttempt instead.
     #[cfg(test)]
     pub(super) fn receiver(&mut self) -> Option<&mut dyn crate::game_logic::NativeMapAdmission> {
-        #[cfg(feature = "game_client")]
-        {
-            Some(self)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            None
-        }
+        Some(self)
     }
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     pub(super) fn raw_height_for_test(&self, x: i32, y: i32) -> Option<i32> {
         self.visual
             .as_ref()
@@ -140,16 +123,8 @@ impl NativeMapCandidate {
             .deliver_to(audio)
             .expect("test audio service accepts candidate output");
     }
-    #[cfg(not(feature = "game_client"))]
-    pub(super) fn install_visuals(
-        mut self,
-        pipeline: &mut RenderPipeline,
-    ) -> super::native_audio_effects::PendingNativeAudio {
-        let _ = pipeline;
-        self.audio
-    }
 }
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
     fn discard_attempt(&mut self) -> Result<(), String> {
         self.drawables
@@ -225,7 +200,6 @@ impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
             pose_triggers: None,
             audio: Some(&mut self.audio),
             ui: None,
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: None,
             terrain: self
@@ -236,11 +210,11 @@ impl crate::game_logic::NativeMapAdmission for NativeMapCandidate {
     }
 }
 
-#[cfg(all(test, feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 #[path = "map_native_admission/optimized_tree_tests.rs"]
 mod optimized_tree_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::NativeMapAdmission;
@@ -341,7 +315,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod audio_owner_tests {
     use super::*;
     use crate::game_logic::NativeMapAdmission;
@@ -390,7 +364,6 @@ mod audio_owner_tests {
 /// One actual map-loader walk. All service references expire before candidate
 /// transfer to StartupResult/commit. No factory, graphics device or registry is
 /// stored in the detached world.
-#[cfg(feature = "game_client")]
 pub(super) struct NativeMapAttempt<'a> {
     game_text: Option<std::sync::Arc<std::sync::RwLock<game_client::game_text::GameText>>>,
     pristine_bones: Option<&'a dyn crate::assets::pristine_bones::PristineBoneAssets>,
@@ -399,7 +372,6 @@ pub(super) struct NativeMapAttempt<'a> {
     visual: &'a mut Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
     view: super::native_view_effects::NativeRendererViewEffects<'a>,
 }
-#[cfg(feature = "game_client")]
 impl NativeMapCandidate {
     pub(super) fn attempt<'a>(
         &'a mut self,
@@ -438,7 +410,6 @@ impl NativeMapCandidate {
         })
     }
 }
-#[cfg(feature = "game_client")]
 impl<'a> NativeMapAttempt<'a> {
     pub(super) fn with_game_text(
         mut self,
@@ -467,7 +438,6 @@ impl<'a> NativeMapAttempt<'a> {
     }
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn deliver_map_rank_ui(
     client: &std::cell::RefCell<&mut game_client::core::GameClient>,
     bar: &mut game_client::gui::control_bar::ControlBar,
@@ -482,7 +452,6 @@ pub(super) fn deliver_map_rank_ui(
     }
     Ok(())
 }
-#[cfg(feature = "game_client")]
 impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
     fn admit_map_text(&mut self, contents: Option<&str>) -> Result<Option<String>, String> {
         let Some(text) = self.game_text.as_ref() else { return Ok(None) };
@@ -610,7 +579,6 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
             pose_triggers: None,
             audio: Some(self.audio),
             ui: None,
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: Some(&mut self.view),
             terrain: self
@@ -620,7 +588,6 @@ impl crate::game_logic::NativeMapAdmission for NativeMapAttempt<'_> {
         }
     }
 }
-#[cfg(feature = "game_client")]
 fn prepare_native_map_visual(
     visual: &mut Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
     world: &crate::game_logic::GameLogic,
@@ -698,7 +665,6 @@ fn prepare_native_map_visual(
     Ok(())
 }
 
-#[cfg(feature = "game_client")]
 fn admit_native_map_water_tracks(
     visual: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
     world: &crate::game_logic::GameLogic,
@@ -735,7 +701,6 @@ fn admit_native_map_water_tracks(
     }
 }
 
-#[cfg(feature = "game_client")]
 fn admit_native_map_restored_heights(
     visual: &mut Option<game_client::terrain::terrain_visual::TerrainVisualImpl>,
     world: &crate::game_logic::GameLogic,
@@ -793,7 +758,7 @@ impl RejectedNativeWorlds {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "water_track_sidecar_tests.rs"]
 mod water_track_sidecar_tests;
 
@@ -854,7 +819,7 @@ mod rejected_world_owner_tests {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod failed_attempt_native_tests {
     use super::*;
     use crate::game_logic::{GameLogic, NativeMapAdmission, Team};

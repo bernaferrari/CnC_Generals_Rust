@@ -33,7 +33,7 @@ impl RenderPipeline {
         )
     }
 
-    #[cfg(all(test, feature = "game_client"))]
+    #[cfg(test)]
     pub(crate) fn submitted_actor(&self, id: crate::game_logic::ObjectId) -> bool {
         self.render_items.iter().any(|item| {
             matches!(item.owner, RenderItemOwner::Object(owner) if owner == id)
@@ -198,7 +198,7 @@ impl RenderPipeline {
     }
 
     /// Acquisition may precede pose selection on the retained Metal path.
-    #[cfg(all(target_os = "macos", feature = "game_client"))]
+    #[cfg(target_os = "macos")]
     pub(crate) fn include_drawable_wait(&mut self, wait: std::time::Duration) {
         let ms = wait.as_secs_f32() * 1000.;
         self.forward_pass.begin_frame_ms += ms;

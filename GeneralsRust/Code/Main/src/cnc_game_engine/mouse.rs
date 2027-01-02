@@ -5,9 +5,7 @@ use super::selection_hud::{
 };
 use super::*;
 
-#[cfg(feature = "game_client")]
 mod cinematic_input;
-#[cfg(feature = "game_client")]
 pub(super) use cinematic_input::CinematicInputLoan;
 
 /// C++ `LookAtXlat.cpp:241-254` short middle-click home-orientation thresholds.
@@ -1023,7 +1021,6 @@ fn presentation_object_can_force_attack(
 }
 
 mod camera;
-#[cfg(feature = "game_client")]
 mod hover_tooltip;
 mod selection_input;
 mod ui_dispatch;

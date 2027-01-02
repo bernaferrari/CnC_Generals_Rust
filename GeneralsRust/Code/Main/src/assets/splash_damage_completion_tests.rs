@@ -317,7 +317,6 @@ End
     // World owns CommonServices; register DamageFX / FXList / audio into
     // that bag, then leave it published for the isolated child (apply uses free-fns).
     let mut world = GameLogic::new();
-    #[cfg(feature = "game_client")]
     let (mut fx, receiver) = crate::game_logic::observed_fx::ObservedFx::new(|played| {
         let victim = played.object.expect("Armor FX must retain object dispatch");
         FxCall {
@@ -326,8 +325,6 @@ End
             source: played.source.map(|pose| pose.id),
         }
     });
-    #[cfg(not(feature = "game_client"))]
-    let (_sender, receiver) = std::sync::mpsc::channel();
     world.with_own_services(|| {
         init_global_damage_fx_store();
         let mut effects = String::new();
@@ -353,7 +350,6 @@ End
                     .find_fx_list(&name)
                     .expect("actual parsed FX list")
                     .clone();
-                #[cfg(feature = "game_client")]
                 fx.watch((*list).clone());
                 let sound = format!("Sound_{rows}_{level}");
                 let manager = game_engine::common::audio::game_audio::get_global_audio_manager()
@@ -391,7 +387,6 @@ End
         );
     }
     // Object damage FX plays from this world's admitted catalog (with its observer).
-    #[cfg(feature = "game_client")]
     fx.admit_to(&mut world);
 
     let content = crate::assets::ReceivingObjectContent::from_sources([(
@@ -457,7 +452,6 @@ fn assert_fx(
     rows: &str,
     level: &str,
 ) {
-    #[cfg(feature = "game_client")]
     assert_eq!(
         observer.take(),
         [FxCall {
@@ -494,7 +488,6 @@ fn two_victims(kind: Splash) {
     let b = victim(&mut world, "SplashCompletionVictim");
     assert_eq!(kind.apply(&mut world, source, Team::USA, ObjectId(0)), 2);
     assert_eq!(world.objects[&source].veterancy.experience.current, 20.0);
-    #[cfg(feature = "game_client")]
     {
         let calls = fx.take();
         assert_eq!(calls.len(), 2);
@@ -545,7 +538,6 @@ fn nested(kind: Splash) {
     assert_eq!(world.objects[&secondary].condition.damage.last_damage_source, Some(outer));
     assert_eq!(world.objects[&source].veterancy.experience.current, 10.0);
     assert_eq!(world.objects[&outer].veterancy.experience.current, 10.0);
-    #[cfg(feature = "game_client")]
     assert_eq!(
         fx.take(),
         [
@@ -605,7 +597,6 @@ fn target_update(kind: Splash) {
     assert!(!world.objects[&target].is_alive());
     assert_eq!(world.objects[&target].active_body_ledger.last_damage_timestamp, Some(100));
     assert_eq!(world.objects[&target].active_body_ledger.next_damage_fx_time, 115);
-    #[cfg(feature = "game_client")]
     {
         let calls = fx.take();
         let splash: Vec<_> = calls
@@ -670,7 +661,6 @@ fn nested_kills_next_candidate(kind: Splash) {
     for id in [a, b, secondary] {
         assert!(!world.objects[&id].is_alive());
     }
-    #[cfg(feature = "game_client")]
     {
         let calls = fx.take();
         assert_eq!(calls.len(), 3);

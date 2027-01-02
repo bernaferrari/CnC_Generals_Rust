@@ -19,21 +19,10 @@ impl RenderFrame<'_> {
         &mut self,
         candidates: &[FrozenDirectDrawableSceneCandidate],
     ) -> Vec<FrozenDirectDrawableSceneDecision> {
-        #[cfg(feature = "game_client")]
-        {
-            self.client.receiver.direct_scene_decisions(candidates)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            self.callbacks
-                .resolve_scene
-                .as_mut()
-                .map_or_else(Vec::new, |resolve| resolve(candidates))
-        }
+        self.client.receiver.direct_scene_decisions(candidates)
     }
 }
 
-#[cfg(feature = "game_client")]
 impl ClientFrame<'_> {
     fn composite_filter(
         &mut self,
@@ -119,7 +108,6 @@ impl RenderPipeline {
         mut frame: RenderFrame<'_>,
         ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
     ) -> Result<()> {
-        #[cfg(feature = "game_client")]
         let clear_color = self.terrain_clear_color();
         let started = Instant::now();
         let mut timings = FrameTimings::default();
@@ -138,9 +126,7 @@ impl RenderPipeline {
                 error!("Failed to update minimap FOW texture: {error}");
             }
         }
-        #[cfg(feature = "game_client")]
         let skip_filter_scene = self.can_reuse_filter_scene(graphics_system, &frame.client);
-        #[cfg(feature = "game_client")]
         if !frame.skip_world_scene {
             timings.terrain =
                 self.prepare_terrain_draw(graphics_system, &mut frame, skip_filter_scene)?;
@@ -151,9 +137,7 @@ impl RenderPipeline {
             &mut frame,
             ui_overlay,
             camera_lock,
-            #[cfg(feature = "game_client")]
             clear_color,
-            #[cfg(feature = "game_client")]
             skip_filter_scene,
         )?;
         timings.forward = forward_started.elapsed();
@@ -171,7 +155,6 @@ impl RenderPipeline {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn prepare_terrain_lighting(
         &mut self,
         prepared_particles: &mut Option<NativeParticleFrame>,
@@ -227,7 +210,6 @@ impl RenderPipeline {
         graphics_system: &mut GraphicsSystem,
         frame: &mut RenderFrame<'_>,
     ) -> Result<()> {
-        #[cfg(feature = "game_client")]
         let accents = self.prepare_terrain_lighting(&mut frame.client.particles)?;
         self.frame_number += 1;
         graphics_system.begin_frame();
@@ -242,7 +224,6 @@ impl RenderPipeline {
                 .forward_pass
                 .enqueue_laser_additive_draw(frame.view, frame.projection);
         }
-        #[cfg(feature = "game_client")]
         let _ = self.forward_pass.enqueue_client_effect_draw(
             FilterCameraMatrices {
                 view: *frame.view,
@@ -260,7 +241,6 @@ impl RenderPipeline {
 
         if self.reuse_collected_items {
             self.interpolation.refresh_retained(&mut self.render_items);
-            #[cfg(feature = "game_client")]
             {
                 let relief = crate::presentation_frame::relief_grounding::drawn_relief(
                     self.native_terrain.is_some(),
@@ -271,7 +251,6 @@ impl RenderPipeline {
             }
             // A retained camera draw can see a new flash or its extinction.
             // Always replace the transient tail, even if no lights remain.
-            #[cfg(feature = "game_client")]
             if let (Some(lighting), Some(frame)) =
                 (&mut self.cached_lighting, &self.presentation_frame)
             {
@@ -295,7 +274,6 @@ impl RenderPipeline {
         self.debug_last_missing_model_samples.clear();
         if !frame.skip_world_scene {
             self.sync_lighting_from_map_metadata();
-            #[cfg(feature = "game_client")]
             if let Some(lighting) = self.cached_lighting.as_mut() {
                 lighting.dynamic_lights.extend(accents);
             }
@@ -331,7 +309,6 @@ impl RenderPipeline {
         self.prewarm_frame_models(graphics_system, &mut loading);
         self.debug_warned_bad_mesh_transforms.clear();
         let collect_started = Instant::now();
-        #[cfg(feature = "game_client")]
         self.flush_native_props();
         let volume_shadow_casters = self.collect_render_items(
             graphics_system,
@@ -341,10 +318,7 @@ impl RenderPipeline {
             &mut loading,
             frame.delta_seconds,
             &mut candidates,
-            #[cfg(feature = "game_client")]
             super::native_frame_receiver::NativeCollectSource::Native(&mut *frame.client.receiver),
-            #[cfg(not(feature = "game_client"))]
-            frame.callbacks.complete_physics.take(),
         )?;
         timings.collect = collect_started.elapsed();
         let decisions = frame.resolve_direct_scene(&candidates);
@@ -359,7 +333,6 @@ impl RenderPipeline {
             &candidates,
             decisions,
         );
-        #[cfg(feature = "game_client")]
         self.append_native_terrain_prop_models(
             graphics_system,
             frame.view,
@@ -371,11 +344,8 @@ impl RenderPipeline {
         self.debug_last_deferred_model_loads =
             frame.model_loading.deferred_budget() - loading.deferred_budget();
 
-        #[cfg(feature = "game_client")]
-        {
-            self.drain_render_bridge_submissions(frame.client.bridge, graphics_system, frame.eye);
-            self.append_frozen_mesh_ghost_scene(graphics_system, frame.eye, &mut loading);
-        }
+        self.drain_render_bridge_submissions(frame.client.bridge, graphics_system, frame.eye);
+        self.append_frozen_mesh_ghost_scene(graphics_system, frame.eye, &mut loading);
 
         // Sort render items for optimal rendering - equivalent to C++ RenderPipeline::SortRenderItems()
         let sort_started = Instant::now();
@@ -389,7 +359,6 @@ impl RenderPipeline {
         ))
     }
 
-    #[cfg(feature = "game_client")]
     fn can_reuse_filter_scene(
         &self,
         graphics_system: &GraphicsSystem,
@@ -407,7 +376,6 @@ impl RenderPipeline {
             }
     }
 
-    #[cfg(feature = "game_client")]
     fn prepare_terrain_draw(
         &mut self,
         graphics_system: &mut GraphicsSystem,
@@ -514,30 +482,24 @@ impl RenderPipeline {
         frame: &mut RenderFrame<'_>,
         ui_overlay: Option<&mut crate::graphics::ui_render_pass::NativeUiOverlay<'_>>,
         camera_lock: Option<FrozenDirectDrawableSceneCandidate>,
-        #[cfg(feature = "game_client")] native_terrain_clear_color: wgpu::Color,
-        #[cfg(feature = "game_client")] skip_filter_scene: bool,
+        native_terrain_clear_color: wgpu::Color,
+        skip_filter_scene: bool,
     ) -> Result<()> {
-        #[cfg(feature = "game_client")]
-        {
-            // C++ W3DScene order: stencil shadow volumes (DoShadows(true)) are
-            // recorded by the mesh flush; water (static sort level 2) renders
-            // after them and before translucent objects / post filters
-            // (W3DScene.cpp:833-836).
-            self.execute_water_pass(graphics_system)?;
-        }
-        #[cfg(feature = "game_client")]
+        // C++ W3DScene order: stencil shadow volumes (DoShadows(true)) are
+        // recorded by the mesh flush; water (static sort level 2) renders
+        // after them and before translucent objects / post filters
+        // (W3DScene.cpp:833-836).
+        self.execute_water_pass(graphics_system)?;
         let camera_fade = self
             .presentation_frame
             .as_ref()
             .filter(|p| !p.fow_shell_bypass)
             .map(|p| self.interpolation.camera_fade(p))
             .unwrap_or_default();
-        #[cfg(feature = "game_client")]
         if skip_filter_scene {
             // Reusing an image is not a new accepted draw of its ghost objects.
             self.committed_host_ghost_draws.clear();
         }
-        #[cfg(feature = "game_client")]
         let locked_binding = if !skip_filter_scene
             && frame.client.receiver.view_filter().filter()
                 != game_client::display::view::FilterType::Null
@@ -548,9 +510,7 @@ impl RenderPipeline {
         } else {
             None
         };
-        #[cfg(feature = "game_client")]
         let filter_resources = &mut self.view_filter_resources;
-        #[cfg(feature = "game_client")]
         let mut native_poses = (!self.reuse_collected_items).then(|| {
             self.native_draw_world.borrow_installed_poses(
                 &mut self.failed_model_resolutions,
@@ -558,7 +518,6 @@ impl RenderPipeline {
                 self.forward_pass.application_assets.clone(),
             )
         });
-        #[cfg(feature = "game_client")]
         let mut finish_filters = |gpu_frame: &mut ww3d_engine::RenderFrame,
                                   graphics: &mut GraphicsSystem| {
             let look_at =
@@ -577,9 +536,7 @@ impl RenderPipeline {
                 .map(Some)
                 .map_err(ww3d_renderer_3d::Error::InvalidOperation)
         };
-        #[cfg(feature = "game_client")]
         let fade_resources = &mut self.camera_fade_resources;
-        #[cfg(feature = "game_client")]
         let mut finish_overlay = |frame: &mut ww3d_engine::RenderFrame| {
             let dest = frame.color_view_arc();
             let device = frame.device_arc();
@@ -611,13 +568,9 @@ impl RenderPipeline {
             forward_render::ForwardScene {
                 lighting: self.cached_lighting.as_ref(),
                 projected_shroud,
-                #[cfg(feature = "game_client")]
                 skip_scene: skip_filter_scene,
-                #[cfg(feature = "game_client")]
                 locked_binding,
-                #[cfg(feature = "game_client")]
                 native_terrain: self.native_terrain.as_ref(),
-                #[cfg(feature = "game_client")]
                 terrain_clear_color: native_terrain_clear_color,
                 ..forward_render::ForwardScene::new(
                     &self.render_items,
@@ -627,14 +580,8 @@ impl RenderPipeline {
                 )
             },
             forward_render::FrameOverlays {
-                #[cfg(feature = "game_client")]
                 post_render: Some(&mut finish_filters),
-                #[cfg(not(feature = "game_client"))]
-                post_render: None,
-                #[cfg(feature = "game_client")]
                 post_draw_overlay: Some(&mut finish_overlay),
-                #[cfg(not(feature = "game_client"))]
-                post_draw_overlay: None,
                 ui_overlay,
             },
         )?;
@@ -723,7 +670,6 @@ impl RenderPipeline {
         let Some(pres) = self.presentation_frame.as_ref() else {
             return;
         };
-        #[cfg(feature = "game_client")]
         {
             let lighting = self
                 .cached_lighting
@@ -739,7 +685,6 @@ impl RenderPipeline {
             return;
         }
         let derived = CachedLighting {
-            #[cfg(feature = "game_client")]
             dynamic_lights: Vec::new(),
             sun_direction: env.sun_direction,
             sun_color: env.sun_color,
@@ -777,7 +722,6 @@ impl RenderPipeline {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl RenderPipeline {
     pub(crate) fn capture_native_particles(
         &self,

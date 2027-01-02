@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use ww3d_renderer_3d::rendering::texture_system::ArchiveFileReader;
 
 /// Paths used by the loose-INI bootstrap when no receiving catalog is installed.
@@ -1412,19 +1412,19 @@ pub fn get_archive_file_system() -> Option<Arc<Mutex<ArchiveFileSystem>>> {
     lock_or_recover(&crate::main_services::main_services().archive_system).clone()
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub struct BigArchiveFileReader {
     archive_system: Arc<Mutex<ArchiveFileSystem>>,
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 impl BigArchiveFileReader {
     pub fn new(archive_system: Arc<Mutex<ArchiveFileSystem>>) -> Self {
         Self { archive_system }
     }
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 impl ArchiveFileReader for BigArchiveFileReader {
     fn read_from_archive(&self, path: &str) -> Option<Vec<u8>> {
         let mut guard = self.archive_system.lock().ok()?;
@@ -1438,7 +1438,7 @@ impl ArchiveFileReader for BigArchiveFileReader {
     }
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub fn init_big_archive_file_reader() -> Result<()> {
     let archive_system =
         get_archive_file_system().ok_or_else(|| anyhow!("Archive file system not initialized"))?;

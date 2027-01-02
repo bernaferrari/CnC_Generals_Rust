@@ -285,6 +285,6 @@ impl CombatParticleHost {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "combat_particle_bindings_tests.rs"]
 mod tests;

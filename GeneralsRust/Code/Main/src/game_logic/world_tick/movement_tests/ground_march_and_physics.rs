@@ -438,7 +438,6 @@ fn object_default_braking_is_bignum() {
 }
 
 /// C++ Object.cpp:2580-2583 notifyTerrainObjectMoved → W3DTreeBuffer::unitMoved.
-#[cfg(feature = "game_client")]
 #[test]
 fn unit_move_notifies_tree_buffer_topple() {
     fn receiving_tree() -> (

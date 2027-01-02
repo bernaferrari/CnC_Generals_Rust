@@ -218,7 +218,6 @@ fn command_previews_leave_completed_money_and_audio_for_one_capture() {
         assert!(preview.frame().audio.money_audio_receipts.is_empty());
     }
     let first = CommandFrame::capture(&mut logic, PLAYER, vec![]).unwrap();
-    #[cfg(feature = "game_client")]
     assert_eq!(first.frame().poses.host_physics_visuals.ordinal, 1);
     assert_eq!(balances(&first), [900, 925]);
     assert_eq!(first.frame().messages.new_beacons, [glam::Vec3::Z]);

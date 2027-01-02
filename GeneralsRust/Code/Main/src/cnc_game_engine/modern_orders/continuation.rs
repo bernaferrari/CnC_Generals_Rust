@@ -1,9 +1,9 @@
 //! Unissued Shift orders belong to the native player. The simulation already
 //! saves active paths and tasks. Replaying either here would issue them twice.
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use super::{GameLogic, PlannedOrder, PlannedOrders};
 use crate::command_system::{CommandType, GameCommand};
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 use crate::save_load::snapshot::command_data::referenced_object;
 use crate::save_load::snapshot::command_data::{CommandBudget, MAX_COMMANDS};
 use glam::Vec3;
@@ -40,7 +40,7 @@ pub(super) fn order_point(order: &CommandType, click: Vec3) -> Option<Vec3> {
     }
 }
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 impl PlannedOrders {
     /// Borrow the waiting commands in order. Bulk queries need only one
     /// traversal, including while the simulation owns the live queue.
@@ -52,7 +52,7 @@ impl PlannedOrders {
 }
 
 impl SavedPlans {
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn capture(orders: &PlannedOrders) -> Self {
         Self(
             orders
@@ -90,7 +90,7 @@ impl SavedPlans {
 
     /// Resolve saved identities against the admitted roster, never the world
     /// being replaced. A lost member should not cancel the rest of its group.
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn restore(self, world: &GameLogic) -> PlannedOrders {
         let mut orders = PlannedOrders::default();
         for (mut command, point) in self.0 {
@@ -121,7 +121,7 @@ impl SavedPlans {
     }
 }
 
-#[cfg(all(test, feature = "renderer"))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Object, ObjectId, Player, Team, ThingTemplate};

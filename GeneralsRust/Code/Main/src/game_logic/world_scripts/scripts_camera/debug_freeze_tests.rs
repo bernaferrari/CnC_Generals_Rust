@@ -153,7 +153,6 @@ fn explicit_interpreter_reset_keeps_the_existing_owned_port_lifetime() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn receiving_follow_history_reads_debug_before_script_and_pause_only_for_resolved_lock() {
     use crate::presentation_frame::follow::{FollowAdmission, FollowTargetFacts};
     for debug in [false, true] {

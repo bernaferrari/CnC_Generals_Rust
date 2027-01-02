@@ -3,7 +3,6 @@
 //! Split from `input.rs` without behaviour change.
 use super::*;
 
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     pub(super) fn receiving_menu_world_facts(
         &self,
@@ -101,7 +100,6 @@ impl CnCGameEngine {
     pub(super) fn complete_receiving_menu_host_requests(&mut self) -> Result<bool, String> {
         // Complete queued camera and compatibility preferences before input
         // returns to its caller and the next render boundary.
-        #[cfg(feature = "game_client")]
         self.host_tick_options_bridge();
         use game_client::gui::campaign_launch_host_bridge::{
             MenuHostMailbox, MenuHostRequest, MenuLaunchSource,

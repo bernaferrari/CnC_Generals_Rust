@@ -4,7 +4,6 @@ use super::*;
 use crate::cnc_game_engine::camera_height::{CameraHeight, HeightRules, HeightStep};
 use crate::presentation_frame::camera::continuation::CameraAxis;
 use crate::presentation_frame::camera::motion::{AxisKind, AxisMotion, MotionAdmission, step_axis};
-#[cfg(feature = "game_client")]
 use std::time::Duration;
 
 pub(super) fn fixture() -> CameraState {
@@ -20,20 +19,8 @@ pub(super) fn fixture() -> CameraState {
             up: Vec3::Y,
         },
         height: height.capture_continuation(),
-        #[cfg(feature = "renderer")]
         look_at: super::super::mouse::LookAtHostModes::default().capture_continuation(),
-        #[cfg(not(feature = "renderer"))]
-        look_at: LookAtContinuation::default(),
-        #[cfg(feature = "renderer")]
         display: NativeDisplayState::new().capture_continuation(0).unwrap(),
-        #[cfg(not(feature = "renderer"))]
-        display: NativeDisplayContinuation {
-            clock: super::super::display_clock::VisualClock::new().capture_continuation(),
-            saved_client_frame: 0,
-            completed: None,
-            guardband: [0.; 2],
-            camera_scroll_amount: 0.,
-        },
         slave: None,
         cursor: None,
         control_group_click: None,
@@ -121,7 +108,6 @@ fn native_v1_requires_explicit_order_and_blueprint_state() {
     let archive = generals_save::encode(&complete_record(fixture())).unwrap();
     let decoded: NativeCameraContinuation = generals_save::decode(&archive).unwrap();
     decoded.validate().unwrap();
-    #[cfg(feature = "renderer")]
     {
         let world = crate::game_logic::GameLogic::new();
         assert!(!decoded.1.planned_orders.restore(&world).needs_tick());
@@ -158,7 +144,6 @@ fn detached_input_and_display_validation_rejects_corrupt_archives() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn native_v1_repeat_training_keeps_paid_queue_and_rebinds_new_epoch() {
     use crate::cnc_game_engine::modern_production::tests::paid_factory;
@@ -369,7 +354,6 @@ fn raw_pose_and_committed_view_remain_distinct_and_keys_survive() {
     assert_eq!(pose.target, state.camera_target.to_array());
 }
 
-#[cfg(feature = "game_client")]
 fn archive_info(save_type: crate::save_load::SaveFileType) -> crate::save_load::SaveGameInfo {
     use crate::save_load::{GameDifficulty, SaveGameInfo};
     SaveGameInfo {
@@ -388,7 +372,7 @@ fn archive_info(save_type: crate::save_load::SaveFileType) -> crate::save_load::
     }
 }
 
-#[cfg(all(gpui_menu_native, feature = "game_client"))]
+#[cfg(gpui_menu_native)]
 #[test]
 fn native_v1_blueprints_roundtrip_and_clear_on_same_slot_overwrite() {
     use crate::cnc_game_engine::gpui_single_host::build_plans::SavedBlueprintPlans;
@@ -436,7 +420,6 @@ fn native_v1_blueprints_roundtrip_and_clear_on_same_slot_overwrite() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn native_camera_continuation_actual_archives_use_one_canonical_pose() {
     use crate::save_load::snapshot::{CameraPersist, ClientDrawableWorldSnapshot, ClientSaveState};
     use crate::save_load::{SaveFileManager, SaveFileType};
@@ -538,7 +521,6 @@ fn settling_hag_goal_survives_native_record_instead_of_freezing_visible_height()
     );
 }
 
-#[cfg(feature = "game_client")]
 #[path = "native_die_companion_tests.rs"]
 mod native_die_companion_tests;
 

@@ -250,7 +250,6 @@ impl WorkerStatus {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn worker_status_distinguishes_offscreen_draws_from_visible_steps() {
     let mut worker = super::sim_worker::SimWorker::spawn().unwrap();

@@ -1511,7 +1511,6 @@ fn simultaneous_pressure_fronts_lift_once_and_combined_heat_retires_the_shell() 
     assert!(strike(&[-180., 180., 180.]).0);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn neutron_surface_receives_one_map_space_impact_even_on_empty_ground() {
     use generals_sim::world_rules::MotionRules;

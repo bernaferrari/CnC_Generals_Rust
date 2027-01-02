@@ -31,7 +31,6 @@ pub(in crate::cnc_game_engine) enum ScriptedCameraPlayerCancel {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-#[cfg_attr(all(test, not(feature = "renderer")), derive(Default))]
 pub(in crate::cnc_game_engine) struct LookAtContinuation {
     pub(super) prev_cursor: Option<String>,
     pub(super) mouse_locked: bool,

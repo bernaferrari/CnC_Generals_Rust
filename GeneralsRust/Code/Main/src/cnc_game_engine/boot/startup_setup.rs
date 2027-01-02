@@ -85,9 +85,6 @@ impl CnCGameEngine {
 
     pub(in super::super) fn hide_control_bar(&mut self) {
         // C++ GameEngine::init hides the bar until a match starts.
-        #[cfg(feature = "game_client")]
-        {
-            self.hide_owned_control_bar();
-        }
+        self.hide_owned_control_bar();
     }
 }

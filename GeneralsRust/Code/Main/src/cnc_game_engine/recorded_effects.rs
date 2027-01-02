@@ -104,7 +104,7 @@ impl SimAudioAdapter {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn burst_shares_only_localization_checks_until_the_next_tick() {
     use game_engine::common::audio::audio_event_rts::ST_GLOBAL;
@@ -323,7 +323,6 @@ impl NativeAudioEffects for SimAudioAdapter {
         self.record(handle);
     }
 
-    #[cfg(feature = "game_client")]
     fn submit_fx_sound(
         &mut self,
         name: &str,
@@ -353,7 +352,6 @@ impl NativeAudioEffects for SimAudioAdapter {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
     fn native_ambient(
         &mut self,
     ) -> Option<&mut dyn game_client::drawable::drawable::NativeAmbientAudio> {
@@ -367,7 +365,6 @@ impl NativeAudioEffects for SimAudioAdapter {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl game_client::drawable::drawable::NativeAmbientAudio for SimAudioAdapter {
     fn restart_ambient(
         &mut self,
@@ -431,14 +428,12 @@ pub(in crate::cnc_game_engine) enum RecordedTerrainOp {
 }
 
 /// Records all write-only `NativeTerrainEffects` calls in exact simulation order.
-#[cfg(feature = "game_client")]
 #[derive(Default)]
 pub(in crate::cnc_game_engine) struct RecordedTerrainEffects<'a> {
     pub(crate) trees: Option<&'a mut game_client::terrain::TreeStand>,
     pub(crate) ops: Vec<RecordedTerrainOp>,
 }
 
-#[cfg(feature = "game_client")]
 impl NativeTerrainEffects for RecordedTerrainEffects<'_> {
     fn simulation_trees(&mut self) -> Option<&mut game_client::terrain::TreeStand> {
         self.trees.as_deref_mut()
@@ -576,7 +571,6 @@ pub(in crate::cnc_game_engine) enum RecordedUiOp {
 /// Records `ScriptUiEffects` mutations on `SimWorker` using immutable snapshots
 /// for the rare read queries (`game_text`, menu audio receipts).
 pub(in crate::cnc_game_engine) struct RecordedUiEffects {
-    #[cfg(feature = "game_client")]
     game_text: Arc<std::sync::RwLock<game_client::game_text::GameText>>,
     menu_audio_device: Option<Arc<Mutex<AudioManager>>>,
     menu_audio_receipts: Vec<u32>,
@@ -585,13 +579,11 @@ pub(in crate::cnc_game_engine) struct RecordedUiEffects {
 
 impl RecordedUiEffects {
     pub(in crate::cnc_game_engine) fn new(
-        #[cfg(feature = "game_client")]
         game_text: Arc<std::sync::RwLock<game_client::game_text::GameText>>,
         menu_audio_device: Option<Arc<Mutex<AudioManager>>>,
         menu_audio_receipts: Vec<u32>,
     ) -> Self {
         Self {
-            #[cfg(feature = "game_client")]
             game_text,
             menu_audio_device,
             menu_audio_receipts,
@@ -602,17 +594,7 @@ impl RecordedUiEffects {
 
 impl ScriptUiEffects for RecordedUiEffects {
     fn game_text(&mut self, key: &str) -> generals_sim::GameLogicResult<String> {
-        #[cfg(feature = "game_client")]
-        {
-            Ok(crate::write_or_recover(&self.game_text).fetch_owned(key))
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = key;
-            Err(generals_sim::GameLogicError::Configuration(
-                "script text requires receiving GameText".into(),
-            ))
-        }
+        Ok(crate::write_or_recover(&self.game_text).fetch_owned(key))
     }
 
     fn rank_science_event(&mut self, event: ReceivingRankScienceUi) {
@@ -733,7 +715,7 @@ impl ScriptUiEffects for RecordedUiEffects {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn worker_terrain_borrows_live_trees_and_defers_render_writes_in_order() {
     let mut trees = game_client::terrain::TreeStand::default();
@@ -750,16 +732,13 @@ fn worker_terrain_borrows_live_trees_and_defers_render_writes_in_order() {
 #[derive(Default)]
 pub(in crate::cnc_game_engine) struct RecordedEffectBatch {
     pub(crate) terrain_ops: Vec<RecordedTerrainOp>,
-    #[cfg(feature = "game_client")]
     pub(crate) surface_impacts: Vec<generals_sim::environment::blast::SurfaceImpact>,
-    #[cfg(feature = "game_client")]
     pub(crate) retire_tracks: Vec<generals_presentation::draw::NativeTerrainTrackBinding>,
     pub(crate) ui_ops: Vec<RecordedUiOp>,
     pub(crate) audio_receipts: Vec<u32>,
     pub(crate) audio_queued_events: Vec<AdmittedAudioRequest>,
 }
 
-#[cfg(feature = "game_client")]
 impl RecordedEffectBatch {
     /// Account for the large terrain payloads as well as the operation arrays.
     pub(super) fn queued_bytes(&self) -> usize {
@@ -794,10 +773,8 @@ impl CnCGameEngine {
         &mut self,
         batch: RecordedEffectBatch,
     ) {
-        #[cfg(feature = "game_client")]
         self.effects.world_environment.enqueue_impacts(batch.surface_impacts);
         // 1. Terrain writes and deferred track retirements strictly in order.
-        #[cfg(feature = "game_client")]
         if (!batch.terrain_ops.is_empty() || !batch.retire_tracks.is_empty())
             && let Some(terrain) = self.render.render_pipeline.native_terrain_mut()
         {
@@ -885,7 +862,6 @@ impl CnCGameEngine {
         self.queue_admitted_game_logic_audio(batch.audio_queued_events);
 
         // 3. UI mutations strictly in order through `NativeScriptUi`.
-        #[cfg(feature = "game_client")]
         if !batch.ui_ops.is_empty() {
             let ui_owner = self.control.game_client.ui_owner();
             let mut script_window_messages = Vec::new();

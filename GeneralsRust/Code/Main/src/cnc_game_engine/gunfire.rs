@@ -1,7 +1,6 @@
 //! What the local player can see of the shooting, copied with each published
 //! tick: bullets, the energy behind every cloud, and hulls that smoke.
 //! Presentation-only state owned by this engine instance.
-#![cfg(feature = "game_client")]
 use crate::game_logic::{GameLogic, KindOf};
 use crate::game_logic::rocket::Rocket;
 use crate::game_logic::gunnery::{self, Round, noise};

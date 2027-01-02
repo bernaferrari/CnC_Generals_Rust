@@ -1,7 +1,7 @@
 //! `GameLogic` entry points that run scripts through `HostScriptExecutionDriver`.
 use super::*;
 
-#[cfg(any(test, feature = "internal", feature = "game_client"))]
+#[cfg(any(test, feature = "game_client"))]
 impl GameLogic {
     /// Execute an acceptance interpreter through the actual borrowed Main driver.
     /// No driver or engine is installed into process state.
@@ -98,7 +98,6 @@ impl GameLogic {
             ui: ui
                 .as_mut()
                 .map(|ui| &mut **ui as &mut dyn crate::game_logic::ScriptUiEffects),
-            #[cfg(feature = "game_client")]
             headless_particles: None,
             view: None,
         };

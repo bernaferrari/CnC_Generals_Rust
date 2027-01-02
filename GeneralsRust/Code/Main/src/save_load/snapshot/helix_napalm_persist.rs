@@ -190,7 +190,6 @@ mod tests {
         assert!(error.to_string().contains("duplicate"), "{error}");
     }
 
-    #[cfg(feature = "game_client")]
     mod particle_companion {
         use super::*;
         use crate::game_logic::ScriptPresentationEffects;

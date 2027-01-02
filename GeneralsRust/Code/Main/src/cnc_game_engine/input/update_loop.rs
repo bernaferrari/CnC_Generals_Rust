@@ -1,8 +1,8 @@
 impl CnCGameEngine {
     pub(super) fn showing_rewind(&self) -> bool {
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         { self.rewind.showing() }
-        #[cfg(not(all(feature = "game_client", not(target_arch = "wasm32"))))]
+        #[cfg(target_arch = "wasm32")]
         { false }
     }
 
@@ -13,7 +13,7 @@ impl CnCGameEngine {
             self.issue_ready_orders();
             self.issue_repeat_training();
         }
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         self.rewind_orders();
     }
 
@@ -94,7 +94,7 @@ impl CnCGameEngine {
         // is consumed, including updates for which no GPU draw is requested.
         self.complete_native_display_step()?;
         self.tick_autosave();
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         self.tick_rewind();
         Ok(())
     }
@@ -209,10 +209,7 @@ impl CnCGameEngine {
                 // never hideShell / MainMenuShutdown. Menu→Menu after shell-map
                 // apply must keep MainMenu.wnd.
                 if new_state != GameState::Menu {
-                    #[cfg(feature = "game_client")]
-                    {
-                        self.host.campaign_map_override = None;
-                    }
+                    self.host.campaign_map_override = None;
                     self.hide_shell_menu();
                 }
             }
@@ -376,7 +373,6 @@ impl CnCGameEngine {
         if let Some(audio) = self.application.subsystem_manager.get_mut::<crate::subsystem_manager::AudioManagerSubsystem>() {
             audio.capture_acoustics(&self.game_logic);
         }
-        #[cfg(feature = "game_client")]
         {
             let timing = self.clock.last_frame_timing;
             let mut resume = None;
@@ -417,18 +413,6 @@ impl CnCGameEngine {
                 }
             }
         }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let subsystems = &mut self.application.subsystem_manager;
-            let audio_random = &mut self.game_logic.view.session_view.audio_random;
-            let result = match self.clock.last_frame_timing {
-                Some(timing) => subsystems.update_all_with_timing(&timing, audio_random),
-                None => subsystems.update_all(dt, audio_random),
-            };
-            if let Err(error) = result {
-                error!("Error updating subsystems: {error}");
-            }
-        }
         Ok(())
     }
 
@@ -439,7 +423,6 @@ impl CnCGameEngine {
 
         // Particle-slot init can fail during boot; Menu message translation still
         // requires a receiving InGameUI. Install a default shell UI if missing.
-        #[cfg(feature = "game_client")]
         if self.control.game_client.in_game_ui_subsystem().is_none() {
             self.control.game_client.set_in_game_ui_subsystem(
                 game_client::gui::ingame_ui::InGameUi::default(),
@@ -511,14 +494,11 @@ impl CnCGameEngine {
         }
         // A Control Bar click belongs to the world visible when the click was
         // made.
-        #[cfg(feature = "game_client")]
         self.carry_out_button_orders();
         // Preference updates reach the camera before its state-specific work.
-        #[cfg(feature = "game_client")]
         self.host_tick_options_bridge();
         // A confirmed exit, restart or return takes effect before this frame's
         // state-specific work.
-        #[cfg(feature = "game_client")]
         self.host_tick_quit_menu_bridge()?;
         // C++ ScriptEngine.cpp:5514-5518 appends MSG_CLEAR_GAME_DATA when the
         // end-game timer expires. QuitMenu Exit uses the same message. Consume
@@ -560,7 +540,7 @@ impl CnCGameEngine {
                 return Ok(None);
             }
             GameState::Loading => {
-                #[cfg(all(feature = "network", feature = "game_client"))]
+                #[cfg(feature = "network")]
                 if let Some(session) = self.live_multiplayer.as_mut()
                     && session.is_waiting_for_players()
                 {
@@ -613,14 +593,14 @@ impl CnCGameEngine {
                 });
             #[cfg(not(gpui_menu_native))]
             let planning = false;
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         let planning = planning || self.rewind_holds();
         planning
     }
 
     /// Write this side's view of the world, one line per object, so that the
     /// files of two players can be compared to find what differed first.
-    #[cfg(all(feature = "network", feature = "game_client"))]
+    #[cfg(feature = "network")]
     fn record_mismatch(&self, slot: u8) -> String {
         let mut reason = "The players' games no longer match, so the match was stopped.".to_owned();
         let path = std::path::Path::new("crashes")
@@ -664,7 +644,6 @@ impl CnCGameEngine {
                 }
                 // C++ ConnectionManager.cpp:639-652: enforce target_mask,
                 // observer visibility, and mute flags before displaying chat.
-                #[cfg(feature = "game_client")]
                 let (local_is_observer, sender_is_observer, sender_is_muted) = {
                     let lan = self.control.game_client.lan_setup();
                     let guard = crate::lock_or_recover(&lan);
@@ -677,8 +656,6 @@ impl CnCGameEngine {
                     let sender_muted = sender_slot.is_some_and(|s| s.is_muted());
                     (local_obs, sender_obs, sender_muted)
                 };
-                #[cfg(not(feature = "game_client"))]
-                let (local_is_observer, sender_is_observer, sender_is_muted) = (false, false, false);
                 if !crate::live_multiplayer::should_display_incoming_chat(
                     local_slot,
                     local_is_observer,
@@ -690,7 +667,7 @@ impl CnCGameEngine {
                 }
                 self.host_push_info_message(&format!("{sender_name}: {}", line.message));
             }
-            #[cfg(all(feature = "network", feature = "game_client"))]
+            #[cfg(feature = "network")]
             if out_of_sync_now {
                 // Two worlds that disagree never agree again: anything played
                 // from here on would be a different match on each computer.

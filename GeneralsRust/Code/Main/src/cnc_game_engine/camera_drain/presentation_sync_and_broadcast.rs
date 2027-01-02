@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(feature = "game_client")]
 use {
     super::render_ui_presentation::NameCache,
     super::tick_meta::{self, PublishedTickMeta},
@@ -9,13 +8,11 @@ use {
     game_client::core::game_client::{GameClient, NativeClientWorld, NativeParticleFrames},
 };
 
-#[cfg(feature = "game_client")]
 struct SnapshotClientWorld<'a> {
     meta: &'a super::tick_meta::PublishedTickMeta,
     pres: Option<&'a crate::presentation_frame::PresentationFrame>,
 }
 
-#[cfg(feature = "game_client")]
 impl game_client::core::game_client::NativeClientWorld for SnapshotClientWorld<'_> {
     fn visual_time(
         &mut self,
@@ -53,13 +50,11 @@ impl game_client::core::game_client::NativeClientWorld for SnapshotClientWorld<'
     }
 }
 
-#[cfg(feature = "game_client")]
 struct ClientWorldLoan<'a> {
     logic: &'a mut crate::game_logic::GameLogic,
     paused: bool,
 }
 
-#[cfg(feature = "game_client")]
 impl game_client::core::game_client::NativeClientWorld for ClientWorldLoan<'_> {
     fn visual_time(&mut self) -> game_client::core::GameClientResult<game_client::core::game_client::NativeVisualTime> {
         native_visual_time::observe_receiving(self.logic, self.paused, None)
@@ -93,7 +88,6 @@ impl CnCGameEngine {
     /// prune reports to. The installed frame stops listing those Objects, as
     /// C++ `GameClient::draw` only visits live Drawables. No animation or
     /// frame rebuild happens here.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_destroy_drawables_of_destroyed_objects(
         &mut self,
     ) -> Result<usize, String> {
@@ -124,7 +118,6 @@ impl CnCGameEngine {
     /// Drop Objects logic no longer has from the frame render reinstalls for
     /// every Draw (C++ `GameClient::draw` visits only live Drawables; fog
     /// ghosts are separate GhostObject draws, not the Object's Drawable).
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_forget_destroyed_objects_in_frame(
         &mut self,
         mut dead: Vec<u32>,
@@ -178,7 +171,6 @@ impl CnCGameEngine {
     /// Admit logic-origin material commands only after resolving this world's
     /// current complete Drawable association. The pending command remains on
     /// its host object until the receiving owner accepts the whole batch.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_prepare_presentation_materials(
         &mut self,
     ) -> Result<Vec<game_client::core::game_client::NativeMaterialObservation>, String> {
@@ -237,10 +229,7 @@ impl CnCGameEngine {
                 &mut self.game_logic,
                 self.current_player_id,
             )?;
-        #[cfg(feature = "game_client")]
-        {
-            env_frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
-        }
+        env_frame.dynamic_lights = self.control.game_client.dynamic_lights().to_vec();
         self.render.render_pipeline
             .set_presentation_frame(Some(env_frame.into()));
         Ok(())
@@ -295,10 +284,7 @@ impl CnCGameEngine {
             // TheRadar->forceOn + SetInGameChatType(EVERYONE).
             if self.presentation_or_boot_local_player_id() == Some(player_id) {
                 self.host_game_logic_mut().set_radar_forced(true);
-                #[cfg(feature = "game_client")]
-                {
-                    self.reset_control_bar_for_local_player();
-                }
+                self.reset_control_bar_for_local_player();
             }
         }
 
@@ -363,7 +349,6 @@ impl CnCGameEngine {
     ) {
         self.show_new_messages(frame);
         self.voice.eva_recipient.admit(&frame.eva.delivery);
-        #[cfg(feature = "game_client")]
         self.host_apply_presentation_control_bar(frame);
     }
 
@@ -477,7 +462,6 @@ impl CnCGameEngine {
 
     /// Main owns event intake, audio, presentation and frame pacing. Run the
     /// client prefix once, then let the display consume its prepared shell.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_tick_game_client_presentation_shell(&mut self) {
         if let Err(error) = self.prepare_client_shell() {
             self.application.native_display.fail_shell(error);
@@ -485,7 +469,6 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     fn prepare_client_shell(&mut self) -> Result<(), String> {
         self.application
@@ -651,7 +634,6 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(feature = "game_client")]
 fn apply_frame_overlays(
     client: &mut GameClient,
     pres: &crate::presentation_frame::PresentationFrame,
@@ -714,7 +696,6 @@ fn apply_frame_overlays(
     );
 }
 
-#[cfg(feature = "game_client")]
 pub(in crate::cnc_game_engine) fn presentation_shroud_status(
     v: crate::fow_rendering::ObjectVisibility,
 ) -> generals_sim::object::ObjectShroudStatus {

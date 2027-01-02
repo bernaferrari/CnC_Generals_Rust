@@ -341,16 +341,13 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
             }
             map.close_data_chunk();
             std::fs::write(&path, map.into_ckmp_bytes()).unwrap();
-            #[cfg(feature = "game_client")]
             #[derive(Default)]
             struct ParentRetirement {
                 retired: Vec<ObjectId>,
                 parent_token: std::sync::Weak<()>,
                 retirement_counts_at_discard: Vec<usize>,
             }
-            #[cfg(feature = "game_client")]
             impl crate::game_logic::NativeViewEffects for ParentRetirement {
-                #[cfg(feature = "game_client")]
                 fn body_visual_changed(
                     &mut self,
                     change: &crate::game_logic::NativeBodyVisualChange,
@@ -410,7 +407,6 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                     Ok(())
                 }
             }
-            #[cfg(feature = "game_client")]
             impl crate::game_logic::NativeMapAdmission for ParentRetirement {
                 fn discard_attempt(&mut self) -> Result<(), String> {
                     self.retirement_counts_at_discard.push(self.retired.len());
@@ -447,12 +443,8 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
 }
                 }
             }
-            #[cfg(feature = "game_client")]
             let mut receipt = ParentRetirement::default();
-            #[cfg(feature = "game_client")]
             let native = Some(&mut receipt as &mut dyn crate::game_logic::NativeMapAdmission);
-            #[cfg(not(feature = "game_client"))]
-            let native = None;
             let parent_id = world.next_object_id_for_snapshot();
             assert!(
                 !world
@@ -469,23 +461,20 @@ fn actual_map_rejects_nested_garrison_body_error_before_later_objects() {
                 ObjectId(parent_id.0.wrapping_add(1)),
                 "only the parent allocates: CheckedBad fails Body validation, following CheckedAfter never runs"
             );
-            #[cfg(feature = "game_client")]
-            {
-                assert_eq!(
-                    receipt.retired,
-                    vec![parent_id],
-                    "actual registered parent constructor is proved by its single physical retirement callback"
-                );
-                assert_eq!(
-                    receipt.retirement_counts_at_discard,
-                    vec![0, 1],
-                    "logical parent retirement precedes rejected native attempt discard"
-                );
-                assert!(
-                    receipt.parent_token.upgrade().is_none(),
-                    "clean rejection leaves no parent lifetime owner"
-                );
-            }
+            assert_eq!(
+                receipt.retired,
+                vec![parent_id],
+                "actual registered parent constructor is proved by its single physical retirement callback"
+            );
+            assert_eq!(
+                receipt.retirement_counts_at_discard,
+                vec![0, 1],
+                "logical parent retirement precedes rejected native attempt discard"
+            );
+            assert!(
+                receipt.parent_token.upgrade().is_none(),
+                "clean rejection leaves no parent lifetime owner"
+            );
             assert!(
                 world.host_objects().registered_is_empty(),
                 "rejected map retires its already constructed parent"
@@ -577,7 +566,6 @@ fn exact_script_propagates_nested_garrison_error_before_following_action() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn native_world_requires_receiver_but_same_id_headless_peer_remains_independent() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(

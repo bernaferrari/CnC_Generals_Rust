@@ -922,7 +922,7 @@ fn spawn_detector_particle(
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod authored_scan_feedback_tests {
     use super::*;
     use crate::game_logic::ScriptPresentationEffects;

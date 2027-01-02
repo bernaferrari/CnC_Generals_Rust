@@ -59,7 +59,6 @@ pub(super) fn logical_surface_extent(
 }
 
 /// Convert logical draw edges to the pixel rectangle in a backing capture.
-#[cfg(any(test, feature = "game_client"))]
 pub(super) fn capture_rect_from_window_points(
     [left, top, right, bottom]: [i32; 4],
     logical: (u32, u32),
@@ -191,7 +190,6 @@ fn macos_make_key_and_accept_mouse(window: &HostWindow) {
 pub(super) fn update_iconic_state_and_wake_audio(
     window: &HostWindow,
     minimized: &mut bool,
-    #[cfg(feature = "game_client")]
     manager: &mut crate::subsystem_manager::SubsystemManager,
 ) {
     let was_minimized = *minimized;
@@ -199,7 +197,6 @@ pub(super) fn update_iconic_state_and_wake_audio(
 
     if was_minimized && !*minimized {
         info!("Window exited iconic/minimized state");
-        #[cfg(feature = "game_client")]
         if let Some(audio) = manager.get_mut::<AudioManagerSubsystem>() {
             audio.wake_after_iconic_return();
         }
@@ -682,7 +679,7 @@ pub struct CnCGameEngine {
     pub(crate) simulation: SimulationDriver,
     pub(crate) effects: ScreenEffects,
     pub(crate) saves: SaveSession,
-    #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) rewind: super::rewind::Rewind,
     pub(crate) match_view: PublishedMatch,
     pub(crate) local: LocalCommandFacts,
@@ -702,7 +699,6 @@ pub struct CnCGameEngine {
     pub(crate) outcome: MatchOutcome,
 }
 
-#[cfg(feature = "game_client")]
 impl Drop for CnCGameEngine {
     fn drop(&mut self) {
         // Join before the client (which drops before the worker field) needs
@@ -787,7 +783,6 @@ pub(crate) struct StartupCameraDefaults {
     pub(crate) max_camera_height: f32,
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn register_command_list_bootstrap() {
     use game_client::message_stream::command_list::get_command_list;
     use game_engine::common::message_stream::SubsystemInterface;
@@ -798,13 +793,9 @@ pub(super) fn register_command_list_bootstrap() {
     });
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn register_real_game_client_bootstrap() {
     register_command_list_bootstrap();
 }
-
-#[cfg(not(feature = "game_client"))]
-pub(super) fn register_real_game_client_bootstrap() {}
 
 /// Lets a host that renders less often than it simulates skip the
 /// presentation build (and client presentation shell) on frames it will not
@@ -877,7 +868,6 @@ mod presentation_defer_tests {
 
 /// Only rows actually admitted by the client qualify for retention. A worker
 /// can finish several ticks while the client is still drawing a previous one.
-#[cfg(feature = "game_client")]
 #[derive(Default)]
 pub(crate) struct SettledDrawables {
     pub(super) rows: Vec<

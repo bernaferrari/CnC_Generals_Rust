@@ -34,7 +34,6 @@ fn missile(id: ObjectId, delay: u32) -> Projectile {
     p.bind_authored_flight(p.position, p.target_position, p.speed, |_, _| None);
     p
 }
-#[cfg(feature = "game_client")]
 fn admit_shake(world: &mut GameLogic) {
     assert_eq!(
         world.admit_fx_source(
@@ -53,7 +52,6 @@ fn reveal_object(world: &GameLogic, id: ObjectId) {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn native_ignition_is_delayed_once_and_uses_receiving_view_after_restore() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
@@ -187,7 +185,6 @@ fn ignition_callback_observes_unarmed_event_pose_before_exhaust_and_attack() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn native_garrison_hit_uses_building_pose_and_suppresses_normal_detonation() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
@@ -314,7 +311,6 @@ fn no_authored_ignition_fx_still_observes_pose_without_an_effect_callback() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn native_ignition_fx_uses_receiving_visibility_for_matching_ids() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),
@@ -352,7 +348,6 @@ fn native_ignition_fx_uses_receiving_visibility_for_matching_ids() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 fn detonation_fx_flushes_before_body_damage_and_empties_deferred_queue() {
     // C++ Weapon.cpp:889-949 — ProjectileDetonationFX/OCL before Body damage.
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(

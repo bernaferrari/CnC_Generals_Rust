@@ -1162,7 +1162,6 @@ mod water_area_tests {
         );
         assert!(frozen.is_river);
         assert_eq!(frozen.river_start, 2);
-        #[cfg(feature = "game_client")]
         assert_eq!(
             frozen.to_terrain_water_area().points[0],
             [-22.0, 21.0, 577.0]

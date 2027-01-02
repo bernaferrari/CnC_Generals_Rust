@@ -188,7 +188,7 @@ impl GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod receiving_roster_relationship_tests {
     use super::*;
     use crate::game_logic::{Player, Team};

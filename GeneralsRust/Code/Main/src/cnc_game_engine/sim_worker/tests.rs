@@ -1,20 +1,17 @@
 use super::*;
 
-#[cfg(feature = "game_client")]
 #[test]
 #[ignore = "native GPU and game services"]
 fn stalled_display_keeps_ticking_until_the_requested_observation() {
     stalled_display(Stall::Ordinary);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 #[ignore = "native GPU and game services"]
 fn skipped_snapshots_retain_coincident_surface_hits_once() {
     stalled_display(Stall::Strike);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 #[ignore = "native GPU and game services"]
 fn waiting_input_stops_an_overdue_batch_after_the_current_tick() {
@@ -22,14 +19,12 @@ fn waiting_input_stops_an_overdue_batch_after_the_current_tick() {
     stalled_display(Stall::Overdue { reserved: true });
 }
 
-#[cfg(feature = "game_client")]
 enum Stall {
     Ordinary,
     Strike,
     Overdue { reserved: bool },
 }
 
-#[cfg(feature = "game_client")]
 fn stalled_display(case: Stall) {
     let strike = matches!(case, Stall::Strike);
     let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
@@ -254,7 +249,6 @@ fn stalled_display(case: Stall) {
     assert!(!worker.is_in_flight());
 }
 
-#[cfg(feature = "game_client")]
 fn run_without_host_polls(
     worker: &mut SimWorker,
     mut job: Box<SimTickAndPublishJob>,
@@ -286,7 +280,6 @@ fn run_without_host_polls(
     tick
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn burst_handoff_keeps_the_last_turn_before_forced_or_expired_collection() {
     use crate::game_logic::{KindOf, Team, ThingTemplate};
@@ -338,7 +331,6 @@ fn burst_handoff_keeps_the_last_turn_before_forced_or_expired_collection() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     let mut worker = SimWorker::spawn().unwrap();
@@ -418,7 +410,6 @@ fn fresh_steps_bound_backlog_and_never_count_interpolated_draws() {
     assert_eq!(worker.draws.elapsed, elapsed);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() {
     let mut worker = SimWorker::spawn().unwrap();
@@ -448,7 +439,6 @@ fn surface_rollbacks_compare_adjacent_submissions_without_recounting_recovery() 
     assert_eq!(worker.draws.reversals.ticks, 1);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn sim_worker_spawns_and_stops_cleanly() {
     let worker = SimWorker::spawn().expect("SimWorker should spawn cleanly");
@@ -457,7 +447,6 @@ fn sim_worker_spawns_and_stops_cleanly() {
     drop(worker);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn late_host_cannot_skip_checkpoints_orders_or_overflow_effect_queue() {
     let mut backlog = TickBacklog::default();
@@ -480,7 +469,6 @@ fn late_host_cannot_skip_checkpoints_orders_or_overflow_effect_queue() {
     assert_eq!(backlog.effects[0].0.audio_receipts, [123]);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn missed_draws_deliver_repeated_radar_and_beacon_receipts_in_order_once() {
     use crate::game_logic::RadarKind;
@@ -538,7 +526,6 @@ fn missed_draws_deliver_repeated_radar_and_beacon_receipts_in_order_once() {
     assert_eq!(next.messages.beacons, [positions[3]]);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn missed_draws_retain_script_messages_once_in_publication_order() {
     let mut world = GameLogic::new();
@@ -562,7 +549,6 @@ fn missed_draws_retain_script_messages_once_in_publication_order() {
     assert!(feed.unread(1, &latest).is_empty());
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn missed_draws_retain_order_without_replaying_a_peer_or_resolving_old_audio() {
     let mut world = GameLogic::new();
@@ -715,7 +701,7 @@ fn lead_time_deadline_admits_thirty_ticks_per_second() {
     assert_eq!(admitted, 30);
 }
 
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn idle_worker_does_not_own_the_world_that_happened_to_spawn_it() {
     let caller = GameLogic::new();
@@ -728,7 +714,6 @@ fn idle_worker_does_not_own_the_world_that_happened_to_spawn_it() {
     drop(worker);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn gunfire_history_follows_each_publication_not_the_recycled_buffer() {
     use game_client::effects::particle_renderer::SmokingHull;
@@ -750,7 +735,6 @@ fn gunfire_history_follows_each_publication_not_the_recycled_buffer() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn in_flight_publication_keeps_the_displayed_gas() {
     let mut display = crate::cnc_game_engine::ScreenEffects::default();
@@ -764,7 +748,6 @@ fn in_flight_publication_keeps_the_displayed_gas() {
     assert!(display.gas_banks.is_empty());
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn same_id_hull_cannot_survive_world_replacement_or_revive_from_spare() {
     use game_client::effects::particle_renderer::SmokingHull;
@@ -782,7 +765,6 @@ fn same_id_hull_cannot_survive_world_replacement_or_revive_from_spare() {
     assert_eq!(right.gunfire.hulls, [SmokingHull::new(8., 0., 17)]);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn cached_particle_draw_survives_publication_only_in_its_own_world() {
     use crate::graphics::render_pipeline::NativeParticleFrame;

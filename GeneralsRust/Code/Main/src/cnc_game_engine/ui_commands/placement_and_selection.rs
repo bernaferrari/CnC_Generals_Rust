@@ -32,7 +32,6 @@ impl CnCGameEngine {
         {
             self.game_logic.clear_special_power_construction(source);
         }
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.place_build_available(None, None);
         }
@@ -138,7 +137,6 @@ impl CnCGameEngine {
     }
 
     pub(super) fn sync_attack_move_mode(&mut self, enabled: bool) {
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.set_attack_move_to_mode(enabled);
         }
@@ -259,7 +257,6 @@ impl CnCGameEngine {
             footprint_half_extents,
             preview_code: crate::game_logic::host_production_buildable_command_residual::LBC_OK,
         });
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.place_build_available(Some(template_name.to_owned()), source.map(|id| id.0));
         }

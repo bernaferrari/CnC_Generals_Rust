@@ -423,14 +423,12 @@ fn world_scenarios_crash_saved_mid_fall_crushes_the_same_bodies() {
 
 // The steering patience counter can retain up to 190 ticks after moving.
 // Measure uninterrupted time near a fixed ground position independently.
-#[cfg(feature = "game_client")]
 #[derive(Clone, Default)]
 struct RouteWatch {
     anchor: Option<Vec3>,
     ticks: u32,
 }
 
-#[cfg(feature = "game_client")]
 impl RouteWatch {
     fn observe(&mut self, active_position: Option<Vec3>) {
         if let (Some(anchor), Some(at)) = (self.anchor, active_position)
@@ -448,7 +446,6 @@ impl RouteWatch {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn route_watch_requires_ninety_complete_ticks_with_an_active_target() {
     let mut watch = RouteWatch::default();
@@ -464,7 +461,6 @@ fn route_watch_requires_ninety_complete_ticks_with_an_active_target() {
     assert_eq!(watch.ticks, 0);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn route_watch_resets_on_cumulative_ground_displacement() {
     let mut watch = RouteWatch::default();
@@ -481,7 +477,6 @@ fn route_watch_resets_on_cumulative_ground_displacement() {
 /// observing every completed tick as the native host does. Prints the mean
 /// logic tick, the `WorldEnvironment::observe_travel_tick` cost, the
 /// per-frame `observe` cost and the field footprint.
-#[cfg(feature = "game_client")]
 #[test]
 #[ignore = "measurement: run with --ignored --nocapture in release"]
 fn world_scenarios_crowded_enhanced_tick_cost() {

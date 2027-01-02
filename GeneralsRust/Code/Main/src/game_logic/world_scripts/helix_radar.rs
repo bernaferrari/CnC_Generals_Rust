@@ -72,10 +72,10 @@ include!("helix_radar/radar_and_spy.rs");
 include!("helix_radar/countermeasures.rs");
 include!("helix_radar/tests.rs");
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "radar_grid_owner_tests.rs"]
 mod radar_grid_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "helix_firestorm_owner_tests.rs"]
 mod helix_firestorm_owner_tests;

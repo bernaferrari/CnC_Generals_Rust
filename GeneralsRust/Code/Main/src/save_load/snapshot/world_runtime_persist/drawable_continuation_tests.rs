@@ -92,7 +92,6 @@ fn rate_only_drawables_keep_their_motion_block_without_a_client() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn pending_stealth_clear_overrides_the_previous_client_pass_after_load() {
     use game_client::core::game_client::{DrawableId, GameClient};
@@ -156,7 +155,6 @@ fn pending_stealth_clear_overrides_the_previous_client_pass_after_load() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn client_preserves_allocated_zero_motion_and_effective_stealth_independently() {
     use game_client::core::game_client::{DrawableId, GameClient};
@@ -196,7 +194,6 @@ fn client_preserves_allocated_zero_motion_and_effective_stealth_independently() 
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn live_client_replaces_saved_icon_deadlines_even_when_the_last_icon_expires() {
     use game_client::core::game_client::{DrawableId, GameClient};
@@ -237,7 +234,6 @@ fn live_client_replaces_saved_icon_deadlines_even_when_the_last_icon_expires() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn live_icons_keep_animation_identity_with_and_without_a_deadline() {
     use game_client::drawable::drawable::Anim2DIcon;
@@ -315,7 +311,6 @@ fn malformed_drawable_records_fail_before_replacing_the_live_world() {
     }
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn compact_visual_restore_resets_stale_motion_and_material_overlay() {
     use game_client::drawable::{BasicDrawable, DrawableId};

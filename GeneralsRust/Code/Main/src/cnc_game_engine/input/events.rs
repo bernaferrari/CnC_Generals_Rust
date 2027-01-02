@@ -1,6 +1,5 @@
 /// Losing focus drops held buttons and double-click history. Retain the
 /// cursor position so the first motion back has no artificial delta.
-#[cfg(feature = "game_client")]
 fn cancel_mouse_device_capture(state: &mut game_client::input::mouse::MouseState) {
     let (x, y) = state.position();
     state.reset();
@@ -61,7 +60,6 @@ fn escape_cancels_one_formation_and_never_rearms_on_repeat() {
 impl CnCGameEngine {
     /// Show a line in the message list of the battlefield (`InGameUI::message`).
     pub(super) fn host_push_info_message(&mut self, text: &str) {
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.push_hud_message_at(text.to_owned(), self.game_logic.get_frame());
         }
@@ -106,15 +104,8 @@ impl CnCGameEngine {
     /// C++ `TheGameText->fetch(key, &exists)` against this engine's receiving
     /// GameClient catalog (CSF plus the admitted map.str), never the ambient one.
     pub(super) fn receiving_game_text(&mut self, key: &str) -> (String, bool) {
-        #[cfg(feature = "game_client")]
-        {
-            crate::write_or_recover(self.control.game_client.game_text_store())
-                .fetch_with_exists_owned(key)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            (format!("MISSING: '{}'", key.trim()), false)
-        }
+        crate::write_or_recover(self.control.game_client.game_text_store())
+            .fetch_with_exists_owned(key)
     }
 
     pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
@@ -146,19 +137,16 @@ impl CnCGameEngine {
 
             // Resize the displayed view now. The returning camera needs only
             // the latest logical extent, never the backing texture dimensions.
-            #[cfg(feature = "game_client")]
             if self.game_logic.is_simulating() {
                 self.simulation.pending_viewport_size = Some((logical_w, logical_h));
             }
             self.resize_tactical_camera(logical_w, logical_h);
-            #[cfg(feature = "game_client")]
             if let Some(mouse) = self.control.game_client.input_mouse_mut() {
                 mouse.set_mouse_limits(logical_w, logical_h);
             }
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn apply_deferred_camera_resize(&mut self) {
         if let Some((width, height)) = self.simulation.pending_viewport_size.take() {
             self.resize_tactical_camera(width, height);
@@ -166,10 +154,7 @@ impl CnCGameEngine {
     }
 
     fn resize_tactical_camera(&mut self, width: u32, height: u32) {
-        #[cfg(feature = "game_client")]
         let camera = self.game_logic.displayed_camera_mut();
-        #[cfg(not(feature = "game_client"))]
-        let camera = &mut self.game_logic.view.session_view.camera;
         if let Err(error) = camera.resize_display(width, height) {
             warn!("Tactical view resize rejected: {error}");
         }
@@ -217,7 +202,6 @@ impl CnCGameEngine {
             // WinMain.cpp WM_KILLFOCUS. The button-up may belong to another
             // window, so discard the gesture without running any release action.
             self.cancel_world_pointer_capture();
-            #[cfg(feature = "game_client")]
             if let Some(mouse) = self.control.game_client.input_mouse_mut() {
                 cancel_mouse_device_capture(mouse.state_mut());
             }
@@ -591,7 +575,6 @@ impl CnCGameEngine {
         self.pointer.mouse_cursor_seen = true;
         self.admit_delivered_camera_cursor();
 
-        #[cfg(feature = "game_client")]
         self.inject_game_client_mouse_move(logical_x, logical_y);
         if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             mouse.set_cursor_tooltip(String::new(), None, None, None);
@@ -626,10 +609,7 @@ impl CnCGameEngine {
         if self.game_logic.is_simulating() {
             self.sync_sim_worker()?;
         }
-        #[cfg(feature = "game_client")]
-        {
-            self.inject_game_client_mouse_button(button, pressed);
-        }
+        self.inject_game_client_mouse_button(button, pressed);
         let in_world = matches!(self.transition.current_state, GameState::InGame | GameState::Paused);
         // A click may arrive after the camera moved without a new CursorMoved
         // event (keyboard/edge scroll, rotation, script camera).  Refresh the

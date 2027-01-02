@@ -33,7 +33,6 @@ impl EngineStartup {
             max_stall_duration: Duration::ZERO,
             health_summary_logged: false,
             loading_overlay_active: false,
-            #[cfg(feature = "game_client")]
             active_load_screen: None,
             fps_rollback: None,
         }
@@ -44,7 +43,6 @@ impl ShellSession {
     fn capture_application() -> Self {
         Self {
             shell_menu_active: false,
-            #[cfg(feature = "game_client")]
             replay_metadata_limits: game_client::gui::replay_menu::replay_metadata_limits(),
             menu_loading_tick_accumulator: Duration::ZERO,
             menu_loading_last_tick: Instant::now(),

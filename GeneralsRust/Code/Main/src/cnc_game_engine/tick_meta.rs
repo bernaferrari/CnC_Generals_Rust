@@ -17,7 +17,6 @@ use std::sync::Arc;
 /// channel and drains at the start of each simulation tick.
 #[derive(Debug, Clone)]
 pub(in crate::cnc_game_engine) enum SimFeedback {
-    #[cfg(feature = "game_client")]
     AckSecondMaterialPass {
         object_id: ObjectId,
         expected: f32,
@@ -50,15 +49,10 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     pub radar_terrain_average_z: f32,
     publication: Arc<ScenePublication>,
     viewer: u32,
-    #[cfg(feature = "game_client")]
     pub(super) materials: Option<super::presentation_materials::MaterialBatch>,
-    #[cfg(feature = "game_client")]
     pub visual_time: Result<game_client::core::game_client::NativeVisualTime, String>,
-    #[cfg(feature = "game_client")]
     pub drawable_policy: game_client::core::game_client::ReceivingDrawablePolicy,
-    #[cfg(feature = "game_client")]
     pub terrain: Option<Arc<super::native_frame_receiver::PublishedTerrain>>,
-    #[cfg(feature = "game_client")]
     pub waypoint_paths: crate::presentation_frame::waypoint_overlay::WaypointSnapshot,
 }
 
@@ -74,7 +68,6 @@ impl PublishedTickMeta {
     }
 }
 
-#[cfg(feature = "game_client")]
 impl PublishedTickMeta {
     pub(super) fn radar_owner(&self) -> &Arc<()> {
         &self.publication.radar_owner
@@ -181,14 +174,9 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     let object_hotkey_group = hotkey_groups(logic, current_player_id);
     let promotion_template = promotion_template(logic).map(str::to_owned);
 
-    #[cfg(feature = "game_client")]
     let time_frozen = super::native_visual_time::simulation_frozen(logic, game_paused);
-    #[cfg(not(feature = "game_client"))]
-    let time_frozen = game_paused;
 
-    #[cfg(feature = "game_client")]
     let visual_time = super::native_visual_time::observe_receiving(logic, game_paused, None);
-    #[cfg(feature = "game_client")]
     let drawable_policy = super::native_view_effects::receiving_native_drawable_policy_for(logic);
 
     let (letterbox_visibility, letterbox_delivered_synchronously) =
@@ -196,7 +184,6 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
 
     let radar_terrain_average_z = logic.radar().terrain_average_z();
 
-    #[cfg(feature = "game_client")]
     let waypoint_paths = if include_decoupled_render_snapshots {
         crate::presentation_frame::waypoint_overlay::WaypointSnapshot::capture(
             logic,
@@ -205,8 +192,6 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
     } else {
         Default::default()
     };
-    #[cfg(not(feature = "game_client"))]
-    let _ = include_decoupled_render_snapshots;
 
     Ok(PublishedTickMeta {
         epoch,
@@ -226,19 +211,14 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         radar_terrain_average_z,
         publication: Arc::clone(&pres.publication),
         viewer: current_player_id,
-        #[cfg(feature = "game_client")]
         materials: None,
-        #[cfg(feature = "game_client")]
         visual_time,
-        #[cfg(feature = "game_client")]
         drawable_policy,
-        #[cfg(feature = "game_client")]
         terrain: include_decoupled_render_snapshots.then(|| {
             Arc::new(super::native_frame_receiver::PublishedTerrain::capture(
                 logic,
             ))
         }),
-        #[cfg(feature = "game_client")]
         waypoint_paths,
     })
 }
@@ -249,7 +229,6 @@ pub(in crate::cnc_game_engine) fn apply_sim_feedback_item(
     item: SimFeedback,
 ) {
     match item {
-        #[cfg(feature = "game_client")]
         SimFeedback::AckSecondMaterialPass {
             object_id,
             expected,
@@ -271,7 +250,6 @@ impl CnCGameEngine {
     /// Both simulation admission and retained draws require the same publication.
     /// A replacement map can reuse frame numbers, and a freshly seeded frame
     /// can precede the first capture of terrain and particle data.
-    #[cfg(feature = "game_client")]
     pub(super) fn published_render_meta(&self) -> Option<&Arc<PublishedTickMeta>> {
         let frame = self.last_presentation_frame.as_ref()?;
         self.simulation.last_tick_meta.as_ref().filter(|meta| {
@@ -287,14 +265,11 @@ impl CnCGameEngine {
         // The very first host publication must be usable while the next
         // step owns GameLogic. Waiting for a worker publication here would
         // make the full worker depend on a second publish-only worker tick.
-        #[cfg(feature = "game_client")]
         let prepare_draw = self.full_tick_requested()
             && self.transition.current_state == super::GameState::InGame
             && self.live_multiplayer.is_none()
             && self.replay.seek_target.is_none()
             && self.host.golden_capture.is_none();
-        #[cfg(not(feature = "game_client"))]
-        let prepare_draw = false;
         capture_published_tick_meta_from_logic(
             &mut self.game_logic,
             pres,
@@ -324,7 +299,7 @@ impl CnCGameEngine {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn published_waypoint_overlay_keeps_the_receiving_worlds_enemy_goal() {
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
@@ -385,7 +360,7 @@ fn published_waypoint_overlay_keeps_the_receiving_worlds_enemy_goal() {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[test]
 fn worker_materials_only_drain_for_their_own_publication() {
     let mut world = GameLogic::new();

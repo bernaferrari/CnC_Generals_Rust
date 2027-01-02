@@ -84,14 +84,14 @@ mod team_transfer_owner_tests;
 #[cfg(test)]
 mod produced_mine_order_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod armor_fx_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod authored_die_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod crate_drop_owner_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 mod collision_weapon_owner_tests;

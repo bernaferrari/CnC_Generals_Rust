@@ -101,7 +101,6 @@ fn staged_restore_rejects_unavailable_map_before_snapshot_restore() {
     );
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn malformed_client_chunk_rejects_candidate_before_touching_live_client() {
     // Core compatibility script globals remain process-owned; each fixture
@@ -225,7 +224,6 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                     ..Default::default()
                 }],
             };
-            #[cfg(feature = "game_client")]
             let save_result = {
                 let mut client =
                     game_client::core::game_client::GameClient::new().expect("source client");
@@ -238,14 +236,6 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                     crate::save_load::SaveRequest::new("valid_map", &source, &info)
                         .with_client_drawables(client_drawables.clone())
                         .with_client(&mut client),
-                )
-            };
-            #[cfg(not(feature = "game_client"))]
-            let save_result = {
-                let info = save_info("valid_map", map_name.clone());
-                saves.save(
-                    crate::save_load::SaveRequest::new("valid_map", &source, &info)
-                        .with_client_drawables(client_drawables.clone()),
                 )
             };
             save_result.expect("write valid staged restore save");
@@ -266,14 +256,11 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             // A client save carries CHUNK_ParticleSystem (GameState.cpp
             // snapshot blocks); the receiving particle manager is the detached
             // native presentation owner the application stages with.
-            #[cfg(feature = "game_client")]
             let (_gpu, mut native_graphics, mut native_pipeline) = staged_native_fixture_gpu();
             let mut restored_native =
                 super::super::super::map_native_admission::NativeMapCandidate::with_epoch(904);
-            #[cfg(feature = "game_client")]
             let mut restored_retirement =
                 game_client::core::game_client::NativeParticleRetirementService;
-            #[cfg(feature = "game_client")]
             let mut restored_attempt = restored_native
                 .attempt(
                     native_pipeline.borrow_native_draw_services(),
@@ -284,11 +271,8 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                     None,
                 )
                 .unwrap();
-            #[cfg(feature = "game_client")]
             let restored_receiver =
                 Some(&mut restored_attempt as &mut dyn crate::game_logic::NativeMapAdmission);
-            #[cfg(not(feature = "game_client"))]
-            let restored_receiver = None;
             let mut restored = SaveFileManager::stage_saved_world_for_restore(
                 &mut saves,
                 "valid_map",
@@ -308,7 +292,6 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 restored_receiver,
             )
             .expect("saved map should load before restore");
-            #[cfg(feature = "game_client")]
             drop(restored_attempt);
             restored.native_map = restored_native;
             let restored_probe = restored
@@ -357,7 +340,6 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 restored.client_drawables, client_drawables,
                 "staged restore must carry the renderer companion to the commit boundary"
             );
-            #[cfg(feature = "game_client")]
             crate::save_load::snapshot::validate_game_client_archive(
                 restored
                     .game_client_archive
@@ -397,7 +379,6 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
                 restored_ai.base_center,
                 Some(glam::Vec3::new(47.0, 0.0, -31.0))
             );
-            #[cfg(feature = "game_client")]
             discard_staged_native_fixture(
                 &mut restored.native_map,
                 &mut native_graphics,
@@ -571,7 +552,6 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 "rollback fixture has actual live map Objects"
             );
 
-            #[cfg(feature = "game_client")]
             let mut live_client = {
                 let mut client = Box::new(
                     game_client::core::game_client::GameClient::new().expect("live client"),
@@ -580,15 +560,12 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 client.set_frame(777);
                 client
             };
-            #[cfg(feature = "game_client")]
             let staged_client_bytes = {
                 let mut saved = game_client::core::game_client::GameClient::new()
                     .expect("saved client payload");
                 saved.set_frame(42);
                 Some(saved.capture_archive().expect("valid client archive"))
             };
-            #[cfg(not(feature = "game_client"))]
-            let staged_client_bytes: Option<game_client::core::game_client::GameClientArchive> = None;
 
             let retained_ai_definitions = source.definitions.map_definitions.ai_definitions.snapshot();
             source
@@ -700,7 +677,6 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 "failed candidate must leave live AI definitions unchanged"
             );
 
-            #[cfg(feature = "game_client")]
             assert_eq!(
                 live_client.get_frame(),
                 777,

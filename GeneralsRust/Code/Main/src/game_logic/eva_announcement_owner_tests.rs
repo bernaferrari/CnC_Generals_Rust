@@ -79,7 +79,6 @@ fn eva_announcement_owner_tests_rejected_detached_load_keeps_live_receipt() {
     assert_eq!(live.take_eva_requests(), vec![EvaEvent::GeneralLevelUp]);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn eva_announcement_owner_tests_frozen_context_preserves_defeated_local_player() {
     use crate::game_logic::{Player, Team};

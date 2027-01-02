@@ -290,6 +290,6 @@ mod tests;
 #[path = "camera_continuation/record_tests.rs"]
 mod record_tests;
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "camera_continuation/filter_owner_tests.rs"]
 mod filter_owner_tests;

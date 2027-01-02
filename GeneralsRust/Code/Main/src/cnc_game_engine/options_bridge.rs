@@ -7,12 +7,9 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 
 use super::*;
-#[cfg(feature = "game_client")]
 use game_client::gui::options_host_bridge::{HostOptionsRequest, TerrainLodEffect};
-#[cfg(feature = "game_client")]
 use game_engine::common::game_lod::SessionStaticLodResult;
 
-#[cfg(feature = "game_client")]
 fn apply_receiving_static_detail(
     lighting: &mut crate::game_logic::lighting_rules::LightingDefinitions,
     renderer: &mut crate::graphics::render_pipeline::RenderPipeline,
@@ -32,7 +29,6 @@ fn apply_receiving_static_detail(
     }
 }
 
-#[cfg(feature = "game_client")]
 pub(super) fn receiving_terrain_lod<'a>(
     lighting: &'a mut crate::game_logic::lighting_rules::LightingDefinitions,
     renderer: &'a mut crate::graphics::render_pipeline::RenderPipeline,
@@ -91,10 +87,8 @@ pub(super) fn clamp_move_rmb_scroll_anchor(
     }
 }
 
-#[cfg(feature = "game_client")]
 use crate::lock_or_recover;
 
-#[cfg(feature = "game_client")]
 impl CnCGameEngine {
     /// Apply OptionsMenu updates without routing them through legacy GameLogic.
     ///

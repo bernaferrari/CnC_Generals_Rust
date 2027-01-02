@@ -1,10 +1,9 @@
 use super::*;
 
-#[cfg(all(any(test, feature = "internal"), feature = "game_client"))]
+#[cfg(test)]
 use crate::lock_or_recover;
 
 impl CnCGameEngine {
-    #[cfg(feature = "game_client")]
     pub(super) fn admit_pending_native_terrain_trees(&mut self) {
         let (mut poses, terrain) = self.render.render_pipeline.borrow_native_installed_poses_and_terrain();
         if let Some(terrain) = terrain {
@@ -29,7 +28,7 @@ impl CnCGameEngine {
         // C++ GameState::saveGame (GameState.cpp:547-597): HUD
         // GUI:GameSaveComplete on success; MessageBoxOk(GUI:Error,
         // GUI:ErrorSavingGame) after a write failure.
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         if result.is_ok() {
             self.publish_save_preview(&save_path, save_info);
         }
@@ -47,7 +46,6 @@ impl CnCGameEngine {
         self.acquire_host_world("capture save")?;
         // DrawEvents marks chirps once before saving. Rendering sends immutable
         // receipts; admit them to this session before serializing soundPlayed.
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             super::super::run_loop::admit_radar_presentations(
                 &mut self.game_logic,
@@ -56,7 +54,6 @@ impl CnCGameEngine {
         }
         // C++ Drawable transform changes have already registered trees when
         // save runs. Finish the receiving queue even before the first draw.
-        #[cfg(feature = "game_client")]
         self.admit_pending_native_terrain_trees();
         // Single save authority boundary.
         // Capture the renderer-owned Drawable companion at the same host
@@ -88,14 +85,12 @@ impl CnCGameEngine {
         let request = crate::save_load::SaveRequest::new(slot, &self.game_logic, save_info)
             .with_client_drawables(client_drawables)
             .with_session_state(client_save);
-        #[cfg(feature = "game_client")]
         let request = request
             .with_client(&mut self.control.game_client)
             .with_terrain(self.render.render_pipeline.native_terrain());
         self.saves.save_file_manager.capture_save(request).map_err(|error| error.to_string())
     }
 
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn host_save_campaign_checkpoint(
         &mut self,
         checkpoint: game_client::gui::campaign_launch_host_bridge::CampaignCheckpoint,
@@ -125,7 +120,6 @@ impl CnCGameEngine {
         save_path: &std::path::Path,
         result: &Result<(), String>,
     ) {
-        #[cfg(feature = "game_client")]
         match result {
             Ok(()) => {
                 let message = self.receiving_game_text("GUI:GameSaveComplete").0;
@@ -144,8 +138,6 @@ impl CnCGameEngine {
                 return;
             }
         }
-        #[cfg(not(feature = "game_client"))]
-        let _ = (save_path, result);
     }
 
     /// Single load authority boundary.
@@ -197,15 +189,10 @@ impl CnCGameEngine {
             .validate_admission()
             .map_err(HostLoadFailure::Staging)?;
         let active_mode = self.game_logic.game_mode();
-        #[cfg(feature = "game_client")]
         let mut candidate = super::super::map_native_admission::NativeMapCandidate::with_epoch(
             self.next_native_world_epoch(),
         );
-        #[cfg(not(feature = "game_client"))]
-        let candidate = Default::default();
-        #[cfg(feature = "game_client")]
         let mut retirement = game_client::core::game_client::NativeParticleRetirementService;
-        #[cfg(feature = "game_client")]
         let mut attempt = candidate
             .attempt(
                 self.render.render_pipeline.borrow_native_draw_services(),
@@ -223,14 +210,10 @@ impl CnCGameEngine {
             active_mode,
             campaign_context,
             RestoreBaseline::from_world(&self.game_logic),
-            #[cfg(feature = "game_client")]
             Some(&mut attempt),
-            #[cfg(not(feature = "game_client"))]
-            None,
         );
         // The attempt borrows the candidate. Staging already retires failed
         // resources, so only transfer ownership here.
-        #[cfg(feature = "game_client")]
         drop(attempt);
         let mut staged = match result {
             Ok(staged) => staged,
@@ -249,7 +232,6 @@ impl CnCGameEngine {
             }
             return Err(failure);
         }
-        #[cfg(feature = "game_client")]
         if let Some(state) = staged.campaign_state.as_ref()
             && let Err(reason) = self
                 .control
@@ -266,25 +248,8 @@ impl CnCGameEngine {
             }
             return Err(HostLoadFailure::Staging(reason));
         }
-        #[cfg(not(feature = "game_client"))]
-        if staged
-            .campaign_state
-            .as_ref()
-            .is_some_and(crate::save_load::campaign_state_requires_owner)
-        {
-            let reason = "campaign save requires a receiving campaign owner".to_string();
-            if let Err(cleanup) =
-                self.reject_receiving_world_candidate(staged.logic, staged.native_map)
-            {
-                return Err(HostLoadFailure::Staging(format!(
-                    "{reason}; rejecting campaign candidate: {cleanup}"
-                )));
-            }
-            return Err(HostLoadFailure::Staging(reason));
-        }
         let save_info = staged.info.clone();
         self.host_replace_staged_restore_world(staged, entry)?;
-        #[cfg(feature = "game_client")]
         {
             let source = self.game_logic.scenario.map_load.map_definition_source.as_deref()
                 .unwrap_or_else(|| self.game_logic.get_current_map_name());
@@ -304,7 +269,6 @@ impl CnCGameEngine {
 
     /// C++ `GameState::loadGame` user feedback (`GameState.cpp:695-712`).
     fn surface_load_game_ui_feedback(&mut self, save_path: &std::path::Path) {
-        #[cfg(feature = "game_client")]
         {
             #[cfg(gpui_menu_native)]
             let save_path = if self.application.gpui_menu.as_ref().is_some_and(|host| host.restore.is_some()) {
@@ -321,8 +285,6 @@ impl CnCGameEngine {
                 .with_ui_effects(Some(facts), |effects| {
                 });
         }
-        #[cfg(not(feature = "game_client"))]
-        let _ = save_path;
     }
 
     /// C++ `GameState::loadGame` (`GameState.cpp:706-742`) for
@@ -337,11 +299,6 @@ impl CnCGameEngine {
         // corrupt. Admit map and progress together before touching the match.
         let (mut save_info, state) = self.saves.save_file_manager.read_mission_checkpoint(slot)
             .map_err(|err| format!("Cannot read mission checkpoint '{slot}': {err}"))?;
-        #[cfg(not(feature = "game_client"))]
-        if crate::save_load::campaign_state_requires_owner(&state) {
-            return Err("mission campaign save requires a receiving campaign owner".into());
-        }
-        #[cfg(feature = "game_client")]
         self.control.game_client
             .campaign_manager()
             .validate_logic_chunk_state(&state)?;
@@ -356,17 +313,13 @@ impl CnCGameEngine {
         let rank_points = state.rank_points;
         let is_campaign_session = crate::save_load::campaign_state_requires_owner(&state);
         let is_challenge_session = state.is_challenge;
-        #[cfg(feature = "game_client")]
         self.control.game_client
             .campaign_manager_mut()
             .apply_logic_chunk_state(state);
-        #[cfg(feature = "game_client")]
-        {
-            self.game_logic.seed_fx_random(0);
-            self.control.game_client
-                .particle_systems_mut()
-                .seed_presentation_random(0);
-        }
+        self.game_logic.seed_fx_random(0);
+        self.control.game_client
+            .particle_systems_mut()
+            .seed_presentation_random(0);
         self.host_game_logic_mut().set_logic_random_seed(0);
         {
             let mut global = game_engine::common::global_data::write();
@@ -377,21 +330,12 @@ impl CnCGameEngine {
             GameDifficulty::Medium => 1,
             GameDifficulty::Hard => 2,
         };
-        #[cfg(feature = "game_client")]
         {
             let msg = self
                 .control.game_client
                 .message_stream_mut()
                 .append_message(game_engine::common::message_stream::GameMessageType::NewGame);
             msg.append_integer_argument(0);
-            msg.append_integer_argument(difficulty);
-            msg.append_integer_argument(rank_points);
-        }
-        #[cfg(not(feature = "game_client"))]
-        if let Ok(mut stream) = game_engine::common::message_stream::get_message_stream().write() {
-            let msg = stream
-                .append_message(game_engine::common::message_stream::GameMessageType::NewGame);
-            msg.append_integer_argument(0); // GAME_SINGLE_PLAYER
             msg.append_integer_argument(difficulty);
             msg.append_integer_argument(rank_points);
         }
@@ -534,14 +478,11 @@ impl CnCGameEngine {
     /// Empty UI names: `GUI:MissionSave` while a campaign is live, else
     /// C++ `setEditDescription` map-leaf / campaign+number.
     pub(in crate::cnc_game_engine) fn default_ui_save_description(&mut self, map_name: &str) -> String {
-        #[cfg(feature = "game_client")]
         let campaign_state = Some(
             self.control.game_client
                 .campaign_manager()
                 .capture_logic_chunk_state(),
         );
-        #[cfg(not(feature = "game_client"))]
-        let campaign_state = None;
         let mission = crate::save_load::current_mission_save_description(
             campaign_state.as_ref(),
             |key| self.receiving_game_text(key),

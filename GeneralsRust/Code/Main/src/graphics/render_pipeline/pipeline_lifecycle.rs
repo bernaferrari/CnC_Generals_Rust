@@ -24,7 +24,6 @@ impl RenderPipeline {
     /// GameClient has completed its source-ordered Drawable reset. This is
     /// intentionally separate from full world invalidation, which occurs
     /// after GameLogic's Object teardown callbacks.
-    #[cfg(feature = "game_client")]
     pub(crate) fn retire_native_drawables_after_client_reset(
         &mut self,
         client: &game_client::core::game_client::NativeDrawableOwner<'_>,
@@ -48,7 +47,6 @@ impl RenderPipeline {
         let forward_pass = ForwardPass::initialize(engine, graphics_system)?;
         let (ambient_light, sun_color, sun_direction) = graphics_system.current_lighting();
         let initial_lighting = CachedLighting {
-            #[cfg(feature = "game_client")]
             dynamic_lights: Vec::new(),
             sun_direction: Some(sun_direction),
             sun_color: Some(sun_color),
@@ -61,14 +59,10 @@ impl RenderPipeline {
         info!("RenderPipeline initialized successfully");
 
         Ok(Self {
-            #[cfg(feature = "game_client")]
             native_terrain: None,
-            #[cfg(feature = "game_client")]
             shadow_anchors: Default::default(),
             forward_pass,
-            #[cfg(feature = "game_client")]
             view_filter_resources: Default::default(),
-            #[cfg(feature = "game_client")]
             camera_fade_resources: Default::default(),
             selection_renderer_cache: Default::default(),
             occlusion_roster: None,
@@ -80,11 +74,8 @@ impl RenderPipeline {
             skybox_textures_hint: None,
             skybox_enabled: true,
             heightmap_world_size: None,
-            #[cfg(feature = "game_client")]
             radar_terrain_colors: None,
-            #[cfg(feature = "game_client")]
             radar_terrain_colors_generation: 0,
-            #[cfg(feature = "game_client")]
             radar_terrain_colors_admitted_generation: 0,
             cached_lighting: Some(initial_lighting.clone()),
             cached_terrain_lighting: Some(initial_lighting),
@@ -131,14 +122,11 @@ impl RenderPipeline {
             model_cull_bounds_cache: HashMap::new(),
             native_draw_world: Default::default(),
             frame_poses: Default::default(),
-            #[cfg(feature = "game_client")]
             frozen_ghost_scene: None,
             animation_sync_ms: 0,
             presentation_frame: None,
             unit_preparation: Default::default(),
-            #[cfg(feature = "game_client")]
             frozen_specialized_draw: None,
-            #[cfg(feature = "game_client")]
             frozen_material_draw: None,
             presentation_direct_shroud_states: HashMap::new(),
             presentation_direct_shroud_host_epoch: None,
@@ -185,7 +173,6 @@ impl RenderPipeline {
     }
 
     /// Buildings that died lately, and the blasts that may move what they left.
-    #[cfg(feature = "game_client")]
     pub(crate) fn hear_falls(
         &mut self, falls: &[crate::game_logic::gunnery::Fall],
         charges: &[game_client::effects::particle_renderer::Charge], knocks: &[crate::game_logic::gunnery::Knock], now: u32,
@@ -211,7 +198,6 @@ impl RenderPipeline {
         &mut self,
         frame: Option<Arc<crate::presentation_frame::PresentationFrame>>,
     ) {
-        #[cfg(feature = "game_client")]
         if let (Some(terrain), Some(frame)) = (self.native_terrain.as_mut(), frame.as_ref()) {
             terrain
                 .set_use_3way_terrain_blends(frame.world_env.use_3way_terrain_blends.unwrap_or(1));
@@ -230,7 +216,6 @@ impl RenderPipeline {
                 );
             }
         }
-        #[cfg(feature = "game_client")]
         specialized_draw_inputs::FrozenSpecializedDrawFrame::retain_for_frame(
             &mut self.frozen_specialized_draw,
             frame.as_ref(),
@@ -286,12 +271,9 @@ impl RenderPipeline {
     }
 
     fn reset_draw_inputs(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            // A material capture is completed for one explicit Draw handoff,
-            // even when the same immutable frame is presented again.
-            self.frozen_material_draw = None;
-        }
+        // A material capture is completed for one explicit Draw handoff,
+        // even when the same immutable frame is presented again.
+        self.frozen_material_draw = None;
         // Direct-host shroud state is meaningful only for this exact frozen
         // topology. Main installs its replacement sidecar immediately after
         // this call; every other handoff intentionally stays empty rather
@@ -300,7 +282,6 @@ impl RenderPipeline {
         self.presentation_direct_shroud_host_epoch = None;
         // Frame setup may run repeatedly during load/UI seeding. Keep the
         // detached Drawable payload until actual collection admits this frame.
-        #[cfg(feature = "game_client")]
         if !self.native_draw_world.available() {
             // The next collection starts only after the callback phase ends.
             return;
@@ -311,7 +292,6 @@ impl RenderPipeline {
     /// Capture completed module values after the driving client has synced.
     /// Weak frame identity permits first-frame seeding without retaining or
     /// copying the large PresentationFrame allocation.
-    #[cfg(feature = "game_client")]
     pub(crate) fn capture_specialized_draw_inputs(
         &mut self,
         frame: &Arc<crate::presentation_frame::PresentationFrame>,
@@ -327,7 +307,6 @@ impl RenderPipeline {
         );
     }
 
-    #[cfg(feature = "game_client")]
     pub(crate) fn ensure_specialized_draw_inputs(
         &mut self,
         frame: &Arc<crate::presentation_frame::PresentationFrame>,
@@ -344,7 +323,6 @@ impl RenderPipeline {
 
     /// Replace completed Drawable material values at every render handoff.
     /// Reusing the frozen topology must never reuse an earlier Draw result.
-    #[cfg(feature = "game_client")]
     pub(crate) fn capture_direct_draw_inputs(
         &mut self,
         frame: &Arc<crate::presentation_frame::PresentationFrame>,
@@ -430,9 +408,7 @@ impl RenderPipeline {
         self.collected_scene = None;
         self.reuse_collected_items = false;
         self.interpolation = Default::default();
-        #[cfg(feature = "game_client")]
         self.native_draw_world.pending_native_props.clear();
-        #[cfg(feature = "game_client")]
         self.native_draw_world.pending_native_trees.clear();
         self.native_draw_world.native_drawable_lifetimes.clear();
         self.wheels = Default::default();
@@ -450,13 +426,10 @@ impl RenderPipeline {
         self.presentation_direct_shroud_host_epoch = None;
         self.native_draw_world.pending_client_drawable_restore = None;
         self.native_draw_world.pending_client_drawable_imports.clear();
-        #[cfg(feature = "game_client")]
-        {
-            self.frozen_ghost_scene = None;
-            self.frozen_material_draw = None;
-            // Captures belong to this world, not each immutable frame handoff.
-            self.view_filter_resources = Default::default();
-        }
+        self.frozen_ghost_scene = None;
+        self.frozen_material_draw = None;
+        // Captures belong to this world, not each immutable frame handoff.
+        self.view_filter_resources = Default::default();
         self.hlod_aggregate_prewarm_attempts.clear();
         self.model_warmup = Default::default();
     }
@@ -491,7 +464,6 @@ impl RenderPipeline {
         self.presentation_frame.as_mut().map(Arc::make_mut)
     }
 
-    #[cfg(feature = "game_client")]
     pub fn frozen_ghost_scene(&self) -> Option<&game_client::render_bridge::FrozenGhostSceneFrame> {
         self.frozen_ghost_scene.as_ref()
     }

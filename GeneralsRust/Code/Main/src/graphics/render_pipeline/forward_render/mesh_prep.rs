@@ -81,11 +81,8 @@ impl MeshCache<'_> {
         Self {
             palettes: FramePaletteCache::default(),
             lights: Default::default(),
-            #[cfg(feature = "game_client")]
             dynamic_lights: lighting
                 .is_some_and(|l| l.dynamic_lights.iter().any(|pulse| pulse.enabled)),
-            #[cfg(not(feature = "game_client"))]
-            dynamic_lights: false,
             force_two_sided: force_two_sided(),
         }
     }

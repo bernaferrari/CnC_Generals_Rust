@@ -120,7 +120,6 @@ fn legacy_missile_mesh_and_ribbon_freeze_the_same_flight() {
     assert!(frame.effects.projectile_streams.is_empty());
 }
 
-#[cfg(feature = "renderer")]
 #[test]
 #[ignore = "requires a native GPU adapter"]
 fn legacy_missile_ribbon_reaches_the_framebuffer() {
@@ -137,7 +136,6 @@ fn legacy_missile_ribbon_reaches_the_framebuffer() {
     assert_eq!(pixels[32 * 256 + 4 * 20], 0, "authored texture masks red");
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn legacy_missile_interpolation_uses_live_poses_and_hides_detonated_meshes() {
     use crate::presentation_frame::render_worker::{InterpKey, WorldStep};
@@ -162,7 +160,6 @@ fn legacy_missile_interpolation_uses_live_poses_and_hides_detonated_meshes() {
 }
 
 #[test]
-#[cfg(feature = "game_client")]
 #[ignore = "requires a native GPU adapter"]
 fn legacy_missile_mesh_moves_across_the_framebuffer() {
     use crate::graphics::render_pipeline::locked_filter_gpu_tests::rocket_centers;

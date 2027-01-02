@@ -185,10 +185,8 @@ impl super::RenderPipeline {
             return;
         };
         let tick = self.interpolation.shown_tick(frame.frame.0);
-        #[cfg(feature = "game_client")]
         let terrain = self.native_terrain.as_ref();
         let ground = |at: Vec3| -> Option<f32> {
-            #[cfg(feature = "game_client")]
             if let Some(h) = terrain.and_then(|t| t.rendered_ground_height(at.x, at.z, None)) { return Some(h); }
             frame.world_env.sample_gameplay_terrain_height(at.x, at.z)
         };
@@ -205,7 +203,6 @@ impl super::RenderPipeline {
         });
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn refresh_sites(&mut self) {
         let Some(frame) = self.presentation_frame.as_deref() else { return };
         let tick = self.interpolation.shown_tick(frame.frame.0);

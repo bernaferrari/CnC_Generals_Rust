@@ -141,13 +141,13 @@ impl RawTexture {
 
 const MISSING_TEXTURE: &str = "default_white";
 
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 mod gpu;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub use gpu::GPUTexture;
-#[cfg(feature = "renderer")]
+#[cfg(feature = "game_client")]
 pub(crate) use gpu::TextureUpload;
-#[cfg(all(feature = "renderer", not(target_arch = "wasm32")))]
+#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
 pub(super) use gpu::SharedUploads;
 
 mod prefetch;
@@ -165,9 +165,9 @@ pub struct TextureManager {
     /// Host-shared archive textures; None when no host channel is installed.
     shared: Option<crate::assets::ww3d_asset_manager::SharedRetailContent>,
     /// texture key -> shared archive-entry key for textures adopted/published.
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     shared_keys: HashMap<String, String>,
-    #[cfg(feature = "renderer")]
+    #[cfg(feature = "game_client")]
     gpu: Option<gpu::DeviceTextures>,
     /// Instance-owned missing-texture diagnostics (release-candidate path).
     pub missing_assets: crate::release_candidate::MissingAssetDiagnostics,
@@ -298,9 +298,9 @@ impl TextureManager {
             prefetch: HashMap::new(),
             raw_cache: HashMap::new(),
             shared: crate::assets::ww3d_asset_manager::SharedRetailContent::for_current_application(),
-            #[cfg(feature = "renderer")]
+            #[cfg(feature = "game_client")]
             shared_keys: HashMap::new(),
-            #[cfg(feature = "renderer")]
+            #[cfg(feature = "game_client")]
             gpu: None,
             missing_assets: Default::default(),
             missing_texture_total: 0,
@@ -511,10 +511,10 @@ impl TextureManager {
         self.prefetch.clear();
         self.raw_cache
             .retain(|name, _| name.starts_with("default_"));
-        #[cfg(feature = "renderer")]
+        #[cfg(feature = "game_client")]
         self.shared_keys
             .retain(|name, _| self.raw_cache.contains_key(name));
-        #[cfg(feature = "renderer")]
+        #[cfg(feature = "game_client")]
         if let Some(gpu) = &mut self.gpu {
             gpu.clear_non_defaults();
         }
@@ -525,9 +525,9 @@ impl TextureManager {
 
     /// Get cache statistics
     pub fn get_cache_stats(&self) -> (usize, usize) {
-        #[cfg(feature = "renderer")]
+        #[cfg(feature = "game_client")]
         let resident = self.gpu.as_ref().map_or(0, gpu::DeviceTextures::resident_count);
-        #[cfg(not(feature = "renderer"))]
+        #[cfg(not(feature = "game_client"))]
         let resident = 0;
         (self.raw_cache.len(), resident)
     }

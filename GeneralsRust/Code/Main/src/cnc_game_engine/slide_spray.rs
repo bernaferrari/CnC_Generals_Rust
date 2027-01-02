@@ -2,7 +2,6 @@
 //! ground on the presented frame. Stateless and presentation-only: it reads
 //! the completed simulation pose and the saved ground surface, never writes
 //! them, and Classic yields nothing.
-#![cfg(feature = "game_client")]
 use crate::game_logic::GameLogic;
 use crate::presentation_frame::PresentationFrame;
 use game_client::effects::particle_renderer::SlideSpray;

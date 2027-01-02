@@ -111,7 +111,6 @@ fn diagonal_thrust_accelerates_despite_crosswind() {
     assert!(object.motion.physics.pending_velocity_change.dot(forward) > 0.);
 }
 
-#[cfg(feature = "game_client")]
 #[test]
 fn thrust_tree_sound_is_at_receiving_physics_euler_not_locomotor_force() {
     use game_engine::common::{

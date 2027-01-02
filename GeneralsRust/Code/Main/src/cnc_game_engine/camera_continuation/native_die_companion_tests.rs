@@ -35,7 +35,6 @@ fn world(fx: &ObservedFx) -> (GameLogic, crate::game_logic::ObjectId) {
     (world, id)
 }
 #[test]
-#[cfg(feature = "game_client")]
 fn native_die_camera_companion_archive_restores_view_height_and_receipts_without_replay() {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(
         module_path!(),

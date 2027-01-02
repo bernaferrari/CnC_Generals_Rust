@@ -418,7 +418,6 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                             identity: identity.clone(),
                             last_supported_condition_bits: None,
                             last_mirrored_pose: None,
-                            #[cfg(feature = "game_client")]
                             binding: None,
                         },
                     );
@@ -440,12 +439,9 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
                         .or_default();
                     state.native_host_identity = source.identity.cloned();
                     state.native_source_template = source.template.to_owned();
-                    #[cfg(feature = "game_client")]
-                    {
-                        state.native_supply_draw = receiving
-                            .module_class_name(index)
-                            .is_some_and(|class| class.eq_ignore_ascii_case("W3DSupplyDraw"));
-                    }
+                    state.native_supply_draw = receiving
+                        .module_class_name(index)
+                        .is_some_and(|class| class.eq_ignore_ascii_case("W3DSupplyDraw"));
                     state.native_instance_scale =
                         source.mesh_scale.is_finite().then_some(source.mesh_scale);
                     state.native_condition_bits = Some(0);
@@ -546,7 +542,6 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
 
     /// Mirror the directly borrowed Drawable flags into this object's native
     /// Draw modules for the next explicit dirty-condition consumer.
-    #[cfg(feature = "game_client")]
     pub(crate) fn mark_receiving_drawable_conditions(
         &mut self,
         source: &crate::game_logic::NativeSlaveSource,
@@ -670,7 +665,6 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             return;
         };
         let template = state.native_source_template.clone();
-        #[cfg(feature = "game_client")]
         let supply_replaced_prototype = state.native_supply_draw
             && state
                 .native_selected_condition
@@ -727,7 +721,6 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             }
             _ => false,
         };
-        #[cfg(feature = "game_client")]
         let retain = retain && !supply_replaced_prototype;
         if identity.animation.is_some() && binding.is_none() {
             state.installed_draw_pose = InstalledDrawObject::AwaitingAdmission;
@@ -766,7 +759,6 @@ impl super::native_pose_loan::NativeInstalledPoseLoan<'_> {
             let InstalledDrawObject::Ready(pose) = &mut state.installed_draw_pose else {
                 unreachable!()
             };
-            #[cfg(feature = "game_client")]
             if state.native_supply_draw {
                 // W3DModelDraw.cpp:3139–3157 writes only the new row to the
                 // retained RenderObj. Other previous child writes survive.

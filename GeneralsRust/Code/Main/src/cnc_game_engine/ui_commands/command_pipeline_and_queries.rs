@@ -86,7 +86,7 @@ impl CnCGameEngine {
 
     fn admit_order(&mut self, command: crate::command_system::GameCommand, append: bool) {
         // What was ordered then is ordered again. Nothing new.
-        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        #[cfg(not(target_arch = "wasm32"))]
         if self.rewind.showing() { return; }
         self.host_play_input_command_voice(&command);
         if let Some(command) = self.plan_user_order(command, append) {
@@ -115,21 +115,14 @@ impl CnCGameEngine {
     /// mirror plus the receiving client subsystem; either one being false must
     /// close gameplay input routing.
     pub(super) fn host_effective_input_enabled(&self) -> bool {
-        #[cfg(feature = "game_client")]
-        {
-            self.game_logic.displayed().map_or_else(
-                || self.game_logic.script_input_enabled(),
-                |display| display.input_enabled,
-            ) && self
-                    .control.game_client
-                    .in_game_ui_subsystem()
-                    .map(|ui| ui.get_input_enabled())
-                    .unwrap_or(true)
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            self.game_logic.script_input_enabled()
-        }
+        self.game_logic.displayed().map_or_else(
+            || self.game_logic.script_input_enabled(),
+            |display| display.input_enabled,
+        ) && self
+                .control.game_client
+                .in_game_ui_subsystem()
+                .map(|ui| ui.get_input_enabled())
+                .unwrap_or(true)
     }
 
     /// Clear Main-owned latched input modes on the enabled→disabled edge.
@@ -162,7 +155,6 @@ impl CnCGameEngine {
     pub(super) fn host_set_input_enabled(&mut self, enabled: bool) {
         let was_enabled = self.host_effective_input_enabled();
         self.game_logic.set_script_input_enabled(enabled);
-        #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.set_input_enabled(enabled);
         }
@@ -177,17 +169,14 @@ impl CnCGameEngine {
     fn host_apply_pause_input_transition(&mut self, paused: bool) {
         if paused {
             self.pause.pause_input_enabled_memory = self.host_effective_input_enabled();
-            #[cfg(feature = "game_client")]
-            {
-                self.pause.pause_mouse_visible_memory = self
-                    .control.game_client
-                    .input_mouse()
-                    .map(|mouse| mouse.get_visibility())
-                    .unwrap_or(true);
-                if let Some(mouse) = self.control.game_client.input_mouse_mut() {
-                    mouse.set_visibility(true);
-                    mouse.set_cursor(game_client::input::MouseCursor::Arrow);
-                }
+            self.pause.pause_mouse_visible_memory = self
+                .control.game_client
+                .input_mouse()
+                .map(|mouse| mouse.get_visibility())
+                .unwrap_or(true);
+            if let Some(mouse) = self.control.game_client.input_mouse_mut() {
+                mouse.set_visibility(true);
+                mouse.set_cursor(game_client::input::MouseCursor::Arrow);
             }
             if self.pause.pause_input_enabled_memory {
                 self.host_set_input_enabled(false);
@@ -195,7 +184,6 @@ impl CnCGameEngine {
             return;
         }
 
-        #[cfg(feature = "game_client")]
         if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             mouse.set_visibility(self.pause.pause_mouse_visible_memory);
         }

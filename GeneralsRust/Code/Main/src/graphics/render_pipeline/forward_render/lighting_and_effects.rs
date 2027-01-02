@@ -79,7 +79,6 @@ impl ForwardPass {
         true
     }
 
-    #[cfg(feature = "game_client")]
     pub(in super::super) fn prepare_client_particles(
         manager: &mut game_client::effects::particle_manager::ParticleSystemManager,
         view: Mat4,
@@ -112,7 +111,6 @@ impl ForwardPass {
     /// Queue GameClient particle and decal draws on Main's sole WGPU
     /// frame.  `GameClient::Display::draw` stays disconnected: it would create
     /// and present a second surface instead of sharing this post-scene target.
-    #[cfg(feature = "game_client")]
     pub(in super::super) fn enqueue_client_effect_draw(
         &mut self,
         pose: FilterCameraMatrices,
@@ -160,7 +158,6 @@ impl ForwardPass {
         true
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn record_client_effect_draw(
         renderer: &mut game_client::effects::ParticleRenderer,
         data: NativeClientEffectFrame,
@@ -284,7 +281,6 @@ impl ForwardPass {
         light.enabled = true;
         env.add_light(r3d, light);
 
-        #[cfg(feature = "game_client")]
         for light in Self::dynamic_scene_lights(lighting) {
             env.add_light(r3d, light);
         }
@@ -298,7 +294,6 @@ impl ForwardPass {
         Some(env)
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn dynamic_scene_lights(
         lighting: Option<&CachedLighting>,
     ) -> impl Iterator<Item = LightClass> {
@@ -357,7 +352,6 @@ impl ForwardPass {
         }
         // W3DScene adds the signed tint after the global lights and before dynamic lighting.
         env.ambient += tint;
-        #[cfg(feature = "game_client")]
         for light in Self::dynamic_scene_lights(lighting) {
             env.add_light(&self.renderer.renderer_3d, light);
         }

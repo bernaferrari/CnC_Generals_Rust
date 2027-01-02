@@ -230,14 +230,7 @@ impl CnCGameEngine {
         if self.pause.quit_menu_host_active {
             return true;
         }
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client.quit_menu_visible()
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            false
-        }
+        self.control.game_client.quit_menu_visible()
     }
 
     /// C++ `SelectionXlat.cpp:953-961` RMB-down click-vs-scroll samples.
@@ -1529,7 +1522,6 @@ impl CnCGameEngine {
         if self.orders.pending_map_command.take().is_some() {
             // C++ SelectionXlat.cpp:1007-1013 — RMB cancel is silent.
             self.orders.radius_cursor = None;
-            #[cfg(feature = "game_client")]
             if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
                 ui.set_attack_move_to_mode(false);
             }

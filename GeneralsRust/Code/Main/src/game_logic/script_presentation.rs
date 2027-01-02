@@ -1016,6 +1016,6 @@ impl crate::game_logic::GameLogic {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "script_presentation/projected_radius_tests.rs"]
 mod projected_radius_tests;

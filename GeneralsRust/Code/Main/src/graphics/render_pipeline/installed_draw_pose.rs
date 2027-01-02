@@ -59,13 +59,10 @@ pub(super) struct ObjectVisualState {
     pub native_transform_revision: Option<u64>,
     pub native_host_identity: Option<crate::assets::LiveDrawPlaybackIdentity>,
     /// Actual Client association allocated after the constructor observer.
-    #[cfg(feature = "game_client")]
     pub native_client_binding: Option<game_client::core::PresentationDirectDrawableBindingKey>,
 
     pub installed_draw_pose: installed_draw_pose::InstalledDrawObject,
-    #[cfg(feature = "game_client")]
     pub(super) supply_bones: Option<generals_presentation::supply_draw::SupplyBoneLatch>,
-    #[cfg(feature = "game_client")]
     pub(super) native_supply_draw: bool,
     pub identity: Option<FrozenVisualDrawIdentity>,
     pub animation: Option<ObjectAnimationState>,
@@ -93,11 +90,9 @@ pub(super) enum InstalledDrawObject {
 #[derive(Debug, Clone)]
 pub(super) struct InstalledDrawPose {
     pub(super) model: Arc<crate::assets::W3DModel>,
-    #[cfg(feature = "game_client")]
     pub(super) supply_child_visibility: Vec<crate::assets::AuthoredDrawSubobjectVisibility>,
     asset_scale: f32,
     /// The inner option caches unsupported constructor bounds as well as sizes.
-    #[cfg(feature = "game_client")]
     projected_decal_size: Option<Option<glam::Vec2>>,
     pub(super) world: Mat4,
     pub(super) animation_binding: Option<crate::assets::W3dAnimationBinding>,
@@ -362,14 +357,7 @@ impl PartialEq for InstalledDrawPose {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.model, &other.model)
             && {
-                #[cfg(feature = "game_client")]
-                {
-                    self.supply_child_visibility == other.supply_child_visibility
-                }
-                #[cfg(not(feature = "game_client"))]
-                {
-                    true
-                }
+                self.supply_child_visibility == other.supply_child_visibility
             }
             && self.asset_scale == other.asset_scale
             && self.world == other.world
@@ -402,10 +390,8 @@ impl InstalledDrawPose {
     ) -> Self {
         Self {
             model,
-            #[cfg(feature = "game_client")]
             supply_child_visibility: Vec::new(),
             asset_scale: 1.0,
-            #[cfg(feature = "game_client")]
             projected_decal_size: None,
             world,
             animation_binding,
@@ -421,7 +407,6 @@ impl InstalledDrawPose {
     /// W3DModelDraw.cpp:2318–2360. Supply and condition-state mutations
     /// affect the same RenderObj. Retain the latest write for each exact
     /// child, in order, since a later write to an ancestor also affects it.
-    #[cfg(feature = "game_client")]
     pub(super) fn write_supply_child_visibility(&mut self, name: &str, hidden: bool) {
         let Some(name) = self.model.rigid_render_child_name(name) else {
             return;
@@ -443,7 +428,6 @@ impl InstalledDrawPose {
         });
     }
 
-    #[cfg(feature = "game_client")]
     pub(super) fn apply_supply_condition_visibility(
         &mut self,
         selected: &crate::assets::AuthoredDrawModel,
@@ -458,13 +442,9 @@ impl InstalledDrawPose {
         self.asset_scale = instance_scale
             .filter(|scale| (scale - 1.0).abs() > 0.01)
             .unwrap_or(1.0);
-        #[cfg(feature = "game_client")]
-        {
-            self.projected_decal_size = None;
-        }
+        self.projected_decal_size = None;
         self
     }
-    #[cfg(feature = "game_client")]
     pub(super) fn constructor_projected_decal_size(&mut self) -> Option<glam::Vec2> {
         *self.projected_decal_size.get_or_insert_with(|| {
             self.model
@@ -649,7 +629,6 @@ impl ObjectVisualState {
     ) -> InstalledDrawPose {
         let pose = InstalledDrawPose::created(model, world, selected, animation)
             .with_asset_scale(self.native_instance_scale);
-        #[cfg(feature = "game_client")]
         let pose = {
             let mut pose = pose;
             if self.native_supply_draw {

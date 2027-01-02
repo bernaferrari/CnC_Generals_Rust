@@ -67,7 +67,6 @@ fn ride_preserves_retained_dead_target_and_uses_each_experience_threshold() {
         "unchanged source level preserves earned XP"
     );
 }
-#[cfg(feature = "game_client")]
 #[test]
 fn same_id_peer_reset_does_not_redirect_receiving_ride_tree_fx() {
     use game_engine::common::{

@@ -28,7 +28,6 @@ impl Kind {
             return (u.conditions.destroyed && !u.conditions.airborne_target && !u.conditions.parachuting).then_some(Self::Body);
         }
         if u.is_wreck() { return Some(Self::Hull); }
-        #[cfg(feature = "game_client")]
         if u.specialized_draw.as_deref().is_some_and(|s| s.is_debris()) { return Some(Self::Scrap); }
         None
     }

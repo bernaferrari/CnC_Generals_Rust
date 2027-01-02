@@ -6,7 +6,6 @@ use super::*;
 impl CnCGameEngine {
 
     /// Tells the client's mouse where the pointer is.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn inject_game_client_mouse_move(
         &mut self,
         x: f32,
@@ -18,14 +17,12 @@ impl CnCGameEngine {
     }
 
     /// Feed wheel state into this client's input device.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn inject_game_client_mouse_scroll(&mut self, delta_y: f32) {
         if let Some(mouse) = self.control.game_client.input_mouse_mut() {
             let _ = mouse.handle_scroll_lines(delta_y);
         }
     }
 
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn receiving_tooltips_disabled(&self) -> bool {
         if self.pause.quit_menu_host_active || self.pause.popup_host_pause_owned {
             return true;
@@ -98,7 +95,6 @@ impl CnCGameEngine {
     }
 
     /// Tells the client's mouse about a button press or release.
-    #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn inject_game_client_mouse_button(
         &mut self,
         button: MouseButton,

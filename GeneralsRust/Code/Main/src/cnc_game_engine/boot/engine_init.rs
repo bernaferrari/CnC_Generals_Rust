@@ -14,26 +14,20 @@ mod client;
 struct StartupLaunch {
     audio_startup_requires_quit: bool,
     build_map_cache: bool,
-    #[cfg(feature = "game_client")]
     client_initial_file: String,
 }
 
 struct StartupMap {
     start_in_menu: bool,
     load: StartupLoadState,
-    #[cfg(feature = "game_client")]
     client_initial_file: String,
 }
 
 struct StartupAudio {
-    #[cfg(feature = "game_client")]
     output_ready: bool,
     device: Arc<Mutex<game_engine::common::audio::game_audio::AudioManager>>,
-    #[cfg(feature = "game_client")]
     instance: game_engine::common::audio::AudioInstance,
-    #[cfg(feature = "game_client")]
     menu: engine::menu_audio::NativeMenuAudioService,
-    #[cfg(feature = "game_client")]
     speaker: game_client::eva::Eva,
 }
 
@@ -67,7 +61,7 @@ impl SaveSession {
             .init()
             .map_err(|err| anyhow::anyhow!("Save file manager init failed: {err}"))?;
         Ok(Self {
-            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            #[cfg(not(target_arch = "wasm32"))]
             save_capture: Default::default(),
             save_file_manager,
             autosave_clock: Default::default(),
@@ -132,15 +126,12 @@ impl CnCGameEngine {
         let application_assets = &application.application_assets;
         let application_paths = &profile.settings;
         let message_processor = Self::startup_message_processor(window);
-        #[cfg(feature = "game_client")]
         let audio_startup_requires_quit = Self::startup_audio_should_quit(
             EngineBoot::audio_disabled(command_line),
             audio.output_ready,
             Self::retry_audio_output,
         );
         // A simulation host needs the event catalog but has no output device to probe.
-        #[cfg(not(feature = "game_client"))]
-        let audio_startup_requires_quit = false;
 
         let camera_settings =
             Self::load_startup_camera(&profile.sources, application_paths, command_line)?;
@@ -180,7 +171,6 @@ impl CnCGameEngine {
 
         let transition = MatchTransition::loading(loaded.campaign, map_victory_rules, command_line);
 
-        #[cfg(feature = "game_client")]
         let game_client = Self::create_startup_client(
             window,
             command_line,
@@ -199,7 +189,6 @@ impl CnCGameEngine {
         let engine = Self {
             application,
             sound: HostAudio {
-                #[cfg(feature = "game_client")]
                 menu_audio: audio.menu,
                 subsystem_audio_has_focus: true,
             },
@@ -207,7 +196,6 @@ impl CnCGameEngine {
             control: ClientControl::at_startup(
                 message_processor,
                 camera_settings.options,
-                #[cfg(feature = "game_client")]
                 game_client,
             ),
             transition,
@@ -219,7 +207,7 @@ impl CnCGameEngine {
             simulation: Default::default(),
             effects: Default::default(),
             saves,
-            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            #[cfg(not(target_arch = "wasm32"))]
             rewind: Default::default(),
             match_view: Default::default(),
             local: Default::default(),
@@ -230,10 +218,7 @@ impl CnCGameEngine {
             orders: Default::default(),
             pointer,
             voice: EvaPlayback {
-                eva_recipient: engine::eva_delivery::EvaRecipient::new(
-                    #[cfg(feature = "game_client")]
-                    audio.speaker,
-                ),
+                eva_recipient: engine::eva_delivery::EvaRecipient::new(audio.speaker),
             },
             selection: Default::default(),
             replay: ReplayControls {
@@ -252,7 +237,6 @@ impl CnCGameEngine {
             StartupLaunch {
                 audio_startup_requires_quit,
                 build_map_cache,
-                #[cfg(feature = "game_client")]
                 client_initial_file: launch.client_initial_file,
             },
         ))
@@ -274,7 +258,6 @@ impl CnCGameEngine {
 
         Self::initialize_cpp_startup_masks();
 
-        #[cfg(feature = "game_client")]
         self.initialize_client_content(launch.client_initial_file)?;
         self.initialize_presentation_content(startup_sources)?;
         self.reset_startup_subsystems();
@@ -355,7 +338,6 @@ impl CnCGameEngine {
             }
             StartupTarget::Menu(_) => "",
         };
-        #[cfg(feature = "game_client")]
         let client_initial_file = initial_file.to_owned();
 
         // C++ parity (GameEngine.cpp): if intro is disabled by INI/flags, startup enters
@@ -395,7 +377,6 @@ impl CnCGameEngine {
         Ok(StartupMap {
             start_in_menu,
             load: startup_load_state,
-            #[cfg(feature = "game_client")]
             client_initial_file,
         })
     }

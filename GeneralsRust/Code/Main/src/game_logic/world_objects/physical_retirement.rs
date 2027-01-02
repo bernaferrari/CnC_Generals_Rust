@@ -40,7 +40,7 @@ impl TeamDepartureHost for RetiringTeamDepartureHost<'_, '_> {
     }
 }
 
-#[cfg(all(test, feature = "game_client"))]
+#[cfg(test)]
 #[path = "physical_retirement_tests.rs"]
 mod tests;
 
