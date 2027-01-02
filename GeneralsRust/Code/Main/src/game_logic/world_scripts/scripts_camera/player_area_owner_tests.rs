@@ -234,8 +234,7 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
         "AreaTeam"
     )));
     let mut air_only = condition(ConditionType::TeamInsideAreaPartially, "AreaTeam");
-    air_only.parameters[2].as_mut().unwrap().int_value =
-        generals_sim::pathfinding::SURFACE_AIR as i32;
+    air_only.parameters[2].as_mut().unwrap().int_value = 2; // the script choice "air"
     owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_WATER;
     assert!(!owner.owned_script_condition_for_test(air_only.clone()));
     owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_AIR;

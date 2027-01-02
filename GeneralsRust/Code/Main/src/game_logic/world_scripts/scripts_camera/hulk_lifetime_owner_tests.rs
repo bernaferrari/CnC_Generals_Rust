@@ -5,10 +5,18 @@ use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 
 fn apply(world: &mut GameLogic, engine: &crate::game_logic::ScriptInterpreter, seconds: f32) {
+    try_apply(world, engine, seconds).unwrap();
+}
+
+fn try_apply(
+    world: &mut GameLogic,
+    engine: &crate::game_logic::ScriptInterpreter,
+    seconds: f32,
+) -> generals_sim::GameLogicResult<()> {
     let mut action = ScriptAction::new(ScriptActionType::ScriptingOverrideHulkLifetime);
     let _ = action.add_parameter(Parameter::with_real(ParameterType::Real, seconds));
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-    engine.execute_action(&action, None, 23, &mut driver).unwrap();
+    engine.execute_action(&action, None, 23, &mut driver)
 }
 
 #[test]
@@ -41,7 +49,7 @@ fn invalid_hulk_script_values_do_not_mutate_receiving_override() {
     let mut owner = GameLogic::new();
     apply(&mut owner, &engine, 2.0);
     for seconds in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
-        apply(&mut owner, &engine, seconds);
+        assert!(try_apply(&mut owner, &engine, seconds).is_err());
         assert_eq!(owner.view.draw_effects.native_hulk_max_lifetime_override, 60);
     }
 }

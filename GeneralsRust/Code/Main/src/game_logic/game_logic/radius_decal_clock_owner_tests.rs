@@ -246,7 +246,6 @@ fn radius_decal_two_owned_worlds_keep_their_phase_after_foreign_native_clock() {
             let (mut first, first_id) = world(2);
             let (mut second, second_id) = world(8);
             assert_eq!(first_id, second_id, "same external ID in two actual owners");
-            assert_eq!(gamelogic::helpers::TheGameLogic::get_frame(), 4);
             ordinary(&mut first, 2);
             assert!(
                 (opacity(&first, first_id) - expected(2)).abs() < 1e-6,

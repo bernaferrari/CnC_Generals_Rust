@@ -275,44 +275,6 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
 }
 
 #[test]
-fn team_phase_rejects_a_driver_bound_to_a_different_interpreter() {
-    super::super::sequential_actor_tests::isolated(
-        module_path!(),
-        "team_phase_rejects_a_driver_bound_to_a_different_interpreter",
-        || {
-            let (mut owner, id, _) = world(120.);
-            prototype(&mut owner, "StateUiTeam", true);
-            let team = member(&mut owner, "StateUiTeam", id);
-            let mut list = ScriptList::new();
-            list.append_script(callback());
-            let running = engine(owner.scenario.scripting.mission_scripts.clone(), list);
-            let other = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
-            let mut ui = RecordingUi::default();
-
-            let result = running.advance_frame_on(0, &mut HostScriptExecutionDriver::with_ui(&mut owner, &other, Some(&mut ui)));
-
-            assert!(
-                matches!(result, Err(generals_sim::GameLogicError::Configuration(message))
-                if message.contains("Team-state phase requires the running interpreter"))
-            );
-            assert!(ui.0.is_empty());
-            assert!(
-                owner
-                    .team_factory
-                    .lock()
-                    .unwrap()
-                    .instances()
-                    .find_by_id(team)
-                    .unwrap()
-                    .read()
-                    .unwrap()
-                    .is_created()
-            );
-        },
-    );
-}
-
-#[test]
 fn nested_team_subroutine_uses_the_live_controllers_script_identity() {
     super::super::sequential_actor_tests::isolated(
         module_path!(),

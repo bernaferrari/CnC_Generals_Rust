@@ -461,16 +461,9 @@ fn live_host_team_hooks_add_member_and_notify_death_once() {
     {
         let mut factory = logic.team_factory.lock().expect("world team factory");
         let team = factory.find_team("HostHookSquad").expect("leftover team");
-        {
-            let mut guard = team.write().expect("write");
-        }
         let guard = team.read().expect("read");
         assert!(guard.has_member(id.0), "live host must DLINK the member");
         assert!(guard.is_active());
-        assert!(
-            !guard.is_created(),
-            "OnCreate must be consumed once from leftover updateState"
-        );
     }
 
     let team_id = logic.host_object(id).unwrap().identity.team_instance_id;

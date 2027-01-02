@@ -13,7 +13,8 @@ fn definition(world: &GameLogic, singleton: bool) {
         .unwrap();
 }
 
-fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bool, active: bool) {
+/// Takes both objects out of their default teams.
+fn release_members(world: &mut GameLogic, first: ObjectId, second: ObjectId) {
     // Explicit instance admission transfers the real objects out of their
     // automatically admitted default teams before assigning saved instances.
     for member in [first, second] {
@@ -21,7 +22,7 @@ fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bo
             object.identity.team_instance_name = "SavedRoster".into();
         }
     }
-    let mut factory = world.team_factory.lock().unwrap();
+    let factory = world.team_factory.lock().unwrap();
     for prototype in factory.list_team_prototypes() {
         for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
             let mut team = team.write().unwrap();
@@ -29,6 +30,11 @@ fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bo
             team.remove_member(second.0);
         }
     }
+}
+
+fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bool, active: bool) {
+    release_members(world, first, second);
+    let mut factory = world.team_factory.lock().unwrap();
     for (id, member) in [
         (90, if reversed { second } else { first }),
         (10, if reversed { first } else { second }),
@@ -204,7 +210,13 @@ fn retained_snapshots_restore_their_own_rosters_in_either_order() {
 fn inactive_singleton_keeps_its_saved_head_and_does_not_activate_on_restore() {
     let (mut source, first, second) = world();
     definition(&source, true);
-    roster(&mut source, first, second, false, false);
+    release_members(&mut source, first, second);
+    {
+        let mut factory = source.team_factory.lock().unwrap();
+        factory.set_next_team_id(10);
+        let team = factory.create_inactive_team("SavedRoster").unwrap();
+        team.write().unwrap().add_member(second.0);
+    }
     let snapshot = SnapshotBuilder::new()
         .create_world_snapshot(&source)
         .unwrap();

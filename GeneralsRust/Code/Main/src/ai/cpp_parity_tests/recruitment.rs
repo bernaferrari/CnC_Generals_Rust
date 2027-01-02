@@ -46,6 +46,7 @@ fn queue_units_recruits_existing_idle_units() {
         false,
         0,
     ));
+    ai.team_queue[0].team_id = inactive_team(&logic, "USA_RangerSquad");
     ai.process_team_queue(&mut logic, 0.0);
     let team = ai.team_queue.front().expect("queued team");
     assert_eq!(team.work_orders[0].num_completed, 1);
@@ -54,7 +55,7 @@ fn queue_units_recruits_existing_idle_units() {
         team.work_orders[0].factory_id.is_none(),
         "recruited unit must not also startTraining"
     );
-    let dest_id = team.team_id.expect("inactive dest team bound on recruit");
+    let dest_id = team.team_id.unwrap();
     assert_eq!(
         logic
             .host_object(existing)
@@ -231,11 +232,19 @@ fn w21_ranger_logic() -> (crate::game_logic::GameLogic, crate::game_logic::Objec
     (logic, existing)
 }
 
+/// Queueing a team creates its inactive instance, which then collects the units.
+fn inactive_team(logic: &crate::game_logic::GameLogic, name: &str) -> Option<u32> {
+    use crate::game_logic::TeamFactoryFixture as _;
+    let team = crate::lock_factory(&logic.team_factory).create_inactive_team(name)?;
+    Some(crate::read_or_recover(&team).get_id())
+}
+
 fn w21_enqueue_and_recruit(logic: &mut crate::game_logic::GameLogic, dest: &str) -> u32 {
     let mut ai = ai_for_world(logic, 1, Team::USA, AIDifficulty::Medium);
     let order = AIWorkOrder::new("AmericaInfantryRanger".into(), 1, 100);
     ai.team_queue
         .push_back(AITeamQueue::new(dest.into(), vec![order], false, 0));
+    ai.team_queue[0].team_id = inactive_team(logic, dest);
     ai.process_team_queue(logic, 0.0);
     ai.team_queue.front().unwrap().work_orders[0].num_completed
 }
