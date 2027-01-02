@@ -162,30 +162,6 @@ fn bootstrap_completion_follows_same_thread_store_replacement() {
     );
 }
 
-#[test]
-fn bootstrap_completion_clears_on_actual_catalog_reset() {
-    isolated(
-        "bootstrap_completion_clears_on_actual_catalog_reset",
-        || {
-            let _restore = RestoreStore::install();
-            prime_catalog();
-            gamelogic::weapon::with_weapon_store_mut(|store| store.reset())
-                .unwrap()
-                .unwrap();
-            assert!(
-                !store_has(RANGER_PRIMARY_WEAPON),
-                "actual reset removes native fallback rules"
-            );
-            assert!(
-                ensure_host_weapon_store() > 0,
-                "reset catalog must be eligible for admission again"
-            );
-            admit_ranger(5.0);
-            assert_eq!(ensure_host_weapon_store(), 0);
-        },
-    );
-}
-
 /// Weapon.ini text for the Ranger primary with the stated numbers (C++
 /// TheWeaponStore is filled from Weapon.ini before any Object is created).
 fn ranger_rule_ini(damage: f32, range: f32) -> String {

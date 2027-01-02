@@ -27,7 +27,7 @@ fn owner(nodes: Vec<MapWaypoint>, links: Vec<(u32, u32)>) -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world
 }
 fn admitted(world: &GameLogic, name: &str) -> CameraChain {

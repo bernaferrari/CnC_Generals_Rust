@@ -113,18 +113,6 @@ fn selected_object_module_owns_special_power_initiate_sound() {
             .any(|sound| sound == "WrongTemplateSound"),
         "{silent_sounds:?}"
     );
-    // The old accounting bridge wrote to a same-ID process-global Core player.
-    // Install that foreign peer only as a negative control after both worlds exist.
-    use std::sync::{Arc, RwLock};
-    let mut foreign = gamelogic::player::Player::new(42);
-    foreign.set_display_name("Owner");
-    let foreign = Arc::new(RwLock::new(foreign));
-    let mut foreign_roster = gamelogic::player::PlayerList::new();
-    foreign_roster.add_player(Arc::clone(&foreign));
-    let old_roster = std::mem::replace(
-        &mut *gamelogic::player::player_list().write().unwrap(),
-        foreign_roster,
-    );
     let first_before = first
         .get_player(42)
         .unwrap()
@@ -152,16 +140,6 @@ fn selected_object_module_owns_special_power_initiate_sound() {
             .get_special_powers_used(),
         peer_before
     );
-    assert_eq!(
-        foreign
-            .read()
-            .unwrap()
-            .get_academy_stats()
-            .get_special_powers_used(),
-        0
-    );
-    *gamelogic::player::player_list().write().unwrap() = old_roster;
-
     let builder = generals_main::save_load::SnapshotBuilder::new();
     let snapshot = builder.create_world_snapshot(&first).unwrap();
     let (mut restored, _) = world(&first_map);

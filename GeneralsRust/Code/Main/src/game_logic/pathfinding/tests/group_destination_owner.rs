@@ -344,7 +344,7 @@ fn logical_extent_queue_admission_uses_driving_active_boundary_and_constructor_i
                     .terrain()
                     .write()
                     .unwrap()
-                    .load_map_geometry(data);
+                    .map_state_mut().admit_geometry(data).unwrap();
             }
             let mut first = GameLogic::new();
             let mut other = GameLogic::new();

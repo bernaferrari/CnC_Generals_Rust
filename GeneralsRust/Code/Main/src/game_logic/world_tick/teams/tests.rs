@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::{KindOf, ObjectId, Player, Team, ThingTemplate};
 
@@ -940,7 +941,7 @@ fn named_fire_weapon_follows_live_waypoint_path() {
         .terrain()
         .write()
         .expect("owned terrain")
-        .load_map_data(data);
+        .map_state_mut().admit_geometry(data).unwrap();
     // WeaponSet.cpp findWaypointFollowingCapableWeapon accepts only weapons
     // authoring CapableOfFollowingWaypoints (Weapon.cpp:213), as retail's
     // ScudStormWeapon does.

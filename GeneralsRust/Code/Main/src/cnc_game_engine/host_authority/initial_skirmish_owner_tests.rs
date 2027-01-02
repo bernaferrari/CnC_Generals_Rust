@@ -69,7 +69,7 @@ fn definitions(w: &GameLogic) -> Vec<(String, u32)> {
     w.team_factory
         .lock()
         .unwrap()
-        .list_team_prototypes_in_admission_order()
+        .list_team_prototypes()
         .iter()
         .map(|p| (p.get_name().to_string(), p.get_id()))
         .collect()
@@ -168,14 +168,10 @@ fn restore_fixture_native(
 ) -> Box<GameLogic> {
     let StagedRestoreWorld {
         mut logic,
-        runtime_world,
         ..
     } = stage_native(saves, slot, live).unwrap();
     logic.finish_saved_snapshot_admission().unwrap();
-    runtime_world
-        .preflight_native(&logic.services.world_services)
-        .unwrap()
-        .publish_services();
+    logic.publish_services();
     std::mem::replace(live, Box::new(logic))
 }
 

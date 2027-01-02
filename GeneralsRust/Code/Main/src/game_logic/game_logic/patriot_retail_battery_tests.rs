@@ -112,7 +112,7 @@ fn world_for_target(target_kind: RetailTarget, superweapon: bool) -> (GameLogic,
     map.height = size;
     map.heightmap = vec![0; (size * size) as usize];
     map.boundaries = vec![glam::IVec2::new(size as i32, size as i32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     for (id, team) in [(0, Team::USA), (1, Team::China)] {
         let mut player = Player::new(id, team, "retail battery", id == 0);

@@ -369,7 +369,7 @@ End
             .terrain()
             .write()
             .unwrap()
-            .load_map_geometry(terrain);
+            .map_state_mut().admit_geometry(terrain).unwrap();
         let ground = 20.0;
         let dozer = world
             .create_object_for_player("CampaignWallDozer", 1, Vec3::new(60.0, ground, 100.0))

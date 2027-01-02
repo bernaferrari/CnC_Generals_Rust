@@ -84,9 +84,9 @@ impl GameLogic {
         data: MapData,
     ) -> Result<(), String> {
         TerrainMap::validate_geometry(&data)?;
-        terrain.reset();
+        terrain.map_state_mut().reset();
         self.pathfinding_system.grid.clear_bridge_admission();
-        for (info, template) in terrain.try_load_map_geometry(data)? {
+        for (info, template) in terrain.map_state_mut().admit_geometry(data)? {
             let layer = self.reserve_owned_bridge(&info);
             terrain.prepend_bridge_on_layer(
                 info,

@@ -1,4 +1,6 @@
 //! Team callbacks lend the receiving UI to each reconstructed action driver.
+use crate::game_logic::TeamFactoryFixture as _;
+use crate::game_logic::InterpreterFixture as _;
 use super::super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 
@@ -88,10 +90,7 @@ fn actual_team_state_callback_delivers_each_ui_action_before_returning() {
                 let mut driver =
                     HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui));
                 interpreter
-                    .update_with_driver(
-                        generals_sim::scripting::context::ScriptContext::at_frame(0),
-                        &mut driver,
-                    )
+                    .advance_frame_on(0, &mut driver)
                     .unwrap();
             }
             assert_eq!(
@@ -167,10 +166,7 @@ fn actual_merge_destination_creation_delivers_nested_ui_before_parent_continues(
                 let mut driver =
                     HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui));
                 interpreter
-                    .update_with_driver(
-                        generals_sim::scripting::context::ScriptContext::at_frame(0),
-                        &mut driver,
-                    )
+                    .advance_frame_on(0, &mut driver)
                     .unwrap();
             }
             assert_eq!(
@@ -234,7 +230,7 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
             let enqueue = |scripts: &ScriptInterpreter| {
                 let mut sequence = SequentialScript::new();
                 sequence.team_to_exec_on = Some(team);
-                scripts.append_sequential_script(sequence);
+                scripts.sequential().append(sequence);
             };
             let installed = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             enqueue(&installed);
@@ -243,10 +239,7 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
             enqueue(&running);
 
             running
-                .update_with_driver(
-                    generals_sim::scripting::context::ScriptContext::at_frame(0),
-                    &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &running),
-                )
+                .advance_frame_on(0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &running))
                 .unwrap();
 
             assert!(
@@ -258,7 +251,7 @@ fn empty_team_deletion_cleans_only_the_running_interpreters_sequence() {
                     .find_by_id(team)
                     .is_none()
             );
-            assert!(!running.has_active_sequential_script_for_team(team));
+            assert!(!running.sequential().has_team(team));
             assert!(
                 owner
                     .script_interpreter()
@@ -296,10 +289,7 @@ fn team_phase_rejects_a_driver_bound_to_a_different_interpreter() {
             let other = engine(owner.scenario.scripting.mission_scripts.clone(), ScriptList::new());
             let mut ui = RecordingUi::default();
 
-            let result = running.update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_ui(&mut owner, &other, Some(&mut ui)),
-            );
+            let result = running.advance_frame_on(0, &mut HostScriptExecutionDriver::with_ui(&mut owner, &other, Some(&mut ui)));
 
             assert!(
                 matches!(result, Err(generals_sim::GameLogicError::Configuration(message))
@@ -381,10 +371,7 @@ fn nested_team_subroutine_uses_the_live_controllers_script_identity() {
             let before = (balance(&owner, 0), balance(&owner, 1));
 
             runtime
-                .update_with_driver(
-                    generals_sim::scripting::context::ScriptContext::at_frame(0),
-                    &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &runtime),
-                )
+                .advance_frame_on(0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &runtime))
                 .unwrap();
 
             assert_eq!(
@@ -392,8 +379,8 @@ fn nested_team_subroutine_uses_the_live_controllers_script_identity() {
                 (before.0, before.1 + 375),
                 "the nested subroutine must pay the live Team controller"
             );
-            assert_eq!(runtime.get_calling_team_id(), None);
-            assert_eq!(runtime.get_current_player_name(), None);
+            assert_eq!(runtime.calling_team(), None);
+            assert_eq!(runtime.current_player(), None);
         },
     );
 }
@@ -472,7 +459,7 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
                 let runtime = engine(world.scenario.scripting.mission_scripts.clone(), list);
                 runtime.frame_mut().variables.set_counter(PHASE, starting_phase).unwrap();
                 if signal_input {
-                    runtime.signal_ui_interact(INPUT);
+                    runtime.frame_mut().ui_interactions.push(INPUT.to_string());
                 }
 
                 let mut sequence = SequentialScript::new();
@@ -486,7 +473,7 @@ fn live_script_frame_runs_sides_and_teams_before_clearing_ui_for_sequences() {
                     )],
                     true,
                 ));
-                runtime.append_sequential_script(sequence);
+                runtime.sequential().append(sequence);
                 world.scenario.scripts_loaded = true;
                 world.install_script_interpreter(runtime);
                 (world, id, team_id)

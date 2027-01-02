@@ -93,7 +93,7 @@ pub struct Player {
 impl Player {
     /// Create a player that belongs to no world: its rank catalog is empty,
     /// so it never reads another world's `Rank.ini`.
-    pub(crate) fn new(player_index: PlayerIndex) -> Self {
+    pub fn new(player_index: PlayerIndex) -> Self {
         Self::with_rank_catalog(player_index, crate::system::rank_info::RankCatalog::default())
     }
 

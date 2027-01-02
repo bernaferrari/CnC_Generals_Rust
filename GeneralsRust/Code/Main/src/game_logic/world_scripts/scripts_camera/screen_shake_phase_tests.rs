@@ -1,4 +1,5 @@
 //! Actual borrowed ScriptEngine actions and authored native onDie FX.
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 use crate::game_logic::{Player, Team};
 use crate::presentation_frame::camera::shake_rules::CameraShakeRules;
@@ -132,12 +133,7 @@ fn actual_same_walk_screen_shake_precedes_native_death_fx_and_never_replays_froz
             let mut trace = Vec::new();
             for action in actions() {
                 let frame = source.get_current_frame();
-                engine.friend_execute_action_with_driver(
-                    &action,
-                    None,
-                    generals_sim::scripting::context::ScriptContext::at_frame(frame as u32),
-                    &mut HostScriptExecutionDriver::with_interpreter(&mut source, &engine),
-                );
+                engine.execute_action(&action, None, frame as u32, &mut HostScriptExecutionDriver::with_interpreter(&mut source, &engine)).unwrap();
                 trace.push(source.view.session_view.impulse.intensity);
             }
             // W3DView3224-3280:8,8+4->fixed3,3+4=7. Deferring the first
@@ -256,7 +252,7 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     // The receiving catalog authors COMMANDCENTER as a deterministic camera
     // target among this owner's other immobile zero-cost objects.
     owner
@@ -285,12 +281,7 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
     .unwrap();
     let engine = crate::game_logic::detached_script_interpreter();
     let context = || generals_sim::scripting::context::ScriptContext::at_frame(713);
-    engine.friend_execute_action_with_driver(
-        &actions().remove(0),
-        None,
-        context(),
-        &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-    );
+    engine.execute_action(&actions().remove(0), None, context().current_frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
     assert_eq!(owner.view.session_view.impulse.intensity, 8.);
     // Source View::shake only installs strength/direction; LookAt does not
     // perform the later view-update impulse step. Existing offset is retained.
@@ -320,12 +311,7 @@ fn authored_shake_then_look_at_observes_active_impulse_and_rule_changes_only_nex
     next.shake_cine_extreme_intensity = 2.;
     owner.admit_camera_map_shake(next).unwrap();
     assert_eq!(owner.view.session_view.capture(), before_rules);
-    engine.friend_execute_action_with_driver(
-        &actions().remove(0),
-        None,
-        context(),
-        &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-    );
+    engine.execute_action(&actions().remove(0), None, context().current_frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
     assert_eq!(
         owner.view.session_view.impulse.intensity, 10.,
         "strict source > cap permits equality"

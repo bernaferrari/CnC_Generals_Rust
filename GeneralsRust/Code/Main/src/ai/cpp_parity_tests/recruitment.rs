@@ -1,5 +1,6 @@
 //! Unit recruitment, queue_units, try_to_recruit, and waiting work orders.
 
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 #[test]

@@ -72,7 +72,7 @@ fn terrain(world: &GameLogic, raw_ground: u8, water: Option<i32>) {
     map.heightmap = vec![raw_ground; 256];
     let owner = world.services.world_services.terrain();
     let mut terrain = owner.write().unwrap_or_else(|error| error.into_inner());
-    assert!(terrain.load_map_geometry(map).is_empty());
+    assert!(terrain.map_state_mut().admit_geometry(map).unwrap().is_empty());
     let mut grid = generals_sim::terrain::WaterGridState::default();
     if let Some(height) = water {
         grid.enabled = true;

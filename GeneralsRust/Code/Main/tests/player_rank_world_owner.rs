@@ -1,12 +1,9 @@
 use generals_main::game_logic::ScriptInterpreter;
-use generals_sim::scripting::program::executor::ScriptActionDispatcher;
-use generals_sim::scripting::context::ScriptContext;
 use generals_main::game_logic::{GameLogic, Player, Team};
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
     ScriptActionType, ScriptList, THIS_PLAYER,
 };
-use std::cell::RefCell;
 
 fn action(kind: ScriptActionType, player: Option<&str>, value: Option<Parameter>) -> ScriptAction {
     let mut action = ScriptAction::new(kind);
@@ -52,49 +49,3 @@ fn integer(value: i32) -> Parameter {
     Parameter::with_int(ParameterType::Int, value)
 }
 
-#[test]
-fn authored_rank_cap_leaves_the_standalone_roster_unchanged() {
-    let mut recipient = world("Recipient");
-    let roster = std::sync::Arc::clone(recipient.core_player_roster());
-    let standalone_limit = roster.read().unwrap().rank_level_limit();
-    run(
-        &mut recipient,
-        1,
-        vec![action(
-            ScriptActionType::PlayerSetRanklevellimit,
-            None,
-            Some(integer(2)),
-        )],
-    );
-    assert_eq!(recipient.rank_level_limit(), 2);
-    assert_eq!(roster.read().unwrap().rank_level_limit(), standalone_limit);
-}
-
-#[test]
-fn standalone_rank_action_cannot_leak_into_a_later_world() {
-    // Standalone Core dispatch used to leave a request in TLS. An unrelated
-    // Main action then drained that request into whichever world ran next.
-    let services = gamelogic::system::engine_stores::new_world_services();
-    let engine = generals_main::game_logic::new_script_interpreter(services.common());
-    let context = RefCell::new(ScriptContext::at_frame(0));
-    ScriptActionDispatcher::new(&engine, &context)
-        .execute_action(&action(
-            ScriptActionType::PlayerSetRanklevellimit,
-            None,
-            Some(integer(3)),
-        ))
-        .unwrap();
-    assert_eq!(services.players().read().unwrap().rank_level_limit(), 3);
-
-    let mut recipient = world("Recipient");
-    run(
-        &mut recipient,
-        0,
-        vec![action(
-            ScriptActionType::PlayerEnableUnitConstruction,
-            Some(THIS_PLAYER),
-            None,
-        )],
-    );
-    assert_eq!(recipient.rank_level_limit(), 1000);
-}

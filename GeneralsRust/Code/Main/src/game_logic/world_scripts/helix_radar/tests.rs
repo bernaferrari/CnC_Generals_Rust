@@ -204,6 +204,7 @@ End\n";
 
 #[cfg(test)]
 mod sticky_bomb_exact_team_tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use crate::game_logic::{GameLogic, GameMode, Player, Team};
     use glam::Vec3;

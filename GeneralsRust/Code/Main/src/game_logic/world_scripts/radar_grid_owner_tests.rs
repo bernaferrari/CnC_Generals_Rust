@@ -15,9 +15,19 @@ use game_engine::common::{
     system::big_file_system::BigFileSystem,
     thing::{module::StaticGameLodLevel, module_factory::ModuleFactory},
 };
-use gamelogic::system::map_loader::MapLoader;
 use generals_game_domain::primitives::Coord3D;
 use std::io::Read;
+
+fn map_heights(bytes: Vec<u8>) -> game_engine::map_data::MapData {
+    let map = crate::game_logic::script_loader::decode_map_bytes("Lone Eagle.map".into(), bytes).unwrap();
+    let heights = generals_map::decode_heightmap(&map).unwrap().unwrap();
+    let mut map = game_engine::map_data::MapData::new();
+    map.width = heights.width as u32;
+    map.height = heights.height as u32;
+    map.border_size = heights.border_size;
+    map.heightmap = heights.data;
+    map
+}
 
 struct RadiusOwner<'a>(NativeDrawableOwner<'a>);
 impl NativeViewEffects for RadiusOwner<'_> {
@@ -121,9 +131,8 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
         maps.open_archive_file(crate::fixture_content::retail_zero_hour_big_archive("MapsZH.big"))
             .unwrap();
         let map_bytes = archive_entry(&mut maps, "Maps/Lone Eagle/Lone Eagle.map");
-        let mut map = MapLoader::new();
-        map.load_map_from_bytes(&map_bytes).unwrap();
-        (radar, movement, map.to_map_data())
+        let map = map_heights(map_bytes);
+        (radar, movement, map)
     };
 
     let mut world = GameLogic::new();
@@ -134,7 +143,7 @@ fn mounted_radar_scan_reveals_and_detects_without_a_projected_grid() {
             .terrain()
             .write()
             .unwrap()
-            .try_load_map_geometry(map)
+            .map_state_mut().admit_geometry(map)
             .unwrap();
         world.admit_camera_application_movement(movement);
         world.initialize_receiving_partition_grid().unwrap();
@@ -263,9 +272,8 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
         maps.open_archive_file(crate::fixture_content::retail_zero_hour_big_archive("MapsZH.big"))
             .unwrap();
         let map_bytes = archive_entry(&mut maps, "Maps/Lone Eagle/Lone Eagle.map");
-        let mut map = MapLoader::new();
-        map.load_map_from_bytes(&map_bytes).unwrap();
-        (satellite, movement, map.to_map_data())
+        let map = map_heights(map_bytes);
+        (satellite, movement, map)
     };
 
     let mut world = GameLogic::new();
@@ -276,7 +284,7 @@ fn mounted_spy_satellite_emits_the_original_30_grid_marks_and_retires_them() {
             .terrain()
             .write()
             .unwrap()
-            .try_load_map_geometry(map)
+            .map_state_mut().admit_geometry(map)
             .unwrap();
         world.admit_camera_application_movement(movement);
         world.initialize_receiving_partition_grid().unwrap();

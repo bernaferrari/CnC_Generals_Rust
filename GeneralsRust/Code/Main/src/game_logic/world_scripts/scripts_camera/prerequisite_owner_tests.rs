@@ -1,4 +1,5 @@
 //! CPP ScriptConditions2354, Player2880, ProductionPrerequisite123.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use game_engine::common::rts::ProductionPrerequisite;
@@ -91,10 +92,7 @@ fn engine(player: &str, types: &str) -> ScriptInterpreter {
 
 fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         .unwrap();
     world.timing.frame += 1;
     engine.frame().variables.counter("CanBuild").unwrap().value
@@ -105,7 +103,7 @@ fn set_list(engine: &ScriptInterpreter, names: &[&str]) {
     for name in names {
         list.add_object_type(game_engine::common::ascii_string::AsciiString::from(*name));
     }
-    engine.set_object_types(LIST.into(), list);
+    engine.frame_mut().object_types.insert(LIST.into(), list);
 }
 
 #[test]
@@ -279,9 +277,9 @@ fn removing_the_final_object_type_restores_literal_lookup_in_the_same_walk() {
     ]);
     let mut list = ObjectTypes::with_list_name(CANDIDATE.into());
     list.add_object_type(member.into());
-    engine.set_object_types(CANDIDATE.into(), list);
+    engine.frame_mut().object_types.insert(CANDIDATE.into(), list);
     assert_eq!(tick(&engine, &mut world), 1);
-    assert!(engine.get_object_types(CANDIDATE).is_none());
+    assert!(engine.frame().object_types.get(CANDIDATE).cloned().is_none());
 }
 
 #[test]
@@ -292,11 +290,11 @@ fn object_list_xfer_tail_preserves_future_query() {
         .unwrap();
     let original = engine(PLAYER, LIST);
     set_list(&original, &[CANDIDATE]);
-    let tail = original.snapshot_xfer_tail();
+    let tail = original.capture_continuation(Vec::new());
     set_list(&original, &[]);
     assert_eq!(tick(&original, &mut world), 0);
     let restored = engine(PLAYER, LIST);
-    restored.restore_xfer_tail(&tail);
+    restored.restore_archive_continuation(&tail);
     assert_eq!(tick(&restored, &mut world), 1);
     assert_eq!(tick(&original, &mut world), 0);
 }

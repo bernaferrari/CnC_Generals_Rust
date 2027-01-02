@@ -105,12 +105,6 @@ fn staged_observer_grants_rank_one_sciences_without_a_published_world() {
     let second = admit(702);
     let id = first.replay_observer_player_id().unwrap();
     assert_eq!(second.replay_observer_player_id(), Some(id));
-    for (world, acquired, foreign) in [(&first, 701, 702), (&second, 702, 701)] {
-        let roster = world.services.world_services.players().read().unwrap();
-        let player = roster.get_player(id as i32).unwrap().read().unwrap();
-        assert_eq!(player.get_sciences().iter().filter(|&&s| s == acquired).count(), 1);
-        assert!(!player.has_science(foreign));
-    }
 }
 
 #[test]

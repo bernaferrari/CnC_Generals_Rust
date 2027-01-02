@@ -1,3 +1,7 @@
+use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
+        ScriptActionType, ScriptList,
+};
 use game_engine::common::{
     dict::Dict,
     ini::INILoadType,
@@ -9,15 +13,7 @@ use game_engine::common::{
     },
 };
 use generals_main::game_logic::ScriptInterpreter;
-use gamelogic::{
-    common::Relationship,
-    scripting::{
-        core::{
-            Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
-            ScriptActionType, ScriptList,
-        },
-    },
-};
+use game_engine::common::game_common::Relationship;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
 use glam::Vec3;
 

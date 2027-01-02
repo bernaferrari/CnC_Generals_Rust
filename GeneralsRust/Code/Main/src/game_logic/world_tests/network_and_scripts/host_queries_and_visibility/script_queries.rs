@@ -1,171 +1,11 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 // Historical name: correctness must not require a process registry to be empty.
 // Both worlds use real Main objects and the production roster projection.
 #[test]
-fn host_named_unit_found_with_empty_object_registry() {
-    use game_engine::common::ascii_string::AsciiString;
-    use glam::IVec3 as ICoord3D;
-    use game_engine::polygon_trigger::PolygonTrigger;
-    let mut logic = GameLogic::new();
-    let mut template = ThingTemplate::new("NamedScout");
-    template.set_health(100.0);
-    logic
-        .definitions.templates
-        .insert("NamedScout".into(), template.clone());
-    let id = logic
-        .create_object("NamedScout", Team::USA, Vec3::new(10.0, 0.0, 20.0))
-        .expect("unit");
-    logic.host_object_mut(id).unwrap().identity.name = "MapNamedScout".into();
-    logic.initialize_receiving_named_cache_for_fixture();
-    assert_eq!(logic.host_named_unit_id("MapNamedScout"), Some(id));
-    assert!(logic.host_team_unit_ids(Team::USA).contains(&id));
-    assert!(
-        !logic
-            .host_area_unit_ids(Vec3::ZERO, Vec3::new(15.0, 0.0, 25.0))
-            .is_empty()
-    );
-    logic.set_fixture_object_position(id, Vec3::new(10.0, 42.0, 20.0));
-    let snapshot = logic.build_host_script_query_snapshot();
-    assert_eq!(snapshot.named_unit_id("MapNamedScout"), Some(id.0));
-    let object = snapshot.object_by_id(id.0).expect("projected actual owner");
-    assert_eq!(object.x, 10.0);
-    assert_eq!(object.y, 42.0);
-    assert_eq!(object.z, 20.0);
-    assert_eq!(snapshot.named_unit_alive("MapNamedScout"), Some(true));
-    assert!(snapshot.has_any());
-    assert!(!snapshot.team_unit_ids(Team::USA as u32).is_empty());
-    let pad = |id, name: &str, min, max| {
-        PolygonTrigger::new(
-            id,
-            AsciiString::from(name),
-            vec![
-                ICoord3D::new(min, min, 0),
-                ICoord3D::new(max, min, 0),
-                ICoord3D::new(max, max, 0),
-                ICoord3D::new(min, max, 0),
-            ],
-        )
-    };
-    {
-        let mut triggers = logic.host_trigger_world.lock().unwrap();
-        assert_eq!(
-            snapshot.named_unit_in_named_area("MapNamedScout", "NoSuchTriggerArea", &triggers),
-            None
-        );
-        triggers.set_trigger_areas(&[
-            PolygonTrigger::new(
-                7100,
-                AsciiString::from("ScoutPad"),
-                vec![
-                    ICoord3D::new(0, 0, 0),
-                    ICoord3D::new(15, 0, 0),
-                    ICoord3D::new(15, 25, 0),
-                    ICoord3D::new(0, 25, 0),
-                ],
-            ),
-            pad(7101, "FarPad", 100, 110),
-        ]);
-        assert_eq!(
-            snapshot.named_unit_in_named_area("MapNamedScout", "ScoutPad", &triggers),
-            Some(true)
-        );
-        assert_eq!(
-            snapshot.named_unit_in_named_area("MapNamedScout", "FarPad", &triggers),
-            Some(false)
-        );
-        assert_eq!(
-            snapshot.named_unit_in_named_area("MapNamedScout", "NoSuchTriggerArea", &triggers),
-            None
-        );
-    }
-    // The existing AABB compatibility query keeps its alive filter; polygon
-    // membership observes an existing body's position even when it is dead.
-    let mut pads = snapshot.clone();
-    pads.areas
-        .insert("SnapshotPad".into(), (0.0, 0.0, 15.0, 25.0));
-    let mut dead = pads.clone();
-    dead.objects
-        .iter_mut()
-        .find(|object| object.id == id.0)
-        .unwrap()
-        .alive = false;
-    {
-        let triggers = logic.host_trigger_world.lock().unwrap();
-        assert_eq!(
-            pads.named_unit_in_named_area("MapNamedScout", "SnapshotPad", &triggers),
-            Some(true)
-        );
-        assert_eq!(
-            dead.named_unit_in_named_area("MapNamedScout", "SnapshotPad", &triggers),
-            Some(false)
-        );
-        assert_eq!(
-            dead.named_unit_in_named_area("MapNamedScout", "ScoutPad", &triggers),
-            Some(true)
-        );
-        assert_eq!(
-            pads.named_unit_in_named_area("MissingUnit", "ScoutPad", &triggers),
-            Some(false)
-        );
-        assert_eq!(
-            pads.named_unit_in_named_area("MapNamedScout", "", &triggers),
-            None
-        );
-    }
-    let mut foreign = GameLogic::new();
-    foreign.definitions.templates.insert("NamedScout".into(), template);
-    let foreign_id = foreign
-        .create_object("NamedScout", Team::GLA, Vec3::new(105.0, 7.0, 105.0))
-        .expect("foreign unit");
-    assert_eq!(foreign_id, id, "identity is local to each world");
-    let decoy = foreign.host_object_mut(foreign_id).unwrap();
-    decoy.identity.name = "MapNamedScout".into();
-    decoy.active_body_ledger.health.current = 0.0;
-    foreign.initialize_receiving_named_cache_for_fixture();
-    foreign
-        .host_trigger_world
-        .lock()
-        .unwrap()
-        .set_trigger_areas(&[pad(7100, "ScoutPad", 100, 110)]);
-    let decoy_snapshot = foreign.build_host_script_query_snapshot();
-    assert_eq!(decoy_snapshot.named_unit_id("MapNamedScout"), Some(id.0));
-    assert_eq!(
-        decoy_snapshot.named_unit_alive("MapNamedScout"),
-        Some(false)
-    );
-    assert_eq!(decoy_snapshot.object_by_id(id.0).unwrap().y, 7.0);
-    assert!(decoy_snapshot.team_unit_ids(Team::GLA as u32).is_empty());
-    {
-        let triggers = foreign.host_trigger_world.lock().unwrap();
-        assert_eq!(
-            decoy_snapshot.named_unit_in_named_area("MapNamedScout", "ScoutPad", &triggers),
-            Some(true)
-        );
-    }
-    foreign.host_trigger_world.lock().unwrap().clear();
-    drop(foreign);
-    let after = logic.build_host_script_query_snapshot();
-    assert_eq!(after.named_unit_id("MapNamedScout"), Some(id.0));
-    assert_eq!(after.named_unit_alive("MapNamedScout"), Some(true));
-    assert_eq!(after.object_by_id(id.0).unwrap().y, 42.0);
-    assert_eq!(after.team_unit_ids(Team::USA as u32), &[id.0]);
-    let triggers = logic.host_trigger_world.lock().unwrap();
-    assert_eq!(
-        after.named_unit_in_named_area("MapNamedScout", "ScoutPad", &triggers),
-        Some(true)
-    );
-    assert_eq!(
-        after.named_unit_in_named_area("MapNamedScout", "FarPad", &triggers),
-        Some(false)
-    );
-}
-
-#[test]
 fn live_executor_named_team_conditions_use_host_snapshot() {
     use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
-
-    get_named_object_tracker().clear().unwrap();
 
     let mut logic = GameLogic::new();
     let mut t = ThingTemplate::new("NamedScout");
@@ -228,8 +68,6 @@ fn live_executor_named_team_conditions_use_host_snapshot() {
         ParameterType::Team,
         "USA_RangerSquad"
     )));
-
-    get_named_object_tracker().clear().unwrap();
 }
 
 #[test]
@@ -300,35 +138,18 @@ fn host_player_census_injected_for_script_player_conditions() {
         .expect("command center");
     assert!(logic.host_object(id).is_some());
 
-    assert!(census.has_any_objects);
+    let census = logic.host_script_building_census_for_player(1).unwrap();
     assert!(census.has_any_build_facility);
     assert_eq!(census.building_count, 1);
     assert_eq!(census.faction_building_count, 1);
-    assert_eq!(
-        census
-            .template_counts
-            .get("americacommandcenter")
-            .copied()
-            .unwrap_or(0),
-        1
-    );
-    assert_eq!(
-        census
-            .template_counts_ignore_dead
-            .get("americacommandcenter")
-            .copied()
-            .unwrap_or(0),
-        1
-    );
-
     player = Player::new(2, Team::China, "China display", false).with_script_identity("PlyrChina");
     player.resources.supplies = 0;
     player.power_produced = 0;
     player.power_consumed = 8;
     logic.add_player(player);
+    let china = logic.host_script_building_census_for_player(2).unwrap();
     assert_eq!(china.money, 0);
     assert!(!china.has_sufficient_power());
-    assert!(!china.has_any_objects);
     assert!(!china.has_any_build_facility);
     assert_eq!(china.building_count, 0);
 
@@ -372,16 +193,13 @@ fn host_player_census_keeps_same_faction_players_distinct() {
         }
     }
 
-    assert!(a.has_any_objects);
+    let a = logic.host_script_building_census_for_player(1).unwrap();
+    let b = logic.host_script_building_census_for_player(2).unwrap();
     assert!(
         a.has_any_build_facility,
         "prerequisite target is a build facility"
     );
     assert_eq!(a.building_count, 1);
-    assert!(
-        !b.has_any_objects,
-        "B must not see A's or ambiguous objects"
-    );
     assert!(!b.has_any_build_facility);
     assert_eq!(b.building_count, 0);
 }

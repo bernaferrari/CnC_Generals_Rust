@@ -1,4 +1,5 @@
 //! Actual authored actions, eligibility, native frame, and original map Xfer.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use crate::game_logic::host_production_buildable_command_residual::{
@@ -82,12 +83,7 @@ fn action(
     world
         .with_script_execution(|engine, receiving| {
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-            engine.friend_execute_action_with_driver(
-                &action,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut driver,
-            );
+            engine.execute_action(&action, None, 0, &mut driver).unwrap();
         })
         .unwrap();
 }

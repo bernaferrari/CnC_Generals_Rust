@@ -1,4 +1,6 @@
 //! CPP ScriptActions1336–1359 / 1767–1865 against the actual driving owner.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -18,12 +20,7 @@ fn roster(owner: &GameLogic, unit: ObjectId) -> u32 {
 }
 fn issue(owner: &mut GameLogic, team: u32, action: &ScriptAction) {
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.friend_execute_action_with_driver(
-        action,
-        Some(team),
-        generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-        &mut HostScriptExecutionDriver::new(owner),
-    );
+    engine.execute_action(action, Some(team), owner.timing.frame, &mut HostScriptExecutionDriver::new(owner)).unwrap();
 }
 fn action(kind: ScriptActionType, first: &str, second: &str) -> ScriptAction {
     let mut action = ScriptAction::new(kind);
@@ -100,7 +97,7 @@ fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
             .terrain()
             .write()
             .unwrap()
-            .load_map_data(foreign_map);
+            .map_state_mut().admit_geometry(foreign_map).unwrap();
         let mut order = action(kind, "FollowTeam", "TeamPath");
         order
             .add_parameter(Parameter::with_int(ParameterType::Boolean, flag))
@@ -122,7 +119,7 @@ fn team_waypoint_orders_choose_owned_path_and_preserve_or_clear_formation() {
             .terrain()
             .write()
             .unwrap()
-            .load_map_data(map);
+            .map_state_mut().admit_geometry(map).unwrap();
         issue(&mut owner, team, &order);
         let object = owner.host_object(unit).unwrap();
         assert_eq!(object.motion.navigation.formation_id, if flag == 0 { 0 } else { 19 });
@@ -187,7 +184,7 @@ fn team_face_waypoint_leaves_the_calling_group_and_uses_its_map() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     issue(&mut owner, team, &turn);
     let actor = owner.host_object(unit).unwrap();
     assert_eq!(actor.ai_state(), AIState::FacingPosition);

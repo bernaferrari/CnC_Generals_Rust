@@ -1,3 +1,4 @@
+use crate::game_logic::InterpreterFixture as _;
 use super::{GameLogic, script_execution_driver::HostScriptExecutionDriver};
 use game_engine::common::random_value::{SessionRandom, with_session_random};
 use generals_sim::scripting::context::ScriptContext;
@@ -55,13 +56,7 @@ fn authored_random_timers_draw_from_the_receiving_world_in_order() {
     with_session_random(&peer.timing.logic_random, || {
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut receiving, &engine);
         for action in [&frames, &seconds, &equal_bounds] {
-            engine
-                .friend_execute_action_with_driver_checked(
-                    action,
-                    None,
-                    ScriptContext::at_frame(0),
-                    &mut driver,
-                )
+            engine.execute_action(action, None, 0, &mut driver)
                 .unwrap();
         }
     });
@@ -104,13 +99,7 @@ fn reversed_timer_draw_continues_after_world_snapshot_restore() {
             .with_script_execution(|engine, receiving| {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                 with_session_random(&peer.timing.logic_random, || {
-                    engine
-                        .friend_execute_action_with_driver_checked(
-                            action,
-                            None,
-                            ScriptContext::at_frame(0),
-                            &mut driver,
-                        )
+                    engine.execute_action(action, None, 0, &mut driver)
                         .unwrap();
                 });
             })
@@ -190,13 +179,7 @@ fn kind_priority_matches_the_receiving_worlds_templates() {
             .with_script_execution(|engine, receiving| {
                 let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
                 for action in &actions {
-                    engine
-                        .friend_execute_action_with_driver_checked(
-                            action,
-                            None,
-                            ScriptContext::at_frame(0),
-                            &mut driver,
-                        )
+                    engine.execute_action(action, None, 0, &mut driver)
                         .unwrap();
                 }
             })

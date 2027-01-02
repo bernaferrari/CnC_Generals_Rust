@@ -1,4 +1,6 @@
 //! Exact C++ Team* contexts through the actual Main script driver.
+use crate::game_logic::TeamFactoryFixture as _;
+use crate::game_logic::InterpreterFixture as _;
 use super::named_command_test_support::{named_infantry, world, world_with};
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -56,13 +58,7 @@ fn force_select_uses_exact_calling_team_and_selects_the_drawable() {
     owner.apply_player_drawable_selection(1, &[second], true);
     owner.host_object_mut(first).unwrap().status.unselectable = true;
     let engine = crate::game_logic::detached_script_interpreter();
-    engine
-        .friend_execute_action_with_driver_checked(
-            &force_select(THIS_TEAM, "OwnedNamedInfantry", false, ""),
-            Some(older),
-            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        )
+    engine.execute_action(&force_select(THIS_TEAM, "OwnedNamedInfantry", false, ""), Some(older), owner.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine))
         .unwrap();
     assert_eq!(
         owner.get_player(1).unwrap().selected_objects,
@@ -150,14 +146,8 @@ fn force_select_delivers_selection_audio_and_camera_during_the_action() {
         audio: Some(&mut audio),
         ..Default::default()
     };
-    engine
-        .friend_execute_action_with_driver_checked(
-            &force_select(&team, "OwnedNamedInfantry", true, "SelectScriptUnit"),
-            None,
-            context,
-            &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, effects)
-                .with_after_action_observer(&mut observe),
-        )
+    engine.execute_action(&force_select(&team, "OwnedNamedInfantry", true, "SelectScriptUnit"), None, context.current_frame, &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, effects)
+                .with_after_action_observer(&mut observe))
         .unwrap();
     assert_eq!(*events.borrow(), ["audio", "after action"]);
     assert_eq!(owner.queued_audio_event_count_for_test(), 0);
@@ -309,13 +299,7 @@ fn scripted_boobytrap_uses_the_calling_team_before_the_next_action() {
                 team_name.into(),
             ))
             .unwrap();
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action,
-                Some(team),
-                generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-                &mut HostScriptExecutionDriver::new(&mut owner),
-            )
+        engine.execute_action(&action, Some(team), owner.timing.frame, &mut HostScriptExecutionDriver::new(&mut owner))
             .unwrap();
         assert!(
             owner
@@ -364,10 +348,7 @@ fn increment(name: &str) -> ScriptAction {
 
 fn update(engine: &ScriptInterpreter, world: &mut GameLogic) {
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         .unwrap();
 }
 
@@ -405,12 +386,7 @@ fn start(engine: &ScriptInterpreter, world: &mut GameLogic, id: u32) {
     action
         .add_parameter(Parameter::with_int(ParameterType::Int, 3))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &action,
-        Some(id),
-        generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-        &mut HostScriptExecutionDriver::new(world),
-    );
+    engine.execute_action(&action, Some(id), world.timing.frame, &mut HostScriptExecutionDriver::new(world)).unwrap();
 }
 
 #[test]
@@ -419,12 +395,7 @@ fn literal_context_selects_older_same_name_instance_and_missing_id_cannot_retarg
     let older = admit(&world, "SiblingRoster", first, 1);
     let newer = admit(&world, "SiblingRoster", second, 2);
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.friend_execute_action_with_driver(
-        &guard("SiblingRoster"),
-        Some(older),
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&guard("SiblingRoster"), Some(older), 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     assert_eq!(
         world.host_object(first).unwrap().ai_state(),
         AIState::GuardingArea
@@ -433,12 +404,7 @@ fn literal_context_selects_older_same_name_instance_and_missing_id_cannot_retarg
         world.host_object(second).unwrap().active_guard_position(),
         None
     );
-    engine.friend_execute_action_with_driver(
-        &guard(THIS_TEAM),
-        Some(u32::MAX),
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&guard(THIS_TEAM), Some(u32::MAX), 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     assert_eq!(
         world.host_object(second).unwrap().active_guard_position(),
         None
@@ -496,7 +462,7 @@ fn sequential_start_keeps_same_name_chains_distinct_and_stops_only_selected_cont
         Some("RedguardLocomotor")
     );
     start(&engine, &mut world, second_id);
-    let before = engine.snapshot_sequential_scripts();
+    let before = engine.sequential().snapshot_heads();
     assert_eq!(
         before.iter().map(|s| s.team_id).collect::<Vec<_>>(),
         vec![first_id, second_id]
@@ -518,15 +484,10 @@ fn sequential_start_keeps_same_name_chains_distinct_and_stops_only_selected_cont
         THIS_TEAM.into(),
     ))
     .unwrap();
-    engine.friend_execute_action_with_driver(
-        &stop,
-        Some(first_id),
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
-    assert!(!engine.has_active_sequential_script_for_team(first_id));
-    assert!(engine.has_active_sequential_script_for_team(second_id));
-    assert_eq!(engine.get_calling_team_id(), None);
+    engine.execute_action(&stop, Some(first_id), 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
+    assert!(!engine.sequential().has_team(first_id));
+    assert!(engine.sequential().has_team(second_id));
+    assert_eq!(engine.calling_team(), None);
 }
 
 #[test]
@@ -564,9 +525,9 @@ fn same_ids_in_two_worlds_keep_context_sequence_effects_and_reset_independent() 
             .active_guard_position(),
         Some(Vec3::splat(500.0))
     );
-    let retained = first_engine.snapshot_sequential_scripts();
+    let retained = first_engine.sequential().snapshot_heads();
     second_world.reset();
-    assert_eq!(first_engine.snapshot_sequential_scripts(), retained);
+    assert_eq!(first_engine.sequential().snapshot_heads(), retained);
     assert_eq!(
         first_world.host_object(first).unwrap().ai_state(),
         AIState::GuardingArea
@@ -580,14 +541,14 @@ fn exact_sequence_snapshot_restore_preserves_selected_sibling_identity() {
     let newer = admit(&source, "SiblingRoster", second, 2);
     let engine = sequence_engine();
     start(&engine, &mut source, older);
-    let saved = engine.snapshot_sequential_scripts();
+    let saved = engine.sequential().snapshot_heads();
     assert_eq!(saved[0].team_id, older);
     assert_ne!(saved[0].team_id, newer);
     let (mut restored, first, second) = world();
     assert_eq!(admit(&restored, "SiblingRoster", first, 1), older);
     assert_eq!(admit(&restored, "SiblingRoster", second, 2), newer);
     let restored_engine = sequence_engine();
-    restored_engine.restore_sequential_scripts(&saved);
+    restored_engine.restore_sequence_heads(&saved);
     update(&restored_engine, &mut restored);
     assert_eq!(
         restored.host_object(first).unwrap().ai_state(),
@@ -643,7 +604,7 @@ fn native_save_resumes_a_waiting_sequence_on_the_same_frame() {
             sequence.frames_to_wait = 3;
             sequence.script_to_execute_sequentially =
                 engine.find_script_clone_by_name("SavedWait").map(Box::new);
-            engine.append_sequential_script(sequence);
+            engine.sequential().append(sequence);
         })
         .unwrap();
     assert_eq!(tick(&mut source, 100), 0);
@@ -726,7 +687,7 @@ fn sequence_idle_contains_cycle_is_bounded_and_still_visits_each_live_member() {
             crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_SCRIPT
         );
     }
-    assert!(engine.has_active_sequential_script_for_team(id));
+    assert!(engine.sequential().has_team(id));
 }
 
 fn attitude(engine: &ScriptInterpreter, world: &mut GameLogic, id: Option<u32>, raw: &str, mood: i32) {
@@ -737,12 +698,7 @@ fn attitude(engine: &ScriptInterpreter, world: &mut GameLogic, id: Option<u32>, 
     action
         .add_parameter(Parameter::with_int(ParameterType::Int, mood))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &action,
-        id,
-        generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-        &mut HostScriptExecutionDriver::new(world),
-    );
+    engine.execute_action(&action, id, world.timing.frame, &mut HostScriptExecutionDriver::new(world)).unwrap();
 }
 
 #[test]

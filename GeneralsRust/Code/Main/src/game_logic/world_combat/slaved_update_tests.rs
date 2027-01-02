@@ -1,4 +1,5 @@
 //! Actual receiving SlavedUpdate callback order (CPP SlavedUpdate.cpp:91–261,410–674).
+use crate::game_logic::TeamFactoryFixture as _;
 use crate::game_logic::host_slave_drones::BattleDroneRepairState as Repair;
 use crate::game_logic::{GameLogic, Player, Team};
 use glam::Vec3;

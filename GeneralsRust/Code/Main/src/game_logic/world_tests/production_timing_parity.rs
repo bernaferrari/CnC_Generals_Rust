@@ -575,25 +575,6 @@ fn worker_modifier_handoff_charges_ticks_and_spawns_through_main_production() {
         || {
             let definition = worker_production_definition();
             let (mut world, producer) = production_world("Owner48WorkerGeneral");
-            // GameLogic core Player reads RankInfo from World services.
-            gamelogic::system::engine_stores::with_world_services(&world.services.world_services, || {
-                let mut core = gamelogic::player::Player::new(0);
-                core.init(std::sync::Arc::new(
-                    gamelogic::player::PlayerTemplate::from_common(&definition),
-                ));
-                assert_eq!(
-                    core.get_production_cost_change_percent("TestInfantry"),
-                    -0.20
-                );
-                assert_eq!(
-                    core.get_production_time_change_percent("TestInfantry"),
-                    0.25
-                );
-                assert_eq!(
-                    core.get_production_veterancy_level("TestInfantry"),
-                    generals_sim::object::VeterancyLevel::Elite
-                );
-            });
             assert_eq!(
                 world.modified_build_cost_supplies(0, "testinfantry", 101),
                 50

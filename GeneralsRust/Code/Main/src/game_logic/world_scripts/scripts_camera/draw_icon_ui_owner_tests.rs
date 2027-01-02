@@ -19,12 +19,10 @@ fn draw_icon_script_is_instance_owned_and_reset_does_not_touch_peer() {
             let mut b = GameLogic::new();
             let engine = crate::game_logic::detached_script_interpreter();
             assert!(a.get_draw_icon_ui() && b.get_draw_icon_ui());
-            gamelogic::helpers::TheGameLogic::set_draw_icon_ui(true);
             a.execute_checked_factory_actions_for_test(&engine, &action(0))
                 .unwrap();
             assert!(!a.get_draw_icon_ui());
             assert!(b.get_draw_icon_ui());
-            assert!(gamelogic::helpers::TheGameLogic::get_draw_icon_ui());
             b.execute_checked_factory_actions_for_test(&engine, &action(0))
                 .unwrap();
             a.execute_checked_factory_actions_for_test(&engine, &action(-2))

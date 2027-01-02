@@ -59,8 +59,8 @@ fn install_panic_waypoint_path_with_terminal_x(logic: &GameLogic, terminal_x: f3
     data.waypoint_links.push((WAYPOINT_START, WAYPOINT_NEXT));
     let terrain_owner_handle = logic.services.world_services.terrain();
     let mut terrain = terrain_owner_handle.write().expect("owned terrain");
-    terrain.reset();
-    terrain.load_map_data(data);
+    terrain.map_state_mut().reset();
+    terrain.map_state_mut().admit_geometry(data).unwrap();
     drop(terrain);
 }
 
@@ -87,8 +87,8 @@ fn install_panic_fork_path(logic: &GameLogic) {
     ]);
     let terrain_owner_handle = logic.services.world_services.terrain();
     let mut terrain = terrain_owner_handle.write().expect("owned terrain");
-    terrain.reset();
-    terrain.load_map_data(data);
+    terrain.map_state_mut().reset();
+    terrain.map_state_mut().admit_geometry(data).unwrap();
     drop(terrain);
 }
 

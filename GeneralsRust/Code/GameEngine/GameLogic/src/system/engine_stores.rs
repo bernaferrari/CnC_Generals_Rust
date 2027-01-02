@@ -25,7 +25,7 @@ pub struct SessionLogicFlags {
     pub(crate) game_pause_music: AtomicBool,
     pub(crate) radar_attack_glow: AtomicBool,
     /// C++ ScriptGroup default-name counter (was process SCRIPT_GROUP_ID).
-    pub(crate) script_group_name_id: AtomicU32,
+    pub script_group_name_id: AtomicU32,
     /// 0 = not inside GameLogic::update; else frame.saturating_add(1).
     pub(crate) in_update_frame_plus_one: AtomicU32,
     pub next_command_id: AtomicU32,

@@ -379,7 +379,7 @@ fn owned_water_damage_completes_linked_bridge_callbacks_before_returning() {
                 .terrain()
                 .write()
                 .unwrap()
-                .load_map_data(map);
+                .map_state_mut().admit_geometry(map).unwrap();
             let (span, first, second, _) = bridge(&mut world, Vec3::new(50.0, 5.0, 50.0));
             assert_eq!(world.damage_owned_water_candidates(vec![span], 200.0).unwrap(), 1);
             for id in [span, first, second] {

@@ -1,5 +1,6 @@
 //! OLD/NEW controls: actual Main Guard effects with controlled synchronous
 //! metadata callbacks. TEAM_DELETE deletes members, not these team records.
+use crate::game_logic::InterpreterFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -120,16 +121,13 @@ fn execute(mutation: Mutation) -> (GameLogic, ObjectId, ObjectId, i32) {
     admit(&world, "Copies", 30, None);
     let engine = engine();
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut Callback {
+        .advance_frame_on(0, &mut Callback {
                 world: &mut world,
                 mutation,
                 changed: false,
-            },
-        )
+            })
         .unwrap();
-    assert_eq!(engine.get_condition_team_id(), None);
+    assert_eq!(engine.condition_team(), None);
     let count = engine.frame().variables.counter("Visited").unwrap().value;
     (world, first, second, count)
 }

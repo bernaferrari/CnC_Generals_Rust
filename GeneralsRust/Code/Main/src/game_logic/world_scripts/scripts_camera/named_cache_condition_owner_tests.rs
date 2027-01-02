@@ -1,4 +1,5 @@
 //! Actual named condition→canonical contain facts→receiving interpreter history.
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
@@ -63,13 +64,7 @@ fn emptied(world: &mut GameLogic) -> bool {
             script.condition = Some(Box::new(branch));
             let frame = receiving.timing.frame;
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-            engine.evaluate_conditions_with_driver(
-                &mut script,
-                None,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(frame),
-                &mut driver,
-            )
+            engine.evaluate_script(&mut script, None, None, frame, &mut driver)
         })
         .unwrap()
 }

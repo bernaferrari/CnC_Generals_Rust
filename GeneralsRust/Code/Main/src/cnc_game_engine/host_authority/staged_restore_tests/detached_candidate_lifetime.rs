@@ -143,10 +143,8 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
 
             let StagedRestoreWorld {
                 logic: b_logic,
-                runtime_world: b_runtime,
                 ..
             } = b;
-            drop(b_runtime);
             let discarded = SaveFileManager::reject_logical_restore_candidate(
                 &mut saves,
                 b_logic,
@@ -162,15 +160,13 @@ fn actual_main_holds_a_while_staging_b_and_malformed_c_then_drops_b_commits_a_an
             // Same logical combined-commit sequence as restore_decoded_logical_save.
             let StagedRestoreWorld {
                 mut logic,
-                runtime_world,
                 owns_session_camera,
                 ..
             } = a;
             logic.finish_saved_snapshot_admission().unwrap();
-            let checked = runtime_world.preflight_native(&logic.services.world_services).unwrap();
             live.destroy_all_objects_immediate_with_effects_checked(&mut Default::default())
                 .unwrap();
-            checked.publish_services();
+            logic.publish_services();
             admit_staged_session_view(
                 &mut live.view.session_view,
                 &mut logic.view.session_view,

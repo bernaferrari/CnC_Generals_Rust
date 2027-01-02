@@ -760,45 +760,13 @@ mod ownership_tests {
         // Nested with_own_services: inner world wins; outer restored after.
         let a = GameLogic::new();
         let b = GameLogic::new();
-        let rank_a = 11;
-        let rank_b = 22;
-        a.services.world_services
-            .session_flags()
-            .game_start_rank_points
-            .store(rank_a, std::sync::atomic::Ordering::Relaxed);
-        b.services.world_services
-            .session_flags()
-            .game_start_rank_points
-            .store(rank_b, std::sync::atomic::Ordering::Relaxed);
-
         a.with_own_services(|| {
-            assert_eq!(
-                gamelogic::system::engine_stores::active_services()
-                    .session_flags()
-                    .game_start_rank_points
-                    .load(std::sync::atomic::Ordering::Relaxed),
-                rank_a
-            );
             b.with_own_services(|| {
-                assert_eq!(
-                    gamelogic::system::engine_stores::active_services()
-                        .session_flags()
-                        .game_start_rank_points
-                        .load(std::sync::atomic::Ordering::Relaxed),
-                    rank_b
-                );
                 assert!(std::sync::Arc::ptr_eq(
                     &gamelogic::system::engine_stores::active_services(),
                     &b.services.world_services
                 ));
             });
-            assert_eq!(
-                gamelogic::system::engine_stores::active_services()
-                    .session_flags()
-                    .game_start_rank_points
-                    .load(std::sync::atomic::Ordering::Relaxed),
-                rank_a
-            );
             assert!(std::sync::Arc::ptr_eq(
                 &gamelogic::system::engine_stores::active_services(),
                 &a.services.world_services
@@ -853,7 +821,8 @@ mod ownership_tests {
     #[test]
     fn same_named_team_home_is_resolved_in_each_constructed_world() {
         use game_engine::common::{dict::Dict, well_known_keys::key_team_home};
-        use gamelogic::system::map_loader::{Coord3D, MapData, MapWaypoint};
+        use game_engine::map_data::{MapData, MapWaypoint};
+        use glam::Vec3 as Coord3D;
         use gamelogic::team::WorldTeamCatalogHost;
 
         let seed_home = |world: &GameLogic, location| {
@@ -875,7 +844,7 @@ mod ownership_tests {
                 .terrain()
                 .write()
                 .unwrap()
-                .load_map_data(map);
+                .map_state_mut().admit_geometry(map).unwrap();
         };
 
         let first = GameLogic::new();

@@ -100,7 +100,7 @@ fn world_with_upgrade_damage(
         weapon.secondary_damage = 4.0;
         if scatter > 0.0 {
             weapon.scatter_target_scalar = 1.0;
-            weapon.scatter_targets = vec![gamelogic::weapon::Coord2D::new(20.0, 0.0)];
+            weapon.scatter_targets = vec![generals_sim::weapon::Coord2D::new(20.0, 0.0)];
         }
     }
     weapon.projectile_name = "NONE".into();

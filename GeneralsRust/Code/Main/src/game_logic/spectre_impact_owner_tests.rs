@@ -13,7 +13,7 @@ fn loaded(raw: u8) -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .try_load_map_geometry(map)
+        .map_state_mut().admit_geometry(map)
         .unwrap();
     world
 }
@@ -33,7 +33,7 @@ fn actual_host_strafe_impact_uses_receiving_ground_with_foreign_owner_locked() {
             map.width = 8;
             map.height = 8;
             map.heightmap = vec![240; 64];
-            guard.try_load_map_geometry(map).unwrap();
+            guard.map_state_mut().admit_geometry(map).unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let impact = |world: &GameLogic| {
                     spectre_gattling_strafe_smoke_impact(

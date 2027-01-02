@@ -1,4 +1,5 @@
 //! Real snapshot -> owned roster -> ScriptEngine TeamGuard continuation.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world;
 use super::*;
 use crate::save_load::SnapshotBuilder;
@@ -21,21 +22,19 @@ fn roster(world: &mut GameLogic, first: ObjectId, second: ObjectId, reversed: bo
         }
     }
     let mut factory = world.team_factory.lock().unwrap();
-    for prototype in factory.list_team_prototypes_in_admission_order() {
+    for prototype in factory.list_team_prototypes() {
         for team in factory.instances().snapshot_for_prototype(prototype.get_name().as_str()) {
             let mut team = team.write().unwrap();
             team.remove_member(first.0);
             team.remove_member(second.0);
         }
     }
-    let prototype = factory.find_team_prototype("SavedRoster").unwrap();
     for (id, member) in [
         (90, if reversed { second } else { first }),
         (10, if reversed { first } else { second }),
     ] {
-        let team = factory
-            .create_team_on_prototype_with_id(&prototype, id)
-            .unwrap();
+        factory.set_next_team_id(id);
+        let team = factory.create_inactive_team("SavedRoster").unwrap();
         let mut team = team.write().unwrap();
         team.add_member(member.0);
         if active {

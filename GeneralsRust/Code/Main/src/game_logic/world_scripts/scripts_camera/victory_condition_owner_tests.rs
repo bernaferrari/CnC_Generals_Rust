@@ -1,4 +1,5 @@
 //! Actual receiving victory evaluation, script consumers, and frozen defeat events.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use game_engine::common::game_common::Relationship;
@@ -43,13 +44,7 @@ fn query(world: &mut GameLogic, kind: ConditionType) -> bool {
         .with_script_execution(|engine, receiving| {
             let frame = receiving.timing.frame;
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-            engine.evaluate_conditions_with_driver(
-                &mut script,
-                None,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(frame),
-                &mut driver,
-            )
+            engine.evaluate_script(&mut script, None, None, frame, &mut driver)
         })
         .unwrap()
 }

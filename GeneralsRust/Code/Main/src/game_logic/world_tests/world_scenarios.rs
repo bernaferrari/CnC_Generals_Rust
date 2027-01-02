@@ -510,7 +510,7 @@ fn world_scenarios_crowded_enhanced_tick_cost() {
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     map.boundaries = vec![glam::IVec2::new(64, 64)];
-    w.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    w.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     // Loading bare geometry bypasses the map loader. Match the path grid
     // and movement bounds to the same positive quadrant as the terrain.
     w.battle.bounds.world_min = Vec3::ZERO;
@@ -683,7 +683,7 @@ fn world_scenarios_crawler_takes_a_turn_and_finishes_the_order() {
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     map.boundaries = vec![glam::IVec2::new(64, 64)];
-    w.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    w.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     w.initialize_receiving_partition_grid().unwrap();
     let id = spawn(&mut w, "ScenarioCrawler", Vec3::ZERO);
     let bend = CENTER + Vec3::X * 80.;

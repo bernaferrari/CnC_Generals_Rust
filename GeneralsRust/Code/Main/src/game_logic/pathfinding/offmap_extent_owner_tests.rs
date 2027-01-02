@@ -6,8 +6,8 @@ fn logical(maximum: i32) -> gamelogic::terrain::TerrainLogic {
     map.height = 64;
     map.heightmap = vec![0; 64 * 64];
     map.boundaries = vec![glam::IVec2::new(maximum, maximum)];
-    let mut terrain = gamelogic::terrain::TerrainLogic::new();
-    assert!(terrain.load_map_geometry(map).is_empty());
+    let mut terrain = gamelogic::terrain::TerrainLogic::default();
+    assert!(terrain.map_state_mut().admit_geometry(map).unwrap().is_empty());
     terrain
 }
 fn system() -> PathfindingSystem {
@@ -51,13 +51,13 @@ fn receiving_maximum_boundary_changes_real_offmap_path_without_foreign_selection
             "receiving on-map start must honor the sealed pathfind wall"
         );
     });
-    b.reset();
+    b.map_state_mut().reset();
     assert!(grid_a.leftover_should_force_direct_path_for_off_map_start(
         start,
         goal,
         &PathfindingGround::receiving(a.geometry())
     ));
-    a.reset();
+    a.map_state_mut().reset();
     // Preserve the adapter's existing not-ready/mapless grid branch. This is
     // explicit grid fixture policy, not a fabricated loaded maximum boundary.
     let mapless = PathfindingGround::Flat(0.);

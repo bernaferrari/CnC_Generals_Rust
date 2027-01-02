@@ -333,10 +333,10 @@ mod landmark_bridge_and_new_map_tests {
                 path_label3: String::new(),
                 bi_directional: false,
             });
-        let mut terrain = gamelogic::terrain::TerrainLogic::new();
-        terrain.load_map_data(map_data);
+        let mut terrain = gamelogic::terrain::TerrainLogic::default();
+        terrain.map_state_mut().admit_geometry(map_data).unwrap();
         assert!(!terrain.regions().grid_requested());
-        terrain.new_map(false);
+        terrain.map_state_mut().finalize("", None);
         assert!(terrain.regions().grid_requested());
     }
 
@@ -613,7 +613,7 @@ mod landmark_bridge_and_new_map_tests {
         let info = owner
             .read()
             .expect("owner terrain")
-            .get_first_bridge()
+            .geometry().bridges.first()
             .expect("owned span")
             .get_bridge_info()
             .clone();

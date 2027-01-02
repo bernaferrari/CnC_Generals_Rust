@@ -1,4 +1,5 @@
 //! Actual authored action walk carries the receiving renderer loan synchronously.
+use crate::game_logic::InterpreterFixture as _;
 use super::super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use crate::game_logic::{NativeSlaveSource, NativeViewEffects, ScriptPresentationEffects};
@@ -96,9 +97,7 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
         translation: Vec3::new(190., 290., 390.),
     };
     interpreter
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_test_effects(
+        .advance_frame_on(0, &mut HostScriptExecutionDriver::with_test_effects(
                 &mut owner,
                 &interpreter,
                 ScriptPresentationEffects {
@@ -112,8 +111,7 @@ fn authored_enable_slave_then_home_noop_does_not_sample_or_move() {
                     view: Some(&mut backend),
                             pristine_bones: None,
 },
-            ),
-        )
+            ))
         .unwrap();
     assert!(
         backend.calls.is_empty(),

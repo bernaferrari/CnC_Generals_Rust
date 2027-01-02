@@ -1173,7 +1173,6 @@ fn damaged_continuous_fires_every_ready_module() {
 
 #[test]
 fn fx_selection_uses_detonate_only_when_projectile_detonation() {
-    use gamelogic::effects::FXList;
     use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 
     let mut rule = WeaponTemplate::new("TemporaryFX".into());

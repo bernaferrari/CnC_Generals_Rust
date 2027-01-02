@@ -1,4 +1,5 @@
 //! C++ Player.cpp423–435 / 993–1009 through real prepared-side admission.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
 use crate::skirmish_config::{apply_skirmish_config, golden_skirmish_config};

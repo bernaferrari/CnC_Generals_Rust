@@ -1,4 +1,5 @@
 //! CPP420/513/2088: canonical players/objects with the owned polygon.
+use crate::game_logic::InterpreterFixture as _;
 use super::named_command_test_support::{named_infantry, world, world_with};
 use super::*;
 use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
@@ -53,10 +54,7 @@ fn run_team_set_state_action(world: &mut GameLogic, team: &str, state: &str) {
         .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
         .unwrap();
 }
 
@@ -237,10 +235,10 @@ fn team_inside_area_condition_reads_the_receiving_same_id_objects() {
     )));
     let mut air_only = condition(ConditionType::TeamInsideAreaPartially, "AreaTeam");
     air_only.parameters[2].as_mut().unwrap().int_value =
-        generals_sim::scripting::program::ScriptSurfacesAllowed::AIR.bits() as i32;
-    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_WATER;
+        generals_sim::pathfinding::SURFACE_AIR as i32;
+    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_WATER;
     assert!(!owner.owned_script_condition_for_test(air_only.clone()));
-    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = gamelogic::locomotor::SURFACE_AIR;
+    owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = generals_sim::pathfinding::SURFACE_AIR;
     assert!(owner.owned_script_condition_for_test(air_only));
     owner.host_object_mut(id).unwrap().motion.locomotor.locomotor_surfaces = authored_surfaces;
     owner.host_object_mut(id).unwrap().status.effectively_dead = true;
@@ -628,10 +626,7 @@ fn run_condition_trigger(world: &mut GameLogic, condition: Condition) -> bool {
         .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
         .unwrap();
     engine.frame().variables.counter("WaypointObserved").unwrap().value == 1
 }

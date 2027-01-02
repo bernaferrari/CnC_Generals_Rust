@@ -394,7 +394,7 @@ fn boundary_rebuilds_destroyed_fogged_object_coverage_in_each_world_and_save() {
             glam::IVec2::new(40, 40),
             glam::IVec2::new(32, 32),
         ];
-        world.services.world_services.terrain().write().unwrap().load_map_data(map);
+        world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     }
     fn boundary(world: &mut GameLogic) {
         admit_boundary_map(world);

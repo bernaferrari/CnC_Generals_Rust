@@ -713,7 +713,7 @@ fn neutron_missile_height_die_delivers_once_at_snapped_ground_only_when_armed() 
             grid.set_resolution(16., 16., 10.);
             grid.set_height(level);
             let mut terrain = world.services.world_services.terrain().write().unwrap();
-            assert!(terrain.load_map_geometry(map).is_empty());
+            assert!(terrain.map_state_mut().admit_geometry(map).unwrap().is_empty());
             terrain.regions_mut().restore_water_grid_state(grid);
             impact.y = level.max(5.);
         }

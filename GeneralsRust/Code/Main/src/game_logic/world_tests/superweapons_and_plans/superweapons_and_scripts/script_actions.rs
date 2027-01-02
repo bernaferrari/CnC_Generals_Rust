@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::game_logic::world_objects::SpawnTeam;
 

@@ -141,8 +141,6 @@ fn real_locomotor_uses_same_id_world_wall_rules_while_foreign_core_ai_is_held() 
             assert_eq!(id, reference_id);
             step(&mut reference, id);
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let foreign_ai = foreign.ai();
-            let held = foreign_ai.write().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 step(&mut second, id);
                 step(&mut first, id);
@@ -163,7 +161,6 @@ fn real_locomotor_uses_same_id_world_wall_rules_while_foreign_core_ai_is_held() 
                     "55+10 is above the flyer"
                 );
             });
-            drop(held);
             second.reset();
             let unrelated = GameLogic::new();
             drop(unrelated);
@@ -673,7 +670,7 @@ fn flight_and_evacuation_ground_follow_receiving_raw_bytes_after_lowering() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     let point = Vec3::new(10., 100., 10.);
     assert_eq!(world.evacuation_surface_height(point, -1.), 18.75);
     world

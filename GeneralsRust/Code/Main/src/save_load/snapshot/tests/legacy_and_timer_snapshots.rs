@@ -854,10 +854,7 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
             source.set_control_bar_override("AmericaWarFactoryCommandSet", 10, None);
             let engine = crate::game_logic::detached_script_interpreter();
             {
-                let _ = engine.restore_named_trackers(
-                    &[("MissionClock".into(), 90, true)],
-                    &[("GateOpen".into(), true)],
-                );
+                let _ = engine.frame_mut().variables.restore(&[("MissionClock".into(), 90, true)], &[("GateOpen".into(), true)]);
                 engine.restore_named_reveals(&[(
                     "BaseLook".into(),
                     "WP_Base".into(),
@@ -903,9 +900,6 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
                 "PlyrAmerica"
             );
 
-            gamelogic::helpers::TheGameLogic::set_draw_icon_ui(true);
-            gamelogic::helpers::TheGameLogic::set_hulk_max_lifetime_override(-1);
-            gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(0);
             let mut restored = GameLogic::new();
             restored.set_buildable_status_override("StaleTemplate", 1);
             restored.set_control_bar_override("AmericaWarFactoryCommandSet", 1, Some("StaleCommand"));
@@ -924,22 +918,8 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
             );
             assert_eq!(restored.find_control_bar_override("AmericaWarFactoryCommandSet", 10), Some(None));
             assert_eq!(restored.find_control_bar_override("AmericaWarFactoryCommandSet", 1), None);
-            assert!(
-                gamelogic::helpers::TheGameLogic::get_draw_icon_ui(),
-                "receiving restore must leave standalone Core drawIconUI unchanged"
-            );
             assert_eq!(restored.view.draw_effects.native_hulk_max_lifetime_override, 42);
-            assert_eq!(
-                gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override(),
-                -1,
-                "receiving hulk lifetime restore must leave standalone Core unchanged"
-            );
             assert_eq!(restored.rank_points_to_add_at_game_start(), 15);
-            assert_eq!(
-                gamelogic::helpers::TheGameLogic::get_rank_points_to_add_at_game_start(),
-                0,
-                "restoring receiving restart experience must not publish to foreign Core"
-            );
             assert_eq!(
                 restored.peek_script_named_timers().get("LaunchClock"),
                 Some(&("Launch in".to_string(), true))
@@ -970,9 +950,6 @@ fn snapshot_round_trips_ui_script_radar_water_drawable() {
                 assert!((reveals[0].2 - 250.0).abs() < f32::EPSILON);
                 assert_eq!(reveals[0].3, "PlyrAmerica");
             }
-            gamelogic::helpers::TheGameLogic::set_draw_icon_ui(true);
-            gamelogic::helpers::TheGameLogic::set_hulk_max_lifetime_override(-1);
-            gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(0);
         },
     );
 }

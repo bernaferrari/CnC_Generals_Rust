@@ -476,7 +476,7 @@ fn prepare_storm_terrain_and_players(world: &mut GameLogic) {
         .terrain()
         .write()
         .unwrap()
-        .try_load_map_geometry(map)
+        .map_state_mut().admit_geometry(map)
         .unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     for (id, team, alliance) in [(0, Team::GLA, 0), (1, Team::USA, 1)] {

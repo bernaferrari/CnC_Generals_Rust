@@ -235,7 +235,7 @@ mod tests {
                     .terrain()
                     .write()
                     .unwrap()
-                    .try_load_map_geometry(map)
+                    .map_state_mut().admit_geometry(map)
                     .unwrap();
                 let metadata = crate::game_logic::script_loader::MapMetadata {
                     authored_scorches: vec![([10., 20., 3.], 7., 1)],

@@ -19,7 +19,7 @@ fn world(raw: u8) -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .try_load_map_geometry(map)
+        .map_state_mut().admit_geometry(map)
         .unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     let mut parser = crate::assets::IniParser::new();
@@ -149,7 +149,7 @@ fn actual_receiving_projectile_initialization_and_retarget_ignore_locked_foreign
             map.width = 32;
             map.height = 32;
             map.heightmap = vec![240; 1024];
-            foreign_terrain.try_load_map_geometry(map).unwrap();
+            foreign_terrain.map_state_mut().admit_geometry(map).unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let aid = initialize(&mut a);
                 let bid = initialize(&mut b);

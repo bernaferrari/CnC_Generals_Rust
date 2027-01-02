@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::super::named_command_test_support::{named_infantry, world_with};
 use super::super::*;
 use crate::game_logic::ScriptInterpreter;
@@ -211,7 +212,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
         let mut sequence = SequentialScript::new();
         sequence.team_to_exec_on = Some(team);
         sequence.script_to_execute_sequentially = Some(Box::new(script));
-        engine.append_sequential_script(sequence);
+        engine.sequential().append(sequence);
 
         set_shared_timer(&mut world, 6.0);
         for frame in 100..102 {
@@ -220,7 +221,7 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
                 .advance_script_frame_with(&engine)
                 .unwrap();
             assert_eq!(engine.frame().variables.counter("ReadinessResumed").unwrap().value, 0);
-            let heads = engine.snapshot_sequential_scripts();
+            let heads = engine.sequential().snapshot_heads();
             assert_eq!(heads[0].current_instruction, 0);
             assert!(heads[0].dont_advance_instruction);
         }
@@ -230,6 +231,6 @@ fn command_button_waits_hold_the_exact_sequential_actor_until_ready() {
             .advance_script_frame_with(&engine)
             .unwrap();
         assert_eq!(engine.frame().variables.counter("ReadinessResumed").unwrap().value, 1);
-        assert!(engine.snapshot_sequential_scripts().is_empty());
+        assert!(engine.sequential().snapshot_heads().is_empty());
     }
 }

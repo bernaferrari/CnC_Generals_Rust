@@ -121,7 +121,7 @@ mod tests {
             .terrain()
             .write()
             .unwrap()
-            .load_map_data(map);
+            .map_state_mut().admit_geometry(map).unwrap();
         world.initialize_receiving_partition_grid().unwrap();
         world
     }

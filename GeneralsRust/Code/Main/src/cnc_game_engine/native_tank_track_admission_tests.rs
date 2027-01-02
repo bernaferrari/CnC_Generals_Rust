@@ -217,7 +217,7 @@ fn exercise_retail_track(unit: RetailTrackUnit, exercise: TrackExercise) {
             .terrain()
             .write()
             .unwrap()
-            .try_load_map_geometry(logical_map)
+            .map_state_mut().admit_geometry(logical_map)
             .unwrap();
         let mut terrain = TerrainVisualImpl::new();
         terrain

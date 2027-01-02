@@ -1065,8 +1065,8 @@ fn tick_shock_stun_all_samples_terrain_surface() {
     map.polygon_triggers.push(water);
     {
         let mut logical_terrain = logic.services.world_services.terrain().write().expect("own terrain");
-        logical_terrain.load_map_data(map);
-        assert!(logical_terrain.is_underwater(10.0, 10.0, None, None));
+        logical_terrain.map_state_mut().admit_geometry(map).unwrap();
+        assert!(logical_terrain.regions().underwater_height_at(10.0, 10.0, logical_terrain.height_map()).is_some());
     }
 
     let mut tmpl = ThingTemplate::new("StunSurf");

@@ -1,4 +1,5 @@
 //! Real ScriptEngine player actions target the borrowed Main owner.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -139,10 +140,7 @@ fn enemy_player_token_queries_the_receiving_ai_during_the_action() {
                 .unwrap();
             let context = ScriptContext::at_frame(world.timing.frame);
             engine
-                .update_with_driver(
-                    context,
-                    &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-                )
+                .advance_frame_on(context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
                 .unwrap();
         })
         .unwrap();
@@ -188,13 +186,7 @@ fn enemy_player_census_assesses_on_the_receiving_condition() {
         script.condition = Some(Box::new(branch));
         let passes = world
             .with_script_execution(|engine, world| {
-                engine.evaluate_conditions_with_driver(
-                    &mut script,
-                    None,
-                    Some("ScriptAiOwner"),
-                    ScriptContext::at_frame(world.timing.frame),
-                    &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-                )
+                engine.evaluate_script(&mut script, None, Some("ScriptAiOwner"), world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
             })
             .unwrap();
         let condition = script
@@ -238,12 +230,7 @@ fn authored_player_ai_actions_ignore_foreign_same_id_controller() {
             let second_before = second.behavior.ai_manager.ai_players[&1].capture_queue_persist();
             let engine = crate::game_logic::detached_script_interpreter();
             let actions = action_chain("ScriptAiOwner");
-            engine.friend_execute_action_with_driver(
-                &actions,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::new(&mut first),
-            );
+            engine.execute_action(&actions, None, 0, &mut HostScriptExecutionDriver::new(&mut first)).unwrap();
             let owned = first.behavior.ai_manager.ai_players[&1].capture_queue_persist();
             assert_eq!(owned.structures_to_repair, vec![id.0]);
             assert_eq!(
@@ -276,12 +263,7 @@ fn missing_main_ai_player_is_authoritative_even_when_core_player_exists() {
                 serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap();
             let engine = crate::game_logic::detached_script_interpreter();
-            engine.friend_execute_action_with_driver(
-                &action_chain("OnlyCorePlayer"),
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::new(&mut world),
-            );
+            engine.execute_action(&action_chain("OnlyCorePlayer"), None, 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
             assert_eq!(
                 serde_json::to_vec(&world.behavior.ai_manager.ai_players[&1].capture_queue_persist())
                     .unwrap(),
@@ -357,10 +339,7 @@ fn authored_superweapon_action_targets_and_consumes_only_receiving_world() {
     let engine = crate::game_logic::detached_script_interpreter();
 
     let fire = |world: &mut GameLogic| {
-        engine.friend_execute_action_with_driver(
-            &action, None, generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::new(world),
-        );
+        engine.execute_action(&action, None, 0, &mut HostScriptExecutionDriver::new(world)).unwrap();
     };
     fire(&mut first);
     expected_first.next_int(1, 4);

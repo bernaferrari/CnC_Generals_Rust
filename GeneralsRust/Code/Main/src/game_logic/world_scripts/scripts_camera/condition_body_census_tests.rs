@@ -1,4 +1,5 @@
 //! Actual borrowed script walks for InitialHealth and player object census.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{
@@ -34,10 +35,7 @@ impl GameLogic {
             .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
-            .update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(self.timing.frame),
-                &mut HostScriptExecutionDriver::with_interpreter(self, &engine),
-            )
+            .advance_frame_on(self.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(self, &engine))
             .unwrap();
         engine.frame().variables.counter("OwnedConditionObserved").unwrap().value == 1
     }
@@ -149,10 +147,7 @@ fn scripted_music_completion_uses_receiving_device_receipts_and_reset() {
             audio: Some(&mut audio),
             ..Default::default()
         };
-        engine.update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_test_effects(world, &engine, effects),
-        ).unwrap();
+        engine.advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_test_effects(world, &engine, effects)).unwrap();
         engine.frame().variables.counter("MusicObserved").unwrap().value == 1
     }
 

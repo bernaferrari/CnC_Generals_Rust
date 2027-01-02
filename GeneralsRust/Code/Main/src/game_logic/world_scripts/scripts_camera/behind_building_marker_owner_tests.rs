@@ -30,20 +30,9 @@ fn behind_building_marker_script_and_save_use_the_receiving_world() {
             let peer = GameLogic::new();
             let builder = SnapshotBuilder::new();
 
-            source.with_own_services(|| TheGameLogic::set_show_behind_building_markers(true));
-            restored.with_own_services(|| TheGameLogic::set_show_behind_building_markers(true));
             peer.with_own_services(|| {
-                TheGameLogic::set_show_behind_building_markers(true);
                 dispatch(&mut source, &authored_mode(0)).unwrap();
-                assert!(
-                    TheGameLogic::get_show_behind_building_markers(),
-                    "the script must leave the published peer's Core policy alone"
-                );
             });
-            assert!(
-                source.with_own_services(TheGameLogic::get_show_behind_building_markers),
-                "Main must not use its legacy Core adapter for the marker policy"
-            );
 
             let saved = builder.create_world_snapshot(&source).unwrap();
             assert!(!saved.world_runtime.show_behind_building_markers);
@@ -54,12 +43,6 @@ fn behind_building_marker_script_and_save_use_the_receiving_world() {
                     .restore_from_snapshot(&decoded, &mut restored)
                     .unwrap();
             });
-            assert!(
-                restored.with_own_services(TheGameLogic::get_show_behind_building_markers),
-                "restoring Main must leave the legacy Core adapter unchanged"
-            );
-            assert!(peer.with_own_services(TheGameLogic::get_show_behind_building_markers));
-
             let saved_flag = |world: &GameLogic| {
                 crate::save_load::snapshot::world_runtime_persist::capture_world_runtime(world)
                     .show_behind_building_markers

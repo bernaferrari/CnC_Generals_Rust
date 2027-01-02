@@ -411,7 +411,7 @@ fn observe_building_entered(world: &mut GameLogic, player: &str) -> bool {
     script.action = Some(Box::new(action));
     let mut scripts = ScriptList::new();
     scripts.append_script(Box::new(script));
-    let engine = world.with_own_services(ScriptEngine::new_in_published_world).unwrap();
+    let engine = generals_main::game_logic::detached_script_interpreter();
     engine.frame_mut().variables.set_counter("ObservedEntry", 0).unwrap();
     engine
         .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)

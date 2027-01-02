@@ -244,7 +244,7 @@ fn float_update_uses_receiving_water_when_foreign_core_services_are_published() 
                     ],
                 );
                 water.set_water_area(true);
-                terrain.add_trigger_area(water);
+                terrain.regions_mut().add_trigger(water);
             }
 
             // If FloatUpdate used `active_services()`, it would snap both

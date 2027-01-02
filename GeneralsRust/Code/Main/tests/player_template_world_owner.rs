@@ -177,7 +177,6 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
         .push(selected);
     let object = first.host_object_mut(selected).unwrap();
     object.status.selected = true;
-    assert!(!foreign_object.read().unwrap().is_locally_controlled());
     let first_frame =
         generals_main::presentation_frame::PresentationFrame::try_build_from_logic(&mut first, 1).unwrap();
     let peer_frame =
@@ -651,29 +650,9 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
             .iter()
             .any(|input| input.id == peer_rider)
     );
-    // A foreign Core client may use the same numeric IDs. Native presentation
-    // must not import its lock-on cursor; the receiving native Drawable roster
-    // supplies the actual auxiliary independently.
-    let foreign_services =
-        gamelogic::system::engine_stores::new_world_services();
-    gamelogic::system::engine_stores::with_world_services(&foreign_services, || {
-        let foreign_drawable = gamelogic::helpers::TheGameClient.create_drawable(&template);
-        assert_ne!(foreign_drawable, 0);
-        assert!(
-            !gamelogic::helpers::TheGameClient
-                .leftover_drawables_named("LockonCursor")
-                .is_empty()
-        );
-        for frame in [&visual_frame, &peer_visual_frame] {
-            assert!(
-                !frame
-                    .unit_render_inputs()
-                    .iter()
-                    .any(|input| input.template_name == "LockonCursor")
-            );
-        }
-        gamelogic::helpers::TheGameClient.destroy_drawable(foreign_drawable);
-    });
+    for frame in [&visual_frame, &peer_visual_frame] {
+        assert!(!frame.unit_render_inputs().iter().any(|input| input.template_name == "LockonCursor"));
+    }
     select_hover(&mut visual_owner, carrier, "AlternateHover");
     let switched_frame = generals_main::presentation_frame::PresentationFrame::try_build_from_logic(
         &mut visual_owner,

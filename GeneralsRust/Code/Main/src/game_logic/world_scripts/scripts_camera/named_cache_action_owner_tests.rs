@@ -1,4 +1,6 @@
 //! Actual dispatcher transport: no standalone named tracker before Main.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 
@@ -88,17 +90,11 @@ fn authored_countdown_selects_the_exact_special_power_module() {
     assert_eq!(id, peer_id);
     let engine = crate::game_logic::detached_script_interpreter();
     let run = |world: &mut GameLogic, kind, seconds| {
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action(
+        engine.execute_action(&action(
                     kind,
                     &["CustomPowerBuilding", "CustomAuthoredPower"],
                     seconds,
-                ),
-                None,
-                ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-            )
+                ), None, 0, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
             .unwrap();
     };
     run(
@@ -164,7 +160,7 @@ fn team_panel_flag_updates_energy_before_the_next_named_action() {
         Some(1),
     )));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(team));
+    engine.swap_evaluation_context(None, Some(team));
     let mut observations = Vec::new();
     {
         let mut observer = |world: &GameLogic| {
@@ -176,12 +172,7 @@ fn team_panel_flag_updates_energy_before_the_next_named_action() {
         let frame = owner.timing.frame;
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)
             .with_after_action_observer(&mut observer);
-        engine.friend_execute_action_with_driver(
-            &disable,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(frame),
-            &mut driver,
-        );
+        engine.execute_action(&disable, None, frame, &mut driver).unwrap();
     }
     assert_eq!(observations, [(0, true), (20, false)]);
     assert_eq!(peer.roster.players[&1].power_produced, 20);
@@ -209,7 +200,7 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
         Some(1),
     )));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(team));
+    engine.swap_evaluation_context(None, Some(team));
     let mut observed = Vec::new();
     {
         let mut observer = |world: &GameLogic| {
@@ -217,12 +208,7 @@ fn panel_flags_change_ai_recruitment_before_the_next_action_in_the_receiving_mat
         };
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut receiving, &engine)
             .with_after_action_observer(&mut observer);
-        engine.friend_execute_action_with_driver_checked(
-            &disable,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut driver,
-        ).unwrap();
+        engine.execute_action(&disable, None, 0, &mut driver).unwrap();
     }
     assert_eq!(observed, [false, true], "each authored recruitment flag must take effect during its action");
     assert!(receiving.host_object(other).unwrap().orders.is_recruitable);
@@ -240,17 +226,11 @@ fn panel_flags_change_pickability_and_deselect_in_the_receiving_match() {
     assert!(receiving.select_local_player(Some(1)));
     let team = receiving.host_default_team_id(1).unwrap();
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(team));
+    engine.swap_evaluation_context(None, Some(team));
     let execute = |world: &mut GameLogic, kind, unit, value, frame| {
         world.timing.frame = frame;
         let mut driver = HostScriptExecutionDriver::with_interpreter(world, &engine);
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action(kind, &[unit, "Selectable"], Some(value)),
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(frame),
-                &mut driver,
-            )
+        engine.execute_action(&action(kind, &[unit, "Selectable"], Some(value)), None, frame, &mut driver)
             .unwrap();
     };
     let assert_pickability = |world: &mut GameLogic, expected| {
@@ -349,12 +329,7 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                         ),
                     ];
                     for action in &actions {
-                        engine.friend_execute_action_with_driver(
-                            action,
-                            None,
-                            generals_sim::scripting::context::ScriptContext::at_frame(0),
-                            &mut driver,
-                        );
+                        engine.execute_action(action, None, 0, &mut driver).unwrap();
                     }
                     let object = driver.world.host_object(id).unwrap();
                     assert_eq!(object.orders.attack_priority_set.as_deref(), Some("ExactSet"));
@@ -368,7 +343,7 @@ fn actual_named_actions_use_cached_pointer_immediately_and_do_not_touch_peer_tra
                         10.0
                     );
                     assert_eq!(
-                        engine.get_object_attack_priority_set(id.0).as_deref(),
+                        engine.attack_priorities().assigned_set(id.0).map(str::to_owned).as_deref(),
                         Some("ExactSet")
                     );
                 })
@@ -412,12 +387,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
             owner
                 .with_script_execution(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-                    engine.friend_execute_action_with_driver(
-                        &spawn,
-                        None,
-                        generals_sim::scripting::context::ScriptContext::at_frame(0),
-                        &mut driver,
-                    );
+                    engine.execute_action(&spawn, None, 0, &mut driver).unwrap();
                     assert_eq!(
                         driver.world.host_object_id_by_script_name("SourceName"),
                         Some(old)
@@ -431,12 +401,7 @@ fn actual_named_spawn_checks_cached_live_pointer_then_reuses_original_tombstone(
             owner
                 .with_script_execution(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-                    engine.friend_execute_action_with_driver(
-                        &spawn,
-                        None,
-                        generals_sim::scripting::context::ScriptContext::at_frame(0),
-                        &mut driver,
-                    );
+                    engine.execute_action(&spawn, None, 0, &mut driver).unwrap();
                     let replacement = driver
                         .world
                         .host_object_id_by_script_name("SourceName")
@@ -497,13 +462,7 @@ fn actual_named_spawn_preserves_calling_same_name_team_and_missing_this_is_not_c
     };
     let engine = crate::game_logic::detached_script_interpreter();
     let mut driver = HostScriptExecutionDriver::new(&mut world);
-    engine
-        .friend_execute_action_with_driver_checked(
-            &spawn("CallingSpawn", "SpawnSiblings"),
-            Some(older),
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut driver,
-        )
+    engine.execute_action(&spawn("CallingSpawn", "SpawnSiblings"), Some(older), 0, &mut driver)
         .unwrap();
     let id = driver
         .world
@@ -516,16 +475,10 @@ fn actual_named_spawn_preserves_calling_same_name_team_and_missing_this_is_not_c
     assert!(driver.world.host_object(id).unwrap().is_indestructible());
     assert_ne!(older, newer);
     let count = driver.world.host_objects().registered().count();
-    engine
-        .friend_execute_action_with_driver_checked(
-            &spawn(
+    engine.execute_action(&spawn(
                 "MissingThisSpawn",
                 generals_sim::scripting::program::THIS_TEAM,
-            ),
-            Some(u32::MAX),
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut driver,
-        )
+            ), Some(u32::MAX), 0, &mut driver)
         .unwrap();
     assert_eq!(driver.world.host_objects().registered().count(), count);
     assert!(
@@ -566,17 +519,11 @@ fn reinforcement_uses_the_authored_prototype_name_in_the_receiving_world() {
 
     let engine = crate::game_logic::detached_script_interpreter();
     let run = |owner: &mut GameLogic, name| {
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action(
+        engine.execute_action(&action(
                     ScriptActionType::CreateReinforcementTeam,
                     &[name, "SpawnHere"],
                     None,
-                ),
-                Some(calling),
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(owner, &engine),
-            )
+                ), Some(calling), 0, &mut HostScriptExecutionDriver::with_interpreter(owner, &engine))
             .unwrap();
     };
     run(&mut owner, THIS_TEAM);
@@ -618,7 +565,7 @@ fn admit_spawn_waypoint(owner: &GameLogic) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 }
 
 #[test]
@@ -650,13 +597,7 @@ fn waypoint_creation_dispatches_named_and_unnamed_units_in_order() {
     );
     named.next_action = Some(Box::new(unnamed));
     let engine = crate::game_logic::detached_script_interpreter();
-    engine
-        .friend_execute_action_with_driver_checked(
-            &named,
-            Some(team),
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        )
+    engine.execute_action(&named, Some(team), 0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine))
         .unwrap();
 
     let id = owner.host_object_id_by_script_name("WaypointUnit").unwrap();

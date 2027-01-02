@@ -793,7 +793,7 @@ End
             map.height = 32;
             map.heightmap = vec![0; 1024];
             map.boundaries = vec![glam::IVec2::new(32, 32)];
-            world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+            world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
             world.initialize_receiving_partition_grid().unwrap();
             let mut add = |id: u32, kind: KindOf, at: glam::Vec3| {
                 let mut template = ThingTemplate::new("ClockProbe");
@@ -875,7 +875,7 @@ End
         map.height = 32;
         map.heightmap = vec![0; 1024];
         map.boundaries = vec![glam::IVec2::new(32, 32)];
-        world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
         world.initialize_receiving_partition_grid().unwrap();
         let mut template = ThingTemplate::new("Wreck");
         template.add_kind_of(KindOf::Aircraft).set_health(100.);

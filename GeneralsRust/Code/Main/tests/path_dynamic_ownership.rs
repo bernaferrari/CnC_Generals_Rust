@@ -1081,14 +1081,6 @@ fn possible_candidate_maps_uninitialized_zone_for_unrestricted_locomotors() {
             &ground,
         ));
         assert_eq!(system_dest, dest);
-        assert_eq!(
-            gamelogic::path::PathfindZoneManager::new().get_effective_zone(surfaces, false, 0),
-            1
-        );
-        assert_eq!(
-            gamelogic::path::ZoneBlock::new().get_effective_zone(surfaces, false, 0),
-            0
-        );
     }
     let mut dest = Vec3::ZERO;
     assert!(!grid.check_for_possible(

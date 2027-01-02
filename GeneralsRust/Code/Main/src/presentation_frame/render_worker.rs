@@ -646,7 +646,6 @@ mod tests {
         for id in [810, 1, 811, 812] {
             Arc::make_mut(&mut frame).effects.projectiles.push(
                 crate::presentation_frame::PresentationProjectile {
-                    driver: Default::default(),
                     id: ObjectId(id),
                     position: Vec3::Y,
                     velocity: Vec3::X,

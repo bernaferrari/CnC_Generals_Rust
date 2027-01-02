@@ -113,7 +113,7 @@ fn radar_sampling_fallback_uses_driving_terrain_heightmap() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     store_radar_map_extent(&mut logic.view.radar_map, logic.battle.bounds.world_min, logic.battle.bounds.world_max).unwrap();
     logic.host_radar_rescan_terrain();
     let origin = host_to_radar_coord(logic.battle.bounds.world_min);
@@ -132,7 +132,7 @@ fn radar_sampling_cached_grid_and_explicit_height_query_do_not_reenter_terrain_l
     let mut logic = world_with_sloped_terrain();
     logic.host_radar_rescan_terrain();
     let expected = logic.view.radar_map.samples.clone();
-    let terrain = gamelogic::terrain::TerrainLogic::new();
+    let terrain = gamelogic::terrain::TerrainLogic::default();
     let terrain_owner_handle = logic.services.world_services.terrain();
     let _writer = terrain_owner_handle.write().unwrap();
     let world = glam::Vec3::new(150.0, 0.0, 70.0);

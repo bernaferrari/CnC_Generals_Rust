@@ -146,8 +146,8 @@ fn leftover_off_map_start_gate_matches_leftover_ai_path() {
     // AIUpdate.cpp:1663–1671 tests both points against the maximum
     // authored boundary. Exercise the same predicate as the live grid,
     // using an owned reset terrain instead of resetting the active match.
-    let mut terrain = gamelogic::terrain::TerrainLogic::new();
-    terrain.reset();
+    let mut terrain = gamelogic::terrain::TerrainLogic::default();
+    terrain.map_state_mut().reset();
     let extent = terrain.geometry().maximum_pathfind_extent();
     let dest = Vec3::new(-50.0, -25.0, 9.0);
     for start in [Vec3::new(-100.0, -100.0, 5.0), Vec3::new(0.0, 0.0, 5.0)] {

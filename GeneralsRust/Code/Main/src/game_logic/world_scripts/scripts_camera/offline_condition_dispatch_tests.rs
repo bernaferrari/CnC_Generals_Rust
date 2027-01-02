@@ -3,7 +3,6 @@ use crate::game_logic::{GameMode, ScriptInterpreter};
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use generals_sim::scripting::driver::ScriptExecutionDriver;
-use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::scripting::program::{
     Condition, ConditionType, MAX_PARMS, OrCondition, Parameter, ParameterType, Script,
 };
@@ -18,7 +17,6 @@ fn every_offline_script_condition_can_evaluate_with_missing_subjects() {
         let mut driver = HostScriptExecutionDriver::with_execution(
             &mut world, &interpreter,
         );
-        assert!(driver.uses_receiving_script_bindings());
         driver.with_script_program(|runtime, frame, program| {
             for value in 0..=ConditionType::NumItems as u32 {
                 let kind = ConditionType::from_u32(value).unwrap();

@@ -1,4 +1,5 @@
 //! CPP AIPlayer1513/1638: player prototype order and live native reinforcement.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use generals_sim::scripting::program::{Condition, ConditionType, OrCondition, Script, ScriptList};
 

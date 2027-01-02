@@ -810,6 +810,7 @@ impl AIManager {
 
 #[cfg(test)]
 mod aidata_owner_tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use game_engine::common::ini::ini_ai_data::{
         self, AIDataStore, AiSideBuildList, BuildListEntry,

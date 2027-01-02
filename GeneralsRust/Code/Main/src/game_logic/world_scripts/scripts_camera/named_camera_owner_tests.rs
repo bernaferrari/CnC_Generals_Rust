@@ -1,4 +1,5 @@
 //! Authored named camera actions resolve through the driving host owner.
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 
 fn named_camera_action(kind: ScriptActionType, name: &str) -> Box<ScriptAction> {
@@ -147,16 +148,10 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                 let interpreter = engine(peer.scenario.scripting.mission_scripts.clone(), list);
                 let frame = owner.timing.frame;
                 assert!(
-                    interpreter
-                        .run_object_script_with_driver(
-                            "CameraCallingObject",
-                            id.0,
-                            ScriptContext::at_frame(frame),
-                            &mut HostScriptExecutionDriver::with_interpreter(
+                    interpreter.run_object_subroutine("CameraCallingObject", id.0, frame, &mut generals_sim::scripting::receiving_program::ReceivingScriptProgram::new(&interpreter, &mut HostScriptExecutionDriver::with_interpreter(
                                 &mut owner,
                                 &interpreter
-                            )
-                        )
+                            )))
                         .unwrap()
                 );
                 if kind == ScriptActionType::CameraLookTowardObject {
@@ -172,12 +167,7 @@ fn named_camera_this_object_uses_driving_interpreter_and_restores_cursor() {
                 owner.view.session_view.scripted.camera_follow_target = None;
                 owner.view.session_view.camera.rotation_registers.finish();
                 let before_miss = owner.capture_camera_continuation().unwrap();
-                interpreter.friend_execute_action_with_driver(
-                    &named_camera_action(kind, generals_sim::scripting::program::THIS_OBJECT),
-                    None,
-                    ScriptContext::at_frame(frame),
-                    &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &interpreter),
-                );
+                interpreter.execute_action(&named_camera_action(kind, generals_sim::scripting::program::THIS_OBJECT), None, frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &interpreter)).unwrap();
                 assert_eq!(owner.camera_follow_object_id(), None);
                 assert_eq!(
                     owner.capture_camera_continuation().unwrap(),

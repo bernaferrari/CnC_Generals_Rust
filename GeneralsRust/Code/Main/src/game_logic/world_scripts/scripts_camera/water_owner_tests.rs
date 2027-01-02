@@ -1,4 +1,5 @@
 //! Actual ScriptEngine effects and terrain phases on the driving Main owner.
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 use crate::game_logic::pathfinding::GridPos;
 use generals_sim::pathfinding::PathfindCellType;
@@ -31,7 +32,7 @@ fn owner_world() -> (GameLogic, ObjectId) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.add_player(Player::new(1, Team::USA, "WaterOwner", false));
     let mut template = ThingTemplate::new("WaterBody");
     template.add_kind_of(KindOf::Infantry).set_health(100.0);
@@ -76,6 +77,14 @@ impl ScriptExecutionDriver for ObserveActions<'_> {
     }
 }
 
+/// The water surface covers the ground at the fixture's probe point.
+fn underwater(terrain: &gamelogic::terrain::TerrainLogic) -> bool {
+    terrain
+        .regions()
+        .underwater_height_at(20.0, 20.0, terrain.height_map())
+        .is_some()
+}
+
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
 fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held() {
@@ -87,7 +96,6 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
             let (second, other_id) = owner_world();
             assert_eq!(id, other_id);
             let engine = crate::game_logic::detached_script_interpreter();
-            let _foreign_held = foreign.write().unwrap();
             let mut actions = action(5.0);
             actions.next_action = Some(Box::new(action(0.0)));
             let mut observer = ObserveActions {
@@ -95,12 +103,7 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
                 id,
                 observations: Vec::new(),
             };
-            engine.friend_execute_action_with_driver(
-                &actions,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut observer,
-            );
+            engine.execute_action(&actions, None, 0, &mut observer).unwrap();
             assert_eq!(observer.observations.len(), 2);
             assert_eq!(
                 observer.observations[0].0,
@@ -118,12 +121,7 @@ fn script_water_classifies_and_damages_before_next_action_with_foreign_ai_held()
             );
             assert_eq!(second.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
             assert!(
-                !second
-                    .services.world_services
-                    .terrain()
-                    .read()
-                    .unwrap()
-                    .is_underwater(20.0, 20.0, None, None)
+                !underwater(&second.services.world_services.terrain().read().unwrap())
             );
         },
     );
@@ -151,7 +149,7 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                     .terrain()
                     .read()
                     .unwrap()
-                    .dynamic_water_count(),
+                    .regions().dynamic_water_count(),
                 1
             );
             world.timing.frame = 1;
@@ -166,14 +164,14 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                 let terrain = handle.read().unwrap();
                 assert_eq!(
                     terrain
-                        .get_water_handle_by_name(&"Lake".into())
+                        .regions().get_water_handle_by_name(&"Lake".into())
                         .unwrap()
                         .get_current_height(),
                     1.0,
                     "actual polygon Z truncates the 1.333 float accumulator"
                 );
                 assert_eq!(
-                    terrain.dynamic_water_count(),
+                    terrain.regions().dynamic_water_count(),
                     1,
                     "0.05 seconds is 1.5 frames, not truncated to one"
                 );
@@ -185,7 +183,7 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                 90.0,
                 "terminal transition damages even outside the thirty-frame cadence"
             );
-            assert_eq!(handle.read().unwrap().dynamic_water_count(), 0);
+            assert_eq!(handle.read().unwrap().regions().dynamic_water_count(), 0);
             // A zero-duration request schedules infinity and completes at the next
             // owned terrain phase, not in the script action.
             world
@@ -197,7 +195,7 @@ fn dynamic_water_uses_owned_frame_fractional_duration_and_terminal_damage() {
                 })
                 .unwrap();
             assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 90.0);
-            assert_eq!(handle.read().unwrap().dynamic_water_count(), 1);
+            assert_eq!(handle.read().unwrap().regions().dynamic_water_count(), 1);
             world.timing.frame = 3;
             world.update_owned_water().unwrap();
             assert_eq!(world.host_object(id).unwrap().active_body_ledger.health.current, 85.0);
@@ -223,16 +221,11 @@ fn grid_water_constructor_reset_and_queries_are_instance_owned() {
             }
             let (second, other_id) = owner_world();
             assert_eq!(id, other_id);
-            assert!(handle.read().unwrap().is_underwater(20.0, 20.0, None, None));
+            assert!(underwater(&handle.read().unwrap()));
             assert!(
-                !second
-                    .services.world_services
-                    .terrain()
-                    .read()
-                    .unwrap()
-                    .is_underwater(20.0, 20.0, None, None)
+                !underwater(&second.services.world_services.terrain().read().unwrap())
             );
-            second.services.world_services.terrain().write().unwrap().reset();
+            second.services.world_services.terrain().write().unwrap().map_state_mut().reset();
             assert_eq!(
                 handle
                     .read()
@@ -279,7 +272,7 @@ fn water_admission_failure_preserves_existing_transition_and_continuation() {
                 handle
                     .write()
                     .unwrap()
-                    .restore_dynamic_water_entries(malformed)
+                    .regions_mut().restore_dynamic_water_entries(malformed)
                     .is_err()
             );
             let retained = handle.read().unwrap().snapshot_dynamic_water_entries();
@@ -289,9 +282,9 @@ fn water_admission_failure_preserves_existing_transition_and_continuation() {
             {
                 let mut terrain = restored.services.world_services.terrain().write().unwrap();
                 terrain
-                    .mutate_named_water_height(&"Lake".into(), saved[0].current_height, 0.0, false)
+                    .regions_mut().mutate_named_water_height(&"Lake".into(), saved[0].current_height, 0.0, false)
                     .unwrap();
-                terrain.restore_dynamic_water_entries(saved).unwrap();
+                terrain.regions_mut().restore_dynamic_water_entries(saved).unwrap();
             }
             for frame in [2, 3] {
                 world.timing.frame = frame;
@@ -403,7 +396,7 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
                 .terrain()
                 .write()
                 .unwrap()
-                .add_trigger_area(other);
+                .regions_mut().add_trigger(other);
             let near = world
                 .create_object_for_player("WaterBody", 1, glam::Vec3::new(90.0, 0.0, 90.0))
                 .unwrap();
@@ -421,12 +414,7 @@ fn script_water_damage_uses_original_diagonal_range_and_no_projectile_skip() {
                 )
                 .unwrap();
             let engine = crate::game_logic::detached_script_interpreter();
-            engine.friend_execute_action_with_driver(
-                &action(5.0),
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::new(&mut world),
-            );
+            engine.execute_action(&action(5.0), None, 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
             assert!(world.host_object(inside).unwrap().active_body_ledger.health.current <= 0.0);
             assert!(
                 world.host_object(near).unwrap().active_body_ledger.health.current <= 0.0,
@@ -535,8 +523,8 @@ fn actual_snapshot_restore_rejects_unresolved_water_trigger_without_touching_run
             );
             assert_eq!(running.host_object(id).unwrap().active_body_ledger.health.current, 100.0);
             let terrain = running.services.world_services.terrain().read().unwrap();
-            assert_eq!(terrain.dynamic_water_count(), 0);
-            assert!(!terrain.is_underwater(20.0, 20.0, None, None));
+            assert_eq!(terrain.regions().dynamic_water_count(), 0);
+            assert!(!underwater(&terrain));
         },
     );
 }
@@ -666,7 +654,7 @@ fn owned_grid_water_queries_and_detached_terrain_construction_ignore_active_worl
                 assert!(!first.is_underwater_at(outside));
                 assert_eq!(first.water_surface_at(outside), None);
                 assert_eq!(second.water_surface_at(position), Some(37.0));
-                second.services.world_services.terrain().write().unwrap().reset();
+                second.services.world_services.terrain().write().unwrap().map_state_mut().reset();
                 assert_eq!(first.water_surface_at(position), Some(11.0));
             });
         },

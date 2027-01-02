@@ -1,4 +1,5 @@
 //! CPP4793/4814: frame commands retain group, with distinct locomotor preparation.
+use crate::game_logic::InterpreterFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -16,12 +17,7 @@ fn execute(world: &mut GameLogic, kind: ScriptActionType, name: &str) {
     action
         .add_parameter(Parameter::with_int(ParameterType::Int, 9))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-        &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-    );
+    engine.execute_action(&action, None, world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine)).unwrap();
 }
 
 #[test]

@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 fn install_player_team_prototype(
@@ -82,15 +83,6 @@ fn install_ready_roster(world: &mut GameLogic, player: u32, node: &mut AITeamQue
         unit.identity.team_instance_id = node.team_id;
         unit.identity.team_instance_name = node.name.clone();
     }
-}
-
-fn clear_player_team_prototypes(world: &GameLogic) {
-    world.with_own_services(|| {
-        let __arc_bind = gamelogic::player::player_list();
-        if let Ok(mut list) = __arc_bind.write() {
-            list.clear();
-        }
-    });
 }
 
 fn admit_receiving_computer_class(world: &mut GameLogic, player_id: u32, skirmish: bool) {

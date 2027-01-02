@@ -5,7 +5,7 @@ fn world(raw: u8, enabled: bool) -> GameLogic {
     {
         let mut terrain = owner.services.world_services.terrain().write().unwrap();
         terrain
-            .try_load_map_geometry({
+            .map_state_mut().admit_geometry({
                 let mut map = game_engine::map_data::MapData::new();
                 map.width = 2;
                 map.height = 2;
@@ -31,7 +31,7 @@ fn terrain_archives_use_receiving_capture_and_survive_interleaved_decode_and_dir
             {
                 let handle = gamelogic::system::engine_stores::active_services().terrain().clone();
                 let mut foreign = handle.write().unwrap();
-                foreign.reset();
+                foreign.map_state_mut().reset();
                 foreign
                     .height_map_mut().admit(2, 2, 0, vec![200; 4])
                     .unwrap();

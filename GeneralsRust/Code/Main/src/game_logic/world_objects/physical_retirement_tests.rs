@@ -1031,7 +1031,7 @@ fn admitted_bridge_retirement_world() -> (GameLogic, ObjectId) {
         properties: Default::default(),
     });
     let ground = world.services.world_services.terrain().clone();
-    let spans = ground.write().unwrap().try_load_map_geometry(map).unwrap();
+    let spans = ground.write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     assert!(world.objects.registered_is_empty());
     world.admit_loaded_bridge_spans(spans, &mut Default::default()).unwrap();
     world.seed_pathfinding_from_terrain_with_effects_checked(&mut Default::default()).unwrap();

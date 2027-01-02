@@ -47,7 +47,7 @@ fn world_with_terminal(terminal_labels: [&str; 3], terminal_id: u32) -> GameLogi
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world
 }
 fn actor(world: &mut GameLogic) -> ObjectId {
@@ -239,7 +239,7 @@ fn actual_exact_stop_exits_once_and_cyclic_follow_is_not_a_terminal_completion()
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     let route = owner
         .host_script_waypoint_route_from("Ring", Vec3::new(10., 0., 20.))
         .unwrap();
@@ -487,7 +487,7 @@ fn linked_aircraft_world() -> GameLogic {
         })
         .collect();
     map.waypoint_links = vec![(1, 2), (2, 3), (3, 1)];
-    world.services.world_services.terrain().write().unwrap().load_map_data(map);
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world
 }
 

@@ -378,7 +378,6 @@ fn pending_and_completed_empty_transport_restore_continue_once_through_real_snap
 
 #[test]
 fn encoded_hulk_lifetime_restores_only_to_the_receiving_owner() {
-    let foreign = gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override();
     let mut source = GameLogic::new();
     source.view.draw_effects.native_hulk_max_lifetime_override = 77;
     let builder = super::super::SnapshotBuilder::new();
@@ -396,8 +395,4 @@ fn encoded_hulk_lifetime_restores_only_to_the_receiving_owner() {
     assert_eq!(receiving.view.draw_effects.native_hulk_max_lifetime_override, 77);
     assert_eq!(source.view.draw_effects.native_hulk_max_lifetime_override, 77);
     assert_eq!(peer.view.draw_effects.native_hulk_max_lifetime_override, 123);
-    assert_eq!(
-        gamelogic::helpers::TheGameLogic::get_hulk_max_lifetime_override(),
-        foreign
-    );
 }

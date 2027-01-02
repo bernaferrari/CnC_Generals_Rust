@@ -108,28 +108,14 @@ fn script_priority_set_applies_to_unit_via_host_api() {
 #[test]
 fn set_default_and_kind_priority() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
-    use game_engine::common::thing::thing_factory::get_thing_factory;
-
-    let content = crate::assets::ReceivingObjectContent::from_sources([(
-        "attack_priority_fixture.ini".to_owned(),
-        "Object TankX\n KindOf = VEHICLE\nEnd\nObject SpecInf\n KindOf = INFANTRY\nEnd\n"
-            .to_owned(),
-    )])
-    .unwrap();
-    let factory = content.module_content().compatibility_template_view();
     let mut logic = GameLogic::new();
     logic.with_own_services_mut(|world| {
-        *get_thing_factory().unwrap() = Some(factory);
         world
             .with_script_execution(|engine, world| {
                 assert!(engine.set_priority_default("KindSet", 2));
-                assert!(engine.set_priority_thing("KindSet", "SpecInf", 10));
-                assert!(engine.set_priority_kind(
-                    "KindSet",
-                    generals_sim::kind_of::classic::KindOf::Vehicle,
-                    40,
-                ));
-                let row = engine.shared_attack_info("KindSet").unwrap();
+                assert!(engine.set_priority_thing("KindSet", "SpecInf", 10, |name| Some(name.into())));
+                assert!(engine.set_priority_for_templates("KindSet", 40, || Some(vec!["TankX".into()])));
+                let row = engine.attack_priorities().get("KindSet").cloned().unwrap();
                 assert_eq!(row.get_priority_for_template("Unknown"), 2);
                 assert_eq!(row.get_priority_for_template("SpecInf"), 10);
                 world.publish_attack_priority(row);

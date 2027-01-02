@@ -93,7 +93,7 @@ fn location_world(water: bool, extent: i32) -> (GameLogic, ObjectId, ObjectId) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world
         .services.world_services
         .shroud()
@@ -144,7 +144,7 @@ fn admitted_command_center_power_does_not_create_an_ai_machine() {
     map.border_size = 1;
     map.heightmap = vec![0; 34 * 34];
     map.boundaries = vec![ICoord2D::new(320, 320)];
-    world.services.world_services.terrain().write().unwrap().load_map_geometry(map);
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.services.world_services.shroud().lock().unwrap().init_shroud_grid(512.0, 512.0);
     let center = world.create_object_for_player("AmericaCommandCenter", 0, Vec3::ZERO).unwrap();
     let object = world.host_object_mut(center).unwrap();

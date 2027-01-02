@@ -1,4 +1,5 @@
 //! CPP GameLogic396/458/4797 and ScriptActions2819/6792: match-owned scoring.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{ScriptAction, ScriptActionType};
@@ -13,12 +14,7 @@ impl GameLogic {
         } else {
             ScriptActionType::DisableScoring
         });
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(self.timing.frame),
-            &mut HostScriptExecutionDriver::new(self),
-        );
+        engine.execute_action(&action, None, self.timing.frame, &mut HostScriptExecutionDriver::new(self)).unwrap();
         assert_eq!(self.is_scoring_enabled(), enabled);
     }
 }

@@ -1,4 +1,5 @@
 //! Authored Main action order and driving-world group queries.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{
@@ -50,8 +51,6 @@ fn execute_chain(world: &mut GameLogic, mut actions: Vec<Box<ScriptAction>>, nes
     }
     list.append_script(Box::new(script));
     let mut engine = crate::game_logic::detached_script_interpreter();
-    // The driving world supplies camera effects; no retained handler is needed.
-    assert!(engine.action_handler().is_none());
     engine
         .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
@@ -238,11 +237,10 @@ fn actual_world_construction_does_not_publish_script_engine() {
 
             first.initialize_scripts("__inert_constructor_missing_map__");
             let engine = first.script_interpreter().unwrap();
-            assert!(engine.presentation().action_handler().is_some());
             engine
                 .frame_mut()
                 .variables
-                .frame_mut().variables.set_counter("ConstructorMarker", 73)
+                .set_counter("ConstructorMarker", 73)
                 .unwrap();
             let third = GameLogic::new();
             assert_eq!(

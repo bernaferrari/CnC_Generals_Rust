@@ -880,5 +880,5 @@ fn install_sensor_power_test_map(game_logic: &mut GameLogic) {
         .terrain()
         .write()
         .expect("sensor power fixture terrain")
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 }

@@ -1,4 +1,6 @@
 //! Actual factory containment and physical hive forwarding; CPP AIGroup2102–2174.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::{execute, named_infantry, world_with};
 use super::*;
 use crate::fixture_content::FixtureObject;
@@ -210,15 +212,9 @@ fn team_stop_idles_admitted_spawn_child_with_script_source() {
         ))
         .unwrap();
     let engine = crate::game_logic::detached_script_interpreter();
-    engine
-        .friend_execute_action_with_driver_checked(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
+    engine.execute_action(&action, None, 0, &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
                 &mut owner, &engine,
-            ),
-        )
+            ))
         .unwrap();
     let object = owner.host_object(child).unwrap();
     assert_eq!(object.targeting.target, None);

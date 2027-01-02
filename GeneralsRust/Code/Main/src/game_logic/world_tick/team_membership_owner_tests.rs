@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::super::*;
 
 fn owner() -> GameLogic {
@@ -579,7 +580,7 @@ fn native_authored_reinforcement_keeps_condition_team_and_runs_callback_before_f
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     let mut callback = Script::new();
     callback.script_name = "OnCreate".into();
     callback.is_subroutine = true;

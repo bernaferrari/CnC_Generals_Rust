@@ -66,7 +66,7 @@ mod tests {
             map.height = 128;
             map.heightmap = vec![0; 128 * 128];
             map.boundaries = vec![glam::IVec2::new(128, 128)];
-            world.services.world_services.terrain().write().unwrap().load_map_data(map);
+            world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
             world.get_players_mut().insert(0, Player::new(0, Team::USA, "local", true));
             world.get_players_mut().insert(1, Player::new(1, Team::USA, "other", false));
             assert!(world.select_local_player(Some(0)));

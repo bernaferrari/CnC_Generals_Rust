@@ -1,4 +1,6 @@
 //! Actual ScriptActions effects against distinct driving owners with colliding IDs.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::{execute, world, world_with};
 use crate::fixture_content::FixtureObject;
 
@@ -92,15 +94,9 @@ fn team_stop_forms_a_group_on_the_calling_team() {
         .unwrap();
     let engine = crate::game_logic::detached_script_interpreter();
     let frame = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
-    engine
-        .friend_execute_action_with_driver_checked(
-            &action,
-            Some(team),
-            frame,
-            &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
+    engine.execute_action(&action, Some(team), frame.current_frame, &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
                 &mut owner, &engine,
-            ),
-        )
+            ))
         .unwrap();
 
     assert_eq!(
@@ -139,15 +135,9 @@ fn team_guard_supply_center_hands_the_calling_roster_to_its_controller() {
             .add_parameter(Parameter::with_int(ParameterType::Int, min_supplies))
             .unwrap();
         let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action,
-                Some(team),
-                context,
-                &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
+        engine.execute_action(&action, Some(team), context.current_frame, &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
                     owner, &engine,
-                ),
-            )
+                ))
             .unwrap();
     };
     execute(&mut owner, 0);
@@ -192,8 +182,7 @@ fn team_attack_area_creates_owned_group_and_uses_the_calling_players_polygon() {
             .unwrap();
         let context = ScriptContext::at_frame(world.timing.frame);
         let mut driver = HostScriptExecutionDriver::with_interpreter(world, &engine);
-        engine
-            .friend_execute_action_with_driver_checked(&action, Some(team), context, &mut driver)
+        engine.execute_action(&action, Some(team), context.current_frame, &mut driver)
             .unwrap();
     };
 
@@ -265,7 +254,7 @@ fn named_waypoint_orders_read_owned_map_preserve_formation_and_use_script_source
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     owner
         .host_object_mut(unit)
         .unwrap()
@@ -345,7 +334,7 @@ fn team_move_uses_the_receiving_world_for_colliding_object_ids() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     assert_eq!(
         execute(
@@ -409,7 +398,7 @@ fn team_move_this_team_uses_calling_team_identity() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     let mut action = ScriptAction::new(ScriptActionType::MoveTeamTo);
     action
@@ -425,15 +414,10 @@ fn team_move_this_team_uses_calling_team_identity() {
         ))
         .unwrap();
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(condition_id));
+    engine.swap_evaluation_context(None, Some(condition_id));
     let services = owner.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
-        engine.friend_execute_action_with_driver(
-            &action,
-            Some(calling_id),
-            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner),
-        );
+        engine.execute_action(&action, Some(calling_id), owner.timing.frame, &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner)).unwrap();
     });
 
     assert_eq!(
@@ -493,7 +477,7 @@ fn team_move_this_team_prefers_calling_team_identity_over_condition_team() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     let mut action = ScriptAction::new(ScriptActionType::MoveTeamTo);
     action
@@ -509,15 +493,10 @@ fn team_move_this_team_prefers_calling_team_identity_over_condition_team() {
         ))
         .unwrap();
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(condition_id));
+    engine.swap_evaluation_context(None, Some(condition_id));
     let services = owner.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
-        engine.friend_execute_action_with_driver(
-            &action,
-            Some(calling_id),
-            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner),
-        );
+        engine.execute_action(&action, Some(calling_id), owner.timing.frame, &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner)).unwrap();
     });
 
     assert_eq!(
@@ -765,12 +744,7 @@ fn team_damage_runs_immediate_owned_unresistable_health_and_negative_kill() {
             .unwrap();
         let frame = owner.timing.frame;
         let mut driver = HostScriptExecutionDriver::with_interpreter(&mut owner, &engine);
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(frame),
-            &mut driver,
-        );
+        engine.execute_action(&action, None, frame, &mut driver).unwrap();
         if amount > 0.0 {
             assert_eq!(owner.host_object(unit).unwrap().active_body_ledger.health.current, 75.0);
         } else {
@@ -802,12 +776,7 @@ fn world_effects_deliver_to_the_driving_interpreter_hooks_before_next_action() {
                 .unwrap();
         }
         let frame = owner.timing.frame;
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(frame),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        );
+        engine.execute_action(&action, None, frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
     }
     assert!(owner.radar_forced());
     assert!(!peer.radar_forced());
@@ -874,12 +843,7 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
                 .unwrap();
         }
         let frame = owner.timing.frame;
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(frame),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        );
+        engine.execute_action(&action, None, frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
         match kind {
             ScriptActionType::NamedHideSpecialPowerDisplay => {
                 assert!(owner.mission.script_hud.script_superweapon_hidden_objects.contains(&unit))
@@ -888,10 +852,10 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
                 assert!(!owner.mission.script_hud.script_superweapon_hidden_objects.contains(&unit))
             }
             ScriptActionType::UnitExecuteSequentialScript => {
-                assert!(engine.has_active_sequential_script_for_object(unit.0))
+                assert!(engine.sequential().has_object(unit.0))
             }
             ScriptActionType::UnitStopSequentialScript => {
-                assert!(!engine.has_active_sequential_script_for_object(unit.0))
+                assert!(!engine.sequential().has_object(unit.0))
             }
             ScriptActionType::NamedSetToppleDirection => assert!(
                 owner
@@ -905,9 +869,7 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
     }
     assert_eq!(peer.host_object(peer_unit).unwrap().motion.navigation.formation_id, 19);
     assert!(!peer.mission.script_hud.script_superweapon_hidden_objects.contains(&peer_unit));
-    owner.scenario.scripting.session_scripts = Some(Box::new(
-        crate::game_logic::script_execution::SessionScripts::Legacy(engine),
-    ));
+    owner.install_script_interpreter(engine);
     assert!(owner.try_begin_structure_topple_instead_of_destroy(building));
     let data = owner
         .host_object(building)
@@ -993,12 +955,7 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
                 generals_sim::scripting::program::Coord3D::new(0.0, 1.0, 0.0),
             ))
             .unwrap();
-        engine.friend_execute_action_with_driver(
-            &topple,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        );
+        engine.execute_action(&topple, None, 0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
         assert!(
             owner
                 .host_object(building)
@@ -1029,12 +986,7 @@ fn borrowed_script_topple_override_reaches_immediate_named_and_negative_team_dea
                 Parameter::with_int(ParameterType::Int, 100)
             })
             .unwrap();
-        engine.friend_execute_action_with_driver(
-            &damage,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        );
+        engine.execute_action(&damage, None, 0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
         let object = owner.host_object(building).unwrap();
         assert!(object.status.death.started);
         let data = object.display.collapse.structure_topple_data.as_ref().unwrap();
@@ -1117,7 +1069,7 @@ fn team_move_admits_roster_order_before_waypoint_and_keeps_membership_when_missi
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     assert_eq!(
         execute(
@@ -1278,15 +1230,10 @@ fn check_button_on_calling_roster(kind: ScriptActionType) {
             .unwrap();
     }
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(condition));
+    engine.swap_evaluation_context(None, Some(condition));
     let services = owner.services.world_services.clone();
     gamelogic::system::engine_stores::with_world_services(&services, || {
-        engine.friend_execute_action_with_driver_checked(
-            &action,
-            Some(calling),
-            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        )
+        engine.execute_action(&action, Some(calling), owner.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine))
     })
     .unwrap();
 
@@ -1383,7 +1330,7 @@ fn scripted_paradrop_uses_the_authored_button_during_recharge() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     let mut action = ScriptAction::new(ScriptActionType::NamedUseCommandbuttonAbilityAtWaypoint);
     for (kind, name) in [
@@ -1398,15 +1345,9 @@ fn scripted_paradrop_uses_the_authored_button_during_recharge() {
     let engine = crate::game_logic::detached_script_interpreter();
     let issue = |world: &mut GameLogic| {
         let frame = generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action,
-                None,
-                frame,
-                &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
+        engine.execute_action(&action, None, frame.current_frame, &mut super::script_execution_driver::HostScriptExecutionDriver::with_interpreter(
                     world, &engine,
-                ),
-            )
+                ))
             .unwrap();
     };
     let power = crate::command_system::SpecialPowerType::Paradrop;

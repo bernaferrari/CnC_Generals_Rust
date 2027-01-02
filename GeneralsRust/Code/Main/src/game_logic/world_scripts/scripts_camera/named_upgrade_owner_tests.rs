@@ -1,4 +1,6 @@
 //! CPP ScriptActions5315: synchronous giveUpgrade on the actual named receiver.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -141,13 +143,7 @@ fn actual_action_chain_applies_before_next_callback_on_retained_controller_and_n
                         id,
                         observed: false,
                     };
-                    engine
-                        .friend_execute_action_with_driver_checked(
-                            &grant,
-                            None,
-                            ScriptContext::at_frame(0),
-                            &mut probe,
-                        )
+                    engine.execute_action(&grant, None, 0, &mut probe)
                         .unwrap();
                     assert!(probe.observed);
                 })
@@ -266,13 +262,7 @@ fn immediate_replacement_uses_existing_exact_team_while_interpreter_is_held() {
             owner
                 .with_script_execution(|engine, receiving| {
                     let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-                    engine
-                        .friend_execute_action_with_driver_checked(
-                            &action(ACTOR, upgrade),
-                            None,
-                            ScriptContext::at_frame(0),
-                            &mut driver,
-                        )
+                    engine.execute_action(&action(ACTOR, upgrade), None, 0, &mut driver)
                         .unwrap();
                     assert!(driver.world.scenario.scripting.session_scripts.is_none());
                     let replacement = driver

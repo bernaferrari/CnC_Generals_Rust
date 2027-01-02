@@ -1,4 +1,5 @@
 //! The real ScriptEngine walk selects the borrowed world for EVA control.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::eva::EvaEvent;
@@ -34,10 +35,7 @@ fn eva_announcement_owner_tests_actual_script_toggles_only_driving_world() {
         .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(a.get_frame()),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut a, &engine),
-        )
+        .advance_frame_on(a.get_frame(), &mut HostScriptExecutionDriver::with_interpreter(&mut a, &engine))
         .unwrap();
     assert!(!a.eva_enabled());
     assert!(b.eva_enabled());

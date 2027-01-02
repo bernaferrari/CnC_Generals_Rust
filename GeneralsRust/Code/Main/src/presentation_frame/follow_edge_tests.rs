@@ -16,7 +16,7 @@ fn owner(position: Vec3, boundary: (i32, i32), raw_height: u8) -> (GameLogic, Ob
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.add_player(Player::new(0, Team::USA, "ReceivingFollow", true));
     world
         .definitions.templates

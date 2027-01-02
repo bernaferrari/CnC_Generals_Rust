@@ -1,4 +1,5 @@
 //! Actual borrowed producer, admitted definitions and live command effects.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::command_system::SpecialPowerType;
 use game_engine::common::ini::ini_command_button::CommandButton;

@@ -12,7 +12,7 @@ fn loaded(value: u8) -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     logic
 }
 
@@ -114,7 +114,7 @@ fn actual_core_frame_picking_uses_source_triangles_and_byte_rounding() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     let mut cache = PresentationTerrainCache::default();
     let payload = cache.runtime_heightmap_for_logic(&logic).unwrap();
     assert!(payload.source_byte_heights);
@@ -147,7 +147,7 @@ fn actual_core_and_frozen_negative_integer_cell_use_source_fast_floor() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     // Source FAST_REAL_FLOOR(-1f32) is -2 under original NEAR arithmetic.
     // Border2 therefore clips cell0 rather than sampling interior cell1.
     let authoritative = logic

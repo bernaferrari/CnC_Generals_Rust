@@ -1,4 +1,5 @@
 //! CPP ScriptConditions1008/1589: module presence is independent of admission.
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
 fn condition(kind: ConditionType, name: &str) -> Condition {
@@ -192,13 +193,7 @@ fn destroy_through_other_entrance(template: &str) {
         ))
         .unwrap();
     let engine = crate::game_logic::detached_script_interpreter();
-    engine
-        .friend_execute_action_with_driver_checked(
-            &action,
-            None,
-            ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-        )
+    engine.execute_action(&action, None, 0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine))
         .unwrap();
     assert!(
         !owner.host_object(passenger).unwrap().is_alive(),

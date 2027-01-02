@@ -56,8 +56,8 @@ fn authored_terrain_admission_does_not_replace_the_standalone_area_tracker() {
         assert_eq!(peer.terrain_ground_height_at(Vec3::new(10.0, 0.0, 10.0)), Some(20.0));
 
         // Exercise the former Main dispatch to verify that it reaches the tracker.
-        let mut standalone = gamelogic::terrain::TerrainLogic::new();
-        standalone.try_load_authored_map_geometry(make_map(200, 48)).unwrap();
+        let mut standalone = gamelogic::terrain::TerrainLogic::default();
+        standalone.map_state_mut().admit_authored(make_map(200, 48)).unwrap();
     });
 }
 
@@ -540,8 +540,6 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
             std::fs::write(&first_path, map_bytes(50.0, &[21.0, 55.0])).unwrap();
             std::fs::write(&second_path, map_bytes(120.0, &[9.0, 43.0])).unwrap();
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let ai = foreign.ai();
-            let held = ai.write().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let mut first = load(&first_path);
                 let first_rows = bridges(&first);
@@ -626,7 +624,6 @@ fn actual_map_admission_keeps_source_layers_across_bounds_and_foreign_ai() {
                     3
                 );
             });
-            drop(held);
         },
     );
 }
@@ -643,8 +640,6 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
             let (layer, id, _) = bridges(&world)[0];
             let id = ObjectId(id);
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let ai = foreign.ai();
-            let held = ai.write().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 world.objects.get_mut(&id).unwrap().active_body_ledger.health.current = 0.0;
                 world.refresh_owned_bridge_pathfinder_states();
@@ -717,7 +712,6 @@ fn canonical_body_scaffold_repair_and_delete_ignore_foreign_same_id() {
                     Some(generals_sim::pathfinding::PathfindCellType::BridgeImpassable)
                 );
             });
-            drop(held);
         },
     );
 }
@@ -878,8 +872,6 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                 .unwrap();
             std::fs::remove_file(&path).unwrap();
             let foreign = gamelogic::system::engine_stores::new_world_services();
-            let ai = foreign.ai();
-            let held = ai.write().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let crate::save_load::DecodedGameSave {
                     snapshot,
@@ -972,7 +964,6 @@ fn native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation() {
                     })
                 );
             });
-            drop(held);
         },
     );
 }

@@ -32,7 +32,7 @@ fn world() -> (GameLogic, ObjectId) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     (world, id)
 }
 #[test]

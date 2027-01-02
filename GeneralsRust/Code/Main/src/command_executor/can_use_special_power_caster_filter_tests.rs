@@ -901,7 +901,7 @@ fn location_power_unit_click_gates_underwater_paradrop() {
         terrain
             .write()
             .expect("driving map terrain")
-            .load_map_geometry(map_data);
+            .map_state_mut().admit_geometry(map_data).unwrap();
     }
     logic.add_player(Player::new(0, Team::USA, "USA", true));
 

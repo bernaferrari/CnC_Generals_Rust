@@ -2,7 +2,7 @@ use super::*;
 use game_client::core::game_client::{ClientLaserServices, GameClient};
 use game_engine::common::thing::{ThingTemplate, module::{ModuleDataHandle, ModuleInterfaceType}};
 use glam::Vec3 as Coord3D;
-use gamelogic::object::draw::w3d_laser_draw::W3DLaserDrawModuleData;
+use game_engine::common::thing::draw_module_data::W3DLaserDrawModuleData;
 use game_client::drawable::LaserUpdateModuleData;
 
 #[test]

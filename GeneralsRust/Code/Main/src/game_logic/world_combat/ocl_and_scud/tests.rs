@@ -252,13 +252,6 @@ fn fire_ocl_never_uses_a_foreign_list_or_foreign_object_template() {
             "ObjectCreationList {NAME}\n CreateObject\n ObjectNames = {child}\n Count = 1\n End\nEnd\n"
         )
     };
-    let foreign = gamelogic::object_creation_list::store::parse_object_creation_lists_from_ini(
-        &text("ForeignChild"),
-    )
-    .unwrap();
-    for (name, list) in foreign {
-        gamelogic::helpers::TheObjectCreationListStore::register_object_creation_list(&name, list);
-    }
     let mut first = GameLogic::new();
     let mut peer = GameLogic::new();
     for world in [&mut first, &mut peer] {

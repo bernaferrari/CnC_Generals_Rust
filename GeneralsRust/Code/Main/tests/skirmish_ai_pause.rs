@@ -725,7 +725,7 @@ fn passive_target_selection_uses_the_receiving_controlling_player() {
 
 #[test]
 fn mood_scan_scheduling_wraps_and_remains_session_owned() {
-    use gamelogic::object::update::ai_update_interface::AUTO_ACQUIRE_IDLE;
+    use game_engine::common::thing::ai_update_data::AUTO_ACQUIRE_IDLE;
 
     let mut first = world();
     let mut peer = world();

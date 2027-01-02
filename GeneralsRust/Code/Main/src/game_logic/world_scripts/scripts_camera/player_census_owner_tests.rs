@@ -1,4 +1,5 @@
 //! Real ScriptEngine conditions read this world's current player and object census.
+use crate::game_logic::InterpreterFixture as _;
 use super::named_command_test_support::{world, world_with};
 use super::*;
 use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};
@@ -211,7 +212,7 @@ fn built_by_player_requires_owned_literal_definition_before_type_list_expansion(
     let engine = crate::game_logic::detached_script_interpreter();
     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
     list.add_object_type(game_engine::common::ascii_string::AsciiString::from("OwnedNamedInfantry"));
-    engine.set_object_types("OwnerInfantryList".into(), list);
+    engine.frame_mut().object_types.insert("OwnerInfantryList".into(), list);
     owner.install_script_interpreter(engine);
     for (name, expected) in [("OwnerInfantryList", false), ("OwnedNamedInfantry", true)] {
         let mut condition = Condition::new(ConditionType::BuiltByPlayer);
@@ -475,12 +476,7 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
         .add_parameter(Parameter::with_int(ParameterType::Int, 4))
         .unwrap();
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.friend_execute_action_with_driver(
-        &action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&action, None, 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     assert_eq!(
         world.behavior.ai_manager.ai_players[&early].selected_skillset(),
         early_before
@@ -501,12 +497,7 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
     wrong_case
         .add_parameter(Parameter::with_int(ParameterType::Int, 2))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &wrong_case,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&wrong_case, None, 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     assert_eq!(
         world.behavior.ai_manager.ai_players[&early].selected_skillset(),
         early_before
@@ -527,12 +518,7 @@ fn crossed_display_labels_cannot_redirect_script_condition_or_action_owner() {
     faction_alias
         .add_parameter(Parameter::with_int(ParameterType::Int, 2))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &faction_alias,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&faction_alias, None, 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     assert_eq!(
         [
             world.behavior.ai_manager.ai_players[&early].selected_skillset(),

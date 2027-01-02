@@ -363,7 +363,7 @@ fn admit_camera_home_terrain(game_logic: &mut GameLogic) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 }
 
 #[test]

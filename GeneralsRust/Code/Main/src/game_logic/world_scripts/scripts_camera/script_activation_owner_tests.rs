@@ -89,7 +89,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
             group.set_first_and_condition(Some(Box::new(condition)));
             member.condition = Some(Box::new(group));
         }
-        let mut group = generals_sim::scripting::program::new_script_group();
+        let mut group = ScriptGroup::new(0);
         group.set_name("Expansion".into());
         group.append_script(member);
         let mut list = ScriptList::new();
@@ -161,7 +161,7 @@ fn saved_side_scripts_keep_independent_one_shots_with_the_same_name() {
             .unwrap()
             .frame_mut()
             .variables
-            .frame_mut().variables.set_flag("Second", true)
+            .set_flag("Second", true)
             .unwrap();
         world.with_own_services_mut(GameLogic::update);
     }
@@ -216,20 +216,20 @@ fn actual_main_dense_scripts_keep_immediate_activation_case_and_entered_group_or
                 };
                 list.append_script(script(authored_name, vec![message(&name)], true));
             }
-            let mut sub = generals_sim::scripting::program::new_script_group();
+            let mut sub = ScriptGroup::new(0);
             sub.set_name("Sub".into());
             sub.set_active(false);
             sub.set_subroutine(true);
             sub.append_script(script("Nested", vec![message("nested")], false));
             list.append_group(Box::new(sub));
 
-            let mut dormant = generals_sim::scripting::program::new_script_group();
+            let mut dormant = ScriptGroup::new(0);
             dormant.set_name("Dormant".into());
             dormant.set_active(false);
             dormant.append_script(script("DormantMember", vec![message("enabled")], false));
             list.append_group(Box::new(dormant));
 
-            let mut entered = generals_sim::scripting::program::new_script_group();
+            let mut entered = ScriptGroup::new(0);
             entered.set_name("Entered".into());
             entered.append_script(script(
                 "DisableOwnGroup",
@@ -242,7 +242,7 @@ fn actual_main_dense_scripts_keep_immediate_activation_case_and_entered_group_or
             entered.append_script(script("Sibling", vec![message("entered-next")], false));
             list.append_group(Box::new(entered));
 
-            let mut blocked = generals_sim::scripting::program::new_script_group();
+            let mut blocked = ScriptGroup::new(0);
             blocked.set_name("Blocked".into());
             blocked.append_script(script("BlockedMember", vec![message("blocked")], false));
             list.append_group(Box::new(blocked));

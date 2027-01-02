@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::game_logic::world_objects::SpawnTeam;
 
@@ -21,7 +22,7 @@ fn live_host_injects_completed_waypoint_labels_and_shroud_discovered_by() {
         o.motion.navigation.completed_waypoint_labels = vec!["HeroPath".into()];
     }
     {
-        let mut shroud = shroud_manager.lock().expect("shroud");
+        let mut shroud = logic.services.world_services.shroud().lock().expect("shroud");
         shroud.set_host_object_shroud_status(1, id.0, ObjectShroudStatus::Shrouded);
         shroud.set_host_object_shroud_status(2, id.0, ObjectShroudStatus::Clear);
     }
@@ -144,7 +145,7 @@ fn live_named_and_skirmish_conditions_use_receiving_driver() {
     );
     logic
         .with_script_execution(|engine, _| {
-            engine.notify_of_triggered_special_power(1, "SuperweaponParticleUplinkCannon", id.0)
+            engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerTriggered, 1, "SuperweaponParticleUplinkCannon", id.0)
         })
         .unwrap();
     // Original three positive gameplay assertions, now the real condition walk.

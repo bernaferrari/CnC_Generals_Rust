@@ -56,7 +56,7 @@ pub(super) fn load_map_scripts_from_chunky_with_templates(
 ) -> LoaderResult<Option<MapScriptLoadResult>> {
     NameKeyGenerator::with_namespace(|names| {
         load_map_scripts_from_chunky_with_catalog(
-            chunky, templates.clone(), names, generals_sim::scripting::program::new_script_group,
+            chunky, templates.clone(), names, || ScriptGroup::new(0),
         )
     })
 }

@@ -1,4 +1,5 @@
 //! Actual receiving map foundation; CPP Team.cpp198 / PlayerList.cpp159.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use game_engine::common::well_known_keys::*;
 use crate::game_logic::ScriptInterpreter;

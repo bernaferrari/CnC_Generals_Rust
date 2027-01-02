@@ -1,3 +1,7 @@
+use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
+        ScriptActionType, ScriptList,
+};
 use game_engine::common::{
     dict::Dict,
     ini::ini_locomotor::LocomotorStore,
@@ -6,14 +10,6 @@ use game_engine::common::{
     well_known_keys::{key_player_faction, key_player_is_human, key_player_name},
 };
 use generals_main::game_logic::ScriptInterpreter;
-use gamelogic::{
-    scripting::{
-        core::{
-            Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
-            ScriptActionType, ScriptList,
-        },
-    },
-};
 use generals_sim::weapon::WeaponDefinition;
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
 use generals_sim::sides::SidesList;

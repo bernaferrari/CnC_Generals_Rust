@@ -1,4 +1,5 @@
 //! CPP AIStates5949 + ScriptActions6353: same-action interpreter policy.
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use crate::game_logic::ScriptInterpreter;
@@ -80,14 +81,9 @@ fn fixture(normal: bool) -> (GameLogic, ObjectId, ObjectId, ObjectId) {
                 .add_parameter(Parameter::with_int(ParameterType::Int, 100))
                 .unwrap();
             let mut driver = HostScriptExecutionDriver::with_interpreter(receiving, engine);
-            engine.friend_execute_action_with_driver(
-                &action,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut driver,
-            );
+            engine.execute_action(&action, None, 0, &mut driver).unwrap();
             assert_eq!(engine
-                    .get_attack_info("PolicyPriority")
+                    .attack_priorities().get("PolicyPriority").map(|row| (**row).clone())
                     .unwrap()
                     .priority_map
                     .get("PolicyFar"),
@@ -223,13 +219,8 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
             actions.next_action = Some(Box::new(first_attack));
             let mut targets = Vec::new();
             let mut observer = |world: &GameLogic| targets.push(world.host_object(unit).unwrap().targeting.target);
-            engine.friend_execute_action_with_driver(
-                &actions,
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(receiving, engine)
-                    .with_after_action_observer(&mut observer),
-            );
+            engine.execute_action(&actions, None, 0, &mut HostScriptExecutionDriver::with_interpreter(receiving, engine)
+                    .with_after_action_observer(&mut observer)).unwrap();
             assert_eq!(targets.len(), 6);
             assert_eq!(targets[1], Some(near));
             assert_eq!(targets[3], Some(far));
@@ -241,7 +232,7 @@ fn held_interpreter_actions_change_victim_before_next_action_and_restore_owner()
                 Some(far),
                 "a button outside the unit's CommandSet is a no-op"
             );
-            assert!(engine.get_choose_victim_always_uses_normal());
+            assert!(engine.frame().choose_victim_always_uses_normal);
         })
         .unwrap();
     assert!(world.scenario.scripting.session_scripts.is_some());

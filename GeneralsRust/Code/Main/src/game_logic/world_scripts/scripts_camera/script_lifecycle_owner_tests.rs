@@ -1,4 +1,6 @@
 //! Original script lifecycle effects use the supplied world/interpreter.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -33,7 +35,7 @@ fn execute(
 ) {
     let context = generals_sim::scripting::context::ScriptContext::at_frame(11);
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-    engine.friend_execute_action_with_driver(&action(kind, name), None, context, &mut driver);
+    engine.execute_action(&action(kind, name), None, context.current_frame, &mut driver).unwrap();
 }
 fn roster(world: &mut GameLogic, name: &str, members: &[ObjectId]) {
     let team = {
@@ -69,13 +71,7 @@ fn topple_action_updates_the_interpreter_that_runs_it() {
     topple
         .add_parameter(Parameter::with_coord(ParameterType::Coord3D, Vec3::Y))
         .unwrap();
-    supplied
-        .friend_execute_action_with_driver_checked(
-            &topple,
-            None,
-            ScriptContext::at_frame(11),
-            &mut HostScriptExecutionDriver::new(&mut receiving),
-        )
+    supplied.execute_action(&topple, None, 11, &mut HostScriptExecutionDriver::new(&mut receiving))
         .unwrap();
     assert_eq!(
         supplied.topple_direction_for_name("FutureStructure"),
@@ -117,7 +113,7 @@ fn named_special_power_uses_receiving_targets_and_stored_waypoint_height() {
         let terrain = world.services.world_services.terrain();
         {
             let mut terrain = terrain.write().unwrap();
-            terrain.load_map_data(map);
+            terrain.map_state_mut().admit_geometry(map).unwrap();
             // TerrainLogic::newMap samples waypoint height before gameplay.
             // Lower the ground after admission, as a crater would.
             for x in 9..=11 {
@@ -460,12 +456,7 @@ fn refresh_radar_script_action_targets_only_the_receiving_world() {
     let engine = crate::game_logic::detached_script_interpreter();
     let context = generals_sim::scripting::context::ScriptContext::at_frame(11);
     let mut driver = HostScriptExecutionDriver::with_interpreter(&mut owner, &engine);
-    engine.friend_execute_action_with_driver(
-        &ScriptAction::new(ScriptActionType::RefreshRadar),
-        None,
-        context,
-        &mut driver,
-    );
+    engine.execute_action(&ScriptAction::new(ScriptActionType::RefreshRadar), None, context.current_frame, &mut driver).unwrap();
 
     assert!(owner.radar().terrain_generation() > owner_generation);
     assert_eq!(peer.radar().terrain_generation(), peer_generation);
@@ -485,19 +476,13 @@ fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
     ] {
         let mut owner = GameLogic::new();
         let engine = crate::game_logic::new_script_interpreter(owner.services.world_services.common());
-        engine.set_campaign_victorious(true);
-        assert!(!scripted_campaign_win(engine));
-        engine.set_campaign_victorious(!expected);
-        engine
-            .friend_execute_action_with_driver_checked(
-                &ScriptAction::new(action),
-                None,
-                ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-            )
+        engine.presentation().set_campaign_victorious(true);
+        assert!(!scripted_campaign_win(&engine));
+        engine.presentation().set_campaign_victorious(!expected);
+        engine.execute_action(&ScriptAction::new(action), None, 0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine))
             .unwrap();
-        assert!(engine.is_game_ending());
-        assert_eq!(scripted_campaign_win(engine), expected);
+        assert!(engine.frame().mission_timers.end_game_active());
+        assert_eq!(scripted_campaign_win(&engine), expected);
     }
 }
 
@@ -512,13 +497,7 @@ fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
     let mut owner = GameLogic::in_application(&application);
     let mut peer = GameLogic::in_application(&application);
     let engine = crate::game_logic::new_script_interpreter(peer.services.world_services.common());
-    engine
-        .friend_execute_action_with_driver_checked(
-            &ScriptAction::new(ScriptActionType::Quickvictory),
-            None,
-            ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, Default::default()),
-        )
+    engine.execute_action(&ScriptAction::new(ScriptActionType::Quickvictory), None, 0, &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &engine, Default::default()))
         .unwrap();
     let saved = engine.capture_continuation(Vec::new());
     assert_eq!(saved.end_game_timer, 1);
@@ -645,13 +624,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
         ui: Some(&mut ui),
         ..Default::default()
     };
-    interpreter
-        .friend_execute_action_with_driver_checked(
-            &text,
-            None,
-            ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &interpreter, effects),
-        )
+    interpreter.execute_action(&text, None, 0, &mut HostScriptExecutionDriver::with_test_effects(&mut owner, &interpreter, effects))
         .unwrap();
     assert_eq!(
         ui.0,
@@ -672,7 +645,7 @@ fn mission_ui_orders_timer_popup_and_victory_on_the_receiving_client() {
         Some("Localized cinematic")
     );
     assert_eq!(
-        interpreter.current_win_lose_window().as_deref(),
+        interpreter.presentation().win_lose_window().as_deref(),
         Some("Menus/Victorious.wnd")
     );
     assert_eq!(
@@ -746,12 +719,7 @@ fn named_kill_topple_callback_reads_only_the_supplied_interpreter() {
         owner: &mut owner,
         supplied: &supplied,
     };
-    foreign.friend_execute_action_with_driver(
-        &action(ScriptActionType::NamedKill, "ToppleTarget"),
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(11),
-        &mut nested,
-    );
+    foreign.execute_action(&action(ScriptActionType::NamedKill, "ToppleTarget"), None, 11, &mut nested).unwrap();
     let topple = owner
         .host_object(id)
         .unwrap()

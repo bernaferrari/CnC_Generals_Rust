@@ -651,7 +651,7 @@ fn assign_unit_path_non_final_line_passable_is_two_node() {
 fn assign_unit_path_off_map_start_is_two_node() {
     use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
     if let Ok(mut terrain) = gamelogic::system::engine_stores::active_services().terrain().clone().write() {
-        terrain.reset();
+        terrain.map_state_mut().reset();
     }
     let mut logic = GameLogic::new();
     let mut tmpl = ThingTemplate::new("Ranger");

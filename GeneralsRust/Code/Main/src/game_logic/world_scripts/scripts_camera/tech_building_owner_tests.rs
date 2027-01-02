@@ -1,4 +1,5 @@
 //! C++ ScriptConditions.cpp:2233: live tech search and persistent result latch.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use game_engine::common::game_common::Relationship;
@@ -57,10 +58,7 @@ fn observing_engine(condition: Condition, side: usize) -> ScriptInterpreter {
 fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     let context = world.script_context();
     engine
-        .update_with_driver(
-            context,
-            &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-        )
+        .advance_frame_on(context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         .unwrap();
     world.timing.frame += 1;
     engine.frame().variables.counter("ObservedTech").unwrap().value

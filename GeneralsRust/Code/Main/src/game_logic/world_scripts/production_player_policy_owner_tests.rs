@@ -31,14 +31,6 @@ fn receiving_human_policy_never_uses_foreign_same_slot_or_local_selection() {
         || {
             let (owner, _) = world("SCIENCE_OwnerPolicy", false);
             let (peer, _) = world("SCIENCE_PeerPolicy", true);
-            let mut foreign = gamelogic::player::Player::new(0);
-            foreign.set_player_name_key(
-                game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("player0"),
-            );
-            foreign.set_player_type(gamelogic::player::PlayerType::Human, false);
-            let mut list = gamelogic::player::PlayerList::new();
-            list.add_player(Arc::new(RwLock::new(foreign)));
-            *gamelogic::player::player_list().write().unwrap() = list;
             assert!(!owner.player_is_human(0));
             assert!(peer.player_is_human(0));
             assert!(!owner.player_is_human(99), "a foreign-only slot is absent");
@@ -59,14 +51,6 @@ fn prerequisite_science_uses_receiving_raw_name_pair_and_membership_even_with_fo
                 .unwrap()
                 .unlocked_sciences
                 .insert("SCIENCE_PeerPolicy".into());
-            let mut foreign = gamelogic::player::Player::new(0);
-            foreign.set_player_name_key(
-                game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("player0"),
-            );
-            assert!(foreign.add_science(raw));
-            let mut list = gamelogic::player::PlayerList::new();
-            list.add_player(Arc::new(RwLock::new(foreign)));
-            *gamelogic::player::player_list().write().unwrap() = list;
             assert!(!owner.host_player_has_prereq_science(Some(0), Some(Team::USA), raw));
             assert!(peer.host_player_has_prereq_science(Some(0), Some(Team::USA), raw));
             owner

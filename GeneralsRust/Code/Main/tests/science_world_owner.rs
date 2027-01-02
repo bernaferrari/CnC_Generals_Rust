@@ -35,8 +35,6 @@ fn science_purchase_uses_the_receiving_match_not_foreign_catalog_or_player() {
     use game_engine::common::rts::science::{
         ScienceDefinition, get_science_store, get_science_store_mut, init_science_store,
     };
-    use gamelogic::player::{PlayerList, ScienceAvailabilityType};
-    use std::sync::{Arc, RwLock};
 
     init_science_store();
     let foreign_id = {
@@ -48,18 +46,6 @@ fn science_purchase_uses_the_receiving_match_not_foreign_catalog_or_player() {
         });
         store.get_science_from_internal_name("SCIENCE_Shared")
     };
-    let foreign_player = Arc::new(RwLock::new(gamelogic::player::Player::new(42)));
-    foreign_player
-        .write()
-        .unwrap()
-        .set_science_availability(foreign_id, ScienceAvailabilityType::Hidden);
-    let mut roster = PlayerList::new();
-    roster.add_player(Arc::clone(&foreign_player));
-    let previous = std::mem::replace(
-        &mut *gamelogic::player::player_list().write().unwrap(),
-        roster,
-    );
-
     let mut map = DataChunkOutput::new();
     map.open_data_chunk("HeightMapData", 3);
     for value in [21, 21, 1, 441] {
@@ -112,8 +98,6 @@ fn science_purchase_uses_the_receiving_match_not_foreign_catalog_or_player() {
             .has_unlocked_science("SCIENCE_Shared")
     );
     assert_eq!(peer.get_player(42).unwrap().science_purchase_points, 2);
-    assert!(foreign_player.read().unwrap().is_science_hidden(foreign_id));
-    assert!(!foreign_player.read().unwrap().has_science(foreign_id));
     peer.reset();
     assert_eq!(first.get_player(42).unwrap().science_purchase_points, 1);
 
@@ -130,5 +114,4 @@ fn science_purchase_uses_the_receiving_match_not_foreign_catalog_or_player() {
             .has_unlocked_science("SCIENCE_Shared")
     );
     assert_eq!(restored.get_player(42).unwrap().science_purchase_points, 1);
-    *gamelogic::player::player_list().write().unwrap() = previous;
 }

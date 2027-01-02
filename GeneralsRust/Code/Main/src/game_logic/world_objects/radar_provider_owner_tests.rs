@@ -618,6 +618,7 @@ fn actual_emp_field_admits_radar_before_impact_presentation_and_next_operation()
 
 #[cfg(test)]
 mod bulk_retirement_order_tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use crate::save_load::snapshot::SnapshotBuilder;
 

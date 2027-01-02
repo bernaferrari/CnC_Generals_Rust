@@ -140,7 +140,7 @@ fn native_water_tracks_sample_the_receiving_polygon_and_visual_grid() {
                 .terrain()
                 .write()
                 .unwrap()
-                .mutate_named_water_height(&"Water8".into(), 30.75, 0.0, false)
+                .regions_mut().mutate_named_water_height(&"Water8".into(), 30.75, 0.0, false)
                 .unwrap();
             first_visual.set_water_transform(std::f32::consts::FRAC_PI_2, 420.0, 210.0, 37.0);
             flush_native(&first, &mut first_visual);
@@ -222,24 +222,11 @@ fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
                     terrain
                         .write()
                         .unwrap()
-                        .set_water_height(&"Water8".into(), 25.0, 0.0, false);
+                        .regions_mut().mutate_named_water_height(&"Water8".into(), 25.0, 0.0, false);
                 });
             });
             assert_eq!(water(&owner).transform, moved.transform);
             assert_eq!(water(&peer).transform, peer_before.transform);
-
-            // No WaveGuide1 on this map. The disable call leaves the native
-            // mesh configuration and the peer's enablement alone.
-            owner.with_own_services(|| {
-                with_common_services(peer.services.world_services.common(), || {
-                    terrain.write().unwrap().new_map(false);
-                });
-            });
-            let disabled = water(&owner);
-            assert!(!disabled.enabled);
-            assert_eq!(disabled.transform, moved.transform);
-            assert_eq!(disabled.resolution, moved.resolution);
-            assert_eq!(water(&peer).enabled, peer_before.enabled);
 
             owner.with_own_services(|| {
                 with_terrain_visual_mut(|visual| *visual = None).unwrap();
@@ -247,7 +234,7 @@ fn native_water_delivery_keeps_its_client_under_a_foreign_common_scope() {
                     terrain
                         .write()
                         .unwrap()
-                        .set_water_height(&"Water8".into(), 25.0, 0.0, false);
+                        .regions_mut().mutate_named_water_height(&"Water8".into(), 25.0, 0.0, false);
                 });
             });
             assert_eq!(water(&peer).transform, peer_before.transform);
@@ -383,7 +370,7 @@ fn motion_blur_retained_scene_does_not_advance_the_receiving_wake() {
         map.width = 8;
         map.height = 8;
         map.heightmap = vec![0; 64];
-        world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
         world.view.session_view.filter.set_filter(FilterType::MotionBlur);
         world.view.session_view.filter.set_mode(FilterMode::MBInAndOutAlpha);
     }

@@ -1,4 +1,5 @@
 //! The typed team-factory record carries visitation order, never alphabetic or ID order.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::player_team_persist::{
     TeamFactoryChunkPersist, apply_teams_to_factory, capture_team_factory_chunk,
 };

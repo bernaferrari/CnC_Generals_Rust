@@ -331,8 +331,8 @@ fn receiving_jump_terrain(position: glam::Vec3, height: u8) -> TerrainLogic {
         path_label3: String::new(),
         bi_directional: false,
     });
-    let mut terrain = TerrainLogic::new();
-    terrain.load_map_data(map);
+    let mut terrain = TerrainLogic::default();
+    terrain.map_state_mut().admit_geometry(map).unwrap();
     terrain
 }
 
@@ -353,7 +353,7 @@ fn actual_authored_blur_jump_uses_receiving_waypoint_height_and_missing_does_not
                 receiving_jump_terrain(glam::Vec3::new(111., 222., 37.), 60);
             *peer.services.world_services.terrain().write().unwrap() =
                 receiving_jump_terrain(glam::Vec3::new(511., 622., 87.), 140);
-            *missing.services.world_services.terrain().write().unwrap() = TerrainLogic::new();
+            *missing.services.world_services.terrain().write().unwrap() = TerrainLogic::default();
             let jump = || {
                 action(
                     ScriptActionType::CameraMotionBlurJump,

@@ -54,10 +54,10 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     peer.add_player(Player::new(1, Team::USA, "Commander", true).with_script_identity("SameSide"));
     source.add_ai_opponent(1, Team::USA, generals_game_domain::AIDifficulty::Hard);
 
-    let source_engine = ScriptEngine::new().unwrap();
-    let peer_engine = ScriptEngine::new().unwrap();
-    source_engine.set_global_difficulty(GameDifficulty::Easy);
-    peer_engine.set_global_difficulty(GameDifficulty::Easy);
+    let source_engine = generals_main::game_logic::detached_script_interpreter();
+    let peer_engine = generals_main::game_logic::detached_script_interpreter();
+    source_engine.frame_mut().difficulty = GameDifficulty::Easy.into();
+    peer_engine.frame_mut().difficulty = GameDifficulty::Easy.into();
     source_engine
         .install_script_list(1, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();
@@ -68,15 +68,15 @@ fn ordinary_scripts_observe_ai_and_match_difficulty_on_each_receiving_world() {
     assert_eq!(run(&mut source, &source_engine, 1), [false, false, true]);
     assert_eq!(run(&mut peer, &peer_engine, 1), [true, false, false]);
     source.set_ai_difficulty(1, generals_game_domain::AIDifficulty::Easy);
-    peer_engine.set_global_difficulty(GameDifficulty::Hard);
+    peer_engine.frame_mut().difficulty = GameDifficulty::Hard.into();
     assert_eq!(run(&mut source, &source_engine, 2), [true, false, false]);
     assert_eq!(run(&mut peer, &peer_engine, 2), [false, false, true]);
 
     // A side list can run with no installed player, such as an on-map
     // script in a world that has not admitted its roster yet.
     let mut world = GameLogic::new();
-    let engine = ScriptEngine::new().unwrap();
-    engine.set_global_difficulty(GameDifficulty::Hard);
+    let engine = generals_main::game_logic::detached_script_interpreter();
+    engine.frame_mut().difficulty = GameDifficulty::Hard.into();
     engine
         .install_script_list(0, Some(difficulty_scripts()), |lo, _| lo, |_| None)
         .unwrap();

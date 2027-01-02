@@ -578,7 +578,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
         .terrain()
         .write()
         .expect("receiving terrain")
-        .load_map_data(map_data);
+        .map_state_mut().admit_geometry(map_data).unwrap();
     let mut metadata = super::script_loader::MapMetadata::default();
     metadata.start_waypoints = vec![
         (
@@ -619,7 +619,7 @@ fn spawn_skirmish_starting_units_uses_player_rally() {
         .terrain()
         .write()
         .expect("peer terrain")
-        .load_map_data(peer_map);
+        .map_state_mut().admit_geometry(peer_map).unwrap();
     assert_eq!(
         peer.player_rally_spawn_pos(0),
         Some(glam::Vec3::new(777.0, 0.0, 888.0))

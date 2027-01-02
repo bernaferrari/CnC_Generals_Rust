@@ -1,4 +1,6 @@
 //! ScriptActions.cpp:1082–1087,2284–2310 through real borrowed host admission.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -100,12 +102,7 @@ fn action(kind: ScriptActionType, token_type: ParameterType, token: &str) -> Scr
 
 fn run(engine: &ScriptInterpreter, world: &mut GameLogic, action: &ScriptAction) {
     let frame = world.timing.frame;
-    engine.friend_execute_action_with_driver(
-        action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(frame),
-        &mut HostScriptExecutionDriver::new(world),
-    );
+    engine.execute_action(action, None, frame, &mut HostScriptExecutionDriver::new(world)).unwrap();
 }
 
 #[test]
@@ -130,13 +127,7 @@ fn build_and_recruit_use_literal_prototypes_even_with_a_calling_team() {
                 .add_parameter(Parameter::with_real(ParameterType::Real, 250.0))
                 .unwrap();
         }
-        engine
-            .friend_execute_action_with_driver_checked(
-                &request,
-                Some(77),
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-            )
+        engine.execute_action(&request, Some(77), 0, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine))
             .unwrap();
         let ai = &owner.behavior.ai_manager.ai_players[&1];
         assert!(ai.team_queue.is_empty() && ai.team_ready_queue.is_empty());
@@ -564,12 +555,7 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
         .set_warehouse_boxes(9);
     let guard = supply_action("CampaignSupplyGuard", 550);
     let context = generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
-    engine.friend_execute_action_with_driver(
-        &guard,
-        Some(caller),
-        context,
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&guard, Some(caller), context.current_frame, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.capture_queue_persist().current_warehouse_id, Some(warehouse.0));
     let [guard_site, supply_site] = ai.building_queue.as_slice() else {
@@ -589,12 +575,7 @@ fn ordinary_script_supply_uses_warehouse_and_script_enemy_context_for_priority_r
         .create_object_for_player("CampaignSupplyCover", 3, Vec3::new(190.0, 0.0, -80.0))
         .unwrap();
     let context = generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
-    engine.friend_execute_action_with_driver(
-        &guard,
-        Some(caller),
-        context,
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&guard, Some(caller), context.current_frame, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     let ai = &world.behavior.ai_manager.ai_players[&1];
     assert_eq!(ai.building_queue.len(), 3);
     assert_eq!(ai.building_queue[0].position, Vec3::new(190.0, 0.0, -80.0));
@@ -823,7 +804,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
             .terrain()
             .write()
             .unwrap()
-            .load_map_data(map);
+            .map_state_mut().admit_geometry(map).unwrap();
     }
     let mut action = action(
         ScriptActionType::SkirmishMoveToApproachPath,
@@ -841,13 +822,7 @@ fn approach_move_uses_owned_team_and_owned_enemy_numbered_waypoint() {
     assert_eq!(owner.ai_group_members_of(unit), Some(vec![unit]));
     assert_eq!(owner.host_object(unit).unwrap().motion.navigation.requested_destination, None);
     let context = generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame);
-    engine
-        .friend_execute_action_with_driver_checked(
-            &action,
-            Some(77),
-            context,
-            &mut HostScriptExecutionDriver::new(&mut owner),
-        )
+    engine.execute_action(&action, Some(77), context.current_frame, &mut HostScriptExecutionDriver::new(&mut owner))
         .unwrap();
     assert_eq!(
         owner.host_object(unit).unwrap().motion.navigation.requested_destination,
@@ -880,16 +855,11 @@ fn front_defense_script_admits_actual_layout_row_in_supplied_ai() {
     let peer_before = peer.behavior.ai_manager.ai_players[&1].building_queue.len();
     let engine = crate::game_logic::detached_script_interpreter();
     super::condition_cursor_control_tests::admit(&owner, "DefenseCaller", 77, None);
-    engine.friend_execute_action_with_driver(
-        &action(
+    engine.execute_action(&action(
             ScriptActionType::SkirmishBuildStructureFront,
             ParameterType::ObjectType,
             "OwnedDefense",
-        ),
-        Some(77),
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut owner),
-    );
+        ), Some(77), 0, &mut HostScriptExecutionDriver::new(&mut owner)).unwrap();
     assert_eq!(
         owner.behavior.ai_manager.ai_players[&1].building_queue.len(),
         before + 1
@@ -936,7 +906,7 @@ fn panic_action_uses_actual_team_member_and_own_closest_waypoint() {
             .terrain()
             .write()
             .unwrap()
-            .load_map_data(map);
+            .map_state_mut().admit_geometry(map).unwrap();
     }
     let mut panic = action(
         ScriptActionType::TeamPanic,

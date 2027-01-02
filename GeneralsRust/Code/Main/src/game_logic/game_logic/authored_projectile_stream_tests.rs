@@ -701,7 +701,7 @@ fn uranium_projectile_world() -> (GameLogic, ObjectId, ObjectId) {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     for (id, team) in [(0, Team::China), (1, Team::China), (2, Team::GLA)] {
         let mut player = Player::new(id, team, "uranium test", id == 0);
@@ -927,7 +927,7 @@ fn authored_neutron_shell_world(calls_kill: bool) -> (GameLogic, ObjectId, Objec
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
 
     admit_fixture_content(

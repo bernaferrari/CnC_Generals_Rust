@@ -39,7 +39,7 @@ fn admit(world: &mut GameLogic, axis_z: bool, end: (f32, f32)) {
         owner
             .write()
             .unwrap()
-            .load_map_geometry(map(axis_z, end))
+            .map_state_mut().admit_geometry(map(axis_z, end)).unwrap()
             .is_empty()
     );
 }
@@ -84,7 +84,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
             let foreign = gamelogic::system::engine_stores::new_world_services();
             let foreign_owner = foreign.terrain();
             let mut held = foreign_owner.write().unwrap();
-            held.load_map_geometry(map(false, (250., 250.)));
+            held.map_state_mut().admit_geometry(map(false, (250., 250.))).unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let astrike = queue(&mut a, aid, 1);
                 let bstrike = queue(&mut b, bid, 1);
@@ -182,7 +182,7 @@ fn actual_scripted_particle_start_and_arrival_use_current_receiving_waypoints() 
                     Vec3::new(100., 0., 25.)
                 );
             });
-            held.reset();
+            held.map_state_mut().reset();
             drop(held);
             a.timing.frame += 1;
             let _ = a.update_particle_beam_fields();

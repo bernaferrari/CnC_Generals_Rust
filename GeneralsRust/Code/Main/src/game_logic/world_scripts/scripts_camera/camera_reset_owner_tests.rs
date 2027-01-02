@@ -11,7 +11,7 @@ fn owner() -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.view.session_view.target = Vec3::new(200., 0., 300.);
     let camera = &mut world.view.session_view.camera;
     camera.camera_yaw_radians = 0.6;

@@ -236,17 +236,6 @@ fn authored_pitch_world(
         .create_object_for_player("PitchVictim", 43, Vec3::new(24.0, 50.0, 0.0))
         .unwrap();
     assert!(world.set_registered_object_position(target, Vec3::new(24.0, 50.0, 0.0)));
-    world.with_own_services(|| {
-        gamelogic::initialize_weapon_store().unwrap();
-        gamelogic::weapon::with_weapon_store_mut(|store| {
-            // The live objects already hold their own rows. Replace only the
-            // unused compatibility catalog with a cold, conflicting fixture.
-            *store = gamelogic::weapon::WeaponStore::new();
-            store.add_weapon_template(rule("SharedPitchPrimary", 30.0, legacy_pitch));
-            assert!(!store.host_bootstrap_is_complete());
-        })
-        .unwrap();
-    });
     (world, source, target)
 }
 

@@ -754,9 +754,9 @@ End\n";
                 Ok(crate::fixture_content::bridge_art::model([-10.0, 10.0], 0.0))
             }).expect("authored bridge model"))
             .collect();
-        let mut terrain = gamelogic::terrain::TerrainLogic::new();
+        let mut terrain = gamelogic::terrain::TerrainLogic::default();
         let mut owner = crate::game_logic::GameLogic::new();
-        for (info, template) in terrain.try_load_authored_map_geometry(map_data).unwrap() {
+        for (info, template) in terrain.map_state_mut().admit_authored(map_data).unwrap() {
             let host = |p: glam::Vec3| glam::Vec3::new(p.x, p.z, p.y);
             let layer = owner.pathfinding_system.grid.reserve_bridge_layer(
                 host(info.from_left),
@@ -772,13 +772,13 @@ End\n";
         }
         assert_eq!(
             terrain
-                .get_water_handle(10.0, 10.0)
+                .regions().get_water_handle(10.0, 10.0)
                 .map(|handle| handle.get_current_height()),
             Some(12.0)
         );
         assert_eq!(
             terrain
-                .get_first_bridge()
+                .geometry().bridges.first()
                 .map(|bridge| bridge.get_bridge_template_name().as_str().to_string())
                 .as_deref(),
             Some("TestBridge")

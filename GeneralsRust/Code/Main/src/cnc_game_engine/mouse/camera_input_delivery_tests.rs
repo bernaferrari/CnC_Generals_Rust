@@ -14,7 +14,7 @@ fn owner() -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.view.session_view.target = Vec3::new(640., 0., 640.);
     world
         .view.session_view

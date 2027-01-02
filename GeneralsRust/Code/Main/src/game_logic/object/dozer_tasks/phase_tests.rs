@@ -1,5 +1,6 @@
 //! Production request/phase boundaries with admitted Dozer module identity.
 //! These fixtures never assign current-task or AI/action state directly.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::super::*;
 use crate::command_executor::CommandExecutor;
 use crate::command_system::{CommandResult, CommandType, GameCommand, ModifierKeys};

@@ -38,7 +38,7 @@ fn admit(world: &mut GameLogic, boundary: i32, first: (f32, f32), last: (f32, f3
         owner
             .write()
             .unwrap()
-            .load_map_geometry(map(boundary, first, last))
+            .map_state_mut().admit_geometry(map(boundary, first, last)).unwrap()
             .is_empty()
     );
 }
@@ -72,7 +72,7 @@ fn actual_ocl_plan_uses_receiving_active_extent_with_foreign_terrain_locked() {
             let foreign = gamelogic::system::engine_stores::new_world_services();
             let foreign_owner = foreign.terrain();
             let mut held = foreign_owner.write().unwrap();
-            held.load_map_geometry(map(80, (70., 80.), (1000., 80.)));
+            held.map_state_mut().admit_geometry(map(80, (70., 80.), (1000., 80.))).unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let target = Vec3::new(100., 0., 100.);
                 let ap = a
@@ -93,8 +93,8 @@ fn actual_ocl_plan_uses_receiving_active_extent_with_foreign_terrain_locked() {
                     ap.creation_coord
                 );
             });
-            held.reset();
-            held.load_map_geometry(map(60, (90., 80.), (90., 1000.)));
+            held.map_state_mut().reset();
+            held.map_state_mut().admit_geometry(map(60, (90., 80.), (90., 1000.))).unwrap();
             drop(held);
             assert_eq!(a.ocl_map_extents(), (0., 0., 200., 200.));
         },
@@ -135,7 +135,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
             foreign_owner
                 .write()
                 .unwrap()
-                .load_map_geometry(map(80, (70., 80.), (1000., 80.)));
+                .map_state_mut().admit_geometry(map(80, (70., 80.), (1000., 80.))).unwrap();
             let held = foreign_owner.read().unwrap();
             gamelogic::system::engine_stores::with_world_services(&foreign, || {
                 let _ = a.update_wave_guides();
@@ -169,7 +169,7 @@ fn actual_waveguide_update_binds_receiving_complete_chain_and_survives_peer_rese
                 );
             });
             drop(held);
-            foreign_owner.write().unwrap().reset();
+            foreign_owner.write().unwrap().map_state_mut().reset();
             a.objects
                 .get_mut(&aid)
                 .unwrap()

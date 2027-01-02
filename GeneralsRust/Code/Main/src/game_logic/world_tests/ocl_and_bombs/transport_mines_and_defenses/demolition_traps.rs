@@ -154,7 +154,7 @@ fn authored_demo_trap_world(
         .terrain()
         .write()
         .unwrap()
-        .try_load_map_geometry(map)
+        .map_state_mut().admit_geometry(map)
         .unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     ensure_test_player_for_team(&mut world, Team::GLA);

@@ -818,20 +818,12 @@ fn live_muted_drain_does_not_need_sound_table() {
 }
 
 #[test]
-fn set_paused_calls_the_game_logic_set_game_paused() {
-    // C++ GameLogic::setGamePaused → TheAudio.pauseAudio / resumeAudio
-    // via leftover TheGameLogic::set_game_paused.
-    let prev = gamelogic::helpers::TheGameLogic::is_game_paused();
-    gamelogic::helpers::TheGameLogic::set_game_paused(false, true);
+fn pausing_latches_only_the_receiving_match() {
     let mut logic = crate::game_logic::GameLogic::new();
+    let peer = crate::game_logic::GameLogic::new();
     logic.set_paused(true);
     assert!(logic.is_paused());
-    assert!(
-        gamelogic::helpers::TheGameLogic::is_game_paused(),
-        "live pause must latch leftover TheGameLogic (and thus TheAudio.pauseAudio)"
-    );
+    assert!(!peer.is_paused());
     logic.set_paused(false);
     assert!(!logic.is_paused());
-    assert!(!gamelogic::helpers::TheGameLogic::is_game_paused());
-    gamelogic::helpers::TheGameLogic::set_game_paused(prev, true);
 }

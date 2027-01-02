@@ -32,11 +32,6 @@ fn install_global_button() {
             .set_button_at_position(0, BUTTON.into())
             .unwrap();
     }
-    gamelogic::control_bar::refresh_control_bar_bridge_for_world(&gamelogic::system::engine_stores::active_services(), None).unwrap();
-    assert!(gamelogic::control_bar::control_bar_bridge_in(&gamelogic::system::engine_stores::active_services())
-        .unwrap()
-        .find_command_button_by_name(BUTTON)
-        .is_some());
 }
 
 fn map_file(root: &std::path::Path) -> std::path::PathBuf {

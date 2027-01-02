@@ -17,7 +17,7 @@ fn owner() -> GameLogic {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.view.session_view.target = Vec3::new(180., 0., 200.);
     let mut parser = crate::assets::IniParser::new();
     parser.parse_ini_content("Object MmbOwner\n Draw = W3DModelDraw DrawTag\n DefaultConditionState\n Model = CameraModel\n End\n End\nEnd\n", "mmb.ini").unwrap();
@@ -314,7 +314,7 @@ fn current_terrain_boundary_drives_recalculation_not_cached_host_world_bounds() 
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.view.session_view.camera.camera_slave_mode = None;
     world.view.session_view.camera.constraints.invalidate();
     let terrain = world.services.world_services.terrain().read().unwrap();

@@ -1,4 +1,6 @@
 //! Real script action -> owned trigger selection -> checked object-goal movement.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::{named_infantry, world, world_with};
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -102,10 +104,7 @@ impl GameLogic {
             .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
             .unwrap();
         engine
-            .update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-                &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-            )
+            .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
             .unwrap();
     }
 }
@@ -350,29 +349,20 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
             let foreign = crate::game_logic::detached_script_interpreter();
             let mut foreign_list = generals_sim::scripting::object_types::ObjectTypes::new();
             foreign_list.add_object_type("OwnedNearestTarget".into());
-            foreign.set_object_types("EmptyList".into(), foreign_list.clone());
-            foreign.set_object_types("AbsentList".into(), foreign_list);
+            foreign.frame_mut().object_types.insert("EmptyList".into(), foreign_list.clone());
+            foreign.frame_mut().object_types.insert("AbsentList".into(), foreign_list);
             owner
                 .with_script_execution(|engine, receiving| {
                     let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
                     list.add_object_type("OwnedNearestTarget".into());
-                    engine.set_object_types("OwnList".into(), list);
-                    engine.set_object_types(
-                        "EmptyList".into(),
-                        generals_sim::scripting::object_types::ObjectTypes::new(),
-                    );
+                    engine.frame_mut().object_types.insert("OwnList".into(), list);
+                    engine.frame_mut().object_types.insert("EmptyList".into(), generals_sim::scripting::object_types::ObjectTypes::new());
                     let run = |world: &mut GameLogic, list| {
                         let action = nearest_move_action(false, "NamedUnit", list, "NearestOwned");
                         let context =
                             generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame);
                         let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-                        engine
-                            .friend_execute_action_with_driver_checked(
-                                &action,
-                                None,
-                                context,
-                                &mut driver,
-                            )
+                        engine.execute_action(&action, None, context.current_frame, &mut driver)
                             .unwrap();
                         world.host_object(source).unwrap().movement_goal_object()
                     };
@@ -380,10 +370,7 @@ fn nearest_action_uses_receiving_object_lists_and_ignores_ambient_lists() {
                     assert!(receiving.unit_command_stop(source).unwrap());
                     assert_eq!(run(receiving, "EmptyList"), None);
                     assert_eq!(run(receiving, "AbsentList"), None);
-                    engine.set_object_types(
-                        "OwnList".into(),
-                        generals_sim::scripting::object_types::ObjectTypes::new(),
-                    );
+                    engine.frame_mut().object_types.insert("OwnList".into(), generals_sim::scripting::object_types::ObjectTypes::new());
                     assert_eq!(run(receiving, "OwnList"), None);
                 })
                 .unwrap();

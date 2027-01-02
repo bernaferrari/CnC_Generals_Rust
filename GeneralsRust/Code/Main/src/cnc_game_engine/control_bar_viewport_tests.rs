@@ -150,7 +150,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
             &engine,
             ScriptPresentationEffects { ui: Some(&mut ui), ..Default::default() },
         ).unwrap();
-        engine.snapshot_xfer_tail().acquired_sciences[1].clone()
+        engine.capture_continuation(Vec::new()).acquired_sciences[1].clone()
     }
 
     let root = tempfile::tempdir().unwrap();

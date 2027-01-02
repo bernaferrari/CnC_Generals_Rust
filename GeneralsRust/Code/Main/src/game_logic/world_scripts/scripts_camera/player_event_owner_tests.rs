@@ -1,4 +1,5 @@
 //! CPP ScriptConditions1443–1540: consume this engine's first matching event.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{
@@ -83,10 +84,7 @@ fn engine(condition: Condition) -> ScriptInterpreter {
 
 fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         .unwrap();
     world.timing.frame += 1;
     engine.frame().variables.counter("EventObserved").unwrap().value
@@ -102,18 +100,18 @@ fn notify(
     match kind {
         ConditionType::PlayerTriggeredSpecialPower
         | ConditionType::PlayerTriggeredSpecialPowerFromNamed => {
-            engine.notify_of_triggered_special_power(player, event, source.0)
+            engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerTriggered, player, event, source.0)
         }
         ConditionType::PlayerMidwaySpecialPower
         | ConditionType::PlayerMidwaySpecialPowerFromNamed => {
-            engine.notify_of_midway_special_power(player, event, source.0)
+            engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerMidway, player, event, source.0)
         }
         ConditionType::PlayerCompletedSpecialPower
         | ConditionType::PlayerCompletedSpecialPowerFromNamed => {
-            engine.notify_of_completed_special_power(player, event, source.0)
+            engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, player, event, source.0)
         }
         ConditionType::PlayerBuiltUpgrade | ConditionType::PlayerBuiltUpgradeFromNamed => {
-            engine.notify_of_completed_upgrade(player, event, source.0)
+            engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted, player, event, source.0)
         }
         _ => panic!("not a player event"),
     }
@@ -186,9 +184,9 @@ fn player_events_select_driving_world_and_engine_with_identical_ids() {
         1,
         "must use driving owner, not shared PlayerList"
     );
-    assert!(second_engine.is_special_power_triggered(1, EVENT, false, id.0));
+    assert!(second_engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerTriggered, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
     notify(&first_engine, kind, 1, EVENT, id);
-    assert!(first_engine.is_special_power_triggered(1, EVENT, false, id.0));
+    assert!(first_engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerTriggered, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
     second.reset();
     assert_eq!(tick(&first_engine, &mut first), 2);
     assert_eq!(tick(&first_engine, &mut first), 2);
@@ -201,13 +199,13 @@ fn missing_player_does_not_consume_event() {
     let original = engine(condition(kind, "AbsentPlayer", EVENT, None));
     notify(&original, kind, 1, EVENT, id);
     assert_eq!(tick(&original, &mut world), 0);
-    assert!(original.is_upgrade_complete(1, EVENT, false, id.0));
+    assert!(original.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
     world.roster.players.get_mut(&1).unwrap().map_side.map_player_name = "AbsentPlayer".into();
     // C++ caches the failed lookup in this condition's SIDE parameter.
     assert_eq!(tick(&original, &mut world), 0);
-    assert!(original.is_upgrade_complete(1, EVENT, false, id.0));
+    assert!(original.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
     let fresh = engine(condition(kind, "AbsentPlayer", EVENT, None));
-    fresh.restore_xfer_tail(&original.snapshot_xfer_tail());
+    fresh.restore_archive_continuation(&original.capture_continuation(Vec::new()));
     assert_eq!(tick(&fresh, &mut world), 1);
     assert_eq!(tick(&fresh, &mut world), 1);
 }
@@ -219,7 +217,7 @@ fn missing_or_wrong_source_does_not_consume_event() {
     let engine = engine(condition(kind, PLAYER, EVENT, Some("AbsentSource")));
     notify(&engine, kind, 1, EVENT, id);
     assert_eq!(tick(&engine, &mut world), 0);
-    assert!(engine.is_special_power_complete(1, EVENT, false, id.0));
+    assert!(engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
     world.host_object_mut(id).unwrap().identity.name = "AbsentSource".into();
     assert!(world.add_receiving_named_script_object(id));
     assert_eq!(tick(&engine, &mut world), 1);
@@ -238,8 +236,8 @@ fn duplicate_events_remove_only_first_matching_source() {
     assert_eq!(tick(&engine, &mut world), 1);
     assert_eq!(tick(&engine, &mut world), 2);
     assert_eq!(tick(&engine, &mut world), 2);
-    assert!(engine.is_special_power_midway(1, EVENT, false, other.0));
-    assert!(!engine.is_special_power_midway(1, EVENT, false, id.0));
+    assert!(engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerMidway, 1, EVENT, ((other.0) != 0).then_some(other.0), false));
+    assert!(!engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerMidway, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
 }
 
 #[test]
@@ -260,7 +258,7 @@ fn exact_authored_names_and_literal_event_names_are_preserved() {
     let display_engine = engine(condition(kind, PLAYER, EVENT, Some(SOURCE)));
     notify(&display_engine, kind, 1, EVENT, id);
     assert_eq!(tick(&display_engine, &mut world), 0);
-    assert!(display_engine.is_special_power_triggered(1, EVENT, false, id.0));
+    assert!(display_engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerTriggered, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
     let own_engine = engine(condition(
         kind,
         "AuthoredEventPlayer",
@@ -301,14 +299,14 @@ fn pending_player_event_tail_restores_future_consumption() {
     let original = engine(condition(kind, PLAYER, EVENT, Some(SOURCE)));
     notify(&original, kind, 1, EVENT, id);
     notify(&original, kind, 1, EVENT, id);
-    let tail = original.snapshot_xfer_tail();
+    let tail = original.capture_continuation(Vec::new());
     assert_eq!(tick(&original, &mut world), 1);
     let restored = engine(condition(kind, PLAYER, EVENT, Some(SOURCE)));
-    restored.restore_xfer_tail(&tail);
+    restored.restore_archive_continuation(&tail);
     assert_eq!(tick(&restored, &mut world), 1);
     assert_eq!(tick(&restored, &mut world), 2);
     assert_eq!(tick(&restored, &mut world), 2);
-    assert!(original.is_special_power_complete(1, EVENT, false, id.0));
+    assert!(original.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
 }
 
 #[test]
@@ -326,8 +324,8 @@ fn cached_condition_player_mask_selects_the_named_event_slot() {
     notify(&engine, kind, 3, EVENT, id);
     assert_eq!(tick(&engine, &mut world), 1);
     assert_eq!(tick(&engine, &mut world), 1);
-    assert!(engine.is_special_power_complete(3, EVENT, false, id.0));
-    assert!(!engine.is_special_power_complete(1, EVENT, false, id.0));
+    assert!(engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 3, EVENT, ((id.0) != 0).then_some(id.0), false));
+    assert!(!engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
 }
 
 #[test]
@@ -413,9 +411,9 @@ fn research_completion_uses_supplied_interpreter_during_bounded_owner_operation(
                 vec![(Team::USA, EVENT.into(), id)],
             );
             assert!(world.get_player(1).unwrap().has_unlocked_upgrade(EVENT));
-            assert!(engine.is_upgrade_complete(1, EVENT, false, id.0));
+            assert!(engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
             assert_eq!(tick(engine, world), 1);
-            assert!(!engine.is_upgrade_complete(1, EVENT, false, id.0));
+            assert!(!engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::UpgradeCompleted, 1, EVENT, ((id.0) != 0).then_some(id.0), false));
         })
         .unwrap();
 }

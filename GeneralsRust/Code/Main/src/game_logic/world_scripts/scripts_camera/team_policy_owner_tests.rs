@@ -1,3 +1,5 @@
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::context::ScriptContext;
@@ -90,13 +92,7 @@ fn run(
     world
         .with_script_execution(|engine, world| {
             engine.set_condition_team(condition);
-            engine
-                .friend_execute_action_with_driver_checked(
-                    &action,
-                    calling,
-                    ScriptContext::at_frame(0),
-                    &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-                )
+            engine.execute_action(&action, calling, 0, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
                 .unwrap();
             engine.set_condition_team(None);
         })
@@ -196,7 +192,7 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
                         .unwrap();
                     assert!(engine.frame().variables.flag("CallerContinued").unwrap().value);
                     assert!(engine.frame().variables.flag("TargetContinued").is_none());
-                    let heads = engine.snapshot_sequential_scripts();
+                    let heads = engine.sequential().snapshot_heads();
                     assert_eq!(heads.len(), 1);
                     assert_eq!(heads[0].team_id, destination);
                     assert_eq!(heads[0].frames_to_wait, wait);
@@ -215,7 +211,7 @@ fn team_spin_delays_the_named_sequence_without_interrupting_its_ai() {
     peer.with_script_execution(|engine, _| {
         assert!(engine.frame().variables.flag("CallerContinued").is_none());
         assert!(engine.frame().variables.flag("TargetContinued").is_none());
-        let heads = engine.snapshot_sequential_scripts();
+        let heads = engine.sequential().snapshot_heads();
         assert_eq!(heads.len(), 2);
         assert!(heads.iter().all(|head| head.frames_to_wait == -1));
     })

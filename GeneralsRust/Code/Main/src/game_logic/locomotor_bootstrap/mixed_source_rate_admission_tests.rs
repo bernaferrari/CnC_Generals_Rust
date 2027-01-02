@@ -22,7 +22,4 @@ fn native_binding_uses_actual_common_min_rates_in_seconds() {
     assert!((host.movement.max_speed - 60.0).abs() < 0.001);
     assert!((host.movement.acceleration - 900.0).abs() < 0.01);
     assert!((host.braking - 1800.0).abs() < 0.01);
-    let core = gamelogic::locomotor::ini_bridge::from_common_ini_template(&common);
-    assert!((core.min_speed - 0.5).abs() < 0.0001);
-    assert!((core.min_turn_speed - 0.4).abs() < 0.0001);
 }

@@ -1,5 +1,6 @@
 //! AI team selection, timers, unit cost estimates, and readiness checks.
 
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 #[test]
@@ -361,7 +362,6 @@ fn selecting_a_team_splits_min_max_not_max_as_required() {
                     ))
                     .collect::<Vec<_>>()
             );
-            clear_player_team_prototypes(&logic);
         },
     );
 }
@@ -424,7 +424,6 @@ fn is_a_good_idea_does_not_reject_ready_queue_team() {
                 !ai.is_a_good_idea_with_condition(&logic, "HQ_Auf59_ReadyOk", &AiDataView::from_world(&logic), true, |_| {}),
                 "TeamBuildQueue still vetoes a prototype already under construction"
             );
-            clear_player_team_prototypes(&logic);
         },
     );
 }

@@ -132,6 +132,7 @@ impl GameLogic {
 
 #[cfg(test)]
 mod tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use crate::game_logic::{Player, ThingTemplate};
     use crate::game_logic::ScriptInterpreter;
@@ -426,13 +427,13 @@ mod tests {
             .unwrap()
             .frame_mut()
             .variables
-            .frame_mut().variables.set_counter("ActualCreateReceipt", 0)
+            .set_counter("ActualCreateReceipt", 0)
             .unwrap();
         peer.script_interpreter()
             .unwrap()
             .frame_mut()
             .variables
-            .frame_mut().variables.set_counter("ActualCreateReceipt", 91)
+            .set_counter("ActualCreateReceipt", 91)
             .unwrap();
         world.check_owned_ai_ready_teams(1);
         assert!(active(&world, id));

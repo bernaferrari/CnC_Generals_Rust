@@ -51,7 +51,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
                 world
                     .with_script_execution(|engine, _| {
                         assert!(engine.set_priority_default("ReceivingPriority", priority));
-                        engine.set_object_attack_priority_set(target.0, "ReceivingPriority");
+                        engine.attack_priorities_mut().assign(target.0, "ReceivingPriority");
                     })
                     .unwrap();
             }
@@ -81,7 +81,7 @@ fn host_name_transfer_and_priority_use_receiving_object_ids() {
             owner
                 .with_script_execution(|engine, world| {
                     let published = &world.rules.combat_priorities["receivingpriority"];
-                    let source = engine.shared_attack_info("ReceivingPriority").unwrap();
+                    let source = engine.attack_priorities().get("ReceivingPriority").cloned().unwrap();
                     assert!(std::sync::Arc::ptr_eq(published, &source));
                     assert!(engine.set_priority_default("ReceivingPriority", 41));
                     assert_eq!(published.default_priority, 37);

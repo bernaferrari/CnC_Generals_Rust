@@ -1,4 +1,5 @@
 //! Each scripted letterbox change is visible to the next authored action.
+use crate::game_logic::InterpreterFixture as _;
 use super::super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use super::{action, engine, script, world};
@@ -62,10 +63,7 @@ fn authored_letterbox_updates_real_parent_before_next_action_and_subroutine_retu
     let mut driver = HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui))
         .with_after_action_observer(&mut observer);
     interpreter
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut driver,
-        )
+        .advance_frame_on(0, &mut driver)
         .unwrap();
     drop(driver);
     assert_eq!(
@@ -134,10 +132,7 @@ fn earlier_pending_visibility_precedes_borrowed_actions_and_is_not_replayed() {
         .with_after_action_observer(&mut observer);
     assert!(bar_hidden.get(), "an earlier request shows before the walk begins");
     interpreter
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut driver,
-        )
+        .advance_frame_on(0, &mut driver)
         .unwrap();
     drop(driver);
     assert_eq!(hidden, [false]);
@@ -176,10 +171,7 @@ fn authored_letterbox_zoom_policy_changes_at_action_and_only_on_transition() {
         ));
         let interpreter = engine(peer.scenario.scripting.mission_scripts.clone(), list);
         interpreter
-            .update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui)),
-            )
+            .advance_frame_on(0, &mut HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui)))
             .unwrap();
         assert_eq!(
             owner.view.session_view.camera.native_camera.zoom_limited(),

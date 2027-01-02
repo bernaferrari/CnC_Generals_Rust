@@ -140,8 +140,8 @@ fn rejected_nonfinite_named_path_preserves_idle_active_save_and_peer_completion(
             });
         }
         map.waypoint_links.push((1, 2));
-        let mut terrain = TerrainLogic::new();
-        terrain.load_map_data(map);
+        let mut terrain = TerrainLogic::default();
+        terrain.map_state_mut().admit_geometry(map).unwrap();
         *world.services.world_services.terrain().write().unwrap() = terrain;
         let chain = super::super::path_admission::admit_camera_chain(
             &world,

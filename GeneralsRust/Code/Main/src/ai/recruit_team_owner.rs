@@ -173,6 +173,7 @@ impl GameLogic {
 
 #[cfg(test)]
 mod tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use generals_sim::scripting::program::{
         Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,

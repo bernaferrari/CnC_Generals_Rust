@@ -130,7 +130,7 @@ fn actual_map_polygon_admission_preserves_duplicates_and_same_id_receiving_owner
             let temp = tempfile::tempdir().unwrap();
             let foreign = gamelogic::system::engine_stores::new_world_services();
             let mut foreign_terrain = foreign.terrain().write().unwrap();
-            foreign_terrain.add_trigger_area(game_engine::polygon_trigger::PolygonTrigger::new(
+            foreign_terrain.regions_mut().add_trigger(game_engine::polygon_trigger::PolygonTrigger::new(
                 99,
                 "Foreign".into(),
                 vec![

@@ -148,7 +148,7 @@ fn receiving_publication_shares_unchanged_grid_and_observes_bridge_order_resize_
     assert_scalar_and_wire(&world, &resized);
     assert_eq!(first.world_env.sample_height(0.0, 0.0), Some(40.));
 
-    terrain.write().unwrap().reset();
+    terrain.write().unwrap().map_state_mut().reset();
     let unloaded = publish(&mut world).world_env;
     assert!(!unloaded.height_samples_from_terrain);
     assert_scalar_and_wire(&world, &unloaded);

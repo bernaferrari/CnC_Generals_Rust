@@ -1,4 +1,5 @@
 //! Actual installed Object -> receiving terrain -> FX kernel -> trigger tail.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::{GameLogic, KindOf, Object, ObjectId, Player, Team, ThingTemplate};
 use game_engine::common::audio::{AudioEventRts, AudioSubmissionLocality};
@@ -201,7 +202,7 @@ fn no_tree_motion_contact_marks_team_through_receiving_world_after_object_loan()
         .unwrap();
     assert!(result.is_some());
     assert_eq!(
-        world.team_factory.team_entered_or_exited(team_id),
+        world.team_factory.read(|factory| factory.instances().find_by_id(team_id).map(|team| team.read().unwrap().did_enter_or_exit())),
         Some(true),
         "a no-tree contact edge is marked synchronously by the receiving factory"
     );

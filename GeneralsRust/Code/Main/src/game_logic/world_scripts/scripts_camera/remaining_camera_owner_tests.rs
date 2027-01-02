@@ -28,8 +28,8 @@ fn camera_terrain() -> TerrainLogic {
             bi_directional: false,
         });
     }
-    let mut terrain = TerrainLogic::new();
-    terrain.load_map_data(map);
+    let mut terrain = TerrainLogic::default();
+    terrain.map_state_mut().admit_geometry(map).unwrap();
     terrain
 }
 
@@ -47,7 +47,7 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.add_player(Player::new(0, Team::USA, "CameraOwner", true));
     let mut unit = ThingTemplate::new("CameraOwnerUnit");
     unit.add_kind_of(KindOf::Selectable).set_health(100.0);
@@ -219,7 +219,7 @@ fn authored_sound_and_movies_use_only_the_receiving_presentation() {
             path_label3: String::new(),
             bi_directional: false,
         });
-        world.services.world_services.terrain().write().unwrap().load_map_data(map);
+        world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
         HostScriptExecutionDriver::with_test_effects(
             world,
             interpreter,
@@ -596,7 +596,7 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
             let peer_before = second.capture_camera_continuation().unwrap();
             for _ in 0..90 {
                 first
-                    .headless_camera_view_offer_with_interpreter(33, Some(first_engine))
+                    .headless_camera_view_offer_with_interpreter(33, Some(&first_engine))
                     .unwrap();
             }
             assert!(
@@ -604,7 +604,7 @@ fn actual_main_camera_movement_finished_queries_the_driving_world() {
                 "2970ms is before source3000ms deadline"
             );
             first
-                .headless_camera_view_offer_with_interpreter(33, Some(first_engine))
+                .headless_camera_view_offer_with_interpreter(33, Some(&first_engine))
                 .unwrap();
             assert!(!first.view.session_view.scripted.motion.active);
             assert_eq!(second.capture_camera_continuation().unwrap(), peer_before);

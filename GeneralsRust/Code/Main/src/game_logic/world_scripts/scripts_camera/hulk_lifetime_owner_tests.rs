@@ -1,4 +1,5 @@
 //! Real ScriptActions admission changes only the explicitly driving session.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -7,12 +8,7 @@ fn apply(world: &mut GameLogic, engine: &crate::game_logic::ScriptInterpreter, s
     let mut action = ScriptAction::new(ScriptActionType::ScriptingOverrideHulkLifetime);
     let _ = action.add_parameter(Parameter::with_real(ParameterType::Real, seconds));
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-    engine.friend_execute_action_with_driver(
-        &action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(23),
-        &mut driver,
-    );
+    engine.execute_action(&action, None, 23, &mut driver).unwrap();
 }
 
 #[test]

@@ -1,4 +1,5 @@
 //! Real WGPU/Client retirement with bounded service-failure injection.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use game_client::core::game_client::{NativeDrawableOwner, NativeDrawableRetirement};
 
@@ -567,7 +568,7 @@ fn actual_team_creation_panic_retains_exact_team_partial_native_life_and_peer() 
             .unwrap()
             .contains("panicked")
     );
-    assert!(!exact.read().unwrap().creation_is_running());
+    assert!(!exact.read().unwrap().validate_creation_snapshot().is_err());
     assert!(world.host_object(born).is_some());
     assert!(world.host_object(ObjectId(990)).is_none());
     assert!(world.script_interpreter().is_some());

@@ -84,12 +84,6 @@ fn actual_name_transfer_and_save_keep_only_current_receiving_names() {
                 .unwrap();
             assert!(owner.set_host_object_name(to, "FormerTargetName"));
             owner.add_receiving_named_script_object(to);
-            tracker
-                .register_named_object("TransferredName".into(), from.0)
-                .unwrap();
-            tracker
-                .register_named_object("FormerTargetName".into(), to.0)
-                .unwrap();
             assert!(owner.transfer_script_object_name(from, to));
             assert_eq!(
                 owner.host_object(from).unwrap().identity.name,

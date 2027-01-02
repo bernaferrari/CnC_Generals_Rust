@@ -604,7 +604,6 @@ fn ordinary_completion_records_canonical_academy_exactly_once() {
 fn completion_callback_executes_attachment_with_already_borrowed_interpreter() {
     use crate::game_logic::ScriptInterpreter;
     use game_engine::common::name_key_generator::NameKeyNamespace;
-    use generals_sim::scripting::interpreter::ScriptInterpreter;
 
     let (mut world, builder) = construction_world(1000, 7);
     let id = world

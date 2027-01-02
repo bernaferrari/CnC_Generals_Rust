@@ -713,7 +713,7 @@ mod tests {
                     .team_factory
                     .lock()
                     .unwrap()
-                    .list_team_prototypes_in_admission_order()
+                    .list_team_prototypes()
                     .into_iter()
                     .map(|p| (p.get_name().to_string(), p.get_id()))
                     .collect::<Vec<_>>();
@@ -750,7 +750,7 @@ mod tests {
                         .team_factory
                         .lock()
                         .unwrap()
-                        .list_team_prototypes_in_admission_order()
+                        .list_team_prototypes()
                         .into_iter()
                         .map(|p| (p.get_name().to_string(), p.get_id()))
                         .collect::<Vec<_>>(),

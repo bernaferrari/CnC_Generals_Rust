@@ -1,4 +1,5 @@
 //! Behavior suite extracted from `superweapons_and_plans`.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 mod attack_orders;

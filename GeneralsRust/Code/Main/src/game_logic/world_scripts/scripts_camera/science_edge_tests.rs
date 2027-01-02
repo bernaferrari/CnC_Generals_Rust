@@ -349,9 +349,6 @@ fn this_player_enemy_science_condition_and_action_query_the_receiving_ai_once() 
             let interpreter = owner.script_interpreter().unwrap();
             let name = "purchase_after_enemy_check_is_due";
             assert!(interpreter.sides().set_active(name, true));
-            interpreter
-                .presentation()
-                .notify_script_activation(name, true);
             owner.timing.frame = 151;
             owner.evaluate_and_execute_scripts(0.0);
             assert_eq!(owner.behavior.ai_manager.ai_players[&0].enemy_player_id, Some(1));

@@ -21,7 +21,7 @@ fn world(x: f32) -> (GameLogic, ObjectId, Vec3) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     world.add_player(Player::new(0, Team::USA, "FocusOwner", true));
     let mut unit = ThingTemplate::new("FocusUnit");
     unit.set_health(100.0).add_kind_of(KindOf::Selectable);

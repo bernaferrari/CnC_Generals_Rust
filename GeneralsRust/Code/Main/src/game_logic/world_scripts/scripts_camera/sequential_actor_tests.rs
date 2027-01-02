@@ -112,7 +112,7 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
                 .terrain()
                 .write()
                 .unwrap()
-                .load_map_data(map);
+                .map_state_mut().admit_geometry(map).unwrap();
             world.add_player(Player::new(0, Team::USA, "SeqPlayer", true));
             let mut template = ThingTemplate::new("SequentialInfantry");
             template.add_kind_of(KindOf::Infantry).set_health(80.0);
@@ -153,7 +153,7 @@ fn normal_runtime_sequential_actor_move_pauses_and_idle_resumes_same_tick() {
 
             // Same actual engine + handler pair installed by initialize_scripts_with_map_data.
             let mut engine = crate::game_logic::detached_script_interpreter();
-            engine.append_sequential_script(sequence);
+            engine.sequential().append(sequence);
             world.install_script_interpreter(engine);
             world.scenario.scripts_loaded = true;
 
@@ -255,7 +255,7 @@ fn deleting_the_sequential_actor_drops_its_chain_without_touching_a_peer() {
                 head.object_id = actor.0;
                 head.script_to_execute_sequentially = Some(Box::new(head_script));
                 head.next_script_in_sequence = Some(Box::new(next));
-                engine.append_sequential_script(head);
+                engine.sequential().append(head);
                 world.install_script_interpreter(engine);
                 world.scenario.scripts_loaded = true;
                 (world, actor, successor)

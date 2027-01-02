@@ -174,10 +174,6 @@ End
                 let saved_rng = source.timing.logic_random.seed_words();
                 let saved_player_count = source.get_players().len();
                 let live_terrain = Arc::clone(source.services.world_services.terrain());
-                let live_light = gamelogic::system::engine_stores::with_world_services(
-                    &source.services.world_services,
-                    gamelogic::helpers::create_scene_point_light,
-                );
                 let mut saves = SaveFileManager::with_save_directory(temp.path().join("saves"));
                 saves.init().unwrap();
                 let saved_native_water = {
@@ -591,15 +587,6 @@ End
                     staged.logic.services.world_services.terrain(),
                     &live_terrain
                 ));
-                assert_eq!(
-                    gamelogic::system::engine_stores::with_world_services(
-                        &source.services.world_services,
-                        gamelogic::helpers::scene_point_lights,
-                    )
-                    .len(),
-                    1
-                );
-                assert_eq!(live_light, 1);
                 discard_staged_native_fixture(
                     &mut staged.native_map,
                     &mut native_graphics,
@@ -608,13 +595,9 @@ End
                 // Publish the checked services at the host replacement boundary.
                 let StagedRestoreWorld {
                     logic,
-                    runtime_world,
                     ..
                 } = staged;
-                runtime_world
-                    .preflight_native(&logic.services.world_services)
-                    .unwrap()
-                    .publish_services();
+                logic.publish_services();
                 let old = std::mem::replace(&mut source, logic);
                 drop(old);
                 assert!(source.isInGame());

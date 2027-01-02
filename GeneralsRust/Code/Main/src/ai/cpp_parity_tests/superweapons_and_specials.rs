@@ -438,7 +438,7 @@ fn cluster_mines_draw_logic_stream_and_use_skirmish_waypoint() {
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     logic.timing.logic_random.script_int(0, 2, 1);
     let mut ai = AIPlayer::new(1, Team::China, AIDifficulty::Medium);
@@ -590,7 +590,6 @@ fn non_skirmish_ai_skillset_defaults_to_skillset1() {
             ai.spending_turn(&mut logic, 0.0);
             assert_eq!(ai.skillset_selector, 0);
             assert_eq!(ai.side_skillsets()[0][0], "SCIENCE_NukeLauncher");
-            clear_player_team_prototypes(&logic);
         },
     );
 }
@@ -631,7 +630,6 @@ fn skirmish_ai_skillset_randomizes_like_cpp() {
             ai.spending_turn(&mut logic, 0.0);
             assert_eq!(ai.skillset_selector, expected);
             assert!((0..=limit).contains(&ai.skillset_selector));
-            clear_player_team_prototypes(&logic);
         },
     );
 }

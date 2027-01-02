@@ -188,7 +188,7 @@ mod tests {
         water.set_height(10.);
         {
             let mut terrain = world.services.world_services.terrain().write().unwrap();
-            assert!(terrain.load_map_geometry(map).is_empty());
+            assert!(terrain.map_state_mut().admit_geometry(map).unwrap().is_empty());
             terrain.regions_mut().restore_water_grid_state(water);
         }
         let bank = Vec3::new(100., 10., 100.);

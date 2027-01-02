@@ -135,11 +135,11 @@ fn global_terrain_load_map_data_does_not_deadlock_on_bridge() {
             .admit_map_bridge_geometry(&mut terrain, map_data)
             .unwrap();
         assert!(
-            terrain.get_first_bridge().is_some(),
+            terrain.geometry().bridges.first().is_some(),
             "map bridge must still register"
         );
         let layer = terrain
-            .get_first_bridge()
+            .geometry().bridges.first()
             .expect("registered bridge")
             .get_layer() as u8;
         assert!(

@@ -1,3 +1,7 @@
+use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
+        ScriptActionType, ScriptList,
+};
 use game_engine::common::{
     common_services::with_common_services,
     dict::Dict,
@@ -10,12 +14,6 @@ use game_engine::common::{
 };
 use generals_main::game_logic::ScriptInterpreter;
 use gamelogic::{
-    scripting::{
-        core::{
-            Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
-            ScriptActionType, ScriptList,
-        },
-    },
     system::engine_stores::new_world_services,
 };
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId, Team};

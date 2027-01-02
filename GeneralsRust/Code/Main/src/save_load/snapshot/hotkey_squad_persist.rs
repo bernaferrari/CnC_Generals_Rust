@@ -159,22 +159,12 @@ pub(crate) fn apply_control_groups_to_logic(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gamelogic::player::Player;
-
-    fn fixture_player(index: i32) -> Player {
-        let mut player = Player::new(index);
-        player.init_from_dict_defaults();
-        player
-    }
     #[test]
     fn snapshot_round_trips_leftover_hotkey_squads() {
         crate::game_logic::game_logic::pose_owner_tests::isolated_at(
             module_path!(),
             "snapshot_round_trips_leftover_hotkey_squads",
             || {
-                let mut player = fixture_player(0);
-                player.process_create_team_game_message(2, &[42, 43]);
-
                 let source = GameLogic::new();
                 let builder = super::super::SnapshotBuilder::new();
                 let mut snapshot = builder.create_world_snapshot(&source).expect("snapshot");
@@ -183,11 +173,7 @@ mod tests {
                         0,
                         BTreeMap::from([(
                             2,
-                            player
-                                .get_hotkey_squad_const(2)
-                                .unwrap()
-                                .get_object_ids()
-                                .clone(),
+                            vec![42, 43],
                         )]),
                     )]),
                 };

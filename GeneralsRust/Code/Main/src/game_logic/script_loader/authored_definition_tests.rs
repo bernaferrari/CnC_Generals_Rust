@@ -220,8 +220,8 @@ mod authored_definition_tests {
         }
         let mut a = crate::game_logic::new_script_interpreter(first.common());
         let mut b = crate::game_logic::new_script_interpreter(second.common());
-        let a_key = a.get_action_template(ScriptActionType::SetFlag as usize).unwrap().base.internal_name_key;
-        let b_key = b.get_action_template(ScriptActionType::SetFlag as usize).unwrap().base.internal_name_key;
+        let a_key = a.templates().actions().get(ScriptActionType::SetFlag as usize).cloned().unwrap().base.internal_name_key;
+        let b_key = b.templates().actions().get(ScriptActionType::SetFlag as usize).cloned().unwrap().base.internal_name_key;
         assert_ne!(a_key, b_key);
         let documents = with_world_services(&first, || [flag_document(false), flag_document(true)]);
         assert!(second.common().name_key_namespace.lock().unwrap()
@@ -240,7 +240,7 @@ mod authored_definition_tests {
                 drop(names);
                 let action = loaded.script_lists.remove(0).first_script.take().unwrap().action.unwrap();
                 assert_eq!(action.action_type, ScriptActionType::SetFlag);
-                engine.friend_execute_action(&action, None);
+                crate::game_logic::GameLogic::new().execute_checked_factory_actions_for_test(engine, &action).unwrap();
                 assert!(engine.frame().variables.flag("same-flag").unwrap().value);
                 engine.reset();
                 assert!(!engine.frame().variables.flag("same-flag").is_some_and(|flag| flag.value));

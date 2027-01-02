@@ -1,4 +1,5 @@
 //! CPP Object::~Object unlinks members; onDie leaves them callback-visible.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::super::*;
 use crate::game_logic::combat::DamageType;
 use crate::game_logic::host_usa_pilot::HostDeathType;

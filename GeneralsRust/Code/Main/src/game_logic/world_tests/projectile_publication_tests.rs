@@ -102,7 +102,7 @@ fn armed_world(damage: f32) -> (GameLogic, ObjectId, ObjectId) {
         .terrain()
         .write()
         .unwrap()
-        .try_load_map_geometry(map)
+        .map_state_mut().admit_geometry(map)
         .unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(

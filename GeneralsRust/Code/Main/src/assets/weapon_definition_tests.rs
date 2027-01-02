@@ -211,7 +211,7 @@ fn legacy_override_invalidates_only_the_authored_effect_handles() {
     let services = new_world_services();
     with_world_services(&services, || {
         gamelogic::initialize_weapon_store().unwrap();
-        let handle = Arc::new(ObjectCreationList::new());
+        let handle = Arc::new(ObjectCreationList::default());
         let mut template = gamelogic::weapon::WeaponTemplate::new("SameRule".into());
         template.fire_ocl[0] = Some(handle.clone());
         template.fire_ocl[1] = Some(handle.clone());

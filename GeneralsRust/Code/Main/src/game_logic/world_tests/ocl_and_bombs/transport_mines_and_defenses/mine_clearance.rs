@@ -641,7 +641,7 @@ fn authored_virtual_mine_places_neutron_emitter_before_charge_is_consumed() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(
         &mut world,
@@ -725,7 +725,7 @@ fn authored_minefield_pad_fires_detonation_weapon_and_spends_one_charge() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(
         &mut world,
@@ -807,7 +807,7 @@ fn authored_minefield_without_detonation_weapon_spends_charge_silently() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_content(
         &mut world,

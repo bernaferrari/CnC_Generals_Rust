@@ -5,7 +5,6 @@
 use game_engine::common::ini::ini::INI;
 use game_engine::common::common_services::CommonServices;
 use game_engine::common::ini::ini_locomotor::{LocomotorStore, LocomotorTemplate as CommonTemplate};
-use gamelogic::locomotor::{core::Locomotor, ini_bridge::from_common_ini_template};
 use generals_main::game_logic::locomotor_bootstrap::{
     apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
 };
@@ -90,18 +89,6 @@ fn assert_loader_column(prefix: &str, column: usize, read: impl Fn(&CommonTempla
 #[test]
 fn public_loaders_preserve_omitted_authored_zero_negative_and_high_frame2_values() {
     assert_loader_column("Common", 2, |t| t.braking);
-}
-
-#[test]
-fn bridge_preserves_original_frame2_values_without_zero_repair() {
-    assert_loader_column("Bridge", 2, |t| from_common_ini_template(t).braking);
-}
-
-#[test]
-fn gamelogic_getter_uses_original_effective_frame2_braking() {
-    assert_loader_column("Getter", 4, |t| {
-        Locomotor::new(Arc::new(from_common_ini_template(t))).get_braking()
-    });
 }
 
 #[test]

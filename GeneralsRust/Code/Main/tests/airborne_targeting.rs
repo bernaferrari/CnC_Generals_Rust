@@ -5,7 +5,6 @@
 use game_engine::common::ini::ini::INI;
 use game_engine::common::common_services::CommonServices;
 use game_engine::common::ini::ini_locomotor::{LocomotorStore, LocomotorTemplate as CommonTemplate};
-use gamelogic::locomotor::ini_bridge::{convert_named, from_common_ini_template};
 use generals_main::game_logic::locomotor_bootstrap::{
     LocomotorBinding, apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
 };
@@ -108,20 +107,6 @@ fn check_loaders(prefix: &str, read: impl Fn(&CommonTemplate) -> i32) {
 #[test]
 fn both_public_loaders_keep_signed_integer_and_fresh_default() {
     check_loaders("Common", |t| t.airborne_targeting_height);
-}
-#[test]
-fn core_direct_bridge_keeps_literal_signed_integer() {
-    check_loaders("Bridge", |t| {
-        from_common_ini_template(t).airborne_targeting_height
-    });
-}
-#[test]
-fn core_named_bridge_keeps_literal_signed_integer() {
-    check_loaders("NamedBridge", |t| {
-        convert_named(&catalog_of(t), t.name.as_str())
-            .unwrap()
-            .airborne_targeting_height
-    });
 }
 #[test]
 fn main_resolver_and_apply_keep_literal_signed_integer() {

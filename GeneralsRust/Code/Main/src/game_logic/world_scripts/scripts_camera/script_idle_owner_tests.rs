@@ -1,4 +1,6 @@
 //! CPP ScriptActions4519,4744 and7209: Idle alone and lookup-before-Idle.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::{execute, world};
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -50,12 +52,7 @@ fn assert_idle(owner: &GameLogic, unit: ObjectId) {
 }
 fn run(engine: &ScriptInterpreter, owner: &mut GameLogic, action: &ScriptAction) {
     let frame = owner.timing.frame;
-    engine.friend_execute_action_with_driver(
-        action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(frame),
-        &mut HostScriptExecutionDriver::with_interpreter(owner, engine),
-    );
+    engine.execute_action(action, None, frame, &mut HostScriptExecutionDriver::with_interpreter(owner, engine)).unwrap();
 }
 
 #[test]
@@ -156,7 +153,7 @@ fn missing_sequential_script_preserves_live_ai_then_valid_script_idles_before_ap
         owner.host_object(unit).unwrap().ai_state(),
         AIState::Attacking
     );
-    assert!(!engine.has_active_sequential_script_for_team(team));
+    assert!(!engine.sequential().has_team(team));
     let mut script = Script::new();
     script.script_name = "OwnedSequence".into();
     let mut list = ScriptList::new();
@@ -171,7 +168,7 @@ fn missing_sequential_script_preserves_live_ai_then_valid_script_idles_before_ap
         Some(vec![unit]),
         "sequential start must form the calling Team's AIGroup"
     );
-    assert!(engine.has_active_sequential_script_for_team(team));
+    assert!(engine.sequential().has_team(team));
     assert_eq!(
         peer.host_object(peer_unit).unwrap().targeting.target,
         Some(peer_target)

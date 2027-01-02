@@ -63,7 +63,7 @@ fn world_construction_and_landmark_geometry_are_instance_owned() {
     drop(peer);
     drop(first);
     assert!(Arc::ptr_eq(&active_services(), &live));
-    assert!(retire_services(&live));
+    retire_services(&live);
     same_named_landmark_bridges_use_the_receiving_objects_geometry();
 }
 

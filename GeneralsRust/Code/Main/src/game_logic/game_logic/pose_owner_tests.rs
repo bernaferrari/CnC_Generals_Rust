@@ -1,4 +1,5 @@
 //! Ordinary Main pose writes and owner notifications; no fake queue insertion.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::GameLogic;
 use game_engine::common::ascii_string::AsciiString;
@@ -276,12 +277,12 @@ fn owned_position_marks_same_id_teams_case() {
         &mut Default::default(),
     ));
     assert_eq!(
-        world_a.team_factory.team_entered_or_exited(team_a).unwrap(),
+        world_a.team_factory.read(|factory| factory.instances().find_by_id(team_a).map(|team| team.read().unwrap().did_enter_or_exit())).unwrap(),
         true,
         "the trigger edge sets its owning world's Team bit synchronously"
     );
     assert_eq!(
-        world_b.team_factory.team_entered_or_exited(team_b).unwrap(),
+        world_b.team_factory.read(|factory| factory.instances().find_by_id(team_b).map(|team| team.read().unwrap().did_enter_or_exit())).unwrap(),
         false,
         "same ObjectId and TeamId in a peer world remain untouched"
     );
@@ -345,12 +346,12 @@ fn borrowed_pose_marks_same_id_team_in_receiving_world_case() {
         ),
     );
     assert_eq!(
-        world_a.team_factory.team_entered_or_exited(team_a).unwrap(),
+        world_a.team_factory.read(|factory| factory.instances().find_by_id(team_a).map(|team| team.read().unwrap().did_enter_or_exit())).unwrap(),
         true,
         "the driving world marks its Team immediately after crossing the trigger"
     );
     assert_eq!(
-        world_b.team_factory.team_entered_or_exited(team_b).unwrap(),
+        world_b.team_factory.read(|factory| factory.instances().find_by_id(team_b).map(|team| team.read().unwrap().did_enter_or_exit())).unwrap(),
         false,
         "the same IDs in a peer world remain untouched"
     );

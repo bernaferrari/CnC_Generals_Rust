@@ -863,7 +863,7 @@ End";
         .terrain()
         .write()
         .unwrap()
-        .try_load_map_geometry(map)
+        .map_state_mut().admit_geometry(map)
         .unwrap();
     world.timing.frame = 41;
     let id = world

@@ -1,4 +1,5 @@
 //! Known child failures unwind real map/exact-script constructor callbacks.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 fn world() -> GameLogic {
@@ -561,7 +562,7 @@ fn exact_script_propagates_nested_garrison_error_before_following_action() {
                     .registered_values()
                     .any(|object| object.identity.template_name == "CheckedAfter")
             );
-            assert_eq!(engine.get_calling_team_id(), None);
+            assert_eq!(engine.calling_team(), None);
         },
     );
 }

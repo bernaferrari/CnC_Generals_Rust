@@ -1,4 +1,6 @@
 //! Actual ScriptEngine -> Main TeamGuard, CPP ScriptActions1882.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -63,10 +65,7 @@ fn execute(world: &mut GameLogic, name: &str) -> i32 {
         .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
         .unwrap();
     engine.frame().variables.counter("TeamObserved").unwrap().value
 }
@@ -163,14 +162,9 @@ fn team_guard_calling_team_precedes_condition_team() {
     let condition_id = team(&world, "ConditionGuard", &[condition], false, true);
     let post = world.host_object(calling).unwrap().get_position();
     let mut engine = crate::game_logic::detached_script_interpreter();
-    engine.set_external_eval_context(None, Some(condition_id));
+    engine.swap_evaluation_context(None, Some(condition_id));
     engine.frame_mut().variables.set_counter("TeamObserved", 0).unwrap();
-    engine.friend_execute_action_with_driver(
-        &action(THIS_TEAM),
-        Some(calling_id),
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut world),
-    );
+    engine.execute_action(&action(THIS_TEAM), Some(calling_id), 0, &mut HostScriptExecutionDriver::new(&mut world)).unwrap();
     assert_eq!(engine.frame().variables.counter("TeamObserved").unwrap().value, 1);
     assert_guard(&world, calling, post);
     assert_eq!(
@@ -180,8 +174,8 @@ fn team_guard_calling_team_precedes_condition_team() {
             .active_guard_position(),
         None
     );
-    assert_eq!(engine.get_condition_team_id(), Some(condition_id));
-    assert_eq!(engine.get_calling_team_id(), None);
+    assert_eq!(engine.condition_team(), Some(condition_id));
+    assert_eq!(engine.calling_team(), None);
 }
 
 #[test]

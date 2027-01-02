@@ -80,11 +80,6 @@ End
             assert_eq!(template.body.max_health, 1000.0);
         }
     }
-    assert_eq!(
-        gamelogic::control_bar::parsed_unit_build_authorization(&gamelogic::system::engine_stores::active_services(), PRODUCER, UNIT),
-        gamelogic::control_bar::ParsedUnitBuildAuthorization::Unavailable,
-        "fixture must not silently claim an authored Common CommandSet gate"
-    );
     let producer = logic
         .create_object_for_player(PRODUCER, OWNER, glam::Vec3::ZERO)
         .expect("actual admitted parsed producer");

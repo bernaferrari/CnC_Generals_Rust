@@ -224,7 +224,6 @@ fn barrel_read_at_capture_does_not_advance_cursor() {
 
 #[test]
 fn projectile_detonation_selects_detonate_fx_not_fire_fx() {
-    use gamelogic::effects::FXList;
     use generals_sim::weapon::WeaponDefinition as WeaponTemplate;
 
     let mut rule = WeaponTemplate::new("DispatchFX".into());

@@ -1,4 +1,6 @@
 //! CPP ScriptConditions228/340/912 and Team1705/1751: owner-held presence.
+use crate::game_logic::TeamFactoryFixture as _;
+use crate::game_logic::InterpreterFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -35,13 +37,7 @@ fn evaluate(owner: &mut GameLogic, kind: ConditionType, name: &str, context: Opt
     let mut script = Script::new();
     script.condition = Some(Box::new(branch));
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.evaluate_conditions_with_driver(
-        &mut script,
-        context,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-        &mut HostScriptExecutionDriver::with_interpreter(owner, &engine),
-    )
+    engine.evaluate_script(&mut script, context, None, owner.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(owner, &engine))
 }
 #[test]
 fn team_presence_reads_exact_owned_roster_creation_phase_and_inert_unit_difference() {

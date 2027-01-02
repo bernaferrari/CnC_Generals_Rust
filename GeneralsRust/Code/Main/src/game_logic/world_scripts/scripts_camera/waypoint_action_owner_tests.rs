@@ -18,8 +18,8 @@ fn receiving_terrain(x: f32, height: u8) -> TerrainLogic {
             bi_directional: false,
         });
     }
-    let mut terrain = TerrainLogic::new();
-    terrain.load_map_data(map);
+    let mut terrain = TerrainLogic::default();
+    terrain.map_state_mut().admit_geometry(map).unwrap();
     terrain
 }
 fn execute(
@@ -209,7 +209,7 @@ fn receiving_action(kind: ScriptActionType) {
     assert_eq!(id, missing_id);
     *first.services.world_services.terrain().write().unwrap() = receiving_terrain(111., 60);
     *second.services.world_services.terrain().write().unwrap() = receiving_terrain(411., 140);
-    *missing.services.world_services.terrain().write().unwrap() = TerrainLogic::new();
+    *missing.services.world_services.terrain().write().unwrap() = TerrainLogic::default();
     prepare_modifier(&mut first, &second.scenario.scripting.mission_scripts, kind);
     prepare_modifier(&mut second, &first.scenario.scripting.mission_scripts, kind);
     prepare_modifier(&mut missing, &second.scenario.scripting.mission_scripts, kind);

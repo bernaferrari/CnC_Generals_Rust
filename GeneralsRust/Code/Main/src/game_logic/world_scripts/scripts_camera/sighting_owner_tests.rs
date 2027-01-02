@@ -1,4 +1,6 @@
 //! Actual Main script walks: CPP ScriptConditions1029/1086, PartitionManager738.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use game_engine::common::game_common::Relationship;
@@ -110,10 +112,7 @@ fn engine(condition: Condition) -> ScriptInterpreter {
 
 fn tick(engine: &ScriptInterpreter, world: &mut GameLogic) -> i32 {
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         .unwrap();
     world.timing.frame += 1;
     engine.frame().variables.counter("Seen").unwrap().value
@@ -268,12 +267,9 @@ fn sighting_reads_live_exact_object_types_and_authoritative_absence() {
         let engine = engine(types(OBSERVER, TYPES, "Opponent"));
         let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
         list.add_object_type(TYPE.into());
-        engine.set_object_types(TYPES.into(), list);
+        engine.frame_mut().object_types.insert(TYPES.into(), list);
         assert_eq!(tick(&engine, &mut world), 1);
-        engine.set_object_types(
-            TYPES.into(),
-            generals_sim::scripting::object_types::ObjectTypes::new(),
-        );
+        engine.frame_mut().object_types.insert(TYPES.into(), generals_sim::scripting::object_types::ObjectTypes::new());
         assert_eq!(
             tick(&engine, &mut world),
             1,
@@ -285,7 +281,7 @@ fn sighting_reads_live_exact_object_types_and_authoritative_absence() {
         assert_eq!(tick(&engine, &mut world), 1);
         let mut list = generals_sim::scripting::object_types::ObjectTypes::new();
         list.add_object_type(TYPES.into());
-        engine.set_object_types(TYPES.into(), list);
+        engine.frame_mut().object_types.insert(TYPES.into(), list);
         assert_eq!(tick(&engine, &mut world), 2, "live list mutation observed");
         assert!(!observed(
             &mut world,

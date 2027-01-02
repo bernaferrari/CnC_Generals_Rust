@@ -1,4 +1,5 @@
 //! What a computer player does with its money, its army and its builders.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content_with_actions};
 
@@ -120,7 +121,7 @@ fn a_same_faction_enemy_is_scouted_without_reading_its_hidden_base() {
         path_label3: String::new(),
         bi_directional: false,
     });
-    world.services.world_services.terrain().write().unwrap().load_map_data(map);
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.get_player_mut(ENEMY).unwrap().start_position = 1;
     let start = Vec3::new(350., 0., 90.);
     let cell = Vec3::new(actual.x, actual.z, 0.);

@@ -204,17 +204,6 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
         module_path!(),
         "generic_snapshot_never_imports_or_restores_foreign_core_squads",
         || {
-            let mut foreign = gamelogic::player::Player::new(0);
-            foreign.init_from_dict_defaults();
-            foreign.process_create_team_game_message(3, &[99, 98]);
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(foreign));
-            {
-                let __arc_bind = gamelogic::player::ThePlayerList();
-
-                let mut list = __arc_bind.write().unwrap();
-                list.clear();
-                list.add_player(std::sync::Arc::clone(&foreign));
-            }
             let mut owner = GameLogic::new();
             let mut peer = GameLogic::new();
             owner.add_player(Player::new(0, Team::USA, "GroupsOwner", true));
@@ -228,15 +217,6 @@ fn generic_snapshot_never_imports_or_restores_foreign_core_squads() {
             assert!(
                 peer.player_hotkey_squad_ids(0, 3).is_empty(),
                 "foreign control groups must not be restored"
-            );
-            assert_eq!(
-                foreign
-                    .read()
-                    .unwrap()
-                    .get_hotkey_squad_const(3)
-                    .unwrap()
-                    .get_object_ids(),
-                &vec![99, 98]
             );
             owner.reset();
         },

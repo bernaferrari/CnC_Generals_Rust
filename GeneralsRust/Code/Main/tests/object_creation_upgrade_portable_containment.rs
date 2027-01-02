@@ -1,4 +1,8 @@
 //! Public integration coverage for authored ObjectCreationUpgrade OCL containment.
+use generals_sim::scripting::program::{
+        Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
+        ScriptActionType, ScriptList,
+};
 use game_engine::common::{
     dict::Dict,
     name_key_generator::NameKeyGenerator,
@@ -9,14 +13,6 @@ use game_engine::common::{
     },
 };
 use generals_main::game_logic::ScriptInterpreter;
-use gamelogic::{
-    scripting::{
-        core::{
-            Condition, ConditionType, OrCondition, Parameter, ParameterType, Script, ScriptAction,
-            ScriptActionType, ScriptList,
-        },
-    },
-};
 use generals_main::game_logic::{GameLogic, GameMode, ObjectId};
 use generals_main::save_load::{SnapshotBuilder, WorldSnapshot};
 use generals_sim::sides::SidesList;

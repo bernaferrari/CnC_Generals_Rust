@@ -16,7 +16,7 @@ fn skirmish(height: u8) -> HeadlessSkirmish {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
     HeadlessSkirmish { logic }
 }
 

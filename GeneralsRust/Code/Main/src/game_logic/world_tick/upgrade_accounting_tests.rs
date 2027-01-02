@@ -170,34 +170,11 @@ fn production_upgrade_and_encoded_restore_never_publish_into_foreign_core_player
         "production_upgrade_and_encoded_restore_never_publish_into_foreign_core_player",
         || {
             use std::sync::{Arc, RwLock};
-            struct Restore(Option<gamelogic::player::PlayerList>);
-            impl Drop for Restore {
-                fn drop(&mut self) {
-                    if let Some(prev) = self.0.take() {
-                        *gamelogic::player::player_list()
-                            .write()
-                            .unwrap_or_else(|e| e.into_inner()) = prev;
-                    }
-                }
-            }
-            let mut foreign = gamelogic::player::Player::new(0);
-            foreign.set_player_name_key(
-                game_engine::common::name_key_generator::NameKeyGenerator::name_to_key("owner"),
-            );
-            foreign.set_display_name("owner");
-            let foreign = Arc::new(RwLock::new(foreign));
-            let mut roster = gamelogic::player::PlayerList::new();
-            roster.add_player(Arc::clone(&foreign));
-            let _restore = Restore(Some(std::mem::replace(
-                &mut *gamelogic::player::player_list().write().unwrap(),
-                roster,
-            )));
             let (mut owner, producer) = world(800, "PLAYER");
             let (mut peer, peer_producer) = world(350, "PLAYER");
             assert_eq!(producer, peer_producer);
             let name = "Upgrade_OwnedProductionAccounting";
             let definition = owner.upgrade_template(name).unwrap();
-            assert!(!foreign.read().unwrap().has_upgrade_complete(&definition));
             assert!(owner.get_player_mut(0).unwrap().queue_upgrade(
                 name,
                 &Resources {
@@ -226,18 +203,6 @@ fn production_upgrade_and_encoded_restore_never_publish_into_foreign_core_player
                 1
             );
             assert!(!peer.get_player(0).unwrap().has_unlocked_upgrade(name));
-            assert!(
-                !foreign.read().unwrap().has_upgrade_complete(&definition),
-                "Main research must not complete a same-ID/same-name Core peer"
-            );
-            assert_eq!(
-                foreign
-                    .read()
-                    .unwrap()
-                    .get_academy_stats()
-                    .get_upgrades_purchased(),
-                0
-            );
             let builder = SnapshotBuilder::new();
             let snapshot = builder.create_world_snapshot(&owner).unwrap();
             let bytes = generals_save::codec::encode(&snapshot).unwrap();
@@ -247,15 +212,10 @@ fn production_upgrade_and_encoded_restore_never_publish_into_foreign_core_player
                 .restore_from_snapshot(&snapshot, &mut restored)
                 .unwrap();
             assert!(restored.get_player(0).unwrap().has_unlocked_upgrade(name));
-            assert!(
-                !foreign.read().unwrap().has_upgrade_complete(&definition),
-                "encoded continuation must restore only the receiving ledger"
-            );
             peer.reset();
             drop(peer);
             assert!(owner.get_player(0).unwrap().has_unlocked_upgrade(name));
             assert!(restored.get_player(0).unwrap().has_unlocked_upgrade(name));
-            assert!(!foreign.read().unwrap().has_upgrade_complete(&definition));
         },
     );
 }

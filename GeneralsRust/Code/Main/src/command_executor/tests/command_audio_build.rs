@@ -972,7 +972,7 @@ fn repair_heal_resume_snipe_and_special_play_authored_voices() {
         {
             let terrain = logic.services.world_services.terrain();
             let mut terrain = terrain.write().unwrap();
-            terrain.load_map_geometry(map);
+            terrain.map_state_mut().admit_geometry(map).unwrap();
             assert_eq!(terrain.get_extent().hi.x, 320.0);
             assert_eq!(terrain.get_extent().hi.y, 320.0);
         }

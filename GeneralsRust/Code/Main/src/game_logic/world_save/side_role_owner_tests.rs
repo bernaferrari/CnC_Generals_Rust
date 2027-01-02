@@ -1,4 +1,5 @@
 //! C++ GameLogic1291–1463 / PlayerList97–139: admission keys are not display labels.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
 use crate::skirmish_config::{

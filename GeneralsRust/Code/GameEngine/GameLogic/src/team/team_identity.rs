@@ -1,6 +1,6 @@
 impl Team {
     /// Create a new team with the given ID and name
-    pub(crate) fn new(name: AsciiString, id: TeamID) -> Self {
+    pub fn new(name: AsciiString, id: TeamID) -> Self {
         Self {
             id,
             name,
@@ -42,7 +42,7 @@ impl Team {
     }
 
     /// Set controlling player
-    pub(crate) fn set_controlling_player_id(&mut self, player_id: Option<UnsignedInt>) {
+    pub fn set_controlling_player_id(&mut self, player_id: Option<UnsignedInt>) {
         let members = self.set_controlling_player_id_for_owned_members(player_id);
         return;
     }
@@ -51,7 +51,7 @@ impl Team {
     /// the driving store's immediate partition/shroud maintenance. No registry
     /// is selected while this team is borrowed.
     #[must_use]
-    pub(crate) fn set_controlling_player_id_for_owned_members(
+    pub fn set_controlling_player_id_for_owned_members(
         &mut self,
         player_id: Option<UnsignedInt>,
     ) -> Vec<ObjectID> {
@@ -196,7 +196,7 @@ impl Team {
     }
 
     /// Copy script hook fields from the team template.
-    pub(crate) fn apply_template_script_hooks(&mut self, prototype: &TeamPrototype) {
+    pub fn apply_template_script_hooks(&mut self, prototype: &TeamPrototype) {
         self.script_on_create = prototype.get_script_on_create().clone();
         self.script_on_idle = prototype.get_script_on_idle().clone();
         self.script_on_enemy_sighted = prototype.get_script_on_enemy_sighted().clone();

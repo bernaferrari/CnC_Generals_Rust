@@ -163,12 +163,6 @@ mod tests {
 
         let mut owner = with_catalog(2, "Yes");
         let peer = with_catalog(4, "No");
-        for world in [&owner, &peer] {
-            let legacy = Arc::new(RwLock::new(gamelogic::player::Player::new(1)));
-            let mut roster = world.services.world_services.players().write().unwrap();
-            roster.add_player(legacy);
-            roster.set_local_player_index(1);
-        }
         peer.with_own_services(|| {
             assert!(owner.player_can_purchase_science(1, NAME));
             assert!(!peer.player_can_purchase_science(1, NAME));
@@ -177,27 +171,6 @@ mod tests {
         assert_eq!(owner.player_science_purchase_points(1), 1);
         assert_eq!(peer.player_science_purchase_points(1), 3);
         assert!(peer.player_unlocked_sciences(1).is_empty());
-
-        let owner_core = owner
-            .core_player_roster()
-            .read()
-            .unwrap()
-            .get_player(1)
-            .unwrap()
-            .clone();
-        let peer_core = peer
-            .core_player_roster()
-            .read()
-            .unwrap()
-            .get_player(1)
-            .unwrap()
-            .clone();
-        let science = owner
-            .with_fallback_science_catalog(|catalog| catalog.science_id(NAME))
-            .unwrap();
-        assert_eq!(owner_core.read().unwrap().get_science_purchase_points(), 1);
-        assert!(owner_core.read().unwrap().has_science(science));
-        assert!(!peer_core.read().unwrap().has_science(science));
 
         let mut owner = with_catalog(2, "Yes");
         let mut peer = with_catalog(4, "No");

@@ -1,4 +1,5 @@
 //! Actual script dispatch mutates only its supplied Main object owner.
+use crate::game_logic::InterpreterFixture as _;
 use super::super::named_command_test_support::world;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -23,7 +24,7 @@ fn execute(world: &mut GameLogic, kind: ScriptActionType, name: &str, value: Opt
     }
     let context = generals_sim::scripting::context::ScriptContext::at_frame(17);
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, &engine);
-    engine.friend_execute_action_with_driver(&action, None, context, &mut driver);
+    engine.execute_action(&action, None, context.current_frame, &mut driver).unwrap();
 }
 
 #[test]

@@ -199,7 +199,7 @@ fn staged_restore_requires_the_saved_retail_map_before_snapshot_restore() {
             // Bind source's services so the seed lands on the same bag the save
             // serializes (world_services.shroud()), independent of ambient head.
             let expected_shroud = source.with_own_services(|| {
-                let mut shroud = shroud_manager.lock().expect("source shroud lock");
+                let mut shroud = source.services.world_services.shroud().lock().expect("source shroud lock");
                 shroud.do_shroud_reveal(&glam::Vec3::ZERO, 75.0, 1);
                 shroud.queue_undo_shroud_reveal(&glam::Vec3::ZERO, 75.0, 1, 41, 321);
                 shroud.snapshot_state()
@@ -407,20 +407,7 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
             source.admit_production_energy_base(game_engine::common::ini::ini_game_data::ProductionEnergyRules::default().overlay_ini_text("GameData\nLowEnergyPenaltyModifier=1\nMinLowEnergyProductionSpeed=.5\nMaxLowEnergyProductionSpeed=.8\nEnd").unwrap());
             admit_skirmish_fixture(&mut source, &map_name, "Human", true);
             assert!(source.load_map(&map_name), "load source retail map");
-            // Seed compatibility state independently of match setup. A failed
-            // staged restore must leave that state intact; setting up the host's
-            // opponents no longer initializes these separate AI representations.
             source.setup_skirmish_ai(0);
-            let foreign_core = gamelogic::system::engine_stores::new_world_services();
-            let (first_live_ai_group_id, second_live_ai_group_id) = {
-                let ai_store = foreign_core.ai();
-                let mut ai = ai_store.write().expect("lock live legacy AI");
-                let first = ai.create_group();
-                let first = first.read().expect("read first live AI group").get_id();
-                let second = ai.create_group();
-                let second = second.read().expect("read second live AI group").get_id();
-                (first, second)
-            };
             let catalog = source.definitions.templates.clone();
             saves
                 .save_game(
@@ -592,21 +579,6 @@ fn forced_post_restore_failure_restores_globals_and_tls_effect_queues() {
                 "failed staging must not deserialize CHUNK_GameClient into the live client"
             );
 
-            let resumed_ai_group_id = {
-                let ai_store = foreign_core.ai();
-                let mut ai = ai_store.write().expect("lock restored legacy AI");
-                let resumed = ai.create_group();
-                let resumed_id = resumed
-                    .read()
-                    .expect("read post-rollback legacy AI group")
-                    .get_id();
-                resumed_id
-            };
-            assert_eq!(
-                resumed_ai_group_id,
-                second_live_ai_group_id.wrapping_add(1),
-                "rollback must preserve the legacy AI group-ID allocator"
-            );
             assert_eq!(
                 live_objects(&source),
                 retained_objects,

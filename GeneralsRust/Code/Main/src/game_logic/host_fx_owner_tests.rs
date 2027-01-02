@@ -349,15 +349,12 @@ fn object_fx_keeps_owned_pose_when_foreign_core_object_has_same_id() {
             // that foreign scope active during the actual Main dispatch.
             let core_stores = gamelogic::system::engine_stores::new_world_services();
             gamelogic::system::engine_stores::with_world_services(&core_stores, || {
-                let mut core = gamelogic::system::game_logic::GameLogic::new();
                 {
                     // C++ gets this owner's actual object. A same-ID foreign
                     // Core entry must never replace it or be reacquired here.
                     dispatch(&mut logic, primary, secondary, &observed);
                     assert_visible(&events, primary, secondary, 40.0);
                 }
-                core.destroy_object(primary.0);
-                let _ = core.process_destroy_list();
                 assert!(
                     !logic.dispatch_fx_list_at_host_object(
                         "FX_OwnerVisibility",

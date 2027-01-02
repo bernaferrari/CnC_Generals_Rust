@@ -1,4 +1,6 @@
 //! Same source OLD/NEW witness for exact C++ condition-team iteration.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -40,10 +42,7 @@ fn increment(name: &str) -> ScriptAction {
 }
 fn update(engine: &ScriptInterpreter, world: &mut GameLogic) {
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         .unwrap();
 }
 
@@ -80,7 +79,7 @@ fn condition_loop_guards_both_same_name_instances_even_after_oneshot_success() {
         assert_eq!(unit.ai_state(), AIState::GuardingArea);
         assert_eq!(unit.active_guard_position(), Some(unit.get_position()));
     }
-    assert_eq!(engine.get_condition_team_name(), None);
+    assert_eq!(engine.condition_team(), None);
     update(&engine, &mut world);
     assert_eq!(engine.frame().variables.counter("Visited").unwrap().value, 2);
 }
@@ -112,7 +111,7 @@ fn empty_authored_prototype_evaluates_once_with_null_condition_team() {
         .unwrap();
     update(&engine, &mut world);
     assert_eq!(engine.frame().variables.counter("Visited").unwrap().value, 1);
-    assert_eq!(engine.get_condition_team_name(), None);
+    assert_eq!(engine.condition_team(), None);
     assert_eq!(
         world.host_object(first).unwrap().active_guard_position(),
         None

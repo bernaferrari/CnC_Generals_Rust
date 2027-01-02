@@ -44,14 +44,6 @@ fn pilot_deadline(world: &GameLogic) -> Option<u32> {
 
 #[test]
 fn same_named_eject_lists_use_their_own_world_and_never_a_foreign_fallback() {
-    // A foreign Core registry is a negative control for the removed fallback.
-    let foreign = gamelogic::object_creation_list::store::parse_object_creation_lists_from_ini(
-        &eject_ocl(5000),
-    )
-    .unwrap();
-    for (name, list) in foreign {
-        gamelogic::helpers::TheObjectCreationListStore::register_object_creation_list(&name, list);
-    }
     let mut map = DataChunkOutput::new();
     map.open_data_chunk("HeightMapData", 3);
     for value in [21, 21, 1, 441] {

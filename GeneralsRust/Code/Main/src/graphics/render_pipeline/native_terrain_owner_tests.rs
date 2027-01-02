@@ -141,12 +141,12 @@ fn two_actual_pipeline_terrain_owners_accept_canonical_bytes_without_global_sele
     assert!(b.native_terrain().is_none());
     assert_eq!(a.native_terrain().unwrap().get_raw_map_height(1, 1), 40);
     b.native_terrain = Some(visual(80));
-    let mut logical = gamelogic::terrain::TerrainLogic::new();
+    let mut logical = gamelogic::terrain::TerrainLogic::default();
     let mut map = game_engine::map_data::MapData::new();
     map.width = 8;
     map.height = 8;
     map.heightmap = vec![40; 64];
-    logical.try_load_map_geometry(map).unwrap();
+    logical.map_state_mut().admit_geometry(map).unwrap();
     // Install a foreign compatibility visual and hold its guard across the
     // real height change. A callback that selected it would block.
     let compatibility = gamelogic::system::engine_stores::new_world_services();

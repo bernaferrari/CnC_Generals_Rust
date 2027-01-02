@@ -1,5 +1,7 @@
 //! Script-synced attack priority sets and per-team shared common target coordination.
 #![allow(unused_imports, non_snake_case)]
+#[cfg(test)]
+use crate::game_logic::TeamFactoryFixture as _;
 use super::super::super::*;
 
 fn attitude_to_i8(attitude: generals_sim::team::AttitudeType) -> i8 {

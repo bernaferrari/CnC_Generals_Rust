@@ -507,7 +507,8 @@ End
     }
     assert!(world.select_local_player(Some(0)));
     world.with_own_services(|| {
-        gamelogic::system::engine_stores::shroud_manager()
+        gamelogic::system::engine_stores::active_services()
+            .shroud()
             .lock()
             .unwrap()
             .reveal_map_for_player_permanently(0)

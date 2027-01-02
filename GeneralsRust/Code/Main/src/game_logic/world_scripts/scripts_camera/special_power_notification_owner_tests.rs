@@ -1,5 +1,6 @@
 //! Actual receiving notifications: ordinary command/update, borrowed Body/Die,
 //! and nested private temporary Weapon visits. No test publishes an active owner.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use crate::game_logic::ScriptInterpreter;
@@ -86,10 +87,7 @@ fn world(spawn: bool) -> (GameLogic, Option<ObjectId>, Option<ObjectId>) {
     world
         .with_script_execution(|engine, receiving| {
             let context = generals_sim::scripting::context::ScriptContext::at_frame(receiving.timing.frame);
-            engine.update_with_driver(
-                context,
-                &mut HostScriptExecutionDriver::with_interpreter(receiving, engine),
-            )
+            engine.advance_frame_on(context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(receiving, engine))
         })
         .expect("fixture owns its receiving interpreter")
         .expect("actual first script update");
@@ -145,12 +143,7 @@ impl<F: FnMut()> ScriptExecutionDriver for Visit<F> {
     }
 }
 fn under_foreign(engine: &ScriptInterpreter, visit: impl FnMut()) {
-    engine.friend_execute_action_with_driver(
-        &action("ForeignSentinel"),
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(11),
-        &mut Visit { visit },
-    );
+    engine.execute_action(&action("ForeignSentinel"), None, 11, &mut Visit { visit }).unwrap();
 }
 #[test]
 fn ordinary_special_power_producer_uses_receiving_interpreter_not_foreign_core() {
@@ -159,7 +152,7 @@ fn ordinary_special_power_producer_uses_receiving_interpreter_not_foreign_core()
     let carrier = carrier.unwrap();
     assert_eq!(Some(carrier), peer_carrier);
     let foreign = crate::game_logic::detached_script_interpreter();
-    foreign.notify_of_triggered_special_power(2, "ForeignSentinel", carrier.0);
+    foreign.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerTriggered, 2, "ForeignSentinel", carrier.0);
     under_foreign(&foreign, || {
         assert!(
             owner
@@ -219,16 +212,11 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
     let (peer, _, peer_victim) = world(true);
     assert_eq!(victim, peer_victim);
     let foreign = crate::game_logic::detached_script_interpreter();
-    foreign.notify_of_completed_special_power(2, POWER, 777);
+    foreign.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 2, POWER, 777);
     owner
         .with_script_execution(|engine, world| {
             assert!(world.scenario.scripting.session_scripts.is_none());
-            engine.friend_execute_action_with_driver(
-                &action("NotificationVictim"),
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(11),
-                &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-            );
+            engine.execute_action(&action("NotificationVictim"), None, 11, &mut HostScriptExecutionDriver::with_interpreter(world, engine)).unwrap();
             assert!(
                 completed(engine, CREATOR),
                 "onDie event is immediate, without a frame drain"
@@ -245,8 +233,8 @@ fn borrowed_actual_driver_completion_die_notifies_before_next_action_and_stays_i
     assert_eq!(owner.special_ops.tactical_powers.special_power_completion_log.notifications, 1);
     assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
-    assert!(!completed(foreign, CREATOR));
-    assert!(completed(foreign, 777));
+    assert!(!completed(&foreign, CREATOR));
+    assert!(completed(&foreign, 777));
 }
 #[test]
 fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_on_die() {
@@ -279,13 +267,13 @@ fn borrowed_body_death_weapon_reborrows_same_notification_recipient_into_nested_
             );
             assert_eq!(world.special_ops.tactical_powers.special_power_completion_log.notifications, 2);
             assert_eq!(
-                engine.snapshot_xfer_tail().finished_special_powers[2],
+                engine.capture_continuation(Vec::new()).finished_special_powers[2],
                 vec![(POWER.to_owned(), CREATOR), (POWER.to_owned(), CREATOR + 1)],
                 "nested child completion precedes the parent's later authored CompletionDie slot"
             );
         })
         .unwrap();
-    assert!(!completed(foreign, CREATOR));
+    assert!(!completed(&foreign, CREATOR));
     assert!(!completed(peer.script_interpreter().unwrap(), CREATOR));
     assert!(peer.host_object(peer_victim.unwrap()).unwrap().is_alive());
 }

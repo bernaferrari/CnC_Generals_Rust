@@ -6,14 +6,12 @@ use game_engine::common::ini::{get_rank_info_store_mut, ini_rank::RankInfo};
 use game_engine::common::message_stream::ReceivingRankScienceUi;
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::science::{ScienceNameFacts, ScienceStore};
-use gamelogic::player::Player as CorePlayer;
 use crate::game_logic::ScriptInterpreter;
-use gamelogic::system::rank_info::{RankDefinition, RankDefinitionMode, RankInfoStore};
 use generals_sim::scripting::program::{
     Condition, ConditionType, LOCAL_PLAYER, OrCondition, Parameter, ParameterType, Script,
     ScriptAction, ScriptActionType, ScriptList,
 };
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 #[test]
 fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
@@ -38,7 +36,7 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
             .unwrap(),
         )
         .unwrap();
-    let player_name = world.with_own_services(|| {
+    world.with_own_services(|| {
         let mut ranks = get_rank_info_store_mut();
         ranks.init();
         ranks.add_rank(RankInfo::new()).unwrap();
@@ -49,38 +47,7 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
             rank.sciences_granted.push(science);
             ranks.add_rank(rank).unwrap();
         }
-        NameKeyGenerator::name_to_key("RankOwner")
     });
-    let legacy_player = Arc::new(RwLock::new(CorePlayer::new(0)));
-    legacy_player
-        .write()
-        .unwrap()
-        .set_player_name_key(player_name);
-    world
-        .core_player_roster()
-        .write()
-        .unwrap()
-        .add_player(Arc::clone(&legacy_player));
-    {
-        let ranks_lock = world.core_rank_info_store();
-        let mut ranks = ranks_lock.write();
-        *ranks = RankInfoStore::new();
-        for (level, points) in [0, 100, 200].into_iter().enumerate() {
-            let mut rank = RankDefinition::new(level + 1, RankDefinitionMode::Create);
-            rank.skill_points_needed = points;
-            if level > 0 {
-                rank.sciences_granted.push(sciences[level - 1]);
-            }
-            ranks.apply_rank_definition(rank).unwrap();
-        }
-    }
-    let legacy_start = legacy_player.read().unwrap().get_rank_level();
-    let legacy_cap = world
-        .core_player_roster()
-        .read()
-        .unwrap()
-        .rank_level_limit();
-
     world.add_player(
         Player::new(0, Team::USA, "RankOwner", false).with_script_identity("RankOwner"),
     );
@@ -112,15 +79,6 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
     scripts.append_script(Box::new(script));
 
     let foreign = gamelogic::system::engine_stores::new_world_services();
-    let mut foreign_player = CorePlayer::new(0);
-    foreign_player.set_player_name_key(player_name);
-    let foreign_rank = foreign_player.get_rank_level();
-    let foreign_player = Arc::new(RwLock::new(foreign_player));
-    foreign
-        .players()
-        .write()
-        .unwrap()
-        .add_player(Arc::clone(&foreign_player));
     let engine = crate::game_logic::new_script_interpreter(foreign.common());
     engine
         .install_script_list(0, Some(Box::new(scripts)), |lo, _| lo, |_| None)
@@ -145,7 +103,7 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
             .iter()
             .all(|name| player.unlocked_sciences.contains(*name))
     );
-    assert_eq!(engine.snapshot_xfer_tail().acquired_sciences[0], sciences);
+    assert_eq!(engine.capture_continuation(Vec::new()).acquired_sciences[0], sciences);
     let rank_two = initial_purchase_points + 4;
     let rank_three = rank_two + 5;
     assert_eq!(
@@ -166,21 +124,8 @@ fn rank_action_retains_science_callback_on_its_receiving_interpreter() {
         ],
     );
     assert_eq!(world.rank_level_limit(), 3);
-    assert_eq!(
-        world
-            .core_player_roster()
-            .read()
-            .unwrap()
-            .rank_level_limit(),
-        legacy_cap
-    );
-    assert_eq!(legacy_player.read().unwrap().get_rank_level(), legacy_start);
-    assert_eq!(
-        foreign_player.read().unwrap().get_rank_level(),
-        foreign_rank
-    );
     for science in sciences {
-        assert!(engine.is_science_acquired(0, science, true));
-        assert!(!engine.is_science_acquired(0, science, true));
+        assert!(engine.events().has_science(0, science, true));
+        assert!(!engine.events().has_science(0, science, true));
     }
 }

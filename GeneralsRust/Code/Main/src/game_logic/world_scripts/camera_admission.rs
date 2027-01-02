@@ -287,7 +287,7 @@ mod camera_request_admission_tests {
                 .terrain()
                 .write()
                 .unwrap()
-                .load_map_geometry(map)
+                .map_state_mut().admit_geometry(map).unwrap()
                 .is_empty()
         );
         world.view.session_view.target = Vec3::new(2., 0., 3.);

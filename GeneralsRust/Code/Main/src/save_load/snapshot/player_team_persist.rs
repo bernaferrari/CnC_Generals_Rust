@@ -729,6 +729,7 @@ pub(super) fn apply_teams_to_factory(
 }
 #[cfg(test)]
 mod tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use crate::game_logic::{ObjectId, Player, Team};
 
@@ -1208,7 +1209,6 @@ mod tests {
         let (bombard, hold_the_line, search_and_destroy, restored) =
             guard.battle_plan_persist_state();
         assert_eq!((bombard, hold_the_line, search_and_destroy), (2, 1, 3));
-        assert_eq!(guard.get_num_battle_plans_active(), 6);
         assert_eq!(restored, Some(bonuses));
     }
 }

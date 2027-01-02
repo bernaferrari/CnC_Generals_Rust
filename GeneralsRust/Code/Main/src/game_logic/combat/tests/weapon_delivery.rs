@@ -312,7 +312,6 @@ fn projectileless_finite_speed_queues_delayed_damage() {
         template.primary_damage = 40.0;
         store.add_weapon_template(template);
     });
-    let leftover_before = delayed_damage_count_for_test();
 
     let mut objects = crate::game_logic::HostObjectStore::new();
     objects.insert(
@@ -342,11 +341,6 @@ fn projectileless_finite_speed_queues_delayed_damage() {
         combat.projectile_count(),
         0,
             "projectileless fire must not spawn a dummy CombatSystem projectile"
-    );
-    assert_eq!(
-        delayed_damage_count_for_test(),
-        leftover_before,
-            "receiving Main delayed damage must not append a second Core delivery"
     );
     assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
 
@@ -389,7 +383,6 @@ fn projectileless_subframe_delay_applies_same_frame() {
     let mut combat = CombatSystem::new();
     let _combat_serial = combat_test_guard();
 
-    let leftover_before = delayed_damage_count_for_test();
 
     let mut objects = crate::game_logic::HostObjectStore::new();
     objects.insert(
@@ -415,11 +408,6 @@ fn projectileless_subframe_delay_applies_same_frame() {
         &crate::game_logic::projectile_definitions::fixture_projectile_definitions(),
     );
     assert_eq!(combat.projectile_count(), 0);
-    assert_eq!(
-        delayed_damage_count_for_test(),
-        leftover_before,
-            "sub-frame travel must dealDamageInternal now, not setDelayedDamage"
-    );
     apply_ready_projectileless_delayed_damage(
         &mut combat,
         &mut objects,
@@ -504,7 +492,6 @@ fn fire_at_projectileless_weapon_skips_dummy_projectile() {
 
     let _ = crate::game_logic::weapon_bootstrap::ensure_host_weapon_store();
     const NAME: &str = "Hq0c9b4CombatRifleFireAt";
-    let leftover_before = delayed_damage_count_for_test();
     let _ = gamelogic::weapon::with_weapon_store_mut(|store| {
         let mut template = generals_sim::weapon::WeaponDefinition::new(NAME.to_string());
         template.weapon_speed = 10.0;
@@ -574,7 +561,6 @@ fn fire_at_projectileless_weapon_skips_dummy_projectile() {
     });
 
     assert_eq!(combat.projectile_count(), 0);
-    assert_eq!(delayed_damage_count_for_test(), leftover_before);
     assert!(take_ready_projectileless_delayed_damage(&mut combat, 3).is_empty());
     assert_eq!(live_projectileless_delayed_count_for_test(&combat), 1);
 }

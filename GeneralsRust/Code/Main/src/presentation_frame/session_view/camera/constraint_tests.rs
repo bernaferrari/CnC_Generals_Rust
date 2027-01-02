@@ -117,8 +117,8 @@ fn invalid_cache_preserves_raw_look_at_until_new_provisional_geometry_is_install
     data.width = 32;
     data.height = 32;
     data.heightmap = vec![0; 32 * 32];
-    let mut terrain = gamelogic::terrain::TerrainLogic::new();
-    terrain.load_map_data(data);
+    let mut terrain = gamelogic::terrain::TerrainLogic::default();
+    terrain.map_state_mut().admit_geometry(data).unwrap();
     let projected =
         crate::presentation_frame::receiving_look_at_target(requested, &view.camera, terrain.height_map())
             .unwrap();

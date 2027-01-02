@@ -2,6 +2,7 @@
 
 #[cfg(test)]
 mod tests {
+    use generals_sim::scripting::events::TimedMediaKind;
     use super::*;
     use generals_sim::scripting::program::{
         Condition, ConditionType, Coord3D, OrCondition, Parameter, ParameterType, Script,
@@ -82,20 +83,20 @@ mod tests {
     fn has_finished_speech_uses_audio_length_not_one_frame() {
         let engine = crate::game_logic::detached_script_interpreter();
         // The C++ lookup returns zero for the missing audio event, so it is due now.
-        assert!(engine.is_speech_complete_at_frame("", false, 10));
-        let mut tail = engine.snapshot_xfer_tail();
+        assert!(engine.events().timed_media_complete(TimedMediaKind::Speech, "", 10, false, || 0.0));
+        let mut tail = engine.capture_continuation(Vec::new());
         assert_eq!(tail.testing_speech, [(String::new(), 10)]);
-        assert!(engine.is_speech_complete_at_frame("", true, 10));
-        assert!(engine.snapshot_xfer_tail().testing_speech.is_empty());
+        assert!(engine.events().timed_media_complete(TimedMediaKind::Speech, "", 10, true, || 0.0));
+        assert!(engine.capture_continuation(Vec::new()).testing_speech.is_empty());
         // C++ 5-second audio length at30 logic FPS completes150 frames later.
         tail.testing_speech = vec![("Briefing".into(), 160)];
-        engine.restore_xfer_tail(&tail);
+        engine.restore_archive_continuation(&tail);
         for frame in [10, 11, 159] {
-            assert!(!engine.is_speech_complete_at_frame("Briefing", false, frame));
+            assert!(!engine.events().timed_media_complete(TimedMediaKind::Speech, "Briefing", frame, false, || 0.0));
         }
-        assert!(engine.is_speech_complete_at_frame("Briefing", true, 160));
+        assert!(engine.events().timed_media_complete(TimedMediaKind::Speech, "Briefing", 160, true, || 0.0));
         assert!(
-            engine.snapshot_xfer_tail().testing_speech.is_empty(),
+            engine.capture_continuation(Vec::new()).testing_speech.is_empty(),
             "flush removes the completed speech tracker"
         );
     }
@@ -103,19 +104,19 @@ mod tests {
     #[test]
     fn has_finished_audio_uses_the_audio_length_not_one_frame() {
         let engine = crate::game_logic::detached_script_interpreter();
-        assert!(engine.is_audio_complete_at_frame("", false, 10));
-        let mut tail = engine.snapshot_xfer_tail();
+        assert!(engine.events().timed_media_complete(TimedMediaKind::Audio, "", 10, false, || 0.0));
+        let mut tail = engine.capture_continuation(Vec::new());
         assert_eq!(tail.testing_audio, [(String::new(), 10)]);
-        assert!(engine.is_audio_complete_at_frame("", true, 10));
-        assert!(engine.snapshot_xfer_tail().testing_audio.is_empty());
+        assert!(engine.events().timed_media_complete(TimedMediaKind::Audio, "", 10, true, || 0.0));
+        assert!(engine.capture_continuation(Vec::new()).testing_audio.is_empty());
         tail.testing_audio = vec![("Boom".into(), 160)];
-        engine.restore_xfer_tail(&tail);
+        engine.restore_archive_continuation(&tail);
         for frame in [10, 11, 159] {
-            assert!(!engine.is_audio_complete_at_frame("Boom", false, frame));
+            assert!(!engine.events().timed_media_complete(TimedMediaKind::Audio, "Boom", frame, false, || 0.0));
         }
-        assert!(engine.is_audio_complete_at_frame("Boom", true, 160));
+        assert!(engine.events().timed_media_complete(TimedMediaKind::Audio, "Boom", 160, true, || 0.0));
         assert!(
-            engine.snapshot_xfer_tail().testing_audio.is_empty(),
+            engine.capture_continuation(Vec::new()).testing_audio.is_empty(),
             "flush removes the completed audio tracker"
         );
     }
@@ -132,7 +133,7 @@ mod tests {
                 for world in [&mut owner, &mut peer] {
                     world
                         .with_script_execution(|engine, _| {
-                            assert_eq!(engine.get_fade(), TFade::None);
+                            assert_eq!(engine.frame().fade.mode, TFade::None);
                         })
                         .unwrap();
                 }
@@ -141,9 +142,9 @@ mod tests {
                     .with_script_execution(|engine, _| {
                         // ScriptEngine.cpp newMap: fade from black over33 logic
                         // frames; the loader delegates instead of owning a copy.
-                        assert_eq!(engine.get_fade(), TFade::Multiply);
-                        assert_eq!(engine.get_fade_value(), 0.0);
-                        let tail = engine.snapshot_xfer_tail();
+                        assert_eq!(engine.frame().fade.mode, TFade::Multiply);
+                        assert_eq!(engine.frame().fade.value, 0.0);
+                        let tail = engine.capture_continuation(Vec::new());
                         assert_eq!(tail.min_fade, 1.0);
                         assert_eq!(tail.max_fade, 0.0);
                         assert_eq!(tail.fade_frames_increase, 0);
@@ -153,8 +154,8 @@ mod tests {
                     })
                     .unwrap();
                 peer.with_script_execution(|engine, _| {
-                    assert_eq!(engine.get_fade(), TFade::None);
-                    assert_eq!(engine.snapshot_xfer_tail().fade_frames_decrease, 0);
+                    assert_eq!(engine.frame().fade.mode, TFade::None);
+                    assert_eq!(engine.capture_continuation(Vec::new()).fade_frames_decrease, 0);
                 })
                 .unwrap();
             },

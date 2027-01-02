@@ -34,8 +34,8 @@ fn terrain(height: f32) -> gamelogic::terrain::TerrainLogic {
     map.height = 16;
     map.border_size = 0;
     map.heightmap = vec![raw as u8; 256];
-    let mut owner = gamelogic::terrain::TerrainLogic::new();
-    assert!(owner.load_map_geometry(map).is_empty());
+    let mut owner = gamelogic::terrain::TerrainLogic::default();
+    assert!(owner.map_state_mut().admit_geometry(map).unwrap().is_empty());
     owner
 }
 fn bridge(grid: &mut PathfindingGrid, height: f32) -> u8 {
@@ -184,7 +184,7 @@ fn original_water_classification_observes_four_corners_and_real_structure_overri
         let ground = PathfindingGround::receiving(owner.geometry());
         let wet = [(0., 0.), (0., 10.), (10., 10.), (10., 0.)]
             .into_iter()
-            .any(|(x, y)| owner.is_underwater(x, y, None, None));
+            .any(|(x, y)| owner.regions().underwater_height_at(x, y, owner.height_map()).is_some());
         let mut grid = PathfindingGrid::new(160., 160., 10.);
         let cell = GridPos::new(0, 0);
         // The original consumer reclassifies a cell that may already hold a

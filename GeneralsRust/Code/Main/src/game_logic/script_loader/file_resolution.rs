@@ -213,7 +213,7 @@ pub(crate) fn read_map_source(map_name: &str) -> LoaderResult<Option<(PathBuf, V
     Ok(Some((path, raw_bytes)))
 }
 
-fn decode_map_bytes(path: PathBuf, raw_bytes: Vec<u8>) -> LoaderResult<ChunkyMap> {
+pub(crate) fn decode_map_bytes(path: PathBuf, raw_bytes: Vec<u8>) -> LoaderResult<ChunkyMap> {
     let bytes = if raw_bytes.starts_with(CHUNK_MAGIC) {
         raw_bytes
     } else {

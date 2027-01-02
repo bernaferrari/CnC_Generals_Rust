@@ -32,7 +32,7 @@ fn world_mode(delta: Vec3, raw: u8, scripted: bool) -> GameLogic {
     }
     map.waypoint_links = vec![(1, 2), (2, 3)];
     let owner = world.services.world_services.terrain();
-    assert!(owner.write().unwrap().load_map_geometry(map).is_empty());
+    assert!(owner.write().unwrap().map_state_mut().admit_geometry(map).unwrap().is_empty());
     world.add_player(Player::new(0, Team::USA, "USA", true));
     let mut template = ThingTemplate::new("BeamSource");
     template.add_kind_of(KindOf::Structure).set_health(5000.);
@@ -342,7 +342,7 @@ fn swath_world(raw: u8) -> GameLogic {
             .terrain()
             .write()
             .unwrap()
-            .load_map_geometry(map)
+            .map_state_mut().admit_geometry(map).unwrap()
             .is_empty()
     );
     owner.add_player(Player::new(0, Team::USA, "USA", true));
@@ -507,7 +507,7 @@ fn authored_swath_world(distance: u32, amplitude: u32) -> (GameLogic, ObjectId) 
     map.width = 32;
     map.height = 32;
     map.heightmap = vec![10; 32 * 32];
-    assert!(world.services.world_services.terrain().write().unwrap().load_map_geometry(map).is_empty());
+    assert!(world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap().is_empty());
     let ini = format!(
         "Object AuthoredSwathCannon\nKindOf = STRUCTURE\nGeometry = BOX\nGeometryMajorRadius = 20\nGeometryMinorRadius = 10\nGeometryHeight = 30\nBody = ActiveBody BodyTag\nMaxHealth = 5000\nInitialHealth = 5000\nEnd\nBehavior = ParticleUplinkCannonUpdate PUCTag\nSwathOfDeathDistance = {distance}\nSwathOfDeathAmplitude = {amplitude}\nEnd\nEnd\n\
          Object SwathVictim\nKindOf = VEHICLE\nGeometry = BOX\nGeometryMajorRadius = 4\nGeometryMinorRadius = 4\nGeometryHeight = 4\nBody = ActiveBody BodyTag\nMaxHealth = 5000\nInitialHealth = 5000\nEnd\nEnd"
@@ -668,7 +668,7 @@ fn retail_particle_swath_production_matches_original() {
         map.width = 32;
         map.height = 32;
         map.heightmap = vec![10; 32 * 32];
-        assert!(retail.services.world_services.terrain().write().unwrap().load_map_geometry(map).is_empty());
+        assert!(retail.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap().is_empty());
         retail.admit_receiving_module_content(content).unwrap();
         retail.add_player(Player::new(0, Team::USA, "USA", true));
         let source = retail.create_object_for_player(

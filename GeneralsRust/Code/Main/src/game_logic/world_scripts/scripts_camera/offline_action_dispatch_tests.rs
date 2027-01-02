@@ -3,7 +3,6 @@ use crate::game_logic::{GameLogic, GameMode, ScriptInterpreter};
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::script_templates::ScriptTemplateCatalog;
-use generals_sim::scripting::interpreter::ScriptInterpreter;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use generals_sim::scripting::program_execution::dispatch_action;
 

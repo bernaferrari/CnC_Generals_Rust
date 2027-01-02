@@ -1,4 +1,6 @@
 //! The constructor's nested action driver must inherit its caller's UI loan.
+use crate::game_logic::TeamFactoryFixture as _;
+use crate::game_logic::InterpreterFixture as _;
 use super::super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 
@@ -80,10 +82,7 @@ fn immediate_creation_callback_inherits_ui_before_parent_next_action() {
                 let mut driver =
                     HostScriptExecutionDriver::with_ui(&mut owner, &interpreter, Some(&mut ui));
                 interpreter
-                    .update_with_driver(
-                        generals_sim::scripting::context::ScriptContext::at_frame(0),
-                        &mut driver,
-                    )
+                    .advance_frame_on(0, &mut driver)
                     .unwrap();
             }
             assert_eq!(

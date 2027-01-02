@@ -1,5 +1,6 @@
 //! Script bridge queries observe the driving world's existing terrain latch.
 #![cfg(not(target_arch = "wasm32"))]
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 use crate::save_load::SnapshotBuilder;
 use generals_sim::object::BodyDamageType;
@@ -237,10 +238,7 @@ fn execute_bridge_condition(world: &mut GameLogic, name: &str, repaired: bool) -
     let mut context = generals_sim::scripting::context::ScriptContext::at_frame(0);
     context.current_frame = world.timing.frame;
     engine
-        .update_with_driver(
-            context,
-            &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-        )
+        .advance_frame_on(context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
         .unwrap();
     engine.frame().variables.counter("BridgeObserved").unwrap().value == 1
 }
@@ -409,10 +407,7 @@ fn named_damage_completes_bridge_callbacks_before_subroutine_condition() {
             let mut context = generals_sim::scripting::context::ScriptContext::at_frame(0);
             context.current_frame = world.timing.frame;
             engine
-                .update_with_driver(
-                    context,
-                    &mut HostScriptExecutionDriver::with_interpreter(&mut world, &engine),
-                )
+                .advance_frame_on(context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(&mut world, &engine))
                 .unwrap();
             assert_eq!(
                 world.objects[&id].active_body_ledger.health.current, 0.0,

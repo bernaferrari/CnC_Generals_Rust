@@ -1279,6 +1279,7 @@ impl GameLogic {
 
 #[cfg(test)]
 mod map_singleton_owner_tests {
+    use crate::game_logic::TeamFactoryFixture as _;
     use super::*;
     use game_engine::common::well_known_keys::*;
     use generals_sim::scripting::program::{
@@ -1414,7 +1415,7 @@ mod map_singleton_owner_tests {
             .unwrap()
             .frame_mut()
             .variables
-            .frame_mut().variables.set_counter("AdmissionOrder", 91)
+            .set_counter("AdmissionOrder", 91)
             .unwrap();
         let mut spawn_definition = Dict::new();
         spawn_definition.set_ascii_string(key_team_name(), "SpawnTeam");

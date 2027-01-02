@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world;
 use super::*;
 use crate::game_logic::ScriptInterpreter;

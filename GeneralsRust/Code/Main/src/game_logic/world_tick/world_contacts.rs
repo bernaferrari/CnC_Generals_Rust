@@ -1079,7 +1079,7 @@ mod tests {
         map.height = 32;
         map.heightmap = (0..1024).map(|i| ((i % 32) * 6) as u8).collect();
         map.boundaries = vec![glam::IVec2::new(32, 32)];
-        world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+        world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
         let start = start.with_y(world.raw_terrain_ground_height_at(start));
         place(&mut world, stone, start);
         let o = world.objects.get_mut(&stone).unwrap();

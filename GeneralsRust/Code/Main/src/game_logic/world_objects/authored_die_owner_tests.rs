@@ -740,7 +740,7 @@ fn authored_neutron_die_dispatches_radius_and_air_filters_after_destroy_die() {
     map.height = 32;
     map.heightmap = vec![0; 1024];
     map.boundaries = vec![glam::IVec2::new(32, 32)];
-    world.services.world_services.terrain().write().unwrap().try_load_map_geometry(map).unwrap();
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(map).unwrap();
     world.initialize_receiving_partition_grid().unwrap();
     admit_fixture_objects(
         &mut world,

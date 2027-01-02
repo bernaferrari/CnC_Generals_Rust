@@ -1,4 +1,5 @@
 //! ScriptActions.cpp1042/6081: commands belong to the driving session.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{
@@ -108,10 +109,7 @@ fn execute(world: &mut GameLogic, actions: &[(ScriptActionType, &str, &str)]) ->
         .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
         .unwrap();
     engine
-        .update_with_driver(
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-        )
+        .advance_frame_on(world.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
         .unwrap();
     engine.frame().variables.counter("NamedObserved").unwrap().value
 }

@@ -299,23 +299,6 @@ fn spectre_orbit_skips_gattling_when_gunship_overhead() {
         g.work.producer_id = Some(caster);
         g.abilities.powers.spectre_gunship_update = Some(Box::new(HostSpectreGunshipUpdateData::initiate_at(enemy_pos)));
     }
-    // Same parallel-batch isolation as the host-path spectre test above:
-    // the damaging-strike shroud gate (ThePartitionManager ->
-    // ShroudManager::get_shroud_state) flips fail-closed once any sibling
-    // test initializes the process-global ShroudManager grid, so make the
-    // strike target visible to the caster (player 0) before queueing.
-    {
-        let center = glam::Vec3::new(enemy_pos.x, enemy_pos.z, enemy_pos.y);
-        let mut mgr = crate::lock_or_recover(&shroud);
-        if !mgr.has_shroud_grid() {
-            mgr.init_shroud_grid(logic.battle.bounds.world_width.max(1.0), logic.battle.bounds.world_height.max(1.0));
-        }
-        mgr.do_shroud_reveal(
-            &center,
-            crate::game_logic::special_power_strikes::SPECTRE_VIEW_OBJECT_RANGE,
-            1,
-        );
-    }
     logic.queue_command(GameCommand {
         command_type: CommandType::DoSpecialPower {
             power_type: SpecialPowerType::SpectreGunship,

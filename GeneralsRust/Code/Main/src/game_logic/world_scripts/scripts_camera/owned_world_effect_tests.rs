@@ -1,4 +1,5 @@
 //! Authored world effects must follow the receiver, not a retained adapter.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
@@ -39,12 +40,7 @@ fn authored_freeze_speed_weather_follow_receiver_without_or_with_foreign_handler
                         ))
                         .unwrap();
                     for action in [freeze, speed_action, weather] {
-                        engine.friend_execute_action_with_driver(
-                            &action,
-                            None,
-                            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-                            &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
-                        );
+                        engine.execute_action(&action, None, owner.timing.frame, &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine)).unwrap();
                     }
                     assert_eq!(owner.is_script_time_frozen(), frozen);
                     assert_eq!(owner.visual_speed_multiplier(), speed as f32);
@@ -107,16 +103,11 @@ fn authored_weather_reaches_borrowed_snow_and_detached_intent_catches_up() {
                 i32::from(visible),
             ))
             .unwrap();
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(owner.timing.frame),
-            &mut HostScriptExecutionDriver::with_ui(
+        engine.execute_action(&action, None, owner.timing.frame, &mut HostScriptExecutionDriver::with_ui(
                 &mut owner,
                 &engine,
                 Some(&mut SnowUi(&mut snow)),
-            ),
-        );
+            )).unwrap();
         assert_eq!(snow.is_visible(), visible);
         assert_eq!(owner.weather_state().visible, visible);
         assert!(peer.is_visible());

@@ -1,4 +1,5 @@
 //! Actual Main team disband/destruction, with foreign Core runtime positive controls.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::game_logic::ScriptInterpreter;
 use generals_sim::scripting::sequential_scripts::SequentialScript;
@@ -12,7 +13,7 @@ fn script_engine(id: u32) -> ScriptInterpreter {
     let engine = crate::game_logic::detached_script_interpreter();
     let mut sequential = SequentialScript::new();
     sequential.team_to_exec_on = Some(id);
-    engine.append_sequential_script(sequential);
+    engine.sequential().append(sequential);
     engine
 }
 
@@ -193,7 +194,6 @@ fn actual_ai_disband_purges_preceding_current_and_following_borrowed_players() {
                 second.host_object(other_unit).unwrap().identity.team_instance_name,
                 "DeleteTeam"
             );
-            assert!(world.take_ai_team_destroy_notifications().is_empty());
         },
     );
 }

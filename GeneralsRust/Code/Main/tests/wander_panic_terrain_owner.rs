@@ -181,7 +181,7 @@ fn live_team_wander_and_panic_ignore_foreign_same_label_terrain() {
                 });
         }
         map.waypoint_links.push((901, 902));
-        terrain.load_map_data(map);
+        terrain.map_state_mut().admit_geometry(map).unwrap();
     }
 
     let wander = team_path_script(ScriptActionType::TeamWander, "SharedPath");

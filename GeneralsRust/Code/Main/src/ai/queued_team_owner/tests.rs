@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 fn write_factory_campaign_map(path: &std::path::Path) {

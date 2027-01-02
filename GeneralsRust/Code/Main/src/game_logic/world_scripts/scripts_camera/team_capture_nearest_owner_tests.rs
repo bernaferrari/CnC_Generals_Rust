@@ -1,5 +1,7 @@
 //! The capture-nearest action must command the receiving world's roster in
 //! the same action phase; no later TLS/team-tick drain is involved.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::world_with;
 use crate::fixture_content::FixtureObject;
 use super::script_execution_driver::HostScriptExecutionDriver;
@@ -71,7 +73,7 @@ fn capture_nearest(
     action.next_action = Some(Box::new(after_capture));
     let mut engine = crate::game_logic::detached_script_interpreter();
     engine.frame_mut().variables.set_counter("AfterCapture", 0).unwrap();
-    engine.set_external_eval_context(None, Some(condition_team));
+    engine.swap_evaluation_context(None, Some(condition_team));
     let mut observations = Vec::new();
     {
         let mut observer = |owner: &GameLogic| {
@@ -81,12 +83,7 @@ fn capture_nearest(
                     .and_then(|object| object.targeting.target),
             );
         };
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(world.timing.frame),
-            &mut HostScriptExecutionDriver::new(world).with_after_action_observer(&mut observer),
-        );
+        engine.execute_action(&action, None, world.timing.frame, &mut HostScriptExecutionDriver::new(world).with_after_action_observer(&mut observer)).unwrap();
     }
     (
         engine.frame().variables.counter("AfterCapture").unwrap().value,

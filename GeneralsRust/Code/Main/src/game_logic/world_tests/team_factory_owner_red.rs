@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use crate::game_logic::{GameLogic, Team as Faction, ThingTemplate};
 use game_engine::common::dict::Dict;
 use game_engine::common::well_known_keys::{

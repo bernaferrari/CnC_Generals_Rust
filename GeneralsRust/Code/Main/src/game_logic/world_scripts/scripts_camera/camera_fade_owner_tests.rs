@@ -1,4 +1,5 @@
 //! Actual authored interpreter actions -> checked native frame fade sampling.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use crate::presentation_frame::{PresentationCameraFade, PresentationFrame};
@@ -21,22 +22,14 @@ fn fade_action(kind: ScriptActionType, min: f32, max: f32) -> ScriptAction {
 fn author(world: &mut GameLogic, kind: ScriptActionType, min: f32, max: f32) {
     world
         .with_script_execution(|engine, world| {
-            engine.friend_execute_action_with_driver(
-                &fade_action(kind, min, max),
-                None,
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-            );
+            engine.execute_action(&fade_action(kind, min, max), None, 0, &mut HostScriptExecutionDriver::with_interpreter(world, engine)).unwrap();
         })
         .unwrap();
 }
 fn advance(world: &mut GameLogic) {
     world
         .with_script_execution(|engine, world| {
-            engine.update_with_driver(
-                generals_sim::scripting::context::ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(world, engine),
-            )
+            engine.advance_frame_on(0, &mut HostScriptExecutionDriver::with_interpreter(world, engine))
         })
         .unwrap()
         .unwrap();

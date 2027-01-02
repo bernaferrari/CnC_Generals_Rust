@@ -1,3 +1,5 @@
+use generals_sim::scripting::receiving_program::ReceivingScriptProgram;
+use generals_sim::scripting::driver::ScriptExecutionDriver;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Parameter, ParameterType, Script,
 };
@@ -34,13 +36,10 @@ fn supply_source_cached_result(world: &GameLogic, cache_frame: u32) -> bool {
     script.condition = Some(Box::new(branch));
     let engine = generals_main::game_logic::detached_script_interpreter();
     let mut driver = NoopDriver;
-    engine.evaluate_conditions_with_driver(
-        &mut script,
-        None,
-        None,
-        ScriptContext::at_frame(world.get_current_frame() as u32),
-        &mut driver,
-    )
+    let mut program = ReceivingScriptProgram::new(&engine, &mut driver);
+    engine
+        .evaluate_call_conditions(&mut script, None, None, world.get_current_frame() as u32, &mut program)
+        .unwrap()
 }
 
 #[test]

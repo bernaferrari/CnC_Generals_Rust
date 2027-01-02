@@ -11,7 +11,7 @@ fn install(logic: &GameLogic, raw: &[u8], width: u32, height: u32) {
         .terrain()
         .write()
         .unwrap()
-        .load_map_geometry(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 }
 
 #[test]
@@ -39,12 +39,12 @@ fn loaded_core_ground_and_raw_ground_ignore_detached_height_copies() {
 #[test]
 fn provided_terrain_loan_never_reenters_driving_owner_lock() {
     let logic = GameLogic::new();
-    let mut other = gamelogic::terrain::TerrainLogic::new();
+    let mut other = gamelogic::terrain::TerrainLogic::default();
     let mut map = game_engine::map_data::MapData::new();
     map.width = 4;
     map.height = 4;
     map.heightmap = vec![24; 16];
-    other.load_map_geometry(map);
+    other.map_state_mut().admit_geometry(map).unwrap();
     let _writer = logic.services.world_services.terrain().write().unwrap();
     assert_eq!(
         logic.terrain_height_with_geometry(Vec3::new(15., 0., 15.), other.geometry()),
@@ -137,8 +137,8 @@ fn malformed_map_admission_keeps_the_receiving_snapshot_valid_and_unchanged() {
     bad.height = 4;
     bad.heightmap = vec![99; 3];
     let mut terrain = logic.services.world_services.terrain().write().unwrap();
-    assert!(terrain.try_load_map_geometry(bad).is_err());
-    terrain.validate_height_map().unwrap();
+    assert!(terrain.map_state_mut().admit_geometry(bad).is_err());
+    terrain.height_map().validate().unwrap();
     drop(terrain);
     assert_eq!(
         logic.terrain_heightmap_snapshot().unwrap().heights,
@@ -151,7 +151,7 @@ fn no_core_map_retains_detached_fixture_ground_and_snapshot() {
     let mut logic = GameLogic::new();
     logic.override_world_size(30., 30.);
     assert!(logic.restore_terrain_heights_from_grid(4, 4, &[99.; 16]));
-    logic.services.world_services.terrain().write().unwrap().reset();
+    logic.services.world_services.terrain().write().unwrap().map_state_mut().reset();
     let position = Vec3::new(15., 0., 15.);
     assert_eq!(logic.terrain_ground_height_at(position), Some(99.));
     assert_eq!(logic.raw_terrain_ground_height_at(position), 99.);

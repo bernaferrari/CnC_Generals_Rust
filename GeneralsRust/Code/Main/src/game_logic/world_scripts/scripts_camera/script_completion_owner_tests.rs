@@ -72,7 +72,7 @@ fn seed(world: &mut GameLogic, engine: &ScriptInterpreter, speech: u32, audio: u
 }
 
 fn completion_frame(engine: &ScriptInterpreter, speech: bool, name: &str) -> Option<u32> {
-    let tail = engine.snapshot_xfer_tail();
+    let tail = engine.capture_continuation(Vec::new());
     let timers = if speech {
         tail.testing_speech
     } else {
@@ -223,10 +223,10 @@ fn completion_queries_use_authored_names_including_empty_strings() {
                 world.timing.frame = 10;
                 let mut engine = crate::game_logic::detached_script_interpreter();
                 install_completion_scripts(&mut engine, name);
-                let mut tail = engine.snapshot_xfer_tail();
+                let mut tail = engine.capture_continuation(Vec::new());
                 tail.testing_speech = vec![(name.into(), 11)];
                 tail.testing_audio = vec![(name.into(), 11)];
-                engine.restore_xfer_tail(&tail);
+                engine.restore_archive_continuation(&tail);
                 let engine = walk(&mut world, engine);
                 assert_eq!(
                     &world.scenario.scripting.new_script_messages[..],
@@ -325,7 +325,6 @@ fn actual_main_timed_audio_queries_use_the_driver_without_a_retained_handler() {
             let mut world = GameLogic::new();
             let engine = authored(None);
             seed(&mut world, &engine, 10, 20, 10);
-            assert!(engine.action_handler().is_none());
             let engine = walk(&mut world, engine);
             assert_eq!(
                 world.scenario.scripting.new_script_messages,
@@ -339,10 +338,10 @@ fn actual_main_timed_audio_queries_use_the_driver_without_a_retained_handler() {
 
 // Canonical timer rows are the actual ScriptEngine Xfer state, not hook seeds.
 fn saved_timers(engine: &ScriptInterpreter, speech: u32, audio: u32) {
-    let mut tail = engine.snapshot_xfer_tail();
+    let mut tail = engine.capture_continuation(Vec::new());
     tail.testing_speech = vec![(NAME.into(), speech)];
     tail.testing_audio = vec![(NAME.into(), audio)];
-    engine.restore_xfer_tail(&tail);
+    engine.restore_archive_continuation(&tail);
 }
 
 #[test]
@@ -365,13 +364,13 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
                 first.scenario.scripting.new_script_messages,
                 ["speech:done", "audio:waiting"]
             );
-            assert!(first_engine.snapshot_xfer_tail().testing_speech.is_empty());
+            assert!(first_engine.capture_continuation(Vec::new()).testing_speech.is_empty());
             assert_eq!(
-                first_engine.snapshot_xfer_tail().testing_audio,
+                first_engine.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 20)]
             );
             assert_eq!(
-                second_engine.snapshot_xfer_tail().testing_speech,
+                second_engine.capture_continuation(Vec::new()).testing_speech,
                 [(NAME.into(), 20)]
             );
             let second_engine = walk(&mut second, second_engine);
@@ -383,18 +382,18 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
                 ]
             );
             assert_eq!(
-                second_engine.snapshot_xfer_tail().testing_speech,
+                second_engine.capture_continuation(Vec::new()).testing_speech,
                 [(NAME.into(), 20)]
             );
             assert_eq!(
-                second_engine.snapshot_xfer_tail().testing_audio,
+                second_engine.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 30)]
             );
             second.timing.frame = 20;
             let second_engine = walk(&mut second, second_engine);
-            assert!(second_engine.snapshot_xfer_tail().testing_speech.is_empty());
+            assert!(second_engine.capture_continuation(Vec::new()).testing_speech.is_empty());
             assert_eq!(
-                second_engine.snapshot_xfer_tail().testing_audio,
+                second_engine.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 30)]
             );
             assert_eq!(
@@ -408,7 +407,7 @@ fn actual_main_completion_queries_use_canonical_saved_timers() {
                 ["speech:done", "audio:waiting"]
             );
             assert_eq!(
-                first_engine.snapshot_xfer_tail().testing_audio,
+                first_engine.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 20)]
             );
         },
@@ -465,9 +464,9 @@ fn actual_main_completion_continues_through_typed_script_restore() {
                 &restored.scenario.scripting.new_script_messages[2..],
                 ["speech:done", "audio:waiting"]
             );
-            assert!(engine.snapshot_xfer_tail().testing_speech.is_empty());
+            assert!(engine.capture_continuation(Vec::new()).testing_speech.is_empty());
             assert_eq!(
-                engine.snapshot_xfer_tail().testing_audio,
+                engine.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 30)]
             );
             restored.timing.frame = 30;
@@ -476,21 +475,21 @@ fn actual_main_completion_continues_through_typed_script_restore() {
                 &restored.scenario.scripting.new_script_messages[4..],
                 ["speech:done", "audio:done"]
             );
-            assert!(engine.snapshot_xfer_tail().testing_audio.is_empty());
+            assert!(engine.capture_continuation(Vec::new()).testing_audio.is_empty());
             assert_eq!(
-                foreign.snapshot_xfer_tail().testing_speech,
+                foreign.capture_continuation(Vec::new()).testing_speech,
                 [(NAME.into(), 80)]
             );
             assert_eq!(
-                foreign.snapshot_xfer_tail().testing_audio,
+                foreign.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 90)]
             );
             assert_eq!(
-                source_engine.snapshot_xfer_tail().testing_speech,
+                source_engine.capture_continuation(Vec::new()).testing_speech,
                 [(NAME.into(), 20)]
             );
             assert_eq!(
-                source_engine.snapshot_xfer_tail().testing_audio,
+                source_engine.capture_continuation(Vec::new()).testing_audio,
                 [(NAME.into(), 30)]
             );
         },

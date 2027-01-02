@@ -267,7 +267,7 @@ fn shell_named_move_replays_after_chinook_takeoff() {
         path_label3: String::new(),
         bi_directional: false,
     });
-    world.services.world_services.terrain().write().unwrap().load_map_data(terrain);
+    world.services.world_services.terrain().write().unwrap().map_state_mut().admit_geometry(terrain).unwrap();
 
     let mut ai = ChinookAi::new_vanilla([70.0, 70.0, 0.0]);
     ai.state = ChinookAiState::TakingOff;

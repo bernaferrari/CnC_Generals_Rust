@@ -10,19 +10,6 @@ use game_engine::common::global_data::{
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-fn with_global_and_startup_state_snapshot_restored<F: FnOnce()>(f: F) {
-    let _guard = lock_test_isolation();
-    let global_snapshot = game_engine::common::global_data::read().clone();
-    let previous_rank_points =
-        gamelogic::helpers::TheGameLogic::get_rank_points_to_add_at_game_start();
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
-    *game_engine::common::global_data::write() = global_snapshot;
-    gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(previous_rank_points);
-    if let Err(payload) = result {
-        std::panic::resume_unwind(payload);
-    }
-}
-
 fn create_temp_test_dir(prefix: &str) -> std::path::PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -246,8 +233,7 @@ fn startup_new_game_dispatch_prefers_last_queued_message() {
 
 #[test]
 fn startup_dispatch_keeps_difficulty_and_rank_under_the_receiving_owner() {
-    with_global_and_startup_state_snapshot_restored(|| {
-        gamelogic::helpers::TheGameLogic::set_rank_points_to_add_at_game_start(13);
+    with_global_data_snapshot_restored(|| {
         let dispatch = StartupNewGameDispatch {
             game_mode_code: 0,
             game_mode: GameMode::SinglePlayer,
@@ -278,16 +264,12 @@ fn startup_dispatch_keeps_difficulty_and_rank_under_the_receiving_owner() {
             peer.script_interpreter().unwrap().frame().difficulty,
             generals_game_domain::AIDifficulty::Medium
         );
-        assert_eq!(
-            gamelogic::helpers::TheGameLogic::get_rank_points_to_add_at_game_start(),
-            13
-        );
     });
 }
 
 #[test]
 fn startup_new_game_dispatch_requires_pending_file_for_startup_map_preparation() {
-    with_global_and_startup_state_snapshot_restored(|| {
+    with_global_data_snapshot_restored(|| {
         {
             let mut global = game_engine::common::global_data::write();
             global.writable.map_name = "Maps\\Unexpected\\Unexpected.map".to_string();
@@ -314,7 +296,7 @@ fn startup_new_game_dispatch_requires_pending_file_for_startup_map_preparation()
 
 #[test]
 fn owned_new_game_map_preserves_peer_pending_file_and_precedes_fallback() {
-    with_global_and_startup_state_snapshot_restored(|| {
+    with_global_data_snapshot_restored(|| {
         let fps_before = {
             let global = game_engine::common::global_data::read();
             (
@@ -478,7 +460,7 @@ fn stream_filters_preserve_senders_and_launch_metadata() {
 
 #[test]
 fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it() {
-    with_global_and_startup_state_snapshot_restored(
+    with_global_data_snapshot_restored(
         deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body,
     );
 }
@@ -561,7 +543,7 @@ fn deferred_runtime_new_game_keeps_its_map_after_shell_command_precedes_it_body(
 fn map_select_new_game_dispatch_consumes_the_exact_runtime_pending_map() {
     use game_engine::common::message_stream::{GameMessage, GameMessageType};
 
-    with_global_and_startup_state_snapshot_restored(|| {
+    with_global_data_snapshot_restored(|| {
         let expected_map = "Maps\\Official\\MapSelectExact.map".to_string();
         {
             let mut global = game_engine::common::global_data::write();
@@ -949,7 +931,7 @@ fn startup_mode_requires_new_game_dispatch_for_non_menu_startup() {
 
 #[test]
 fn startup_initial_file_uses_candidate_map_without_consuming_peer_pending_file() {
-    with_global_and_startup_state_snapshot_restored(|| {
+    with_global_data_snapshot_restored(|| {
         let args = CommandLineArgs::parse_from_args(vec![
             "generals".to_string(),
             "-file".to_string(),

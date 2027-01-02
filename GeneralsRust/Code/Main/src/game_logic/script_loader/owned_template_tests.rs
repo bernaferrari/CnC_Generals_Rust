@@ -25,7 +25,7 @@ fn owned_template_sides_document(engine: &crate::game_logic::ScriptInterpreter) 
     output.write_int(ConditionType::ConditionFalse as i32);
     output.write_name_key(
         engine
-            .get_condition_template(ConditionType::ConditionTrue as usize)
+            .templates().conditions().get(ConditionType::ConditionTrue as usize).cloned()
             .unwrap()
             .base
             .internal_name_key,
@@ -38,7 +38,7 @@ fn owned_template_sides_document(engine: &crate::game_logic::ScriptInterpreter) 
         output.write_int(ScriptActionType::NoOp as i32);
         output.write_name_key(
             engine
-                .get_action_template(ScriptActionType::Victory as usize)
+                .templates().actions().get(ScriptActionType::Victory as usize).cloned()
                 .unwrap()
                 .base
                 .internal_name_key,

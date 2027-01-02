@@ -156,15 +156,15 @@ fn prepared_skirmish_player_events_use_the_receiving_sparse_slot() {
         assert_eq!(peer.roster.players[&3].script_identity(), Some("player3"));
         let first_engine = engine(&first);
         let peer_engine = engine(&peer);
-        first_engine.notify_of_completed_special_power(3, EVENT, 42);
-        peer_engine.notify_of_completed_special_power(0, EVENT, 42);
+        first_engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 3, EVENT, 42);
+        peer_engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 0, EVENT, 42);
 
         first.advance_script_frame_with(&first_engine).unwrap();
         peer.advance_script_frame_with(&peer_engine).unwrap();
         assert_eq!(first_engine.frame().variables.counter("Observed").unwrap().value, 1);
         assert_eq!(peer_engine.frame().variables.counter("Observed").unwrap().value, 0);
-        assert!(peer_engine.is_special_power_complete(0, EVENT, false, 42));
-        peer_engine.notify_of_completed_special_power(3, EVENT, 42);
+        assert!(peer_engine.events().has_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 0, EVENT, ((42) != 0).then_some(42), false));
+        peer_engine.events().record_player_event(generals_sim::scripting::events::PlayerEventKind::PowerCompleted, 3, EVENT, 42);
         peer.advance_script_frame_with(&peer_engine).unwrap();
         first.advance_script_frame_with(&first_engine).unwrap();
         assert_eq!(peer_engine.frame().variables.counter("Observed").unwrap().value, 1);

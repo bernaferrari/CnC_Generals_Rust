@@ -19,8 +19,8 @@ fn terrain_chain(name: &str, x: f32) -> TerrainLogic {
         });
     }
     map.waypoint_links.push((1, 2));
-    let mut terrain = TerrainLogic::new();
-    terrain.load_map_data(map);
+    let mut terrain = TerrainLogic::default();
+    terrain.map_state_mut().admit_geometry(map).unwrap();
     terrain
 }
 fn path_action(name: &str) -> Box<ScriptAction> {
@@ -222,7 +222,7 @@ fn authored_missing_camera_path_keeps_idle_completion_and_armed_modifiers() {
             let (mut control, _, _) = world(110.);
             *peer.services.world_services.terrain().write().unwrap() =
                 terrain_chain("MissingCameraPath", 411.);
-            *owner.services.world_services.terrain().write().unwrap() = TerrainLogic::new();
+            *owner.services.world_services.terrain().write().unwrap() = TerrainLogic::default();
             owner.view.session_view.scripted.script_camera_freeze_time = true;
             owner.apply_script_camera_mod_freeze_angle();
             owner.mission.script_view.visual_speed_multiplier = 2.;

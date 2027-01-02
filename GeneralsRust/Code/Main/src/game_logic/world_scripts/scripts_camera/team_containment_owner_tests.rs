@@ -1,4 +1,6 @@
 //! CPP ScriptConditions1994 and ScriptEngine7965: canonical team containment.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::{world, world_with};
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
@@ -241,13 +243,7 @@ fn authored_cave_index_uses_cached_name_or_calling_object() {
         action
             .add_parameter(Parameter::with_int(ParameterType::Int, index))
             .unwrap();
-        engine
-            .friend_execute_action_with_driver_checked(
-                &action,
-                None,
-                ScriptContext::at_frame(0),
-                &mut HostScriptExecutionDriver::with_interpreter(world, &engine),
-            )
+        engine.execute_action(&action, None, 0, &mut HostScriptExecutionDriver::with_interpreter(world, &engine))
             .unwrap();
     };
 
@@ -309,12 +305,7 @@ fn train_held_action_before_first_tick_is_owned_and_failed_restore_preserves_pee
         .add_parameter(Parameter::with_int(ParameterType::Int, 1))
         .unwrap();
     owner.with_own_services_mut(|owner| {
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            context,
-            &mut HostScriptExecutionDriver::with_interpreter(owner, &engine),
-        );
+        engine.execute_action(&action, None, context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(owner, &engine)).unwrap();
     });
     assert!(owner.railroad_car(train).unwrap().held);
     assert!(peer.railroad_car(train).is_none());
@@ -379,12 +370,7 @@ fn train_hold_resolves_this_object_from_the_running_subroutine() {
     engine.install_script_list(0, Some(Box::new(programs)), |lo, _| lo, |_| None).unwrap();
 
     peer.with_own_services(|| {
-        assert!(engine.run_object_script_with_driver(
-            "HoldCallingTrain",
-            train.0,
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut HostScriptExecutionDriver::with_interpreter(&mut receiving, &engine),
-        ).unwrap());
+        assert!(engine.run_object_subroutine("HoldCallingTrain", train.0, 0, &mut generals_sim::scripting::receiving_program::ReceivingScriptProgram::new(&engine, &mut HostScriptExecutionDriver::with_interpreter(&mut receiving, &engine))).unwrap());
     });
     assert!(
         receiving.railroad_car(train).is_some_and(|car| car.held),
@@ -406,12 +392,7 @@ impl GameLogic {
             action
                 .add_parameter(Parameter::with_int(ParameterType::Int, i32::from(held)))
                 .unwrap();
-            engine.friend_execute_action_with_driver(
-                &action,
-                None,
-                context,
-                &mut HostScriptExecutionDriver::with_interpreter(this, &engine),
-            );
+            engine.execute_action(&action, None, context.current_frame, &mut HostScriptExecutionDriver::with_interpreter(this, &engine)).unwrap();
         })
     }
 }

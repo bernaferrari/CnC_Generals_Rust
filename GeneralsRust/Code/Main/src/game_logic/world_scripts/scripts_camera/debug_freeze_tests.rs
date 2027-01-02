@@ -139,17 +139,17 @@ fn simulation_camera_short_circuit_does_not_invent_a_missing_debug_owner() {
 fn explicit_interpreter_reset_keeps_the_existing_owned_port_lifetime() {
     let mut interpreter = crate::game_logic::detached_script_interpreter();
     let mut peer = crate::game_logic::detached_script_interpreter();
-    interpreter.set_time_frozen_debug(true);
-    interpreter.do_freeze_time();
-    peer.set_time_frozen_debug(true);
-    peer.do_freeze_time();
+    interpreter.frame_mut().freeze_by_debug = true;
+    interpreter.frame_mut().freeze_by_script = true;
+    peer.frame_mut().freeze_by_debug = true;
+    peer.frame_mut().freeze_by_script = true;
     // Existing Rust ScriptEngine reset semantics. C++ debug control lives in
     // the debugger DLL, so this is not a claim about that external lifetime.
     interpreter.reset();
-    assert!(!interpreter.is_time_frozen_debug());
-    assert!(!interpreter.is_time_frozen_script());
-    assert!(peer.is_time_frozen_debug());
-    assert!(peer.is_time_frozen_script());
+    assert!(!interpreter.frame().freeze_by_debug);
+    assert!(!interpreter.frame().freeze_by_script);
+    assert!(peer.frame().freeze_by_debug);
+    assert!(peer.frame().freeze_by_script);
 }
 
 #[test]

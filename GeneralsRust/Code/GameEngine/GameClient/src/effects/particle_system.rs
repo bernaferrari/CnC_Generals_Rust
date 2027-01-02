@@ -476,7 +476,7 @@ fn affine_from_glam_cols(cols: [f32; 16]) -> (Mat3, Vec3) {
 
 /// Borrowed receiving Drawable observation for one native particle phase.
 #[derive(Clone, Copy)]
-pub(crate) struct DrawableParticlePose {
+pub struct DrawableParticlePose {
     pub transform: glam::Mat4,
     pub is_shrouded: bool,
 }

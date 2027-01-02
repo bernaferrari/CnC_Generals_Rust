@@ -1,4 +1,5 @@
 //! Pure capsule checks: no fixture-wide mutex, registry reset or publication.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use crate::save_load::SnapshotBuilder;
 

@@ -77,21 +77,6 @@ Weapon RadiusClockOwnerGun
 End
 "#;
 
-struct RestoreInputs {
-    native_frame: u64,
-    draw_icon_ui: bool,
-}
-impl RestoreInputs {
-}
-impl Drop for RestoreInputs {
-    fn drop(&mut self) {
-        let mut logic = native.lock().unwrap_or_else(|p| p.into_inner());
-        logic.set_current_frame(self.native_frame);
-        logic.set_draw_icon_ui(self.draw_icon_ui);
-        drop(logic);
-    }
-}
-
 fn world(frame: u32) -> (GameLogic, ObjectId) {
     let source_text = r#"
 Object GLAScudStormClockOwnerProbe
@@ -258,7 +243,6 @@ fn radius_decal_two_owned_worlds_keep_their_phase_after_foreign_native_clock() {
     isolated(
         "radius_decal_two_owned_worlds_keep_their_phase_after_foreign_native_clock",
         || {
-            let _restore = RestoreInputs::install(4);
             let (mut first, first_id) = world(2);
             let (mut second, second_id) = world(8);
             assert_eq!(first_id, second_id, "same external ID in two actual owners");
@@ -289,7 +273,6 @@ fn radius_decal_same_owner_clock_control_and_real_stop_kill() {
     isolated(
         "radius_decal_same_owner_clock_control_and_real_stop_kill",
         || {
-            let _restore = RestoreInputs::install(2);
             let (mut world, id) = world(2);
             ordinary(&mut world, 2);
             assert!((opacity(&world, id) - expected(2)).abs() < 1e-6);
@@ -317,7 +300,6 @@ fn radius_decal_zero_owned_frame_is_not_replaced_by_nonzero_native_clock() {
     isolated(
         "radius_decal_zero_owned_frame_is_not_replaced_by_nonzero_native_clock",
         || {
-            let _restore = RestoreInputs::install(4);
             let (mut world, id) = world(0);
             ordinary(&mut world, 0);
             assert!(
@@ -358,12 +340,11 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
             let (mut a, aid) = owner();
             let (mut b, bid) = owner();
             assert_eq!(aid, bid);
-            let foreign_policy = gamelogic::helpers::TheGameLogic::get_draw_icon_ui();
-            a.set_draw_icon_ui(!foreign_policy);
-            b.set_draw_icon_ui(foreign_policy);
+            a.set_draw_icon_ui(false);
+            b.set_draw_icon_ui(true);
             for (world, id, show) in [
-                (&mut a, aid, !foreign_policy),
-                (&mut b, bid, foreign_policy),
+                (&mut a, aid, false),
+                (&mut b, bid, true),
             ] {
                 world.timing.frame = 3;
                 world.update_radius_decal_update();
@@ -403,7 +384,7 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                 .unwrap()
                 .delivery_decal
                 .opacity;
-            a.set_draw_icon_ui(foreign_policy);
+            a.set_draw_icon_ui(true);
             a.update_radius_decal_update();
             assert_eq!(
                 b.host_object(bid)
@@ -414,10 +395,6 @@ fn actual_decal_and_horde_updates_read_only_the_driving_icon_policy() {
                     .delivery_decal
                     .opacity,
                 retained
-            );
-            assert_eq!(
-                gamelogic::helpers::TheGameLogic::get_draw_icon_ui(),
-                foreign_policy
             );
         },
     );

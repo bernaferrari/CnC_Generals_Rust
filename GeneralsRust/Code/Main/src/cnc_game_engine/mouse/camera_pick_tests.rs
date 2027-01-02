@@ -594,8 +594,8 @@ fn airborne_look_at_ray_hits_ground_plane() {
     map.width = 32;
     map.height = 32;
     map.heightmap = vec![0; 32 * 32];
-    let mut terrain = gamelogic::terrain::TerrainLogic::new();
-    terrain.load_map_data(map);
+    let mut terrain = gamelogic::terrain::TerrainLogic::default();
+    terrain.map_state_mut().admit_geometry(map).unwrap();
     let mut camera = crate::presentation_frame::camera::SessionCamera::default();
     let eye = Vec3::new(0., 120., 120.);
     camera.view_matrix = glam::Mat4::look_at_rh(eye, eye + Vec3::new(0., -40., -120.), Vec3::Y);

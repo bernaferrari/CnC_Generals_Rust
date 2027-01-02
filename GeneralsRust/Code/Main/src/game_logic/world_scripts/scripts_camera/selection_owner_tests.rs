@@ -13,6 +13,7 @@ fn world() -> (GameLogic, ObjectId, ObjectId) {
     }
     (world, unit, target)
 }
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{
@@ -36,13 +37,7 @@ fn selected_script(name: &str) -> Script {
 fn evaluate(world: &mut GameLogic, engine: &ScriptInterpreter, script: &mut Script) -> bool {
     let frame = world.timing.frame;
     let mut driver = HostScriptExecutionDriver::with_interpreter(world, engine);
-    engine.evaluate_conditions_with_driver(
-        script,
-        None,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(frame),
-        &mut driver,
-    )
+    engine.evaluate_script(script, None, None, frame, &mut driver)
 }
 fn status(
     world: &mut GameLogic,

@@ -19,14 +19,14 @@ mod map_name_key_tests {
             Self {
                 condition: ConditionType::ConditionTrue,
                 condition_key: engine
-                    .get_condition_template(ConditionType::ConditionTrue as usize)
+                    .templates().conditions().get(ConditionType::ConditionTrue as usize).cloned()
                     .unwrap()
                     .base
                     .internal_name_key,
                 condition_version: 4,
                 action: ScriptActionType::Victory,
                 action_key: engine
-                    .get_action_template(ScriptActionType::Victory as usize)
+                    .templates().actions().get(ScriptActionType::Victory as usize).cloned()
                     .unwrap()
                     .base
                     .internal_name_key,

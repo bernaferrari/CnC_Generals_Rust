@@ -8,7 +8,7 @@ const OBJECT: &str = "OwnedMissileTurret";
 #[test]
 fn missile_parser_preserves_flight_and_inherited_ai_fields() {
     use game_engine::common::ini::INI;
-    use gamelogic::object::update::missile_ai_update::MissileAIUpdateModuleData;
+    use generals_sim::object::missile_ai_update::MissileAIUpdateModuleData;
 
     let mut data = MissileAIUpdateModuleData::default();
     INI::new()

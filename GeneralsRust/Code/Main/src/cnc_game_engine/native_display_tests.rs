@@ -85,7 +85,7 @@ fn receiving_debug_freeze_precedes_actual_fast_display_admission() {
     let mut owner = GameLogic::new();
     let peer = GameLogic::new();
     let mut debug = crate::game_logic::detached_script_interpreter();
-    debug.set_time_frozen_debug(true);
+    debug.frame_mut().freeze_by_debug = true;
     owner.install_script_interpreter(debug);
     for world in [&mut owner] {
         world.view.session_view.camera.camera_zoom_start = 1.;

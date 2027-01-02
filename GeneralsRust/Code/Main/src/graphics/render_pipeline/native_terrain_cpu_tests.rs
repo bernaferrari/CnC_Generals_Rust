@@ -38,7 +38,7 @@ fn detached_native_cpu_map_admission_uses_receiving_bytes_and_authored_scorches_
                 .terrain()
                 .write()
                 .unwrap()
-                .try_load_map_geometry(map)
+                .map_state_mut().admit_geometry(map)
                 .unwrap();
             let mut env = crate::presentation_frame::PresentationWorldEnv::from_logic(&source);
             env.authored_scorches

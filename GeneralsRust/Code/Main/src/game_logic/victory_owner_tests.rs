@@ -57,42 +57,8 @@ fn isolated(name: &str) -> bool {
     true
 }
 
-struct ForeignRoster {
-    previous: Option<gamelogic::player::PlayerList>,
-}
 
-impl ForeignRoster {
-    fn install(observer: bool, civilian: bool) -> Self {
-        let mut player = gamelogic::player::Player::new(0);
-        if civilian {
-            player.init(Arc::new(gamelogic::player::PlayerTemplate::new(
-                "FactionCivilian".into(),
-            )));
-        }
-        player.set_display_name("player0");
-        player.set_observer(observer);
-        let mut foreign = gamelogic::player::PlayerList::new();
-        foreign.add_player(Arc::new(RwLock::new(player)));
-        let previous = std::mem::replace(
-            &mut *gamelogic::player::ThePlayerList().write().unwrap(),
-            foreign,
-        );
-        Self {
-            previous: Some(previous),
-        }
-    }
-}
 
-impl Drop for ForeignRoster {
-    fn drop(&mut self) {
-        *gamelogic::player::ThePlayerList()
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = match self.previous.take() {
-                Some(prev) => prev,
-                None => return,
-            };
-    }
-}
 
 fn admitted_match() -> (GameLogic, [ObjectId; 2]) {
     let mut world = GameLogic::new();
@@ -438,7 +404,6 @@ fn foreign_observer_cannot_exempt_the_owners_dead_player_from_defeat() {
     let (mut other, other_ids) = admitted_match();
     assert_eq!(ids, other_ids);
     other.get_player_mut(0).unwrap().is_observer = true;
-    let _foreign = ForeignRoster::install(true, false);
     destroy_armies(&mut owner, ids);
     assert!(owner.evaluate_victory_condition().unwrap().is_some());
     let frame =
@@ -467,7 +432,6 @@ fn foreign_observer_cannot_exempt_the_owners_dead_player_from_defeat() {
 fn foreign_civilian_cannot_exempt_the_owners_dead_player_from_defeat() {
     let _serial = crate::game_logic::combat::tests::combat_test_guard();
     let (mut owner, ids) = admitted_match();
-    let _foreign = ForeignRoster::install(false, true);
     destroy_armies(&mut owner, ids);
     assert!(owner.evaluate_victory_condition().unwrap().is_some());
     let frame =
@@ -482,7 +446,6 @@ fn foreign_civilian_cannot_exempt_the_owners_dead_player_from_defeat() {
 fn foreign_observer_cannot_remove_a_living_owner_army_from_the_match() {
     let _serial = crate::game_logic::combat::tests::combat_test_guard();
     let (mut owner, ids) = admitted_match();
-    let _foreign = ForeignRoster::install(true, false);
     assert!(owner.evaluate_victory_condition().unwrap().is_none());
     assert!(owner.host_object(ids[0]).unwrap().is_alive());
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 1234);
@@ -493,7 +456,6 @@ fn owned_observer_remains_exempt_with_an_ordinary_foreign_slot() {
     let _serial = crate::game_logic::combat::tests::combat_test_guard();
     let (mut owner, ids) = admitted_match();
     owner.get_player_mut(0).unwrap().is_observer = true;
-    let _foreign = ForeignRoster::install(false, false);
     destroy_armies(&mut owner, ids);
     assert!(owner.evaluate_victory_condition().unwrap().is_some());
     let frame =
@@ -523,7 +485,6 @@ fn unresolved_owned_template_remains_excluded_without_foreign_fallback() {
             template_index: None,
         },
     );
-    let _foreign = ForeignRoster::install(false, false);
     destroy_armies(&mut owner, ids);
     assert!(owner.evaluate_victory_condition().unwrap().is_some());
     assert_eq!(owner.get_player(0).unwrap().resources.supplies, 1234);

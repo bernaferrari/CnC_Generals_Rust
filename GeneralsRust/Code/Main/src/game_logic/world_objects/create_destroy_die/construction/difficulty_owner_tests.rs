@@ -1,5 +1,6 @@
 //! CPP ScriptActions difficulty policy affects existing objects immediately and
 //! each later Object::init, including creation while the interpreter is borrowed.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use generals_sim::scripting::program::{Parameter, ParameterType, ScriptAction, ScriptActionType};
 use crate::game_logic::ScriptInterpreter;
@@ -182,7 +183,7 @@ fn owned_birth_policy_survives_real_snapshot_and_controls_next_factory_admission
 fn each_factory_admission_reads_the_current_interpreter_policy() {
     let mut world = world();
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.set_objects_should_receive_difficulty_bonus(false);
+    engine.frame_mut().objects_should_receive_difficulty_bonus = false;
     world.install_script_interpreter(engine);
     let id = world
         .create_object_for_player("OwnedBonusStructure", 0, Vec3::ZERO)

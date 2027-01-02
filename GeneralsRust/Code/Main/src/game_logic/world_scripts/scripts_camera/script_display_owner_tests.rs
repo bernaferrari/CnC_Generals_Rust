@@ -1,4 +1,5 @@
 //! ScriptActions.cpp:2521–2539,3828: display effects belong to the driving game.
+use crate::game_logic::InterpreterFixture as _;
 use super::script_execution_driver::HostScriptExecutionDriver;
 use super::*;
 use generals_sim::scripting::program::{
@@ -150,7 +151,6 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             list.append_script(Box::new(outer));
             list.append_script(Box::new(inner));
             let mut engine = crate::game_logic::detached_script_interpreter();
-            assert!(engine.action_handler().is_none());
             engine
                 .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                 .unwrap();
@@ -160,7 +160,7 @@ fn actual_main_nested_display_flushes_before_the_next_instruction_without_a_hand
             let mut observer = |world: &GameLogic| flushed.push(world.scenario.scripting.new_script_messages.clone());
             let mut driver = HostScriptExecutionDriver::with_interpreter(&mut world, &engine)
                 .with_after_action_observer(&mut observer);
-            engine.update_with_driver(context, &mut driver).unwrap();
+            engine.advance_frame_on(context.current_frame, &mut driver).unwrap();
             drop(driver);
             // CPP ScriptEngine.cpp7609–7654: nested effects are visible before
             // returning to the outer action. The call itself also flushes.
@@ -223,12 +223,7 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
     flash
         .add_parameter(Parameter::with_int(ParameterType::Int, 2))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &flash,
-        None,
-        ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut first),
-    );
+    engine.execute_action(&flash, None, 0, &mut HostScriptExecutionDriver::new(&mut first)).unwrap();
     assert_eq!(first.host_object(id).unwrap().display.appearance.script_flash.count, 4);
     assert_eq!(second.host_object(peer).unwrap().display.appearance.script_flash.count, 0);
     let mut color = ScriptAction::new(ScriptActionType::NamedCustomColor);
@@ -241,12 +236,7 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
     color
         .add_parameter(Parameter::with_int(ParameterType::Color, -65536))
         .unwrap();
-    engine.friend_execute_action_with_driver(
-        &color,
-        None,
-        ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut first),
-    );
+    engine.execute_action(&color, None, 0, &mut HostScriptExecutionDriver::new(&mut first)).unwrap();
     assert_eq!(
         first.host_object(id).unwrap().display.appearance.custom_indicator_color,
         Some(0xffff0000)
@@ -256,11 +246,6 @@ fn named_presentation_actions_mutate_only_the_borrowed_same_id_world() {
         None
     );
     color.parameters[1] = Some(Parameter::with_int(ParameterType::Color, 0));
-    engine.friend_execute_action_with_driver(
-        &color,
-        None,
-        ScriptContext::at_frame(0),
-        &mut HostScriptExecutionDriver::new(&mut first),
-    );
+    engine.execute_action(&color, None, 0, &mut HostScriptExecutionDriver::new(&mut first)).unwrap();
     assert_eq!(first.host_object(id).unwrap().display.appearance.custom_indicator_color, None);
 }

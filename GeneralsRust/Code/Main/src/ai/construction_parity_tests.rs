@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::{AIDifficulty, AIPlayer};
 use crate::game_logic::game_logic::world_objects::SpawnTeam;
 use crate::game_logic::{GameLogic, KindOf, Player, Team, ThingTemplate};
@@ -708,7 +709,7 @@ fn scripted_external_energy_allows_real_nested_member_while_creation_is_running(
         "actual nested factory birth joins existing Running Team"
     );
     assert!(team.get_members().contains(&id.0));
-    assert!(!team.creation_is_running());
+    assert!(!team.validate_creation_snapshot().is_err());
     assert!(team.creation_failure().is_none());
     drop(team);
     assert_eq!(
@@ -747,7 +748,7 @@ fn incomplete_actual_team_creation_cannot_be_snapshotted_as_ready() {
         .create_world_snapshot(&world)
         .unwrap_err();
     assert!(error.to_string().contains("running creation actions"));
-    assert!(team.read().unwrap().creation_is_running());
+    assert!(team.read().unwrap().validate_creation_snapshot().is_err());
     assert!(world.host_object(id).is_some());
 
     team.write()
@@ -841,11 +842,11 @@ fn actual_singleton_factory_reuses_running_identity_and_executes_its_creation_ac
         1
     );
     assert!(
-        team.read().unwrap().creation_is_running(),
+        team.read().unwrap().validate_creation_snapshot().is_err(),
         "nested finish cannot clear the still-running outer phase"
     );
     team.write().unwrap().finish_creation_actions(Ok(()));
-    assert!(!team.read().unwrap().creation_is_running());
+    assert!(!team.read().unwrap().validate_creation_snapshot().is_err());
     assert!(team.read().unwrap().creation_failure().is_none());
     assert_eq!(
         world

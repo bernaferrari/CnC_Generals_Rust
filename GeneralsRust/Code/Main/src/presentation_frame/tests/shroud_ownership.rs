@@ -7,11 +7,6 @@ fn new_world_shroud_does_not_inherit_process_match_state() {
         module_path!(),
         "new_world_shroud_does_not_inherit_process_match_state",
         || {
-            {
-                shroud.init_shroud_grid(240.0, 240.0);
-                shroud.mark_host_object_seen(0, 1);
-                shroud.set_host_object_shroud_status(0, 1, ObjectShroudStatus::Fogged);
-            }
             let services = gamelogic::system::engine_stores::new_world_services();
             assert_eq!(
                 services.shroud().lock().unwrap().snapshot_state(),

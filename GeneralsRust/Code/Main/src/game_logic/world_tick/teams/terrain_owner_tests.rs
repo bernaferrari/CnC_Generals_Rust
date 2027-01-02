@@ -46,7 +46,7 @@ fn load_owned_map(logic: &GameLogic, data: MapData) {
         .terrain()
         .write()
         .expect("owned terrain")
-        .load_map_data(data);
+        .map_state_mut().admit_geometry(data).unwrap();
 }
 
 #[test]

@@ -443,7 +443,7 @@ mod tree_center_tests {
             .terrain()
             .write()
             .unwrap()
-            .load_map_data(map);
+            .map_state_mut().admit_geometry(map).unwrap();
         world.view.session_view.target = Vec3::new(180., 0., 200.);
         world
             .admit_player_camera_rotation(0., &mut ScriptPresentationEffects::default())

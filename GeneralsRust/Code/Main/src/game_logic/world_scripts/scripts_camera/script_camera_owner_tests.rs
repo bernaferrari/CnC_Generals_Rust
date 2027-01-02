@@ -138,7 +138,6 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                 let mut list = ScriptList::new();
                 list.append_script(Box::new(script));
                 let mut engine = crate::game_logic::detached_script_interpreter();
-                assert!(engine.action_handler().is_none());
                 engine
                     .install_script_list(0, Some(Box::new(list)), |lo, _| lo, |_| None)
                     .unwrap();
@@ -156,7 +155,7 @@ fn actual_main_camera_move_keeps_engine_axes_and_zero_duration_without_a_handler
                     );
                     assert!(world.peek_pending_camera_focus().is_none());
                     world
-                        .headless_camera_view_offer_with_interpreter(33, Some(receiving_engine))
+                        .headless_camera_view_offer_with_interpreter(33, Some(&receiving_engine))
                         .unwrap();
                     assert_eq!(world.view.session_view.target, Vec3::new(120., 0., 240.));
                     assert!(!world.view.session_view.scripted.motion.active);

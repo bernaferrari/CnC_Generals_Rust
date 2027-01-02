@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 
 fn production_world(unit_name: &str, dozer: bool) -> (GameLogic, ObjectId) {

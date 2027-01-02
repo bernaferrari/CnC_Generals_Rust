@@ -429,13 +429,8 @@ fn slide_into_place_time_binds_duration_real() {
         "Common stores raw msec, got {}",
         authored.ultra_accurate_slide_into_place_factor
     );
-    let leftover = gamelogic::locomotor::ini_bridge::from_common_ini_template(&authored);
     let binding =
         admit_locomotor_definition(&authored).expect("bind SlideIntoPlaceTime");
-    assert!(
-        (binding.ultra_accurate_slide_factor - leftover.ultra_accurate_slide_factor).abs()
-            < 1e-6
-    );
     assert!(
         (binding.ultra_accurate_slide_factor - 3.0).abs() < 1e-6,
         "leftover parse_duration_real(100 msec) is 3 frames, got {}",
@@ -515,8 +510,6 @@ fn close_enough_dist_3d_binds_and_arrival_is_2d_unless_flag() {
     properties.insert("CloseEnoughDist3D".to_string(), "Yes".to_string());
     let authored = parse_locomotor_template_definition("ScudDive", &properties)
         .expect("parse CloseEnoughDist3D");
-    let leftover = gamelogic::locomotor::ini_bridge::from_common_ini_template(&authored);
-    assert!(leftover.is_close_enough_dist_3d);
     let binding = admit_locomotor_definition(&authored).expect("bind 3d");
     assert!(binding.close_enough_dist_3d);
 

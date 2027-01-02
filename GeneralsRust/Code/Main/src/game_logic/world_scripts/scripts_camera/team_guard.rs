@@ -1,4 +1,6 @@
 //! CPP ScriptActions1882: a team's AI members guard their own current positions.
+#[cfg(test)]
+use crate::game_logic::InterpreterFixture as _;
 use super::*;
 
 impl GameLogic {
@@ -396,12 +398,7 @@ impl GameLogic {
             .add_parameter(Parameter::with_string(ParameterType::Team, team.into()))
             .unwrap();
         let engine = crate::game_logic::detached_script_interpreter();
-        engine.friend_execute_action_with_driver(
-            &action,
-            None,
-            self.script_context(),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::new(self),
-        );
+        engine.execute_action(&action, None, self.script_context().current_frame, &mut super::script_execution_driver::HostScriptExecutionDriver::new(self)).unwrap();
     }
 }
 
@@ -412,16 +409,11 @@ impl GameLogic {
         engine: &crate::game_logic::ScriptInterpreter,
         action: &generals_sim::scripting::program::ScriptAction,
     ) -> generals_sim::GameLogicResult<()> {
-        engine.friend_execute_action_with_driver_checked(
-            action,
-            None,
-            self.script_context(),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::with_test_effects(
+        engine.execute_action(action, None, self.script_context().current_frame, &mut super::script_execution_driver::HostScriptExecutionDriver::with_test_effects(
                 self,
                 engine,
                 Default::default(),
-            ),
-        )
+            ))
     }
 }
 

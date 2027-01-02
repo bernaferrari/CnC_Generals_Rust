@@ -1,4 +1,5 @@
 //! Team transition markers belong to the resolved team until the script update clears them.
+use crate::game_logic::TeamFactoryFixture as _;
 use super::super::named_command_test_support::world;
 use super::*;
 use generals_sim::scripting::program::{Condition, ConditionType, Parameter, ParameterType};

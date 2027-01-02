@@ -248,6 +248,11 @@ pub use weapon_bootstrap::{
 };
 
 #[cfg(test)]
+mod test_fixtures;
+#[cfg(test)]
+pub(crate) use test_fixtures::{InterpreterFixture, TeamFactoryFixture};
+
+#[cfg(test)]
 mod production_construction_rules_tests;
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use crate::game_logic::TeamFactoryFixture as _;
 use super::*;
 use game_engine::common::game_common::Relationship;
 
@@ -29,44 +30,6 @@ fn relation(world: &GameLogic, team: &str) -> Relationship {
         Some(1),
         team,
     )
-}
-#[test]
-fn receiving_relationship_ignores_foreign_core_team_override() {
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "receiving_relationship_ignores_foreign_core_team_override",
-        || {
-            let source = world(Relationship::Allies);
-            let peer = world(Relationship::Neutral);
-            let team = source
-                .team_factory
-                .lock()
-                .unwrap()
-                .instances()
-                .first_for_prototype("SameTeam")
-                .unwrap();
-            let mut foreign = gamelogic::player::Player::new(0);
-            foreign.init_from_dict_defaults();
-            foreign.set_team_relationship(&team.read().unwrap(), Relationship::Enemies);
-            let foreign = std::sync::Arc::new(std::sync::RwLock::new(foreign));
-            {
-                let __arc_bind = gamelogic::player::ThePlayerList();
-
-                let mut list = __arc_bind.write().unwrap();
-                list.clear();
-                list.add_player(std::sync::Arc::clone(&foreign));
-            }
-            assert_eq!(relation(&source, "SameTeam"), Relationship::Allies);
-            assert_eq!(relation(&peer, "SameTeam"), Relationship::Neutral);
-            assert_eq!(
-                foreign
-                    .read()
-                    .unwrap()
-                    .override_relationship_for_team(&team.read().unwrap()),
-                Some(Relationship::Enemies)
-            );
-        },
-    );
 }
 #[test]
 fn actual_relationship_owner_survives_encoded_restore_and_peer_reset() {

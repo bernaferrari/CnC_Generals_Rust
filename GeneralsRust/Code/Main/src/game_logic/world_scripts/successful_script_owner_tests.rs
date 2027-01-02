@@ -207,7 +207,7 @@ fn map_script_definition_admission_rejects_an_outstanding_actual_interpreter_loa
                     ));
                     assert!(world.scenario.scripting.session_scripts.is_none());
                     assert_eq!(world.scenario.scripting.loaded_script_lists.len(), before_lists);
-                    assert!(engine.is_time_frozen_debug());
+                    assert!(engine.frame().freeze_by_debug);
                 })
                 .unwrap();
             assert!(owner.script_debug_frozen(None).unwrap());

@@ -1,4 +1,6 @@
 //! CPP privateAttackTeam and AttackSquad retain the concrete team identity.
+use crate::game_logic::InterpreterFixture as _;
+use crate::game_logic::TeamFactoryFixture as _;
 use super::named_command_test_support::{execute, world};
 use super::*;
 use generals_sim::scripting::program::ScriptActionType;
@@ -139,12 +141,7 @@ fn named_attitude_changes_only_owned_ai_without_command_admission() {
         .add_parameter(Parameter::with_int(ParameterType::AiMood, 2))
         .unwrap();
     let engine = crate::game_logic::detached_script_interpreter();
-    engine.friend_execute_action_with_driver(
-        &action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner),
-    );
+    engine.execute_action(&action, None, 0, &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner)).unwrap();
     assert_eq!(owner.host_object(unit).unwrap().orders.ai_attitude, 2);
     assert_eq!(foreign.host_object(peer).unwrap().orders.ai_attitude, peer_mood);
 }
@@ -212,13 +209,7 @@ fn team_stop_disband_stops_then_recruits_and_merges_actual_owned_rosters() {
             "StopDisbandSource".into(),
         ))
         .unwrap();
-    crate::game_logic::detached_script_interpreter()
-        .friend_execute_action_with_driver(
-            &action,
-            None,
-            generals_sim::scripting::context::ScriptContext::at_frame(0),
-            &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner),
-        );
+    crate::game_logic::detached_script_interpreter().execute_action(&action, None, 0, &mut super::script_execution_driver::HostScriptExecutionDriver::new(&mut owner)).unwrap();
     let object = owner.host_object(unit).unwrap();
     assert_eq!(object.targeting.target, None);
     assert!(object.orders.is_recruitable);
@@ -300,12 +291,7 @@ fn create_object_uses_exact_team_controller_before_factory_admission() {
     let peer_count = peer.objects.registered_len();
     let before = owner.objects.registered_len();
     let mut driver = HostScriptExecutionDriver::new(&mut owner);
-    engine.friend_execute_action_with_driver(
-        &action,
-        None,
-        generals_sim::scripting::context::ScriptContext::at_frame(0),
-        &mut driver,
-    );
+    engine.execute_action(&action, None, 0, &mut driver).unwrap();
     assert_eq!(owner.objects.registered_len(), before + 1);
     let object = owner
         .objects

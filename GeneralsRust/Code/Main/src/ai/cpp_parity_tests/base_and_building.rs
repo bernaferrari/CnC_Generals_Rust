@@ -1243,7 +1243,7 @@ fn base_defense_fan_aims_at_center_flank_backdoor_waypoints_and_aborts_missing_f
         .terrain()
         .write()
         .unwrap()
-        .load_map_data(map);
+        .map_state_mut().admit_geometry(map).unwrap();
 
     let view = AiWorldView::new(&logic);
     // Front aims at Center1 (+Z), NOT enemy (-Z).

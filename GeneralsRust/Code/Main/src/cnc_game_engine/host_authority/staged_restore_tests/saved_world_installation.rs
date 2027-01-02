@@ -164,12 +164,6 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                     "embedded restore must not require original geometry"
                 );
                 let foreign = gamelogic::system::engine_stores::new_world_services();
-                {
-                    let mut data = foreign.ai_data().write().unwrap();
-                    data.ensure_base();
-                    data.get_active_mut().unwrap().wall_height = 999.0;
-                    data.get_active_mut().unwrap().guard_enemy_scan_rate = 777;
-                }
                 gamelogic::system::engine_stores::with_world_services(&foreign, || {
                     let crate::save_load::DecodedGameSave {
                         snapshot,
@@ -295,16 +289,6 @@ fn embedded_saved_map_restores_original_ai_companions_without_replacing_geometry
                         source.feedback.movement_events.snapshot_completed(),
                         source_movement_receipts,
                         "the same-ID restored world's first command cannot consume source output"
-                    );
-                    assert_eq!(
-                        foreign
-                            .ai_data()
-                            .read()
-                            .unwrap()
-                            .get_active()
-                            .unwrap()
-                            .wall_height,
-                        999.0
                     );
                     assert!(Arc::ptr_eq(
                         &source_definitions,
