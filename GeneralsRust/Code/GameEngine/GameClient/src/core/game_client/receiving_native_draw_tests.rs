@@ -141,14 +141,6 @@ fn receiving_native_draw_admits_authored_emitter_before_next_client_bone_update(
     ) {
         return;
     }
-    // This is the actual existing native parent boundary. The containing test
-    // runs serially/in isolation; local receiver tests cover module ownership.
-    // A fresh standalone public shell routes to the real local player queue.
-    gamelogic::commands::command_queue::get_command_queue_manager()
-        .lock()
-        .expect("standalone command manager")
-        .initialize_player(0)
-        .expect("fresh local player command queue");
     let assets = static_asset();
     let observed = (|| -> Result<_, String> {
         let mut client = GameClient::new().map_err(|e| e.to_string())?;
@@ -167,10 +159,9 @@ fn receiving_native_draw_admits_authored_emitter_before_next_client_bone_update(
             .find_drawable_by_id_mut(id)
             .unwrap()
             .set_position(Vector3::new(10., 20., 30.));
-        client.set_frame(37);
-        client
-            .update_presentation_shell(0., 0, 0)
-            .map_err(|e| e.to_string())?;
+        let mut particles = client.drawables.particles.take().unwrap();
+        local_draw_phase(&mut client, &mut particles, &assets, 0, 37, false);
+        client.drawables.particles = Some(particles);
         let birth = {
             let manager = client.drawables.particles.as_ref().unwrap();
             manager

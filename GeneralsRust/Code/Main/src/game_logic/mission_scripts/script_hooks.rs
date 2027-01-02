@@ -13,8 +13,6 @@ struct ScriptNotificationQueues {
     win_lose_window_actions: Vec<WinLoseWindowAction>,
     pending_warehouse_set_values: Vec<(String, i32)>,
     messages: Vec<String>,
-    sounds: Vec<String>,
-    sound_events: Vec<ScriptSoundEvent>,
     named_special_power_countdown_mutations: Vec<NamedSpecialPowerCountdownMutation>,
     popup_message_requests: Vec<ScriptPopupMessageRequest>,
     cameo_flash_requests: Vec<CameoFlashRequest>,
@@ -368,16 +366,6 @@ impl MissionScriptHooks {
             return Err(error);
         }
         Ok(batch)
-    }
-
-    pub fn push_sound(&self, name: String) {
-        let mut queue = self.lock_notifications_for_push();
-        queue.sounds.push(name);
-    }
-
-    pub fn push_sound_event(&self, event: ScriptSoundEvent) {
-        let mut queue = self.lock_notifications_for_push();
-        queue.sound_events.push(event);
     }
 
     pub fn push_camera_move(&self, position: Vec3) {
@@ -773,14 +761,6 @@ impl MissionScriptHooks {
             vec![request],
             &mut self.lock_notifications_for_push().cinematic_text,
         );
-    }
-
-    pub(crate) fn take_audio(&self) -> (Vec<String>, Vec<ScriptSoundEvent>) {
-        let mut q = self.queues();
-        (
-            std::mem::take(&mut q.sounds),
-            std::mem::take(&mut q.sound_events),
-        )
     }
 
     pub fn drain_messages(&self) -> Vec<String> {

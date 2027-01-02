@@ -19,12 +19,6 @@ pub struct MilitaryCaptionRequest {
     pub duration_ms: i32,
 }
 
-#[derive(Debug, Clone)]
-pub struct ScriptSoundEvent {
-    pub sound_name: String,
-    pub position: Option<Vec3>,
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct CameraFollowRequest {
     pub object_id: u32,

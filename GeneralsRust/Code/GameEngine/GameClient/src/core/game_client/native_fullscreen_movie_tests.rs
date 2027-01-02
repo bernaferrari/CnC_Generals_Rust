@@ -99,48 +99,36 @@ fn native_receiving_movie_is_client_owned_and_advances_through_main_fx() {
     let decode_b = Arc::new(AtomicUsize::new(0));
     let mut a = GameClient::new().unwrap();
     let mut b = GameClient::new().unwrap();
-    a.scripts
-        .display
+    a
+        .script_display
         .bind_video_player_slot(player_slot(&root, close_a.clone(), decode_a.clone()));
-    b.scripts
-        .display
+    b
+        .script_display
         .bind_video_player_slot(player_slot(&root, close_b.clone(), decode_b.clone()));
     assert!(
-        crate::core::script_action_handler::play_script_display_movie(
-            a.script_display_receiver(),
-            "CampaignEnd"
-        )
+        a.script_display.play_movie("CampaignEnd")
     );
     assert!(
-        crate::core::script_action_handler::play_script_display_movie(
-            b.script_display_receiver(),
-            "CampaignEnd"
-        )
+        b.script_display.play_movie("CampaignEnd")
     );
     a.update_display_only().unwrap();
     a.update_display_only().unwrap();
     assert_eq!(decode_a.load(Ordering::SeqCst), 2);
     assert_eq!(decode_b.load(Ordering::SeqCst), 0);
-    assert!(a.scripts.display.fx().current_movie_frame().is_some());
+    assert!(a.script_display.fx().current_movie_frame().is_some());
     assert!(
-        crate::core::script_action_handler::is_script_display_movie_playing(
-            b.script_display_receiver()
-        )
+        b.script_display.is_movie_playing()
     );
-    assert!(
-        crate::core::script_action_handler::stop_script_display_movie(a.script_display_receiver())
-    );
+    a.script_display.stop_movie();
     assert_eq!(close_a.load(Ordering::SeqCst), 1);
-    assert!(a.scripts.display.fx().current_movie_frame().is_none());
+    assert!(a.script_display.fx().current_movie_frame().is_none());
     b.update_display_only().unwrap();
     b.update_display_only().unwrap();
     b.update_display_only().unwrap();
     assert_eq!(decode_b.load(Ordering::SeqCst), 3);
     assert_eq!(close_b.load(Ordering::SeqCst), 1);
     assert!(
-        !crate::core::script_action_handler::is_script_display_movie_playing(
-            b.script_display_receiver()
-        )
+        !b.script_display.is_movie_playing()
     );
     let _ = std::fs::remove_dir_all(root);
 }

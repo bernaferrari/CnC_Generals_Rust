@@ -4,7 +4,7 @@ use super::*;
 
 #[cfg(feature = "game_client")]
 use game_client::core::game_client::{
-    NativeDrawPhase, NativeMaterialObservation, NativeParticleFrames, PreparedPresentationShell,
+    NativeDraw, NativeDrawPhase, NativeMaterialObservation, NativeParticleFrames, PreparedPresentationShell,
 };
 
 #[cfg(feature = "game_client")]
@@ -221,24 +221,7 @@ impl CnCGameEngine {
             }
             // GameClient returned before Display::draw. Do not offer the
             // clock, Sync, device poll, camera update or GPU attempt.
-            let menu_world = self.receiving_menu_world_facts();
-            let pending_commands = &mut self.game_logic.timing.replay_pending;
-            let (recorder, mut receive) = pending_commands.client_message_receiver();
-            return self
-                .control.game_client
-                .finish_presentation_shell_with_receiving_commands(
-                    pending.step,
-                    &pending.facts,
-                    &[],
-                    NativeDrawPhase {
-                        draw_drawables: false,
-                        update_particles: false,
-                    },
-                    recorder,
-                    &mut receive,
-                    menu_world,
-                )
-                .map_err(|error| error.to_string());
+            return Ok(());
         }
         let tivo = self.replay.fast_forward;
         let client_frame = super::camera_continuation::client_frame(self);
@@ -364,22 +347,22 @@ impl CnCGameEngine {
             };
             let phase = NativeDisplayState::cpu_phase(decision);
             let pending = self.application.native_display.pending.take();
-            let menu_world = self.receiving_menu_world_facts();
             if let Some(pending) = pending {
                 self.with_native_display_draw_services(
                     |client, lifecycle, pending_commands, content, physics| {
                         let (recorder, mut receive) = pending_commands.client_message_receiver();
-                        client.finish_presentation_shell_with_receiving_draw(
+                        client.finish_presentation_shell(
                             pending.step,
-                            &pending.facts,
-                            &views,
-                            phase,
+                            NativeDraw {
+                                materials: &pending.facts,
+                                views: &views,
+                                phase,
+                                lifecycle,
+                                content,
+                                physics,
+                            },
                             recorder,
                             &mut receive,
-                            lifecycle,
-                            content,
-                            physics,
-                            menu_world,
                         )
                     },
                 )
@@ -395,14 +378,16 @@ impl CnCGameEngine {
                 };
                 self.with_native_display_draw_services(
                     |client, lifecycle, _, content, physics| {
-                        client.draw_native_views_with_receiving_state(
+                        client.draw_native_views(
                             frames,
-                            &facts,
-                            &views,
-                            phase,
-                            Some(lifecycle),
-                            content,
-                            Some(physics),
+                            NativeDraw {
+                                materials: &facts,
+                                views: &views,
+                                phase,
+                                lifecycle,
+                                content,
+                                physics,
+                            },
                         )
                     },
                 )

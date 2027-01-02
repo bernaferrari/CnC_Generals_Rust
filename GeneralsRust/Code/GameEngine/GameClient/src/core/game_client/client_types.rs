@@ -53,17 +53,8 @@ impl Default for ClientShell {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct ClientScripts {
-    pub(crate) display: crate::core::script_action_handler::ScriptDisplayReceiver,
-    pub(crate) runtime: crate::core::script_action_runtime::ScriptActionRuntime,
-}
-
 struct ClientInput {
     message_stream: crate::message_stream::message_stream::MessageStream,
-    host_command_authority: Option<
-        std::sync::Arc<dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync>,
-    >,
 }
 
 #[derive(Default)]
@@ -210,7 +201,7 @@ impl Default for ClientTiming {
 pub struct GameClient {
     pub(crate) ui: ClientUi,
     pub(crate) shell: ClientShell,
-    pub(crate) scripts: ClientScripts,
+    pub(crate) script_display: crate::core::script_display::ScriptDisplay,
     input: ClientInput,
     media: ClientMedia,
     loading: ClientLoading,

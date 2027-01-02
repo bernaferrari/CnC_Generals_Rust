@@ -1501,18 +1501,6 @@ fn menu_client_survivors_use_actual_receiving_command_owner_without_core_queue()
             use game_engine::common::message_stream::{
                 Coord3D, GameMessage, GameMessageType,
             };
-            use std::sync::{
-                Arc,
-                atomic::{AtomicUsize, Ordering},
-            };
-            let calls = Arc::new(AtomicUsize::new(0));
-            let foreign = Arc::clone(&calls);
-            let mut foreign_client = game_client::core::GameClient::new().unwrap();
-            foreign_client.set_host_command_authority(Some(
-                Arc::new(move |_| {
-                    foreign.fetch_add(1, Ordering::SeqCst);
-                }),
-            ));
             let mut client = game_client::core::GameClient::new().unwrap();
             let mut owner = crate::game_logic::GameLogic::new();
             let mut peer = crate::game_logic::GameLogic::new();
@@ -1532,7 +1520,6 @@ fn menu_client_survivors_use_actual_receiving_command_owner_without_core_queue()
             // survivors must not depend on Core's absent player0 queue.
             CnCGameEngine::pump_receiving_client_commands(&mut client, &mut owner.timing.replay_pending)
                 .unwrap();
-            assert_eq!(calls.load(Ordering::SeqCst), 0);
             owner.timing.replay_pending.flush_owned(7, &mut owner.command_queue, 0, 0, None);
             peer.timing.replay_pending.flush_owned(7, &mut peer.command_queue, 0, 0, None);
             assert_eq!(owner.command_queue.len(), 2);
@@ -1554,19 +1541,6 @@ fn menu_client_survivors_use_actual_receiving_command_owner_without_core_queue()
                 owner.command_queue.len(),
                 2,
                 "menu survivors queue once, not once per pump"
-            );
-            assert_eq!(calls.load(Ordering::SeqCst), 0);
-            let error = game_client::message_stream::command_router::route_commands_to_gamelogic(
-                &foreign_client,
-                vec![GameMessage::with_player(GameMessageType::DoStop, 0)],
-                7,
-            )
-            .unwrap_err();
-            assert!(error.to_string().contains("Player 0 not initialized"));
-            assert_eq!(
-                calls.load(Ordering::SeqCst),
-                1,
-                "foreign standalone callback remains owned by Core"
             );
         },
     );

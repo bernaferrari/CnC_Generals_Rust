@@ -22,7 +22,6 @@ pub struct PreparedPresentationShell {
     owner: std::sync::Arc<()>,
     generation: u64,
     frames: NativeParticleFrames,
-    frozen: bool,
     skip_draw: bool,
 }
 
@@ -47,22 +46,29 @@ pub type NativeDrawPhysics<'a> = dyn FnMut(
     &mut Option<crate::drawable::LocoInfo>,
 ) -> Option<glam::Mat4> + 'a;
 
+/// Everything one draw of the client's views reads from the running match.
+pub struct NativeDraw<'a, 'world> {
+    pub materials: &'a [NativeMaterialObservation],
+    pub views: &'a [NativeDrawView],
+    pub phase: NativeDrawPhase,
+    pub lifecycle:
+        &'a mut crate::effects::particle_manager::NativeParticleObjectLifecycle<'world>,
+    pub content: Option<&'a mut game_engine::common::thing::module_factory::ModuleFactory>,
+    pub physics: &'a mut NativeDrawPhysics<'a>,
+}
+
 impl GameClient {
     fn invalidate_presentation_shell(&mut self) {
         self.shell.shell_owner = std::sync::Arc::new(());
         self.shell.shell_generation = 0;
     }
 
-    pub fn draw_native_views_with_receiving_state(
+    pub fn draw_native_views(
         &mut self,
         frames: NativeParticleFrames,
-        materials: &[NativeMaterialObservation],
-        views: &[NativeDrawView],
-        phase: NativeDrawPhase,
-        lifecycle: Option<&mut crate::effects::particle_manager::NativeParticleObjectLifecycle<'_>>,
-        content: Option<&mut game_engine::common::thing::module_factory::ModuleFactory>,
-        physics: Option<&mut NativeDrawPhysics<'_>>,
+        draw: NativeDraw<'_, '_>,
     ) -> GameClientResult<()> {
+        let NativeDraw { materials, views, phase, lifecycle, content, physics } = draw;
         let keys = content
             .map(|content| {
                 content.receiving_name_keys_mut().ok_or_else(|| {
@@ -112,7 +118,7 @@ impl GameClient {
                 materials,
                 views,
                 keys,
-                physics,
+                Some(physics),
             )?;
         }
         // The receiving particle owner advances once, after ALL view work.
@@ -124,10 +130,8 @@ impl GameClient {
             frames,
             false,
             phase.update_particles,
-            lifecycle,
+            Some(lifecycle),
         )?;
-        // FX retirement can reenter drawable teardown and its particle owner.
-        // Preserve the prior boundary: no service guard crosses those callbacks.
         Ok(())
     }
 

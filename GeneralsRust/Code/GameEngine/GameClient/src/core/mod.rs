@@ -28,8 +28,7 @@
 
 pub mod game_client;
 pub mod scene_access;
-pub(crate) mod script_action_runtime;
-pub mod script_action_handler;
+pub mod script_display;
 pub mod subsystems;
 
 pub use game_client::{

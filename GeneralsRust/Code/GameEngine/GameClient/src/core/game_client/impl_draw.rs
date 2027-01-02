@@ -319,7 +319,7 @@ impl GameClient {
             });
 
         let camera = self.render.drawable_icon_camera.as_ref();
-        let display_facts = self.scripts.display.fx().draw_facts();
+        let display_facts = self.script_display.fx().draw_facts();
         let mut animated = Vec::new();
         counts.icon_overlays = 0;
         if let Some(renderer) = self.ui.ui_renderer.as_mut() {

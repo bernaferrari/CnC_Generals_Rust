@@ -323,10 +323,6 @@ impl GameClient {
         &mut self.drawables.fx
     }
 
-    pub fn script_runtime(&self) -> &crate::core::script_action_runtime::ScriptActionRuntime {
-        &self.scripts.runtime
-    }
-
     fn ensure_client_stores(
         &mut self,
     ) -> &std::sync::Arc<parking_lot::RwLock<ClientStoreDefs>> {
@@ -475,25 +471,6 @@ impl GameClient {
         // `TheSkirmishGameInfo` lives on this client's UI tree so window
         // handlers reach it through their `UiOwner` loan.
         self.ui.ui_owner.skirmish_setup()
-    }
-
-    pub fn set_host_command_authority(
-        &mut self,
-        sink: Option<
-            std::sync::Arc<
-                dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync,
-            >,
-        >,
-    ) {
-        self.input.host_command_authority = sink;
-    }
-
-    pub fn host_command_authority(
-        &self,
-    ) -> Option<
-        &(dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync),
-    > {
-        self.input.host_command_authority.as_deref()
     }
 
 

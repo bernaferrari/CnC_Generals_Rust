@@ -5,21 +5,21 @@ impl GameClient {
     ///
     /// C++ script camera letterbox residual without dual-owning Main RenderPipeline 3D draw.
     pub fn apply_presentation_cinematic_letterbox(&mut self, enabled: bool) {
-        self.scripts.display.fx_mut().set_letterbox_enabled(enabled);
+        self.script_display.fx_mut().set_letterbox_enabled(enabled);
     }
 
     /// C++ `W3DDisplay::renderLetterBox` fade (LETTER_BOX_FADE_TIME = 1000 ms).
     pub fn letterbox_overlay_fade(&self) -> f32 {
         const LETTER_BOX_FADE_TIME_MS: f32 = 1000.0;
-        let Some(start) = self.scripts.display.fx().letterbox_fade_start_time else {
-            return if self.scripts.display.fx().letterbox_enabled() {
+        let Some(start) = self.script_display.fx().letterbox_fade_start_time else {
+            return if self.script_display.fx().letterbox_enabled() {
                 1.0
             } else {
                 0.0
             };
         };
         let t = (start.elapsed().as_millis() as f32 / LETTER_BOX_FADE_TIME_MS).clamp(0.0, 1.0);
-        if self.scripts.display.fx().letterbox_enabled() {
+        if self.script_display.fx().letterbox_enabled() {
             t
         } else {
             1.0 - t
@@ -27,7 +27,7 @@ impl GameClient {
     }
 
     pub fn letterbox_overlay_enabled(&self) -> bool {
-        self.scripts.display.fx().letterbox_enabled()
+        self.script_display.fx().letterbox_enabled()
     }
 
     /// Apply presentation military caption residual to InGameUI subsystem.

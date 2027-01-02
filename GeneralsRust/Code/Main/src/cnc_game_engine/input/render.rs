@@ -1083,13 +1083,13 @@ impl CnCGameEngine {
         // C++ W3DDisplay::takeScreenShot writes user-data sshotNNN.bmp of the backbuffer.
         if let Some(path) = self
             .control.game_client
-            .script_display_receiver()
+            .script_display_mut()
             .fx_mut()
             .take_pending_screenshot()
             && !self
                 .control
                 .game_client
-                .script_display_receiver()
+                .script_display_mut()
                 .fx_mut()
                 .write_backbuffer_screenshot(&path)
         {
@@ -1098,13 +1098,13 @@ impl CnCGameEngine {
         // C++ WW3D::Toggle_Movie_Capture("Movie", 30) dumps the presented framebuffer.
         if self
             .control.game_client
-            .script_display_receiver()
+            .script_display_mut()
             .fx_mut()
             .is_movie_capture_enabled()
         {
             if !self
                 .control.game_client
-                .script_display_receiver()
+                .script_display_mut()
                 .fx_mut()
                 .write_backbuffer_movie_frame()
             {

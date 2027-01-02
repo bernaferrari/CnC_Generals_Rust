@@ -108,7 +108,6 @@ impl GameLogic {
             self.record_script_message(resolve_text(&mut ui, label)?);
             Ok(())
         })?;
-        self.deliver_script_audio(hooks);
         self.deliver_camera_focus(hooks, &mut ui)?;
         self.deliver_camera_route(hooks)?;
         self.apply_camera_motion(hooks.take_camera_motion());
@@ -134,22 +133,6 @@ impl GameLogic {
     fn record_script_message(&mut self, text: String) {
         self.broadcast_script(text.clone());
         self.scenario.scripting.new_script_messages.push(text);
-    }
-
-    fn deliver_script_audio(&mut self, hooks: &MissionScriptHooks) {
-        let (sounds, events) = hooks.take_audio();
-        for sound in sounds {
-            self.play_ui_sound(&sound);
-        }
-
-        for sound in events {
-            let translated = translate_audio_event(&sound.sound_name);
-            let mut event = AudioEventRequest::new(translated);
-            if let Some(pos) = sound.position {
-                event = event.with_position(pos);
-            }
-            self.queue_audio_event(event);
-        }
     }
 
     fn deliver_camera_focus(
@@ -605,30 +588,18 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
     ) {
         if let Some(enabled) = hooks.drain_superweapon_display_enabled_updates().pop() {
-            #[cfg(feature = "game_client")]
-            game_client::core::script_action_handler::script_set_superweapon_display_enabled(
-                enabled,
-            );
             self.mission.script_hud.script_superweapon_display_enabled = enabled;
         }
 
         for mutation in hooks.drain_superweapon_object_display_mutations() {
             match mutation {
                 SuperweaponObjectDisplayMutation::Hide { object_id } => {
-                    #[cfg(feature = "game_client")]
-                    game_client::core::script_action_handler::script_hide_object_superweapon_display(
-                        object_id as generals_game_domain::primitives::ObjectID,
-                    );
                     self.mission
                         .script_hud
                         .script_superweapon_hidden_objects
                         .insert(ObjectId(object_id));
                 }
                 SuperweaponObjectDisplayMutation::Show { object_id } => {
-                    #[cfg(feature = "game_client")]
-                    game_client::core::script_action_handler::script_show_object_superweapon_display(
-                        object_id as generals_game_domain::primitives::ObjectID,
-                    );
                     self.mission
                         .script_hud
                         .script_superweapon_hidden_objects

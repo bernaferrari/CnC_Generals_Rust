@@ -530,7 +530,6 @@ impl CnCGameEngine {
             logic_frame: meta.map_or(self.game_logic.timing.frame, |m| m.frame),
             client_frame: self.control.game_client.get_frame(),
         };
-        let mode = self.receiving_menu_world_facts().game_mode;
         let mut snapshot;
         let mut live;
         let world: &mut dyn NativeClientWorld =
@@ -550,9 +549,7 @@ impl CnCGameEngine {
         let step = self
             .control
             .game_client
-            .try_begin_presentation_shell_with_owned_visual_time_and_ambient(
-                delta, frames, &materials, mode, world,
-            )
+            .begin_presentation_shell(delta, frames, &materials, world)
             .map_err(|error| format!("Client prefix failed: {error}"))?;
         self.application
             .native_display

@@ -9,7 +9,7 @@
 //! Live mission / EVA / script speech is **not** played through this module.
 //! Both C++ and the Rust live path play speech as `AT_Streaming` via
 //! `AudioManager::add_audio_event` (C++ `MilesAudioManager::playAudioEvent`;
-//! Rust `script_action_handler::speech_play` → `TheAudio`). This registry/queue
+//! Main's `MissionScriptActionHandler::speech_play` → `TheAudio`). This registry/queue
 //! port is dormant. Do not rewrite it for live-path parity.
 
 use crate::common::owned_lock::{OwnedReadGuard, OwnedWriteGuard};

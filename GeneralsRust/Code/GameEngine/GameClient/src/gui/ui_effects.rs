@@ -3,7 +3,7 @@
 //! The receiving `GameClient` lends its UI state, audio, text and message
 //! queue for a single call. Nothing here outlives that call.
 
-use crate::core::script_action_handler::ScriptDisplayReceiver;
+use crate::core::script_display::ScriptDisplay;
 use crate::gui::ingame_ui::InGameUi;
 use crate::gui::callbacks::diplomacy::{DiplomacyCallbacks, DiplomacyWorldFacts};
 use crate::gui::callbacks::menu_callbacks::MenuCallbackRecipients;
@@ -34,7 +34,7 @@ pub struct UiEffects<'a> {
     pub(crate) menu_world: Option<MenuWorldFacts>,
     pub diplomacy_world: Option<&'a DiplomacyWorldFacts>,
     pub(crate) menu_host: Option<&'a mut MenuHostMailbox>,
-    pub(crate) script_display: Option<&'a mut ScriptDisplayReceiver>,
+    pub(crate) script_display: Option<&'a mut ScriptDisplay>,
 }
 
 impl<'effects> UiEffects<'effects> {
@@ -65,7 +65,7 @@ impl<'effects> UiEffects<'effects> {
         let mut ui = InGameUi::default();
         let mut menu_manager = crate::gui::callbacks::menu_callbacks::MenuManager::new();
         let mut menu_host = MenuHostMailbox::default();
-        let mut script_display = ScriptDisplayReceiver::default();
+        let mut script_display = ScriptDisplay::default();
         operation(&mut UiEffects {
             ui_owner: Some(&owner),
             ui: Some(&mut ui),
@@ -114,7 +114,7 @@ impl<'effects> UiEffects<'effects> {
 
     pub(crate) fn script_display_and_mouse(
         &mut self,
-    ) -> (&mut ScriptDisplayReceiver, Option<&mut Mouse>) {
+    ) -> (&mut ScriptDisplay, Option<&mut Mouse>) {
         (
             self.script_display
                 .as_deref_mut()
@@ -123,7 +123,7 @@ impl<'effects> UiEffects<'effects> {
         )
     }
 
-    pub(crate) fn script_display(&mut self) -> &mut ScriptDisplayReceiver {
+    pub(crate) fn script_display(&mut self) -> &mut ScriptDisplay {
         self.script_display_and_mouse().0
     }
 

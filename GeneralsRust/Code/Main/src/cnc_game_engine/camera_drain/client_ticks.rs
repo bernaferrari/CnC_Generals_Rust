@@ -21,10 +21,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             if let Some(ref name) = pres.messages.pending_movie {
-                let started = game_client::core::script_action_handler::play_script_display_movie(
-                    self.control.game_client.script_display_receiver(),
-                    name,
-                );
+                let started = self.control.game_client.script_display_mut().play_movie(name);
                 if !started {
                     log::trace!("presentation movie play deferred/failed: {name}");
                 }

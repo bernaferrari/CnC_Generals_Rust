@@ -76,6 +76,21 @@ impl MissionScriptActionHandler {
         audio.add_audio_event(&event)
     }
 
+    fn play_logical_sound(&self, name: &str, position: Option<[f32; 3]>) {
+        let Some(audio) = self.the_audio() else {
+            return;
+        };
+        let mut event = game_engine::common::audio::AudioEventRts::with_event_name(name);
+        event.set_is_logical_audio(true);
+        if let Some([x, y, z]) = position {
+            event.set_position(&game_engine::common::system::geometry::Coord3D::new(x, y, z));
+        }
+        if let Some(player_index) = self.hooks.script_local_player_index() {
+            event.set_player_index(player_index as i32);
+        }
+        audio.add_audio_event(&event);
+    }
+
     /// C++ `ScriptActions::doSoundPlayFromNamed` (ScriptActions.cpp:2723-2733):
     /// `AudioEventRTS(soundName, pUnit->getID())` + `setIsLogicalAudio(true)`.
     fn play_named_sound_through_the_audio(&self, name: &str, object_id: u32) -> u32 {
@@ -122,45 +137,15 @@ impl ScriptActionHandler for MissionScriptActionHandler {
         Ok(())
     }
 
-    #[cfg(feature = "game_client")]
+    /// C++ `ScriptActions::doPlaySoundEffect`.
     fn play_sound_effect(&self, sound: &str) -> GameLogicResult<()> {
-        // Live GAME_SHELL installs this handler (initialize_scripts), not
-        // GameClientScriptActionHandler. C++ PLAY_SOUND_EFFECT always reaches
-        // TheAudio via doPlaySoundEffect (setIsLogicalAudio + local player).
-        // Do not drain a second unlocal world_sfx_event / rodio play.
-
-        game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
-            self.world
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .as_ref(),
-        )
-        .play_sound_effect(sound)
-    }
-
-    #[cfg(feature = "game_client")]
-    fn play_sound_effect_at(&self, sound: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
-        game_client::core::script_action_handler::GameClientScriptActionHandler::for_world(
-            self.world
-                .as_ref()
-                .and_then(std::sync::Weak::upgrade)
-                .as_ref(),
-        )
-        .play_sound_effect_at(sound, x, y, z)
-    }
-
-    #[cfg(not(feature = "game_client"))]
-    fn play_sound_effect(&self, sound: &str) -> GameLogicResult<()> {
-        self.hooks.push_sound(sound.to_owned());
+        self.play_logical_sound(sound, None);
         Ok(())
     }
 
-    #[cfg(not(feature = "game_client"))]
+    /// C++ `ScriptActions::doPlaySoundEffectAt`. The position is Z-up.
     fn play_sound_effect_at(&self, sound: &str, x: f32, y: f32, z: f32) -> GameLogicResult<()> {
-        self.hooks.push_sound_event(ScriptSoundEvent {
-            sound_name: sound.to_owned(),
-            position: Some(camera_coord3d_to_world(x, y, z)),
-        });
+        self.play_logical_sound(sound, Some([x, y, z]));
         Ok(())
     }
 

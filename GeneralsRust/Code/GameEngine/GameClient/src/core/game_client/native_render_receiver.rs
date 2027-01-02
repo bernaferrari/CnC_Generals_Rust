@@ -848,7 +848,7 @@ pub struct NativeUiParts<'a> {
 
 impl GameClient {
     pub fn borrow_native_frame(&mut self) -> NativeFrameParts<'_> {
-        let display = self.script_display_receiver().fx().draw_facts();
+        let display = self.script_display_mut().fx().draw_facts();
         let fade = self.letterbox_overlay_fade();
         let caption = self.captions.cinematic_text.as_deref()
             .filter(|_| self.captions.cinematic_overlay_frames > 0)
@@ -862,7 +862,7 @@ impl GameClient {
             hints: self.effects.command_hints.snapshot(self.frame),
             frame: self.frame,
             overlay: NativeDisplayOverlay {
-                fx: self.scripts.display.fx_mut(),
+                fx: self.script_display.fx_mut(),
                 fade,
                 caption,
             },

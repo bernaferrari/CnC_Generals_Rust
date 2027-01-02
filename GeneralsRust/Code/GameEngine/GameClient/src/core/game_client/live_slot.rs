@@ -204,7 +204,7 @@ impl GameClient {
                 ui_owner: Some(&self.ui.ui_owner),
                                 campaign_manager: Some(&mut self.shell.campaign_manager),
                 menu_host: Some(&mut self.shell.menu_host),
-                script_display: Some(&mut self.scripts.display),
+                script_display: Some(&mut self.script_display),
                 ..crate::gui::ui_effects::UiEffects::new(emitted)
             },
             &mut self.input.message_stream,

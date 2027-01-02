@@ -4,7 +4,7 @@ impl GameClient {
 
     fn update_display_only(&mut self) -> GameClientResult<()> {
         // Main presents this receiver's DisplayFxState through its own WGPU overlay.
-        self.scripts.display.update_native_movie();
+        self.script_display.update_movie();
         Ok(())
     }
 

@@ -25,9 +25,6 @@ use crate::ClientInstant as Instant;
 use glam;
 
 use crate::core::Region3D;
-use crate::core::script_action_handler::{
-    GameClientScriptActionHandler, reset_script_action_runtime_state,
-};
 use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
     TerrainVisualStub, VideoPlayerSubsystem,
@@ -43,7 +40,6 @@ use crate::gui::ui_state::UiOwner;
 use crate::gui::{InGameUi, UIRenderer};
 use crate::input::*;
 use crate::message_stream::command_list::get_command_list;
-use crate::message_stream::command_router::route_commands_to_gamelogic;
 use crate::message_stream::game_message::GameMessageType;
 use crate::message_stream::GameMessage;
 use crate::network::{NetworkBridgeHandle, is_network_command_message};
@@ -156,9 +152,6 @@ include!("tests.rs");
 mod xfer_client_frame_tests;
 
 #[cfg(test)]
-mod client_clock_tests;
-
-#[cfg(test)]
 mod receiving_client_update_tests;
 
 #[cfg(test)]
@@ -194,5 +187,5 @@ pub(crate) mod global_boundary_fixture;
 #[cfg(test)]
 mod native_draw_icon_policy_tests;
 
-mod script_driver;
-pub use script_driver::close_receiving_game_windows;
+mod windows;
+pub use windows::close_receiving_game_windows;

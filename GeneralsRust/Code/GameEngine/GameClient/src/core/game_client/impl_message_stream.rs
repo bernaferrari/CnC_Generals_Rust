@@ -22,21 +22,6 @@ impl GameClient {
         messages
     }
 
-    pub fn pump_message_stream(&mut self) -> GameClientResult<()> {
-        let playback =
-            game_engine::common::recorder::with_recorder(|recorder| recorder.is_playback())
-                .unwrap_or(false);
-        let messages = self.take_client_messages(playback);
-        if messages.is_empty() {
-            return Ok(());
-        }
-        // Standalone Core retains its original command queue route.
-        route_commands_to_gamelogic(self, messages, self.frame).map_err(|err| {
-            GameClientError::SubsystemError(format!("Failed to route commands: {err}"))
-        })?;
-        Ok(())
-    }
-
     /// Native Main lends the receiving command owner for this operation only.
     /// Do not also publish this batch to Core's independent player queues.
     pub fn pump_message_stream_to_receiving_owner(

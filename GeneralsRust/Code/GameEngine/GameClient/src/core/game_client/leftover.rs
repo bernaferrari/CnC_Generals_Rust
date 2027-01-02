@@ -737,7 +737,7 @@ impl Drop for GameClient {
 
         // Only this client's stream is stopped. The native decoder pool belongs
         // to application services and may still serve a peer GameClient.
-        self.scripts.display.stop_native_movie();
+        self.script_display.stop_movie();
 
         // Subsystems will be dropped automatically through Arc
 

@@ -6,9 +6,6 @@ mod rows;
 
 pub use rows::{Row, rows, save_replay};
 
-use crate::core::script_action_handler::{
-    is_script_display_movie_playing, play_script_display_movie,
-};
 use crate::game_text::GameText;
 use crate::gui::campaign_launch_host_bridge::{
     CampaignCheckpoint, HostCampaignLaunchDescriptor, MenuHostRequest, MenuLaunchSource,
@@ -145,7 +142,7 @@ pub fn tick(effects: &mut UiEffects<'_>) -> CampaignUpdate {
         }
     }
     if effects.score_screen().waiting_for_final_movie
-        && !is_script_display_movie_playing(effects.script_display())
+        && !effects.script_display().is_movie_playing()
     {
         effects.score_screen_mut().waiting_for_final_movie = false;
         effects.ui_mut().clear_hud_messages();
@@ -271,7 +268,7 @@ fn finish_campaign_mission(effects: &mut UiEffects<'_>, report: &mut CampaignUpd
     effects.score_screen_mut().finishes_campaign = true;
     if let Some(movie) = completed_campaign.as_ref().and_then(final_victory_movie) {
         effects.score_screen_mut().waiting_for_final_movie =
-            play_script_display_movie(effects.script_display(), &movie);
+            effects.script_display().play_movie(&movie);
     }
 }
 

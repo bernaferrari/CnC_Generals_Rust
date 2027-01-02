@@ -41,10 +41,9 @@ impl GameClient {
                 draw_group_info: None,
             },
             shell: ClientShell::default(),
-            scripts: ClientScripts::default(),
+            script_display: Default::default(),
             input: ClientInput {
                 message_stream: crate::message_stream::message_stream::MessageStream::new(),
-                host_command_authority: None,
             },
             media: ClientMedia::default(),
             loading: ClientLoading::default(),
@@ -347,24 +346,8 @@ impl GameClient {
                     .into(),
             ));
         }
-        self.reset_with_popup_retirement(|client| {
-            let _ = client.clear_owned_popup_message();
-        })
-    }
-
-    fn reset_with_popup_retirement(
-        &mut self,
-        retire_popup: impl FnOnce(&mut Self),
-    ) -> GameClientResult<()> {
         self.pending_drawable_post_process_order = None;
         self.loading.load_screen.movies.reset();
-        self.reset_with_window_owner(retire_popup)
-    }
-
-    fn reset_with_window_owner(
-        &mut self,
-        retire_popup: impl FnOnce(&mut Self),
-    ) -> GameClientResult<()> {
         self.effects.command_hints.clear();
         self.render.receiving_draw_icon_ui = true;
         self.render.drawable_icon_camera = None;
@@ -380,14 +363,14 @@ impl GameClient {
         self.with_ui_effects(None, |effects| {
             crate::gui::callbacks::quit_menu::hide_quit_menu(effects);
         });
-        retire_popup(self);
+        self.clear_owned_popup_message();
 
         self.try_invalidate_presentation_drawable_world()?;
 
         // Reset subsystems
-        self.scripts.display.stop_native_movie();
+        self.script_display.stop_movie();
         self.subsystem_manager
-            .reset_all(self.scripts.display.fx_mut(), &self.environment.lighting)?;
+            .reset_all(self.script_display.fx_mut(), &self.environment.lighting)?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
         // (GameClient.cpp:450).
         let world = self
@@ -549,7 +532,7 @@ impl GameClient {
         if let Some(device) = self.audio.native_audio_device.as_ref() {
             crate::video_player::bind_video_slot_movie_audio_device(&video_player_slot, device);
         }
-        self.scripts.display
+        self.script_display
             .bind_video_player_slot(video_player_slot.clone());
         self.loading.load_screen.movies.bind_video_player(video_player_slot);
         // Definitions have been loaded; construction itself publishes nothing.
@@ -735,7 +718,6 @@ impl GameClient {
         // bind_visual_world into the exact admitted world; installing them
         // here would select whatever world happened to be active during
         // client initialization.
-        self.install_core_nonwindow_script_services();
 
         self.effects.snow_base_definition =
             game_engine::common::ini::ini_weather::get_base_weather_setting()
@@ -773,17 +755,6 @@ impl GameClient {
             })?;
         }
         Ok(())
-    }
-
-    fn install_core_nonwindow_script_services(&self) {
-        if let Ok(mut engine_guard) = gamelogic::get_script_engine().write() {
-            if let Some(engine) = engine_guard.as_mut() {
-                let world = engine.owning_world_services();
-                engine.set_action_handler(Some(Arc::new(GameClientScriptActionHandler::for_world(
-                    world.as_ref(),
-                ))));
-            }
-        }
     }
 
     pub fn reset_message_stream(&mut self) -> GameClientResult<()> {
@@ -864,16 +835,14 @@ impl GameClient {
         }
     }
 
-    pub fn script_display_receiver(
-        &mut self,
-    ) -> &mut crate::core::script_action_handler::ScriptDisplayReceiver {
-        &mut self.scripts.display
+    pub fn script_display_mut(&mut self) -> &mut crate::core::script_display::ScriptDisplay {
+        &mut self.script_display
     }
 
     pub fn take_pending_display_mode(
         &mut self,
     ) -> Option<crate::display::display_fx::PendingDeviceMode> {
-        self.scripts.display.take_pending_device_mode()
+        self.script_display.fx_mut().take_pending_device_mode()
     }
 
     pub fn clear_owned_popup_message(&mut self) -> Option<(bool, bool)> {
@@ -943,7 +912,7 @@ impl GameClient {
             campaign_manager: Some(&mut self.shell.campaign_manager),
             menu_world,
             menu_host: Some(&mut self.shell.menu_host),
-            script_display: Some(&mut self.scripts.display),
+            script_display: Some(&mut self.script_display),
             ..crate::gui::ui_effects::UiEffects::new(&mut messages)
         };
         let result = operation(&mut effects);

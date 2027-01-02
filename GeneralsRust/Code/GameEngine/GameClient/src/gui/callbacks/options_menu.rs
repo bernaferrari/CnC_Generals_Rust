@@ -547,12 +547,7 @@ pub fn apply_options(
         values.alternate_mouse,
         effects.menu_host.as_deref_mut().map(|host| &mut host.options),
     );
-    let _ = crate::core::script_action_handler::set_script_display_gamma(
-        effects.script_display(),
-        display_gamma,
-        0.0,
-        1.0,
-    );
+    effects.script_display().fx_mut().set_gamma_state(display_gamma, 0.0, 1.0);
     if let Some(reduction) = texture_reduction {
         // The host's hook applies the target to its own renderer and terrain.
         // Without one only the definitions change.
@@ -580,12 +575,13 @@ pub fn apply_options(
     if resolution != old_resolution {
         // C++ OptionsMenu.cpp:1062 `if (TheDisplay->setDisplayMode(...))`.
         let (display, mouse) = effects.script_display_and_mouse();
-        let _ = crate::core::script_action_handler::apply_script_display_mode(
-            display,
-            resolution.0.max(0) as u32,
-            resolution.1.max(0) as u32,
-            32,
-            windowed,
+        display.request_device_mode(
+            crate::display::display_fx::PendingDeviceMode {
+                xres: resolution.0.max(0) as u32,
+                yres: resolution.1.max(0) as u32,
+                bit_depth: 32,
+                windowed,
+            },
             mouse,
         );
     }

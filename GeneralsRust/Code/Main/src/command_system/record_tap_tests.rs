@@ -869,13 +869,6 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
             let mut client = game_client::core::GameClient::new().unwrap();
             let mut owner = GameLogic::new();
             let mut peer = GameLogic::new();
-            use std::sync::atomic::{AtomicUsize, Ordering};
-            let ambient_calls = Arc::new(AtomicUsize::new(0));
-            let callback_calls = Arc::clone(&ambient_calls);
-            let mut foreign_client = game_client::core::GameClient::new().unwrap();
-            foreign_client.set_host_command_authority(Some(Arc::new(move |_| {
-                callback_calls.fetch_add(1, Ordering::SeqCst);
-            })));
             let first =
                 GameMessage::with_player(GameMessageType::DoMoveTo(Coord3D::new(12., 0., 4.)), 0);
             let second = GameMessage::with_player(GameMessageType::DoStop, 3);
@@ -899,11 +892,6 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                     .unwrap();
             }
             assert_eq!(deliveries, 1);
-            assert_eq!(
-                ambient_calls.load(Ordering::SeqCst),
-                0,
-                "explicit native handoff must not select the ambient host callback"
-            );
             let batch = owner.timing.replay_pending.take_incoming();
             assert_eq!(batch.len(), 2);
             assert_eq!(batch[0].get_player_index(), 0);
@@ -943,102 +931,6 @@ fn native_client_stream_routes_once_to_receiving_world_without_core_player_queue
                 )
                 .unwrap_err();
             assert!(error.to_string().contains("receiving rejection"));
-            let legacy_error =
-                game_client::message_stream::command_router::route_commands_to_gamelogic(
-                    &foreign_client,
-                    vec![first],
-                    7,
-                )
-                .unwrap_err();
-            assert!(
-                legacy_error
-                    .to_string()
-                    .contains("Player 0 not initialized"),
-                "control premise: standalone Core has no initialized player queue"
-            );
-        },
-    );
-}
-
-#[test]
-#[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
-fn native_world_reset_preserves_foreign_core_callback_and_explicit_command_owner() {
-    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
-        module_path!(),
-        "native_world_reset_preserves_foreign_core_callback_and_explicit_command_owner",
-        || {
-            let foreign_seen = Arc::new(Mutex::new(Vec::new()));
-            let callback_seen = Arc::clone(&foreign_seen);
-            let mut foreign_client = game_client::core::GameClient::new().unwrap();
-            foreign_client.set_host_command_authority(Some(Arc::new(move |messages| {
-                callback_seen
-                    .lock()
-                    .unwrap()
-                    .extend(messages.iter().map(|message| message.get_player_index()));
-            })));
-            let mut client = game_client::core::GameClient::new().unwrap();
-            let mut first = GameLogic::new();
-            let mut second = GameLogic::new();
-            // Constructors and actual resets preserve the
-            // foreign standalone callback rather than replace or clear it.
-            first.reset();
-            second.reset();
-            let foreign = GameMessage::with_player(GameMessageType::DoStop, 0);
-            let error = game_client::message_stream::command_router::route_commands_to_gamelogic(
-                &foreign_client,
-                vec![foreign],
-                7,
-            )
-            .unwrap_err();
-            assert!(error.to_string().contains("Player 0 not initialized"));
-            assert_eq!(
-                *foreign_seen.lock().unwrap(),
-                vec![0],
-                "Main activation must neither overwrite nor clear foreign Core callback"
-            );
-            assert!(first.timing.replay_pending.take_incoming().is_empty());
-            assert!(second.timing.replay_pending.take_incoming().is_empty());
-            let native_first = GameMessage::with_player(GameMessageType::DoStop, 3);
-            client
-                .message_stream_mut()
-                .append_message_value(native_first.clone());
-            {
-                let (recorder, mut receive) = first.timing.replay_pending.client_message_receiver();
-                client
-                    .pump_message_stream_to_receiving_owner(recorder, &mut receive)
-                    .unwrap();
-            }
-            let first_batch = first.timing.replay_pending.take_incoming();
-            assert_eq!(first_batch.len(), 1);
-            assert_eq!(first_batch[0].get_player_index(), 3);
-            assert!(second.timing.replay_pending.take_incoming().is_empty());
-            let native_second = GameMessage::with_player(GameMessageType::DoStop, 4);
-            client
-                .message_stream_mut()
-                .append_message_value(native_second.clone());
-            {
-                let (recorder, mut receive) = second.timing.replay_pending.client_message_receiver();
-                client
-                    .pump_message_stream_to_receiving_owner(recorder, &mut receive)
-                    .unwrap();
-            }
-            let second_batch = second.timing.replay_pending.take_incoming();
-            assert_eq!(second_batch.len(), 1);
-            assert_eq!(second_batch[0].get_player_index(), 4);
-            assert!(first.timing.replay_pending.take_incoming().is_empty());
-            client
-                .pump_message_stream_to_receiving_owner(
-                    second.timing.replay_pending.recorder_owned(),
-                    &mut |_| panic!("native batch delivered twice"),
-                )
-                .unwrap();
-            assert_eq!(
-                *foreign_seen.lock().unwrap(),
-                vec![0],
-                "native deliveries must not invoke foreign Core callback"
-            );
-            // No clear: the process-isolated test retains the foreign callback
-            // through completion, just as production preserves its ownership.
         },
     );
 }
