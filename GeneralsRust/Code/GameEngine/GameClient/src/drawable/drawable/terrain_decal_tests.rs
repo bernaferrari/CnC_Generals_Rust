@@ -169,7 +169,7 @@ fn receiving_no_draw_decal_fade_is_frozen_including_actual_cu_only() {
             let initial = fade(first);
             let saved = capture(first);
             basic(&mut restored, id)
-                .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
+                .apply_archive(&saved, None, true, &DrawableIconTemplates::default())
                 .unwrap();
             assert_eq!(capture(basic(&mut restored, id)), saved);
             let mut particles = ParticleSystemManager::new();
@@ -311,7 +311,7 @@ fn native_decal_archive_applies_conditions_before_decal_and_continues_fade() {
         "save cannot dispatch decal callbacks"
     );
     basic(&mut restored, id)
-        .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&saved, None, true, &DrawableIconTemplates::default())
         .unwrap();
     assert_eq!(
         restored_events.sequence.load(Ordering::SeqCst),
@@ -321,7 +321,7 @@ fn native_decal_archive_applies_conditions_before_decal_and_continues_fade() {
     assert_eq!(capture(basic(&mut restored, id)), saved);
     let before_reload = restored_events.sequence.load(Ordering::SeqCst);
     basic(&mut restored, id)
-        .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&saved, None, true, &DrawableIconTemplates::default())
         .unwrap();
     assert_eq!(
         restored_events.sequence.load(Ordering::SeqCst),

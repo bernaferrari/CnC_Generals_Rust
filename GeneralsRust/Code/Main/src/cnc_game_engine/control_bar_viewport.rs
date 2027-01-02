@@ -232,7 +232,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             log::warn!("native timer observation skipped: missing receiving callback services");
             return;
         };
-        effects.ui_mut().observe_named_timer_counters(counters);
+        effects.ui_mut().live_hud.observe_named_timer_counters(counters);
     }
     fn cameo_flash(&mut self, command_button_name: &str, flash_count: i32) {
         self.bar.start_cameo_flash(command_button_name, flash_count);
@@ -242,21 +242,21 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             log::warn!("native timer action skipped: missing receiving callback services");
             return;
         };
-        effects.ui_mut().add_named_timer(name, text, countdown);
+        effects.ui_mut().live_hud.add_named_timer(name, text, countdown);
     }
     fn remove_named_timer(&mut self, name: &str) {
         let Some(effects) = self.window_effects.as_mut() else {
             log::warn!("native timer action skipped: missing receiving callback services");
             return;
         };
-        effects.ui_mut().remove_named_timer(name);
+        effects.ui_mut().live_hud.remove_named_timer(name);
     }
     fn show_named_timer_display(&mut self, show: bool) {
         let Some(effects) = self.window_effects.as_mut() else {
             log::warn!("native timer action skipped: missing receiving callback services");
             return;
         };
-        effects.ui_mut().show_named_timer_display(show);
+        effects.ui_mut().live_hud.show_named_timers(show);
     }
     fn hud_message(&mut self, text: &str, logic_frame: u32) {
         let Some(effects) = self.window_effects.as_mut() else {
@@ -272,8 +272,7 @@ impl crate::game_logic::ScriptUiEffects for NativeScriptUi<'_> {
             log::warn!("native placement query skipped: missing receiving callback services");
             return false;
         };
-        let ui = effects.ui();
-        ui.get_pending_place_template().is_some() || ui.get_pending_place_source_object_id() != 0
+        effects.ui().pending_place().is_some()
     }
     fn admit_command_hint_client_frame(&mut self, frame: Option<u32>) {
         self.command_hint_frame = frame;

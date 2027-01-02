@@ -29,6 +29,7 @@ fn sync_entry(
         body_damage_state: 0,
         kind_names: std::sync::Arc::new(Vec::new()),
         team_color: [1.0, 1.0, 1.0, 1.0],
+        hotkey_group: -1,
         effectively_stealthed: false,
         scene_hidden_by_stealth: false,
         health_current: 0.0,

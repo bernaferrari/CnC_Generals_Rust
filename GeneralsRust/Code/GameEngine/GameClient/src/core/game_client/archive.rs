@@ -305,7 +305,7 @@ impl GameClient {
                 &entry.drawable,
                 self.audio.native_audio_device.as_ref(),
                 native_receiving,
-                self.effects.owned_world_animations.drawable_icon_content(self.input.authority),
+                &self.effects.owned_world_animations.icon_templates,
             )?;
 
             if native_receiving {

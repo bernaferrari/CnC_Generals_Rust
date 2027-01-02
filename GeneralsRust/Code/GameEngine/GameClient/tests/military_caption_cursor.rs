@@ -1,7 +1,8 @@
 #![cfg(not(target_arch = "wasm32"))]
 use game_client_rust::gui::{UIRenderer, UiState};
 use game_client_rust::{
-    core::{game_client::GameClient, subsystems::InGameUISubsystem},
+    core::game_client::GameClient,
+    gui::ingame_ui::InGameUi,
     game_text::GameText,
 };
 use gamelogic::system::engine_stores::{new_world_services, with_world_services};
@@ -113,11 +114,11 @@ fn usa01_caption_cursor_uses_final_row_metrics_on_a_cropped_surface() {
         renderer.set_screen_size(WIDTH, HEIGHT);
         let mut client = GameClient::new().unwrap();
         client.set_ui_renderer(renderer);
-        let mut ui = InGameUISubsystem::default();
+        let mut ui = InGameUi::default();
         let mut manager = UiState::new();
         manager.admit_game_text(Arc::new(RwLock::new(text)));
         assert_eq!(manager.fetch_game_text(LABEL), source);
-        ui.push_military_subtitle(LABEL, 10000, 1, &mut manager);
+        ui.push_military_subtitle(LABEL, 10000, 1, &manager);
         client.set_in_game_ui_subsystem(ui);
 
         for frame in 1..190 {

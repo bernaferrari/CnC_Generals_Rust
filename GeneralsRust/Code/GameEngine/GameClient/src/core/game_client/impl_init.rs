@@ -24,16 +24,8 @@ impl GameClient {
         ));
     }
 
-    /// Creates a new GameClient instance
+    /// A client with no subsystems. Publishes no global state.
     pub fn new() -> GameClientResult<Self> {
-        Self::new_with_input_authority(ClientInputAuthority::StandaloneCore)
-    }
-
-    /// Construction chooses the runtime owner but installs no translators or
-    /// global state. The role remains fixed for this client's lifetime.
-    pub fn new_with_input_authority(
-        input_authority: ClientInputAuthority,
-    ) -> GameClientResult<Self> {
         #[cfg(test)]
         crate::test_support::ensure_ambient_host();
         let ui_owner = UiOwner::new();
@@ -52,7 +44,6 @@ impl GameClient {
             scripts: ClientScripts::default(),
             input: ClientInput {
                 message_stream: crate::message_stream::message_stream::MessageStream::new(),
-                authority: input_authority,
                 host_command_authority: None,
             },
             media: ClientMedia::default(),
@@ -78,7 +69,6 @@ impl GameClient {
             },
             visual_world: None,
             captions: ClientCaptions::default(),
-            drawable_manager: crate::drawable::DrawableManager::new(),
             host_contained_flash_queue: Vec::new(),
             client_random: game_engine::common::random_value::RandomState::default(),
             drawables: crate::core::scene_access::SceneOwner::new(NativeDrawableWorld::new()),
@@ -240,9 +230,6 @@ impl GameClient {
             std::sync::Arc::clone(&self.drawables.tracer_ray)
                 as std::sync::Arc<dyn std::any::Any + Send + Sync>,
         );
-        if self.input.authority == ClientInputAuthority::StandaloneCore {
-            crate::fx_list::register_fx_list_manager_bridge_for_world(visual_world.world_services());
-        }
         crate::drawable::logic_visual_hooks::ensure_logic_draw_hooks_in(
             visual_world.world_services(),
         );
@@ -288,7 +275,6 @@ impl GameClient {
         self.drawables.ray_effects.reset();
         self.drawables.fx.scene = Default::default();
         self.drawables.tracer_ray.clear();
-        self.drawables.beacons = Default::default();
         self.drawables.owned_laser_order.clear();
         self.drawables.drawable_object_map.clear();
         self.drawables.presentation_direct_drawable_bindings.clear();
@@ -296,7 +282,6 @@ impl GameClient {
         self.shadows.map.clear();
         self.timing.rendered_object_count = 0;
         self.render.render_bridge.reset_world_after_drawable_retirement();
-        self.drawable_manager.clear_drawables();
         // Particle/native retirement has succeeded; clear both playback and
         // transport now, before another world can be installed or rendered.
         self.clear_world_animation_runtime_after_retirement()?;
@@ -329,7 +314,7 @@ impl GameClient {
         let ui = self.subsystem_manager.in_game_ui.as_mut();
         self.effects.owned_world_animations.clear_runtime();
         if let Some(ui) = ui {
-            ui.replace_world_anims_from_presentation(&[]);
+            ui.world_anims.clear();
         }
         Ok(())
     }
@@ -404,8 +389,7 @@ impl GameClient {
         self.subsystem_manager
             .reset_all(self.scripts.display.fx_mut(), &self.environment.lighting)?;
         // C++ GameClient::reset unconditionally calls TheEva->reset
-        // (GameClient.cpp:450); ClientInputAuthority only decides who owns
-        // camera input, not whether this client owns an EVA speaker.
+        // (GameClient.cpp:450).
         let world = self
             .visual_world
             .as_ref()
@@ -673,17 +657,6 @@ impl GameClient {
 
     pub fn init_game_subsystems(&mut self) -> GameClientResult<()> {
         crate::snow::register_weather_definition_parser();
-        if self.input.authority == ClientInputAuthority::StandaloneCore {
-            {
-                let eva = self
-                    .subsystem_manager
-                    .in_game_ui
-                    .get_or_insert_with(crate::core::subsystems::InGameUISubsystem::default);
-                crate::eva::initialize_eva_system(&mut eva.eva)
-            }.map_err(|err| {
-                GameClientError::SubsystemError(format!("Eva init failed: {err}"))
-            })?;
-        }
         if self.subsystem_manager.terrain_visual.is_none() {
             let mut terrain_visual = TerrainVisualStub::default();
             terrain_visual.init()?;
@@ -726,9 +699,6 @@ impl GameClient {
 
         init_fx_list_store()
             .map_err(|e| GameClientError::SubsystemError(format!("FXList init failed: {e}")))?;
-        if self.input.authority == ClientInputAuthority::StandaloneCore {
-            crate::fx_list::register_fx_list_manager_bridge();
-        }
         crate::effects::particle_manager::initialize_particle_system_manager(
             &mut self.drawables.particles,
         );
@@ -871,16 +841,6 @@ impl GameClient {
         self.environment.lighting.clone_from(lighting);
     }
 
-    /// Transfer a local demo TOD input to the GameLogic instance driving this client.
-    pub fn take_requested_session_time_of_day(
-        &mut self,
-    ) -> Option<game_engine::common::ini::TimeOfDay> {
-        self.subsystem_manager
-            .in_game_ui
-            .as_mut()
-            .and_then(|ui| ui.requested_session_time_of_day.take())
-    }
-
     pub fn take_host_options_requests(
         &mut self,
     ) -> Vec<crate::gui::options_host_bridge::HostOptionsRequest> {
@@ -905,7 +865,7 @@ impl GameClient {
     }
     pub fn reset_receiving_menu_placement(&mut self) {
         if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            ui.reset_menu_placement();
+            ui.place_build_available(None, None);
         }
     }
 
@@ -960,7 +920,7 @@ impl GameClient {
 
     fn ensure_receiving_in_game_ui(&mut self) {
         if self.subsystem_manager.in_game_ui.is_none() {
-            self.set_in_game_ui_subsystem(InGameUISubsystem::default());
+            self.set_in_game_ui_subsystem(InGameUi::default());
         }
     }
 
@@ -1092,9 +1052,7 @@ mod load_screen_latch_owner_tests {
     #[test]
     fn host_legal_notice_is_localized_and_quick_start_does_not_block() {
         let make_client = || {
-            let mut client = GameClient::new_with_input_authority(
-                super::ClientInputAuthority::NativeHosted,
-            ).unwrap();
+            let mut client = GameClient::new().unwrap();
             client.ensure_game_text_store().write().unwrap()
                 .replace_map_strings("GUI:EACopyright\n\"Local notice\"\nEND\n");
             client

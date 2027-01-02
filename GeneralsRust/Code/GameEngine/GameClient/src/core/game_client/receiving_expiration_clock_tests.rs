@@ -1,6 +1,6 @@
 //! Original Drawable deadlines use Logic time; flashing uses Client time.
 use super::*;
-use crate::drawable::drawable::{BasicDrawableArchive, DisabledIconContent};
+use crate::drawable::drawable::{BasicDrawableArchive, DrawableIconTemplates};
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
 use game_engine::common::thing::module::{BaseModuleData, ModuleInterfaceType};
 use crate::drawable::update::AnimatedParticleSysBoneClientUpdateModule;

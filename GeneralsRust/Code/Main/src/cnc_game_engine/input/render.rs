@@ -395,7 +395,7 @@ impl CnCGameEngine {
                     let in_waypoint_mode = self.orders.sticky_waypoint_mode
                         || self.keyboard.keys_pressed.contains(&Key::Named(NamedKey::Alt));
                     // Main's receiving hover catalog stores a host ObjectId.
-                    let hovered = ui.get_moused_over_drawable_id();
+                    let hovered = ui.hovered_object_id();
                     let hovered = (!in_waypoint_mode && hovered != 0)
                         .then(|| self.control.game_client.get_drawable_for_object(hovered))
                         .flatten()
@@ -666,7 +666,7 @@ impl CnCGameEngine {
             let hovered_drawable = self
                 .control.game_client
                 .in_game_ui_subsystem()
-                .map(|ui| ui.get_moused_over_drawable_id())
+                .map(|ui| ui.hovered_object_id())
                 .filter(|id| *id != 0);
             #[cfg(not(feature = "game_client"))]
             let hovered_drawable = None;

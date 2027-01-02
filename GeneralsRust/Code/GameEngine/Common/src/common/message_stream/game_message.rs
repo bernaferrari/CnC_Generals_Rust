@@ -661,21 +661,6 @@ impl GameMessage {
     }
 }
 
-/// Helper function to build a 2D region from anchor and destination points
-pub fn build_region(anchor: &ICoord2D, dest: &ICoord2D) -> IRegion2D {
-    let min_x = anchor.x.min(dest.x);
-    let max_x = anchor.x.max(dest.x);
-    let min_y = anchor.y.min(dest.y);
-    let max_y = anchor.y.max(dest.y);
-
-    IRegion2D {
-        x: min_x,
-        y: min_y,
-        width: max_x - min_x,
-        height: max_y - min_y,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -722,23 +707,6 @@ mod tests {
         } else {
             panic!("Expected location argument");
         }
-    }
-
-    #[test]
-    fn test_build_region() {
-        let anchor = ICoord2D { x: 100, y: 50 };
-        let dest = ICoord2D { x: 200, y: 150 };
-
-        let region = build_region(&anchor, &dest);
-
-        assert_eq!(region.x, 100);
-        assert_eq!(region.y, 50);
-        assert_eq!(region.width, 100);
-        assert_eq!(region.height, 100);
-
-        // Test with reversed coordinates
-        let region2 = build_region(&dest, &anchor);
-        assert_eq!(region, region2);
     }
 
     #[test]

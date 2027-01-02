@@ -216,13 +216,6 @@ impl CnCGameEngine {
         self.selection.selection_start = None;
         self.selection.selection_start_screen = None;
         self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
-        #[cfg(feature = "game_client")]
-        {
-            self.control.game_client
-                .in_game_ui_subsystem_mut()
-                .expect("receiving InGameUI initialized")
-                .set_selecting(false);
-        }
     }
 
     /// C++ `LookAtXlat` `MSG_META_OPTIONS` `stopScrolling` + `SelectionXlat`
@@ -239,12 +232,7 @@ impl CnCGameEngine {
         }
         #[cfg(feature = "game_client")]
         {
-            return self
-                .control.game_client
-                .in_game_ui_subsystem()
-                .expect("receiving InGameUI initialized")
-                .is_quit_menu_visible()
-                || self.control.game_client.quit_menu_visible();
+            self.control.game_client.quit_menu_visible()
         }
         #[cfg(not(feature = "game_client"))]
         {
@@ -321,18 +309,6 @@ impl CnCGameEngine {
                 },
             );
         }
-        self.sync_host_selecting_flag();
-    }
-
-    pub(in crate::cnc_game_engine) fn sync_host_selecting_flag(&mut self) {
-        #[cfg(feature = "game_client")]
-        {
-            let selecting = self.host_is_selecting();
-            self.control.game_client
-                .in_game_ui_subsystem_mut()
-                .expect("receiving InGameUI initialized")
-                .set_selecting(selecting);
-        }
     }
 
     pub(in crate::cnc_game_engine) fn apply_structure_placement_angle(&mut self, angle: f32) {
@@ -342,10 +318,6 @@ impl CnCGameEngine {
         self.game_hud_mut()
             .construction_panel
             .set_structure_placement_facing(angle);
-        #[cfg(feature = "game_client")]
-        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-            ui.set_placement_angle(angle);
-        }
     }
 
     /// C++ `W3DView::screenToTerrain` analog through the live WGPU camera.
@@ -519,7 +491,6 @@ impl CnCGameEngine {
         if !placement_screen_drag_exceeds_threshold(dx, dy) {
             return;
         }
-        self.mirror_structure_placement_end();
         // Measure rotation from the raw press. The offset to the nearest
         // grid intersection must never contribute to the drag direction.
         let start_world = if self.build_grid_mode() == 2 {
@@ -534,18 +505,6 @@ impl CnCGameEngine {
             return;
         }
         self.apply_structure_placement_angle(self.build_drag_yaw(wdx, wdz));
-    }
-
-    fn mirror_structure_placement_end(&mut self) {
-        #[cfg(feature = "game_client")]
-        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-            ui.set_placement_end(Some(
-                game_client::message_stream::game_message::ICoord2D::new(
-                    self.pointer.mouse_position.0 as i32,
-                    self.pointer.mouse_position.1 as i32,
-                ),
-            ));
-        }
     }
 
     pub(in crate::cnc_game_engine) fn handle_left_click(&mut self) {
@@ -576,15 +535,6 @@ impl CnCGameEngine {
                     screen: self.pointer.mouse_position,
                     world: mouse_pos,
                 });
-                #[cfg(feature = "game_client")]
-                if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-                    ui.set_placement_start(Some(
-                        game_client::message_stream::game_message::ICoord2D::new(
-                            self.pointer.mouse_position.0 as i32,
-                            self.pointer.mouse_position.1 as i32,
-                        ),
-                    ));
-                }
                 return;
             }
         }
@@ -907,15 +857,6 @@ impl CnCGameEngine {
                 },
             });
         }
-        #[cfg(feature = "game_client")]
-        self.control.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .trigger_double_click_attack_move_guard_hint((
-                self.pointer.mouse_world_position.x,
-                self.pointer.mouse_world_position.z,
-                self.pointer.mouse_world_position.y,
-            ));
         true
     }
 
@@ -1102,12 +1043,10 @@ impl CnCGameEngine {
             self.selection.selection_start = None;
             self.selection.selection_start_screen = None;
             self.pointer.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
-            self.sync_host_selecting_flag();
             return;
         }
         let marquee_was_visible = self.host_is_selecting();
         self.selection.is_dragging = false;
-        self.sync_host_selecting_flag();
         // SelectionXlat.cpp:918 emits AREA_SELECTION to end the hint.
         // MetaEvent.cpp:563-610 independently derives the release click/region.
         let release_behavior = match std::mem::take(&mut self.pointer.left_click_release_behavior) {
@@ -1169,7 +1108,6 @@ impl CnCGameEngine {
             if placement_screen_drag_exceeds_threshold(drag_dx, drag_dy)
                 && (dx.abs() > f32::EPSILON || dz.abs() > f32::EPSILON)
             {
-                self.mirror_structure_placement_end();
                 self.apply_structure_placement_angle(self.build_drag_yaw(dx, dz));
             }
             let line_end = (line_build
@@ -1598,7 +1536,7 @@ impl CnCGameEngine {
             self.clear_radius_cursor_overlays();
             #[cfg(feature = "game_client")]
             if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-                ui.clear_attack_move_to_mode();
+                ui.set_attack_move_to_mode(false);
             }
             return true;
         }

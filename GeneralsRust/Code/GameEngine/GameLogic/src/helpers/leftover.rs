@@ -178,30 +178,6 @@ impl TheInGameUI {
         }
     }
 
-    /// Snapshot the superweapon strip entries (player index, power name,
-    /// object id, ready frame). GameClient reconciles its InGameUI countdown
-    /// strip against this each frame, mirroring the C++ same-process
-    /// `m_superweapons` map (addSuperweapon / removeSuperweapon).
-    pub fn superweapon_entries(world: Option<&crate::system::engine_stores::WorldServices>) -> Vec<(Int, String, ObjectID, UnsignedInt)> {
-        if let Some(w) = world {
-            let ui = w.in_game_ui();
-            let state = ui.read();
-            return state
-                .superweapons
-                .iter()
-                .map(|entry| {
-                    (
-                        entry.player_index,
-                        entry.power_name.clone(),
-                        entry.object_id,
-                        entry.ready_frame,
-                    )
-                })
-                .collect();
-        }
-        Vec::new()
-    }
-
     pub fn remove_superweapon(
         world: Option<&crate::system::engine_stores::WorldServices>,
         player_index: Int,

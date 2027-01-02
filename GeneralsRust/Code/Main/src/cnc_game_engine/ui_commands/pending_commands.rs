@@ -4,29 +4,10 @@ impl CnCGameEngine {
     /// C++ `TheInGameUI->getGUICommand()` option bits, or `None` when no
     /// GUI command is armed (force-attack then uses current-selection pick).
     pub(super) fn host_armed_gui_command_options(&self) -> Option<u32> {
-        if let Some(kind) = self.orders.pending_map_command.as_ref() {
-            return Some(kind.command_option_bits().unwrap_or(0));
-        }
-        #[cfg(feature = "game_client")]
-        {
-            if let Some(pending) = self
-                .control.game_client
-                .in_game_ui_subsystem()
-                .expect("receiving InGameUI initialized")
-                .get_pending_command()
-            {
-                return Some(pending.options);
-            }
-            if let Some(pending) = self
-                .control.game_client
-                .in_game_ui_subsystem()
-                .expect("receiving InGameUI initialized")
-                .get_pending_special_power()
-            {
-                return Some(pending.options);
-            }
-        }
-        None
+        self.orders
+            .pending_map_command
+            .as_ref()
+            .map(|kind| kind.command_option_bits().unwrap_or(0))
     }
 
     /// C++ `ControlBarCallback.cpp:251-261`: the radar executes an armed
@@ -149,7 +130,7 @@ impl CnCGameEngine {
         }
         // C++ GUICommandTranslator.cpp:471-473: keep selection for one
         // alternate-mouse blank LMB after a completed non-context GUI command.
-        self.host_set_prevent_left_click_deselection(true);
+        self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = true;
 
         let command_type = match kind {
             PendingMapCommand::AttackMove => crate::command_system::CommandType::AttackMoveTo {

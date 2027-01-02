@@ -85,12 +85,6 @@ pub fn font_name(font: &GameFont) -> &str {
     &font.desc.name
 }
 
-/// C++ parity: `GameFont::pointSize` accessor.
-#[inline]
-pub fn font_point_size(font: &GameFont) -> i32 {
-    font.desc.size
-}
-
 /// C++ parity: `GameFont::bold` accessor.
 #[inline]
 pub fn font_is_bold(font: &GameFont) -> bool {

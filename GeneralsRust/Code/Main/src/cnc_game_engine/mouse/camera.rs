@@ -980,7 +980,7 @@ impl CnCGameEngine {
                     self.control.game_client
                         .in_game_ui_subsystem()
                         .expect("receiving InGameUI initialized")
-                        .get_mouse_cursor() as i32
+                        .mouse_cursor() as i32
                 }
                 #[cfg(not(feature = "game_client"))]
                 {
@@ -1073,7 +1073,7 @@ impl CnCGameEngine {
         // C++ SelectionXlat.cpp:425-446 + HintSpy.cpp:26-35 — hover always
         // posts MSG_MOUSEOVER_* even when the cursor icon is unchanged.
         #[cfg(feature = "game_client")]
-        if let Err(error) = self.sync_ingame_mouseover_hint() {
+        if let Err(error) = self.sync_mouse_hover() {
             log::error!("receiving hover unavailable: {error}");
             return;
         }
@@ -1097,41 +1097,6 @@ impl CnCGameEngine {
         }
         self.pointer.last_context_cursor = Some(name);
         self.application.window.set_cursor(icon);
-    }
-
-    /// C++ HintSpy::translate MSG_MOUSEOVER_DRAWABLE_HINT / LOCATION_HINT.
-    #[cfg(feature = "game_client")]
-    fn sync_ingame_mouseover_hint(&mut self) -> Result<(), String> {
-        // C++ InGameUI.cpp:2462 — playback keeps SELECTING/ARROW until the
-        // viewer moves the mouse (LookAtXlat hasMouseMovedRecently, 1s).
-        #[cfg(feature = "game_client")]
-        self.control.game_client.feed_look_at_replay_hover_gate(
-            self.game_logic
-                .timing.replay_pending
-                .recorder_owned()
-                .is_playback(),
-            self.camera.look_at_modes
-                .lookat_has_mouse_moved_recently(self.game_logic.get_current_frame() as u32),
-        );
-        // C++ SelectionXlat.cpp:429 hardcodes getPickTypesForContext(true).
-        let hover = self.host_pick_hover_object_at_cursor();
-        let game_text = self.control.game_client.ensure_game_text_store();
-        let facts = self.receiving_mouseover_facts(hover, &game_text)?;
-        match hover {
-            Some(id) => self.control.game_client.create_mouseover_hint(
-                Some(id.0),
-                false,
-                self.game_logic.get_frame(),
-                &facts,
-            ),
-            None => self.control.game_client.create_mouseover_hint(
-                None,
-                true,
-                self.game_logic.get_frame(),
-                &facts,
-            ),
-        }
-        Ok(())
     }
 
     /// Via `host_resolve_context_cursor_icon`.

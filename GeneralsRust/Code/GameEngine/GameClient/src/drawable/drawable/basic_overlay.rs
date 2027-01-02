@@ -24,7 +24,7 @@ use gamelogic::scripting::get_script_engine;
 use generals_sim::scripting::frame::TFade;
 
 use gamelogic::object::registry::OBJECT_REGISTRY;
-use generals_game_domain::primitives::{NO_HOTKEY_SQUAD, NUM_HOTKEY_SQUADS};
+use generals_game_domain::primitives::NUM_HOTKEY_SQUADS;
 use parking_lot::Mutex;
 use std::error::Error;
 use std::sync::Arc;
@@ -404,67 +404,19 @@ impl BasicDrawable {
             && self.is_local_player_object()
     }
 
-    fn draws_any_ui_text_with_group(&self, group: Option<Option<u8>>) -> bool {
+    /// A selected unit shows its control group and the sign of its formation.
+    fn queue_ui_text_overlay(&mut self) {
         if !self.visibility.selected && !self.presentation.selected {
-            return false;
-        }
-        if group.is_none() || dual_world_registry_unavailable() || self.object_id.is_none() {
-            let group = group.map(|value| value.map(i32::from).unwrap_or(NO_HOTKEY_SQUAD))
-                .unwrap_or(self.presentation.hotkey_group as i32);
-            if group > NO_HOTKEY_SQUAD && group < NUM_HOTKEY_SQUADS as i32 {
-                return true;
-            }
-            return self.presentation.formation_id != 0;
-        }
-        let Some(obj_id) = self.object_id else {
-            return false;
-        };
-        let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-            return false;
-        };
-        let Ok(obj_guard) = obj_arc.read() else {
-            return false;
-        };
-        if !obj_guard.is_locally_controlled() {
-            return false;
-        }
-        if group.flatten().is_some() {
-            return true;
-        }
-        obj_guard.get_formation_id() != FormationID::NONE
-    }
-
-    fn queue_ui_text_overlay(&mut self, group: Option<Option<u8>>) {
-        if !self.draws_any_ui_text_with_group(group) {
             return;
         }
-        self.overlay_data.queue_ui_text = true;
-        if group.is_none() || dual_world_registry_unavailable() || self.object_id.is_none() {
-            let group = group.map(|value| value.map(i32::from).unwrap_or(NO_HOTKEY_SQUAD))
-                .unwrap_or(self.presentation.hotkey_group as i32);
-            if group > NO_HOTKEY_SQUAD && group < NUM_HOTKEY_SQUADS as i32 {
-                self.overlay_data.group_numeral = Some(group as u8);
-            }
-            if self.presentation.formation_id != 0 {
-                self.overlay_data.show_formation = true;
-            }
-            return;
+        let group = i32::from(self.presentation.hotkey_group);
+        let in_group = (0..NUM_HOTKEY_SQUADS as i32).contains(&group);
+        let in_formation = self.presentation.formation_id != 0;
+        if in_group {
+            self.overlay_data.group_numeral = Some(group as u8);
         }
-        let Some(obj_id) = self.object_id else {
-            return;
-        };
-        let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-            return;
-        };
-        let Ok(obj_guard) = obj_arc.read() else {
-            return;
-        };
-        if let Some(group_number) = group.flatten() {
-            self.overlay_data.group_numeral = Some(group_number);
-        }
-        if obj_guard.get_formation_id() != FormationID::NONE {
-            self.overlay_data.show_formation = true;
-        }
+        self.overlay_data.show_formation |= in_formation;
+        self.overlay_data.queue_ui_text |= in_group || in_formation;
     }
 
     fn clear_icon_ui_overlay(&mut self) {
@@ -893,20 +845,13 @@ impl BasicDrawable {
         self.draw_icon_ui_with_policy(TheGameLogic::get_draw_icon_ui());
     }
 
-    /// Native Main supplies the driving session flag; standalone callers keep
-    /// the explicit Core wrapper above. This does not publish a second flag.
     pub fn draw_icon_ui_with_policy(&mut self, draw_icon_ui: bool) {
-        self.draw_icon_ui_with_group(draw_icon_ui, None);
+        self.draw_icon_ui_with_camera(draw_icon_ui, None);
     }
 
-    pub fn draw_icon_ui_with_group(&mut self, draw_icon_ui: bool, group: Option<Option<u8>>) {
-        self.draw_icon_ui_with_group_and_camera(draw_icon_ui, group, None);
-    }
-
-    pub(crate) fn draw_icon_ui_with_group_and_camera(
+    pub(crate) fn draw_icon_ui_with_camera(
         &mut self,
         draw_icon_ui: bool,
-        group: Option<Option<u8>>,
         camera: Option<&DrawableIconCamera>,
     ) {
         // C++ `setStealthLook` is independent of drawIconUI. Friendly cloak
@@ -958,27 +903,11 @@ impl BasicDrawable {
         self.draw_caption();
         self.draw_construct_percent(camera);
 
-        let is_dead = if group.is_none() || dual_world_registry_unavailable() {
-            self.presentation.health_pct <= 0.0
-                || self
-                    .presentation.kind_names
-                    .iter()
-                    .any(|k| k == "IgnoredInGui" || k.eq_ignore_ascii_case("ignoredingui"))
-        } else {
-            let Some(obj_id) = self.object_id else {
-                self.mark_overlay_visible_if_any_chrome();
-                return;
-            };
-            let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) else {
-                self.mark_overlay_visible_if_any_chrome();
-                return;
-            };
-            let Ok(obj_guard) = obj_arc.read() else {
-                return;
-            };
-            obj_guard.is_effectively_dead()
-                || obj_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::IgnoredInGui)
-        };
+        let is_dead = self.presentation.health_pct <= 0.0
+            || self
+                .presentation.kind_names
+                .iter()
+                .any(|kind| kind.eq_ignore_ascii_case("IgnoredInGui"));
 
         if is_dead {
             self.clear_healing_icons();
@@ -986,7 +915,7 @@ impl BasicDrawable {
             return;
         }
 
-        self.queue_ui_text_overlay(group);
+        self.queue_ui_text_overlay();
         if let Some(health_region) = &region {
             self.draw_healing(health_region);
             self.draw_bombed(health_region);

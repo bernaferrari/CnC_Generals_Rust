@@ -4,7 +4,7 @@
 //! queue for a single call. Nothing here outlives that call.
 
 use crate::core::script_action_handler::ScriptDisplayReceiver;
-use crate::core::subsystems::InGameUISubsystem;
+use crate::gui::ingame_ui::InGameUi;
 use crate::gui::callbacks::diplomacy::{DiplomacyCallbacks, DiplomacyWorldFacts};
 use crate::gui::callbacks::menu_callbacks::MenuCallbackRecipients;
 use crate::gui::callbacks::quit_menu::QuitMenuState;
@@ -26,7 +26,7 @@ pub struct UiEffects<'a> {
     pub(crate) menu_audio: Option<&'a mut dyn MenuAudioEffects>,
     pub(crate) client_frame: Option<u32>,
     pub(crate) logic_frame: Option<u32>,
-    pub(crate) ui: Option<&'a mut InGameUISubsystem>,
+    pub(crate) ui: Option<&'a mut InGameUi>,
     pub(crate) menus: Option<MenuCallbackRecipients<'a>>,
     pub(crate) ui_owner: Option<&'a UiOwner>,
     pub(crate) emitted_messages: &'a mut Vec<GameMessage>,
@@ -62,7 +62,7 @@ impl<'effects> UiEffects<'effects> {
     pub fn with_standalone<R>(operation: impl FnOnce(&mut UiEffects<'_>) -> R) -> R {
         let owner = UiOwner::new();
         let mut messages = Vec::new();
-        let mut ui = InGameUISubsystem::default();
+        let mut ui = InGameUi::default();
         let mut menu_manager = crate::gui::callbacks::menu_callbacks::MenuManager::new();
         let mut menu_host = MenuHostMailbox::default();
         let mut script_display = ScriptDisplayReceiver::default();
@@ -160,11 +160,11 @@ impl<'effects> UiEffects<'effects> {
         self.ui.is_some()
     }
 
-    pub fn ui(&self) -> &InGameUISubsystem {
+    pub fn ui(&self) -> &InGameUi {
         self.ui.as_deref().expect("operation requires the client's UI")
     }
 
-    pub fn ui_mut(&mut self) -> &mut InGameUISubsystem {
+    pub fn ui_mut(&mut self) -> &mut InGameUi {
         self.ui.as_deref_mut().expect("operation requires the client's UI")
     }
 

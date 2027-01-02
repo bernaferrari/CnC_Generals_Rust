@@ -1,7 +1,7 @@
 //! C++ updateDrawable applies Draw conditions for decals; draw applies them later.
 use super::*;
 use crate::drawable::drawable::{
-    BasicDrawableArchive, DisabledIconContent, DrawModule as ClientDrawModule, TerrainDecalType,
+    BasicDrawableArchive, DrawableIconTemplates, DrawModule as ClientDrawModule, TerrainDecalType,
 };
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
 use game_engine::common::bit_flags::{ModelConditionBitFlags, ModelConditionFlags};

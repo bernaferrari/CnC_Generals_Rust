@@ -182,7 +182,6 @@ impl CnCGameEngine {
         let menu_world = self.receiving_menu_world_facts();
         let lighting = self.game_logic.lighting_rules();
         let weather_is_snowy = self.game_logic.weather_state().is_snowy();
-        let requested_time_of_day;
         {
             let gc = &mut self.control.game_client;
             gc.set_session_model_environment(lighting, weather_is_snowy);
@@ -192,7 +191,6 @@ impl CnCGameEngine {
             }
             // Device bookkeeping on Main-injected state (not dual OS poll).
             let _ = gc.update_input();
-            requested_time_of_day = gc.take_requested_session_time_of_day();
             // C++ GameClient.cpp:560-565 — snow + Anim2D at execute cadence.
             gc.update_cpp_snow_and_anim2d(snow_dt, self.game_logic.timing.frame);
             if early_menu_frame {
@@ -202,13 +200,6 @@ impl CnCGameEngine {
             // C++ GameClient.cpp:719-741 — TerrainVisual + DisplayStringManager.
             gc.update_terrain_visual();
             let _ = gc.update_display_string_manager();
-            if early_menu_frame {
-                debug!("Menu update_internal: calling gc.update_post_draw_ui");
-            }
-            let _ = gc.update_post_draw_ui(None);
-        }
-        if let Some(time_of_day) = requested_time_of_day {
-            self.game_logic.set_receiving_time_of_day(time_of_day);
         }
 
         self.complete_receiving_menu_host_requests()?;

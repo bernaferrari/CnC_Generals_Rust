@@ -100,7 +100,7 @@ use crate::message_stream::game_message::GameMessageType;
         let device = Arc::new(Mutex::new(manager));
         let instance = AudioInstance::default();
         let mut client =
-            GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+            GameClient::new().unwrap();
         client.bind_native_audio_instance(Arc::clone(&device), instance.clone());
         client.init_audio_subsystems().unwrap();
         let direct = client.subsystem_manager.audio.as_ref().unwrap();
@@ -852,33 +852,28 @@ use crate::message_stream::game_message::GameMessageType;
         // apply used to ignore same-text re-fires; remaining_ms increase
         // is the leftover re-arm edge (scripts_camera re-fire).
         let mut client = GameClient::new().unwrap();
-        client.subsystem_manager.in_game_ui = Some(InGameUISubsystem::default());
+        client.set_in_game_ui_subsystem(InGameUi::default());
         client.apply_presentation_military_caption(Some("General: Hold the line!"), Some(2500), 0);
         client.apply_presentation_military_caption(Some("General: Hold the line!"), Some(2000), 0);
         client.apply_presentation_military_caption(Some("General: Hold the line!"), Some(5000), 0);
         let ui = client.subsystem_manager.in_game_ui.as_ref().unwrap();
-        let subs = ui.military_subtitles();
-        assert_eq!(
-            subs.len(),
-            2,
-            "countdown must not re-push; remaining_ms jump must re-arm"
-        );
-        assert_eq!(subs[0], ("General: Hold the line!".to_string(), 2500));
-        assert_eq!(subs[1], ("General: Hold the line!".to_string(), 5000));
+        // The caption keeps tooltips away for its own time: five seconds since it was armed again.
+        assert!(ui.tooltips_disabled_at(149));
+        assert!(!ui.tooltips_disabled_at(150));
     }
 
     #[test]
     fn named_timers_do_not_replace_superweapon_strip() {
         crate::test_support::ensure_ambient_host();
         let mut client = GameClient::new().unwrap();
-        client.subsystem_manager.in_game_ui = Some(InGameUISubsystem::default());
-        client.apply_presentation_superweapon_timers(&[(
-            "Particle Uplink Cannon".to_string(),
-            "1:00".to_string(),
-            false,
-        )]);
+        client.set_in_game_ui_subsystem(InGameUi::default());
+        client.set_superweapon_timers(vec![crate::gui::ingame_ui::SuperweaponTimer {
+            name: "Particle Uplink Cannon".into(),
+            countdown: "1:00".into(),
+            ready: false,
+        }]);
         if let Some(ui) = client.subsystem_manager.in_game_ui.as_mut() {
-            crate::gui::ingame_ui::add_named_timer(&mut ui.live_hud, "MissionTimer", "Evacuate", true);
+            ui.live_hud.add_named_timer("MissionTimer", "Evacuate", true);
         }
         let counts = client.draw_live_ingame_hud(0);
         assert_eq!(
@@ -886,7 +881,7 @@ use crate::message_stream::game_message::GameMessageType;
             "named timers must not replace the superweapon countdown strip"
         );
         if let Some(ui) = client.subsystem_manager.in_game_ui.as_mut() {
-            crate::gui::ingame_ui::remove_named_timer(&mut ui.live_hud, "MissionTimer");
+            ui.live_hud.remove_named_timer("MissionTimer");
         }
     }
 
@@ -894,7 +889,7 @@ use crate::message_stream::game_message::GameMessageType;
     fn live_world_anim_apply_keeps_money_pickup() {
         crate::test_support::ensure_ambient_host();
         let mut client = GameClient::new().unwrap();
-        client.subsystem_manager.in_game_ui = Some(InGameUISubsystem::default());
+        client.set_in_game_ui_subsystem(InGameUi::default());
         client.apply_presentation_world_anims(
             7,
             3,
@@ -913,9 +908,9 @@ use crate::message_stream::game_message::GameMessageType;
             ],
         );
         let ui = client.subsystem_manager.in_game_ui.as_ref().unwrap();
-        assert_eq!(ui.presentation_world_anims().len(), 1);
-        assert_eq!(ui.presentation_world_anims()[0].template, "MoneyPickUp");
-        assert_eq!(ui.presentation_world_anims()[0].initial_frame, 2);
+        assert_eq!(ui.world_anims.len(), 1);
+        assert_eq!(ui.world_anims[0].template, "MoneyPickUp");
+        assert_eq!(ui.world_anims[0].initial_frame, 2);
     }
 
     include!("drawable_archive_tests.rs");

@@ -88,7 +88,7 @@ fn receiving_client_update_uses_installed_modules_with_empty_core_registry() {
 fn receiving_client_update_local_manager_kernel_preserves_native_life_semantics() {
     crate::test_support::ensure_ambient_host();
     use crate::effects::particle_manager::ParticleSystemManager;
-    use crate::drawable::drawable::DisabledIconContent;
+    use crate::drawable::drawable::DrawableIconTemplates;
     let mut first = GameClient::new().unwrap();
     let mut peer = GameClient::new().unwrap();
     let template = template();
@@ -157,7 +157,7 @@ fn receiving_client_update_local_manager_kernel_preserves_native_life_semantics(
         .as_any_mut()
         .downcast_mut::<BasicDrawable>()
         .unwrap()
-        .apply_archive(&saved, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&saved, None, true, &DrawableIconTemplates::default())
         .unwrap();
     assert_eq!(
         lives(&mut peer, peer_id),

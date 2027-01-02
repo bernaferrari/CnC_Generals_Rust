@@ -711,6 +711,7 @@ impl GameClient {
         drawable.set_presentation_health_box(e.health_box_width, e.health_box_z_offset);
         // Wave 1115: sold residual after host overlay stamp (C++ OBJECT_STATUS_SOLD).
         drawable.set_presentation_sold(e.sold);
+        drawable.set_presentation_hotkey_group(e.hotkey_group);
         // Factory birth binds modules; ClientUpdate belongs to the later
         // presentation update, not sendObjectCreated/friend_bindToObject.
         if advance_specialized {

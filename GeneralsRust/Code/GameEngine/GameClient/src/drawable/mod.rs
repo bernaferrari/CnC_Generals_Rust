@@ -1,27 +1,7 @@
-//! Drawable System - Rendering and Scene Management
-//!
-//! This module provides the drawable system for the Command & Conquer Generals game client,
-//! handling 3D objects, 2D sprites, UI elements, and their rendering properties.
-//!
-//! The system is organized around several key components:
-//! - `Drawable` trait for all renderable objects
-//! - `DrawableManager` for scene graph management and culling
-//! - Various drawable types (models, sprites, particles, UI elements)
-//! - Animation and effect systems
-//! - Z-ordering and transparency management
-//!
-//! # Architecture
-//!
-//! The drawable system follows a modular design where:
-//! - All renderable objects implement the `Drawable` trait
-//! - The `DrawableManager` maintains the scene graph and handles:
-//!   - Spatial organization and culling
-//!   - Drawing order (Z-depth, transparency)
-//!   - Animation and update systems
-//!   - Memory management and lifecycle
+//! Everything the client draws in the world: the [`Drawable`] trait, its one implementation
+//! [`BasicDrawable`], and the client update modules that animate it.
 
 pub mod drawable;
-pub mod drawable_manager;
 pub mod logic_visual_hooks;
 pub mod shroud_state;
 pub mod update;
@@ -37,7 +17,6 @@ pub use drawable::{
     TintStatus, Vector3, WheelInfo, capture_drawable_module_state, restore_drawable_module_state,
 };
 
-pub use drawable_manager::{DrawLayer, DrawableManager, Frustum, RenderPass, RenderStats, Vector4};
 pub use logic_visual_hooks::{ensure_logic_draw_hooks, lookup_w3d_client_bone};
 pub use shroud_state::{ClientShroudVisibility, DrawableShroudClearState, SceneShroudDecision, evaluate_ghost_scene, pushes_projected_shroud_pass};
 pub use update::{

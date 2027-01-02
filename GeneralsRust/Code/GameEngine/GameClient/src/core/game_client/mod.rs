@@ -30,7 +30,7 @@ use crate::core::script_action_handler::{
 };
 use crate::core::subsystems::{
     AudioSubsystem, DisplayStringManagerSubsystem, FontLibrarySubsystem,
-    InGameUISubsystem, TerrainVisualStub, VideoPlayerSubsystem,
+    TerrainVisualStub, VideoPlayerSubsystem,
     create_keyboard, create_mouse,
 };
 use crate::display::image::{get_mapped_image_collection, sync_mapped_images_from_common};
@@ -41,16 +41,15 @@ use crate::fx_list::init_fx_list_store;
 use crate::game_text::GameText;
 
 use crate::gui::ui_state::UiOwner;
-use crate::gui::UIRenderer;
+use crate::gui::{InGameUi, UIRenderer};
 use crate::input::*;
 use crate::message_stream::command_list::get_command_list;
 use crate::message_stream::command_router::route_commands_to_gamelogic;
 use crate::message_stream::game_message::GameMessageType;
 use crate::message_stream::GameMessage;
 use crate::network::{NetworkBridgeHandle, is_network_command_message};
-use crate::system::beacon_display;
 use crate::system::{
-    BeaconNotification, Coord3D, SubsystemInterface, TimeOfDay,
+    Coord3D, SubsystemInterface, TimeOfDay,
 };
 use crate::video_player::{VideoPlayerInterface as GlobalVideoPlayerInterface, get_video_player};
 use game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL;

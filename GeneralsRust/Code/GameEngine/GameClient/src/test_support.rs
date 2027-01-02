@@ -1,19 +1,5 @@
 //! Owned fixtures for unit tests. No process-wide UI / window manager state.
 
-use crate::core::subsystems::InGameUISubsystem;
-use crate::message_stream::ReceivingUi;
-
-/// Run `f` with a stack-owned InGameUISubsystem exposed as ReceivingUi.
-pub fn with_receiving_ui<R>(f: impl FnOnce(&mut ReceivingUi<'_>) -> R) -> R {
-    #[cfg(test)]
-    ensure_ambient_host();
-    let mut state = InGameUISubsystem::default();
-    #[cfg(test)]
-    state.bind_logic_world(&gamelogic::system::engine_stores::active_services());
-    let mut ui = ReceivingUi::new(&mut state, 0, 0);
-    f(&mut ui)
-}
-
 /// No-op outside tests.
 #[cfg(not(test))]
 pub fn ensure_ambient_host() {}

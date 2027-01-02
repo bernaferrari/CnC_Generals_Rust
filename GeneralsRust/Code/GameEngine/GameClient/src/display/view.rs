@@ -15,9 +15,7 @@ use crate::display::cinematic_camera::{
     CameraPath, CameraPitchTransition, CameraPositionTransition, CameraRotateTransition,
     CameraWaypoint, CameraZoomTransition,
 };
-use crate::drawable::drawable_manager::{with_drawable_manager, with_drawable_manager_ref};
 use crate::drawable::{DrawableType, Vector3 as DrawVec3};
-use crate::gui::HintType;
 use crate::terrain::terrain_visual::get_terrain_visual;
 use gamelogic::helpers::{TheGameLogic, TheTerrainLogic};
 use gamelogic::scripting::engine::get_named_object_tracker;
@@ -144,30 +142,6 @@ fn intersect_terrain_ray(start: Vec3, end: Vec3) -> Option<Vec3> {
             .as_ref()
             .and_then(|visual| visual.intersect_terrain(start, end))
     })
-}
-
-fn ray_sphere_t(origin: Vec3, dir: Vec3, center: Vec3, radius: f32) -> Option<f32> {
-    let oc = origin - center;
-    let a = dir.dot(dir);
-    if a.abs() < 1.0e-12 {
-        return None;
-    }
-    let b = 2.0 * oc.dot(dir);
-    let c = oc.dot(oc) - radius * radius;
-    let disc = b * b - 4.0 * a * c;
-    if disc < 0.0 {
-        return None;
-    }
-    let sqrt_disc = disc.sqrt();
-    let t0 = (-b - sqrt_disc) / (2.0 * a);
-    let t1 = (-b + sqrt_disc) / (2.0 * a);
-    if t0 >= 0.0 {
-        Some(t0)
-    } else if t1 >= 0.0 {
-        Some(t1)
-    } else {
-        None
-    }
 }
 
 fn named_object_transform(object_name: &str, bone_name: &str) -> Option<(Vec3, Vec3)> {
@@ -341,17 +315,6 @@ pub enum WorldToScreenReturn {
     OutsideFrustum,
     /// No valid transformation possible
     Invalid,
-}
-
-/// Types of objects that can be picked/selected
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PickType {
-    Terrain = 0,
-    Selectable = 1,
-    Shrubbery = 2,
-    Mines = 3,
-    ForceAttackable = 4,
-    AllDrawables = 0b11110, // All types except terrain
 }
 
 /// Camera locking modes for following objects

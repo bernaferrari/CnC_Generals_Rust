@@ -53,11 +53,7 @@ pub use display_string::{DisplayString, DisplayStringHandle, DisplayStringManage
 pub use font::{
     FontData, FontDesc, FontError, FontLibrary, FontMetrics, GameFont, get_font_library,
 };
-pub use ingame_ui::{
-    DrawableID, HintData, HintType, InGameUI, InGameUIError, InGameUIIniSettings, MessageText,
-    MilitarySubtitle, Minimap, MinimapIcon, MouseCursor, MouseMode, PlacementPreview,
-    ResourceDisplay, SelectionBox, SelectionState,
-};
+pub use ingame_ui::{InGameUi, MouseCursor};
 pub use lan_preferences::LanPreferences;
 pub use lan_setup::get_lan_setup;
 pub use skirmish_preferences::SkirmishPreferences;

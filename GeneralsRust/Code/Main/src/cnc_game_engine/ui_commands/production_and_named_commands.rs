@@ -171,7 +171,7 @@ impl CnCGameEngine {
             self.game_logic.clear_special_power_construction(builder_id);
         }
         // C++ InGameUI.cpp:2981 protects the next alternate-mouse blank LMB.
-        self.host_set_prevent_left_click_deselection(true);
+        self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = true;
 
         // Keep the same builder and facing for consecutive Shift placements.
         if !from_layout && self.modern_shift_order() && line_end.is_none() {

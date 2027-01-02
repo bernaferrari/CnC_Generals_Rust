@@ -94,7 +94,6 @@ impl GameClient {
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             local_player_id,
-            self.input.authority,
         )
         .run_native_draw_particle_phase_with_services(
             particles,

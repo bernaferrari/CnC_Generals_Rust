@@ -1,6 +1,6 @@
 //! Each application's EVA speaker admits its own authored definitions.
 use game_engine::common::common_services::CommonServicesScope;
-use game_client_rust::core::game_client::{ClientInputAuthority, GameClient};
+use game_client_rust::core::game_client::GameClient;
 use game_client_rust::eva::{Eva, EvaFrameContext, EvaLocalPlayerContext, EvaMessage, EvaPlayback};
 
 fn priority(eva: &Eva) -> u32 {
@@ -44,9 +44,9 @@ fn independent_eva_sources_and_failed_candidate_do_not_change_other_speakers() {
 #[test]
 fn each_client_owns_an_independent_eva_speaker() {
     let _common_services = CommonServicesScope::new();
-    let mut a = GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted)
+    let mut a = GameClient::new()
         .expect("client a");
-    let mut b = GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted)
+    let mut b = GameClient::new()
         .expect("client b");
     a.set_in_game_ui_subsystem(Default::default());
     b.set_in_game_ui_subsystem(Default::default());

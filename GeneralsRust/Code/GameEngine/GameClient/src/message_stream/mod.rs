@@ -2,8 +2,6 @@
 //!
 //! Original C++ files: GameClient/MessageStream/
 
-mod receiving_ui;
-pub use receiving_ui::ReceivingUi;
 pub mod client_commands;
 pub mod command_list;
 pub mod command_map;
@@ -11,8 +9,6 @@ pub mod command_router;
 pub mod game_message;
 pub mod message_serialization;
 pub mod message_stream;
-pub mod place_event_confirm;
-pub use place_event_confirm::*;
 
 // Re-export main types for convenience
 pub use command_list::*;

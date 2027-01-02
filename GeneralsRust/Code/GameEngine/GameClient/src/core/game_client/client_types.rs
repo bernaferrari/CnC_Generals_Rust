@@ -1,15 +1,5 @@
 // Client state and loaded-map handle.
 
-/// Which receiving runtime owns player-camera input. Main handles native raw
-/// events and held-key steps directly; attaching Core LookAt as well would
-/// execute the same camera action twice against the native world.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ClientInputAuthority {
-    #[default]
-    StandaloneCore,
-    NativeHosted,
-}
-
 /// Consolidated per-`GameClient` definition and residual stores whose handles
 /// are not required verbatim as `Arc<std::sync::RwLock<T>>` by sealed modules.
 pub struct ClientStoreDefs {
@@ -71,8 +61,6 @@ pub(crate) struct ClientScripts {
 
 struct ClientInput {
     message_stream: crate::message_stream::message_stream::MessageStream,
-    /// Fixed at inert construction; never inferred from a global registry.
-    authority: ClientInputAuthority,
     host_command_authority: Option<
         std::sync::Arc<dyn Fn(&[crate::message_stream::game_message::GameMessage]) + Send + Sync>,
     >,
@@ -242,7 +230,6 @@ pub struct GameClient {
     captions: ClientCaptions,
     /// Drawable inventory for this receiving GameClient. The process-global
     /// manager remains only for standalone compatibility callers.
-    drawable_manager: crate::drawable::DrawableManager,
     /// Wave 984 host residual: flash contained presentation drawables on select.
     host_contained_flash_queue: Vec<u32>,
     /// C++ GameClient random stream (`GameClientRandomValue`), owned by this

@@ -75,6 +75,7 @@ fn entry(unit: &crate::presentation_frame::UnitRenderInput) -> PresentationDrawa
         body_damage_state: 0,
         kind_names: Arc::new(vec![]),
         team_color: [1.; 4],
+        hotkey_group: -1,
         effectively_stealthed: false,
         scene_hidden_by_stealth: false,
         health_current: 100.,

@@ -1,9 +1,9 @@
 use super::*;
-use game_client::core::subsystems::InGameUISubsystem;
+use game_client::gui::ingame_ui::InGameUi;
 use game_engine::common::system::radar::RadarEventType;
 
-fn ui() -> InGameUISubsystem {
-    InGameUISubsystem::default()
+fn ui() -> InGameUi {
+    InGameUi::default()
 }
 fn owner() -> RadarSystem {
     let mut radar = RadarSystem::new();

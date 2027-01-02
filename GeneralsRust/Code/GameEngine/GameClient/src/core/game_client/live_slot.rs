@@ -229,8 +229,7 @@ impl GameClient {
             .in_game_ui
             .as_ref()
             .is_some_and(|ui| {
-                ui.get_pending_place_template().is_some()
-                    || ui.get_pending_place_source_object_id() != 0
+                ui.pending_place().is_some()
             })
     }
     pub fn snow_mut(&mut self) -> &mut crate::snow::SnowManager {

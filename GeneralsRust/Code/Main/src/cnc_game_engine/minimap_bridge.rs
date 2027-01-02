@@ -67,7 +67,7 @@ impl CnCGameEngine {
             kind: if pan { MinimapActionKind::LeftClick } else { MinimapActionKind::RightClick },
         });
         if !dragging && let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-            ui.clear_attack_move_to_mode();
+            ui.set_attack_move_to_mode(false);
         }
         pan
     }

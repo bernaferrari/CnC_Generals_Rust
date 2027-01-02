@@ -18,9 +18,6 @@ impl QuitMenuState {
 
 fn set_visible(visible: bool, effects: &mut UiEffects<'_>) {
     effects.with_quit_menu(|state| state.visible = visible);
-    if effects.has_ui() {
-        effects.ui_mut().set_quit_menu_visible(visible);
-    }
 }
 
 pub fn hide_quit_menu(effects: &mut UiEffects<'_>) {
@@ -101,9 +98,9 @@ mod tests {
                 assert!(effects.emitted_messages.is_empty(), "hidden menu must do nothing");
                 assert!(!toggle_quit_menu(true, effects));
                 assert!(toggle_quit_menu(false, effects));
-                assert!(effects.ui().is_quit_menu_visible());
+                assert!(effects.with_quit_menu(|menu| menu.is_visible()));
                 confirm_exit(effects);
-                assert!(!effects.ui().is_quit_menu_visible());
+                assert!(!effects.with_quit_menu(|menu| menu.is_visible()));
                 let sent: Vec<_> = effects.emitted_messages.iter().map(|m| m.get_type()).collect();
                 assert_eq!(sent.len(), 1 + usize::from(surrenders));
                 assert_eq!(matches!(sent[0], GameMessageType::SelfDestruct(_)), surrenders);

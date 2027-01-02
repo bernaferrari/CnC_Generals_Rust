@@ -177,11 +177,6 @@ cpp = "GeneralsMD/Code/GameEngine/Source/GameNetwork"
 note = "Offline NetworkCompatState on WindowManagerOwner; removed TLS queues + process NETWORK_ON; getters take &NetworkCompatState."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/meta_demo_state.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/MessageStream/MetaEvent.cpp"
-note = "MetaDemoState owned on InGameUISubsystem; 0 process globals; Sync plain fields."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/eva.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Eva.cpp"
 note = "Eva + host/residual latches owned on InGameUISubsystem::eva; removed THE_EVA TLS and residual atomics; APIs take &mut Eva."
@@ -220,11 +215,6 @@ note = "TracerFxState on GameClient::drawables.tracers; removed TRACERS/TRACER_D
 path = "Code/GameEngine/GameClient/src/credits.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GUI/Credits.cpp"
 note = "Credits residual peels read CreditsManager fields; process residual atomics removed."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/system/beacon_display.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient"
-note = "BeaconDisplayState on GameClient::drawables.beacons; TLS+residual atomics removed; peels use live-client loan."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/effects/ray_effect_system.rs"
@@ -277,11 +267,6 @@ cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/ww3d.h"
 note = "Renderer is instance-owned: ww3d.rs:149 renderer: Mutex<Option<RendererHandle>> with register_renderer (:226) / unregister_renderer (:279); no process-wide RENDERER_STORAGE TLS."
 
 [[module]]
-path = "Code/GameEngine/GameClient/src/drawable/drawable_manager.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/Drawable/DrawableManager.cpp"
-note = "DrawableManager owned on GameClient; peels use live-client loan / cfg(test) TLS fallback (no process TLS store)."
-
-[[module]]
 path = "Code/GameEngine/GameClient/src/core/game_client/ids.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/GameClient.cpp"
 note = "HOST_CONTAINED_FLASH_QUEUE is a GameClient field; no TLS or peel fallback."
@@ -315,11 +300,6 @@ note = "GlobalLanguageData Arc on GameClient; peels live client; cfg(test) TLS f
 path = "Code/GameEngine/GameClient/src/language_filter.rs"
 cpp = "GeneralsMD/Code/GameEngine/Source/GameClient/LanguageFilter.cpp"
 note = "LanguageFilter Arc on GameClient; peels live client; cfg(test) TLS fallback only."
-
-[[module]]
-path = "Code/GameEngine/GameClient/src/presentation_translator_residual.rs"
-cpp = "GeneralsMD/Code/GameEngine/Source/GameClient"
-note = "TranslatorPresentationResidual Arc on GameClient; peels live client; cfg(test) TLS fallback only."
 
 [[module]]
 path = "Code/GameEngine/GameClient/src/input/mouse.rs"

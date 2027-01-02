@@ -2,7 +2,7 @@
 //! Camera/radar facts are immutable; draw admission borrows the receiving UI.
 use super::radar_view::RadarCamera;
 #[cfg(feature = "game_client")]
-use game_client::core::subsystems::InGameUISubsystem;
+use game_client::gui::ingame_ui::InGameUi;
 use game_engine::common::system::radar::{Coord3D, RadarPresentation, RadarSystem};
 use std::sync::Arc;
 
@@ -22,7 +22,7 @@ impl NativeRadarFrame {
     pub(crate) fn capture(
         camera: RadarCamera,
         owner: &RadarSystem,
-        ui: Option<&InGameUISubsystem>,
+        ui: Option<&InGameUi>,
     ) -> Self {
         let radar = ui
             .as_ref()
@@ -34,7 +34,7 @@ impl NativeRadarFrame {
     pub(crate) fn capture_with_owner(
         camera: RadarCamera,
         owner_identity: &Arc<()>,
-        ui: Option<&InGameUISubsystem>,
+        ui: Option<&InGameUi>,
     ) -> Self {
         let radar = ui
             .as_ref()
@@ -66,7 +66,7 @@ impl NativeRadarFrame {
     }
 
     #[cfg(feature = "game_client")]
-    pub(crate) fn admit(radar: &RadarPresentation, ui: Option<&mut InGameUISubsystem>) {
+    pub(crate) fn admit(radar: &RadarPresentation, ui: Option<&mut InGameUi>) {
         if let Some(ui) = ui {
             for _ in 0..ui.admit_radar_draw(radar) {
                 game_engine::common::system::radar::play_radar_event_chirp();

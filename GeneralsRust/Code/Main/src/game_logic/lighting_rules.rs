@@ -121,6 +121,7 @@ impl super::GameLogic {
             TimeOfDay::Invalid => return None,
         })
     }
+    #[cfg(test)]
     pub(crate) fn set_receiving_time_of_day(&mut self, time: TimeOfDay) {
         self.rules.combat_rules.lighting_definitions.effective.time_of_day = time;
     }

@@ -681,17 +681,3 @@ fn screen_to_terrain_returns_finite_point() {
     assert!(hit.x.is_finite() && hit.y.is_finite() && hit.z.is_finite());
 }
 
-#[test]
-fn pick_drawable_skips_when_view_uninitialized() {
-    crate::test_support::ensure_ambient_host();
-    let view = View::new();
-    assert!(
-        view.pick_drawable(
-            &IPoint2::new(10, 10),
-            false,
-            PickType::Selectable,
-            &mut |_, _| false
-        )
-        .is_none()
-    );
-}

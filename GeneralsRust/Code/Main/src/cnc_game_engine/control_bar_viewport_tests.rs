@@ -166,7 +166,7 @@ fn script_rank_reset_uses_receiving_map_text_and_borrowed_interpreter() {
     let mut b_client = GameClient::new().unwrap();
     for client in [&mut a_client, &mut b_client] {
         client.set_in_game_ui_subsystem(
-            game_client::core::subsystems::InGameUISubsystem::default(),
+            game_client::gui::ingame_ui::InGameUi::default(),
         );
     }
     a_client.admit_map_text(&a_dir.join("world.map"));

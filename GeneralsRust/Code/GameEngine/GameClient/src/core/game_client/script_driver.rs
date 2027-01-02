@@ -288,8 +288,8 @@ mod popup_owner_tests {
         crate::test_support::ensure_ambient_host();
         let mut client = GameClient::new().unwrap();
         let mut peer = GameClient::new().unwrap();
-        client.set_in_game_ui_subsystem(InGameUISubsystem::default());
-        peer.set_in_game_ui_subsystem(InGameUISubsystem::default());
+        client.set_in_game_ui_subsystem(InGameUi::default());
+        peer.set_in_game_ui_subsystem(InGameUi::default());
         let mut world = gamelogic::system::game_logic::GameLogic::new();
         let mut bar = crate::gui::control_bar::ControlBar::new();
         client
@@ -301,37 +301,17 @@ mod popup_owner_tests {
                     .expect("receiving text action is implemented")
             })
             .unwrap();
-        assert_eq!(
-            client
-                .in_game_ui_subsystem_mut()
-                .unwrap()
-                .drain_hud_messages(),
-            ["Owned text"]
-        );
-        assert!(
-            peer.in_game_ui_subsystem_mut()
-                .unwrap()
-                .drain_hud_messages()
-                .is_empty()
-        );
         assert!(
             GameClientScriptActionHandler::new()
                 .display_text("Unowned")
                 .is_err()
         );
-        assert!(
-            client
-                .in_game_ui_subsystem_mut()
-                .unwrap()
-                .drain_hud_messages()
-                .is_empty()
-        );
-        assert!(
-            peer.in_game_ui_subsystem_mut()
-                .unwrap()
-                .drain_hud_messages()
-                .is_empty()
-        );
+        let lines = |client: &GameClient| -> Vec<String> {
+            let ui = client.in_game_ui_subsystem().unwrap();
+            ui.hud_messages().iter().map(|line| line.text.clone()).collect()
+        };
+        assert_eq!(lines(&client), ["Owned text"]);
+        assert!(lines(&peer).is_empty());
     }
 
     #[test]

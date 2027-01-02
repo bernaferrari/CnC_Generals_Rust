@@ -1,7 +1,6 @@
 use crate::message_stream::message_stream::get_message_stream;
 // Receiving native prefix facts are observed at the original late UI boundary.
 use super::*;
-use crate::test_support::with_receiving_ui;
 
 fn client(frame: u32) -> GameClient {
     let mut client = GameClient::new().unwrap();

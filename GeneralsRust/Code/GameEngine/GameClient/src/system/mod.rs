@@ -6,7 +6,6 @@ use std::error::Error;
 use thiserror::Error;
 
 pub mod anim2_d;
-pub mod beacon_display;
 pub mod campaign_manager;
 pub mod image;
 pub mod particle_sys;
@@ -14,8 +13,6 @@ pub mod ray_effect;
 pub mod smudge;
 
 pub use anim2_d::{Anim2D, Anim2DCollection, Anim2DStatus};
-pub use beacon_display::{
-    BeaconDisplayState, BeaconMarker, BeaconNotification, };
 pub use particle_sys::{
     Particle, ParticleRenderer, ParticleSystem, ParticleSystemId, ParticleSystemManager,
     ParticleSystemTemplate,

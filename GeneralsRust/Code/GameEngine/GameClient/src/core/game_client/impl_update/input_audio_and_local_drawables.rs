@@ -120,7 +120,6 @@ impl GameClient {
                     ui,
                     self.frame,
                     local_player_id,
-                    self.input.authority,
                     ambient,
                     &self.audio.native_audio_instance,
                 )
@@ -138,7 +137,6 @@ impl GameClient {
                     ui,
                     self.frame,
                     local_player_id,
-                    self.input.authority,
                 )
                 .tick_mapped_drawables_with_particles(
                     frames,

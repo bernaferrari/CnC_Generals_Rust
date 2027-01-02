@@ -1,11 +1,11 @@
-//! Eva lives on InGameUISubsystem (no process TLS).
+//! Eva lives on InGameUi (no process TLS).
 
-use game_client_rust::core::subsystems::InGameUISubsystem;
+use game_client_rust::gui::ingame_ui::InGameUi;
 use game_client_rust::eva::{Eva, EvaMessage};
 
 #[test]
 fn eva_defaults_on_in_game_ui_subsystem() {
-    let ui = InGameUISubsystem::default();
+    let ui = InGameUi::default();
     assert!(ui.eva.is_enabled());
     assert_eq!(ui.eva.host_frame(), 0);
     assert!(ui.eva.pending_messages().is_empty());

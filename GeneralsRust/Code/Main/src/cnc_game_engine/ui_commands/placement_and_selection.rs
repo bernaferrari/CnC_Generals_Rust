@@ -38,7 +38,6 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.place_build_available(None, None);
-            ui.clear_pending_special_power();
         }
     }
 
@@ -47,10 +46,6 @@ impl CnCGameEngine {
             pending.anchor = None;
             pending.row_drag = false;
             pending.row = Default::default();
-        }
-        #[cfg(feature = "game_client")]
-        if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
-            ui.set_placement_start(None);
         }
     }
 
@@ -117,29 +112,6 @@ impl CnCGameEngine {
     }
 
     fn special_power_radius_cursor(&self, cursor_type: &str) -> f32 {
-        #[cfg(feature = "game_client")]
-        {
-            if let Some(pending) = self
-                .control.game_client
-                .in_game_ui_subsystem()
-                .expect("receiving InGameUI initialized")
-                .get_pending_special_power()
-                && let Some(radius) = self
-                    .game_logic
-                    .definitions.object_content.receiving_module_content
-                    .as_ref()
-                    .and_then(|content| {
-                        content
-                            .action_definitions()
-                            .powers
-                            .find_template_by_id(pending.power_id)
-                    })
-                    .map(|template| template.radius_cursor_radius)
-                    .filter(|radius| *radius > 0.0)
-            {
-                return radius;
-            }
-        }
         if let Some(
             PendingMapCommand::SpecialPower(power)
             | PendingMapCommand::ShortcutSpecialPower {
@@ -188,7 +160,7 @@ impl CnCGameEngine {
 
     /// C++ `MSG_META_TOGGLE_ATTACKMOVE` (`ControlBarCommandProcessing.cpp:608`,
     /// `CommandXlat.cpp:3178`): toggle attack-move mode on/off and mirror it on
-    /// `InGameUISubsystem`. The mode clears once a map command executes
+    /// `InGameUi`. The mode clears once a map command executes
     /// (`CommandXlat.cpp:3690,3762`, `ControlBarCallback.cpp:309`).
     pub(super) fn toggle_attack_move_from_ui(&mut self) {
         if matches!(
@@ -319,7 +291,6 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(ui) = self.control.game_client.in_game_ui_subsystem_mut() {
             ui.place_build_available(Some(template_name.to_owned()), source.map(|id| id.0));
-            ui.set_placement_angle(facing);
         }
     }
 
@@ -494,17 +465,6 @@ impl CnCGameEngine {
     }
 
     pub(super) fn live_max_select_count(&self) -> i32 {
-        #[cfg(feature = "game_client")]
-        {
-            let v = self
-                .control.game_client
-                .in_game_ui_subsystem()
-                .expect("receiving InGameUI initialized")
-                .get_max_select_count();
-            if v != 0 {
-                return v;
-            }
-        }
         game_engine::common::ini::ini_in_game_ui::get_in_game_ui_settings()
             .map(|s| s.max_selection_size)
             .unwrap_or(-1)
@@ -577,16 +537,7 @@ impl CnCGameEngine {
         if self.orders.pending_map_command.take().is_some() {
             self.clear_radius_cursor_overlays();
         }
-        #[cfg(feature = "game_client")]
-        {
-            let ui = self
-                .control.game_client
-                .in_game_ui_subsystem_mut()
-                .expect("receiving InGameUI initialized");
-            ui.clear_attack_move_to_mode();
-            ui.clear_pending_command();
-            ui.clear_pending_special_power();
-        }
+        self.sync_attack_move_mode(false);
     }
 
     /// Admit the authoritative half of a selection change without executing it.

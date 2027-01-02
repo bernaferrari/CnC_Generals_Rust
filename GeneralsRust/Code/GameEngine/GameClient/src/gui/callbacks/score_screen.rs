@@ -141,14 +141,14 @@ pub fn tick(effects: &mut UiEffects<'_>) -> CampaignUpdate {
     if std::mem::take(&mut effects.score_screen_mut().needs_campaign_result) {
         finish_campaign_mission(effects, &mut update);
         if !effects.score_screen().waiting_for_final_movie {
-            effects.ui_mut().free_message_resources();
+            effects.ui_mut().clear_hud_messages();
         }
     }
     if effects.score_screen().waiting_for_final_movie
         && !is_script_display_movie_playing(effects.script_display())
     {
         effects.score_screen_mut().waiting_for_final_movie = false;
-        effects.ui_mut().free_message_resources();
+        effects.ui_mut().clear_hud_messages();
     }
     update.waiting = effects.score_screen().waiting_for_final_movie;
     if !update.waiting {

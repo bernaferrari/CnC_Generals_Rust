@@ -6,16 +6,15 @@ impl GameClient {
     pub fn take_client_messages(&mut self, playback: bool) -> Vec<GameMessage> {
         // C++ TheInGameUI is already present when the message stream runs.
         self.ensure_receiving_in_game_ui();
-        let frame = self.frame;
         let ui = self
             .subsystem_manager
             .in_game_ui
-            .as_mut()
+            .as_ref()
             .expect("receiving InGameUI");
         let mut messages = self.input.message_stream.take_messages();
         messages.retain(|message| {
             let message = message.get_type();
-            crate::message_stream::client_commands::admit(message, ui, frame)
+            crate::message_stream::client_commands::admit(message, ui)
                 && (!playback
                     || !is_network_command_message(message)
                     || matches!(message, GameMessageType::LogicCRC(_)))

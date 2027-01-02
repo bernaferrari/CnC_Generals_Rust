@@ -22,7 +22,6 @@ pub(in crate::cnc_game_engine) enum SimFeedback {
         object_id: ObjectId,
         expected: f32,
     },
-    SetTimeOfDay(TimeOfDay),
     CancelLookAt,
     AdmitHostGhostDraws(
         Vec<crate::game_logic::game_logic::world_objects::fog_ghosts::CommittedHostGhostDraw>,
@@ -43,9 +42,7 @@ pub(in crate::cnc_game_engine) struct PublishedTickMeta {
     pub lighting: crate::game_logic::lighting_rules::LightingContentRules,
     pub weather_is_snowy: bool,
     pub promotion_template: Option<String>,
-    pub supply_box_value: i32,
     pub object_hotkey_group: FxHashMap<u32, i8>,
-    pub beacon_captions: FxHashMap<ObjectId, String>,
     audio_locality_by_player: FxHashMap<i32, AudioSubmissionLocality>,
     pub default_audio_locality: AudioSubmissionLocality,
     pub letterbox_visibility: Vec<bool>,
@@ -221,9 +218,7 @@ pub(in crate::cnc_game_engine) fn capture_published_tick_meta_from_logic(
         lighting: logic.lighting_rules().clone(),
         weather_is_snowy: logic.weather_state().is_snowy(),
         promotion_template,
-        supply_box_value: logic.supply_box_value(),
         object_hotkey_group,
-        beacon_captions: logic.mission.beacons.beacon_client.captions_snapshot(),
         audio_locality_by_player,
         default_audio_locality,
         letterbox_visibility,
@@ -262,9 +257,6 @@ pub(in crate::cnc_game_engine) fn apply_sim_feedback_item(
             if let Some(object) = logic.host_object_mut(object_id) {
                 object.acknowledge_second_material_pass(expected);
             }
-        }
-        SimFeedback::SetTimeOfDay(time_of_day) => {
-            logic.set_receiving_time_of_day(time_of_day);
         }
         SimFeedback::CancelLookAt => {
             logic.player_camera_look_at_cancellation().cancel();

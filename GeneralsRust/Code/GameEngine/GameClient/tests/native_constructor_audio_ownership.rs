@@ -1,7 +1,7 @@
 //! The production GameClient admission path submits constructor audio to the
 //! explicitly bound receiving manager, even for same-ID peer Drawables.
 use game_client_rust::core::game_client::{
-    ClientInputAuthority, GameClient, GameClientArchive, NativeDrawableBirthContext,
+    GameClient, GameClientArchive, NativeDrawableBirthContext,
     NativeParticleRetirementService,
     PresentationDrawPhysics, PresentationDrawableSync, PresentationModuleAdmission,
     ReceivingDrawablePolicy,
@@ -271,6 +271,7 @@ fn entry(plan: Arc<AdmittedReceivingTemplate>) -> PresentationDrawableSync {
         body_damage_state: 1,
         kind_names: Arc::new(Vec::new()),
         team_color: [1.0; 4],
+        hotkey_group: -1,
         effectively_stealthed: false,
         scene_hidden_by_stealth: false,
         health_current: 100.0,
@@ -304,7 +305,7 @@ fn entry(plan: Arc<AdmittedReceivingTemplate>) -> PresentationDrawableSync {
 
 fn unbound_client() -> GameClient {
     let mut client =
-        GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        GameClient::new().unwrap();
     client.particle_systems_mut().finish_definition_admission();
     client
 }
@@ -313,7 +314,7 @@ fn unbound_client() -> GameClient {
 fn admitted_silent_drawable_can_retire_without_an_audio_device() {
     let _services = CommonServicesScope::new();
     let mut world =
-        GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        GameClient::new().unwrap();
     world.particle_systems_mut().finish_definition_admission();
     let (mut content, plan) = admitted_silent();
     let mut source = entry(plan);
@@ -399,9 +400,9 @@ fn beacon_authored_admission_uses_receiving_logic_frame_and_archive_restores_it(
     }
 
     let mut first =
-        GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        GameClient::new().unwrap();
     let mut peer =
-        GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        GameClient::new().unwrap();
     first.particle_systems_mut().finish_definition_admission();
     peer.particle_systems_mut().finish_definition_admission();
     let (mut content_a, plan_a) = beacon_content();

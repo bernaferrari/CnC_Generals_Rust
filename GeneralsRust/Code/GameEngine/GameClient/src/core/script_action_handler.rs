@@ -113,21 +113,6 @@ pub fn script_set_3d_wireframe_mode(enabled: bool) {
     });
 }
 
-impl crate::core::subsystems::InGameUISubsystem {
-    pub fn observe_named_timer_counters(&mut self, counters: HashMap<String, i32>) {
-        crate::gui::ingame_ui::observe_named_timer_counters(&mut self.live_hud, counters);
-    }
-    pub fn add_named_timer(&mut self, name: &str, text: &str, countdown: bool) {
-        crate::gui::ingame_ui::add_named_timer(&mut self.live_hud, name, text, countdown);
-    }
-    pub fn remove_named_timer(&mut self, name: &str) {
-        crate::gui::ingame_ui::remove_named_timer(&mut self.live_hud, name);
-    }
-    pub fn show_named_timer_display(&mut self, show: bool) {
-        crate::gui::ingame_ui::show_named_timer_display(&mut self.live_hud, show);
-    }
-}
-
 pub fn script_set_superweapon_display_enabled(enabled: bool) {
     with_script_runtime(|state| {
         state.ui.superweapon_display_enabled = enabled;
@@ -341,7 +326,7 @@ impl GameClientScriptActionHandler {
     #[cfg(test)]
     fn maybe_show_speech_subtitle(
         name: &str,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
+        ui: &mut crate::gui::ingame_ui::InGameUi,
         logic_frame: u32,
         manager: &crate::gui::ui_state::UiState,
         diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,
@@ -359,7 +344,7 @@ impl GameClientScriptActionHandler {
     pub(crate) fn speech_play_receiving(
         name: &str,
         allow_overlap: bool,
-        ui: &mut crate::core::subsystems::InGameUISubsystem,
+        ui: &mut crate::gui::ingame_ui::InGameUi,
         logic_frame: u32,
         manager: &crate::gui::ui_state::UiState,
         diplomacy: &mut crate::gui::callbacks::diplomacy::DiplomacyCallbacks,

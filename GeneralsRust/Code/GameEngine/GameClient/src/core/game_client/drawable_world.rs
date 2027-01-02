@@ -51,7 +51,6 @@ impl std::ops::DerefMut for DrawableWorld {
 pub struct DrawableState {
     pub(super) fx: crate::fx_list::FxClientState,
     pub(super) tracer_ray: std::sync::Arc<crate::effects::TracerRayEffectStores>,
-    pub(super) beacons: crate::system::beacon_display::BeaconDisplayState,
     pub(super) next_drawable_id: DrawableId,
     pub(super) reserved_archive_ids: Option<game_engine::common::fast_hash::FxHashSet<DrawableId>>,
     pub(super) ray_effects: crate::effects::ray_effect_registry::RayEffectSystem,
@@ -78,7 +77,6 @@ impl DrawableState {
         Self {
             fx: Default::default(),
             tracer_ray: Default::default(),
-            beacons: Default::default(),
             next_drawable_id: DrawableId(1),
             reserved_archive_ids: None,
             ray_effects: Default::default(),
@@ -327,14 +325,6 @@ impl GameClient {
 
     pub fn script_runtime(&self) -> &crate::core::script_action_runtime::ScriptActionRuntime {
         &self.scripts.runtime
-    }
-
-    pub fn beacons(&self) -> &crate::system::beacon_display::BeaconDisplayState {
-        &self.drawables.beacons
-    }
-
-    pub fn beacons_mut(&mut self) -> &mut crate::system::beacon_display::BeaconDisplayState {
-        &mut self.drawables.beacons
     }
 
     fn ensure_client_stores(

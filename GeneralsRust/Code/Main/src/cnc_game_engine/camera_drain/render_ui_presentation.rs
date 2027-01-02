@@ -340,6 +340,7 @@ impl CnCGameEngine {
                     pres,
                     epoch,
                     super::native_view_effects::receiving_native_drawable_policy_for(logic),
+                    Cow::Owned(super::tick_meta::hotkey_groups(logic, self.current_player_id)),
                     |player| Some(logic.receiving_audio_locality_for_player(player)),
                 )?
             }
@@ -371,6 +372,7 @@ use {
         PresentationDrawableSync, ReceivingDrawablePolicy,
     },
     game_engine::common::{audio::AudioSubmissionLocality, fast_hash::FxHashMap},
+    std::borrow::Cow,
 };
 
 #[cfg(feature = "game_client")]
@@ -383,6 +385,7 @@ struct DirectDrawableFrame<'a> {
     host_epoch: u64,
     draw_policy: ReceivingDrawablePolicy,
     audio_locality: FxHashMap<i32, AudioSubmissionLocality>,
+    hotkey_groups: Cow<'a, FxHashMap<u32, i8>>,
 }
 
 #[cfg(feature = "game_client")]
@@ -396,12 +399,13 @@ impl<'a> DirectDrawableFrame<'a> {
 
     fn published(
         pres: &'a Arc<PresentationFrame>,
-        meta: &super::tick_meta::PublishedTickMeta,
+        meta: &'a super::tick_meta::PublishedTickMeta,
     ) -> Result<Self, String> {
         if !meta.matches(pres, meta.epoch) {
             return Err("Drawable metadata belongs to a different publication".into());
         }
-        Self::validated(pres, meta.epoch, meta.drawable_policy, |player| {
+        let groups = Cow::Borrowed(&meta.object_hotkey_group);
+        Self::validated(pres, meta.epoch, meta.drawable_policy, groups, |player| {
             meta.audio_locality(player)
         })
     }
@@ -410,6 +414,7 @@ impl<'a> DirectDrawableFrame<'a> {
         pres: &'a Arc<PresentationFrame>,
         host_epoch: u64,
         draw_policy: ReceivingDrawablePolicy,
+        hotkey_groups: Cow<'a, FxHashMap<u32, i8>>,
         locality: impl Fn(i32) -> Option<AudioSubmissionLocality>,
     ) -> Result<Self, String> {
         let mut audio_locality = FxHashMap::default();
@@ -436,6 +441,7 @@ impl<'a> DirectDrawableFrame<'a> {
             host_epoch,
             draw_policy,
             audio_locality,
+            hotkey_groups,
         })
     }
 
@@ -602,6 +608,7 @@ impl<'a> DirectDrawableFrame<'a> {
             formation_id: o.motion.formation_id,
             // Only explicit beacon text becomes a caption.
             caption: o.indicators.beacon_caption.clone().unwrap_or_default(),
+            hotkey_group: self.hotkey_groups.get(&o.id.0).copied().unwrap_or(-1),
             module_admission: direct
                 .receiving_client_template
                 .as_deref()

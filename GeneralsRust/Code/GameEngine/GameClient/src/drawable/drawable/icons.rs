@@ -38,13 +38,6 @@ impl DrawableIconTemplates {
     }
 }
 
-/// Definitions available to this drawable's receiving HUD and archive reader.
-#[derive(Clone, Copy)]
-pub(crate) enum DrawableIconContent<'a> {
-    Compatibility,
-    Receiving(&'a DrawableIconTemplates),
-}
-
 /// Icon information for drawable objects
 #[derive(Debug, Clone)]
 pub struct IconInfo {
@@ -170,18 +163,16 @@ impl IconInfo {
     /// before the saved continuation is applied.
     pub fn from_archive(
         entries: &[DrawableIconArchive],
-        icon_content: DrawableIconContent<'_>,
+        icon_templates: &DrawableIconTemplates,
     ) -> Result<Option<Self>, String> {
         if entries.is_empty() {
             return Ok(None);
         }
         let mut info = Self::new();
         for entry in entries {
-            let icon = match (entry.icon_type, icon_content) {
-                (kind, DrawableIconContent::Receiving(templates))
-                    if RETAINED_ICONS.contains(&kind) =>
-                {
-                    let template = templates
+            let icon = match entry.icon_type {
+                kind if RETAINED_ICONS.contains(&kind) => {
+                    let template = icon_templates
                         .0
                         .get(&kind)
                         .filter(|template| {
@@ -226,7 +217,7 @@ impl BasicDrawable {
         &mut self,
         kind: IconType,
         collection: &Arc<Mutex<Anim2DCollection>>,
-        content: DrawableIconContent<'_>,
+        templates: &DrawableIconTemplates,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Option<&Anim2DIcon> {
         use std::collections::hash_map::Entry;
@@ -234,21 +225,11 @@ impl BasicDrawable {
         let stored = match icons.icons.entry(kind) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
-                let icon = match content {
-                    DrawableIconContent::Receiving(templates) => Anim2DIcon::new(
-                        Arc::clone(templates.0.get(&kind)?),
-                        Some(Arc::clone(collection)),
-                        client_random,
-                    ),
-                    DrawableIconContent::Compatibility => {
-                        Anim2DIcon::from_template_name_in_collection(
-                            kind.name(),
-                            Some(Arc::clone(collection)),
-                            client_random,
-                        )
-                        .ok()?
-                    }
-                };
+                let icon = Anim2DIcon::new(
+                    Arc::clone(templates.0.get(&kind)?),
+                    Some(Arc::clone(collection)),
+                    client_random,
+                );
                 if let Some(index) = icons.pending.iter().position(|entry| entry.0 == kind) {
                     let (_, template, frame) = icons.pending.swap_remove(index);
                     if template == icon.template_name() {
@@ -324,20 +305,11 @@ impl Anim2DIcon {
         name: &str,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Result<Self, String> {
-        Self::from_template_name_in_collection(name, None, client_random)
-    }
-
-    fn from_template_name_in_collection(
-        name: &str,
-        collection: Option<Arc<Mutex<Anim2DCollection>>>,
-        client_random: &mut game_engine::common::random_value::RandomState,
-    ) -> Result<Self, String> {
-        let template_name = name.to_string();
         let name_key = AsciiString::from(name);
         let template = get_anim2d_collection()
             .and_then(|collection| collection.read().find_template(&name_key))
-            .ok_or_else(|| format!("Unknown Anim2D template '{}'", template_name))?;
-        Ok(Self::new(template, collection, client_random))
+            .ok_or_else(|| format!("Unknown Anim2D template '{name}'"))?;
+        Ok(Self::new(template, None, client_random))
     }
 
     pub fn template_name(&self) -> &str {
@@ -348,42 +320,27 @@ impl Anim2DIcon {
         &self,
         region: &IRegion2D,
         kind: IconType,
-        content: DrawableIconContent<'_>,
+        templates: &DrawableIconTemplates,
         images: Option<&mut crate::display::image::ImageCollection>,
         renderer: &mut crate::gui::UIRenderer,
     ) {
         // SCALE_ICONS_WITH_ZOOM_ML is disabled in the retail build.
         let mut anim = self.anim.lock();
-        match content {
-            DrawableIconContent::Receiving(templates) => {
-                let (Some(template), Some(images)) = (templates.0.get(&kind), images) else {
-                    return;
-                };
-                let dimensions = template
-                    .read()
-                    .get_frame_name(anim.get_current_frame())
-                    .and_then(|name| images.find_image_by_name(name))
-                    .map(|image| (image.get_image_width(), image.get_image_height()));
-                if let Some((width, height)) = dimensions {
-                    let (x, y) = icon_position(region, kind, width, height);
-                    anim.draw_sized_with_receiving_images(
-                        crate::gui::ui_renderer::UIRect::new(
-                            x as f32,
-                            y as f32,
-                            width as f32,
-                            height as f32,
-                        ),
-                        images,
-                        renderer,
-                    );
-                }
-            }
-            DrawableIconContent::Compatibility => {
-                let width = anim.get_current_frame_width() as i32;
-                let height = anim.get_current_frame_height() as i32;
-                let (x, y) = icon_position(region, kind, width, height);
-                anim.draw(x, y, renderer);
-            }
+        let (Some(template), Some(images)) = (templates.0.get(&kind), images) else {
+            return;
+        };
+        let dimensions = template
+            .read()
+            .get_frame_name(anim.get_current_frame())
+            .and_then(|name| images.find_image_by_name(name))
+            .map(|image| (image.get_image_width(), image.get_image_height()));
+        if let Some((width, height)) = dimensions {
+            let (x, y) = icon_position(region, kind, width, height);
+            anim.draw_sized_with_receiving_images(
+                crate::gui::ui_renderer::UIRect::new(x as f32, y as f32, width as f32, height as f32),
+                images,
+                renderer,
+            );
         }
     }
 }

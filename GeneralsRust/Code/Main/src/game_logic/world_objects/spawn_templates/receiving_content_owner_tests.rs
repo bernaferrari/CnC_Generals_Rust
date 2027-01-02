@@ -453,6 +453,7 @@ fn client_entry(
         emoticon_frames_left: 0,
         formation_id: 0,
         caption: String::new(),
+        hotkey_group: -1,
         draw_module_names: Arc::new(vec![]),
         health_box_width: 0.0,
         health_box_z_offset: 0.0,

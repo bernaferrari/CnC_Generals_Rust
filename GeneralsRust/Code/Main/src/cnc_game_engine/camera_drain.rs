@@ -64,7 +64,7 @@ fn superweapon_countdown_text(remaining: f32) -> String {
 mod client_command_pump;
 mod client_ticks;
 mod presentation_or_boot_residuals;
-mod presentation_sync_and_broadcast;
+pub(super) mod presentation_sync_and_broadcast;
 mod render_ui_presentation;
 
 fn snow_anim2d_client_only_dt(last: &mut Option<Instant>, now: Instant) -> f32 {

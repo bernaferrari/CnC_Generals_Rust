@@ -3,7 +3,7 @@
 //! verify receiving template selection without inventing unavailable W3D asset files.
 use game_engine::common::common_services::CommonServicesScope;
 use game_client_rust::core::game_client::{
-    ClientInputAuthority, GameClient, NativeAuxiliaryMutation, NativeAuxiliaryReceipt,
+    GameClient, NativeAuxiliaryMutation, NativeAuxiliaryReceipt,
     NativeDrawCandidate, NativeDrawableBirthContext, ReceivingDrawablePolicy,
 };
 use game_client_rust::drawable::BasicDrawable;
@@ -37,7 +37,7 @@ fn content(module_tag: &str) -> (ModuleFactory, Arc<AdmittedReceivingTemplate>) 
 }
 fn client() -> GameClient {
     let mut client =
-        GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        GameClient::new().unwrap();
     // This authored CPU fixture has no particle emitters. Explicitly complete
     // its own empty catalog admission rather than loading retail/global INI.
     client.particle_systems_mut().finish_definition_admission();

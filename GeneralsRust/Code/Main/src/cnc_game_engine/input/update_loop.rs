@@ -462,7 +462,7 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if self.control.game_client.in_game_ui_subsystem().is_none() {
             self.control.game_client.set_in_game_ui_subsystem(
-                game_client::core::subsystems::InGameUISubsystem::default(),
+                game_client::gui::ingame_ui::InGameUi::default(),
             );
         }
 

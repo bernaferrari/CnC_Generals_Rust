@@ -2,7 +2,7 @@
 
 use game_client_rust::{
     core::game_client::{
-        ClientInputAuthority, GameClient, PresentationDrawPhysics, PresentationDrawableSync,
+        GameClient, PresentationDrawPhysics, PresentationDrawableSync,
         PresentationModuleAdmission, ReceivingDrawablePolicy,
     },
     display::image::{Image, Region2D, get_mapped_image_collection},

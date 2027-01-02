@@ -2,7 +2,7 @@
 use super::admit_radar_presentations;
 use crate::game_logic::GameLogic;
 use crate::save_load::snapshot::world_runtime_persist::capture_world_runtime;
-use game_client::core::subsystems::InGameUISubsystem;
+use game_client::gui::ingame_ui::InGameUi;
 use game_engine::common::system::radar::{Coord3D, RadarEventType};
 use std::sync::Arc;
 
@@ -17,8 +17,8 @@ fn radar_draw_receipt_is_admitted_before_save_capture_without_next_tick() {
     second
         .radar_mut()
         .create_event(&position, RadarEventType::Information, 1.0);
-    let mut handle = InGameUISubsystem::default();
-    let mut other_handle = InGameUISubsystem::default();
+    let mut handle = InGameUi::default();
+    let mut other_handle = InGameUi::default();
     let other_frozen = Arc::new(second.radar().presentation());
     other_handle.set_radar_presentation(other_frozen.clone());
     assert_eq!(other_handle.admit_radar_draw(&other_frozen), 1);

@@ -65,10 +65,8 @@ pub use types::{
     format_under_construction_desc, health_bar_colors,
 };
 
-#[cfg(test)]
-pub(crate) use icons::DrawableIconContent as DisabledIconContent;
 pub use icons::{Anim2DIcon, DrawableIconArchive, Icon, IconInfo, IconType};
-pub(crate) use icons::{DrawableIconContent, DrawableIconTemplates};
+pub(crate) use icons::DrawableIconTemplates;
 
 pub use tint_envelope::{
     DEF_DECAY_FRAMES, DEF_SUSTAIN_FRAMES, DRAWABLE_FRAMES_PER_FLASH, EnvelopeState, FadingMode,

@@ -83,21 +83,18 @@ fn detached_client_constructor_and_player_changes_do_not_publish_input_identity(
     running.set_local_player_id(11);
     assert_eq!(running.local_player_id(), 11);
 
-    // Translators read the id through their own client's UI, never a peer's.
+    // The UI of a client knows its own player, never a peer's.
     let mut a = GameClient::new().unwrap();
     let mut b = GameClient::new().unwrap();
     a.set_in_game_ui_subsystem(Default::default());
     b.set_in_game_ui_subsystem(Default::default());
     a.set_local_player_id(4);
     b.set_local_player_id(5);
-    let seen = |client: &mut GameClient| {
-        let ui = client.subsystem_manager.in_game_ui.as_mut().unwrap();
-        crate::message_stream::ReceivingUi::new(ui, 0, 0).local_player_id()
-    };
-    assert_eq!(seen(&mut a), 4);
-    assert_eq!(seen(&mut b), 5);
+    let seen = |client: &GameClient| client.in_game_ui_subsystem().unwrap().local_player_id();
+    assert_eq!(seen(&a), 4);
+    assert_eq!(seen(&b), 5);
     a.set_local_player_id(9);
-    assert_eq!(seen(&mut a), 9);
-    assert_eq!(seen(&mut b), 5);
+    assert_eq!(seen(&a), 9);
+    assert_eq!(seen(&b), 5);
 }
 

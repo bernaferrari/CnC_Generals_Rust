@@ -166,7 +166,7 @@ fn native_archive_keeps_missing_ambient_definition_pending_without_playback() {
             &archive,
             Some(&receiving_audio),
             true,
-            DisabledIconContent::Compatibility,
+            &DrawableIconTemplates::default(),
         )
         .unwrap();
     assert_eq!(loaded.id, DrawableId(881));
@@ -227,7 +227,7 @@ fn native_ambient_archive_keeps_gameplay_and_script_permissions_independent() {
                 &archive,
                 Some(&device),
                 true,
-                DisabledIconContent::Compatibility,
+                &DrawableIconTemplates::default(),
             )
             .unwrap();
         assert_eq!(loaded.ambient.enabled, gameplay_enabled);

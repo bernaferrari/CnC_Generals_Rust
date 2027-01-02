@@ -220,6 +220,8 @@ pub struct PresentationDrawableSync {
     pub formation_id: u32,
     /// Wave 1059: unit caption residual (beacon/script caption) for dual draw_ui_text.
     pub caption: String,
+    /// Control group shown on a selected unit, -1 for none.
+    pub hotkey_group: i8,
     /// C++ Draw = W3DTankDraw / W3DTruckDraw / W3DOverlord* / W3DLaserDraw /
     /// W3DDebrisDraw class names from the live Object INI. Empty falls back
     /// to ThingFactory + template/kind inference.
@@ -228,12 +230,6 @@ pub struct PresentationDrawableSync {
     pub health_box_width: f32,
     /// C++ getHealthBoxPosition height lift (Y-up / Z-up mapped).
     pub health_box_z_offset: f32,
-}
-
-// Wave 269: host-only path has no dual-world factory objects.
-#[inline]
-fn dual_world_registry_unavailable() -> bool {
-    OBJECT_REGISTRY.is_empty()
 }
 
 impl GameClient {

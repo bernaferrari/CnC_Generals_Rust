@@ -7,7 +7,6 @@ use {
     crate::presentation_frame::RenderableObject,
     crate::write_or_recover,
     game_client::core::game_client::{GameClient, NativeClientWorld, NativeParticleFrames},
-    game_client::gui::ingame_ui::PresentationUnitCatalogEntry,
 };
 
 #[cfg(feature = "game_client")]
@@ -579,16 +578,6 @@ impl CnCGameEngine {
                 template,
                 paused,
             );
-            let local_team = self.presentation_or_boot_local_team().get_name();
-            sync_unit_hud(
-                &mut self.control.game_client,
-                frame,
-                meta,
-                &self.game_logic,
-                self.current_player_id,
-                &self.render.kind_name_cache,
-                local_team,
-            );
         }
 
         let frames = NativeParticleFrames {
@@ -646,10 +635,6 @@ impl CnCGameEngine {
             log::trace!("GameClient input update failed: {err}");
         }
         let frozen = meta.map(|m| m.time_frozen);
-        if let Some(time_of_day) = client.take_requested_session_time_of_day() {
-            self.push_sim_feedback(tick_meta::SimFeedback::SetTimeOfDay(time_of_day));
-            self.drain_sim_feedback();
-        }
         frozen.unwrap_or_else(|| {
             native_visual_time::simulation_frozen(&self.game_logic, self.pause.game_paused)
         })
@@ -744,16 +729,16 @@ fn apply_frame_overlays(
         .iter()
         .filter(|ft| ft.is_active_at(pres.frame.0))
         .map(|ft| {
-            (
-                ft.text.clone(),
-                ft.position.to_array(),
-                ft.color_rgba,
-                ft.spawn_frame,
-                ft.timeout_frame.saturating_sub(ft.spawn_frame).max(1),
-            )
+            game_client::gui::ingame_ui::FloatingText {
+                text: ft.text.clone(),
+                position: ft.position.to_array(),
+                color: ft.color_rgba,
+                spawn_frame: ft.spawn_frame,
+                timeout_frames: ft.timeout_frame.saturating_sub(ft.spawn_frame).max(1),
+            }
         })
         .collect();
-    client.apply_presentation_floating_texts(&floating);
+    client.set_floating_texts(floating);
     let world_anims = pres
         .effects
         .world_anims
@@ -775,17 +760,17 @@ fn apply_frame_overlays(
                 let key = format!("GUI:{}", timer.template_name);
                 let localized = text.fetch_owned(&key);
                 let decorated = superweapon_timer_strip_name(pres, timer);
-                (
-                    decorated.replacen(&key, &localized, 1),
-                    superweapon_countdown_text(timer.remaining),
-                    timer.ready,
-                )
+                game_client::gui::ingame_ui::SuperweaponTimer {
+                    name: decorated.replacen(&key, &localized, 1),
+                    countdown: superweapon_countdown_text(timer.remaining),
+                    ready: timer.ready,
+                }
             })
             .collect::<Vec<_>>()
     } else {
         Vec::new()
     };
-    client.apply_presentation_superweapon_timers(&timers);
+    client.set_superweapon_timers(timers);
     // Cinematic text residual → W3DDisplay caption (not HUD chat).
     client.apply_presentation_cinematic_text(
         pres.captions.cinematic_text.as_deref(),
@@ -795,23 +780,7 @@ fn apply_frame_overlays(
 }
 
 #[cfg(feature = "game_client")]
-enum SelectedLookup<'a> {
-    Slice(&'a [crate::game_logic::ObjectId]),
-    Set(game_engine::common::fast_hash::FxHashSet<crate::game_logic::ObjectId>),
-}
-
-#[cfg(feature = "game_client")]
-impl SelectedLookup<'_> {
-    fn contains(&self, id: crate::game_logic::ObjectId) -> bool {
-        match self {
-            Self::Slice(slice) => slice.contains(&id),
-            Self::Set(set) => set.contains(&id),
-        }
-    }
-}
-
-#[cfg(feature = "game_client")]
-fn presentation_shroud_status(
+pub(in crate::cnc_game_engine) fn presentation_shroud_status(
     v: crate::fow_rendering::ObjectVisibility,
 ) -> generals_sim::object::ObjectShroudStatus {
     use generals_sim::object::ObjectShroudStatus;
@@ -825,371 +794,5 @@ fn presentation_shroud_status(
         }
     } else {
         ObjectShroudStatus::Shrouded
-    }
-}
-
-#[cfg(feature = "game_client")]
-fn special_power_states_match(
-    a: &[generals_presentation::SpecialPowerModulePresentationState],
-    b: &[generals_presentation::SpecialPowerModulePresentationState],
-) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b.iter()).all(|(lhs, rhs)| {
-            lhs.template_name == rhs.template_name
-                && lhs.ready == rhs.ready
-                && lhs.percent_ready.to_bits() == rhs.percent_ready.to_bits()
-                && lhs.in_use == rhs.in_use
-                && lhs.detonate_without_charges == rhs.detonate_without_charges
-        })
-}
-
-#[cfg(feature = "game_client")]
-fn sync_unit_hud(
-    client: &mut GameClient,
-    frame: &crate::presentation_frame::PresentationFrame,
-    meta: Option<&PublishedTickMeta>,
-    logic: &crate::game_logic::GameLogic,
-    player_id: u32,
-    names: &NameCache<u128>,
-    local_team: &str,
-) {
-    let Some(ui) = client.in_game_ui_subsystem() else {
-        return;
-    };
-    let local_team_changed = ui.presentation_local_team_name() != local_team;
-    let fallback;
-    let (groups, supply) = match meta {
-        Some(m) => (&m.object_hotkey_group, m.supply_box_value),
-        None => {
-            fallback = tick_meta::hotkey_groups(logic, player_id);
-            (&fallback, logic.supply_box_value())
-        }
-    };
-    let selected = if frame.selected.len() <= 8 {
-        SelectedLookup::Slice(&frame.selected)
-    } else {
-        SelectedLookup::Set(frame.selected.iter().copied().collect())
-    };
-    let units = frame.objects.iter().filter(|o| !o.destroyed).map(|o| {
-        let health = selected.contains(o.id).then(|| {
-            if o.health_max > 0.0 {
-                (o.health_current / o.health_max).clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
-        });
-        (o, health)
-    });
-    client.sync_presentation_units(units, |entry, o| {
-        let group = groups.get(&o.id.0).copied().unwrap_or(-1);
-        let caption = match meta {
-            Some(m) => m.beacon_captions.get(&o.id).map(String::as_str),
-            None => logic.mission.beacons.beacon_client.caption(o.id),
-        };
-        update_catalog_entry(entry, o, group, supply, caption.unwrap_or_default(), names)
-    });
-    if local_team_changed {
-        client.apply_presentation_local_team_name(local_team);
-    }
-}
-
-#[cfg(feature = "game_client")]
-fn assign<T: PartialEq>(slot: &mut T, value: T) -> bool {
-    if *slot == value {
-        return false;
-    }
-    *slot = value;
-    true
-}
-
-#[cfg(feature = "game_client")]
-fn assign_string(slot: &mut String, value: &str) -> bool {
-    if slot == value {
-        return false;
-    }
-    value.clone_into(slot);
-    true
-}
-
-#[cfg(feature = "game_client")]
-fn assign_optional_string(slot: &mut Option<String>, value: Option<&str>) -> bool {
-    if slot.as_deref() == value {
-        return false;
-    }
-    match value {
-        Some(value) => value.clone_into(slot.get_or_insert_with(String::new)),
-        None => *slot = None,
-    }
-    true
-}
-
-/// New, retained and reordered rows share a single projection. Compare floating
-/// point fields by bits to retain signed zeros and identical NaN payloads.
-#[cfg(feature = "game_client")]
-fn update_catalog_entry(
-    entry: &mut PresentationUnitCatalogEntry,
-    o: &RenderableObject,
-    group: i8,
-    supply: i32,
-    caption: &str,
-    names: &NameCache<u128>,
-) -> bool {
-    use crate::unit_control::UnitControlSystem;
-    let head = o.production.queue.first();
-    let progress = head.map(|item| item.progress_ratio);
-    let health_maximum = if o.health_max > 0.0 {
-        o.health_max
-    } else {
-        1.0
-    };
-    let percent = o.construction.construction_percent.clamp(0.0, 1.0);
-    let position = o.position.to_array();
-    let mut changed = entry.position.map(f32::to_bits) != position.map(f32::to_bits)
-        || entry.orientation.to_bits() != o.orientation.to_bits()
-        || entry.health_current.to_bits() != o.health_current.to_bits()
-        || entry.health_maximum.to_bits() != health_maximum.to_bits()
-        || entry.construction_percent.to_bits() != percent.to_bits()
-        || entry.production_progress.map(f32::to_bits) != progress.map(f32::to_bits);
-    entry.position = position;
-    entry.orientation = o.orientation;
-    entry.health_current = o.health_current;
-    entry.health_maximum = health_maximum;
-    entry.construction_percent = percent;
-    entry.production_progress = progress;
-    changed |= assign(&mut entry.object_id, o.id.0);
-    changed |= assign_string(&mut entry.template_name, &o.template_name);
-    changed |= assign_string(&mut entry.team_name, o.team.get_name());
-    changed |= assign(
-        &mut entry.selectable,
-        UnitControlSystem::presentation_is_selectable(o),
-    );
-    changed |= assign(&mut entry.disabled, o.disables.disabled);
-    changed |= assign(
-        &mut entry.under_construction,
-        o.construction.under_construction,
-    );
-    changed |= assign(
-        &mut entry.max_garrison,
-        (o.occupants.max_garrison as u32).min(u16::MAX as u32) as u16,
-    );
-    changed |= assign(
-        &mut entry.occupant_count,
-        (o.occupants.occupant_count as u32).min(u16::MAX as u32) as u16,
-    );
-    changed |= assign(&mut entry.rappeller_count, o.occupants.rappeller_count);
-    changed |= assign(&mut entry.ocl_timer_seconds, o.indicators.ocl_timer_seconds);
-    changed |= assign(&mut entry.sold, o.construction.sold);
-    changed |= assign(
-        &mut entry.script_unsellable,
-        o.construction.script_unsellable,
-    );
-    changed |= assign(&mut entry.unselectable, o.selection.unselectable);
-    changed |= assign(&mut entry.destroyed, o.destroyed);
-    changed |= assign(&mut entry.masked, o.stealth.masked);
-    changed |= assign(
-        &mut entry.effectively_stealthed,
-        o.stealth.effectively_stealthed,
-    );
-    changed |= assign(&mut entry.disguised, o.stealth.disguised);
-    changed |= assign_optional_string(
-        &mut entry.disguise_as_template,
-        o.stealth.disguise_as_template.as_deref(),
-    );
-    changed |= assign_optional_string(
-        &mut entry.disguise_as_team,
-        o.stealth.disguise_as_team.map(|t| t.get_name()),
-    );
-    if !entry
-        .kind_names
-        .iter()
-        .map(String::as_str)
-        .eq(o.kind_of.iter().map(|k| k.name()))
-    {
-        entry.kind_names = CnCGameEngine::presentation_kind_names(names, &o.kind_of);
-        changed = true;
-    }
-    changed |= assign(&mut entry.special_power_ready, o.special_power.ready);
-    if !special_power_states_match(
-        &entry.special_power_module_states,
-        &o.special_power.module_states,
-    ) {
-        entry.special_power_module_states = o.special_power.module_states.to_vec();
-        changed = true;
-    }
-    changed |= assign(
-        &mut entry.airborne_target,
-        o.orders.airborne_target || o.kind_of.iter().any(|k| k.name() == "Aircraft"),
-    );
-    changed |= assign(
-        &mut entry.shroud_status,
-        presentation_shroud_status(o.vision.fow_visibility),
-    );
-    changed |= assign(
-        &mut entry.slaver_object_id,
-        o.production.producer_id.map(|id| id.0),
-    );
-    changed |= assign_optional_string(
-        &mut entry.veterancy_overlay,
-        o.experience.veterancy.chevron_overlay(),
-    );
-    changed |= assign_optional_string(
-        &mut entry.production_template,
-        head.map(|item| item.template_name.as_str()),
-    );
-    changed |= assign(&mut entry.production_paused, o.production.paused);
-    changed |= assign_string(&mut entry.command_set_name, o.commands.effective_set_name());
-    changed |= assign(&mut entry.hotkey_group, group);
-    changed |= assign_string(&mut entry.caption, caption);
-    changed |= assign(
-        &mut entry.warehouse_cash_value,
-        (o.supply.dock_kind == crate::game_logic::DockKind::SupplyWarehouse)
-            .then(|| o.supply.authored_warehouse_boxes.wrapping_mul(supply)),
-    );
-    changed
-}
-
-#[cfg(all(test, feature = "game_client"))]
-mod catalog_in_place_tests {
-    use super::*;
-    use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
-    use crate::presentation_frame::PresentationFrame;
-    fn sample_object(name: &str) -> crate::presentation_frame::RenderableObject {
-        let mut logic = GameLogic::new();
-        let mut t = ThingTemplate::new(name);
-        t.add_kind_of(KindOf::Infantry);
-        t.add_kind_of(KindOf::Selectable);
-        logic.definitions.templates.insert(name.into(), t);
-        logic
-            .create_object(name, Team::USA, glam::Vec3::new(10.0, 0.0, 0.0))
-            .expect("fixture object");
-        let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
-        frame
-            .objects
-            .iter()
-            .find(|o| o.template_name == name)
-            .cloned()
-            .expect("fixture renderable")
-    }
-
-    #[test]
-    fn in_place_update_matches_full_rebuild_across_field_changes() {
-        let mut object = sample_object("CatalogParityUnit");
-        let names = NameCache::default();
-        let mut entry = PresentationUnitCatalogEntry::default();
-        let sync = |row: &mut _, object: &_| {
-            update_catalog_entry(row, object, 3, 75, "beacon text", &names)
-        };
-        assert!(sync(&mut entry, &object));
-        assert!(!sync(&mut entry, &object));
-        let template = entry.template_name.as_ptr();
-        let kinds = entry.kind_names.clone();
-        object.position.x += 5.0;
-        object.orientation = 0.5;
-        object.health_current -= 10.0;
-        assert!(sync(&mut entry, &object));
-        assert_eq!(entry.position, object.position.to_array());
-        assert_eq!(entry.orientation, 0.5);
-        assert_eq!(entry.health_current, object.health_current);
-        assert_eq!(entry.template_name.as_ptr(), template);
-        assert!(std::sync::Arc::ptr_eq(&entry.kind_names, &kinds));
-
-        object.stealth.disguise_as_template = Some("DisguiseTank".to_owned());
-        object.stealth.disguised = true;
-        object.commands.command_set_name = "AltCommandSet".to_owned();
-        object.template_name = "RenamedTemplate".to_owned();
-        assert!(sync(&mut entry, &object));
-        assert_eq!(entry.template_name, "RenamedTemplate");
-        assert_eq!(entry.disguise_as_template.as_deref(), Some("DisguiseTank"));
-        assert!(entry.disguised);
-        assert_eq!(entry.command_set_name, "AltCommandSet");
-        assert!(!sync(&mut entry, &object));
-        assert!(update_catalog_entry(
-            &mut entry, &object, 4, 75, "other", &names
-        ));
-        assert_eq!((entry.hotkey_group, entry.caption.as_str()), (4, "other"));
-        let mut rebuilt = PresentationUnitCatalogEntry::default();
-        assert!(sync(&mut rebuilt, &object));
-        assert!(sync(&mut entry, &object));
-        assert_eq!(entry.template_name, rebuilt.template_name);
-        assert_eq!(entry.team_name, rebuilt.team_name);
-        assert_eq!(entry.caption, rebuilt.caption);
-        assert_eq!(entry.command_set_name, rebuilt.command_set_name);
-        assert_eq!(entry.disguise_as_template, rebuilt.disguise_as_template);
-        assert_eq!(entry.disguise_as_team, rebuilt.disguise_as_team);
-        assert_eq!(entry.veterancy_overlay, rebuilt.veterancy_overlay);
-        assert_eq!(entry.production_template, rebuilt.production_template);
-        assert_eq!(entry.kind_names, rebuilt.kind_names);
-    }
-
-    #[test]
-    fn catalog_and_selection_keep_frame_order_across_reuse_and_peer_updates() {
-        use game_client::core::game_client::ClientInputAuthority;
-        let client = || {
-            let mut client =
-                GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
-            client.set_in_game_ui_subsystem(Default::default());
-            client
-        };
-        let mut owner = client();
-        let mut peer = client();
-        let mut first = sample_object("CatalogFirst");
-        first.id = crate::game_logic::ObjectId(11);
-        let mut second = sample_object("CatalogSecond");
-        second.id = crate::game_logic::ObjectId(22);
-        second.construction.sold = true;
-        let names = NameCache::default();
-        let sync = |client: &mut GameClient, units: &[(&RenderableObject, Option<f32>)]| {
-            client.sync_presentation_units(units.iter().copied(), |entry, object| {
-                update_catalog_entry(entry, object, -1, 0, "", &names)
-            });
-        };
-        sync(&mut owner, &[(&first, Some(1.0)), (&second, Some(0.5))]);
-        let before = owner
-            .in_game_ui_subsystem()
-            .unwrap()
-            .presentation_selection_residual();
-        assert_eq!(before.len(), 2);
-        assert_eq!(before[0].object_id, 11);
-        assert_eq!(before[1].object_id, 22);
-        let allocation = before.as_ptr();
-        // The selection can change without any catalog mutation.
-        sync(&mut owner, &[(&first, None), (&second, Some(0.5))]);
-        let ui = owner.in_game_ui_subsystem().unwrap();
-        let selection = ui.presentation_selection_residual();
-        assert_eq!(selection.as_ptr(), allocation);
-        assert_eq!(selection.len(), 1);
-        assert_eq!(selection[0].object_id, 22);
-        assert_eq!(selection[0].health_pct, 0.5);
-        assert!(selection[0].sold);
-        assert!(std::sync::Arc::ptr_eq(
-            &selection[0].kind_names,
-            &ui.presentation_unit_catalog()[1].kind_names
-        ));
-        let mut other = second.clone();
-        other.template_name = "PeerTemplate".into();
-        sync(&mut peer, &[(&other, Some(1.0))]);
-        sync(&mut owner, &[(&second, None)]);
-        let ui = owner.in_game_ui_subsystem().unwrap();
-        assert!(ui.presentation_selection_residual().is_empty());
-        assert_eq!(ui.presentation_unit_catalog().len(), 1);
-        assert_eq!(
-            ui.presentation_unit_catalog()[0].template_name,
-            "CatalogSecond"
-        );
-        sync(&mut owner, &[]);
-        assert!(
-            owner
-                .in_game_ui_subsystem()
-                .unwrap()
-                .presentation_unit_catalog()
-                .is_empty()
-        );
-        assert_eq!(
-            peer.in_game_ui_subsystem()
-                .unwrap()
-                .presentation_selection_residual()[0]
-                .template_name,
-            "PeerTemplate"
-        );
     }
 }

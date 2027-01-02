@@ -1,6 +1,6 @@
 //! Explicit native material admission, Draw clocks, lifetime and archive continuation.
 use super::*;
-use crate::drawable::drawable::{DisabledIconContent, StealthLook, TintStatus};
+use crate::drawable::drawable::{DrawableIconTemplates, StealthLook, TintStatus};
 use crate::effects::particle_manager::{ParticleSystemManager, get_particle_system_manager_mut};
 
 fn client(epoch: u64) -> (GameClient, NativeMaterialObservation) {

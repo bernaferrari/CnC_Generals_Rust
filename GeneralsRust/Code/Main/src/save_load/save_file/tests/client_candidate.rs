@@ -17,7 +17,7 @@ fn client_archive(frame: u32, with_hud: bool) -> GameClientArchive {
     let mut client = game_client::core::game_client::GameClient::new().unwrap();
     client.set_frame(frame);
     if with_hud {
-        client.set_in_game_ui_subsystem(game_client::core::subsystems::InGameUISubsystem::default());
+        client.set_in_game_ui_subsystem(game_client::gui::ingame_ui::InGameUi::default());
     }
     capture_game_client_archive(&mut client).unwrap()
 }

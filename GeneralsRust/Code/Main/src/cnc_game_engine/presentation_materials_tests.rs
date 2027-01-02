@@ -53,6 +53,7 @@ fn sync_entry(
         emoticon_frames_left: 0,
         formation_id: 0,
         caption: String::new(),
+        hotkey_group: -1,
         module_admission:
             game_client::core::game_client::PresentationModuleAdmission::Compatibility,
         draw_logic_frame: 0,

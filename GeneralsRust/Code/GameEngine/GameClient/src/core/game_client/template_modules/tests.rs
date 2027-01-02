@@ -1,5 +1,5 @@
 use super::*;
-use crate::drawable::drawable::DisabledIconContent;
+use crate::drawable::drawable::DrawableIconTemplates;
 use game_engine::common::thing::module::ModuleData;
 
 type NativeCase = (&'static str, ModuleDataHandle, fn(&dyn Module) -> bool);
@@ -204,7 +204,7 @@ fn actual_template_modules_restore_typed_continuation_in_bucket_order() {
     );
     let recipient = basic(&mut receiving, receiving_id);
     recipient
-        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&archive, None, true, &DrawableIconTemplates::default())
         .unwrap();
     assert_eq!(recipient.get_draw_modules_mut().len(), 23);
     assert_eq!(recipient.capture_archive().unwrap(), archive);

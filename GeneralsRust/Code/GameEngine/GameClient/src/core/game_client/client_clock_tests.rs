@@ -19,7 +19,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
     let mut client = GameClient::new().unwrap();
     client.ui_owner().set_shell_active(true);
     client.subsystem_manager.in_game_ui =
-        Some(crate::core::subsystems::InGameUISubsystem::default());
+        Some(crate::gui::ingame_ui::InGameUi::default());
     client.initialized = true;
     client.set_frame(37);
     client.update_presentation_shell(0.0, 0, 0).unwrap();
@@ -33,7 +33,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
     let mut peer = GameClient::new().unwrap();
     peer.ui_owner().set_shell_active(true);
     peer.subsystem_manager.in_game_ui =
-        Some(crate::core::subsystems::InGameUISubsystem::default());
+        Some(crate::gui::ingame_ui::InGameUi::default());
     peer.initialized = true;
     peer.set_frame(900);
     peer.update_presentation_shell(0.0, 0, 0).unwrap();
@@ -45,7 +45,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
     let archive = client.capture_archive().unwrap();
     let mut restored = GameClient::new().unwrap();
     restored.subsystem_manager.in_game_ui =
-        Some(crate::core::subsystems::InGameUISubsystem::default());
+        Some(crate::gui::ingame_ui::InGameUi::default());
     restored.initialized = true;
     restored.set_frame(901);
     restored.restore_from_archive(&archive).unwrap();
@@ -60,7 +60,7 @@ fn actual_presentation_shell_preserves_the_admitted_client_frame() {
     let mut no_companion = GameClient::new().unwrap();
     no_companion.ui_owner().set_shell_active(true);
     no_companion.subsystem_manager.in_game_ui =
-        Some(crate::core::subsystems::InGameUISubsystem::default());
+        Some(crate::gui::ingame_ui::InGameUi::default());
     no_companion.initialized = true;
     no_companion.set_frame(902);
     assert_eq!(no_companion.get_frame(), 902);

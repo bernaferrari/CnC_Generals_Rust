@@ -124,10 +124,6 @@ impl PolygonTrigger {
         self.selected = toggle;
     }
 
-    pub fn get_selected(&self) -> bool {
-        self.selected
-    }
-
     pub fn is_water_area(&self) -> bool {
         self.is_water_area
     }

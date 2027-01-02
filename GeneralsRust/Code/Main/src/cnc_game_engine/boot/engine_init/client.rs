@@ -128,9 +128,7 @@ impl CnCGameEngine {
         // Main owns the offline Rust simulation.  Route Control Bar
         // interactions into its typed host bridge rather than the
         // separate legacy GameLogic global queue.
-        let mut client = game_client::core::game_client::GameClient::new_with_input_authority(
-            game_client::core::game_client::ClientInputAuthority::NativeHosted,
-        )
+        let mut client = game_client::core::game_client::GameClient::new()
         .map_err(|e| anyhow::anyhow!("Failed to create GameClient: {e}"))?;
         client.bind_native_audio_instance(native_audio_device, audio_instance);
         game_client_create_timer.finish();

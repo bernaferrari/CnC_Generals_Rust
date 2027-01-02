@@ -390,7 +390,7 @@ fn test_drawable_archive_preserves_instance_matrix() {
     let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
     loaded
-        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&archive, None, true, &DrawableIconTemplates::default())
         .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(77));
@@ -409,7 +409,7 @@ fn test_drawable_archive_preserves_shroud_status_object_id() {
     let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
     loaded
-        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&archive, None, true, &DrawableIconTemplates::default())
         .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(88));
@@ -430,7 +430,7 @@ fn test_drawable_archive_preserves_ambient_sound_flags() {
     let archive = saved.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
     loaded
-        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&archive, None, true, &DrawableIconTemplates::default())
         .unwrap();
 
     assert_eq!(loaded.get_id(), DrawableId(99));
@@ -560,7 +560,7 @@ fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() 
     site.set_presentation_health_box(64.0, 0.0);
     site.health.under_construction = true;
     site.presentation.health_pct = 1.0;
-    site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
+    site.draw_icon_ui_with_camera(true, Some(&camera));
     assert_eq!(
         site.overlay_data.health_region,
         Some(IRegion2D::new(ICoord2D::new(121, 46), ICoord2D::new(153, 49)))
@@ -570,14 +570,14 @@ fn construction_chrome_projects_owned_world_anchors_with_the_receiving_camera() 
 
     site.health.construction_percent = 0.42;
     site.set_presentation_icon_geometry([2.0, 0.5, 0.5], 0.25);
-    site.draw_icon_ui_with_group_and_camera(true, None, Some(&camera));
+    site.draw_icon_ui_with_camera(true, Some(&camera));
     assert_eq!(site.overlay_data.health_region, None);
     assert_eq!(site.overlay_data.construct_center, Some(ICoord2D::new(123, 60)));
     assert!(site.overlay_data.construct_text.as_deref().is_some_and(|text| text.contains("42%")));
     assert!(site.overlay_data.visible);
 
     let tilted_camera = DrawableIconCamera::new(projection, 2.0, -0.01);
-    site.draw_icon_ui_with_group_and_camera(true, None, Some(&tilted_camera));
+    site.draw_icon_ui_with_camera(true, Some(&tilted_camera));
     assert!(!site.overlay_data.visible);
 }
 
@@ -1239,16 +1239,18 @@ fn receiving_group_observation_controls_indicator_for_same_object_id() {
         drawable.presentation.selected = true;
         drawable.presentation.health_pct = 1.0;
     }
-    first.draw_icon_ui_with_group(true, Some(Some(2)));
-    second.draw_icon_ui_with_group(true, Some(Some(5)));
+    first.set_presentation_hotkey_group(2);
+    second.set_presentation_hotkey_group(5);
+    first.draw_icon_ui_with_policy(true);
+    second.draw_icon_ui_with_policy(true);
     assert_eq!(first.overlay_data.group_numeral, Some(2));
     assert_eq!(second.overlay_data.group_numeral, Some(5));
     let mut first = Box::new(first);
     drop(second);
-    first.draw_icon_ui_with_group(true, Some(Some(2)));
+    first.draw_icon_ui_with_policy(true);
     assert_eq!(first.overlay_data.group_numeral, Some(2));
     first.presentation.health_pct = 0.0;
-    first.draw_icon_ui_with_group(true, None);
+    first.draw_icon_ui_with_policy(true);
     assert!(!first.overlay_data.queue_ui_text);
     assert_eq!(first.overlay_data.group_numeral, None);
 }
@@ -1315,7 +1317,7 @@ fn source_base_and_instance_archive_independently() {
     let archive = source.capture_archive().unwrap();
     let mut loaded = BasicDrawable::new(DrawableId(0));
     loaded
-        .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+        .apply_archive(&archive, None, true, &DrawableIconTemplates::default())
         .unwrap();
 
     assert_eq!(
@@ -1353,7 +1355,7 @@ fn restoring_visible_visuals_unhides_existing_modules() {
         &source.capture_archive().unwrap(),
         None,
         false,
-        DrawableIconContent::Compatibility,
+        &DrawableIconTemplates::default(),
     ).unwrap();
     assert_eq!(observed.lock().hidden, Some(false));
     assert_eq!(drawable.overlay_data.second_material_pass_opacity, 0.25);

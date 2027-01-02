@@ -1,4 +1,4 @@
-// Included by `game_client/impl_update.rs`: letterbox/cinematic overlays, HUD/message/superweapon bridges, unit catalog, and mouseover hints.
+// Included by `game_client/impl_update.rs`: letterbox, captions and the in-game UI of this client.
 
 impl GameClient {
     /// Apply presentation cinematic letterbox residual to GraphicsDisplay.
@@ -55,17 +55,9 @@ impl GameClient {
         }
         self.captions.military_caption = text.map(|t| t.to_string());
         self.captions.military_caption_remaining_ms = remaining_ms;
-        let Some(text) = text else {
-            // C++ removeMilitarySubtitle deletes the subtitle — nothing remains.
-            if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-                {
-                    let ui = ui;
-                    ui.clear_military_subtitles();
-                }
-            }
-            return;
-        };
-        self.push_presentation_military_caption(text, remaining_ms, frame);
+        if let Some(text) = text {
+            self.push_presentation_military_caption(text, remaining_ms, frame);
+        }
     }
 
     fn push_presentation_military_caption(
@@ -77,7 +69,6 @@ impl GameClient {
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return;
         };
-        let ui = ui;
         let ms = remaining_ms.unwrap_or(10_000).max(0);
         self.ui.ui_owner.with_manager(|manager| {
             self.shell.menu_manager.diplomacy_mut().update_briefing_text(text, false);
@@ -85,15 +76,16 @@ impl GameClient {
         });
     }
 
-    /// Wave 1060: presentation floating cash/text residual → InGameUI subsystem residual.
-    pub fn apply_presentation_floating_texts(
-        &mut self,
-        entries: &[(String, [f32; 3], (u8, u8, u8, u8), u32, u32)],
-    ) {
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        ui.replace_floating_texts_from_presentation(entries);
+    pub fn set_floating_texts(&mut self, texts: Vec<crate::gui::ingame_ui::FloatingText>) {
+        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            ui.floating_texts = texts;
+        }
+    }
+
+    pub fn set_superweapon_timers(&mut self, timers: Vec<crate::gui::ingame_ui::SuperweaponTimer>) {
+        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            ui.superweapon_timers = timers;
+        }
     }
 
     /// Presentation MoneyPickUp / world Anim2D residual → InGameUI postDraw.
@@ -110,42 +102,13 @@ impl GameClient {
             game_paused,
             entries,
         );
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        ui.replace_world_anims_from_presentation(entries);
-    }
-
-    /// Presentation PublicTimer residual → InGameUI postDraw countdown strip.
-    pub fn apply_presentation_superweapon_timers(&mut self, timers: &[(String, String, bool)]) {
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        let existing = ui.presentation_superweapon_timers();
-        if timers.len() == existing.len()
-            && timers.iter().zip(existing).all(|((name, countdown, ready), current)| {
-                current.name == *name
-                    && current.countdown_text == *countdown
-                    && current.ready == *ready
-            })
-        {
-            return;
+        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+            ui.world_anims.clear();
+            ui.world_anims.extend_from_slice(entries);
         }
-        let packed: Vec<crate::core::subsystems::PresentationSuperweaponTimerResidual> = timers
-            .iter()
-            .map(|(name, countdown_text, ready)| {
-                crate::core::subsystems::PresentationSuperweaponTimerResidual {
-                    name: name.clone(),
-                    countdown_text: countdown_text.clone(),
-                    ready: *ready,
-                }
-            })
-            .collect();
-        ui.replace_superweapon_timers_from_presentation(&packed);
     }
 
-    pub fn set_in_game_ui_subsystem(&mut self, ui: crate::core::subsystems::InGameUISubsystem) {
-        let mut ui = ui;
+    pub fn set_in_game_ui_subsystem(&mut self, mut ui: crate::gui::ingame_ui::InGameUi) {
         ui.set_local_player_id(self.local_player_id);
         ui.admit_game_text(self.ensure_game_text_store());
         self.subsystem_manager.in_game_ui = Some(ui);
@@ -160,49 +123,13 @@ impl GameClient {
     }
 
     /// Borrow this client's installed UI; no published or cloned mutable owner.
-    pub fn in_game_ui_subsystem(&self) -> Option<&crate::core::subsystems::InGameUISubsystem> {
+    pub fn in_game_ui_subsystem(&self) -> Option<&crate::gui::ingame_ui::InGameUi> {
         self.subsystem_manager.in_game_ui.as_ref()
     }
     pub fn in_game_ui_subsystem_mut(
         &mut self,
-    ) -> Option<&mut crate::core::subsystems::InGameUISubsystem> {
+    ) -> Option<&mut crate::gui::ingame_ui::InGameUi> {
         self.subsystem_manager.in_game_ui.as_mut()
-    }
-
-    /// C++ InGameUI::addSuperweapon bridge (InGameUI.cpp:548-580): drain
-    /// GameLogic's TheInGameUI::add_superweapon store into the live client
-    /// superweapon strip, tick the countdown, and bridge the visible draw
-    /// entries into the presentation residual impl_draw renders each HUD
-    /// build. Runs from the client frame tick (dual-world and presentation
-    /// shell paths); C++ is same-process so this store did not exist there.
-    pub fn sync_superweapon_strip_from_logic(&mut self) {
-        if self.input.authority == ClientInputAuthority::NativeHosted {
-            return;
-        }
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        let entries =
-            gamelogic::helpers::TheInGameUI::superweapon_entries(ui.logic_world().as_deref());
-        let guard = ui;
-        crate::gui::ingame_ui::live_superweapon_strip_sync(
-            &mut guard.superweapon_strip,
-            &entries,
-            self.frame,
-            &mut guard.eva,
-        );
-        let packed: Vec<crate::core::subsystems::PresentationSuperweaponTimerResidual> =
-            crate::gui::ingame_ui::live_superweapon_draw_entries(&mut guard.superweapon_strip)
-                .into_iter()
-                .map(|(name, countdown_text, ready)| {
-                    crate::core::subsystems::PresentationSuperweaponTimerResidual {
-                        name,
-                        countdown_text,
-                        ready,
-                    }
-                })
-                .collect();
-        guard.replace_superweapon_timers_from_presentation(&packed);
     }
 
     /// Display a message through this client's HUD with its logic frame.
@@ -210,7 +137,6 @@ impl GameClient {
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return false;
         };
-        let ui = ui;
         ui.push_hud_message_at(message, frame);
         true
     }
@@ -318,206 +244,13 @@ impl GameClient {
         }
     }
 
-    /// Reconcile live units in frame order. Each row supplies its health fraction
-    /// only when selected. The writer must set every field and report changes.
-    /// Both lists keep their allocations across ticks, even when indices shift.
-    pub fn sync_presentation_units<T>(
-        &mut self,
-        units: impl IntoIterator<Item = (T, Option<f32>)>,
-        mut write: impl FnMut(&mut crate::gui::ingame_ui::PresentationUnitCatalogEntry, T) -> bool,
-    ) {
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        let catalog = &mut ui.presentation_unit_catalog;
-        let selected = &mut ui.presentation_selected;
-        let mut count = 0;
-        let mut selected_count = 0;
-        let mut changed = false;
-        let mut stamp = false;
-        for (unit, selected_health) in units {
-            let inserted = count == catalog.len();
-            if inserted {
-                catalog.push(Default::default());
-            }
-            let entry = &mut catalog[count];
-            let previous_id = entry.object_id;
-            let previous_stamp = (entry.hotkey_group, entry.sold);
-            let updated = write(entry, unit);
-            changed |= inserted || updated;
-
-            // New BasicDrawables already start ungrouped and unsold.
-            let prior = if inserted || entry.object_id != previous_id {
-                (-1, false)
-            } else {
-                previous_stamp
-            };
-            stamp |= prior != (entry.hotkey_group, entry.sold);
-            count += 1;
-
-            if let Some(health_pct) = selected_health {
-                if selected_count == selected.len() {
-                    selected.push(Default::default());
-                }
-                let row = &mut selected[selected_count];
-                row.object_id = entry.object_id;
-                if row.template_name != entry.template_name {
-                    row.template_name.clone_from(&entry.template_name);
-                }
-                if row.team_name != entry.team_name {
-                    row.team_name.clone_from(&entry.team_name);
-                }
-                if !std::sync::Arc::ptr_eq(&row.kind_names, &entry.kind_names) {
-                    row.kind_names.clone_from(&entry.kind_names);
-                }
-                row.position = entry.position;
-                row.health_pct = health_pct;
-                row.destroyed = entry.destroyed;
-                row.sold = entry.sold;
-                row.unselectable = entry.unselectable;
-                row.masked = entry.masked;
-                row.effectively_stealthed = entry.effectively_stealthed;
-                selected_count += 1;
-            }
-        }
-        selected.truncate(selected_count);
-        if changed || count != catalog.len() {
-            catalog.truncate(count);
-            #[cfg(test)]
-            Self::publish_translator_catalog(&ui.presentation_local_team_name, catalog);
-            if stamp {
-                Self::stamp_catalog(&mut self.drawables, catalog);
-            }
-        }
-    }
-
-    fn stamp_catalog(
-        drawables: &mut NativeDrawableWorld,
-        catalog: &[crate::gui::ingame_ui::PresentationUnitCatalogEntry],
-    ) {
-        for unit in catalog {
-            if let Some(id) = drawables.drawable_object_map.get(&unit.object_id).copied()
-                && let Some(drawable) = drawables.drawable_map.get_mut(&id)
-                && let Some(basic) = drawable
-                    .as_any_mut()
-                    .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
-            {
-                basic.set_presentation_hotkey_group(unit.hotkey_group);
-                basic.set_presentation_sold(unit.sold);
-            }
-        }
-    }
-
-    /// Stamp the local team used for ownership queries.
-    pub fn apply_presentation_local_team_name(&mut self, team_name: impl Into<String>) {
-        let team_name = team_name.into();
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            ui.set_presentation_local_team_name(team_name);
-            #[cfg(test)]
-            Self::publish_translator_catalog(
-                ui.presentation_local_team_name(),
-                ui.presentation_unit_catalog(),
-            );
-        } else {
-            #[cfg(test)]
-            Self::publish_translator_catalog(&team_name, &[]);
-        }
-    }
-
-    #[cfg(test)]
-    fn publish_translator_catalog(
-        team_name: &str,
-        units: &[crate::gui::ingame_ui::PresentationUnitCatalogEntry],
-    ) {
-            let translator_catalog: Vec<
-                crate::presentation_translator_residual::TranslatorCatalogEntry,
-            > = units
-                .iter()
-                .map(
-                    |u| crate::presentation_translator_residual::TranslatorCatalogEntry {
-                        object_id: u.object_id,
-                        template_name: u.template_name.clone(),
-                        team_name: u.team_name.clone(),
-                        selectable: u.selectable,
-                        kind_names: u.kind_names.clone(),
-                        special_power_ready: u.special_power_ready,
-                        special_power_module_states: u.special_power_module_states.clone(),
-                        position: u.position,
-                        orientation: u.orientation,
-                        disabled: u.disabled,
-                        under_construction: u.under_construction,
-                        construction_percent: u.construction_percent,
-                        max_garrison: u.max_garrison,
-                        occupant_count: u.occupant_count,
-                        rappeller_count: u.rappeller_count,
-                        ocl_timer_seconds: u.ocl_timer_seconds,
-                        sold: u.sold,
-                        script_unsellable: u.script_unsellable,
-                        unselectable: u.unselectable,
-                        destroyed: u.destroyed,
-                        masked: u.masked,
-                        effectively_stealthed: u.effectively_stealthed,
-                        // Wave 1041: disguise residual.
-                        disguised: u.disguised,
-                        disguise_as_template: u.disguise_as_template.clone(),
-                        disguise_as_team: u.disguise_as_team.clone(),
-                        airborne_target: u.airborne_target,
-                        shroud_status: u.shroud_status as u8,
-                        slaver_object_id: u.slaver_object_id,
-                        health_current: u.health_current,
-                        health_maximum: u.health_maximum,
-                        veterancy_overlay: u.veterancy_overlay.clone(),
-                        production_progress: u.production_progress,
-                        production_template: u.production_template.clone(),
-                        production_paused: u.production_paused,
-                        command_set_name: u.command_set_name.clone(),
-                        // Wave 1055: hotkey group residual.
-                        hotkey_group: u.hotkey_group,
-                        caption: u.caption.clone(),
-                    },
-                )
-                .collect();
-        crate::presentation_translator_residual::set_translator_presentation_residual(
-            team_name.to_owned(),
-            translator_catalog,
-        );
-    }
-
-    /// C++ HintSpy.cpp:26-35 — live host has no MessageStream mouseover
-    /// messages, so Main calls this from SelectionXlat-equivalent hover.
-    pub fn create_mouseover_hint(
-        &mut self,
-        drawable_id: Option<u32>,
-        is_location_hint: bool,
-        logic_frame: u32,
-        facts: &crate::gui::ingame_ui::ReceivingMouseoverFacts,
-    ) {
+    /// What the cursor rests on, as the host found it in the world.
+    pub fn show_hover(&mut self, hover: Option<crate::gui::ingame_ui::Hover>) {
         if let (Some(ui), Some(mouse)) = (
             self.subsystem_manager.in_game_ui.as_mut(),
             self.subsystem_manager.input_mouse.as_mut(),
         ) {
-            ui.create_mouseover_hint(
-                drawable_id,
-                is_location_hint,
-                logic_frame,
-                self.frame,
-                mouse,
-                facts,
-                &mut self.drawable_manager,
-            );
-        }
-    }
-
-    /// C++ InGameUI.cpp:2462 — TheRecorder playback + LookAtXlat
-    /// `hasMouseMovedRecently`. Live host owns both signals and must stamp
-    /// leftover InGameUI before `create_mouseover_hint`.
-    pub fn feed_look_at_replay_hover_gate(&mut self, playback: bool, mouse_moved_recently: bool) {
-        if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-            {
-                let guard = ui;
-                guard.set_recorder_playback_active(playback);
-                guard.set_look_at_mouse_moved_recently(mouse_moved_recently);
-            }
+            ui.show_hover(hover, mouse);
         }
     }
 }

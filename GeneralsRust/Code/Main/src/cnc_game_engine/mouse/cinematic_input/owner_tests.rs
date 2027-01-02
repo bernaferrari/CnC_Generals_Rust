@@ -4,7 +4,7 @@ use crate::game_logic::{
     GameLogic, Object, ObjectId, Player, ScriptPresentationEffects, ScriptUiEffects, Team,
     ThingTemplate,
 };
-use game_client::core::subsystems::InGameUISubsystem;
+use game_client::gui::ingame_ui::InGameUi;
 use game_client::gui::control_bar::ControlBar;
 use generals_sim::scripting::program::{
     Condition, ConditionType, OrCondition, Script, ScriptAction, ScriptActionType, ScriptList,
@@ -173,8 +173,8 @@ fn actual_authored_input_resets_receiving_native_fields_before_next_action_witho
             let mut fields = NativeFields::armed();
             let peer_fields = NativeFields::armed();
             let mut client = game_client::core::GameClient::new().unwrap();
-            client.set_in_game_ui_subsystem(InGameUISubsystem::default());
-            let mut peer_ui = InGameUISubsystem::default();
+            client.set_in_game_ui_subsystem(InGameUi::default());
+            let mut peer_ui = InGameUi::default();
             peer_ui.set_input_enabled(false);
             let mut cursor = Vec::new();
             let mut cursor_effect = |visible| cursor.push(visible);

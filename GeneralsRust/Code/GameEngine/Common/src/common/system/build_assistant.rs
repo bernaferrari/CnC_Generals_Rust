@@ -341,9 +341,6 @@ impl ThingTemplate {
         &self.geometry_info
     }
 
-    pub fn is_line_build(&self) -> bool {
-        self.line_build
-    }
 }
 
 /// Build-assistant view of a player.

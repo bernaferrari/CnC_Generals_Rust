@@ -40,7 +40,7 @@ fn native_archive_resolves_custom_ambient_from_receiving_catalog() {
             &archive,
             Some(&receiving_audio),
             true,
-            DisabledIconContent::Compatibility,
+            &DrawableIconTemplates::default(),
         )
         .unwrap();
     let loaded = loaded.ambient.dynamic_info.as_ref().unwrap();

@@ -5,10 +5,9 @@ struct NativeRenderReceiver<'a, 'ambient> {
     native_particle_capability_gaps: &'a mut Vec<NativeParticleCapabilityGap>,
     audio_device:
         Option<&'a std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>>,
-    ui: Option<&'a mut InGameUISubsystem>,
+    ui: Option<&'a mut InGameUi>,
     frame: u32,
     local_player_id: i32,
-    input_authority: ClientInputAuthority,
     ambient_update: Option<(
         &'a mut crate::drawable::drawable::NativeAmbientUpdate<'ambient>,
         &'a game_engine::common::audio::AudioInstance,
@@ -21,10 +20,9 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
         audio_device: Option<
             &'a std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
         >,
-        ui: Option<&'a mut InGameUISubsystem>,
+        ui: Option<&'a mut InGameUi>,
         frame: u32,
         local_player_id: i32,
-        input_authority: ClientInputAuthority,
     ) -> Self {
         Self {
             drawables,
@@ -33,7 +31,6 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
             ui,
             frame,
             local_player_id,
-            input_authority,
             ambient_update: None,
         }
     }
@@ -44,10 +41,9 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
         audio_device: Option<
             &'a std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
         >,
-        ui: Option<&'a mut InGameUISubsystem>,
+        ui: Option<&'a mut InGameUi>,
         frame: u32,
         local_player_id: i32,
-        input_authority: ClientInputAuthority,
         ambient_update: &'a mut crate::drawable::drawable::NativeAmbientUpdate<'ambient>,
         audio_instance: &'a game_engine::common::audio::AudioInstance,
     ) -> Self {
@@ -58,7 +54,6 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
             ui,
             frame,
             local_player_id,
-            input_authority,
         );
         receiver.ambient_update = Some((ambient_update, audio_instance));
         receiver
@@ -429,16 +424,10 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                 "receiving particle manager absent during Drawable retirement".into(),
             ));
         }
-        if let Some(drawable) = self.drawables.drawable_map.get(&id) {
-            // Native Main retires its actual world selection with the object.
-            // Only the original standalone Core route owns this Core registry.
-            if self.input_authority == ClientInputAuthority::StandaloneCore {
-                let object_id = drawable.get_object_id().unwrap_or(id.0);
-                crate::gui::ingame_ui::InGameUI::disregard_live_drawable(object_id);
-            }
-            if let Some(ui) = self.ui.as_deref_mut() {
-                ui.disregard_drawable(drawable.as_ref())?;
-            }
+        if let (Some(drawable), Some(ui)) =
+            (self.drawables.drawable_map.get(&id), self.ui.as_deref_mut())
+        {
+            ui.disregard_object(drawable.get_object_id().unwrap_or(id.0));
         }
         self.native_particle_capability_gaps
             .retain(|gap| gap.drawable_id != id);
@@ -668,7 +657,6 @@ impl GameClient {
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             self.local_player_id,
-            self.input.authority,
         )
     }
 }
@@ -850,7 +838,7 @@ pub struct NativeFrameParts<'a> {
 pub struct NativeUiParts<'a> {
     pub renderer: &'a mut crate::gui::UIRenderer,
     pub windows: &'a crate::gui::ui_state::UiOwner,
-    pub in_game: Option<&'a mut crate::core::subsystems::InGameUISubsystem>,
+    pub in_game: Option<&'a mut crate::gui::ingame_ui::InGameUi>,
     pub mouse: Option<&'a mut crate::input::Mouse>,
     pub overlay: NativeDisplayOverlay<'a>,
     pub display: crate::display::display_fx::DisplayDrawFacts,

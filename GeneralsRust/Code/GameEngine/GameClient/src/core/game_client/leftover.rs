@@ -128,30 +128,7 @@ impl GameClient {
     }
 
     fn resolve_drawable_template_name(drawable: &dyn Drawable) -> Option<String> {
-        // Prefer drawable residual template name first (host presentation path).
-        if let Some(name) = drawable.get_template_name() {
-            if !name.is_empty() {
-                return Some(name.to_string());
-            }
-        }
-
-        // Wave 976: host empty dual-world → presentation translator catalog residual.
-        if dual_world_registry_unavailable() {
-            let object_id = drawable.get_object_id()?;
-            return crate::presentation_translator_residual::translator_catalog_entry(object_id)
-                .map(|e| {
-                    // Wave 1051: apparent disguise template for non-allied viewers.
-                    crate::presentation_translator_residual::translator_entry_apparent_template(&e)
-                        .to_string()
-                })
-                .filter(|n| !n.is_empty());
-        }
-
-        let object_id = drawable.get_object_id()?;
-        let object_arc = OBJECT_REGISTRY.get_object(object_id)?;
-        let object_guard = object_arc.read().ok()?;
-        let name = object_guard.get_template().get_name().to_string();
-        if name.is_empty() { None } else { Some(name) }
+        drawable.get_template_name().filter(|name| !name.is_empty()).map(str::to_string)
     }
 
     fn collect_saveable_drawables_excluding_owned(
@@ -243,35 +220,8 @@ impl GameClient {
         mut drawable: Box<dyn Drawable>,
         template_name: Option<String>,
     ) -> GameClientResult<DrawableId> {
-        // Wave 976: host empty dual-world still allows presentation/template registration.
-        // Factory OBJECT_REGISTRY binds remain dual-world-only below.
-
         if let Some(name) = template_name {
             drawable.set_template_name(Some(name));
-        } else if drawable.get_template_name().is_none() {
-            if let Some(object_id) = drawable.get_object_id() {
-                // Wave 1019: dual-world peels template name from translator catalog.
-                if dual_world_registry_unavailable() {
-                    if let Some(entry) =
-                        crate::presentation_translator_residual::translator_catalog_entry(object_id)
-                    {
-                        // Wave 1051: apparent disguise template for non-allied viewers.
-                        let apparent = crate::presentation_translator_residual::translator_entry_apparent_template(
-                            &entry,
-                        );
-                        if !apparent.is_empty() {
-                            drawable.set_template_name(Some(apparent.to_string()));
-                        }
-                    }
-                } else if let Some(object_arc) = OBJECT_REGISTRY.get_object(object_id) {
-                    if let Ok(object_guard) = object_arc.read() {
-                        let fallback_name = object_guard.get_template().get_name().to_string();
-                        if !fallback_name.is_empty() {
-                            drawable.set_template_name(Some(fallback_name));
-                        }
-                    }
-                }
-            }
         }
 
         let native_lasers = Self::owned_laser_count(drawable.as_mut());
@@ -367,7 +317,6 @@ impl GameClient {
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             local_player_id,
-            self.input.authority,
         )
         .destroy_drawable_with_particles(
             id,
@@ -593,169 +542,9 @@ impl GameClient {
     // Reference: GameClient.cpp line 661-698
     // ==================================================================================
 
-    /// Iterate over all GameLogic objects that have drawables bound to them
-    ///
-    /// This method provides access to GameLogic objects for rendering purposes.
-    /// It iterates through all registered objects in the GameLogic layer and invokes
-    /// the callback for each object that has an associated drawable.
-    ///
-    /// # Arguments
-    ///
-    /// * `callback` - Function called for each object with drawable
-    ///
-    /// # Returns
-    ///
-    /// * `Ok(())` - All objects iterated successfully
-    /// * `Err(GameClientError)` - If object registry access fails
-    ///
-    /// # C++ Reference
-    ///
-    /// Matches C++ GameClient.cpp lines 661-698 - drawable visibility update loop
-    ///
-    /// # Example
-    ///
-    /// ```no_run
-    /// # use game_client_rust::core::GameClient;
-    /// # let mut client = GameClient::new().unwrap();
-    /// client.iterate_objects_with_drawables(|obj_ref| {
-    ///     // Process each object that has a drawable
-    ///     if let Ok(obj) = obj_ref.read() {
-    ///         let pos = obj.get_position();
-    ///         println!("Object at ({}, {}, {})", pos.x, pos.y, pos.z);
-    ///     }
-    /// })?;
-    /// # Ok::<(), game_client_rust::core::GameClientError>(())
-    /// ```
-    pub fn iterate_objects_with_drawables<F>(&self, mut callback: F) -> GameClientResult<()>
-    where
-        F: FnMut(&Arc<RwLock<GameLogicObject>>),
-    {
-        // Dual-world residual: GameLogic objects registered in OBJECT_REGISTRY.
-        // Host/presentation path keeps drawables only in `drawable_map` and does not
-        // populate the registry — this becomes a no-op there (callers use local ticks).
-        if OBJECT_REGISTRY.is_empty() {
-            return Ok(());
-        }
-        let all_objects = OBJECT_REGISTRY.get_all_objects();
-
-        // Iterate through objects and invoke callback for those with drawables
-        for object_ref in all_objects {
-            let has_drawable = object_ref
-                .read()
-                .ok()
-                .and_then(|obj| obj.get_drawable())
-                .is_some();
-            if has_drawable {
-                callback(&object_ref);
-            }
-        }
-
-        Ok(())
-    }
-
     /// Wave 1006: presentation/shell drawable map size residual (dual-world safe).
     pub fn drawable_count(&self) -> usize {
         self.drawables.drawable_map.len()
-    }
-
-    /// Update drawable visibility based on shroud/fog of war status
-    ///
-    /// Synchronizes drawable visibility with the GameLogic shroud system.
-    /// Objects in fog of war are marked as obscured so they aren't rendered.
-    ///
-    /// # Arguments
-    ///
-    /// * `local_player_index` - The local player's index for shroud calculations
-    ///
-    /// # Returns
-    ///
-    /// * `Ok(())` - Visibility updated successfully
-    /// * `Err(GameClientError)` - If update fails
-    ///
-    /// # C++ Reference
-    ///
-    /// Matches C++ GameClient.cpp:661-698 shroud visibility update
-    ///
-    /// # Note
-    ///
-    /// Uses GameLogic shroud status to hide or reveal drawables for the local player.
-    pub fn update_drawable_visibility(&mut self, local_player_index: i32) -> GameClientResult<()> {
-        use generals_sim::object::ObjectShroudStatus;
-
-        // Wave 1020/1044: host empty dual-world peels presentation catalog shroud/
-        // status onto drawable_map. Catalog shroud_status residual: 0/1 clear-ish,
-        // >=2 fogged/shrouded (fully obscured). Also hide destroyed and non-local
-        // effectively-stealthed residuals (C++ drawable effectively hidden).
-        if dual_world_registry_unavailable() {
-            let _ = local_player_index;
-            let pairs: Vec<(ObjectID, DrawableId)> = self
-                .drawables
-                .drawable_object_map
-                .iter()
-                .map(|(oid, did)| (*oid, *did))
-                .collect();
-            for (object_id, drawable_id) in pairs {
-                let Some(entry) =
-                    crate::presentation_translator_residual::translator_catalog_entry(object_id)
-                else {
-                    continue;
-                };
-                let fully_obscured = entry.shroud_status >= 2;
-                let local =
-                    crate::presentation_translator_residual::translator_entry_is_local(&entry);
-                // Wave 1044: destroyed residual always hidden; stealthed non-local hidden.
-                // Wave 1067: sold residual always hidden (C++ OBJECT_STATUS_SOLD drawable).
-                // Wave 1069: masked residual always hidden (C++ OBJECT_STATUS_MASKED drawable).
-                let status_hidden = entry.destroyed
-                    || entry.sold
-                    || entry.masked
-                    || (entry.effectively_stealthed && !local);
-                if let Some(drawable) = self.drawables.drawable_map.get_mut(&drawable_id) {
-                    // Trait path: stealth look residual for non-local effectively stealthed.
-                    if entry.effectively_stealthed && !local {
-                        drawable
-                            .set_stealth_look(crate::drawable::drawable::StealthLook::Invisible);
-                    }
-                    drawable.set_visible(!fully_obscured && !status_hidden);
-                    drawable.set_fully_obscured_by_shroud(fully_obscured);
-                }
-            }
-            return Ok(());
-        }
-
-        self.iterate_objects_with_drawables(|obj_ref| {
-            let Ok(mut obj) = obj_ref.write() else {
-                return;
-            };
-
-            if obj.is_destroyed() {
-                if let Some(drawable) = obj.get_drawable() {
-                    if let Ok(mut drawable_guard) = drawable.write() {
-                        drawable_guard.set_visible(false);
-                    }
-                }
-                return;
-            }
-
-            // Keep object-level visibility bookkeeping up to date.
-            let _ = obj.update_visibility_for_all_players(self.frame);
-
-            let shroud = obj.get_shrouded_status(local_player_index);
-            let fully_obscured = matches!(
-                shroud,
-                ObjectShroudStatus::Fogged
-                    | ObjectShroudStatus::Shrouded
-                    | ObjectShroudStatus::InvalidButPreviousValid
-            );
-
-            if let Some(drawable) = obj.get_drawable() {
-                if let Ok(mut drawable_guard) = drawable.write() {
-                    drawable_guard.set_visible(!fully_obscured);
-                }
-            }
-        })?;
-
-        Ok(())
     }
 
     // Private implementation methods
@@ -963,7 +752,6 @@ impl Drop for GameClient {
         self.pending_drawable_post_process_order = None;
 
         // Clear all drawables (they'll be dropped automatically)
-        self.drawable_manager.clear_drawables();
         if let Err(error) = self.retire_native_drawables_for_application_shutdown() {
             // Drop cannot report the poisoned-device failure. Keep it visible;
             // explicit world retirement remains fallible and must be preferred.

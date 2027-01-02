@@ -228,9 +228,9 @@ fn player_templates_follow_the_receiving_world_through_map_reset_and_save() {
     let mut first_client = game_client::core::GameClient::new().unwrap();
     let mut peer_client = game_client::core::GameClient::new().unwrap();
     first_client
-        .set_in_game_ui_subsystem(game_client::core::subsystems::InGameUISubsystem::default());
+        .set_in_game_ui_subsystem(game_client::gui::ingame_ui::InGameUi::default());
     peer_client
-        .set_in_game_ui_subsystem(game_client::core::subsystems::InGameUISubsystem::default());
+        .set_in_game_ui_subsystem(game_client::gui::ingame_ui::InGameUi::default());
     first_client.with_ui_effects(None, |effects| {
         first_frame.apply_to_control_bar(&mut first_bar, effects)
     });

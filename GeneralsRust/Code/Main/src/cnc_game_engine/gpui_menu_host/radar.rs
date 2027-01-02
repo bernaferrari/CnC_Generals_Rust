@@ -463,7 +463,7 @@ impl Radar {
 mod tests {
     use super::*;
     use crate::graphics::radar_view::RadarCamera;
-    use game_client::core::subsystems::InGameUISubsystem;
+    use game_client::gui::ingame_ui::InGameUi;
     use game_engine::common::system::radar::{
         Coord3D, RadarObject, RadarPriorityType, RadarSystem,
     };
@@ -497,7 +497,7 @@ mod tests {
         let mut owner = RadarSystem::new();
         owner.new_map_owned(Coord3D::new(0., 0., 0.), Coord3D::new(256., 128., 0.), &[]);
         owner.force_on(true);
-        let mut ui = InGameUISubsystem::default();
+        let mut ui = InGameUi::default();
         ui.set_radar_presentation(Arc::new(owner.presentation()));
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
@@ -542,7 +542,7 @@ mod tests {
             RadarEventType::Information,
             1.,
         );
-        let mut ui = InGameUISubsystem::default();
+        let mut ui = InGameUi::default();
         let area = Rect(0, 0, 130, 130);
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let mut radar = Radar::default();
@@ -596,7 +596,7 @@ mod tests {
             RadarEventType::BeaconPulse,
             1.,
         );
-        let mut ui = InGameUISubsystem::default();
+        let mut ui = InGameUi::default();
         ui.set_radar_presentation(Arc::new(owner.presentation()));
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));

@@ -1,6 +1,6 @@
 // Parsed world-animation metadata and native image resources for one client.
 // No Anim2D instance/Arc/Mutex or global definition lookup is used per draw.
-use crate::drawable::drawable::{DrawableIconContent, DrawableIconTemplates};
+use crate::drawable::drawable::DrawableIconTemplates;
 use game_engine::common::ini::ini_animation::{Anim2DMode, OwnedAnim2DTemplates};
 use game_engine::common::ini::ini_mapped_image::OwnedMappedImages;
 
@@ -50,14 +50,6 @@ impl OwnedWorldAnimations {
             count_plates: HashMap::new(),
             paused: false,
             logic_frame: 0,
-        }
-    }
-    fn drawable_icon_content(&self, authority: ClientInputAuthority) -> DrawableIconContent<'_> {
-        match authority {
-            ClientInputAuthority::NativeHosted => {
-                DrawableIconContent::Receiving(&self.icon_templates)
-            }
-            ClientInputAuthority::StandaloneCore => DrawableIconContent::Compatibility,
         }
     }
 
@@ -1072,7 +1064,7 @@ mod admitted_game_client_animation_tests {
         let mut client = GameClient::new().unwrap();
         client.admit_owned_world_animations(&templates, &images);
         client.subsystem_manager.in_game_ui =
-            Some(crate::core::subsystems::InGameUISubsystem::default());
+            Some(crate::gui::ingame_ui::InGameUi::default());
         let event = lifecycle_event();
         client.apply_presentation_world_anims(11, 103, false, &[event.clone()]);
         client.effects.owned_world_animations.prepare_draw(&event, 103);
@@ -1087,7 +1079,7 @@ mod admitted_game_client_animation_tests {
                 .in_game_ui
                 .as_ref()
                 .unwrap()
-                .presentation_world_anims()
+                .world_anims
                 .is_empty()
         );
         assert_eq!(

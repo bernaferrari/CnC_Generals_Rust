@@ -14,7 +14,7 @@ pub struct SubsystemManager {
     terrain_visual: Option<Arc<Mutex<TerrainVisualStub>>>,
     font_library: Option<Arc<parking_lot::Mutex<FontLibrarySubsystem>>>,
     display_strings: Option<Arc<Mutex<DisplayStringManagerSubsystem>>>,
-    in_game_ui: Option<InGameUISubsystem>,
+    in_game_ui: Option<InGameUi>,
     video_player: Option<Arc<Mutex<VideoPlayerSubsystem>>>,
     decal_manager: Option<Arc<Mutex<DecalManager>>>,
 }

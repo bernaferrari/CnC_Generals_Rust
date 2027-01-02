@@ -178,36 +178,12 @@ impl CnCGameEngine {
         self.host_pick_object_at_cursor(command_context)
     }
 
-    /// C++ `InGameUI::setPreventLeftClickDeselectionInAlternateMouseModeForOneClick`.
-    pub(in crate::cnc_game_engine) fn host_set_prevent_left_click_deselection(
-        &mut self,
-        enabled: bool,
-    ) {
-        self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click = enabled;
-        #[cfg(feature = "game_client")]
-        self.control.game_client
-            .in_game_ui_subsystem_mut()
-            .expect("receiving InGameUI initialized")
-            .set_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click(enabled);
-    }
-
     /// C++ `SelectionXlat.cpp:935-943`: consume the one-click keep-selection flag.
     pub(in crate::cnc_game_engine) fn host_consume_prevent_left_click_deselection(
         &mut self,
     ) -> bool {
-        #[cfg(feature = "game_client")]
-        let leftover = self
-            .control.game_client
-            .in_game_ui_subsystem()
-            .expect("receiving InGameUI initialized")
-            .get_prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click();
-        #[cfg(not(feature = "game_client"))]
-        let leftover = false;
-        let prevent =
-            self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click || leftover;
-        if prevent {
-            self.host_set_prevent_left_click_deselection(false);
-        }
-        prevent
+        std::mem::take(
+            &mut self.pointer.prevent_left_click_deselection_in_alternate_mouse_mode_for_one_click,
+        )
     }
 }

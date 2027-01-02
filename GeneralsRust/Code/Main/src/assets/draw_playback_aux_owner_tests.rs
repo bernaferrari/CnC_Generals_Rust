@@ -1,7 +1,7 @@
 //! Direct renderer identity predicate with real same-ID peer Drawables.
 use super::*;
 use game_client::core::game_client::{
-    ClientInputAuthority, GameClient, NativeAuxiliaryMutation, NativeAuxiliaryReceipt,
+    GameClient, NativeAuxiliaryMutation, NativeAuxiliaryReceipt,
     NativeDrawCandidate, NativeDrawableBirthContext, ReceivingDrawablePolicy,
 };
 use game_client::drawable::BasicDrawable;
@@ -33,7 +33,7 @@ fn content(model: &str) -> (ModuleFactory, Arc<AdmittedReceivingTemplate>) {
     (factory, Arc::new(plan))
 }
 fn client() -> GameClient {
-    GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap()
+    GameClient::new().unwrap()
 }
 fn create(client: &mut GameClient, model: &str, scale: f32) -> NativeAuxiliaryReceipt {
     let (mut factory, plan) = content(model);

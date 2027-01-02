@@ -1025,14 +1025,6 @@ pub fn reset_eva_system_for_world(
     eva.reset();
 }
 
-pub fn set_eva_should_play(eva: &mut Eva, message: EvaMessage) {
-    eva.set_should_play(message);
-}
-
-pub fn set_eva_enabled(eva: &mut Eva, enabled: bool) {
-    eva.set_enabled(enabled);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

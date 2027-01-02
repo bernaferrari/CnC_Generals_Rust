@@ -564,9 +564,7 @@ fn bound_fx_manager_uses_the_receiving_authored_catalog() {
 fn native_client_binding_leaves_the_fx_bridge_to_standalone_core() {
     let world = gamelogic::system::engine_stores::new_world_services();
     let handle = gamelogic::helpers::ClientVisualHandle::new(Arc::clone(&world));
-    let mut client = crate::core::GameClient::new_with_input_authority(
-        crate::core::game_client::ClientInputAuthority::NativeHosted,
-    )
+    let mut client = crate::core::GameClient::new()
     .unwrap();
     client.bind_visual_world(handle);
     assert!(gamelogic::helpers::fx_list_manager_on(&world).is_none());

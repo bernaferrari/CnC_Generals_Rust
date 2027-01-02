@@ -116,53 +116,6 @@ impl GameClient {
         // Presenting or updating UI never advances simulation time.
 
         self.create_frame_tick_message()?;
-        // Meta TOD changes are queued on this receiving client's UI owner.
-        let pending_tod = self
-            .subsystem_manager
-            .in_game_ui
-            .as_mut()
-            .and_then(|ui| ui.pending_drawable_time_of_day.take());
-        if let Some(ini_tod) = pending_tod {
-            let client_tod = match ini_tod {
-                game_engine::common::ini::TimeOfDay::Morning => TimeOfDay::Morning,
-                game_engine::common::ini::TimeOfDay::Afternoon => TimeOfDay::Afternoon,
-                game_engine::common::ini::TimeOfDay::Evening => TimeOfDay::Evening,
-                game_engine::common::ini::TimeOfDay::Night => TimeOfDay::Night,
-                game_engine::common::ini::TimeOfDay::Invalid => TimeOfDay::Afternoon,
-            };
-            let _ = self.set_time_of_day(client_tod);
-        }
-
-        // Weather/time model flags are drained from this receiving client's owner.
-        let pending_model_conditions = self
-            .subsystem_manager
-            .in_game_ui
-            .as_mut()
-            .and_then(|ui| ui.pending_model_condition_weather.take());
-        if let Some((is_night, is_snow)) = pending_model_conditions {
-            use game_engine::common::bit_flags::{
-                ModelConditionFlags, create_model_condition_flags,
-            };
-            let mut clear = create_model_condition_flags();
-            let mut set = create_model_condition_flags();
-            if let Some(is_night) = is_night {
-                clear.set(ModelConditionFlags::NIGHT, true);
-                set.set(ModelConditionFlags::NIGHT, is_night);
-            }
-            if let Some(is_snow) = is_snow {
-                clear.set(ModelConditionFlags::SNOW, true);
-                set.set(ModelConditionFlags::SNOW, is_snow);
-            }
-            for drawable in self.drawables.drawable_map.values_mut() {
-                use crate::drawable::drawable::DrawableExt;
-                if let Some(basic) =
-                    drawable.downcast_mut::<crate::drawable::drawable::BasicDrawable>()
-                {
-                    basic.clear_and_set_model_condition_flags(&clear, &set);
-                }
-            }
-        }
-
         self.drain_host_contained_flashes();
 
         // Native Main owns Menu admission and startup movie completion.
@@ -213,7 +166,6 @@ impl GameClient {
                     &mut ambient,
                 )?;
             } else {
-                self.update_orphaned_w3d_ghosts_if_unfrozen(false);
                 self.update_drawables_local(visual_delta, particle_frames)?;
             }
         }
@@ -351,10 +303,6 @@ impl GameClient {
         }
         // C++ W3DView::drawablePostDraw icon UI residual (health/status icons).
         self.draw_drawable_icon_ui();
-        // Wave 980: weapon/UI residual peels companion.
-        // Wave 978/980: presentation selection residual HUD (host empty dual-world InGameUI).
-        self.draw_presentation_selection_residual();
-        self.sync_superweapon_strip_from_logic();
         // C++ InGameUI::preDraw/postDraw + Drawable::drawIconUI submit.
         let _ = self.draw_live_ingame_hud(prepared.frames.logic_frame);
         if let Some(renderer) = self.ui.ui_renderer.as_mut() {
@@ -364,8 +312,6 @@ impl GameClient {
         // C++ DisplayStringManager after drawable/effects residual.
         self.update_display_string_manager()?;
 
-        self.update_post_draw_ui(None)?;
-        self.process_beacon_notifications(prepared.frames.logic_frame)?;
         if let Some((recorder, receive)) = receive {
             self.pump_message_stream_to_receiving_owner(recorder, receive)?;
         } else {
@@ -374,84 +320,6 @@ impl GameClient {
 
         self.timing.rendered_object_count = 0;
         // Wave 876: Main owns frame pacing — no shell dual-sleep.
-        Ok(())
-    }
-
-    fn update_orphaned_w3d_ghosts_if_unfrozen(&self, freeze_time: bool) {
-        if freeze_time {
-            return;
-        }
-        if let Ok(mut logic) = gamelogic::system::game_logic::get_game_logic().lock() {
-            logic.update_orphaned_w3d_ghosts();
-            return;
-        }
-        let __w3d_ghosts = gamelogic::object::the_w3d_ghost_object_manager();
-        let mut manager = __w3d_ghosts.write();
-        manager.update_orphaned_objects(&[]);
-    }
-
-    pub fn update_drawables(
-        &mut self,
-        delta_time: f32,
-        frames: NativeParticleFrames,
-    ) -> GameClientResult<()> {
-        if frames.client_frame != self.frame {
-            return Err(GameClientError::InvalidOperation(
-                "Drawable Client frame does not match receiving owner".into(),
-            ));
-        }
-        let frame = frames.client_frame;
-        let local_player_index = self.local_player_id();
-
-        self.tick_mapped_drawables(frames, delta_time)?;
-
-        // Host/presentation path: Wave 1020/1021 peels catalog shroud onto drawable_map
-        // when dual-world registry is empty (PresentationFrame apply_* still primary).
-        if OBJECT_REGISTRY.is_empty() {
-            self.update_drawable_visibility(local_player_index)?;
-            let _ = frame;
-            return Ok(());
-        }
-        let mut expired_logic_drawables = Vec::new();
-        self.iterate_objects_with_drawables(|obj_ref| {
-            let Ok(mut obj) = obj_ref.write() else {
-                return;
-            };
-            let object_id = obj.get_id();
-            let shroud = obj.get_shrouded_status(local_player_index);
-            let is_effectively_dead = obj.is_effectively_dead();
-            let fully_obscured = matches!(
-                shroud,
-                generals_sim::object::ObjectShroudStatus::Fogged
-                    | generals_sim::object::ObjectShroudStatus::Shrouded
-                    | generals_sim::object::ObjectShroudStatus::InvalidButPreviousValid
-            );
-
-            if let Some(drawable_arc) = obj.get_drawable() {
-                if let Ok(mut drawable_guard) = drawable_arc.write() {
-                    drawable_guard.set_fully_obscured_by_shroud(fully_obscured);
-                    let _ = drawable_guard.update(delta_time, frame, frames.logic_frame);
-                    let expiration = drawable_guard.expiration_date();
-                    if expiration != 0 && frames.logic_frame >= expiration {
-                        expired_logic_drawables.push(drawable_guard.get_drawable_id());
-                    }
-                }
-            }
-
-            let _ = (object_id, is_effectively_dead);
-        })?;
-        if let Some(visual_world) = self.visual_world.as_ref() {
-            for id in expired_logic_drawables {
-                generals_presentation::client_ports::ClientDrawableVisualPort::destroy_drawable(
-                    visual_world,
-                    id,
-                );
-            }
-        } else if let Some(client) = TheGameClient::get() {
-            for id in expired_logic_drawables {
-                client.destroy_drawable(id);
-            }
-        }
         Ok(())
     }
 

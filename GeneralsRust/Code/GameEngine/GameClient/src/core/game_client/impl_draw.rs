@@ -64,24 +64,24 @@ impl GameClient {
             .subsystem_manager
             .in_game_ui
             .as_ref()
-            .map(|ui| ui.get_moused_over_drawable_id());
+            .map(|ui| ui.hovered_object_id())
+            .filter(|id| *id != 0);
         let mut text_ids = Vec::new();
         for (id, drawable) in self.drawables.drawable_map.iter_mut() {
-            let group = None;
             if let Some(basic) = drawable
                 .as_any_mut()
                 .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
             {
-                basic.admit_presentation_moused_over(hovered == Some(id.0));
+                let hovered = hovered.is_some() && basic.get_object_id() == hovered;
+                basic.admit_presentation_moused_over(hovered);
             }
             if drawable.is_visible() {
                 if let Some(basic) = drawable
                     .as_any_mut()
                     .downcast_mut::<crate::drawable::drawable::BasicDrawable>()
                 {
-                    basic.draw_icon_ui_with_group_and_camera(
+                    basic.draw_icon_ui_with_camera(
                         self.render.receiving_draw_icon_ui,
-                        group,
                         self.render.drawable_icon_camera.as_ref(),
                     );
                 } else {
@@ -121,61 +121,27 @@ impl GameClient {
         counts
     }
 
-    fn packed_ingame_hud_snapshot(
-        &mut self,
-        frame: u32,
-    ) -> (
-        Vec<(String, [f32; 4])>,
-        bool,
-        Vec<(String, String, bool)>,
-        Vec<(String, [f32; 3], (u8, u8, u8, u8), u32, u32)>,
-        Vec<game_engine::common::world_animation::WorldAnimationPresentation>,
-    ) {
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return (Vec::new(), false, Vec::new(), Vec::new(), Vec::new());
-        };
-        let guard = ui;
-        let messages = guard.hud_messages();
-        let messages = messages
-            .range(messages.len().saturating_sub(6)..)
-            .map(|m| {
-                let a = ((m.color >> 24) & 0xFF) as f32 / 255.0;
-                let r = ((m.color >> 16) & 0xFF) as f32 / 255.0;
-                let g = ((m.color >> 8) & 0xFF) as f32 / 255.0;
-                let b = (m.color & 0xFF) as f32 / 255.0;
-                (m.text.clone(), [r, g, b, a])
-            })
-            .collect();
-
-        crate::gui::ingame_ui::step_live_hud(&mut guard.live_hud, frame);
-        let subtitle = crate::gui::ingame_ui::military_subtitle_is_active(&guard.live_hud);
-        guard.play_live_hud_typing_sounds();
-        // C++ draws named timers (0.05,0.7) and superweapon timers (0.7,0.7)
-        // independently. Named lines must not replace the SW strip.
-        let timers: Vec<(String, String, bool)> = guard
-            .presentation_superweapon_timers()
-            .iter()
-            .map(|t| (t.name.clone(), t.countdown_text.clone(), t.ready))
-            .collect();
-        let floating = guard.presentation_floating_texts().to_vec();
-        let world_anims = guard.presentation_world_anims().to_vec();
-        (messages, subtitle, timers, floating, world_anims)
-    }
-
     fn draw_ingame_post_draw_hud(&mut self, frame: u32, counts: &mut LiveInGameHudDrawCounts) {
         use crate::display::view::{Point3, with_tactical_view_ref};
+        use crate::gui::ingame_ui::argb_to_rgba;
         use glam::Vec2;
 
-        let (messages, subtitle, timers, floating, world_anims) =
-            self.packed_ingame_hud_snapshot(frame);
-        counts.messages = messages.len() as u32;
-        counts.military_subtitles = u32::from(subtitle);
-        counts.superweapon_timers = timers.len() as u32;
+        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
+            return;
+        };
+        ui.live_hud.step(frame);
+        ui.play_typing_sounds();
+        let floating = ui.floating_texts.clone();
+        let world_anims = ui.world_anims.clone();
+        counts.messages = ui.hud_messages().len() as u32;
+        counts.military_subtitles = u32::from(ui.live_hud.has_military_subtitle());
+        counts.superweapon_timers = ui.superweapon_timers.len() as u32;
         counts.floating_texts = floating.len() as u32;
 
         let floating_clear: Vec<_> = floating
             .iter()
-            .map(|(_, pos, _, _, _)| {
+            .map(|text| {
+                let pos = text.position;
                 self.get_shroud_status_for_player(
                     self.local_player_id(),
                     &crate::system::Coord3D::new(pos[0], pos[1], pos[2]),
@@ -196,29 +162,6 @@ impl GameClient {
                     .then_some(pos)
             })
             .collect();
-        let (named, timer_styles, countdown_style) =
-            if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-                let named = crate::gui::ingame_ui::live_named_timer_draw(&mut ui.live_hud, frame);
-                ui.play_live_hud_typing_sounds();
-                let styles: Vec<_> = timers
-                    .iter()
-                    .map(|(_, _, ready)| {
-                        crate::gui::ingame_ui::live_superweapon_draw_style(
-                            &mut ui.live_hud,
-                            frame,
-                            *ready,
-                        )
-                    })
-                    .collect();
-                let countdown = crate::gui::ingame_ui::live_hud_countdown_style(&ui.live_hud);
-                (named, styles, countdown)
-            } else {
-                (
-                    Vec::new(),
-                    Vec::new(),
-                    crate::gui::ingame_ui::LiveCountdownStyle::default(),
-                )
-            };
         if let Some(renderer) = self.ui.ui_renderer.as_mut() {
             let (screen_w, screen_h) = renderer.screen_size();
             let screen_w = if screen_w == 0 {
@@ -232,96 +175,70 @@ impl GameClient {
                 screen_h as f32
             };
 
-            renderer.paint_screen_hud(|renderer| {
-                // C++ InGameUI::postDraw messages (InGameUI.cpp:3429-3458).
-                let mut y = 10.0;
-                for (text, color) in &messages {
-                    // C++ dropColor=black with fill alpha; W3DDisplayString::draw uses +1,+1.
-                    let drop = [0.0, 0.0, 0.0, color[3]];
-                    let _ = renderer.draw_text_simple(text, Vec2::new(11.0, y + 1.0), 10.0, drop);
-                    let _ = renderer.draw_text_simple(text, Vec2::new(10.0, y), 10.0, *color);
-                    y += 14.0;
-                }
+            if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+                let named = ui.live_hud.named_timers(frame);
+                let style = ui.live_hud.countdown_style();
+                renderer.paint_screen_hud(|renderer| {
+                    // C++ InGameUI::postDraw messages (InGameUI.cpp:3429-3458).
+                    let mut y = 10.0;
+                    for line in ui.hud_messages() {
+                        // C++ dropColor=black with fill alpha; W3DDisplayString::draw uses +1,+1.
+                        let color = argb_to_rgba(line.color);
+                        let drop = [0.0, 0.0, 0.0, color[3]];
+                        let _ = renderer.draw_text_simple(&line.text, Vec2::new(11.0, y + 1.0), 10.0, drop);
+                        let _ = renderer.draw_text_simple(&line.text, Vec2::new(10.0, y), 10.0, color);
+                        y += 14.0;
+                    }
 
-                // C++ military subtitle (InGameUI.cpp:3461-3484).
-                if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-                    crate::gui::ingame_ui::paint_live_military_subtitle(
-                        &mut ui.live_hud,
-                        renderer,
-                        (screen_w, screen_h),
-                    );
-                }
+                    // C++ military subtitle (InGameUI.cpp:3461-3484).
+                    ui.live_hud.paint_military_subtitle(renderer, (screen_w, screen_h));
 
-                // Named timers (C++ InGameUI.cpp:3699-3784) at admitted InGameUI.ini pos/sizes.
-                let mut nt_y = countdown_style.named_timer_position.1 * screen_h;
-                let nt_x = countdown_style.named_timer_position.0 * screen_w;
-                for (text, color, ready) in &named {
-                    let a = ((color >> 24) & 0xFF) as f32 / 255.0;
-                    let r = ((color >> 16) & 0xFF) as f32 / 255.0;
-                    let g = ((color >> 8) & 0xFF) as f32 / 255.0;
-                    let b = (color & 0xFF) as f32 / 255.0;
-                    let size = if *ready {
-                        countdown_style.named_timer_ready_point_size
-                    } else {
-                        countdown_style.named_timer_normal_point_size
-                    };
-                    let _ = renderer.draw_text_simple(text, Vec2::new(nt_x, nt_y), size, [r, g, b, a]);
-                    nt_y -= 12.0;
-                }
+                    // C++ named timers (InGameUI.cpp:3699-3784). They and the superweapon
+                    // timers have places of their own.
+                    let (x, y) = style.named_timer_position;
+                    let (x, mut y) = (x * screen_w, y * screen_h);
+                    for (text, color, ready) in &named {
+                        let size = if *ready {
+                            style.named_timer_ready_point_size
+                        } else {
+                            style.named_timer_normal_point_size
+                        };
+                        let _ = renderer.draw_text_simple(text, Vec2::new(x, y), size, argb_to_rgba(*color));
+                        y -= 12.0;
+                    }
 
-                // C++ superweapon timers (InGameUI.cpp:3487-3678) at admitted InGameUI.ini pos/sizes.
-                // READY blinks flash color vs default (color 0) and uses ready font size.
-                let mut sw_y = countdown_style.superweapon_position.1 * screen_h;
-                let sw_x = countdown_style.superweapon_position.0 * screen_w;
-                for ((name, countdown, _), (color, size)) in timers.iter().zip(timer_styles) {
-                    let line = format!("{name} {countdown}");
-                    let _ = renderer.draw_text_simple(&line, Vec2::new(sw_x, sw_y), size, color);
-                    sw_y += 16.0;
-                }
-            });
+                    // C++ superweapon timers (InGameUI.cpp:3487-3678).
+                    let (x, y) = style.superweapon_position;
+                    let (x, mut y) = (x * screen_w, y * screen_h);
+                    for timer in &ui.superweapon_timers {
+                        let (color, size) = ui.live_hud.superweapon_style(frame, timer.ready);
+                        let line = format!("{} {}", timer.name, timer.countdown);
+                        let _ = renderer.draw_text_simple(&line, Vec2::new(x, y), size, color);
+                        y += 16.0;
+                    }
+                });
+            }
 
             // C++ InGameUI::drawFloatingText (InGameUI.cpp:5082-5115).
-            for ((text, pos, color, spawn_frame, timeout), clear) in
-                floating.iter().zip(&floating_clear)
-            {
-                let timeout_frames = (*timeout).max(1);
-                let frame_timeout = spawn_frame.saturating_add(timeout_frames);
-                let spawn_alpha = color.3;
-                let alpha_u8 = crate::gui::ingame_ui::InGameUI::floating_text_alpha_at_frame(
-                    spawn_alpha,
-                    self.frame,
-                    frame_timeout,
-                    0.1,
-                );
-                if alpha_u8 == 0 {
+            for (text, clear) in floating.iter().zip(&floating_clear) {
+                let alpha = text.alpha_at(self.frame);
+                if alpha == 0 || !clear {
                     continue;
                 }
-                let coord = crate::system::Coord3D::new(pos[0], pos[1], pos[2]);
-                if !clear {
-                    continue;
-                }
-                let lift = crate::gui::ingame_ui::InGameUI::floating_text_screen_offset_y(
-                    self.frame.saturating_sub(*spawn_frame),
-                    1.0,
-                );
-                let world = Point3::new(pos[0], pos[1], pos[2]);
+                let [x, y, z] = text.position;
                 let Some(screen) = with_tactical_view_ref(|view| {
-                    view.world_to_screen(&world)
-                        .map(|pt| (pt.x as f32, pt.y as f32 - lift))
+                    view.world_to_screen(&Point3::new(x, y, z))
+                        .map(|pt| (pt.x as f32, pt.y as f32 - text.rise_at(self.frame)))
                 }) else {
                     continue;
                 };
-                let rgba = crate::gui::ingame_ui::InGameUI::floating_text_draw_rgba(
-                    (color.0, color.1, color.2),
-                    alpha_u8,
-                );
-                let drop = [0.0, 0.0, 0.0, rgba[3]];
+                let (r, g, b, _) = text.color;
+                let color = [r, g, b, alpha].map(|channel| f32::from(channel) / 255.0);
+                let drop = [0.0, 0.0, 0.0, color[3]];
                 let char_w = 8.0 * 0.6;
-                let text_w = text.len() as f32 * char_w;
-                let x = screen.0 - text_w * 0.5;
-                let _ =
-                    renderer.draw_text_simple(text, Vec2::new(x + 1.0, screen.1 + 1.0), 8.0, drop);
-                let _ = renderer.draw_text_simple(text, Vec2::new(x, screen.1), 8.0, rgba);
+                let x = screen.0 - text.text.len() as f32 * char_w * 0.5;
+                let _ = renderer.draw_text_simple(&text.text, Vec2::new(x + 1.0, screen.1 + 1.0), 8.0, drop);
+                let _ = renderer.draw_text_simple(&text.text, Vec2::new(x, screen.1), 8.0, color);
             }
 
             // C++ InGameUI::updateAndDrawWorldAnimations (InGameUI.cpp:5323-5418).
@@ -383,7 +300,6 @@ impl GameClient {
 
             // C++ W3DMouse.cpp:565-567 / Mouse.cpp:963-1023 — tooltip after delay.
             if let Some(mouse) = self.subsystem_manager.input_mouse.as_mut() {
-                let mouse = mouse;
                 crate::gui::ui_globals::tick_cursor_tooltip_from_mouse(mouse);
                 let _ = crate::gui::ui_globals::submit_cursor_tooltip_from_mouse(renderer, mouse);
             }
@@ -567,7 +483,7 @@ impl GameClient {
                 }
             }
 
-            let content = self.effects.owned_world_animations.drawable_icon_content(self.input.authority);
+            let templates = &self.effects.owned_world_animations.icon_templates;
             for (drawable, region) in animated {
                 use crate::drawable::drawable::IconType;
                 let mut draw_icon = |drawable: &mut BasicDrawable,
@@ -575,10 +491,10 @@ impl GameClient {
                                      renderer: &mut crate::gui::UIRenderer,
                                      random: &mut game_engine::common::random_value::RandomState| {
                     if let Some(icon) = drawable.hud_icon_for_draw(
-                        kind, &drawables.anim2d, content, random,
+                        kind, &drawables.anim2d, templates, random,
                     ) {
                         icon.draw_above_health_bar(
-                            &region, kind, content, self.ui.receiving_ui_images.as_mut(), renderer,
+                            &region, kind, templates, self.ui.receiving_ui_images.as_mut(), renderer,
                         );
                     }
                 };
@@ -598,84 +514,6 @@ impl GameClient {
         } else {
             counts.icon_overlays = overlays.count() as u32;
         }
-    }
-
-    fn icon_overlay_object_ids(&self) -> std::collections::HashSet<u32> {
-        self.drawables
-            .drawable_map
-            .values()
-            .filter_map(|drawable| {
-                let basic = drawable.downcast_ref::<crate::drawable::drawable::BasicDrawable>()?;
-                if basic.overlay_data.visible && basic.overlay_data.health_region.is_some() {
-                    drawable.get_object_id()
-                } else {
-                    None
-                }
-            })
-            .collect()
-    }
-
-    /// Standalone selection fallback for units without a drawable overlay.
-    fn draw_presentation_selection_residual(&mut self) {
-        // Main projects health bars with the current tactical camera. A missing
-        // icon there can mean the unit left the frustum. Reprojecting it through
-        // the standalone view leaves a second bar behind after a camera jump.
-        if self.input.authority == ClientInputAuthority::NativeHosted {
-            return;
-        }
-        let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
-            return;
-        };
-        let guard = ui;
-        let units: Vec<_> = guard.presentation_selection_residual().to_vec();
-        let _ = guard;
-        if units.is_empty() {
-            return;
-        }
-
-        use crate::display::view::{Point3, with_tactical_view_ref};
-        use crate::gui::ui_renderer::UIRect;
-
-        let overlay_ids = self.icon_overlay_object_ids();
-        if let Some(renderer) = self.ui.ui_renderer.as_mut() {
-            for u in &units {
-                if overlay_ids.contains(&u.object_id) {
-                    continue;
-                }
-                let world_pt = Point3::new(u.position[0], u.position[1], u.position[2]);
-                let Some(screen) = with_tactical_view_ref(|view| {
-                    view.world_to_screen(&world_pt)
-                        .map(|pt| (pt.x as f32, pt.y as f32))
-                }) else {
-                    continue;
-                };
-                let health_pct = u.health_pct.clamp(0.0, 1.0);
-                if health_pct <= 0.0 {
-                    continue;
-                }
-                let bar_width = 40.0;
-                let bar_height = 4.0;
-                let bar_x = screen.0 - bar_width / 2.0;
-                let bar_y = screen.1 - 30.0;
-                let _ = renderer.draw_rect_with_scissor(
-                    UIRect::new(bar_x, bar_y, bar_width, bar_height),
-                    [0.2, 0.2, 0.2, 0.7],
-                    None,
-                );
-                let fill_color = if health_pct > 0.66 {
-                    [0.0, 1.0, 0.0, 0.9]
-                } else if health_pct > 0.33 {
-                    [1.0, 1.0, 0.0, 0.9]
-                } else {
-                    [1.0, 0.0, 0.0, 0.9]
-                };
-                let _ = renderer.draw_rect_with_scissor(
-                    UIRect::new(bar_x, bar_y, bar_width * health_pct, bar_height),
-                    fill_color,
-                    None,
-                );
-            }
-        };
     }
 }
 

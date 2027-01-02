@@ -723,9 +723,9 @@ mod tests {
 
     #[test]
     fn client_reset_preserves_weather_time_and_other_clients_visibility() {
-        use crate::core::game_client::{ClientInputAuthority, GameClient};
+        use crate::core::game_client::GameClient;
         crate::test_support::ensure_ambient_host();
-        let native = || GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+        let native = || GameClient::new().unwrap();
         let mut owner = native();
         let mut peer = native();
         owner.snow_mut().set_visible(false);

@@ -171,7 +171,7 @@ pub(super) fn run() -> anyhow::Result<()> {
         ).map_err(|error| anyhow::anyhow!("fixture CommandMap: {error:?}"))?;
         if engine.control.game_client.in_game_ui_subsystem_mut().is_none() {
             engine.control.game_client.set_in_game_ui_subsystem(
-                game_client::core::subsystems::InGameUISubsystem::default(),
+                game_client::gui::ingame_ui::InGameUi::default(),
             );
         }
     }
@@ -262,9 +262,9 @@ pub(super) fn run() -> anyhow::Result<()> {
         assert!(acquired(&foreign).is_empty());
         assert!(!player_0(&foreign)?.unlocked_sciences.contains("SCIENCE_Foreign_Extra"));
         assert_ne!(ids_f[0], -1);
-        let messages = a.control.game_client.in_game_ui_subsystem_mut().expect("in-game UI").drain_hud_messages();
+        let messages = a.control.game_client.in_game_ui_subsystem().expect("in-game UI").hud_messages();
         for expected in ["Adding a RankLevel", "Adding a SciencePurchasePoint", "Granting all sciences!", "Subtracting a RankLevel"] {
-            assert!(messages.iter().any(|m| m == expected), "missing HUD message {expected}: {messages:?}");
+            assert!(messages.iter().any(|m| m.text == expected), "missing HUD message {expected}: {messages:?}");
         }
         press(&mut a, 'u', KeyCode::KeyU)?;
         player_0_mut(&mut a.game_logic)?.general_name = "Before on-create".into();

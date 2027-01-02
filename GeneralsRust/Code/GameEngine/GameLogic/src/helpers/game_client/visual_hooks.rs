@@ -369,19 +369,9 @@ impl ClientVisualHandle {
         ClientRadiusCursorPort::new(Arc::clone(&self.stores))
     }
 
-    /// Narrow selection-state operations pinned to the captured world.
-    pub fn selection_port(&self) -> ClientSelectionPort {
-        ClientSelectionPort::new(Arc::clone(&self.stores))
-    }
-
     /// Narrow script-action facts/effects pinned to the captured world.
     pub fn script_action_port(&self) -> ClientScriptActionPort {
         ClientScriptActionPort::new(Arc::clone(&self.stores))
-    }
-
-    /// Narrow local/observer player status input pinned to the captured world.
-    pub fn player_status_port(&self) -> ClientPlayerStatusPort {
-        ClientPlayerStatusPort::new(Arc::clone(self.stores.players()))
     }
 
     /// Narrow observer-target input pinned to the captured world.

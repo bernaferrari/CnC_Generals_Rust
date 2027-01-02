@@ -101,7 +101,6 @@ impl GameClient {
             self.subsystem_manager.in_game_ui.as_mut(),
             self.frame,
             local_player_id,
-            self.input.authority,
         );
         if phase.draw_drawables {
             let global_data = game_engine::common::global_data::read();

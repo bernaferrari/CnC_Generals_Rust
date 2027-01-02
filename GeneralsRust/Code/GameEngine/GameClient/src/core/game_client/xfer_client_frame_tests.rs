@@ -24,8 +24,6 @@ fn actual_client_archive_preserves_separate_receiving_clock() {
 
 #[test]
 fn client_archive_resumes_receiving_named_timer_flash() {
-    use crate::gui::ingame_ui::{add_named_timer, live_named_timer_draw};
-
     crate::test_support::ensure_ambient_host();
     if crate::core::game_client::global_boundary_fixture::run_in_private_child(
         module_path!(),
@@ -36,13 +34,13 @@ fn client_archive_resumes_receiving_named_timer_flash() {
 
     let client = || {
         let mut client = GameClient::new().unwrap();
-        let mut ui = crate::core::subsystems::InGameUISubsystem::default();
-        add_named_timer(&mut ui.live_hud, "Ready", "Ready", true);
+        let mut ui = crate::gui::ingame_ui::InGameUi::default();
+        ui.live_hud.add_named_timer("Ready", "Ready", true);
         client.set_in_game_ui_subsystem(ui);
         client
     };
     let draw = |client: &mut GameClient, frame| {
-        live_named_timer_draw(&mut client.in_game_ui_subsystem_mut().unwrap().live_hud, frame)
+        client.in_game_ui_subsystem_mut().unwrap().live_hud.named_timers(frame)
     };
     let mut source = client();
     source.set_frame(37);

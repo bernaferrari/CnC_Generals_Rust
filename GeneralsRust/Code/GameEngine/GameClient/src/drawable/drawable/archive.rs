@@ -205,7 +205,7 @@ impl BasicDrawable {
             &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
         >,
         native_receiving_context: bool,
-        icon_content: DrawableIconContent<'_>,
+        icon_templates: &DrawableIconTemplates,
     ) -> Result<(), String> {
         self.id = DrawableId(archive.drawable_id);
         self.drawable_info.set_drawable_id(archive.drawable_id);
@@ -277,7 +277,7 @@ impl BasicDrawable {
         self.drawable_info.shroud_status_object_id = archive.shroud_status_object_id;
         self.expiration_frame = archive.expiration_frame;
 
-        self.icon_info = IconInfo::from_archive(&archive.icons, icon_content)?.map(Box::new);
+        self.icon_info = IconInfo::from_archive(&archive.icons, icon_templates)?.map(Box::new);
 
         self.restore_hidden_status(archive.hidden, archive.hidden_by_stealth);
         if let Some(device) = receiving_audio_device {
@@ -533,7 +533,7 @@ mod tests {
             swaying: true,
         });
         source
-            .apply_archive(&expected, None, false, DisabledIconContent::Compatibility)
+            .apply_archive(&expected, None, false, &DrawableIconTemplates::default())
             .unwrap();
         assert_eq!(source.capture_archive().unwrap(), expected);
 
@@ -544,7 +544,7 @@ mod tests {
         let mut restored = BasicDrawable::new(DrawableId(1));
         attach_module_fixture(&mut restored);
         restored
-            .apply_archive(&archive, None, true, DisabledIconContent::Compatibility)
+            .apply_archive(&archive, None, true, &DrawableIconTemplates::default())
             .unwrap();
         assert_eq!(restored.capture_archive().unwrap(), expected);
     }
@@ -558,7 +558,7 @@ mod tests {
 
         let mut restored = BasicDrawable::new(DrawableId(1));
         restored
-            .apply_archive(&archive, None, false, DisabledIconContent::Compatibility)
+            .apply_archive(&archive, None, false, &DrawableIconTemplates::default())
             .unwrap();
         assert!(restored.ambient.custom_off);
         assert_eq!(

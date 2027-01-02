@@ -35,11 +35,9 @@ impl CinematicInputLoan<'_> {
                 "cinematic input requires the receiving InGameUI".into(),
             ));
         }
-        let ui = effects.ui_mut();
         // C++ ScriptActions changes the actual UI flag before mouse/selection
         // callbacks. The world interpreter's source edge remains explicit.
-        ui.set_input_enabled(enabled);
-        ui.apply_cinematic_input_edge(was_enabled, enabled);
+        effects.ui_mut().set_input_enabled(enabled);
         if !enabled {
             *self.dragging = false;
             *self.selection_start = None;
@@ -63,7 +61,7 @@ impl CinematicInputLoan<'_> {
             crate::presentation_frame::PresentationFrame::mirror_selection(frame, Vec::new());
         }
         deselect(self.local_player);
-        effects.ui_mut().clear_cinematic_selection_and_modes();
+        effects.ui_mut().set_attack_move_to_mode(false);
         *self.waypoint = false;
         reset_look_at_translator_fields(
             self.modes,

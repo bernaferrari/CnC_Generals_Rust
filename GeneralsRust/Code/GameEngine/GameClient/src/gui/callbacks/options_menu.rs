@@ -265,12 +265,12 @@ fn read_options(
     let draw_anchor = game_engine::common::user_preferences::scroll_anchor_pref_enabled(
         pref.get_string("DrawScrollAnchor")
             .map(|value| value.as_str()),
-        effects.ui().get_draw_rmb_scroll_anchor(),
+        effects.ui().draw_rmb_scroll_anchor,
     );
     let move_anchor = game_engine::common::user_preferences::scroll_anchor_pref_enabled(
         pref.get_string("MoveScrollAnchor")
             .map(|value| value.as_str()),
-        effects.ui().get_move_rmb_scroll_anchor(),
+        effects.ui().move_rmb_scroll_anchor,
     );
 
     let music_volume = pref
@@ -386,8 +386,9 @@ pub fn open_options(
 
 /// C++ applies the two scroll-anchor boxes as soon as they are clicked.
 pub fn apply_scroll_anchors(draw: bool, moves: bool, effects: &mut UiEffects<'_>) {
-    effects.ui_mut().set_draw_rmb_scroll_anchor(draw);
-    effects.ui_mut().set_move_rmb_scroll_anchor(moves);
+    let ui = effects.ui_mut();
+    ui.draw_rmb_scroll_anchor = draw;
+    ui.move_rmb_scroll_anchor = moves;
     publish_host_option(effects, HostOptionsRequest::DrawRmbScrollAnchor { enabled: draw });
     publish_host_option(effects, HostOptionsRequest::MoveRmbScrollAnchor { enabled: moves });
 }
@@ -673,16 +674,11 @@ mod tests {
     #[test]
     fn scroll_anchors_reach_the_client_and_its_host() {
         crate::test_support::ensure_ambient_host();
-        crate::test_support::with_receiving_ui(|ui| {
-            let mut messages = Vec::new();
-            let mut mailbox = MenuHostMailbox::default();
-            let mut effects = UiEffects::new(&mut messages);
-            effects.menu_host = Some(&mut mailbox);
-            effects.ui = Some(ui);
+        UiEffects::with_standalone(|effects| {
             for (draw, moves) in [(true, false), (false, true)] {
-                apply_scroll_anchors(draw, moves, &mut effects);
-                assert_eq!(effects.ui().get_draw_rmb_scroll_anchor(), draw);
-                assert_eq!(effects.ui().get_move_rmb_scroll_anchor(), moves);
+                apply_scroll_anchors(draw, moves, effects);
+                assert_eq!(effects.ui().draw_rmb_scroll_anchor, draw);
+                assert_eq!(effects.ui().move_rmb_scroll_anchor, moves);
                 assert_eq!(
                     effects.menu_host.as_deref_mut().unwrap().options.take_requests(),
                     vec![

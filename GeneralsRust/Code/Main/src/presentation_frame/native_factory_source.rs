@@ -184,6 +184,7 @@ impl GameLogic {
             emoticon_frames_left: object.display.appearance.emoticon.frames_left,
             formation_id: object.motion.navigation.formation_id,
             caption: crate::command_executor::host_beacon_caption(self, id).unwrap_or_default(),
+            hotkey_group: -1,
             draw_module_names: models.module_class_names(),
             health_box_width: object.get_health_box_dimensions().1,
             health_box_z_offset: object.health_box_world_z_offset(),
