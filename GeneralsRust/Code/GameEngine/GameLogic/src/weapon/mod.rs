@@ -39,6 +39,4 @@ pub use store::initialize_weapon_store;
 pub use store::with_weapon_store;
 pub use store::with_weapon_store_mut;
 pub use template::WeaponTemplate;
-pub(crate) use weapon_instance::Weapon;
 
-pub(crate) use helpers::map_common_bonus_flags;

@@ -1,15 +1,6 @@
 use super::*;
 
 impl Player {
-    /// Get relationship between this player and another player
-    /// Matches C++ Player.cpp:542 Player::getRelationship
-    pub(crate) fn get_relationship(&self, that_player: &Player) -> Relationship {
-        self.player_relations
-            .map
-            .get(&that_player.get_player_index())
-            .copied()
-            .unwrap_or(Relationship::Neutral)
-    }
 
     /// Get relationship between this player and a team
     /// Checks team override first, then player override, then neutral
@@ -59,26 +50,6 @@ impl Player {
         }
     }
 
-    /// Check if this player is allied with another player
-    pub(crate) fn is_allied_with_player(&self, that_player: &Player) -> Bool {
-        matches!(self.get_relationship(that_player), Relationship::Allies)
-    }
-
-    /// Check if this player is enemy with a team
-    pub(crate) fn is_enemy_with_team(&self, that_team: &Team) -> Bool {
-        matches!(
-            self.get_relationship_with_team(that_team),
-            Relationship::Enemies
-        )
-    }
-
-    /// Total number of active battle plans (matching C++ getNumBattlePlansActive).
-    pub(crate) fn get_num_battle_plans_active(&self) -> Int {
-        self.bombard_battle_plans
-            + self.hold_the_line_battle_plans
-            + self.search_and_destroy_battle_plans
-    }
-
     /// Persist-facing read of the live battle-plan counters and the
     /// accumulated bonus block (C++ Player::xfer save side, Player.cpp:4481-4507).
     pub fn battle_plan_persist_state(&self) -> (Int, Int, Int, Option<BattlePlanBonuses>) {
@@ -105,10 +76,4 @@ impl Player {
         self.search_and_destroy_battle_plans = search_and_destroy;
         self.battle_plan_bonuses = bonuses;
     }
-
-
-
-
-
-
 }

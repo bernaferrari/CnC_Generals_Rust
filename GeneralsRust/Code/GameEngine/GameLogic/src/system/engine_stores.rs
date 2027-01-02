@@ -394,13 +394,6 @@ impl WorldServices {
             .select_local_player_in(index, &self.common.application);
     }
 
-    pub(crate) fn in_game_ui(&self) -> ProjectedRwLock<PresentationBridgeStores, InGameUIState> {
-        ProjectedRwLock::new(
-            Arc::clone(&self.presentation_bridge),
-            |stores| &stores.in_game_ui,
-            |stores| &mut stores.in_game_ui,
-        )
-    }
     pub(crate) fn eva(&self) -> &Arc<Mutex<EvaState>> {
         &self.eva
     }
@@ -427,25 +420,10 @@ impl WorldServices {
     ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::helpers::ObserverAudioViewHooks>>> {
         &self.observer_audio_view_hooks
     }
-    pub(crate) fn scene_submission(
-        &self,
-    ) -> &Mutex<Option<std::sync::Arc<dyn game_engine::common::system::scene_submission::SceneSubmission>>> {
-        &self.scene_submission
-    }
-    pub(crate) fn fx_list_manager(
-        &self,
-    ) -> &parking_lot::Mutex<Option<std::sync::Arc<dyn crate::common::types::FXListManagerInterface>>> {
-        &self.fx_list_manager
-    }
     pub(crate) fn particle_system_manager(
         &self,
     ) -> &Mutex<Option<std::sync::Arc<dyn crate::common::types::ParticleSystemManagerInterface>>> {
         &self.particle_system_manager
-    }
-    pub(crate) fn terrain_tree_hook(
-        &self,
-    ) -> &parking_lot::Mutex<Option<crate::helpers::TerrainTreeHook>> {
-        &self.terrain_tree_hook
     }
     pub(crate) fn animation_metadata_hook(
         &self,
@@ -493,9 +471,6 @@ impl WorldServices {
     pub fn scripts(&self) -> &crate::scripting::engine::WorldScriptState {
         &self.scripts
     }
-    pub(crate) fn selection(&self) -> &Arc<RwLock<crate::commands::selection::SelectionManager>> {
-        &self.selection
-    }
     pub fn sides(&self) -> &Arc<RwLock<generals_sim::sides::SidesList>> {
         &self.sides
     }
@@ -537,9 +512,6 @@ impl WorldServices {
             |stores| &mut stores.rank_info_store,
         )
     }
-    pub(crate) fn global_weapon_bonus_set(&self) -> &crate::weapon::WeaponBonusSet {
-        &self.weapon_bonuses
-    }
 
     pub(crate) fn weapon_store(
         &self,
@@ -549,15 +521,6 @@ impl WorldServices {
             |stores| &stores.weapon_store,
             |stores| &mut stores.weapon_store,
         )
-    }
-    pub(crate) fn hlod_live_child_capture_hook(
-        &self,
-    ) -> Option<crate::object::draw::w3d_model_draw::HlodLiveChildCaptureHook> {
-        self.presentation_bridge
-            .read()
-            .hooks
-            .hlod_live_child_capture
-            .clone()
     }
     pub(crate) fn committed_live_states(
         &self,
@@ -637,29 +600,9 @@ impl WorldServices {
             .sub_object_name
             .clone()
     }
-    pub(crate) fn set_w3d_ghost_snapshot_capture_hook(
-        &self,
-        hook: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureHook>,
-    ) {
-        let _old = {
-            let mut guard = self.presentation_bridge.write();
-            std::mem::replace(&mut guard.hooks.w3d_ghost_snapshot_capture, hook)
-        };
-    }
-    pub(crate) fn set_w3d_ghost_snapshot_capture_source_hook(
-        &self,
-        hook: Option<crate::object::w3d_ghost_object::W3DGhostSnapshotCaptureSourceHook>,
-    ) {
-        let _old = {
-            let mut guard = self.presentation_bridge.write();
-            std::mem::replace(&mut guard.hooks.w3d_ghost_snapshot_capture_source, hook)
-        };
-    }
 }
 
-
 use crate::{read_or_recover, write_or_recover};
-
 
 fn install_common(services: &WorldServices) {
     common_services::install_common_services(Arc::clone(services.common()));

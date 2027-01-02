@@ -266,35 +266,6 @@ impl Player {
         self.is_skirmish_ai
     }
 
-    /// C++ `Player::isSkirmishAIPlayer` (Player.cpp:1156-1159).
-    pub(crate) fn is_skirmish_ai_player(&self) -> bool {
-        self.is_skirmish_ai()
-    }
-
-
-
-
-
-    fn add_owned_object_id(&mut self, object_id: ObjectID) {
-        if !self.owned_objects.contains(&object_id) {
-            self.owned_objects.push(object_id);
-        }
-    }
-
-
-
-
-
-    fn remove_owned_object_id(&mut self, object_id: ObjectID) {
-        self.owned_objects.retain(|&id| id != object_id);
-    }
-
-
-
-
-
-
-
     pub fn set_display_name<S: Into<String>>(&mut self, name: S) {
         let name = name.into();
         self.player_display_name = name.clone();
@@ -400,11 +371,6 @@ impl Player {
 
     pub(crate) fn get_default_team(&self) -> Option<Arc<RwLock<Team>>> {
         self.default_team.as_ref().map(Arc::clone)
-    }
-
-    /// C++ Player::getPlayerTeams() — team prototypes owned by this player.
-    pub(crate) fn get_player_team_prototypes(&self) -> &[Arc<TeamPrototype>] {
-        &self.player_team_prototypes
     }
 
     /// C++ Player::addTeamToList (Player.cpp:1729-1738).

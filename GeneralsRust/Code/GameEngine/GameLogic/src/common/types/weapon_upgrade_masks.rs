@@ -40,19 +40,6 @@ bitflags! {
 impl WeaponBonusConditionFlags {
 
     // The object CRC mask reserves bit 8. The simulation's enum is dense.
-    const RESERVED_BIT: u32 = 1 << WeaponBonusConditionType::Enthusiastic as u8;
-
-    pub(crate) fn for_condition(condition: WeaponBonusConditionType) -> Self {
-        let bit = 1 << condition as u8;
-        Self::from_bits_retain(if bit < Self::RESERVED_BIT { bit } else { bit << 1 })
-    }
-
-    pub(crate) fn simulation_flags(self) -> generals_sim::weapon::WeaponBonusConditionFlags {
-        let lower = Self::RESERVED_BIT - 1;
-        let bits = self.intersection(Self::all()).bits();
-        let dense = (bits & lower) | ((bits >> 1) & !lower);
-        generals_sim::weapon::WeaponBonusConditionFlags::from_bits(u64::from(dense))
-    }
 }
 
 bitflags! {
@@ -111,11 +98,5 @@ bitflags! {
 }
 
 impl PlayerMaskType {
-    pub(crate) fn none() -> Self {
-        Self::empty()
-    }
 }
-
-/// All players mask (matching C++ PLAYERMASK_ALL = 0xffff)
-pub(crate) const PLAYERMASK_ALL: PlayerMaskType = PlayerMaskType::all();
 

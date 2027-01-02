@@ -38,39 +38,4 @@ impl Default for GeometryInfo {
 }
 
 impl GeometryInfo {
-    pub(crate) fn bounds(&self) -> AABox {
-        AABox {
-            min: Coord3D::new(
-                -self.shape.width,
-                -self.shape.depth,
-                -self.shape.get_max_height_below_position(),
-            ),
-            max: Coord3D::new(
-                self.shape.width,
-                self.shape.depth,
-                self.shape.get_max_height_above_position(),
-            ),
-        }
-    }
-    pub(crate) fn get_is_small(&self) -> bool {
-        self.shape.is_small
-    }
-    pub(crate) fn get_bounding_sphere_radius(&self) -> Real {
-        self.shape.bounding_sphere_radius
-    }
-    pub(crate) fn get_bounding_circle_radius(&self) -> Real {
-        self.shape.bounding_circle_radius
-    }
-    pub(crate) fn get_major_radius(&self) -> Real {
-        self.shape.width
-    }
-    pub(crate) fn get_minor_radius(&self) -> Real {
-        self.shape.depth
-    }
-    pub(crate) fn get_max_height_above_position(&self) -> Real {
-        self.shape.get_max_height_above_position()
-    }
-    pub(crate) fn get_max_height_below_position(&self) -> Real {
-        self.shape.get_max_height_below_position()
-    }
 }

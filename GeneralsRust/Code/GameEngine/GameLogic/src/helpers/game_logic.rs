@@ -10,10 +10,6 @@ fn session() -> std::sync::Arc<crate::system::engine_stores::WorldServices> {
     crate::system::engine_stores::active_services()
 }
 
-pub(crate) fn store_global_difficulty(difficulty: i32) {
-    session().session_flags().global_difficulty.store(difficulty, Ordering::Relaxed);
-}
-
 impl TheGameLogic {
     /// Get current frame number (mirrors C++ TheGameLogic::Get_Frame)
     pub fn get_frame() -> UnsignedInt {

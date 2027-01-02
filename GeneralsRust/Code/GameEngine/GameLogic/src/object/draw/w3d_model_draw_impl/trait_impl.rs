@@ -268,56 +268,6 @@ impl ObjectDrawInterface for W3DModelDraw {
 
 
 
-    fn get_pristine_bone_positions(
-        &self,
-        condition: &ModelConditionFlags,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize {
-        // C++ W3DModelDraw.cpp:3379-3485. Walk the prefix, or prefix01..prefix99,
-        // and stop at the first missing name. A later bone does not fill the gap.
-        // The miss writes a fallback matrix that is not counted.
-        const MAX_BONE_GET: usize = 64;
-        let Some(data) = self.model_data() else {return 0};
-        let Some(state) = data.find_best_info(condition) else {
-            return 0;
-        };
-
-        let limit = max_bones
-            .min(positions.len())
-            .min(transforms.len())
-            .min(MAX_BONE_GET);
-        if limit == 0 {
-            return 0;
-        }
-
-        let start = start_index.max(0);
-        let end_index = if start == 0 { 0 } else { 99 };
-        let prefix = bone_name_prefix.to_ascii_lowercase();
-        let mut count = 0usize;
-        for idx in start..=end_index {
-            if count >= limit {
-                break;
-            }
-            let bone_name = if idx == 0 {
-                prefix.clone()
-            } else {
-                format!("{prefix}{idx:02}")
-            };
-            let key = NameKeyGenerator::name_to_key(&bone_name);
-            let Some(info) = state.pristine_bones.get(&key) else {
-                break;
-            };
-            transforms[count] = info.transform;
-            let (_, _, translation) = info.transform.to_scale_rotation_translation();
-            positions[count] = translation;
-            count += 1;
-        }
-        count
-    }
 
 
 
@@ -326,19 +276,10 @@ impl ObjectDrawInterface for W3DModelDraw {
 
 
 
-    fn notify_draw_module_dependency_cleared(&mut self) {
-        self.update_sub_objects();
-    }
 
 
 
-    fn replace_indicator_color_with_context(&mut self, color: i32, drawable: &ModelDrawContext) {
-        self.replace_indicator_color_for_drawable(color, Some(drawable));
-    }
 
 
 
-    fn replace_indicator_color(&mut self, color: i32) {
-        W3DModelDraw::replace_indicator_color(self, color);
-    }
 }

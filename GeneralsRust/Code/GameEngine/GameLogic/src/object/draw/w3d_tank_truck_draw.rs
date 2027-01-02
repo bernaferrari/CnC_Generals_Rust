@@ -133,50 +133,6 @@ impl W3DTankTruckDraw {
         }
     }
 
-    fn update_tread_animation(
-        &mut self,
-        velocity: Real,
-        max_velocity: Real,
-        is_motive: bool,
-        direction: &Coord3D,
-    ) {
-        let Some(data) = draw_data::<W3DTankTruckDrawModuleData>(&self.data) else {return};
-        if data.tread_animation_rate == 0.0 {
-            self.last_direction = *direction;
-            return;
-        }
-
-        let speed_fraction = if max_velocity > 0.0 {
-            velocity / max_velocity
-        } else {
-            0.0
-        };
-
-        if self.tread_uv_offsets.is_empty() {
-            self.last_direction = *direction;
-            return;
-        }
-
-        // C++ W3DTankTruckDraw deliberately disables pivot differential scrolling:
-        // wheel+tread vehicles only scroll treads while driving above the threshold.
-        if is_motive && speed_fraction >= data.tread_drive_speed_fraction {
-            let tread_scroll_speed = data.tread_animation_rate;
-            for uv_offset in &mut self.tread_uv_offsets {
-                let offset = *uv_offset - tread_scroll_speed;
-                *uv_offset = wrap_uv_offset(offset);
-            }
-        }
-
-        self.last_direction = *direction;
-    }
-
-    fn publish_tread_uv_overrides(&self) {
-        let Some(owner_id) = self.base.owner_id() else {
-            return;
-        };
-        return;
-    }
-
     fn create_tread_emitters(&mut self) {
         // C++ tank-truck tread debris is compiled out unless SHOW_TANK_DEBRIS is enabled.
     }
@@ -197,10 +153,6 @@ impl W3DTankTruckDraw {
 
     fn stop_move_debris(&mut self) {
         self.tread_debris_active = false;
-    }
-
-    fn update_tread_debris(&mut self) {
-        // SHOW_TANK_DEBRIS is disabled in the shipped C++ source.
     }
 }
 
@@ -318,7 +270,6 @@ impl DrawModule for W3DTankTruckDraw {
         handled
     }
 
-
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
     }
@@ -372,6 +323,3 @@ impl DrawModule for W3DTankTruckDraw {
 
 super::drawable_archive::delegate_model_continuation!(W3DTankTruckDraw);
 
-fn wrap_uv_offset(offset: Real) -> Real {
-    offset - offset.floor()
-}

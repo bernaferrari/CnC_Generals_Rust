@@ -82,21 +82,7 @@ pub(crate) trait LegacyCollideAdapter: Send + Sync {
 }
 
 impl<T: LegacyCollideAdapter> CollideModule for T {
-
-
-
-
-
-
 }
-
-/// Game object trait - simplified interface for collision system
-pub(crate) trait GameObject: Send + Sync {
-}
-
-
-
-
 
 /// Errors that can occur during collision processing
 #[derive(Debug, Clone)]

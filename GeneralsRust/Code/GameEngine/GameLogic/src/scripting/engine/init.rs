@@ -130,10 +130,6 @@ impl ScriptEngine {
         })
     }
 
-    pub(crate) fn set_frame_object_count_changed(&self, frame: u32) {
-        self.runtime.set_object_count_changed_frame(frame);
-    }
-
     /// Set the script list for a player index (side).
     ///
     /// C++ Reference: `SideInfo::getScriptList()` (ScriptEngine::update loops sides and executes
@@ -159,9 +155,5 @@ impl ScriptEngine {
     /// Initial TeamPrototype cache admission uses CPP Script::duplicate.
     pub(crate) fn find_script_duplicate_by_name(&self, name: &str) -> Option<Script> {
         self.runtime.sides().find_script(name, false, Script::duplicate_definition)
-    }
-
-    pub(crate) fn clear_object_attack_priority_set(&self, object_id: ObjectID) {
-        self.runtime.attack_priorities_mut().remove_assignment(object_id);
     }
 }

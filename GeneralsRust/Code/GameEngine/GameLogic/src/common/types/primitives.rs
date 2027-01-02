@@ -24,12 +24,8 @@ impl TemplateModuleInfo {
 
 /// Helper trait to enable downcasting from trait objects.
 pub(crate) trait AsAny {
-    fn as_any(&self) -> &dyn std::any::Any;
 }
 
 impl<T: std::any::Any> AsAny for T {
-    fn as_any(&self) -> &dyn std::any::Any {
-        self
-    }
 }
 

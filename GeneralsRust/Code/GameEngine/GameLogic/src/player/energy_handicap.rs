@@ -23,45 +23,6 @@ impl PlayerEnergy {
         self.consumption = 0;
     }
 
-    pub(crate) fn add_power_production(&mut self, amount: Int) {
-        self.production += amount;
-        debug_assert!(
-            self.production >= 0 && self.consumption >= 0,
-            "Energy - Negative Energy numbers, Produce={} Consume={}",
-            self.production,
-            self.consumption
-        );
-    }
-
-    pub(crate) fn add_power_consumption(&mut self, amount: Int) {
-        self.consumption += amount;
-        debug_assert!(
-            self.production >= 0 && self.consumption >= 0,
-            "Energy - Negative Energy numbers, Produce={} Consume={}",
-            self.production,
-            self.consumption
-        );
-    }
-
-    /// Adjust power based on a delta and whether we're adding/removing (matches C++ Energy::adjustPower).
-    pub(crate) fn adjust_power(&mut self, power_delta: Int, adding: Bool) {
-        if power_delta == 0 {
-            return;
-        }
-
-        if power_delta > 0 {
-            if adding {
-                self.add_power_production(power_delta);
-            } else {
-                self.add_power_production(-power_delta);
-            }
-        } else if adding {
-            self.add_power_consumption(-power_delta);
-        } else {
-            self.add_power_consumption(power_delta);
-        }
-    }
-
     pub fn has_sufficient_power(&self) -> bool {
         self.has_sufficient_power_at(TheGameLogic::get_frame())
     }
@@ -129,17 +90,6 @@ impl PlayerHandicap {
 
         self.cost_multiplier = self.build_cost_generic;
         self.build_time_multiplier = self.build_time_generic;
-    }
-
-    pub(crate) fn get_cost_multiplier_for_template<T: ThingTemplate + ?Sized>(
-        &self,
-        template: &T,
-    ) -> Real {
-        if template.is_kind_of(KindOf::Structure) {
-            self.build_cost_buildings
-        } else {
-            self.build_cost_generic
-        }
     }
 }
 

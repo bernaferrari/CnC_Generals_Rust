@@ -1,9 +1,5 @@
 //! Ground classification and bridge decks on the receiving search grid.
 
-use super::PathfindingSystem;
-
-impl PathfindingSystem {
-}
 
 #[cfg(test)]
 mod tests {

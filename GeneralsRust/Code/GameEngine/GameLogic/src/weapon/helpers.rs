@@ -2,16 +2,6 @@
 
 use super::masks_enums::WeaponBonusConditionFlags;
 
-
-/// Object ID type
-pub(crate) type ObjectId = u32;
-
-pub(crate) fn map_common_bonus_flags(
-    flags: crate::common::types::WeaponBonusConditionFlags,
-) -> WeaponBonusConditionFlags {
-    flags.simulation_flags()
-}
-
 #[test]
 fn bonus_masks_preserve_each_named_condition_across_the_reserved_crc_bit() {
     use super::{WEAPON_BONUS_NAMES, WeaponBonusConditionType};

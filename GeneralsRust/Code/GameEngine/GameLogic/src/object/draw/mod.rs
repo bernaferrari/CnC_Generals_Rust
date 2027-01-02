@@ -38,7 +38,6 @@ pub use client_visual::register_terrain_decal_client_in;
 pub use client_visual::register_terrain_track_client_in;
 pub use client_visual::register_texture_aspect_hook_in;
 pub use client_visual::terrain_visual_clients_registered_in;
-pub(crate) use client_visual::texture_aspect_ratio;
 pub use draw_module::DrawModule;
 pub(crate) use draw_module::TerrainDecalType;
 pub use draw_module::TracerDrawInterface;

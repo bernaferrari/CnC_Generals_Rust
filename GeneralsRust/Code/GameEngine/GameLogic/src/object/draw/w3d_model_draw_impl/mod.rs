@@ -22,8 +22,7 @@ use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::{
     BoneOverrideState, DrawableVisualOwner, MeshUvOverrideState,
-    SubObjectVisibilityState, TheGameLogic,
-    TheGlobalData, TheParticleSystemManager,
+    SubObjectVisibilityState, TheGameLogic, TheParticleSystemManager,
     };
 use generals_presentation::draw::{ModelDrawState, ModelDrawWeaponBoneBindings};
 use crate::object::draw::client_visual::{

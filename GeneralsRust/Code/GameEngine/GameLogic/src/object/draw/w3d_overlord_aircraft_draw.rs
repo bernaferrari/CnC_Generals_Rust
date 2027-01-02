@@ -23,10 +23,6 @@ impl W3DOverlordAircraftDraw {
         self.owner_id = Some(owner_id);
         self.base.bind_owner_id(owner_id);
     }
-
-    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
-        self.owner_id.or_else(|| self.base.owner_id())
-    }
 }
 impl Module for W3DOverlordAircraftDraw {
     fn validate_initialization(&self) -> Result<(), String> {
@@ -84,8 +80,6 @@ impl DrawModule for W3DOverlordAircraftDraw {
             .base
             .on_drawable_bound_to_object_with_context(binding, drawable)
     }
-
-
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);

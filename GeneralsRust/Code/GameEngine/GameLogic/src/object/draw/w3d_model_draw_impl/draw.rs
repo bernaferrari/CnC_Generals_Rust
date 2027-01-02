@@ -264,59 +264,6 @@ impl W3DModelDraw {
         return;
 }
 
-    /// C++ `W3DModelDraw::replaceIndicatorColor`.
-    pub(crate) fn replace_indicator_color(&mut self, color: i32) {
-        self.replace_indicator_color_for_drawable(color, None);
-    }
-
-    fn replace_indicator_color_for_drawable(
-        &mut self,
-        color: i32,
-        drawable: Option<&ModelDrawContext>,
-    ) {
-        if !self.model_data().is_some_and(|data| data.ok_to_change_model_color) {
-            return;
-        }
-        // C++ returns before the store when getRenderObject() is null.
-        if self.cur_state.is_none() {
-            return;
-        }
-        let new_color = if color == 0 {
-            0
-        } else {
-            color | 0xFF00_0000u32 as i32
-        };
-        if new_color == self.hex_color {
-            return;
-        }
-        self.hex_color = new_color;
-        let Some(cur) = self.cur_state else {
-            return;
-        };
-        // C++ nulls m_curState then setModelState(tmp) so house-color textures rebuild.
-        self.cur_state = None;
-        self.next_state = None;
-        self.next_state_anim_loop_duration = NO_NEXT_DURATION;
-        match cur {
-            ActiveModelState::Condition(index) => {
-                self.set_model_state_for_drawable(index, drawable)
-            }
-            ActiveModelState::Transition(index) => {
-                let dest = {
-                    let Some(data) = self.model_data() else { return };
-                    data.transition_states.get(index).and_then(|state| {
-                        data.condition_states.iter().position(|candidate| {
-                            candidate.transition_key == state.transition_to_key
-                        })
-                    })
-                };
-                if let Some(dest) = dest {
-                    self.set_model_state_for_drawable(dest, drawable);
-                }
-            }
-        }
-    }
-
     pub(crate) fn fully_obscured_by_shroud(&self) -> bool {
         self.fully_obscured_by_shroud
     }
@@ -369,15 +316,6 @@ impl W3DModelDraw {
         self.hlod_live_child_port()?.peek(object_id)
     }
 
-    fn capture_and_publish_hlod_live_child_states(&self, request: &HlodLiveChildCaptureRequest<'_>) {
-        let Some(port) = self.hlod_live_child_port() else {
-            return;
-        };
-        if let Some(states) = port.try_capture(request) {
-            port.publish(request.object_id, states);
-        }
-    }
-
     fn resolve_state(&self, state_ref: ActiveModelState) -> Option<parking_lot::MappedRwLockReadGuard<'_, ModelConditionInfo>> {
         parking_lot::MappedRwLockReadGuard::try_map(self.model_data()?, |data| match state_ref {
             ActiveModelState::Condition(index) => data.condition_states.get(index),
@@ -392,10 +330,6 @@ impl W3DModelDraw {
         }).ok()
     }
 
-    pub(crate) fn has_render_model(&self) -> bool {
-        self.current_state()
-            .is_some_and(|state| !state.model_name.as_str().is_empty())
-    }
     pub(crate) fn anim_frame_count(&self) -> i32 {
         self.current_anim_num_frames
     }
@@ -560,10 +494,6 @@ impl W3DModelDraw {
         self.fully_obscured_by_shroud
     }
 
-    pub(crate) fn finish_template_shadow_deletion(&mut self) {
-        self.shadow_allocated = false;
-    }
-
     fn matrix_translation(matrix: &Matrix3D) -> Coord3D {
         let (_, _, translation) = matrix.to_scale_rotation_translation();
         translation
@@ -573,58 +503,6 @@ impl W3DModelDraw {
         let cols = matrix.to_cols_array();
         cols[1].p_atan2(cols[0])
     }
-
-    /// C++ `Matrix3D::Translate_Z` — post-multiply a local-Z translation.
-    fn translate_z(mtx: &mut Matrix3D, z: Real) {
-        *mtx *= Matrix3D::from_translation(Coord3D::new(0.0, 0.0, z));
-    }
-
-    /// C++ `W3DModelDraw.cpp:2005-2009`.
-    /// `getConstructionPercent() >= 0` then `Translate_Z(-height + height * pct / 100)`.
-    /// Completed objects use `CONSTRUCTION_COMPLETE = -1` and are not sunk.
-    fn construction_percent_z_delta(pct: Real, height: Real) -> Option<Real> {
-        if pct < 0.0 {
-            None
-        } else {
-            Some(-height + height * pct / 100.0)
-        }
-    }
-
-    /// C++ `CACHE_ATTACH_BONE` path (`W3DModelDraw.cpp:1974-1981`):
-    /// `Rotate_Vector(offset)` then `Adjust_*_Translation`.
-    fn apply_attach_to_drawable_bone_offset(mtx: &mut Matrix3D, offset: Coord3D) {
-        let rotated = mtx.transform_vector3(offset);
-        mtx.w_axis.x += rotated.x;
-        mtx.w_axis.y += rotated.y;
-        mtx.w_axis.z += rotated.z;
-    }
-
-
-
-
-
-    fn adjust_anim_speed_to_movement_speed(&mut self) {
-        let Some(state) = self.current_state() else {
-            return;
-        };
-        if self.which_anim_in_cur_state < 0 {
-            return;
-        }
-        let anim_index = self.which_anim_in_cur_state as usize;
-        let Some(anim) = state.animations.get(anim_index) else {
-            return;
-        };
-        let distance_covered = anim.distance_covered;
-        drop(state);
-        if distance_covered <= 0.0 {
-            return;
-        }
-
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        return;
-}
 
     /// Show or hide a named sub-object.
     pub(crate) fn show_sub_object(&mut self, name: &str, show: bool) {
@@ -685,25 +563,6 @@ impl W3DModelDraw {
         self.sub_objects_dirty = false;
     }
 
-    fn set_pause_animation(&mut self, pause: bool) {
-        if self.pause_animation == pause {
-            return;
-        }
-        self.pause_animation = pause;
-        // C++ setPauseAnimation switches the HLOD to ANIM_MODE_MANUAL while
-        // paused and restores the saved mode on resume, but only when a clip
-        // is actually playing (Peek_Animation_And_Info non-null).
-        if self.which_anim_in_cur_state < 0 {
-            return;
-        }
-        if pause {
-            self.animation_mode = self.current_anim_mode;
-            self.current_anim_mode = AnimMode::Manual;
-        } else {
-            self.current_anim_mode = self.animation_mode;
-        }
-    }
-
     fn hide_all_headlights(&mut self) {
         if let Some(visual_hooks) = self.visual_hook_port() {
             let mut names = |model: &str| visual_hooks.lookup_sub_object_names(model);
@@ -741,8 +600,6 @@ impl W3DModelDraw {
         self.sub_objects_dirty = true;
     }
 
-
-
     fn bind_terrain_track_if_needed(&mut self) {
         if self.track_handle.is_some() {
             return;
@@ -779,8 +636,6 @@ impl W3DModelDraw {
             }
     }
 
-
-
     /// Missing attach-cache query needed by the driving Drawable, outside this entry guard.
     pub(crate) fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
         if self.attach_offset_cache.get().is_some() {
@@ -789,8 +644,6 @@ impl W3DModelDraw {
         let data = self.model_data()?;
         (!data.attach_to_drawable_bone.is_empty()).then(|| data.attach_to_drawable_bone.clone())
     }
-
-
 
     fn apply_terrain_decal(&mut self, decal_type: TerrainDecalType) {
         self.terrain_decal = decal_type;
@@ -848,14 +701,6 @@ impl W3DModelDraw {
             return;
         };
         return;
-}
-
-    fn owner_should_animate(&self, animations_require_power: bool) -> bool {
-        
-        let Some(owner_id) = self.owner_id else {
-            return true;
-        };
-        return true;
 }
 }
 

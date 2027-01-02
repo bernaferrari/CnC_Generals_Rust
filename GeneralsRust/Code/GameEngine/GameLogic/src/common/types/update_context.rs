@@ -16,12 +16,6 @@ pub(crate) type UnicodeString = std::string::String;
 /// 116 retail bits (ALLOW_SURRENDER off) need more than 64 positions.
 pub(crate) type KindOfMaskType = u128;
 
-/// Alias without Type suffix (matches C++ usage)
-pub(crate) type KindOfMask = KindOfMaskType;
-
-/// Bitmask with no KindOf flags enabled.
-pub(crate) const KIND_OF_MASK_NONE: KindOfMaskType = 0;
-
 // Additional missing types found during compilation
 
 // DamageTypeFlags is defined in src/damage.rs and re-exported via common module
@@ -70,9 +64,6 @@ pub(crate) trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
         template_id: ParticleSystemTemplateId,
     ) -> Option<ParticleSystemId>;
 
-    /// Find a particle system by ID
-    fn find_particle_system(&self, system_id: ParticleSystemId) -> Option<Box<dyn std::any::Any>>;
-
     /// Set particle system position (mirrors ParticleSystem::setPosition)
     fn set_particle_system_position(&self, system_id: ParticleSystemId, position: &Coord3D);
 
@@ -86,9 +77,6 @@ pub(crate) trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
         drawable_id: ObjectID,
     );
 
-    /// Set particle system local transform (mirrors ParticleSystem::setLocalTransform)
-    fn set_particle_system_transform(&self, system_id: ParticleSystemId, transform: &Matrix3D);
-
     /// Destroy a particle system by ID
     fn destroy_particle_system(&self, system_id: ParticleSystemId);
 
@@ -100,13 +88,6 @@ pub(crate) trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
 
     /// Mark whether the system should be saved (mirrors ParticleSystem::setSaveable).
     fn set_particle_system_saveable(&self, _system_id: ParticleSystemId, _saveable: bool) {}
-
-    /// Rotate the particle system local transform around Z (mirrors ParticleSystem::rotateLocalTransformZ).
-    fn rotate_particle_system_local_transform_z(&self, _system_id: ParticleSystemId, _angle: Real) {
-    }
-
-    /// Skip parent transform composition (mirrors ParticleSystem::setSkipParentXfrm).
-    fn set_particle_system_skip_parent_xfrm(&self, _system_id: ParticleSystemId, _enable: bool) {}
 
     /// Scale particle velocity on an active system (mirrors ParticleSystem::setVelocityMultiplier).
     fn set_particle_system_velocity_multiplier(
@@ -135,7 +116,5 @@ pub(crate) trait ParticleSystemManagerInterface: std::fmt::Debug + Send + Sync {
 /// Trait for FX list manager interface used by UpdateContext
 /// Manages special effects execution
 pub(crate) trait FXListManagerInterface: std::fmt::Debug + Send + Sync {
-    /// Execute FX at a position
-    fn do_fx_pos(&self, fx_list: FXListId, position: &Coord3D, matrix: Option<&Mat4>);
 }
 

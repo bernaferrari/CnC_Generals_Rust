@@ -62,30 +62,9 @@ impl ScriptEngineHandle {
     pub fn read(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
         self.inner.lock()
     }
-
-    pub(crate) fn try_write(
-        &self,
-    ) -> std::sync::TryLockResult<std::sync::MutexGuard<'_, Option<ScriptEngine>>> {
-        self.inner.try_lock()
-    }
-}
-
-/// Non-owning reference to a world's script engine slot.
-#[derive(Clone)]
-pub(crate) struct WeakScriptEngineHandle {
-    inner: std::sync::Weak<Mutex<Option<ScriptEngine>>>,
-}
-
-impl WeakScriptEngineHandle {
-    pub(crate) fn upgrade(&self) -> Option<ScriptEngineHandle> {
-        self.inner.upgrade().map(|inner| ScriptEngineHandle { inner })
-    }
 }
 
 impl ScriptEngineHandle {
-    pub(crate) fn downgrade(&self) -> WeakScriptEngineHandle {
-        WeakScriptEngineHandle { inner: Arc::downgrade(&self.inner) }
-    }
 
     /// An empty slot: C++ `TheScriptEngine` before `init()`.
     pub(crate) fn empty() -> Self {
@@ -130,12 +109,6 @@ impl WorldScriptState {
 /// Script state of the published world, if any.
 fn published_world_scripts() -> Option<Arc<crate::system::engine_stores::WorldServices>> {
     crate::system::engine_stores::try_active_services()
-}
-
-fn required_world_scripts(what: &str) -> Arc<crate::system::engine_stores::WorldServices> {
-    published_world_scripts().unwrap_or_else(|| {
-        panic!("{what} requires with_world_services / install_services (no process bag)")
-    })
 }
 
 // Re-entrancy for nested CALL_SUBROUTINE / timer / flag mutations.
@@ -184,16 +157,6 @@ pub(crate) fn with_active_script_engine_ref<R>(f: impl FnOnce(&ScriptEngine) -> 
     ACTIVE_SCRIPT_ENGINE.with(|engine| engine.with_execution_read(f))
 }
 
-/// Whether the current thread is evaluating a live `ScriptEngine` scope.
-///
-/// Callers that carry an alternate `ScriptEngineHandle` must distinguish an
-/// absent active scope from an active scope whose interior state cannot be
-/// borrowed at that instant.  The former may safely use their own handle; the
-/// latter must fail closed rather than re-locking the active global engine.
-pub(crate) fn is_script_engine_active() -> bool {
-    ACTIVE_SCRIPT_ENGINE.is_set()
-}
-
 /// Mutate the global ScriptEngine with re-entrant nesting support.
 ///
 /// Prefers the TLS active engine (no lock). Otherwise acquires the global
@@ -233,14 +196,5 @@ pub fn get_script_engine() -> ScriptEngineHandle {
     published_world_scripts()
         .map(|services| services.scripts().engine().clone())
         .unwrap_or_else(ScriptEngineHandle::empty)
-}
-
-/// The published world's named object tracker.
-pub(crate) fn get_named_object_tracker() -> Arc<NamedObjectTracker> {
-    Arc::clone(
-        required_world_scripts("NamedObjectTracker")
-            .scripts()
-            .named_objects(),
-    )
 }
 

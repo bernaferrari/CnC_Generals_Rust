@@ -146,34 +146,5 @@ pub(crate) fn try_player_list() -> Option<std::sync::Arc<RwLock<PlayerList>>> {
 /// Convenience alias for C++ compatibility
 pub use player_list as ThePlayerList;
 
-/// Address accepted by [`with_player`] / [`with_player_mut`]: either a player
-/// index into the shared list or an already-resolved player handle.
-pub(crate) trait PlayerLookup {
-    fn resolve_player(self) -> Option<Arc<RwLock<Player>>>;
-}
-
-impl PlayerLookup for Int {
-    fn resolve_player(self) -> Option<Arc<RwLock<Player>>> {
-        let __player_list_arc = player_list();
-        let list = __player_list_arc.read().ok()?;
-        list.get_player(self).cloned()
-    }
-}
-
-impl PlayerLookup for Arc<RwLock<Player>> {
-    fn resolve_player(self) -> Option<Arc<RwLock<Player>>> {
-        Some(self)
-    }
-}
-
-/// Run `f` with shared access to the addressed player.
-///
-/// Returns `None` when the player does not exist or its lock is poisoned.
-pub(crate) fn with_player<R>(player: impl PlayerLookup, f: impl FnOnce(&Player) -> R) -> Option<R> {
-    let player = player.resolve_player()?;
-    let guard = player.read().ok()?;
-    Some(f(&guard))
-}
-
 impl Player {
 }

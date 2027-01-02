@@ -66,10 +66,6 @@ impl EngineThingTemplateAdapter {
             command_set_string,
         }
     }
-
-    fn kind_index(kind: crate::common::KindOf) -> Option<u32> {
-        kind.cpp_bit()
-    }
 }
 
 impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
@@ -78,95 +74,21 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
     }
 
 
-    fn get_template_geometry_info(&self) -> crate::common::GeometryInfo {
-        self.geometry
-    }
 
-    fn get_template_geometry_type(&self) -> Option<game_engine::system::geometry::GeometryType> {
-        Some(self.inner.get_template_geometry_info().geometry_type)
-    }
-
-
-
-    fn get_energy_production(&self) -> crate::common::Int {
-        self.inner.get_energy_production()
-    }
-
-    fn get_energy_bonus(&self) -> crate::common::Int {
-        self.inner.get_energy_bonus()
-    }
 
 
     // ThingTemplate.cpp:182–185. The Drawable chooses damaged-state fallback
     // after resolving these separate authored slots.
 
-    fn is_kind_of(&self, kind: crate::common::KindOf) -> bool {
-        let Some(idx) = Self::kind_index(kind) else {
-            return false;
-        };
-        self.kindof_mask
-            .checked_shr(idx)
-            .map(|bits| (bits & 1) != 0)
-            .unwrap_or(false)
-    }
-
-    fn weapon_template_sets(
-        &self,
-    ) -> &[game_engine::common::thing::thing_template::WeaponTemplateSet] {
-        self.inner.weapon_template_sets()
-    }
 
 
-    fn get_build_cost(&self) -> crate::common::Int {
-        self.inner.get_build_cost() as crate::common::Int
-    }
-
-    fn get_fence_width(&self) -> crate::common::Real {
-        self.inner.get_fence_width()
-    }
-
-    fn get_experience_value(&self, level: usize) -> crate::common::Int {
-        self.inner.get_experience_value(level)
-    }
-
-    fn get_skill_point_value(&self, level: usize) -> crate::common::Int {
-        self.inner.get_skill_point_value(level)
-    }
-
-    fn get_threat_value(&self) -> UnsignedInt {
-        self.inner.get_threat_value() as UnsignedInt
-    }
-
-    fn get_shroud_reveal_to_all_range(&self) -> Real {
-        self.inner.get_shroud_reveal_to_all_range()
-    }
-
-    fn calc_cost_to_build(&self, player: Option<&dyn std::any::Any>) -> crate::common::Int {
-        let Some(player) = player.and_then(|p| p.downcast_ref::<crate::player::Player>()) else {
-            return self.get_build_cost();
-        };
-
-        let mods = crate::common::types::build_cost_modifiers(self, player, self.kindof_mask);
-        let calc = generals_sim::production::build_cost::BuildCostCalculator::new();
-        calc.calc_cost_to_build(self.get_build_cost(), &mods)
-    }
 
 
-    fn get_shadow_size_x(&self) -> crate::common::Real {
-        self.inner.get_shadow_size_x()
-    }
-    fn get_shadow_size_y(&self) -> crate::common::Real {
-        self.inner.get_shadow_size_y()
-    }
-    fn get_shadow_offset_x(&self) -> crate::common::Real {
-        self.inner.get_shadow_offset_x()
-    }
-    fn get_shadow_offset_y(&self) -> crate::common::Real {
-        self.inner.get_shadow_offset_y()
-    }
-    fn get_shadow_texture_name(&self) -> &str {
-        self.inner.get_shadow_texture_name().as_str()
-    }
+
+
+
+
+
 }
 
 // Residual closed (wave 29): GameLogic helpers RNG draws share the Common
@@ -178,19 +100,6 @@ impl crate::common::ThingTemplate for EngineThingTemplateAdapter {
 pub(crate) struct TheThingFactory;
 
 impl TheThingFactory {
-
-    /// Find template by name using the shared ThingFactory.
-    pub(crate) fn find_template_in(
-        common: &game_engine::common::common_services::CommonServices,
-        name: &str,
-    ) -> Option<Arc<dyn crate::common::ThingTemplate>> {
-        let template = common
-            .thing_factory
-            .lock()
-            .as_ref()?
-            .find_effective_template(name)?;
-        Some(Arc::new(EngineThingTemplateAdapter::new(template)))
-    }
 
     pub(crate) fn find_template(name: impl AsRef<str>) -> Option<Arc<dyn crate::common::ThingTemplate>> {
         game_engine::common::thing::template_lookup::find_template_or_initialize(name.as_ref())

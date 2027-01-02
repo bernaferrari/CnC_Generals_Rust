@@ -13,10 +13,3 @@
 
 use crate::common::*;
 
-/// Drawable trait for objects that can be rendered
-/// This is the minimal interface that GameLogic code uses to interact with drawables
-pub(crate) trait Drawable {
-    /// Render the drawable at a specific position and rotation
-    /// Note: This is typically called by the GameClient rendering system
-    fn draw(&mut self, transform: Option<&Matrix3D>, time: &crate::helpers::DrawTimeObservation);
-}

@@ -65,16 +65,6 @@ impl CollisionSystem {
             frame_number: 0,
         }
     }
-
-    fn pm_mut(&self) -> std::sync::RwLockWriteGuard<'_, PartitionManager> {
-        crate::write_or_recover(&self.partition)
-    }
-
-    /// Unregister an object from the collision system
-    pub(crate) fn unregister_object(&mut self, id: ObjectId) -> Result<(), CollisionError> {
-        self.pm_mut().unregister_object(id)?;
-        Ok(())
-    }
 }
 
 impl Default for CollisionSystem {

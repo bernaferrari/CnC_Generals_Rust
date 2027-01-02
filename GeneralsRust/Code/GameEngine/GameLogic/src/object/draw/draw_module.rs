@@ -110,8 +110,6 @@ pub trait DrawModule: Module {
         false
     }
 
-
-
     /// Enable or disable shadow casting
     ///
     /// # Arguments
@@ -202,8 +200,6 @@ pub trait DrawModule: Module {
         self.get_object_draw_interface_mut()
             .is_some_and(|draw| draw.update_particle_bones_with_receiver(receiver))
     }
-
-
 
     /// Include resources owned by derived Draw modules, not only their model base.
     fn native_state_particle_count(&self) -> usize {
@@ -310,14 +306,10 @@ pub trait DrawModule: Module {
         None
     }
 
-
-
     /// Missing attach-cache query needed by the driving Drawable.
     fn terrain_decal_attachment_query(&self) -> Option<AsciiString> {
         None
     }
-
-
 }
 
 /// Interface for full object drawing with model conditions
@@ -374,47 +366,6 @@ pub(crate) trait ObjectDrawInterface {
         _receiver: &mut dyn ClientParticleBoneRuntime,
     ) -> bool {
         false
-    }
-
-
-
-    /// Get pristine bone positions for a condition state
-    ///
-    /// Returns bone positions from the default model state (at origin, default rotation).
-    /// Looks for bones named "boneNamePrefixQQ" where QQ is 01, 02, 03, etc.
-    ///
-    /// # Arguments
-    /// * `condition` - Model condition to query
-    /// * `bone_name_prefix` - Prefix of bone names to search for
-    /// * `start_index` - Starting index (1-based, use 0 for no suffix)
-    /// * `positions` - Output array for bone positions
-    /// * `transforms` - Output array for bone transforms
-    /// * `max_bones` - Maximum number of bones to retrieve
-    ///
-    /// # Returns
-    /// Number of bones found and copied
-    fn get_pristine_bone_positions(
-        &self,
-        condition: &ModelConditionFlags,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize;
-
-    /// Notify the draw module that a dependent drawable is ready for explicit draw.
-    /// Mirrors C++ `ObjectDrawInterface::notifyDrawModuleDependencyCleared`.
-    fn notify_draw_module_dependency_cleared(&mut self) {
-        // PARITY_NOTE: only object/model draw modules participate in dependency-driven
-        // explicit draw unblocking; non-model implementations intentionally do nothing.
-    }
-
-    /// C++ `ObjectDrawInterface::replaceIndicatorColor`.
-    fn replace_indicator_color(&mut self, _color: i32) {}
-
-    fn replace_indicator_color_with_context(&mut self, color: i32, _drawable: &ModelDrawContext) {
-        self.replace_indicator_color(color);
     }
 }
 
@@ -513,8 +464,6 @@ pub trait LaserDrawInterface {
     fn is_self_dirty(&self) -> bool {
         false
     }
-
-
 
     /// Texture name used to query aspect ratio for laser beam geometry.
     fn laser_texture_name(&self) -> Option<String>;

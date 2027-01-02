@@ -37,10 +37,6 @@ impl W3DOverlordTankDraw {
         self.base.bind_owner_id(owner_id);
     }
 
-    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
-        self.owner_id.or_else(|| self.base.owner_id())
-    }
-
     pub fn tick_live_tread_debris(
         &mut self,
         position: [f32; 3],
@@ -124,8 +120,6 @@ impl DrawModule for W3DOverlordTankDraw {
             .base
             .on_drawable_bound_to_object_with_context(binding, drawable)
     }
-
-
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);

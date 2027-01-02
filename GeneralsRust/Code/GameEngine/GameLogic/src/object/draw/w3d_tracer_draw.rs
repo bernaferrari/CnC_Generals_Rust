@@ -170,37 +170,6 @@ impl W3DTracerDraw {
             scroll_rate: 0.0,
         }
     }
-
-    fn submit_or_update_line_with(
-        &mut self,
-        submission: Option<std::sync::Arc<dyn SceneSubmission>>,
-    ) {
-        let desc = self.current_geometry();
-        match self.scene_line_id {
-            None => {
-                if let Some(s) = submission {
-                    self.scene_line_id = s.submit_line(0, &desc);
-                    if self.scene_line_id.is_some() {
-                        self.scene_line_submission = Some(std::sync::Arc::downgrade(&s));
-                    }
-                }
-            }
-            Some(id) => {
-                let submission = self
-                    .scene_line_submission
-                    .as_ref()
-                    .and_then(std::sync::Weak::upgrade)
-                    .or(submission);
-                if let Some(s) = submission {
-                    s.update_line(id, &desc);
-                }
-            }
-        }
-    }
-
-    fn submit_or_update_line(&mut self) {
-        self.submit_or_update_line_with(crate::helpers::active_scene_submission());
-    }
 }
 
 impl Module for W3DTracerDraw {
@@ -239,8 +208,6 @@ impl Module for W3DTracerDraw {
 }
 
 impl DrawModule for W3DTracerDraw {
-
-
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         let _ = enable;

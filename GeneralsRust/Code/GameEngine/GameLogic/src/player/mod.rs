@@ -97,8 +97,6 @@ pub use roster::*;
 mod economy;
 mod power;
 mod radar;
-pub(crate) use power::PowerBrownoutServices;
-pub(crate) use radar::RadarEdgeServices;
 mod production;
 mod relations;
 mod interfaces;

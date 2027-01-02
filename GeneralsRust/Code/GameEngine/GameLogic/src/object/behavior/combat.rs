@@ -23,7 +23,6 @@ pub mod generate_minefield_behavior {
     impl GenerateMinefieldBehavior {
     }
 
-    impl BehaviorModuleInterface for GenerateMinefieldBehavior {}
     impl UpdateModuleInterface for GenerateMinefieldBehavior {
     }
 
@@ -40,7 +39,6 @@ pub mod minefield_behavior {
     impl MinefieldBehavior {
     }
 
-    impl BehaviorModuleInterface for MinefieldBehavior {}
     impl UpdateModuleInterface for MinefieldBehavior {
     }
 

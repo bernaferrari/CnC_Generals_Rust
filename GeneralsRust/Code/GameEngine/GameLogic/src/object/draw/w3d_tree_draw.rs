@@ -101,17 +101,6 @@ impl W3DTreeDraw {
         })
     }
 
-    /// C++ `W3DTreeDraw::reactToTransformChange` (W3DTreeDraw.cpp:107-129).
-    fn register_tree_at(&mut self, location: Coord3D, scale: Real, angle: Real) {
-        if self.is_tree_added() {
-            return;
-        }
-        if location.x == 0.0 && location.y == 0.0 {
-            return;
-        }
-        return;
-    }
-
     fn register_from_current_drawable(&mut self) {
         if self.is_tree_added() {
             return;

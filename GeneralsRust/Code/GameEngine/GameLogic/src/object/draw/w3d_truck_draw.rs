@@ -100,9 +100,6 @@ impl W3DTruckDraw {
         None
     }
 
-    pub(crate) fn has_render_model(&self) -> bool {
-        self.base.has_render_model()
-    }
     pub(crate) fn anim_frame_count(&self) -> i32 {
         self.base.anim_frame_count()
     }
@@ -369,12 +366,6 @@ impl W3DTruckDraw {
         self.was_airborne = physics.airborne;
         self.last_live_speed = physics.speed;
     }
-    fn append_bone_overrides(&mut self, _speed: Real, turning: Real, _backwards: bool) {
-        let Some(owner_id) = self.base.owner_id() else {
-            return;
-        };
-        return;
-    }
 }
 
 impl Drop for W3DTruckDraw {
@@ -472,7 +463,6 @@ impl DrawModule for W3DTruckDraw {
         self.create_emitters();
         handled
     }
-
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);

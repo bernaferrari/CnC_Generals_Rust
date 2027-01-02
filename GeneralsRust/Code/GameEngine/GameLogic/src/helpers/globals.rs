@@ -22,33 +22,3 @@ fn game_pause_hooks() -> Option<Arc<dyn GamePauseHooks>> {
 
 use game_engine::common::system::scene_submission::SceneSubmission;
 
-pub(crate) fn active_scene_submission() -> Option<Arc<dyn SceneSubmission>> {
-    let services = crate::system::engine_stores::try_active_services()?;
-    lock_or_recover(services.scene_submission()).clone()
-}
-
-/// Global data singleton (matches C++ TheGlobalData)
-pub(crate) struct TheGlobalData;
-
-impl TheGlobalData {
-    pub(crate) fn get() -> Option<&'static Self> {
-        let _ = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        static GLOBAL: TheGlobalData = TheGlobalData;
-        Some(&GLOBAL)
-    }
-
-    pub(crate) fn get_time_of_day(&self) -> TimeOfDay {
-        let data = get_engine_global_data().unwrap_or_else(ensure_engine_global_data);
-        map_time_of_day(data.read().lighting.time_of_day)
-    }
-}
-
-pub(crate) fn map_time_of_day(value: IniTimeOfDay) -> TimeOfDay {
-    match value {
-        IniTimeOfDay::Invalid => TimeOfDay::Day,
-        IniTimeOfDay::Morning => TimeOfDay::Morning,
-        IniTimeOfDay::Evening => TimeOfDay::Evening,
-        IniTimeOfDay::Night => TimeOfDay::Night,
-        IniTimeOfDay::Afternoon => TimeOfDay::Day,
-    }
-}

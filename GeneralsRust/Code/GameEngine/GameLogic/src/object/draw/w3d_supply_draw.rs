@@ -148,33 +148,8 @@ impl ObjectDrawInterface for W3DSupplyDraw {
         self.base.update_particle_bones_with_receiver(receiver)
     }
 
-    fn get_pristine_bone_positions(
-        &self,
-        condition: &ModelConditionFlags,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize {
-        self.base.get_pristine_bone_positions(
-            condition,
-            bone_name_prefix,
-            start_index,
-            positions,
-            transforms,
-            max_bones,
-        )
-    }
 
 
-    fn replace_indicator_color_with_context(&mut self, color: i32, drawable: &ModelDrawContext) {
-        self.base
-            .replace_indicator_color_with_context(color, drawable);
-    }
-    fn replace_indicator_color(&mut self, color: i32) {
-        self.base.replace_indicator_color(color);
-    }
 
 }
 super::drawable_archive::delegate_model_continuation!(W3DSupplyDraw);

@@ -9,7 +9,6 @@ use std::sync::Arc;
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, NameKeyType};
 
-use crate::modules::{BehaviorModuleInterface, SpecialPowerModuleInterface};
 use crate::object::special_power_module::{
     SPECIAL_POWER_MODULE_FIELDS, SpecialPowerDataParseFromIni,
 };
@@ -25,71 +24,6 @@ pub(crate) use generals_sim::object::special_power_data::OclSpecialPowerModuleDa
 pub(crate) use generals_sim::object::special_power_data::SpecialAbilityModuleData;
 pub(crate) use generals_sim::object::special_power_data::SpyVisionSpecialPowerModuleData;
 
-/// Zero-sized no-op stub for deleted `object::special_powers::*` runtime modules.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct NoopSpecialPowerModule;
-
-impl NoopSpecialPowerModule {
-}
-
-impl Module for NoopSpecialPowerModule {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn get_module_name_key(&self) -> NameKeyType {
-        0
-    }
-}
-
-impl BehaviorModuleInterface for NoopSpecialPowerModule {
-
-    fn get_special_power_module_interface(
-        &mut self,
-    ) -> Option<&mut dyn SpecialPowerModuleInterface> {
-        Some(self)
-    }
-
-    fn get_special_power_module_interface_const(
-        &self,
-    ) -> Option<&dyn SpecialPowerModuleInterface> {
-        Some(self)
-    }
-}
-
-impl SpecialPowerModuleInterface for NoopSpecialPowerModule {
-
-
-
-    fn get_ready_frame(&self) -> u32 {
-        0
-    }
-
-
-    fn get_special_power_template(&self) -> Option<Arc<dyn Any>> {
-        None
-    }
-
-
-
-    fn pause_countdown(&mut self, _pause: bool) {}
-
-}
-
-pub(crate) use NoopSpecialPowerModule as BaikonurLaunchPower;
-pub(crate) use NoopSpecialPowerModule as CashBountyPower;
-pub(crate) use NoopSpecialPowerModule as CashHackSpecialPower;
-pub(crate) use NoopSpecialPowerModule as CleanupAreaPower;
-pub(crate) use NoopSpecialPowerModule as DefectorSpecialPower;
-pub(crate) use NoopSpecialPowerModule as DemoralizeSpecialPower;
-pub(crate) use NoopSpecialPowerModule as FireWeaponPower;
-pub(crate) use NoopSpecialPowerModule as OclSpecialPower;
-pub(crate) use NoopSpecialPowerModule as SpecialAbility;
-pub(crate) use NoopSpecialPowerModule as SpyVisionSpecialPower;
 
 macro_rules! impl_special_power_data_parse {
     ($fn_name:ident, $data_ty:ty, $fields:expr) => {

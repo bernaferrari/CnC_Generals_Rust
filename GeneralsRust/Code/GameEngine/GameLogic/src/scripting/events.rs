@@ -181,41 +181,7 @@ pub(crate) struct NamedObjectTrackerState {
     name_history: HashSet<String>,
 }
 
-fn register_name_maps(
-    names: &mut HashMap<String, u32>,
-    ids: &mut HashMap<u32, String>,
-    name: String,
-    object_id: u32,
-) {
-    if let Some(old_name) = ids.insert(object_id, name.clone()) {
-        names.remove(&old_name);
-    }
-    names.insert(name, object_id);
-}
-
-fn unregister_name_maps(
-    names: &mut HashMap<String, u32>,
-    ids: &mut HashMap<u32, String>,
-    object_id: u32,
-) -> Option<String> {
-    let name = ids.remove(&object_id)?;
-    names.remove(&name);
-    Some(name)
-}
-
 impl NamedObjectTrackerState {
-    pub(crate) fn register(&mut self, name: String, object_id: u32) {
-        register_name_maps(
-            &mut self.name_to_id,
-            &mut self.id_to_name,
-            name.clone(),
-            object_id,
-        );
-        self.name_history.insert(name);
-    }
-    pub(crate) fn name(&self, object_id: u32) -> Option<&str> {
-        self.id_to_name.get(&object_id).map(String::as_str)
-    }
 }
 
 impl NamedObjectTracker {
@@ -224,50 +190,6 @@ impl NamedObjectTracker {
         Self {
             state: Arc::new(RwLock::new(NamedObjectTrackerState::default())),
         }
-    }
-
-    /// Register a named object
-    pub(crate) fn register_named_object(&self, name: String, object_id: u32) -> GameLogicResult<()> {
-        let mut state = self.state.write().map_err(|e| {
-            GameLogicError::Threading(format!(
-                "Failed to acquire named object tracker lock: {}",
-                e
-            ))
-        })?;
-
-        state.register(name.clone(), object_id);
-        log::debug!("Registered named object: {} -> {}", name, object_id);
-
-        Ok(())
-    }
-
-    /// Unregister an object
-    pub(crate) fn unregister_object(&self, object_id: u32) -> GameLogicResult<()> {
-        let mut state = self.state.write().map_err(|e| {
-            GameLogicError::Threading(format!(
-                "Failed to acquire named object tracker lock: {}",
-                e
-            ))
-        })?;
-        let state = &mut *state;
-        if let Some(name) =
-            unregister_name_maps(&mut state.name_to_id, &mut state.id_to_name, object_id)
-        {
-            log::debug!("Unregistered named object: {} (ID: {})", name, object_id);
-        }
-        Ok(())
-    }
-
-    /// Get object name by ID
-    pub(crate) fn get_object_name(&self, object_id: u32) -> GameLogicResult<Option<String>> {
-        let state = self.state.read().map_err(|e| {
-            GameLogicError::Threading(format!(
-                "Failed to acquire named object tracker lock: {}",
-                e
-            ))
-        })?;
-
-        Ok(state.name(object_id).map(str::to_owned))
     }
 }
 

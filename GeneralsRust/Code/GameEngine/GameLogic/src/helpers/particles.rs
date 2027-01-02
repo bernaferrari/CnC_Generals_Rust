@@ -3,19 +3,7 @@
 // Split from `helpers.rs` for module-size parity.
 // Observable behavior is unchanged.
 
-pub(crate) fn get_fx_list_manager() -> Option<Arc<dyn FXListManagerInterface>> {
-    let services = crate::system::engine_stores::try_active_services()?;
-    fx_list_manager_on(&services)
-}
-
-/// Read the FX manager bound to the receiving world without publishing it.
-pub(crate) fn fx_list_manager_on(
-    services: &crate::system::engine_stores::WorldServices,
-) -> Option<Arc<dyn FXListManagerInterface>> {
-    services.fx_list_manager().lock().clone()
-}
-
-pub use generals_presentation::fx::HostFxObjectPose;
+pub(crate) use generals_presentation::fx::HostFxObjectPose;
 
 /// Particle system manager bridge to the client-side implementation.
 pub(crate) struct TheParticleSystemManager;
@@ -53,11 +41,6 @@ pub(crate) type TerrainTreeHook = Arc<dyn Fn(TerrainTreeEvent) + Send + Sync>;
 
 pub(crate) type AnimationMetadataHook = Arc<dyn Fn(&str) -> Option<AnimationMetadata> + Send + Sync>;
 
-fn get_terrain_tree_hook() -> Option<TerrainTreeHook> {
-    let services = crate::system::engine_stores::try_active_services()?;
-    services.terrain_tree_hook().lock().clone()
-}
-
 fn get_animation_metadata_hook() -> Option<AnimationMetadataHook> {
     let services = crate::system::engine_stores::try_active_services()?;
     services.animation_metadata_hook().lock().clone()
@@ -94,12 +77,6 @@ impl TheParticleSystemManager {
         }
     }
 
-    pub(crate) fn set_particle_system_transform(&self, id: u32, transform: &Matrix3D) {
-        if let Some(manager) = get_particle_system_manager() {
-            manager.set_particle_system_transform(id, transform);
-        }
-    }
-
     pub(crate) fn destroy_particle_system(&self, id: u32) {
         if let Some(manager) = get_particle_system_manager() {
             manager.destroy_particle_system(id);
@@ -121,18 +98,6 @@ impl TheParticleSystemManager {
     pub(crate) fn set_particle_system_saveable(&self, id: u32, saveable: bool) {
         if let Some(manager) = get_particle_system_manager() {
             manager.set_particle_system_saveable(id, saveable);
-        }
-    }
-
-    pub(crate) fn rotate_particle_system_local_transform_z(&self, id: u32, angle: Real) {
-        if let Some(manager) = get_particle_system_manager() {
-            manager.rotate_particle_system_local_transform_z(id, angle);
-        }
-    }
-
-    pub(crate) fn set_particle_system_skip_parent_xfrm(&self, id: u32, enable: bool) {
-        if let Some(manager) = get_particle_system_manager() {
-            manager.set_particle_system_skip_parent_xfrm(id, enable);
         }
     }
 
@@ -158,11 +123,6 @@ impl TheParticleSystemManager {
         if let Some(manager) = get_particle_system_manager() {
             manager.trigger_particle_system(id);
         }
-    }
-
-    pub(crate) fn find_particle_system(&self, id: u32) -> Option<Box<dyn std::any::Any>> {
-        let manager = get_particle_system_manager()?;
-        manager.find_particle_system(id)
     }
 }
 

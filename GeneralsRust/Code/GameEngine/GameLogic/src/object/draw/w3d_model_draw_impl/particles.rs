@@ -40,10 +40,6 @@ impl W3DModelDraw {
         }
     }
 
-
-
-
-
     /// setModelState already stopped old systems. Publish each new tracker
     /// after configuration so a failure preserves exactly the successful prefix.
     fn append_state_particles<E>(
@@ -66,8 +62,6 @@ impl W3DModelDraw {
         }
         Ok(())
     }
-
-
 
     fn recreate_state_particle_rows_with_receiver(
         &mut self,
@@ -345,38 +339,6 @@ impl W3DModelDraw {
 
     pub(crate) fn update_bones_for_client_particle_systems(&mut self) -> bool {
         return true;
-    }
-
-
-
-    fn update_particle_bone_transforms(
-        &self,
-        mut query: impl FnMut(&str) -> Option<Matrix3D>,
-    ) -> bool {
-        let Some(ps_manager) = TheParticleSystemManager::get() else {
-            return true;
-        };
-
-        for tracker in &self.particle_systems {
-            if tracker.bone_index == 0 || tracker.bone_name.is_empty() {
-                continue;
-            }
-
-            if ps_manager.find_particle_system(tracker.id).is_none() {
-                continue;
-            }
-
-            if let Some(transform) = query(tracker.bone_name.as_str()) {
-                let position = Self::matrix_translation(&transform);
-                let orientation = Self::matrix_z_rotation(&transform);
-                ps_manager.set_particle_system_position(tracker.id, &position);
-                ps_manager.rotate_particle_system_local_transform_z(tracker.id, orientation);
-                ps_manager.set_particle_system_transform(tracker.id, &transform);
-                ps_manager.set_particle_system_skip_parent_xfrm(tracker.id, true);
-            }
-        }
-
-        true
     }
 
     /// C++ W3DModelDraw::doDrawModule follows only authored bone attachments.

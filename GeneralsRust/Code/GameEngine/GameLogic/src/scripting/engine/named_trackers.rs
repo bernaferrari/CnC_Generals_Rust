@@ -16,11 +16,6 @@ impl ScriptEngine {
         }
     }
 
-    /// Check if game is ending
-    pub(crate) fn is_game_ending(&self) -> bool {
-        self.runtime.frame().mission_timers.end_game_active()
-    }
-
     /// Check if time is frozen by script
     pub(crate) fn is_time_frozen_script(&self) -> bool {
         self.runtime.frame().freeze_by_script
@@ -49,14 +44,6 @@ impl ScriptEngine {
     /// Get fade type
     pub fn get_fade(&self) -> TFade {
         self.runtime.frame().fade.mode
-    }
-
-    pub(crate) fn set_global_difficulty(&self, difficulty: crate::player::GameDifficulty) {
-        self.runtime.frame_mut().difficulty = difficulty.into();
-    }
-
-    pub(crate) fn get_global_difficulty(&self) -> crate::player::GameDifficulty {
-        self.runtime.frame().difficulty.into()
     }
 
     /// Signal UI interaction
@@ -93,28 +80,6 @@ impl ScriptEngine {
     // =========================================================================
 
     // PARITY_NOTE: C++ ScriptEngine::notifyOfObjectDestruction
-    pub(crate) fn notify_of_object_destruction(&mut self, object_id: ObjectID) {
-        let tracker = get_named_object_tracker();
-        self.notify_of_object_destruction_in(object_id, &tracker);
-    }
-
-    pub(crate) fn notify_of_object_destruction_in(
-        &mut self,
-        object_id: ObjectID,
-        tracker: &crate::scripting::events::NamedObjectTracker,
-    ) {
-        let name = tracker.get_object_name(object_id).ok().flatten();
-        if let Some(name) = name
-            && !name.is_empty() {
-                let _ = tracker.unregister_object(object_id);
-            }
-
-        self.clear_destroyed_object_references(object_id);
-    }
-
-    fn clear_destroyed_object_references(&self, object_id: ObjectID) {
-        self.runtime.clear_destroyed_object(object_id);
-    }
 
     // PARITY_NOTE: C++ ScriptEngine::notifyOfTeamDestruction
     pub(crate) fn notify_of_team_destruction(&self, team_id: TeamID) {

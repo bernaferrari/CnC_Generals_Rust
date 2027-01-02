@@ -14,7 +14,6 @@ use generals_sim::object::prone_update::ProneUpdateModuleData;
 use generals_sim::stealth_detector::StealthDetectorUpdateModuleData;
 use generals_sim::weapon::AssistedTargetingUpdateModuleData;
 
-use crate::modules::BehaviorModuleInterface;
 use crate::object::behavior::auto_deposit_update::{ AutoDepositUpdateModuleData,
 };
 use crate::object::behavior::auto_find_healing_update::{ AutoFindHealingUpdateModuleData,
@@ -224,7 +223,6 @@ mod strict_module_data;
 #[cfg(test)]
 pub(crate) use body::with_active as with_active_body_binding_for_test;
 pub use contain::ContainModuleDataKind;
-pub(crate) use helpers::ActiveBehaviorModule;
 pub use install::register_native_module_data_catalog;
 
 

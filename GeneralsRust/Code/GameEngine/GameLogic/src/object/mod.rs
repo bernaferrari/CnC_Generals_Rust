@@ -4,7 +4,6 @@
 //! Author: Michael S. Booth, October 2000 (C++ version)
 //! Rust conversion: 2025
 
-
 pub mod armor;
 pub mod behavior;
 pub mod body;
@@ -41,18 +40,11 @@ pub(crate) use crate::common::types::ObjectStatusTypes;
 use crate::common::{Coord3D, DisabledType, ObjectID, PlayerMaskType, Real, UnsignedInt};
 
 // Constants
-pub(crate) const MAX_PLAYER_COUNT: usize = crate::common::MAX_PLAYER_COUNT;
-pub(crate) const DISABLED_COUNT: usize = DisabledType::CONCRETE.len();
 pub(crate) use crate::common::CONSTRUCTION_COMPLETE;
-pub(crate) const NEVER: UnsignedInt = 0xFFFFFFFF;
-pub(crate) const INVALID_ID: ObjectID = 0;
 
 // Enumerations (moved to generals_game_domain::primitives under hq-z1ahpj.1;
 // re-exported so `gamelogic::object::X` keeps resolving for logic-side users)
 pub(crate) use generals_game_domain::primitives::ObjectScriptStatusBit;
-
-/// Radar object data (shared with the Common radar system).
-pub(crate) type RadarObject = game_engine::common::system::radar::RadarObject;
 
 // PartitionData lives in `partition_data.rs` (C++ PartitionData::getShroudedStatus).
 
@@ -66,48 +58,3 @@ pub use crate::command_button::CommandButton;
 
 pub(crate) use special_power_template::SpecialPowerTemplate;
 
-/// Errors that can occur during Object operations
-#[derive(Debug, Clone, thiserror::Error)]
-pub(crate) enum ObjectError {
-    #[error("Object is already dead")]
-    AlreadyDead,
-
-    #[error("Invalid damage amount: {0}")]
-    InvalidDamage(f32),
-
-    #[error("Object is invulnerable to this damage")]
-    Invulnerable,
-
-    #[error("Object has no body module")]
-    NoBodyModule,
-
-    #[error("Body module has indestructible body")]
-    IndestructibleBody,
-
-    #[error("Lock was poisoned")]
-    LockPoisoned,
-
-    #[error("Body module error: {0}")]
-    BodyModuleError(String),
-
-    #[error("No weapon available")]
-    NoWeapon,
-
-    #[error("Weapon is not ready to fire")]
-    WeaponNotReady,
-
-    #[error("Target is invalid or destroyed")]
-    TargetInvalid,
-
-    #[error("A weapon impact is waiting for an object borrow")]
-    WeaponImpactBusy,
-
-    #[error("Weapon fire failed: {0}")]
-    WeaponFireFailed(String),
-
-    #[error("Physics system not available")]
-    NoPhysicsSystem,
-
-    #[error("Invalid object state")]
-    InvalidState,
-}

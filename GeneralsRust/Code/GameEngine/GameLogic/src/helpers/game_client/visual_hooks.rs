@@ -1,10 +1,4 @@
-/// A completed logical water grid for map admission or a running simulation.
-pub(crate) enum TerrainWaterUpdate<'a> {
-    Map(&'a generals_sim::terrain::WaterGridState),
-    Simulation(&'a generals_sim::terrain::WaterGridState),
-}
 
-pub(crate) type TerrainWaterReceiver = dyn Fn(TerrainWaterUpdate<'_>) + Send + Sync;
 
 /// Narrow HLOD live-child capture/store access pinned to one admitted logic world.
 ///
@@ -19,28 +13,6 @@ pub(crate) struct ClientHlodLiveChildPort {
 impl ClientHlodLiveChildPort {
     pub(crate) fn new(stores: Arc<crate::system::engine_stores::WorldServices>) -> Self {
         Self { stores }
-    }
-
-    pub(crate) fn try_capture(
-        &self,
-        request: &crate::object::draw::w3d_model_draw::HlodLiveChildCaptureRequest<'_>,
-    ) -> Option<Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>> {
-        crate::object::draw::w3d_model_draw::try_capture_hlod_live_child_states_in(
-            &self.stores,
-            request,
-        )
-    }
-
-    pub(crate) fn publish(
-        &self,
-        object_id: ObjectID,
-        states: Vec<crate::object::draw::w3d_model_draw::HlodLiveChildState>,
-    ) {
-        crate::object::draw::w3d_model_draw::publish_hlod_live_child_states_in(
-            &self.stores,
-            object_id,
-            states,
-        );
     }
 
     pub(crate) fn peek(
@@ -113,12 +85,6 @@ impl ClientVisualHookPort {
     pub(crate) fn set_terrain_decal_opacity(&self, object_id: ObjectID, opacity: Real) {
         if let Some(client) = self.terrain_decal_client() {
             client.set_opacity(object_id, opacity);
-        }
-    }
-
-    pub(crate) fn set_terrain_decal_pose(&self, object_id: ObjectID, position: Coord3D, angle: Real) {
-        if let Some(client) = self.terrain_decal_client() {
-            client.set_pose(object_id, position, angle);
         }
     }
 
@@ -272,7 +238,6 @@ impl ClientVisualHandle {
         ClientHlodLiveChildPort::new(Arc::clone(&self.stores))
     }
 }
-
 
 pub(crate) fn create_scene_point_light() -> u64 {
     let stores = crate::system::engine_stores::active_services();

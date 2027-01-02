@@ -22,24 +22,6 @@ pub(crate) struct HlodLiveChildCaptureRequest<'a> {
 pub(crate) type HlodLiveChildCaptureHook =
     Arc<dyn Fn(&HlodLiveChildCaptureRequest<'_>) -> Option<Vec<HlodLiveChildState>> + Send + Sync>;
 
-pub(crate) fn try_capture_hlod_live_child_states_in(
-    services: &crate::system::engine_stores::WorldServices,
-    request: &HlodLiveChildCaptureRequest<'_>,
-) -> Option<Vec<HlodLiveChildState>> {
-    let hook = services.hlod_live_child_capture_hook()?;
-    hook(request)
-}
-
-pub(crate) fn publish_hlod_live_child_states_in(
-    services: &crate::system::engine_stores::WorldServices,
-    object_id: ObjectID,
-    states: Vec<HlodLiveChildState>,
-) {
-    if let Ok(mut store) = services.committed_live_states().lock() {
-        store.insert(object_id, states);
-    }
-}
-
 pub(crate) fn peek_hlod_live_child_states_in(
     services: &crate::system::engine_stores::WorldServices,
     object_id: ObjectID,

@@ -81,14 +81,3 @@ pub fn register_preload_asset_hook_in(
         .preload_asset_hook = Some(hook);
 }
 
-pub(crate) fn texture_aspect_ratio(texture_name: &str) -> Option<Real> {
-    let services = crate::system::engine_stores::active_services();
-    let hook = services
-        .client_visuals()
-        .hooks
-        .lock()
-        .texture_aspect_hook;
-    hook.and_then(|hook| hook(texture_name))
-}
-
-

@@ -79,30 +79,6 @@ impl W3DRopeDraw {
         }
         self.scene_line_submission = None;
     }
-
-    fn build_segments(&mut self) {
-        self.segments.clear();
-        let wobble_len = if self.wobble_len.abs() < 0.001 {
-            0.001
-        } else {
-            self.wobble_len.abs()
-        };
-        let num_segs = (self.max_len / wobble_len).ceil().max(1.0) as usize;
-        let each_len = self.max_len / num_segs as Real;
-        let mut z = 0.0;
-        for _ in 0..num_segs {
-            let axis = crate::system::engine_stores::active_services()
-                .client_random_value_real(0.0, 2.0 * std::f32::consts::PI);
-            let seg = RopeSegment {
-                start: Coord3D::new(0.0, 0.0, z),
-                end: Coord3D::new(0.0, 0.0, z + each_len),
-                wobble_axis_x: axis.p_cos(),
-                wobble_axis_y: axis.p_sin(),
-            };
-            self.segments.push(seg);
-            z += each_len;
-        }
-    }
 }
 
 impl Module for W3DRopeDraw {
@@ -132,104 +108,7 @@ impl Module for W3DRopeDraw {
     }
 }
 
-fn draw_rope_with_scene_submission(
-    draw: &mut W3DRopeDraw,
-    transform_mtx: &Matrix3D,
-    submission: Option<std::sync::Arc<dyn SceneSubmission>>,
-) {
-    if draw.segments.is_empty() {
-        draw.build_segments();
-    }
-
-    if !draw.segments.is_empty() {
-        let (_, _, translation) = transform_mtx.to_scale_rotation_translation();
-        let deflection = draw.cur_wobble_phase.p_sin() * draw.wobble_amp;
-        let mut start = Coord3D::new(
-            translation.x,
-            translation.y,
-            translation.z + draw.cur_z_offset,
-        );
-        let each_len = draw.cur_len / draw.segments.len() as Real;
-        for seg in &mut draw.segments {
-            let end = Coord3D::new(
-                translation.x + deflection * seg.wobble_axis_x,
-                translation.y + deflection * seg.wobble_axis_y,
-                start.z - each_len,
-            );
-            seg.start = start;
-            seg.end = end;
-            start = end;
-        }
-
-        while draw.segment_line_ids.len() < draw.segments.len() * 2 {
-            draw.segment_line_ids.push(None);
-        }
-
-        for (i, seg) in draw.segments.iter().enumerate() {
-            let start = game_engine::common::system::geometry::Coord3D::new(
-                seg.start.x,
-                seg.start.y,
-                seg.start.z,
-            );
-            let end = game_engine::common::system::geometry::Coord3D::new(
-                seg.end.x, seg.end.y, seg.end.z,
-            );
-            let lines = [(draw.width * 0.5, 1.0, i * 2), (draw.width, 0.5, i * 2 + 1)];
-            for (width, opacity, slot) in lines {
-                let desc = SceneLineDesc {
-                    start,
-                    end,
-                    width,
-                    color_r: draw.color.r as f32 / 255.0,
-                    color_g: draw.color.g as f32 / 255.0,
-                    color_b: draw.color.b as f32 / 255.0,
-                    opacity,
-                    texture_name: None,
-                    tile_factor: 0.0,
-                    scroll_rate: 0.0,
-                    visible: true,
-                };
-                match draw.segment_line_ids[slot] {
-                    None => {
-                        if let Some(s) = submission.as_ref() {
-                            draw.segment_line_ids[slot] = s.submit_line(0, &desc);
-                            if draw.segment_line_ids[slot].is_some() {
-                                draw.scene_line_submission = Some(std::sync::Arc::downgrade(s));
-                            }
-                        }
-                    }
-                    Some(id) => {
-                        let line_submission = draw
-                            .scene_line_submission
-                            .as_ref()
-                            .and_then(std::sync::Weak::upgrade)
-                            .or_else(|| submission.clone());
-                        if let Some(s) = line_submission {
-                            s.update_line(id, &desc);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    draw.cur_wobble_phase += draw.wobble_rate;
-    if draw.cur_wobble_phase > 2.0 * std::f32::consts::PI {
-        draw.cur_wobble_phase -= 2.0 * std::f32::consts::PI;
-    }
-
-    draw.cur_z_offset += draw.cur_speed;
-    draw.cur_speed += draw.accel;
-    if draw.cur_speed > draw.max_speed {
-        draw.cur_speed = draw.max_speed;
-    } else if draw.cur_speed < -draw.max_speed {
-        draw.cur_speed = -draw.max_speed;
-    }
-}
-
 impl DrawModule for W3DRopeDraw {
-
-
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         let _ = enable;
@@ -261,8 +140,6 @@ impl DrawModule for W3DRopeDraw {
 }
 
 impl RopeDrawInterface for W3DRopeDraw {
-
-
 }
 
 use super::drawable_archive::DrawableContinuation;

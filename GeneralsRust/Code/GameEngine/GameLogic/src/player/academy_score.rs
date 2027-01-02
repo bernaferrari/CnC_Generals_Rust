@@ -97,44 +97,8 @@ impl ScoreKeeper {
         }
     }
 
-    pub(super) fn increment_object_count(map: &mut HashMap<String, Int>, template_name: &str) {
-        let entry = map.entry(template_name.to_string()).or_insert(0);
-        *entry += 1;
-    }
-
     // Trait-based methods for ScoreableObject integration
     // These allow Object to pass itself directly to ScoreKeeper
-
-    /// Add an object captured by this player.
-    /// C++ Reference: ScoreKeeper::addObjectCaptured(const Object* o)
-    pub(crate) fn add_object_captured_obj(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-    ) {
-        self.add_object_captured_obj_with_policy(object, true);
-    }
-
-    fn add_object_captured_obj_with_policy(
-        &mut self,
-        object: &dyn game_engine::common::rts::score_keeper::ScoreableObject,
-        scoring_enabled: bool,
-    ) {
-        if !scoring_enabled {
-            return;
-        }
-        let mask = object.get_score_kindof_mask();
-        if mask.is_set(ScoreKindOf::Structure) {
-            if mask.is_set(ScoreKindOf::Score) {
-                self.faction_buildings_captured += 1;
-            } else {
-                self.tech_buildings_captured += 1;
-            }
-            Self::increment_object_count(
-                &mut self.objects_captured,
-                object.get_score_template_name(),
-            );
-        }
-    }
 }
 
 impl Default for ScoreKeeper {

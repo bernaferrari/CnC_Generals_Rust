@@ -57,8 +57,6 @@ fn color_from_packed_i32(value: i32) -> Color {
     )
 }
 
-const MIN_FINAL_FRAMES: u32 = 3;
-
 fn shadow_type_to_bits(shadow_type: ShadowType) -> u32 {
     const SHADOW_DECAL: u32 = 0x0000_0001;
     const SHADOW_VOLUME: u32 = 0x0000_0002;
@@ -184,100 +182,6 @@ impl W3DDebrisDraw {
                 visual_hooks.release_unit_shadow(owner_id);
             }
         self.shadow_allocated = false;
-    }
-
-    fn sync_debris_shadow_pose(&self, transform_mtx: &Matrix3D) {
-        if !self.shadow_allocated {
-            return;
-        }
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        let Some(visual_hooks) = self.visual_hook_port() else {
-            return;
-        };
-        let position = Coord3D::new(
-            transform_mtx.w_axis.x,
-            transform_mtx.w_axis.y,
-            transform_mtx.w_axis.z,
-        );
-        let angle = transform_mtx.x_axis.y.p_atan2(transform_mtx.x_axis.x);
-        visual_hooks.set_terrain_decal_pose(owner_id, position, angle);
-    }
-
-    fn transition_to_flying(&mut self) {
-        if self.current_state == DebrisAnimState::Initial {
-            self.current_state = DebrisAnimState::Flying;
-        }
-    }
-
-    fn should_play_final_fx(&self) -> bool {
-        // C++ W3DDebrisDraw.cpp:222-233: FINAL FX only fires inside
-        // `if (hanim != NULL && ...)`, i.e. when a final animation exists.
-        !self.anim_final.is_empty() && self.final_fx.is_some()
-    }
-
-    fn transition_to_final(&mut self, position: &Coord3D, _transform: &Matrix3D) {
-        if self.current_state == DebrisAnimState::Final {
-            return;
-        }
-        self.current_state = DebrisAnimState::Final;
-
-        if !self.should_play_final_fx() {
-            return;
-        }
-        if let Some(fx_list) = &self.final_fx {
-            debug!(
-                "W3DDebrisDraw: Playing final FX at ({:.2}, {:.2}, {:.2})",
-                position.x, position.y, position.z
-            );
-            let _ = fx_list.do_fx_at_position(position);
-        }
-    }
-
-    fn get_current_animation(&self) -> &AsciiString {
-        match self.current_state {
-            DebrisAnimState::Initial => &self.anim_initial,
-            DebrisAnimState::Flying => &self.anim_flying,
-            DebrisAnimState::Final => &self.anim_final,
-        }
-    }
-
-    fn owner_terrain_state(&self) -> Option<(bool, Coord3D)> {
-        let owner_id = self.owner_id?;
-        return None;
-}
-
-    fn should_transition_to_final(
-        state: DebrisAnimState,
-        frames: u32,
-        is_above_terrain: bool,
-    ) -> bool {
-        state != DebrisAnimState::Final && frames > MIN_FINAL_FRAMES && !is_above_terrain
-    }
-
-    fn is_animation_complete(&self) -> bool {
-        let name = self.get_current_animation();
-        if name.is_empty() {
-            return true;
-        }
-        self.anim_time >= 1.0
-    }
-
-    fn animation_mode(&self) -> i32 {
-        match self.current_state {
-            DebrisAnimState::Initial => 2,
-            DebrisAnimState::Flying => 1,
-            DebrisAnimState::Final if self.final_stopped => 0,
-            DebrisAnimState::Final => 2,
-        }
-    }
-
-    fn submit_mesh(&mut self, transform_mtx: &Matrix3D) {
-        let Some(owner_id) = self.owner_id else {
-            return;
-        };
-        return;
     }
 }
 

@@ -174,62 +174,6 @@ impl Team {
         (!name.is_empty() && name != "<none>").then_some(name)
     }
 
-    /// Get relationship with another team
-    /// Matches C++ Team.cpp:1447 Team::getRelationship
-    pub(crate) fn get_relationship(&self, that_team: &Team) -> Relationship {
-        // C++ Team.cpp:1447-1474 checks the override maps first with no same-team
-        // shortcut: a scripted override targeting a same-TeamID team must win.
-        // Check for team-specific relationship override first
-        if let Some(ref relations) = self.team_relations
-            && let Some(&relationship) = relations.map.get(&that_team.get_id()) {
-                return relationship;
-            }
-
-        // Check for player-specific override
-        if let Some(ref player_relations) = self.player_relations
-            && let Some(that_player_id) = that_team.get_controlling_player_id()
-                && let Some(&relationship) = player_relations.get(&(that_player_id as Int)) {
-                    return relationship;
-                }
-
-        // Fall back to controlling player's relationship with that team.
-        if let Some(my_player_id) = self.get_controlling_player_id() {
-            let __player_list_arc = player_list();
-            if let Ok(players) = __player_list_arc.read()
-                && let Some(my_player_arc) = players.get_player(my_player_id as Int).cloned()
-                    && let Ok(my_player) = my_player_arc.read() {
-                        return my_player.get_relationship_with_team(that_team);
-                    }
-        }
-
-        Relationship::Neutral
-    }
-
-    /// Get relationship between this team and a player
-    pub(crate) fn get_relationship_with_player(&self, player_index: Int) -> Relationship {
-        // Check for player-specific override
-        if let Some(ref player_relations) = self.player_relations
-            && let Some(&relationship) = player_relations.get(&player_index) {
-                return relationship;
-            }
-
-        if let Some(my_player_id) = self.get_controlling_player_id() {
-            let __player_list_arc = player_list();
-            if let Ok(players) = __player_list_arc.read()
-                && let (Some(my_player_arc), Some(that_player_arc)) = (
-                    players.get_player(my_player_id as Int).cloned(),
-                    players.get_player(player_index).cloned(),
-                )
-                    && let (Ok(my_player), Ok(that_player)) =
-                        (my_player_arc.read(), that_player_arc.read())
-                    {
-                        return my_player.get_relationship(&that_player);
-                    }
-        }
-
-        Relationship::Neutral
-    }
-
     /// Set override team relationship
     pub fn set_override_team_relationship(&mut self, team_id: TeamID, relationship: Relationship) {
         if team_id == TEAM_ID_INVALID {

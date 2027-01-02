@@ -6,58 +6,10 @@
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
-use crate::modules::{BehaviorModuleInterface, UpgradeModuleInterface};
 use crate::object::special_power_module::SpecialPowerDataParseFromIni;
 use crate::player::Player;
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::thing::module::{Module, NameKeyType};
-
-/// Zero-sized no-op stub for deleted `object::upgrade::*` runtime modules.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct NoopUpgradeModule;
-
-impl NoopUpgradeModule {
-
-    pub(crate) fn is_applied(&self) -> bool {
-        false
-    }
-
-    pub(crate) fn is_disable_proof(&self) -> bool {
-        false
-    }
-
-    pub(crate) fn enabled_applied_radar_proof(&self, _disabled: bool) -> Option<bool> {
-        None
-    }
-
-    pub(crate) fn set_applied_owned(&mut self, _applied: bool) {}
-
-
-
-
-}
-
-impl Module for NoopUpgradeModule {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-
-    fn as_any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-
-    fn get_module_name_key(&self) -> NameKeyType {
-        0
-    }
-}
-
-impl UpgradeModuleInterface for NoopUpgradeModule {
-
-
-}
-
-impl BehaviorModuleInterface for NoopUpgradeModule {
-}
 
 /// Parses `UnpauseSpecialPowerUpgradeModuleData` using `GameLogic`'s canonical
 /// `SpecialPowerStore` so `Arc<SpecialPowerTemplate>` pointer identity is preserved.
@@ -97,7 +49,6 @@ pub mod command_set_upgrade {
 }
 
 pub mod cost_modifier_upgrade {
-    pub(crate) use super::NoopUpgradeModule as CostModifierUpgrade;
 }
 
 pub mod experience_scalar_upgrade {
@@ -129,11 +80,9 @@ pub mod passengers_fire_upgrade {
 }
 
 pub mod power_plant_upgrade {
-    pub(crate) use super::NoopUpgradeModule as PowerPlantUpgrade;
 }
 
 pub mod radar_upgrade {
-    pub(crate) use super::NoopUpgradeModule as RadarUpgrade;
     
 }
 

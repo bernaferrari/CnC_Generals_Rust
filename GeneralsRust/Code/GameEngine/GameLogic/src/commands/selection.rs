@@ -103,16 +103,6 @@ pub(crate) trait ObjectLookup: Send + Sync {
 }
 
 impl PlayerSelection {
-
-    /// Set object lookup interface
-    pub(crate) fn set_object_lookup(&mut self, lookup: Arc<dyn ObjectLookup>) {
-        self.object_lookup = Some(lookup);
-    }
-
-    /// Get currently selected object IDs
-    pub(crate) fn get_selected_objects(&self) -> Vec<ObjectID> {
-        self.selected_objects.keys().copied().collect()
-    }
 }
 
 /// Global selection manager - manages selection for all players
@@ -140,21 +130,6 @@ impl SelectionManager {
             last_selection_change: 0,
         }
     }
-
-    /// Set object lookup interface
-    pub(crate) fn set_object_lookup(&mut self, lookup: Arc<dyn ObjectLookup>) {
-        self.object_lookup = Some(lookup.clone());
-
-        // Update all existing player selections
-        for selection in self.player_selections.values_mut() {
-            selection.set_object_lookup(lookup.clone());
-        }
-    }
-
-    /// Get player selection (read-only)
-    pub(crate) fn get_player_selection_ref(&self, player_id: Int) -> Option<&PlayerSelection> {
-        self.player_selections.get(&player_id)
-    }
 }
 
 impl Default for SelectionManager {
@@ -162,10 +137,4 @@ impl Default for SelectionManager {
         Self::new()
     }
 }
-
-
-
-
-
-
 

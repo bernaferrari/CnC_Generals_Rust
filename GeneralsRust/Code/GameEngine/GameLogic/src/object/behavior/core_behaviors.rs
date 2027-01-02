@@ -5,19 +5,6 @@
 pub mod auto_heal_behavior {
     use super::*;
     pub(crate) use generals_sim::object::auto_heal_behavior::AutoHealBehaviorModuleData;
-
-    #[derive(Debug, Default, Clone, Copy)]
-    pub(crate) struct AutoHealBehavior;
-    impl crate::modules::UpgradeModuleInterface for AutoHealBehavior {}
-
-    impl AutoHealBehavior {
-
-        pub(crate) fn undo_upgrade(&mut self) {}
-    }
-
-    impl BehaviorModuleInterface for AutoHealBehavior {}
-    impl UpdateModuleInterface for AutoHealBehavior {
-    }
 }
 
 pub mod battle_bus_slow_death_behavior {

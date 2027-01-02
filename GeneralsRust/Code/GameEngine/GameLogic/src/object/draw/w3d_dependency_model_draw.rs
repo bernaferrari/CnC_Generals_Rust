@@ -24,12 +24,6 @@ impl W3DDependencyModelDraw {
     pub(crate) fn bind_owner_id(&mut self, owner_id: ObjectID) {
         self.base.bind_owner_id(owner_id);
     }
-    fn adjusted_transform(&self, transform_mtx: &Matrix3D) -> Matrix3D {
-        let Some(owner_id) = self.base.owner_id() else {
-            return *transform_mtx;
-        };
-        return *transform_mtx;
-    }
 }
 impl Module for W3DDependencyModelDraw {
     fn validate_initialization(&self) -> Result<(), String> {
@@ -86,7 +80,6 @@ impl DrawModule for W3DDependencyModelDraw {
             .base
             .on_drawable_bound_to_object_with_context(binding, drawable)
     }
-
 
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
@@ -159,35 +152,7 @@ impl ObjectDrawInterface for W3DDependencyModelDraw {
         self.base.update_particle_bones_with_receiver(receiver)
     }
 
-    fn get_pristine_bone_positions(
-        &self,
-        condition: &ModelConditionFlags,
-        bone_name_prefix: &str,
-        start_index: i32,
-        positions: &mut [Coord3D],
-        transforms: &mut [Matrix3D],
-        max_bones: usize,
-    ) -> usize {
-        self.base.get_pristine_bone_positions(
-            condition,
-            bone_name_prefix,
-            start_index,
-            positions,
-            transforms,
-            max_bones,
-        )
-    }
 
-    fn notify_draw_module_dependency_cleared(&mut self) {
-        self.dependency_cleared = true;
-    }
-    fn replace_indicator_color_with_context(&mut self, color: i32, drawable: &ModelDrawContext) {
-        self.base
-            .replace_indicator_color_with_context(color, drawable);
-    }
-    fn replace_indicator_color(&mut self, color: i32) {
-        self.base.replace_indicator_color(color);
-    }
 }
 use super::drawable_archive::DrawableContinuation;
 use generals_presentation::drawable_state::DrawableModuleState;

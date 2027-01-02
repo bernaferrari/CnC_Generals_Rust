@@ -103,7 +103,6 @@ impl LogicAudioCatalog for game_engine::common::audio::game_audio::AudioManager 
             self, event_name,
         )
     }
-
 }
 
 impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
@@ -145,9 +144,6 @@ impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
         game_engine::common::audio::game_audio::AudioManager::get_audio_length_ms(self, event)
     }
 
-
-
-
     fn pause_audio(&mut self, affect: EngineAudioAffect) {
         game_engine::common::audio::game_audio::AudioManager::pause_audio(self, affect)
     }
@@ -163,10 +159,6 @@ impl LogicAudioSink for game_engine::common::audio::game_audio::AudioManager {
     fn regain_focus(&mut self) {
         game_engine::common::audio::game_audio::AudioManager::regain_focus(self)
     }
-
-
-
-
 
     fn has_music_track_completed(&self, track_name: &str, number_of_times: Int) -> Bool {
         game_engine::common::audio::game_audio::AudioManager::has_music_track_completed(
@@ -491,8 +483,6 @@ impl TheAudio {
         }
     }
 
-
-
     /// Register this world as its engine's audio owner/locality/view
     /// resolver and create its AudioManager (C++ `AudioManager::init`).
     pub fn install_resolvers(&self) {
@@ -522,18 +512,6 @@ impl TheAudio {
             Ok(mut guard) => f(&mut *guard),
             Err(_) => fallback,
         })
-    }
-
-    /// C++ `TheAudio->getMiscAudio()`: this engine's MiscAudio as filled by
-    /// its own MiscAudio.ini parse.
-    /// This engine's authored MiscAudio.ini (C++ `TheAudio->getMiscAudio()`).
-    pub(crate) fn misc_audio_ini(
-        &self,
-    ) -> parking_lot::MappedRwLockReadGuard<
-        '_,
-        game_engine::common::ini::ini_misc_audio::MiscAudio,
-    > {
-        parking_lot::RwLockReadGuard::map(self.common.ini.asset_defs.read(), |g| &g.misc_audio)
     }
 
     pub fn misc_audio(&self) -> MiscAudioEvents {

@@ -11,4 +11,3 @@ mod system;
 mod terrain;
 mod types;
 
-pub(crate) use system::PathfindingSystem;

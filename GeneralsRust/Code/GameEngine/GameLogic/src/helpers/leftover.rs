@@ -24,32 +24,6 @@ struct SuperweaponEntry {
     ready_frame: UnsignedInt,
 }
 
-/// TheInGameUI singleton - in-game user interface (matching C++ TheInGameUI)
-pub(crate) struct TheInGameUI;
-
-impl TheInGameUI {
-
-
-
-
-
-    /// C++ `InGameUI::objectChangedTeam` — move superweapon timers with the object.
-    pub(crate) fn object_changed_team(world: Option<&crate::system::engine_stores::WorldServices>, object_id: ObjectID, old_player: i32, new_player: i32) {
-        if old_player < 0 || new_player < 0 {
-            return;
-        }
-        if let Some(w) = world {
-            let ui = w.in_game_ui();
-            let mut state = ui.write();
-            for entry in &mut state.superweapons {
-                if entry.object_id == object_id && entry.player_index == old_player {
-                    entry.player_index = new_player;
-                }
-            }
-        }
-    }
-}
-
 pub(crate) struct TheRadar;
 
 impl TheRadar {
@@ -239,32 +213,9 @@ pub struct TheScriptEngine;
 
 impl TheScriptEngine {
 
-    pub(crate) fn set_global_difficulty(difficulty: Int) {
-        // This atomic is the standalone bootstrap adapter. A live callback
-        // changes only its driving engine, never another game's bootstrap.
-        if !crate::scripting::engine::is_script_engine_active() {
-            store_global_difficulty(difficulty);
-        }
-        let mapped = match difficulty {
-            0 => crate::player::GameDifficulty::Easy,
-            1 => crate::player::GameDifficulty::Normal,
-            2 => crate::player::GameDifficulty::Hard,
-            _ => crate::player::GameDifficulty::Normal,
-        };
-        let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
-            engine.set_global_difficulty(mapped);
-        });
-    }
-
     pub fn signal_ui_interact(hook_name: &str) {
         let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
             engine.signal_ui_interact(hook_name);
-        });
-    }
-
-    pub(crate) fn notify_of_object_creation_or_destruction() {
-        let _ = crate::scripting::engine::with_script_engine_mut(|engine| {
-            engine.notify_of_object_creation_or_destruction();
         });
     }
 
@@ -274,128 +225,3 @@ impl TheScriptEngine {
     }
 }
 
-fn leftover_player_is_playable_living(player: &crate::player::Player) -> bool {
-    !player.is_player_observer()
-        && player.get_player_type() != crate::player::PlayerType::Neutral
-        && !player.is_defeated()
-}
-
-/// C++ `areAllies`: mutual ALLIES and not the same player.
-fn leftover_players_are_allies(a: &crate::player::Player, b: &crate::player::Player) -> bool {
-    if a.get_player_index() == b.get_player_index() {
-        return false;
-    }
-    a.is_allied_with_player(b) && b.is_allied_with_player(a)
-}
-
-/// C++ `isLocalAlliedDefeat` evaluated directly against an explicit world.
-pub(crate) fn victory_is_local_allied_defeat_in(
-    stores: &crate::system::engine_stores::WorldServices,
-) -> Bool {
-    let flags = stores.session_flags();
-    if flags.local_allied_victory.load(Ordering::Relaxed) {
-        return false;
-    }
-    if flags.victory_flags_from_live.load(Ordering::Relaxed) {
-        return flags.local_allied_defeat.load(Ordering::Relaxed);
-    }
-    player_list_is_local_allied_defeat_in(stores.players())
-}
-
-/// C++ `isLocalDefeat` evaluated directly against an explicit world.
-pub(crate) fn victory_is_local_defeat_in(
-    stores: &crate::system::engine_stores::WorldServices,
-) -> Bool {
-    if local_player_is_observer_in(stores.players()) {
-        return false;
-    }
-    if stores
-        .session_flags()
-        .local_player_defeated
-        .load(Ordering::Relaxed)
-    {
-        return true;
-    }
-    local_player_is_individually_defeated_in(stores.players())
-}
-
-fn player_list_is_local_allied_defeat_in(
-    player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
-) -> bool {
-    let Ok(list) = player_list_arc.read() else {
-        return false;
-    };
-    let Some(local_arc) = list.get_local_player().cloned() else {
-        return false;
-    };
-    let Ok(local) = local_arc.read() else {
-        return false;
-    };
-
-    let mut first_living: Option<std::sync::Arc<std::sync::RwLock<crate::player::Player>>> = None;
-    let mut multiple_alliances = false;
-    for player_arc in list.iter() {
-        let Ok(player) = player_arc.read() else {
-            continue;
-        };
-        if !leftover_player_is_playable_living(&player) {
-            continue;
-        }
-        if let Some(first_arc) = &first_living {
-            let Ok(first) = first_arc.read() else {
-                continue;
-            };
-            if !leftover_players_are_allies(&first, &player) {
-                multiple_alliances = true;
-                break;
-            }
-        } else {
-            first_living = Some(std::sync::Arc::clone(player_arc));
-        }
-    }
-    drop(list);
-
-    if multiple_alliances {
-        return false;
-    }
-    if local.is_player_observer() {
-        return true;
-    }
-    let Some(first_arc) = first_living else {
-        // Everyone playable is dead: C++ m_singleAllianceRemaining + !hasAchievedVictory.
-        return true;
-    };
-    let Ok(alive) = first_arc.read() else {
-        return true;
-    };
-    // Defeat only when the remaining alliance is not the local player's.
-    local.get_player_index() != alive.get_player_index()
-        && !leftover_players_are_allies(&local, &alive)
-}
-
-fn local_player_is_observer_in(
-    player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
-) -> bool {
-    let Ok(list) = player_list_arc.read() else {
-        return false;
-    };
-    list.get_local_player()
-        .and_then(|player| player.read().ok().map(|guard| guard.is_player_observer()))
-        .unwrap_or(false)
-}
-
-fn local_player_is_individually_defeated_in(
-    player_list_arc: &std::sync::Arc<std::sync::RwLock<crate::player::PlayerList>>,
-) -> bool {
-    let Ok(list) = player_list_arc.read() else {
-        return false;
-    };
-    list.get_local_player()
-        .and_then(|player| {
-            player
-                .read()
-                .ok()
-                .map(|guard| guard.is_defeated() || guard.is_player_dead())
-        })
-        .unwrap_or(false)
-}

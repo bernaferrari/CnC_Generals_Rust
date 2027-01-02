@@ -72,11 +72,6 @@ impl SpecialPowerStore {
         self.templates_by_name.get(name).map(Arc::clone)
     }
 
-    /// Find a special power template by ID
-    pub(crate) fn find_special_power_template_by_id(&self, id: u32) -> Option<&SpecialPowerTemplate> {
-        self.templates_by_id.get(&id).map(|arc| arc.as_ref())
-    }
-
     /// Get the next available ID
     pub(crate) fn get_next_id(&mut self) -> u32 {
         let id = self.next_id;

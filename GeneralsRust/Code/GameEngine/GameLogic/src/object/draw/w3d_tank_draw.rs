@@ -130,10 +130,6 @@ impl W3DTankDraw {
         self.base.bind_owner_id(owner_id);
     }
 
-    pub(crate) fn owner_id(&self) -> Option<ObjectID> {
-        self.base.owner_id()
-    }
-
     pub(crate) fn set_animation_loop_duration(&mut self, num_frames: u32) {
         self.base.set_animation_loop_duration(num_frames);
     }
@@ -347,84 +343,6 @@ impl W3DTankDraw {
             });
         }
     }
-
-    /// Update tread UV coordinates for animation
-    ///
-    /// # Arguments
-    /// * `uv_delta` - Amount to scroll UV coordinates (based on speed and time)
-    fn update_tread_positions(&mut self, uv_delta: Real) {
-        for tread in &mut self.treads {
-            let offset = match tread.tread_type {
-                TreadType::Left => tread.uv_offset + uv_delta,
-                TreadType::Right => tread.uv_offset - uv_delta,
-                // The C++ path only explicitly handles L/R for pivot mode.
-                // Keep middle treads moving in the same direction as left for stability.
-                TreadType::Middle => tread.uv_offset + uv_delta,
-            };
-            tread.uv_offset = wrap_uv_offset(offset);
-        }
-    }
-
-    fn publish_tread_uv_overrides(&self) {
-        let Some(owner_id) = self.base.owner_id() else {
-            return;
-        };
-        return;
-    }
-
-    /// Update tread animation based on movement
-    fn update_tread_animation(
-        &mut self,
-        velocity: Real,
-        max_velocity: Real,
-        turning: Real,
-        is_motive: bool,
-        direction: &Coord3D,
-    ) {
-        let handle = self.data.clone();
-        let guard = handle.read();
-        let Some(data) = tank_data(&*guard) else {return};
-        if data.tread_animation_rate == 0.0 {
-            self.last_direction = *direction;
-            return;
-        }
-
-        let speed_fraction = if max_velocity > 0.0 {
-            velocity / max_velocity
-        } else {
-            0.0
-        };
-        let tread_scroll_speed = data.tread_animation_rate;
-
-        if self.treads.is_empty() {
-            self.last_direction = *direction;
-            return;
-        }
-
-        // C++ parity: when mostly stationary and turning, use left/right differential scrolling.
-        if turning != 0.0 && speed_fraction < data.tread_pivot_speed_fraction {
-            let angle_to_goal =
-                direction.x * self.last_direction.x + direction.y * self.last_direction.y;
-            if (1.0 - angle_to_goal).abs() > 0.00001 {
-                if turning < 0.0 {
-                    self.update_tread_positions(-tread_scroll_speed);
-                } else {
-                    self.update_tread_positions(tread_scroll_speed);
-                }
-            }
-            self.last_direction = *direction;
-            return;
-        }
-
-        // C++ parity: moving straight at speed uses uniform scroll on all treads.
-        // `m_lastDirection` is updated only in the pivot branch (W3DTankDraw.cpp:362).
-        if is_motive && speed_fraction >= data.tread_drive_speed_fraction {
-            for tread in &mut self.treads {
-                let offset = tread.uv_offset - tread_scroll_speed;
-                tread.uv_offset = wrap_uv_offset(offset);
-            }
-        }
-    }
 }
 
 impl Drop for W3DTankDraw {
@@ -547,8 +465,6 @@ impl DrawModule for W3DTankDraw {
         handled
     }
 
-
-
     fn set_shadows_enabled(&mut self, enable: bool) {
         self.base.set_shadows_enabled(enable);
     }
@@ -610,6 +526,3 @@ super::drawable_archive::delegate_model_continuation!(W3DTankDraw);
 /// Maximum number of treads per tank
 const MAX_TREADS_PER_TANK: usize = 4;
 
-fn wrap_uv_offset(offset: Real) -> Real {
-    offset - offset.floor()
-}

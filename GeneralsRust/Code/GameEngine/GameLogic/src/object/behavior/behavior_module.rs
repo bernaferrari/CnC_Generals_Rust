@@ -4,12 +4,7 @@
 //! Author: Steven Johnson (C++ version)
 //! Rust conversion: 2025
 
-
-
 // Specialized behavior interfaces
-pub(crate) trait ParkingPlaceBehaviorInterface: Send + Sync {
-}
-
 
 // Supporting types shared with the Common module seam.
 

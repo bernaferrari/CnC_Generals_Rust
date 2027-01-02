@@ -126,14 +126,6 @@ impl W3DLaserDraw {
         }
         self.scene_line_submission = None;
     }
-
-    fn sync_scene_line_count(&mut self, required: usize) {
-        if self.scene_line_ids.len() == required {
-            return;
-        }
-        self.release_scene_lines();
-        self.scene_line_ids.resize(required, None);
-    }
 }
 
 impl Module for W3DLaserDraw {
@@ -317,7 +309,6 @@ impl W3DLaserDraw {
             data.texture_name.as_str()
         }))
     }
-
 }
 
 impl DrawModule for W3DLaserDraw {
@@ -365,8 +356,6 @@ impl LaserDrawInterface for W3DLaserDraw {
     fn is_self_dirty(&self) -> bool {
         W3DLaserDraw::is_self_dirty(self)
     }
-
-
 
     fn laser_texture_name(&self) -> Option<String> {
         self.texture_name().map(|name| name.to_string())

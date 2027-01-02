@@ -1,9 +1,5 @@
 //! Pitch and terrain sight checks. Ground range is evaluated together with
 //! the other borrowed weapon eligibility facts in weapon_set_able.
-use super::weapon_instance::Weapon;
-
-impl Weapon {
-}
 
 #[cfg(test)]
 mod tests {

@@ -49,36 +49,6 @@ pub mod physics_update {
     use super::*;
     pub(crate) use generals_sim::physics_definition::PhysicsBehaviorModuleData;
     use glam::Vec3;
-
-    #[derive(Debug, Default, Clone, Copy)]
-    struct NoopPhysicsHandle;
-
-    impl PhysicsBehaviorTrait for NoopPhysicsHandle {
-
-    }
-
-    #[derive(Debug, Default, Clone, Copy)]
-    pub(crate) struct PhysicsBehaviorUpdate {
-        handle: NoopPhysicsHandle,
-    }
-
-    impl PhysicsBehaviorUpdate {
-
-        #[cfg(test)]
-        pub(in crate::object) fn set_freefall_for_test(&mut self) {}
-
-        #[cfg(test)]
-        pub(in crate::object) fn set_immune_freefall_for_test(&mut self) {}
-
-        #[cfg(test)]
-        pub(in crate::object) fn accumulated_force_acceleration(&self) -> Vec3 {
-            Vec3::ZERO
-        }
-    }
-
-    impl BehaviorModuleInterface for PhysicsBehaviorUpdate {}
-    impl UpdateModuleInterface for PhysicsBehaviorUpdate {
-    }
 }
 
 pub mod pilot_find_vehicle_update {

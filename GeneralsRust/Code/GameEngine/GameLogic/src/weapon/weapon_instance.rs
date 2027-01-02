@@ -2,114 +2,11 @@
 //! firing clock and barrel sequence belong to this particular weapon.
 use std::sync::Arc;
 
-use super::helpers::ObjectId;
 use super::masks_enums::{
     WeaponBonus, WeaponBonusConditionFlags, WeaponSlotType, WeaponStatus,
 };
 use super::template::WeaponTemplate;
 use generals_sim::weapon::WeaponInstanceState;
-
-#[derive(Debug)]
-pub(crate) struct Weapon {
-    pub(crate) template: Arc<WeaponTemplate>,
-    weapon_slot: WeaponSlotType,
-    status: WeaponStatus,
-    pub(super) ammo_in_clip: u32,
-    pub(super) next_shot_frame: u32,
-    pub(super) last_reload_started_frame: u32,
-    pub(super) last_fire_frame: u32,
-    /// Retain the completed wind-up until the shot commits or is cancelled.
-    /// A status observation on the deadline must not start another wind-up.
-    pub(super) pre_attack_finished: u32,
-    pre_attack_armed: bool,
-    pub(super) max_shot_count: i32,
-    pub(super) instance: WeaponInstanceState,
-    pub(super) leech_range_active: bool,
-    pub(super) projectile_stream_id: ObjectId,
-}
-
-impl Weapon {
-
-    pub(crate) fn peek_status_at(&self, frame: u32) -> WeaponStatus {
-        if self.pre_attack_armed && frame < self.pre_attack_finished {
-            WeaponStatus::PreAttack
-        } else if frame < self.next_shot_frame {
-            self.status
-        } else if self.ammo_in_clip > 0 {
-            WeaponStatus::ReadyToFire
-        } else {
-            WeaponStatus::OutOfAmmo
-        }
-    }
-
-    pub(crate) fn observe_status_at(&mut self, frame: u32) -> WeaponStatus {
-        let status = self.peek_status_at(frame);
-        if frame >= self.next_shot_frame && status != WeaponStatus::PreAttack {
-            self.status = status;
-        }
-        status
-    }
-
-    fn schedule(&mut self, frame: u32, status: WeaponStatus, delay: i32) {
-        self.status = status;
-        self.last_reload_started_frame = frame;
-        self.next_shot_frame = frame.wrapping_add_signed(delay);
-    }
-
-    /// A bonus change restarts an active delay. Only a between-shot wait
-    /// may consume a random draw (Weapon.cpp:1935).
-    pub(crate) fn adjust_reload_at(
-        &mut self,
-        frame: u32,
-        bonus: &WeaponBonus,
-        random: impl FnOnce(i32, i32) -> i32,
-    ) -> bool {
-        let status = self.observe_status_at(frame);
-        let delay = match status {
-            WeaponStatus::ReloadingClip => self.template.get_clip_reload_time(bonus),
-            WeaponStatus::BetweenFiringShots => self.template.delay_between_shots(bonus, random),
-            _ => return false,
-        };
-        self.schedule(frame, status, delay);
-        true
-    }
-
-    /// Shared delays do not refill the sibling or copy the shooter's progress origin.
-    pub(crate) fn share_reload_from(&mut self, source: &Weapon) {
-        if matches!(
-            source.status,
-            WeaponStatus::BetweenFiringShots | WeaponStatus::ReloadingClip
-        ) {
-            self.next_shot_frame = source.next_shot_frame;
-            self.status = source.status;
-        }
-    }
-
-    fn source_bonus(&self, source: ObjectId) -> WeaponBonus {
-        self.compute_bonus(source, WeaponBonusConditionFlags::new())
-    }
-
-    pub(crate) fn get_primary_damage_radius(&self, source: ObjectId) -> f32 {
-        self.template
-            .get_primary_damage_radius(&self.source_bonus(source))
-    }
-
-    pub(crate) fn set_status(&mut self, status: WeaponStatus) {
-        self.status = status;
-    }
-
-    pub(crate) fn get_continue_attack_range(&self) -> crate::common::Real {
-        self.template.continue_attack_range
-    }
-
-    pub(crate) fn get_scatter_radius(&self) -> f32 {
-        self.template.scatter_radius
-    }
-
-    pub(crate) fn get_scatter_target_scalar(&self) -> f32 {
-        self.template.get_scatter_target_scalar()
-    }
-}
 
 #[cfg(test)]
 mod tests {

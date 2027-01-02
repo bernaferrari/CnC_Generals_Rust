@@ -41,31 +41,6 @@ pub mod default_production_exit_behavior {
 pub mod overcharge_behavior {
     use super::*;
     pub(crate) use generals_sim::object::overcharge_behavior::OverchargeBehaviorModuleData;
-
-    #[derive(Debug, Default, Clone, Copy)]
-    pub(crate) struct OverchargeBehavior;
-
-    impl OverchargeBehavior {
-
-        pub(crate) fn is_overcharge_active(&self) -> Bool {
-            false
-        }
-    }
-
-    impl BehaviorModuleInterface for OverchargeBehavior {}
-    impl UpdateModuleInterface for OverchargeBehavior {
-    }
-    impl OverchargeBehaviorInterface for OverchargeBehavior {
-        fn toggle(&mut self) -> Result<(), BoxErr> {
-            Ok(())
-        }
-        fn enable(&mut self, _enable: bool) -> Result<(), BoxErr> {
-            Ok(())
-        }
-        fn is_overcharge_active(&self) -> bool {
-            false
-        }
-    }
 }
 
 pub mod parking_place_behavior {
@@ -103,7 +78,6 @@ pub mod radar_update {
     impl RadarUpdate {
     }
 
-    impl BehaviorModuleInterface for RadarUpdate {}
     impl UpdateModuleInterface for RadarUpdate {
     }
 }
